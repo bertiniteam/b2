@@ -139,7 +139,8 @@ def _plots():
                   "4825 paths, ~134k tracked samples -> ~10s"),
         Plot("homotopy_basins",
              SHOWPIECES / "homotopy_basins" / "homotopy_basins.py",
-             ["homotopy_basins.png", "homotopy_basins_teaching.png"],
+             ["homotopy_basins.png", "homotopy_basins_annotated.png",
+              "homotopy_basins_teaching.png", "homotopy_basins_teaching_annotated.png"],
              note="showpiece: raster PNG only; ~17M tracked paths -> SLOW (~10-15 min on 12 cores)"),
     ]
 
