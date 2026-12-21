@@ -133,6 +133,7 @@ set(PYBERTINI_HEADERS
     include/function_tree_export.hpp
     include/mpfr_export.hpp
     include/interval_export.hpp
+    include/python_int.hpp
     include/newton_refine_export.hpp
     include/random_export.hpp
     include/node_export.hpp

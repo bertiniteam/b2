@@ -31,6 +31,7 @@
 //    * an implicit conversion from anything.  Every construction is spelled out.
 
 #include "interval_export.hpp"
+#include "python_int.hpp"
 
 #include <boost/archive/text_iarchive.hpp>
 #include <boost/archive/text_oarchive.hpp>
@@ -130,12 +131,7 @@ namespace bertini{
             template <typename T>
             T FromPythonInt(boost::python::long_ const& n)
             {
-                int overflow = 0;
-                const long long small = PyLong_AsLongLongAndOverflow(n.ptr(), &overflow);
-                if (!overflow)
-                    return T(small);
-                const std::string digits = boost::python::extract<std::string>(boost::python::str(n));
-                return T(mpz_int(digits));
+                return T(MpzFromPythonInt(n));
             }
 
             char const* const no_truth_value =

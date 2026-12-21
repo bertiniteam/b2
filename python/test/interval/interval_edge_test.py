@@ -86,13 +86,13 @@ def assert_clean_type_error(call, *mentions):
 
 def test_python_ints_of_any_size_are_exact():
     big = 10**40 + 7
-    for value in (big, -big, 2**63, -2**63 - 1, 2**64):
+    for value in (big, -big, 2**63, -2**63 - 1, 2**64, 10**5000 + 7):     # the last is past CPython's digit limit
         x = R(value)
         assert x.is_exact()
-        assert x.contains(rational_mp(str(value)))
-        assert not x.contains(rational_mp(str(value + 1)))
-        assert C(value).real.contains(rational_mp(str(value)))
-    assert C(big, -big).imag.contains(rational_mp(str(-big)))
+        assert x.contains(rational_mp(value))
+        assert not x.contains(rational_mp(value + 1))
+        assert C(value).real.contains(rational_mp(value))
+    assert C(big, -big).imag.contains(rational_mp(-big))
 
 
 def test_a_gaussian_integer_from_two_ints():
