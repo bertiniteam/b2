@@ -64,7 +64,7 @@ on:
         required: false
         type: choice
         default: all
-        options: [all, linux, linux-arm, macos, macos-intel, windows]
+        options: [all, linux, linux-arm, macos, windows]
 
 concurrency:
   group: build-${{ github.head_ref || github.ref_name }}
@@ -114,13 +114,13 @@ jobs:
       - name: Set OS matrix
         id: matrix
         run: |
-          # macos-15-intel is back in the matrix, on trial (#215).  It was dropped because
-          # pytest died there with SIGABRT and the crash was never reproduced locally, there
-          # being no intel mac to hand; the suspicion is that it was one of the
-          # eigenpy-boundary faults since fixed -- uninitialized mp slots, unguarded ufunc
-          # loops, unguarded casts (ADR-0006) -- in which case there is nothing left to crash.
-          # If it SIGABRTs again, take it back out of this line and keep `-f os=macos-intel`,
-          # which runs intel alone at one python version, for asking again later.
+          # Intel macOS (macos-15-intel) is retired, 2026-12-21: Homebrew no longer bottles the
+          # current formulae for Intel (cmake 4.5.1 and gcc 16.2 had none), so every Intel job
+          # compiled them from source -- the C++ job hit its 60-minute timeout inside
+          # `brew install open-mpi`, and five Intel wheel jobs held all of the repository's
+          # concurrent macOS runners for hours.  b2 does not build its dependencies from source.
+          # Released Intel wheels (up to 4.0.x) stay on PyPI.  A way back that compiles nothing
+          # would take the Intel libraries from conda-forge's osx-64 builds instead of Homebrew.
           if [[ "${{ inputs.minimal }}" == "true" ]]; then
             OS='["ubuntu-26.04"]'; PY='["3.11"]'
           # A PR into an integration branch (`integration/<topic>`, see the push trigger) is held
@@ -134,8 +134,8 @@ jobs:
             # macos-15 is the arm64 macOS runner: the macos-14 images were retired on 2026-11-02
             # (brownouts cancelled every arm64 job for days before).  The wheel's deployment
             # target follows the runner (sw_vers, below), so arm64 wheels require macOS 15 from
-            # here on, as the intel wheels built on macos-15-intel already did.
-            OS='["ubuntu-26.04","ubuntu-26.04-arm","macos-15","macos-15-intel"]'; PY='["3.10","3.11","3.12","3.13","3.14"]'
+            # here on.
+            OS='["ubuntu-26.04","ubuntu-26.04-arm","macos-15"]'; PY='["3.10","3.11","3.12","3.13","3.14"]'
           else
             OS='["ubuntu-26.04"]'; PY='["3.11"]'
           fi
@@ -145,7 +145,6 @@ jobs:
             linux)        OS='["ubuntu-26.04","ubuntu-26.04-arm"]' ;;
             linux-arm)    OS='["ubuntu-26.04-arm"]' ;;
             macos)        OS='["macos-15"]' ;;
-            macos-intel)  OS='["macos-15-intel"]'; PY='["3.11"]' ;;   # the #215 experiment
             windows)      OS='[]' ;;   # no unix jobs; only the standalone Windows jobs run
           esac
           echo "os=$OS" >> $GITHUB_OUTPUT
@@ -316,10 +315,13 @@ jobs:
       # The conda environment is not cached (ADR-0078): measured, a restored cache of its package
       # archives saved no time (conda fetched every package again), and downloading the whole
       # ~325 MB environment from conda-forge takes about as long as restoring a cache of it.
+      # Python is pinned here because nothing else would pin it: the wheel jobs name theirs in the
+      # matrix, and this job, left to the solver, took a Python newer than any wheel b2 ships for.
       - uses: conda-incubator/setup-miniconda@v4
         with:
           activate-environment: b2-windows
           environment-file: environment-win.yml
+          python-version: '3.14'
           auto-activate: false
           channel-priority: strict
 
@@ -347,8 +349,8 @@ jobs:
           $env:CMAKE_GENERATOR_TOOLSET = ''
           $env:CMAKE_PREFIX_PATH = "$env:CONDA_PREFIX\Library"
 
-          # The runner's Visual Studio 2026 STL (<yvals_core.h>, STL1000) requires Clang >= 20, so
-          # environment-win.yml asks for clang >=20.
+          # The runner's Visual Studio STL (<yvals_core.h>, STL1000) refuses a Clang older than it
+          # was released for (18.13 / MSVC 14.52 wants 22), so environment-win.yml pins clang 22.1.8.
 
           $boostHeader = "$env:CONDA_PREFIX\Library\include\boost\archive\archive_exception.hpp"
           (Get-Content $boostHeader).Replace('public virtual std::exception', 'public std::exception') | Set-Content $boostHeader
@@ -620,9 +622,11 @@ jobs:
             pip install scikit-build-core numpy scipy
             PY_VER=$(python -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')")
             PY_TAG="cp$(echo "$PY_VER" | tr -d .)"
-            # the bundle is per-architecture: an intel runner must not unpack the arm64 one,
-            # which would 'succeed' and then fail to link.  Only arm64 has a prebuilt bundle
-            # today, so intel 404s here and takes the from-source path below.
+            # the bundle is per-architecture: another architecture must not unpack the arm64 one,
+            # which would 'succeed' and then fail to link.  arm64 is the only macOS target since
+            # Intel was retired (2026-12-21); the Intel wheels never had a bundle and compiled
+            # Boost and eigenpy from source on every run.  The from-source path below remains
+            # for a version bump that has not had its bundle built yet.
             case "$(uname -m)" in
               arm64)  ASSET="deps-macos15-arm64-${PY_TAG}-boost${{ env.BOOST_VERSION }}-eigenpy${{ env.EIGENPY_VERSION }}.tar.gz" ;;
               *)      ASSET="deps-macos15-$(uname -m)-${PY_TAG}-boost${{ env.BOOST_VERSION }}-eigenpy${{ env.EIGENPY_VERSION }}.tar.gz" ;;
@@ -752,8 +756,8 @@ jobs:
           $env:CMAKE_GENERATOR_TOOLSET = ''
           $env:CMAKE_PREFIX_PATH = "$env:CONDA_PREFIX\Library"
 
-          # The runner's Visual Studio 2026 STL (<yvals_core.h>, STL1000) requires Clang >= 20, so
-          # environment-win.yml asks for clang >=20.
+          # The runner's Visual Studio STL (<yvals_core.h>, STL1000) refuses a Clang older than it
+          # was released for (18.13 / MSVC 14.52 wants 22), so environment-win.yml pins clang 22.1.8.
 
           $boostHeader = "$env:CONDA_PREFIX\Library\include\boost\archive\archive_exception.hpp"
           (Get-Content $boostHeader).Replace('public virtual std::exception', 'public std::exception') | Set-Content $boostHeader
