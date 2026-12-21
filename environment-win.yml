@@ -8,9 +8,10 @@ dependencies:
   - cxx-compiler
   # clang provides clang-cl, the compiler the Windows builds use.  Not `compilers`, which brought
   # clang only as a dependency of its Fortran compiler (flang) and added ~600 MB of LLVM tools
-  # and flang to every install (ADR-0078).  At least 20: the Windows runners' Visual Studio 2026 STL
-  # refuses an older Clang (STL1000).
-  - clang >=20
+  # and flang to every install (ADR-0078).  Pinned: the Windows runners' Visual Studio STL refuses a
+  # Clang older than it was released for (STL1000; Visual Studio 18.13 with MSVC 14.52 wants 22), and
+  # a floor alone let the solver pick 21 once it came to prefer it.  Move this with the runner image.
+  - clang =22.1.8
   - ninja
   - numpy
   # numpy's and scipy's BLAS: OpenBLAS (a few MB) rather than MKL (109 MB).  b2 itself links no BLAS.
@@ -18,11 +19,14 @@ dependencies:
   - gmp
   - mpfr
   - mpc
-  - libflint
-  - libboost-devel
+  # FLINT, Boost and eigenpy at the versions .github/ci-deps-versions.env names for the Linux image
+  # and the macOS tarballs, so every platform builds against the same ones.  Unpinned, the solver
+  # moved to FLINT 3.6.0 and eigenpy 4.0.0 on its own.  Bump them together with that file.
+  - libflint =3.5.0
+  - libboost-devel =1.90.0
   - eigen
-  - eigenpy
-  - libboost-python-devel
+  - eigenpy =3.13.0
+  - libboost-python-devel =1.90.0
   - vs2022_win-64
   - scipy
   - python
