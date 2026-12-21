@@ -241,6 +241,31 @@ namespace {
     }
 }
 
+// The elimination's O(N^3) multiply-subtracts must allocate nothing, so a multiprecision
+// factor+solve makes O(N^2) allocations.  Measured 7.75 N^2 at N = 60; the bound is 16 N^2.
+// Forming a product in place (t_ = a; t_ *= b) makes MPC allocate a temporary for every
+// multiply: 175,395 allocations, 48.7 N^2, at this size and growing like N^3, which fails this.
+BOOST_AUTO_TEST_CASE(allocations_grow_like_n_squared)
+{
+    auto saved = bertini::DefaultPrecision();
+    bertini::DefaultPrecision(40);
+
+    const unsigned n = 60;
+    auto A = MakeMatrix<complex_mp>(n);
+    auto b = MakeRHS<complex_mp>(n);
+    Vec<complex_mp> x(n);
+    bertini::linalg::PartialPivLU<complex_mp> blu;
+    blu.ChangeSize(n);
+    blu.ChangePrecision(40);
+    blu.Factor(A); blu.Solve(b, x);   // warmup: first-use allocations are not the steady state
+
+    const double allocations = AllocationsPerCall([&]{ blu.Factor(A); blu.Solve(b, x); }, 3);
+    BOOST_TEST_MESSAGE("allocations per factor+solve at N = " << n << ": " << allocations);
+    BOOST_CHECK_LE(allocations, 16.0 * n * n);
+
+    bertini::DefaultPrecision(saved);
+}
+
 // A/B timing: Eigen vs custom factor+solve, and the Frobenius norm, in double and in
 // multiprecision at 20 and 40 digits, ns/call and GMP/MPFR allocations/call.  164 is the size of
 // a real system tracked with this solver.  Skipped unless BERTINI2_BENCH is set.

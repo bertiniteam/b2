@@ -27,10 +27,19 @@
  a large fraction of the cost and it scales with N^3.
 
  This class factors in place, reusing a single scratch scalar across the whole
- elimination, so a factorization performs O(1) allocations instead of O(N^3).  It owns
- its workspace across calls and exposes a ChangePrecision() so the owner (a Newton
- corrector / predictor) can move it up and down in precision the way the AMP tracker and
- endgames re-precision their scratch -- see NewtonCorrector::ChangePrecision.
+ elimination, so the O(N^3) multiply-subtracts of a factorization allocate nothing.  What
+ allocates is O(N^2) (measured, about 7 allocations per matrix entry per factor+solve), so
+ a factorization performs O(N^2) allocations instead of Eigen's O(N^3).  It owns its
+ workspace across calls and exposes a ChangePrecision() so the owner (a Newton corrector /
+ predictor) can move it up and down in precision the way the AMP tracker and endgames
+ re-precision their scratch -- see NewtonCorrector::ChangePrecision.
+
+ The products in the inner loops are formed as `t_ = a * b`, never as `t_ = a; t_ *= b`.
+ The second form has MPC multiply into one of its own operands, which it does through a
+ temporary: two allocations per multiply-subtract, 3.2 million per factor+solve at N = 164,
+ and 22% of a multiprecision tracking step on a 164-variable system.  The two forms give
+ the same, correctly rounded product.  A test (LU_solver/allocations_grow_like_n_squared)
+ fails if the elimination allocates again.
 */
 
 #ifndef BERTINI_LINALG_LU_SOLVER_HPP
@@ -84,7 +93,7 @@ public:
     /// \brief Get the current working precision (digits).
     unsigned precision() const { return precision_; }
 
-    /// \brief Factor a copy of A with partial pivoting; A is preserved.  O(1) allocations.
+    /// \brief Factor a copy of A with partial pivoting; A is preserved.  O(N^2) allocations, none in the elimination.
     /// \param A The square matrix to factor.
     /// \return Success unless the factored diagonal looks near-singular / ill-conditioned.
     MatrixSuccessCode Factor(Mat<NumT> const& A)
@@ -103,7 +112,7 @@ public:
         return code;
     }
 
-    /// \brief Solve A x = b using the stored factors.  Reuses scratch; O(1) allocations.
+    /// \brief Solve A x = b using the stored factors.  Reuses scratch; the substitutions allocate nothing.
     /// \tparam OutDerived The output type -- a Vec or a writable block such as K.col(stage).
     /// \param b The right-hand side (must be materialized storage, distinct from x).
     /// \param[out] x_out The solution (sized n).  A temporary expression (e.g. .col()) is fine.
@@ -123,8 +132,7 @@ public:
         for (unsigned i = 1; i < n_; ++i)
             for (unsigned j = 0; j < i; ++j)
             {
-                t_ = lu_(i, j);
-                t_ *= y_[j];
+                t_ = lu_(i, j) * y_[j];
                 y_[i] -= t_;      // y_[i] -= lu_(i,j) * y_[j]
             }
 
@@ -133,8 +141,7 @@ public:
         {
             for (unsigned j = ii + 1; j < n_; ++j)
             {
-                t_ = lu_(ii, j);
-                t_ *= x(j);
+                t_ = lu_(ii, j) * x(j);
                 y_[ii] -= t_;     // y_[ii] -= lu_(ii,j) * x(j)
             }
             x(ii) = y_[ii];
@@ -177,12 +184,13 @@ private:
                 lu_(i, k) *= recip_;             // l_ik = a_ik * (1 / a_kk)
 
             // rank-1 trailing-submatrix update, reusing t_ for every multiply-subtract so the
-            // whole O(N^3) sweep allocates nothing beyond the scratch scalar.
+            // whole O(N^3) sweep allocates nothing beyond the scratch scalar.  The product is
+            // formed as t_ = a * b, not t_ = a; t_ *= b: multiplying into its own operand makes
+            // MPC allocate a temporary every time (see the file comment).
             for (unsigned j = k + 1; j < n_; ++j)
                 for (unsigned i = k + 1; i < n_; ++i)
                 {
-                    t_ = lu_(i, k);
-                    t_ *= lu_(k, j);
+                    t_ = lu_(i, k) * lu_(k, j);
                     lu_(i, j) -= t_;   // lu_(i,j) -= lu_(i,k) * lu_(k,j)
                 }
         }
