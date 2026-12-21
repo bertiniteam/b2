@@ -84,6 +84,7 @@ public:
         n_ = n;
         lu_.resize(n, n);   // new mp elements come up at the thread default precision
         piv_.resize(n);
+        nonzero_rows_.resize(n);
         y_.resize(n);
         rdiag_.resize(n);
         if (is_mp && precision_ != 0)   // re-establish a previously-set precision on the new storage
@@ -171,6 +172,29 @@ private:
     /// \brief Right-looking partial-pivot Gaussian elimination in place on lu_.
     MatrixSuccessCode FactorInPlace()
     {
+        if constexpr (is_mp)
+        {
+            // Every entry of the matrix has one precision (the trackers keep their state at one
+            // precision), so the elimination runs under Boost's assume_uniform_precision policy, which
+            // does not read each operand's precision on every operation.  The health check runs after,
+            // under the thread's own policy and precision, as before.
+            if (n_ > 0)
+            {
+                scoped_uniform_precision_this_thread uniform(Precision(lu_(0, 0)));
+                Eliminate();
+            }
+        }
+        else
+            Eliminate();
+        return CheckFactors();
+    }
+
+    /// \brief The elimination itself: partial pivoting, scaling, and the trailing update, on lu_.
+    void Eliminate()
+    {
+        if constexpr (is_mp)
+            if (n_ > 0)
+                Precision(product_, Precision(lu_(0, 0)));
         for (unsigned k = 0; k < n_; ++k)
         {
             // partial pivot: pick the row p >= k with the largest |lu_(p,k)|.  In multiple precision
@@ -192,9 +216,13 @@ private:
             // in rdiag_ for Solve.  Pin it to the pivot's own precision first: during AMP the working
             // precision changes, and a reciprocal left at a stale precision would contaminate the
             // factorization (and, through the solution, trip the endgame's uniform-precision checks).
+            // An entry that is exactly zero stays zero, and is left out of the update below.
             Reciprocal(rdiag_[k], lu_(k, k));
+            unsigned num_nonzero_rows = 0;
             for (unsigned i = k + 1; i < n_; ++i)
             {
+                if (IsExactZero(lu_(i, k)))
+                    continue;
                 if constexpr (is_mp)
                 {
                     t_ = lu_(i, k) * rdiag_[k];   // into t_, then swapped in: an in-place multiply
@@ -202,20 +230,31 @@ private:
                 }
                 else
                     lu_(i, k) *= rdiag_[k];      // l_ik = a_ik * (1 / a_kk)
+                nonzero_rows_[num_nonzero_rows++] = i;
             }
 
-            // rank-1 trailing-submatrix update, reusing t_ for every multiply-subtract.  The product
-            // is formed as t_ = a * b, not t_ = a; t_ *= b:
-            // multiplying into its own operand makes MPC allocate a temporary every time (see the
-            // file comment).
+            // rank-1 trailing-submatrix update.  In multiple precision each multiply-subtract is
+            // MultiplySubtract, by MPFR on one reused real; in double it goes through t_.  A product
+            // with an exact zero factor is exactly zero, so only the rows
+            // with l_ik != 0 and the columns with u_kj != 0 change: Jacobians of homotopies are
+            // mostly zeros, and the dense update spent most of its time subtracting them.
             for (unsigned j = k + 1; j < n_; ++j)
-                for (unsigned i = k + 1; i < n_; ++i)
+            {
+                if (IsExactZero(lu_(k, j)))
+                    continue;
+                for (unsigned r = 0; r < num_nonzero_rows; ++r)
                 {
-                    t_ = lu_(i, k) * lu_(k, j);
-                    lu_(i, j) -= t_;   // lu_(i,j) -= lu_(i,k) * lu_(k,j)
+                    const unsigned i = nonzero_rows_[r];
+                    if constexpr (is_mp)
+                        MultiplySubtract(lu_(i, j), lu_(i, k), lu_(k, j));
+                    else
+                    {
+                        t_ = lu_(i, k) * lu_(k, j);
+                        lu_(i, j) -= t_;   // lu_(i,j) -= lu_(i,k) * lu_(k,j)
+                    }
                 }
+            }
         }
-        return CheckFactors();
     }
 
     /// \brief The health check of LUPartialPivotDecompositionSuccessful, the same tests in the same
@@ -270,6 +309,43 @@ private:
             out = abs(z);
     }
 
+    /// \brief Whether both parts of z are zero, read from the sign and exponent without arithmetic.
+    /// \param z The entry.
+    /// \return true if z is exactly zero.
+    static bool IsExactZero(NumT const& z)
+    {
+        if constexpr (is_mp)
+            return mpfr_zero_p(mpc_realref(z.backend().data())) && mpfr_zero_p(mpc_imagref(z.backend().data()));
+        else
+            return z.real() == 0 && z.imag() == 0;
+    }
+
+    /// \brief c -= a * b in multiple precision, by four MPFR products into product_ and four additions
+    /// or subtractions into the parts of c.  Every operand and product_ have one precision, so MPFR
+    /// takes its same-precision paths.  mpc_mul rounds each part of a * b once, from exact products;
+    /// here each product and each sum is rounded, so the result can differ from mpc_mul then mpc_sub
+    /// in the last few bits.
+    /// \param[in,out] c The entry to update.
+    /// \param a The first factor.
+    /// \param b The second factor.
+    void MultiplySubtract(NumT & c, NumT const& a, NumT const& b)
+    {
+        if constexpr (is_mp)
+        {
+            mpfr_ptr c_re = mpc_realref(c.backend().data());
+            mpfr_ptr c_im = mpc_imagref(c.backend().data());
+            mpfr_srcptr a_re = mpc_realref(a.backend().data());
+            mpfr_srcptr a_im = mpc_imagref(a.backend().data());
+            mpfr_srcptr b_re = mpc_realref(b.backend().data());
+            mpfr_srcptr b_im = mpc_imagref(b.backend().data());
+            mpfr_ptr p = product_.backend().data();
+            mpfr_mul(p, a_re, b_re, MPFR_RNDN);  mpfr_sub(c_re, c_re, p, MPFR_RNDN);
+            mpfr_mul(p, a_im, b_im, MPFR_RNDN);  mpfr_add(c_re, c_re, p, MPFR_RNDN);
+            mpfr_mul(p, a_re, b_im, MPFR_RNDN);  mpfr_sub(c_im, c_im, p, MPFR_RNDN);
+            mpfr_mul(p, a_im, b_re, MPFR_RNDN);  mpfr_sub(c_im, c_im, p, MPFR_RNDN);
+        }
+    }
+
     /// \brief out = |z|^2 = re^2 + im^2, by MPFR into preallocated storage (no allocation).
     /// \param[out] out Receives |z|^2, at out's own precision.
     /// \param z The entry.
@@ -321,6 +397,7 @@ private:
             Precision(acur_, precision_);
             Precision(den_, precision_);
             Precision(mag_scratch_, precision_);
+            Precision(product_, precision_);   // re-pinned to the matrix's precision in Eliminate
         }
     }
 
@@ -328,6 +405,7 @@ private:
     unsigned precision_ = 0;         ///< The current working precision (digits).
     Mat<NumT> lu_;                   ///< Factored-matrix workspace (reused across calls).
     std::vector<unsigned> piv_;      ///< Row pivots: piv_[k] is the row swapped into position k.
+    std::vector<unsigned> nonzero_rows_; ///< The rows below the pivot whose multiplier is not exactly zero, for one column.
     mutable Vec<NumT> y_;            ///< Solve scratch (permuted rhs / forward-sub result).
     mutable NumT t_;                 ///< Reused scalar scratch for multiply-subtract.
     Vec<NumT> rdiag_;                ///< Reciprocals of the pivots, from FactorInPlace, used by Solve.
@@ -335,6 +413,7 @@ private:
     RealT acur_;                     ///< Reused scratch: current magnitude in pivot search.
     RealT den_;                      ///< Reused scratch: |pivot|^2, the denominator of its reciprocal.
     RealT mag_scratch_;              ///< Reused scratch: the imaginary part squared, in a squared magnitude.
+    RealT product_;                  ///< Reused scratch: one real product in a multiply-subtract, at the matrix's precision.
     RealT small2_;                   ///< (epsilon * 100)^2 at check_precision_: IsSmallValue's threshold, squared.
     RealT large2_;                   ///< dummy_precision^2 at check_precision_: IsLargeChange's factor, squared.
     unsigned check_precision_ = 0;   ///< The thread precision small2_ and large2_ were computed at (0: never).

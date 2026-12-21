@@ -68,6 +68,33 @@ namespace {
             A.row(i) = D.row((i + 1) % n);
         return A;
     }
+
+    // Mostly exact zeros, like the Jacobian of a homotopy: MakePivotMatrix with every entry set to
+    // zero except its dominant one per row and about one in five of the others.  The dominant
+    // entries still outweigh the rest of each row, so the matrix stays well conditioned and every
+    // row still pivots, and elimination fills in some of the zeros.
+    template<typename NumT>
+    Mat<NumT> MakeMostlyZeroMatrix(unsigned n)
+    {
+        Mat<NumT> A = MakePivotMatrix<NumT>(n);
+        for (unsigned i = 0; i < n; ++i)
+            for (unsigned j = 0; j < n; ++j)
+                if (j != (i + 1) % n && (i * 3 + j * 7) % 5 != 0)
+                    A(i, j) = NumT(0);
+        return A;
+    }
+
+    // The number of entries of A that are exactly zero.
+    template<typename NumT>
+    unsigned CountExactZeros(Mat<NumT> const& A)
+    {
+        unsigned zeros = 0;
+        for (unsigned i = 0; i < A.rows(); ++i)
+            for (unsigned j = 0; j < A.cols(); ++j)
+                if (A(i, j) == NumT(0))
+                    ++zeros;
+        return zeros;
+    }
 }
 
 BOOST_AUTO_TEST_SUITE(LU_solver)
@@ -157,6 +184,32 @@ BOOST_AUTO_TEST_CASE(agrees_with_eigen_when_every_row_pivots)
         blu.ChangeSize(n);
         blu.ChangePrecision(40);
         BOOST_CHECK(blu.Factor(A) == bertini::MatrixSuccessCode::Success);
+        Vec<complex_mp> xc(n);
+        blu.Solve(b, xc);
+        BOOST_CHECK_SMALL(static_cast<double>((A * xc - b).norm()), 1e-30);
+        BOOST_CHECK_SMALL(static_cast<double>((xc - xe).norm()),    1e-30);
+    }
+    bertini::DefaultPrecision(saved);
+}
+
+// The elimination skips products with an exactly zero factor.  On a matrix that is mostly zeros,
+// with pivoting in every row and fill-in, it must still agree with Eigen, whose LU skips nothing.
+BOOST_AUTO_TEST_CASE(agrees_with_eigen_on_a_mostly_zero_matrix)
+{
+    auto saved = bertini::DefaultPrecision();
+    bertini::DefaultPrecision(40);
+    for (unsigned n : {5u, 20u, 60u, 164u})
+    {
+        auto A = MakeMostlyZeroMatrix<complex_mp>(n);
+        BOOST_CHECK_GT(CountExactZeros(A), n * n / 2);
+        auto b = MakeRHS<complex_mp>(n);
+        Eigen::PartialPivLU<Mat<complex_mp>> elu(A);
+        Vec<complex_mp> xe = elu.solve(b);
+        bertini::linalg::PartialPivLU<complex_mp> blu;
+        blu.ChangeSize(n);
+        blu.ChangePrecision(40);
+        BOOST_CHECK(blu.Factor(A) == bertini::MatrixSuccessCode::Success);
+        BOOST_CHECK_LT(CountExactZeros(blu.Factors()), CountExactZeros(A));   // the elimination filled in
         Vec<complex_mp> xc(n);
         blu.Solve(b, xc);
         BOOST_CHECK_SMALL(static_cast<double>((A * xc - b).norm()), 1e-30);
