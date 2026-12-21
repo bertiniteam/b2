@@ -1,0 +1,26 @@
+name: Full matrix on label 🏷️
+
+# Adding the `full-matrix` label to a pull request runs the full OS and Python matrix on it
+# (ADR-0081): every wheel at every Python, as a merge into develop does, instead of the one wheel
+# per OS a pull request gets.  For a PR on sensitive or OS-specific code.
+#
+# The trigger lives here, not on build_and_test.yml, so that adding any OTHER label starts
+# nothing: this workflow's one job is skipped, and build_and_test.yml's concurrency group is never
+# entered, so the PR's run in progress is not cancelled.  The labelled run does enter that group
+# (it is build_and_test.yml, called with the PR's head ref), so it replaces the PR's partial run.
+#
+# While the label stays on, build_and_test.yml's set_matrix also gives the PR's ordinary runs (each
+# push) the full matrix.  Removing the label starts and stops nothing; the next push gets the
+# one-wheel-per-OS tier again.
+
+on:
+  pull_request:
+    types: [labeled]
+
+jobs:
+  build_and_test:
+    name: Build and test, full matrix
+    if: github.event.label.name == 'full-matrix'
+    uses: ./.github/workflows/build_and_test.yml
+    with:
+      full_matrix: true
