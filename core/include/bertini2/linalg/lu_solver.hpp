@@ -192,6 +192,9 @@ private:
     /// \brief The elimination itself: partial pivoting, scaling, and the trailing update, on lu_.
     void Eliminate()
     {
+        if constexpr (is_mp)
+            if (n_ > 0)
+                Precision(product_, Precision(lu_(0, 0)));
         for (unsigned k = 0; k < n_; ++k)
         {
             // partial pivot: pick the row p >= k with the largest |lu_(p,k)|.  In multiple precision
@@ -230,10 +233,9 @@ private:
                 nonzero_rows_[num_nonzero_rows++] = i;
             }
 
-            // rank-1 trailing-submatrix update, reusing t_ for every multiply-subtract.  The product
-            // is formed as t_ = a * b, not t_ = a; t_ *= b:
-            // multiplying into its own operand makes MPC allocate a temporary every time (see the
-            // file comment).  A product with an exact zero factor is exactly zero, so only the rows
+            // rank-1 trailing-submatrix update.  In multiple precision each multiply-subtract is
+            // MultiplySubtract, by MPFR on one reused real; in double it goes through t_.  A product
+            // with an exact zero factor is exactly zero, so only the rows
             // with l_ik != 0 and the columns with u_kj != 0 change: Jacobians of homotopies are
             // mostly zeros, and the dense update spent most of its time subtracting them.
             for (unsigned j = k + 1; j < n_; ++j)
@@ -243,8 +245,13 @@ private:
                 for (unsigned r = 0; r < num_nonzero_rows; ++r)
                 {
                     const unsigned i = nonzero_rows_[r];
-                    t_ = lu_(i, k) * lu_(k, j);
-                    lu_(i, j) -= t_;   // lu_(i,j) -= lu_(i,k) * lu_(k,j)
+                    if constexpr (is_mp)
+                        MultiplySubtract(lu_(i, j), lu_(i, k), lu_(k, j));
+                    else
+                    {
+                        t_ = lu_(i, k) * lu_(k, j);
+                        lu_(i, j) -= t_;   // lu_(i,j) -= lu_(i,k) * lu_(k,j)
+                    }
                 }
             }
         }
@@ -313,6 +320,32 @@ private:
             return z.real() == 0 && z.imag() == 0;
     }
 
+    /// \brief c -= a * b in multiple precision, by four MPFR products into product_ and four additions
+    /// or subtractions into the parts of c.  Every operand and product_ have one precision, so MPFR
+    /// takes its same-precision paths.  mpc_mul rounds each part of a * b once, from exact products;
+    /// here each product and each sum is rounded, so the result can differ from mpc_mul then mpc_sub
+    /// in the last few bits.
+    /// \param[in,out] c The entry to update.
+    /// \param a The first factor.
+    /// \param b The second factor.
+    void MultiplySubtract(NumT & c, NumT const& a, NumT const& b)
+    {
+        if constexpr (is_mp)
+        {
+            mpfr_ptr c_re = mpc_realref(c.backend().data());
+            mpfr_ptr c_im = mpc_imagref(c.backend().data());
+            mpfr_srcptr a_re = mpc_realref(a.backend().data());
+            mpfr_srcptr a_im = mpc_imagref(a.backend().data());
+            mpfr_srcptr b_re = mpc_realref(b.backend().data());
+            mpfr_srcptr b_im = mpc_imagref(b.backend().data());
+            mpfr_ptr p = product_.backend().data();
+            mpfr_mul(p, a_re, b_re, MPFR_RNDN);  mpfr_sub(c_re, c_re, p, MPFR_RNDN);
+            mpfr_mul(p, a_im, b_im, MPFR_RNDN);  mpfr_add(c_re, c_re, p, MPFR_RNDN);
+            mpfr_mul(p, a_re, b_im, MPFR_RNDN);  mpfr_sub(c_im, c_im, p, MPFR_RNDN);
+            mpfr_mul(p, a_im, b_re, MPFR_RNDN);  mpfr_sub(c_im, c_im, p, MPFR_RNDN);
+        }
+    }
+
     /// \brief out = |z|^2 = re^2 + im^2, by MPFR into preallocated storage (no allocation).
     /// \param[out] out Receives |z|^2, at out's own precision.
     /// \param z The entry.
@@ -364,6 +397,7 @@ private:
             Precision(acur_, precision_);
             Precision(den_, precision_);
             Precision(mag_scratch_, precision_);
+            Precision(product_, precision_);   // re-pinned to the matrix's precision in Eliminate
         }
     }
 
@@ -379,6 +413,7 @@ private:
     RealT acur_;                     ///< Reused scratch: current magnitude in pivot search.
     RealT den_;                      ///< Reused scratch: |pivot|^2, the denominator of its reciprocal.
     RealT mag_scratch_;              ///< Reused scratch: the imaginary part squared, in a squared magnitude.
+    RealT product_;                  ///< Reused scratch: one real product in a multiply-subtract, at the matrix's precision.
     RealT small2_;                   ///< (epsilon * 100)^2 at check_precision_: IsSmallValue's threshold, squared.
     RealT large2_;                   ///< dummy_precision^2 at check_precision_: IsLargeChange's factor, squared.
     unsigned check_precision_ = 0;   ///< The thread precision small2_ and large2_ were computed at (0: never).
