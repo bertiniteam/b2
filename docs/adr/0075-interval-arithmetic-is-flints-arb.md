@@ -37,3 +37,15 @@ The work lives on `integration/intervals` (ADR-0074) until it has earned its mer
 - Do not ship an unstripped `libflint.so` in the image: it adds about 25 MB to every Linux wheel.
 - FLINT declares its `mpz`/`mpfr` conversions only when `<gmp.h>`/`<mpfr.h>` are included before its headers; include them first.
 - The 4.0.0 precedent for the numpy dtypes still holds: `slot_write` for every output of the mp types (mantissas above 128 bits live on the heap, so numpy's memcpy of element 0 aliases them); a zero-filled slot needs no guard for a FLINT-backed type.
+
+## Amendment (2026-12-21): the multiprecision wrapper's contract
+
+`core/include/bertini2/interval_mp.hpp` defines `real_iv_mp` and `complex_iv_mp`.  Choices a later change could undo without noticing what breaks:
+
+- **Precision follows `real_mp`.**  A value carries a working precision in decimal digits, converted to bits by Boost's own `digits10_2_2`, so an interval and a `real_mp` at the same digits work at the same bits.  A result takes the larger operand precision, and the in-place forms (`Add(out, a, b)`, ...) follow the same rule, so the SLP's in-place loop and the operators agree.  Setting a precision does not round the value.
+- **A stored precision of 0 means the thread's precision at the time of use.**  That is what makes zero-filled memory (numpy's new buffers, ADR-0006) a valid value, an exact zero at the current precision.  Do not replace it with a nonzero sentinel or store the thread precision at zero-fill time; there is no constructor call then.
+- **`==` means certainly equal**, Arb's `arb_eq`/`acb_eq`: both operands are the same single point.  `!=` is its negation, "not certainly equal".  Eigen's matrix-vector product needs `==` (it asks whether a scaling factor's imaginary part is zero), and this meaning keeps that check conservative.  Do not redefine `==` as identical representation (`identical` is that) or as overlap (`overlaps` is that).
+- **No ordering**, no `<`, `>`, `<=`, `>=`, which is what keeps Eigen's pivoting decompositions from compiling on interval matrices.  A test asserts it.
+- **Conversions into an interval are explicit, and none lead out**: points are held exactly, rationals and decimal strings enclosed; a point comes back only through `mid`, `lower`, `upper` or `rad`, which return exact `real_mp`/`complex_mp`.  Do not add an implicit conversion to a point type.
+- **Serialization stores Arb's exact dump** (`arb_dump_str`), never a decimal rendering.
+- ADR-0014's closed universe is untouched until the SLP and the System evaluate over the interval types (the next phase); its amendment comes with that change.
