@@ -84,6 +84,13 @@ may run on, so set the variable there.
 `randomseed: 0` keeps Bertini 1's meaning, "draw from entropy" (ADR-0072).  A reproducible test sets
 a seed explicitly.
 
+**Timing multiprecision from Python on Linux.**  `import bertini` loads MPFR late, and its
+thread-local block does not fit glibc's default static reserve, so every MPFR operation reads its
+per-thread state through the dynamic loader: about 9% of a multiprecision step (#548).
+`GLIBC_TUNABLES=glibc.rtld.optional_static_tls=65536` removes it (glibc reads it only at process
+start, so it cannot be set from Python).  An A/B timing of multiprecision code from Python must
+hold this setting fixed on both sides; the C++ executables load MPFR at startup and never pay it.
+
 ### Python Tests
 
 `pytest` is the single way to run the Python tests (the suites are plain pytest
