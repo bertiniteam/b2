@@ -47,6 +47,11 @@ on:
         required: false
         type: string
         default: ''
+      full_matrix:
+        description: 'Run the full OS and Python matrix (full_matrix_on_label.yml passes it for a PR labelled full-matrix).'
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       full_matrix:
@@ -109,7 +114,9 @@ jobs:
     runs-on: ubuntu-26.04
     outputs:
       os: ${{ steps.matrix.outputs.os }}
-      python_versions: ${{ steps.matrix.outputs.python_versions }}
+      wheels: ${{ steps.matrix.outputs.wheels }}
+      macos_wheels: ${{ steps.matrix.outputs.macos_wheels }}
+      windows_python: ${{ steps.matrix.outputs.windows_python }}
     steps:
       - name: Set OS matrix
         id: matrix
@@ -121,23 +128,40 @@ jobs:
           # concurrent macOS runners for hours.  b2 does not build its dependencies from source.
           # Released Intel wheels (up to 4.0.x) stay on PyPI.  A way back that compiles nothing
           # would take the Intel libraries from conda-forge's osx-64 builds instead of Homebrew.
+          #
+          # ubuntu-26.04-arm is linux-aarch64 (#474), on a native arm runner rather than under
+          # emulation.  Linux names its Ubuntu version on both architectures, here and in every
+          # workflow, instead of ubuntu-latest, so an image change is a deliberate edit rather than
+          # a surprise: the C++ test job compiles with the runner's own GCC and apt packages.
+          # macos-15 is the arm64 macOS runner: the macos-14 images were retired on 2026-11-02.
+          # The wheel's deployment target follows the runner (sw_vers, below), so arm64 wheels
+          # require macOS 15.
+          #
+          # Two tiers (ADR-0081).  A push to develop, main or an integration branch, a tag, or a
+          # manual run with full_matrix builds every wheel: each OS at every Python.  A pull
+          # request runs the C++ tests on every OS but builds ONE wheel per OS, the Python
+          # versions spread so a PR still covers the oldest and the newest: x86_64 Linux at 3.11
+          # (the wheel docs_gate installs), aarch64 Linux at 3.10, macOS at 3.14, Windows at
+          # 3.12.  GitHub's Free plan runs at most five macOS jobs at once across the whole
+          # organization, and a full-matrix PR needed six; with one wheel per OS, several PRs
+          # can be in flight without queueing behind each other.  A version-specific break
+          # surfaces in the merge's run instead of the PR's.
+          FULL_OS='["ubuntu-26.04","ubuntu-26.04-arm","macos-15"]'
+          ALL_PY='["3.10","3.11","3.12","3.13","3.14"]'
+          PR_WHEEL_PY='{"ubuntu-26.04":"3.11","ubuntu-26.04-arm":"3.10","macos-15":"3.14"}'
+          PR_WINDOWS_PY='["3.12"]'
           if [[ "${{ inputs.minimal }}" == "true" ]]; then
-            OS='["ubuntu-26.04"]'; PY='["3.11"]'
-          # A PR into an integration branch (`integration/<topic>`, see the push trigger) is held
-          # to develop's bar: the full matrix, not the one-platform subset other bases get.
-          elif [[ "${{ github.ref }}" == "refs/heads/main" || "${{ github.ref }}" == "refs/heads/develop" || "${{ github.ref }}" == refs/heads/integration/* || "${{ github.ref }}" == refs/tags/* || "${{ inputs.full_matrix }}" == "true" || "${{ github.event.pull_request.base.ref }}" == "develop" || "${{ github.event.pull_request.base.ref }}" == "main" || "${{ github.event.pull_request.base.ref }}" == integration/* ]]; then
-            # ubuntu-26.04-arm is linux-aarch64 (#474): a full member, C++ tests and every wheel,
-            # on a native arm runner rather than under emulation.  Linux names its Ubuntu
-            # version on both architectures, here and in every workflow, instead of
-            # ubuntu-latest, so an image change is a deliberate edit rather than a surprise:
-            # the C++ test job compiles with the runner's own GCC and apt packages.
-            # macos-15 is the arm64 macOS runner: the macos-14 images were retired on 2026-11-02
-            # (brownouts cancelled every arm64 job for days before).  The wheel's deployment
-            # target follows the runner (sw_vers, below), so arm64 wheels require macOS 15 from
-            # here on.
-            OS='["ubuntu-26.04","ubuntu-26.04-arm","macos-15"]'; PY='["3.10","3.11","3.12","3.13","3.14"]'
+            OS='["ubuntu-26.04"]'; TIER=pr
+          # A PR labelled `full-matrix` gets the full tier on every run while the label is on;
+          # adding the label starts such a run by itself (full_matrix_on_label.yml).
+          elif [[ "${{ github.ref }}" == "refs/heads/main" || "${{ github.ref }}" == "refs/heads/develop" || "${{ github.ref }}" == refs/heads/integration/* || "${{ github.ref }}" == refs/tags/* || "${{ inputs.full_matrix }}" == "true" || "${{ contains(github.event.pull_request.labels.*.name, 'full-matrix') }}" == "true" ]]; then
+            OS="$FULL_OS"; TIER=full
+          # A PR into develop, main or an integration branch (`integration/<topic>`, see the push
+          # trigger) runs the C++ tests on every OS; other bases get the one-platform subset.
+          elif [[ "${{ github.event.pull_request.base.ref }}" == "develop" || "${{ github.event.pull_request.base.ref }}" == "main" || "${{ github.event.pull_request.base.ref }}" == integration/* ]]; then
+            OS="$FULL_OS"; TIER=pr
           else
-            OS='["ubuntu-26.04"]'; PY='["3.11"]'
+            OS='["ubuntu-26.04"]'; TIER=pr
           fi
           # Manual OS targeting (the workflow_dispatch `os` input) narrows the unix matrix; the
           # separate Windows jobs gate on the same input.  Empty/`all` => leave as computed above.
@@ -147,8 +171,21 @@ jobs:
             macos)        OS='["macos-15"]' ;;
             windows)      OS='[]' ;;   # no unix jobs; only the standalone Windows jobs run
           esac
-          echo "os=$OS" >> $GITHUB_OUTPUT
-          echo "python_versions=$PY" >> $GITHUB_OUTPUT
+          if [[ "$TIER" == "full" ]]; then
+            WHEELS=$(jq -cn --argjson os "$OS" --argjson py "$ALL_PY" '[$os[] as $o | $py[] as $p | {os: $o, "python-version": $p}]')
+            WINDOWS_PY="$ALL_PY"
+          else
+            WHEELS=$(jq -cn --argjson os "$OS" --argjson pick "$PR_WHEEL_PY" '[$os[] | {os: ., "python-version": $pick[.]}]')
+            WINDOWS_PY="$PR_WINDOWS_PY"
+          fi
+          MACOS_WHEELS=$(jq -c '[.[] | select(.os | startswith("macos"))]' <<< "$WHEELS")
+          echo "tier=$TIER os=$OS wheels=$WHEELS windows=$WINDOWS_PY"
+          {
+            echo "os=$OS"
+            echo "wheels=$WHEELS"
+            echo "macos_wheels=$MACOS_WHEELS"
+            echo "windows_python=$WINDOWS_PY"
+          } >> "$GITHUB_OUTPUT"
 
   test_cpp_unix:
     name: C++ tests on ${{ matrix.os }}
@@ -494,7 +531,8 @@ jobs:
   build_macos_ubuntu_wheels:
     name: ${{ matrix.os }} Python-${{ matrix.python-version }} wheels
     needs: [doc_lint, set_matrix, set_versions]
-    if: ${{ !failure() && !cancelled() }}
+    # The guard keeps an empty wheel list (a manual windows-only run) from failing the run.
+    if: ${{ !failure() && !cancelled() && needs.set_matrix.outputs.wheels != '[]' }}
     runs-on: ${{ matrix.os }}
     env:
       BOOST_VERSION: ${{ needs.set_versions.outputs.boost }}
@@ -504,8 +542,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJson(needs.set_matrix.outputs.os) }}
-        python-version: ${{ fromJson(needs.set_matrix.outputs.python_versions) }}
+        # (os, python-version) pairs from set_matrix: every pair on a full run, one per OS on a PR.
+        include: ${{ fromJson(needs.set_matrix.outputs.wheels) }}
 
     steps:
       - uses: actions/checkout@v5
@@ -706,18 +744,17 @@ jobs:
   # Like the unix wheel build, this is an independent full compile that shares no
   # artifacts with the Windows C++ test job -- so it does NOT `needs` test_cpp_windows
   # and instead runs CONCURRENTLY with it behind the doc_lint gate.  That halves the
-  # Windows critical path (was ~22 min tests THEN ~22 min wheel build, serial).  This
-  # job hardcodes its own python matrix and reads no set_matrix/set_versions outputs,
-  # so doc_lint is its only dependency; the !failure() guard now keys on doc_lint.
+  # Windows critical path (was ~22 min tests THEN ~22 min wheel build, serial).  Its
+  # Python versions come from set_matrix (all five on a full run, one on a PR, ADR-0081).
   build_windows_wheels:
     name: Windows Python-${{ matrix.python-version }} wheels
-    needs: [doc_lint]
+    needs: [doc_lint, set_matrix]
     if: ${{ inputs.minimal != true && !failure() && !cancelled() && (inputs.os == '' || inputs.os == 'all' || inputs.os == 'windows') }}
     runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
+        python-version: ${{ fromJson(needs.set_matrix.outputs.windows_python) }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -820,21 +857,17 @@ jobs:
     # build_macos_ubuntu_wheels).  This host-runner job therefore covers macOS only;
     # Windows is covered by test_wheels_windows.
     #
-    # Guard: this job's matrix EXCLUDES ubuntu, so when the os matrix is ubuntu-only (a non-develop
-    # base, or `-f os=linux`/`os=windows`) it would expand to zero combinations and FAIL the run
-    # with no job to point at.  Only run when the matrix actually contains macOS.
-    if: ${{ inputs.minimal != true && contains(join(fromJson(needs.set_matrix.outputs.os), ','), 'macos') }}
+    # Guard: when no macOS wheel was built (a non-develop base, or `-f os=linux`/`os=windows`)
+    # the matrix would expand to zero combinations and FAIL the run with no job to point at.
+    if: ${{ inputs.minimal != true && needs.set_matrix.outputs.macos_wheels != '[]' }}
     needs: [set_matrix, build_macos_ubuntu_wheels]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25   # backstop against a hang; healthy test runs are well under a minute
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJson(needs.set_matrix.outputs.os) }}
-        python-version: ${{ fromJson(needs.set_matrix.outputs.python_versions) }}
-        exclude:
-          - os: ubuntu-26.04
-          - os: ubuntu-26.04-arm
+        # The macOS (os, python-version) pairs set_matrix built wheels for.
+        include: ${{ fromJson(needs.set_matrix.outputs.macos_wheels) }}
 
     steps:
       - uses: actions/checkout@v5
@@ -868,13 +901,13 @@ jobs:
   test_wheels_windows:
     name: Test wheel on windows-${{ matrix.python-version }}
     if: ${{ inputs.minimal != true && (inputs.os == '' || inputs.os == 'all' || inputs.os == 'windows') }}
-    needs: [build_windows_wheels]
+    needs: [set_matrix, build_windows_wheels]
     runs-on: windows-latest
     timeout-minutes: 25   # backstop against a hang; healthy runs are ~6 min (was 6h before the fix)
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
+        python-version: ${{ fromJson(needs.set_matrix.outputs.windows_python) }}
 
     steps:
       - uses: actions/checkout@v5

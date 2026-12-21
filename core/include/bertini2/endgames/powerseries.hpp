@@ -22,6 +22,7 @@
 #pragma once
 
 #include "bertini2/endgames/base_endgame.hpp"
+#include "bertini2/linalg/lu_solver.hpp"
 
 
 namespace bertini{ namespace endgame{
@@ -229,6 +230,10 @@ protected:
     type).  Single-slot for fixed precision, as before.
     */
     mutable TupOfVec rand_vector_;
+
+    std::tuple< linalg::PartialPivLU<complex_dbl>, linalg::PartialPivLU<complex_mp> > derivative_LU_;  ///< Scratch for ComputeAllDerivatives: factors each sample's Jacobian.  Refactored before every solve, so it carries nothing between samples or runs.
+    std::tuple< Mat<complex_dbl>, Mat<complex_mp> > derivative_jacobian_;  ///< Scratch for ComputeAllDerivatives: the Jacobian at a sample.  Overwritten for every sample before use.
+    std::tuple< Vec<complex_dbl>, Vec<complex_mp> > derivative_dh_dt_;  ///< Scratch for ComputeAllDerivatives: the time derivative of the homotopy at a sample.  Overwritten for every sample before use.
 
     /// \brief Debug-assert that the stored time and sample containers have consistent, sufficient sizes.
     template<typename ComplexT>
@@ -512,11 +517,32 @@ public:
             auto max_precision = this->EnsureAtUniformPrecision(times, samples);
         }
 
-        //Compute dx_dt for each sample.
+        const auto& sys = this->GetSystem();
+        const auto num_vars = static_cast<unsigned>(sys.NumVariables());
+        auto& J = std::get< Mat<ComplexT> >(derivative_jacobian_);
+        auto& dh_dt = std::get< Vec<ComplexT> >(derivative_dh_dt_);
+        auto& LU = std::get< linalg::PartialPivLU<ComplexT> >(derivative_LU_);
+        J.resize(sys.NumTotalFunctions(), num_vars);
+        dh_dt.resize(sys.NumTotalFunctions());
+        if (LU.Factors().rows() != static_cast<Eigen::Index>(num_vars))
+            LU.ChangeSize(num_vars);
+
+        //Compute dx_dt = -(dH/dx)^{-1} dH/dt for each sample.
         derivatives.clear(); derivatives.resize(samples.size());
         for(unsigned ii = 0; ii < samples.size(); ++ii)
         {
-            derivatives[ii] = -this->GetSystem().Jacobian(samples[ii],times[ii]).lu().solve(this->GetSystem().TimeDerivative(samples[ii],times[ii]));
+            if constexpr (std::is_same<ComplexT, complex_mp>::value)
+                if (Precision(samples[ii]) != LU.precision())
+                    LU.ChangePrecision(Precision(samples[ii]));
+
+            sys.JacobianInPlace(J, samples[ii], times[ii]);
+            sys.TimeDerivativeInPlace(dh_dt, samples[ii], times[ii]);
+            // A failed health check is not acted on: the factorization is complete either way, and
+            // the generic solve this replaces never reported one.
+            LU.Factor(J);
+            derivatives[ii].resize(num_vars);
+            LU.Solve(dh_dt, derivatives[ii]);
+            derivatives[ii] = -derivatives[ii];
         }
     }
 
