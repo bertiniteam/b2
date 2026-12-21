@@ -319,7 +319,7 @@ namespace bertini{
                 std::tuple< Vec<complex_dbl>, Vec<complex_mp> > solve_temp_; // reused scratch: LU solve result
 
                 std::tuple< linalg::PartialPivLU<complex_dbl>, linalg::PartialPivLU<complex_mp> > LU_;
-                mutable std::tuple< linalg::FrobeniusNorm<complex_dbl>, linalg::FrobeniusNorm<complex_mp> > norm_; ///< Norms of J and the probe solve, without allocating in multiple precision.
+                mutable std::tuple< linalg::FrobeniusNorm<complex_dbl>, linalg::FrobeniusNorm<complex_mp> > norm_; ///< Takes the norms of J and of the probe solve.
 
                 unsigned current_precision_;
 

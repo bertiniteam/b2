@@ -968,7 +968,7 @@ namespace bertini{
                 // std::tuple< Eigen::PartialPivLU<Mat<complex_dbl>>, Eigen::PartialPivLU<Mat<complex_mp>> > LU_0_;  // LU from the intial stage used for AMP testing
 
                 mutable std::tuple< linalg::PartialPivLU<complex_dbl>, linalg::PartialPivLU<complex_mp> > LU_;
-                mutable std::tuple< linalg::FrobeniusNorm<complex_dbl>, linalg::FrobeniusNorm<complex_mp> > norm_; ///< Norms of dh/dx, the probe solve and the error estimate, without allocating in multiple precision.
+                mutable std::tuple< linalg::FrobeniusNorm<complex_dbl>, linalg::FrobeniusNorm<complex_mp> > norm_; ///< Takes the norms of dh/dx, the probe solve and the error estimate.
 
                 mutable std::tuple< Vec<complex_dbl>, Vec<complex_mp> > step_temp_;  // reused scratch for FullStep stage accumulation
                 mutable std::tuple< Vec<complex_dbl>, Vec<complex_mp> > rand_temp_;  // reused scratch: random RHS for norm_J_inverse
