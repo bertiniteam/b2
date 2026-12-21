@@ -26,11 +26,13 @@
  ownership check) per factorization.  For runtime-precision mpc that allocation churn is
  a large fraction of the cost and it scales with N^3.
 
- This class factors in place, reusing a single scratch scalar for the O(N^3)
- multiply-subtracts.  It is NOT allocation-free: a factor+solve makes O(N^2) allocations,
- measured 7.75 N^2 at N = 60 and 7.3 N^2 at N = 164, so the multiply-subtracts contribute
- essentially none and the rest comes from O(N^2) work (the copy into the workspace, the row
- swaps, the pivot search's abs; which of them is not yet located).  Eigen's makes O(N^3).  It owns its
+ This class factors in place on preallocated scratch, and in multiple precision a Factor and
+ a Solve allocate nothing once the workspace exists (measured with a counting GMP allocator;
+ a test requires it).  Eigen's makes O(N^3) allocations.  Three operations allocate inside
+ MPC and are avoided: a product formed in place (2 per call), abs (12 per call, in the pivot
+ search) and mpc_div (12 per call, for the pivots' reciprocals); so are the multiprecision
+ temporaries of LUPartialPivotDecompositionSuccessful (about 16 per diagonal entry).  The only
+ allocations left are when the size, the precision or the thread precision changes.  It owns its
  workspace across calls and exposes a ChangePrecision() so the owner (a Newton corrector /
  predictor) can move it up and down in precision the way the AMP tracker and endgames
  re-precision their scratch -- see NewtonCorrector::ChangePrecision.
@@ -39,8 +41,13 @@
  The second form has MPC multiply into one of its own operands, which it does through a
  temporary: two allocations per multiply-subtract, 3.2 million per factor+solve at N = 164,
  and 22% of a multiprecision tracking step on a 164-variable system.  The two forms give
- the same, correctly rounded product.  A test (LU_solver/allocations_grow_like_n_squared)
- fails if a factor+solve's allocations grow like N^3 again.
+ the same, correctly rounded product.  A test (LU_solver/factor_and_solve_allocate_nothing)
+ fails if a factor+solve allocates at all.
+
+ The reciprocal of a pivot is formed as conj(z) / |z|^2 by correctly rounded MPFR steps, and
+ Solve multiplies by it instead of dividing.  The composite is not correctly rounded as
+ mpc_div is, so results differ from a solver using mpc_div in the last few bits (measured:
+ 3.5e-19 at most, at 20 digits, over a 16-step track of a 164-variable system).
 */
 
 #ifndef BERTINI_LINALG_LU_SOLVER_HPP
@@ -78,6 +85,7 @@ public:
         lu_.resize(n, n);   // new mp elements come up at the thread default precision
         piv_.resize(n);
         y_.resize(n);
+        rdiag_.resize(n);
         if (is_mp && precision_ != 0)   // re-establish a previously-set precision on the new storage
             ApplyPrecision();
     }
@@ -94,7 +102,7 @@ public:
     /// \brief Get the current working precision (digits).
     unsigned precision() const { return precision_; }
 
-    /// \brief Factor a copy of A with partial pivoting; A is preserved.  O(N^2) allocations (not zero).
+    /// \brief Factor a copy of A with partial pivoting; A is preserved.  No allocation in multiple precision.
     /// \param A The square matrix to factor.
     /// \return Success unless the factored diagonal looks near-singular / ill-conditioned.
     MatrixSuccessCode Factor(Mat<NumT> const& A)
@@ -145,8 +153,13 @@ public:
                 t_ = lu_(ii, j) * x(j);
                 y_[ii] -= t_;     // y_[ii] -= lu_(ii,j) * x(j)
             }
-            x(ii) = y_[ii];
-            x(ii) /= lu_(ii, ii);
+            if constexpr (is_mp)
+                x(ii) = y_[ii] * rdiag_[ii];   // the pivot's stored reciprocal: mpc_div allocates
+            else
+            {
+                x(ii) = y_[ii];
+                x(ii) /= lu_(ii, ii);
+            }
         }
     }
 
@@ -160,33 +173,39 @@ private:
     {
         for (unsigned k = 0; k < n_; ++k)
         {
-            // partial pivot: pick the row p >= k with the largest |lu_(p,k)|.
+            // partial pivot: pick the row p >= k with the largest |lu_(p,k)|.  In multiple precision
+            // compare |lu_(p,k)|^2, which orders the candidates the same way: abs() allocates 12
+            // times per call, the squared magnitude formed below allocates nothing.
             unsigned p = k;
-            amax_ = abs(lu_(k, k));
+            Magnitude(amax_, lu_(k, k));
             for (unsigned i = k + 1; i < n_; ++i)
             {
-                acur_ = abs(lu_(i, k));
+                Magnitude(acur_, lu_(i, k));
                 if (acur_ > amax_) { amax_ = acur_; p = i; }
             }
             piv_[k] = p;
             if (p != k)
                 lu_.row(k).swap(lu_.row(p));
 
-            // scale the sub-column below the pivot by the reciprocal of the pivot -- one (costly)
-            // mpc division per column instead of one per sub-row, then cheap multiplies.  Pin recip_
-            // to the pivot's own precision first: during AMP the working precision changes, and a
-            // reciprocal left at a stale precision would contaminate the factorization (and, through
-            // the solution, trip the endgame's uniform-precision checks).
-            if constexpr (is_mp)
-                Precision(recip_, Precision(lu_(k, k)));
-            recip_ = 1;
-            recip_ /= lu_(k, k);                 // recip_ = 1 / a_kk, at the pivot's precision
+            // scale the sub-column below the pivot by the reciprocal of the pivot -- one reciprocal
+            // per column instead of one division per sub-row, then multiplies.  The reciprocal is kept
+            // in rdiag_ for Solve.  Pin it to the pivot's own precision first: during AMP the working
+            // precision changes, and a reciprocal left at a stale precision would contaminate the
+            // factorization (and, through the solution, trip the endgame's uniform-precision checks).
+            Reciprocal(rdiag_[k], lu_(k, k));
             for (unsigned i = k + 1; i < n_; ++i)
-                lu_(i, k) *= recip_;             // l_ik = a_ik * (1 / a_kk)
+            {
+                if constexpr (is_mp)
+                {
+                    t_ = lu_(i, k) * rdiag_[k];   // into t_, then swapped in: an in-place multiply
+                    lu_(i, k).swap(t_);           // makes MPC allocate a temporary
+                }
+                else
+                    lu_(i, k) *= rdiag_[k];      // l_ik = a_ik * (1 / a_kk)
+            }
 
-            // rank-1 trailing-submatrix update, reusing t_ for every multiply-subtract (the total
-            // allocations of a factor+solve grow like N^2, so this O(N^3) sweep contributes
-            // essentially none).  The product is formed as t_ = a * b, not t_ = a; t_ *= b:
+            // rank-1 trailing-submatrix update, reusing t_ for every multiply-subtract.  The product
+            // is formed as t_ = a * b, not t_ = a; t_ *= b:
             // multiplying into its own operand makes MPC allocate a temporary every time (see the
             // file comment).
             for (unsigned j = k + 1; j < n_; ++j)
@@ -196,7 +215,97 @@ private:
                     lu_(i, j) -= t_;   // lu_(i,j) -= lu_(i,k) * lu_(k,j)
                 }
         }
-        return LUPartialPivotDecompositionSuccessful(lu_);
+        return CheckFactors();
+    }
+
+    /// \brief The health check of LUPartialPivotDecompositionSuccessful, the same tests in the same
+    /// order (each diagonal entry from the last up: IsSmallValue, then IsLargeChange against the one
+    /// before it; then the first entry), but in multiple precision without allocating: that function
+    /// builds multiprecision temporaries for its thresholds and squared magnitudes, about 16
+    /// allocations per diagonal entry.  The thresholds, (epsilon * 100)^2 and dummy_precision^2, are
+    /// recomputed only when the thread precision they depend on changes.
+    /// \return SmallValue, LargeChange or Success, as LUPartialPivotDecompositionSuccessful would.
+    MatrixSuccessCode CheckFactors()
+    {
+        if constexpr (!is_mp)
+            return LUPartialPivotDecompositionSuccessful(lu_);
+        else
+        {
+            const unsigned thread_prec = ThreadPrecision();
+            if (thread_prec != check_precision_)
+            {
+                small2_ = Eigen::NumTraits<NumT>::epsilon() * 100;
+                small2_ *= small2_;
+                large2_ = Eigen::NumTraits<NumT>::dummy_precision();
+                large2_ *= large2_;
+                check_precision_ = thread_prec;
+            }
+
+            const auto n = static_cast<Eigen::Index>(n_);
+            for (Eigen::Index ii = n - 1; ii > 0; --ii)
+            {
+                SquaredMagnitude(acur_, lu_(ii, ii));
+                if (acur_ <= small2_)
+                    return MatrixSuccessCode::SmallValue;
+                SquaredMagnitude(amax_, lu_(ii - 1, ii - 1));
+                mpfr_mul(amax_.backend().data(), amax_.backend().data(), large2_.backend().data(), MPFR_RNDN);
+                if (amax_ >= acur_)
+                    return MatrixSuccessCode::LargeChange;
+            }
+            SquaredMagnitude(acur_, lu_(0, 0));
+            if (acur_ <= small2_)
+                return MatrixSuccessCode::SmallValue;
+            return MatrixSuccessCode::Success;
+        }
+    }
+
+    /// \brief The magnitude used to choose pivots: |z| in double, |z|^2 in multiple precision.
+    /// \param[out] out Receives the magnitude.
+    /// \param z The entry.
+    void Magnitude(RealT & out, NumT const& z)
+    {
+        if constexpr (is_mp)
+            SquaredMagnitude(out, z);
+        else
+            out = abs(z);
+    }
+
+    /// \brief out = |z|^2 = re^2 + im^2, by MPFR into preallocated storage (no allocation).
+    /// \param[out] out Receives |z|^2, at out's own precision.
+    /// \param z The entry.
+    void SquaredMagnitude(RealT & out, NumT const& z)
+    {
+        if constexpr (is_mp)
+        {
+            mpfr_sqr(out.backend().data(), mpc_realref(z.backend().data()), MPFR_RNDN);
+            mpfr_sqr(mag_scratch_.backend().data(), mpc_imagref(z.backend().data()), MPFR_RNDN);
+            mpfr_add(out.backend().data(), out.backend().data(), mag_scratch_.backend().data(), MPFR_RNDN);
+        }
+    }
+
+    /// \brief r = 1 / z.  In multiple precision as conj(z) / |z|^2 on preallocated storage, at z's
+    /// precision: mpc_div allocates 12 times per call.  Each MPFR step is correctly rounded, the
+    /// composite is not, so it can differ from mpc_div in the last few bits.
+    /// \param[out] r Receives the reciprocal.
+    /// \param z The pivot.
+    void Reciprocal(NumT & r, NumT const& z)
+    {
+        if constexpr (is_mp)
+        {
+            const auto prec = Precision(z);
+            Precision(r, prec);
+            Precision(den_, prec);
+            Precision(mag_scratch_, prec);
+            SquaredMagnitude(den_, z);
+            mpfr_div(mpc_realref(r.backend().data()), mpc_realref(z.backend().data()), den_.backend().data(), MPFR_RNDN);
+            mpfr_div(mpc_imagref(r.backend().data()), mpc_imagref(z.backend().data()), den_.backend().data(), MPFR_RNDN);
+            mpfr_neg(mpc_imagref(r.backend().data()), mpc_imagref(r.backend().data()), MPFR_RNDN);
+        }
+        else
+        {
+            r = 1;
+            r /= z;
+        }
     }
 
     /// \brief Set every mp bank to precision_ (called on resize / precision change).
@@ -207,9 +316,11 @@ private:
             Precision(lu_, precision_);
             Precision(y_, precision_);
             Precision(t_, precision_);
-            Precision(recip_, precision_);   // re-pinned per pivot in FactorInPlace, but keep it valid
+            Precision(rdiag_, precision_);   // re-pinned per pivot in FactorInPlace, but keep it valid
             Precision(amax_, precision_);
             Precision(acur_, precision_);
+            Precision(den_, precision_);
+            Precision(mag_scratch_, precision_);
         }
     }
 
@@ -219,9 +330,14 @@ private:
     std::vector<unsigned> piv_;      ///< Row pivots: piv_[k] is the row swapped into position k.
     mutable Vec<NumT> y_;            ///< Solve scratch (permuted rhs / forward-sub result).
     mutable NumT t_;                 ///< Reused scalar scratch for multiply-subtract.
-    NumT recip_;                     ///< Reused scratch: reciprocal of the current pivot.
+    Vec<NumT> rdiag_;                ///< Reciprocals of the pivots, from FactorInPlace, used by Solve.
     RealT amax_;                     ///< Reused scratch: running max magnitude in pivot search.
     RealT acur_;                     ///< Reused scratch: current magnitude in pivot search.
+    RealT den_;                      ///< Reused scratch: |pivot|^2, the denominator of its reciprocal.
+    RealT mag_scratch_;              ///< Reused scratch: the imaginary part squared, in a squared magnitude.
+    RealT small2_;                   ///< (epsilon * 100)^2 at check_precision_: IsSmallValue's threshold, squared.
+    RealT large2_;                   ///< dummy_precision^2 at check_precision_: IsLargeChange's factor, squared.
+    unsigned check_precision_ = 0;   ///< The thread precision small2_ and large2_ were computed at (0: never).
 };
 
 } // namespace linalg

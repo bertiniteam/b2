@@ -1,5 +1,5 @@
 // Tests that bertini::linalg::PartialPivLU (the stateful, allocation-lean multiprecision LU)
-// agrees with Eigen::PartialPivLU and allocates O(N^2), plus an A/B benchmark against Eigen.  The
+// agrees with Eigen::PartialPivLU and allocates nothing, plus an A/B benchmark against Eigen.  The
 // agreement and allocation tests run in the normal test run; the timing case is skipped unless
 // BERTINI2_BENCH is set in the environment, and prints a markdown table between LU_BENCH_BEGIN
 // and LU_BENCH_END.
@@ -242,12 +242,11 @@ namespace {
     }
 }
 
-// A multiprecision factor+solve must make O(N^2) allocations, not O(N^3): its O(N^3)
-// multiply-subtracts must not allocate.  It is not allocation-free; measured 7.75 N^2 at
-// N = 60, and the bound is 16 N^2.
-// Forming a product in place (t_ = a; t_ *= b) makes MPC allocate a temporary for every
-// multiply: 175,395 allocations, 48.7 N^2, at this size and growing like N^3, which fails this.
-BOOST_AUTO_TEST_CASE(allocations_grow_like_n_squared)
+// A multiprecision factor+solve allocates nothing, once its workspace exists.  What used to
+// allocate, per call: a product formed in place (t_ = a; t_ *= b, 2), abs() in the pivot search
+// (12), and mpc_div for the pivots' reciprocals (12).  At this size the first made 175,395
+// allocations per factor+solve, growing like N^3; the other two about 7 N^2.
+BOOST_AUTO_TEST_CASE(factor_and_solve_allocate_nothing)
 {
     auto saved = bertini::DefaultPrecision();
     bertini::DefaultPrecision(40);
@@ -263,7 +262,7 @@ BOOST_AUTO_TEST_CASE(allocations_grow_like_n_squared)
 
     const double allocations = AllocationsPerCall([&]{ blu.Factor(A); blu.Solve(b, x); }, 3);
     BOOST_TEST_MESSAGE("allocations per factor+solve at N = " << n << ": " << allocations);
-    BOOST_CHECK_LE(allocations, 16.0 * n * n);
+    BOOST_CHECK_EQUAL(allocations, 0.0);
 
     bertini::DefaultPrecision(saved);
 }
