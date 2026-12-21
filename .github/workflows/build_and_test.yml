@@ -47,6 +47,11 @@ on:
         required: false
         type: string
         default: ''
+      full_matrix:
+        description: 'Run the full OS and Python matrix (full_matrix_on_label.yml passes it for a PR labelled full-matrix).'
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       full_matrix:
@@ -145,7 +150,9 @@ jobs:
           PR_WINDOWS_PY='["3.12"]'
           if [[ "${{ inputs.minimal }}" == "true" ]]; then
             OS='["ubuntu-26.04"]'; TIER=pr
-          elif [[ "${{ github.ref }}" == "refs/heads/main" || "${{ github.ref }}" == "refs/heads/develop" || "${{ github.ref }}" == refs/heads/integration/* || "${{ github.ref }}" == refs/tags/* || "${{ inputs.full_matrix }}" == "true" ]]; then
+          # A PR labelled `full-matrix` gets the full tier on every run while the label is on;
+          # adding the label starts such a run by itself (full_matrix_on_label.yml).
+          elif [[ "${{ github.ref }}" == "refs/heads/main" || "${{ github.ref }}" == "refs/heads/develop" || "${{ github.ref }}" == refs/heads/integration/* || "${{ github.ref }}" == refs/tags/* || "${{ inputs.full_matrix }}" == "true" || "${{ contains(github.event.pull_request.labels.*.name, 'full-matrix') }}" == "true" ]]; then
             OS="$FULL_OS"; TIER=full
           # A PR into develop, main or an integration branch (`integration/<topic>`, see the push
           # trigger) runs the C++ tests on every OS; other bases get the one-platform subset.
