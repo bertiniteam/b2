@@ -24,5 +24,5 @@ Before such work reaches `develop`, a heavy new dependency becomes a build optio
 - Do not replace `integration/**` with the name of a particular branch, and do not add a branch name to the push trigger or the matrix condition for one line of work; name the branch `integration/<topic>` instead.
 - Do not take an integration branch's PRs back to the one-platform subset: the branch is held to `develop`'s bar throughout, which is the point.
 - Do not "simplify" the push trigger by removing `integration/**`; without it the branch saves no caches and its every PR compiles cold.
-- The Windows jobs are gated on the manual inputs, not on `set_matrix`, so they already ran on every PR; this ADR changes nothing about them.
+- The Windows jobs are gated on the manual inputs, not on `set_matrix`, so they already ran on every PR; this ADR changes nothing about them.  (Amended 2026-12-21, ADR-0081: the Windows wheel jobs now take their Python versions from `set_matrix`, and every PR into `develop`, `main` or an integration branch builds one wheel per OS while merges build them all.  "`develop`'s bar" for a PR is that PR tier; integration PRs still get exactly what `develop`'s PRs get.)
 - A `full-ci` label for one-off cross-platform runs of an ordinary branch would compose with this and is not yet added.
