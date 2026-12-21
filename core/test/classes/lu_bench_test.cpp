@@ -1,7 +1,8 @@
-// Parity + A/B benchmark for bertini::linalg::PartialPivLU (the stateful, allocation-lean
-// multiprecision LU) against Eigen::PartialPivLU.  The parity suite runs in the normal test
-// run; the timing suite is skipped unless BERTINI2_BENCH is set in the environment, and prints
-// a markdown table between LU_BENCH_BEGIN and LU_BENCH_END.
+// Tests that bertini::linalg::PartialPivLU (the stateful, allocation-lean multiprecision LU)
+// agrees with Eigen::PartialPivLU and allocates O(N^2), plus an A/B benchmark against Eigen.  The
+// agreement and allocation tests run in the normal test run; the timing case is skipped unless
+// BERTINI2_BENCH is set in the environment, and prints a markdown table between LU_BENCH_BEGIN
+// and LU_BENCH_END.
 
 #include <boost/test/unit_test.hpp>
 
@@ -73,7 +74,7 @@ BOOST_AUTO_TEST_SUITE(LU_solver)
 
 // Custom solver must agree with Eigen's PartialPivLU (small residual, matching solution).  164 is
 // the size of a real system tracked with this solver (164 variables), beyond the 100 first tested.
-BOOST_AUTO_TEST_CASE(parity_double)
+BOOST_AUTO_TEST_CASE(agrees_with_eigen_double)
 {
     for (unsigned n : {3u, 5u, 20u, 50u, 100u, 164u})
     {
@@ -96,7 +97,7 @@ BOOST_AUTO_TEST_CASE(parity_double)
     }
 }
 
-BOOST_AUTO_TEST_CASE(parity_mp)
+BOOST_AUTO_TEST_CASE(agrees_with_eigen_multiprecision)
 {
     auto saved = bertini::DefaultPrecision();
     bertini::DefaultPrecision(40);
@@ -127,7 +128,7 @@ BOOST_AUTO_TEST_CASE(parity_mp)
 
 // Pivot-heavy: dominant entries off the diagonal, so partial pivoting must swap every row.
 // Exercises the pivot-selection + row-swap path against Eigen on both scalar types.
-BOOST_AUTO_TEST_CASE(parity_pivoting)
+BOOST_AUTO_TEST_CASE(agrees_with_eigen_when_every_row_pivots)
 {
     for (unsigned n : {5u, 20u, 60u})
     {
