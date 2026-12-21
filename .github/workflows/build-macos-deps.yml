@@ -40,12 +40,12 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
-        # One bundle per architecture: a tarball is a pile of dylibs built for one target, so
-        # intel cannot use the arm64 one.  `name` is the asset's toolchain key, and must match
-        # what build_and_test.yml's CIBW_BEFORE_BUILD_MACOS asks for on each runner.
+        # One bundle per architecture: a tarball is a pile of dylibs built for one target.  `name`
+        # is the asset's toolchain key, and must match what build_and_test.yml's
+        # CIBW_BEFORE_BUILD_MACOS asks for on each runner.  arm64 only: Intel macOS is retired
+        # (2026-12-21), Homebrew no longer bottles the current formulae for Intel.
         target:
           - {runner: macos-15, arch: arm64, name: macos15-arm64}
-          - {runner: macos-15-intel, arch: x86_64, name: macos15-x86_64}
     steps:
       - uses: actions/checkout@v5
       # Source it and export the keys by name, as build_and_test.yml and build-ci-image.yml
