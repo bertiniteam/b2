@@ -42,6 +42,7 @@
 
 #include "bertini2/eigen_extensions.hpp"
 #include "bertini2/linalg/lu_solver.hpp"
+#include "bertini2/linalg/frobenius_norm.hpp"
 
 namespace bertini{
     namespace tracking{
@@ -658,8 +659,9 @@ namespace bertini{
                     Vec<ComplexT>& solve_ref = std::get< Vec<ComplexT> >(solve_temp_);
                     LUref.Solve(randy, solve_ref);
 
-                    norm_J = NumErrorT(dhdxref.norm());
-                    norm_J_inverse = NumErrorT(solve_ref.norm());
+                    linalg::FrobeniusNorm<ComplexT>& norm_ref = std::get< linalg::FrobeniusNorm<ComplexT> >(norm_);
+                    norm_J = norm_ref(dhdxref);
+                    norm_J_inverse = norm_ref(solve_ref);
 
 
                     if (num_steps_since_last_condition_number_computation >= frequency_of_CN_estimation)
@@ -700,7 +702,7 @@ namespace bertini{
 
                     err *= delta_t;
 
-                    error_estimate = NumErrorT(err.norm());
+                    error_estimate = std::get< linalg::FrobeniusNorm<ComplexT> >(norm_)(err);
 
                     return SuccessCode::Success;
                 };
@@ -966,6 +968,7 @@ namespace bertini{
                 // std::tuple< Eigen::PartialPivLU<Mat<complex_dbl>>, Eigen::PartialPivLU<Mat<complex_mp>> > LU_0_;  // LU from the intial stage used for AMP testing
 
                 mutable std::tuple< linalg::PartialPivLU<complex_dbl>, linalg::PartialPivLU<complex_mp> > LU_;
+                mutable std::tuple< linalg::FrobeniusNorm<complex_dbl>, linalg::FrobeniusNorm<complex_mp> > norm_; ///< Norms of dh/dx, the probe solve and the error estimate, without allocating in multiple precision.
 
                 mutable std::tuple< Vec<complex_dbl>, Vec<complex_mp> > step_temp_;  // reused scratch for FullStep stage accumulation
                 mutable std::tuple< Vec<complex_dbl>, Vec<complex_mp> > rand_temp_;  // reused scratch: random RHS for norm_J_inverse

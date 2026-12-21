@@ -78,6 +78,7 @@ The arm64 macOS wheels move to macOS 15, and the fixes made since 4.0.0.
 
 ### Changed
 
+- The trackers' norms allocate nothing in multiple precision.  The Newton corrector and the predictors take the Frobenius norm of the Jacobian and the norms of the condition-estimate solve and the error estimate, each converted to double at once, through Eigen's `.norm()`, which builds multiprecision temporaries for every entry: 8 allocations per entry, 215,169 for a 164 x 164 Jacobian.  `linalg::FrobeniusNorm` sums the squared magnitudes with MPFR on scratch it keeps, at the entries' precision, and rounds the square root to double; in double it is Eigen's `.norm()`.  On a 164-variable system a 16-step multiprecision track ends at the same endpoint bit for bit, and the track is about 2% faster (medians of five interleaved runs; the ranges overlap, so that is within this machine's noise).  The norms of the AMP criteria and the tracker's own `||z||` still use `.norm()`.
 - The arm64 macOS wheels are built on GitHub's `macos-15` runners, and require macOS 15, as the Intel wheels already did.  The `macos-14` runner images were retired on 2026-11-02, and a wheel's minimum macOS follows the runner it is built on, since the Homebrew libraries bundled into it are built for that macOS.  The prebuilt macOS dependency tarballs are rebuilt on the same runners.
 
 ### Deprecated

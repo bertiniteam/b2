@@ -13,6 +13,7 @@
 #include "bertini2/trackers/config.hpp"
 #include "bertini2/system/system.hpp"
 #include "bertini2/linalg/lu_solver.hpp"
+#include "bertini2/linalg/frobenius_norm.hpp"
 
 
 namespace bertini{
@@ -223,7 +224,8 @@ namespace bertini{
                         linalg::PartialPivLU<ComplexT>& LU_ref = std::get< linalg::PartialPivLU<ComplexT> >(LU_);
 
                         meta.norm_delta_z = NumErrorT(step_ref.template lpNorm<Eigen::Infinity>());
-                        meta.norm_J = NumErrorT(J_temp_ref.norm());
+                        linalg::FrobeniusNorm<ComplexT>& norm_ref = std::get< linalg::FrobeniusNorm<ComplexT> >(norm_);
+                        meta.norm_J = norm_ref(J_temp_ref);
                         {
                             // Reuse the FIXED probe vector generated once at setup (do NOT regenerate
                             // per call): a fresh random probe direction every Newton step occasionally
@@ -233,7 +235,7 @@ namespace bertini{
                             Vec<ComplexT>& rand_ref = std::get< Vec<ComplexT> >(rand_temp_);
                             Vec<ComplexT>& solve_ref = std::get< Vec<ComplexT> >(solve_temp_);
                             LU_ref.Solve(rand_ref, solve_ref);   // reuse the factorization from EvalIterationStep
-                            meta.norm_J_inverse = NumErrorT(solve_ref.norm());
+                            meta.norm_J_inverse = norm_ref(solve_ref);
                         }
                         meta.condition_number_estimate = NumErrorT(meta.norm_J*meta.norm_J_inverse);
 
@@ -317,6 +319,7 @@ namespace bertini{
                 std::tuple< Vec<complex_dbl>, Vec<complex_mp> > solve_temp_; // reused scratch: LU solve result
 
                 std::tuple< linalg::PartialPivLU<complex_dbl>, linalg::PartialPivLU<complex_mp> > LU_;
+                mutable std::tuple< linalg::FrobeniusNorm<complex_dbl>, linalg::FrobeniusNorm<complex_mp> > norm_; ///< Norms of J and the probe solve, without allocating in multiple precision.
 
                 unsigned current_precision_;
 
