@@ -96,6 +96,50 @@ using bmp::backends::mpc_complex_backend;
 
 
 
+    /// \brief RAII guard for arithmetic whose operands all have one precision.  For real_mp and
+    /// complex_mp on the current thread it sets the precision to that one and Boost's
+    /// variable-precision policy to assume_uniform_precision, and restores both on scope exit.
+    ///
+    /// Under that policy Boost does not read the precision of every operand of every operation
+    /// (under b2's usual preserve_related_precision it does, and in an LU factorization those reads
+    /// cost about 15% of the time); each result is made at the thread precision.  So use it only
+    /// where every operand has the given precision: there, the results are the same as under
+    /// preserve_related_precision.
+    struct scoped_uniform_precision_this_thread
+    {
+       unsigned saved_real_precision;     ///< real_mp's thread precision (digits), restored on destruction.
+       unsigned saved_complex_precision;  ///< complex_mp's thread precision (digits), restored on destruction.
+       boost::multiprecision::variable_precision_options saved_real_options;     ///< real_mp's thread policy, restored on destruction.
+       boost::multiprecision::variable_precision_options saved_complex_options;  ///< complex_mp's thread policy, restored on destruction.
+
+       /// \brief Save the thread's precisions and policies, and set the given precision and assume_uniform_precision.
+       /// \param digits The precision every operand has, in decimal digits.
+       explicit scoped_uniform_precision_this_thread(unsigned digits) :
+            saved_real_precision(real_mp::thread_default_precision()),
+            saved_complex_precision(complex_mp::thread_default_precision()),
+            saved_real_options(real_mp::thread_default_variable_precision_options()),
+            saved_complex_options(complex_mp::thread_default_variable_precision_options())
+       {
+          real_mp::thread_default_precision(digits);
+          complex_mp::thread_default_precision(digits);
+          real_mp::thread_default_variable_precision_options(bmp::variable_precision_options::assume_uniform_precision);
+          complex_mp::thread_default_variable_precision_options(bmp::variable_precision_options::assume_uniform_precision);
+       }
+
+       ~scoped_uniform_precision_this_thread()
+       {
+          real_mp::thread_default_variable_precision_options(saved_real_options);
+          complex_mp::thread_default_variable_precision_options(saved_complex_options);
+          real_mp::thread_default_precision(saved_real_precision);
+          complex_mp::thread_default_precision(saved_complex_precision);
+       }
+
+       scoped_uniform_precision_this_thread(scoped_uniform_precision_this_thread const&) = delete;
+       scoped_uniform_precision_this_thread& operator=(scoped_uniform_precision_this_thread const&) = delete;
+    };
+
+
+
     /// \brief RAII guard setting the multiprecision variable-precision options for all threads, restoring on scope exit.
     struct scoped_mpfr_precision_options_all_threads
     {

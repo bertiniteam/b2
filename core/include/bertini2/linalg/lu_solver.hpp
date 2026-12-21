@@ -172,6 +172,26 @@ private:
     /// \brief Right-looking partial-pivot Gaussian elimination in place on lu_.
     MatrixSuccessCode FactorInPlace()
     {
+        if constexpr (is_mp)
+        {
+            // Every entry of the matrix has one precision (the trackers keep their state at one
+            // precision), so the elimination runs under Boost's assume_uniform_precision policy, which
+            // does not read each operand's precision on every operation.  The health check runs after,
+            // under the thread's own policy and precision, as before.
+            if (n_ > 0)
+            {
+                scoped_uniform_precision_this_thread uniform(Precision(lu_(0, 0)));
+                Eliminate();
+            }
+        }
+        else
+            Eliminate();
+        return CheckFactors();
+    }
+
+    /// \brief The elimination itself: partial pivoting, scaling, and the trailing update, on lu_.
+    void Eliminate()
+    {
         for (unsigned k = 0; k < n_; ++k)
         {
             // partial pivot: pick the row p >= k with the largest |lu_(p,k)|.  In multiple precision
@@ -228,7 +248,6 @@ private:
                 }
             }
         }
-        return CheckFactors();
     }
 
     /// \brief The health check of LUPartialPivotDecompositionSuccessful, the same tests in the same
