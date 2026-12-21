@@ -36,7 +36,7 @@ value and so proves nothing.  The queries treat it that way.
 **Precision** mirrors Boost.Multiprecision's mpfr types, so b2's precision code applies unchanged.
 Each value carries a working precision in decimal digits, converted to bits exactly as `real_mp`
 converts them.  An operation runs at the larger of its operands' precisions and its result carries
-that precision; the in-place forms (`Add(out, a, b)`, ...) follow the same rule, so `Add(c, a, b)`
+that precision; the in-place forms (`AddInPlace(out, a, b)`, ...) follow the same rule, so `AddInPlace(c, a, b)`
 and `c = a + b` give the same value at the same precision.  An integer, `mpz_int` or `mpq_rational`
 operand carries no precision of its own.  Changing a value's precision changes how later operations
 round; it does not round the value, which stays exactly as it was.  A stored precision of 0 means
@@ -72,6 +72,8 @@ certainly equal (both the same single point), and `!=` its negation, not certain
 #include <flint/acb.h>
 
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <ostream>
 #include <stdexcept>
 #include <string>
@@ -636,7 +638,7 @@ inline void swap(complex_iv_mp& a, complex_iv_mp& b) noexcept { a.swap(b); }
 // ---- in-place arithmetic: out may alias an operand; out takes the larger operand precision ----
 
 /// \brief out = a + b.
-inline void Add(real_iv_mp& out, real_iv_mp const& a, real_iv_mp const& b)
+inline void AddInPlace(real_iv_mp& out, real_iv_mp const& a, real_iv_mp const& b)
 {
     const unsigned digits = std::max(a.precision(), b.precision());
     arb_add(out.arb(), a.arb(), b.arb(), interval_detail::Bits(digits));
@@ -644,7 +646,7 @@ inline void Add(real_iv_mp& out, real_iv_mp const& a, real_iv_mp const& b)
 }
 
 /// \brief out = a - b.
-inline void Sub(real_iv_mp& out, real_iv_mp const& a, real_iv_mp const& b)
+inline void SubtractInPlace(real_iv_mp& out, real_iv_mp const& a, real_iv_mp const& b)
 {
     const unsigned digits = std::max(a.precision(), b.precision());
     arb_sub(out.arb(), a.arb(), b.arb(), interval_detail::Bits(digits));
@@ -652,7 +654,7 @@ inline void Sub(real_iv_mp& out, real_iv_mp const& a, real_iv_mp const& b)
 }
 
 /// \brief out = a * b.
-inline void Mul(real_iv_mp& out, real_iv_mp const& a, real_iv_mp const& b)
+inline void MultiplyInPlace(real_iv_mp& out, real_iv_mp const& a, real_iv_mp const& b)
 {
     const unsigned digits = std::max(a.precision(), b.precision());
     arb_mul(out.arb(), a.arb(), b.arb(), interval_detail::Bits(digits));
@@ -660,7 +662,7 @@ inline void Mul(real_iv_mp& out, real_iv_mp const& a, real_iv_mp const& b)
 }
 
 /// \brief out = a / b; not finite when b contains zero.
-inline void Div(real_iv_mp& out, real_iv_mp const& a, real_iv_mp const& b)
+inline void DivideInPlace(real_iv_mp& out, real_iv_mp const& a, real_iv_mp const& b)
 {
     const unsigned digits = std::max(a.precision(), b.precision());
     arb_div(out.arb(), a.arb(), b.arb(), interval_detail::Bits(digits));
@@ -668,14 +670,14 @@ inline void Div(real_iv_mp& out, real_iv_mp const& a, real_iv_mp const& b)
 }
 
 /// \brief out = -a, exactly.
-inline void Neg(real_iv_mp& out, real_iv_mp const& a)
+inline void NegateInPlace(real_iv_mp& out, real_iv_mp const& a)
 {
     arb_neg(out.arb(), a.arb());
     out.precision(a.precision());
 }
 
 /// \brief out = a + b.
-inline void Add(complex_iv_mp& out, complex_iv_mp const& a, complex_iv_mp const& b)
+inline void AddInPlace(complex_iv_mp& out, complex_iv_mp const& a, complex_iv_mp const& b)
 {
     const unsigned digits = std::max(a.precision(), b.precision());
     acb_add(out.acb(), a.acb(), b.acb(), interval_detail::Bits(digits));
@@ -683,7 +685,7 @@ inline void Add(complex_iv_mp& out, complex_iv_mp const& a, complex_iv_mp const&
 }
 
 /// \brief out = a - b.
-inline void Sub(complex_iv_mp& out, complex_iv_mp const& a, complex_iv_mp const& b)
+inline void SubtractInPlace(complex_iv_mp& out, complex_iv_mp const& a, complex_iv_mp const& b)
 {
     const unsigned digits = std::max(a.precision(), b.precision());
     acb_sub(out.acb(), a.acb(), b.acb(), interval_detail::Bits(digits));
@@ -691,7 +693,7 @@ inline void Sub(complex_iv_mp& out, complex_iv_mp const& a, complex_iv_mp const&
 }
 
 /// \brief out = a * b.
-inline void Mul(complex_iv_mp& out, complex_iv_mp const& a, complex_iv_mp const& b)
+inline void MultiplyInPlace(complex_iv_mp& out, complex_iv_mp const& a, complex_iv_mp const& b)
 {
     const unsigned digits = std::max(a.precision(), b.precision());
     acb_mul(out.acb(), a.acb(), b.acb(), interval_detail::Bits(digits));
@@ -699,7 +701,7 @@ inline void Mul(complex_iv_mp& out, complex_iv_mp const& a, complex_iv_mp const&
 }
 
 /// \brief out = a / b; not finite when b contains zero.
-inline void Div(complex_iv_mp& out, complex_iv_mp const& a, complex_iv_mp const& b)
+inline void DivideInPlace(complex_iv_mp& out, complex_iv_mp const& a, complex_iv_mp const& b)
 {
     const unsigned digits = std::max(a.precision(), b.precision());
     acb_div(out.acb(), a.acb(), b.acb(), interval_detail::Bits(digits));
@@ -707,14 +709,14 @@ inline void Div(complex_iv_mp& out, complex_iv_mp const& a, complex_iv_mp const&
 }
 
 /// \brief out = -a, exactly.
-inline void Neg(complex_iv_mp& out, complex_iv_mp const& a)
+inline void NegateInPlace(complex_iv_mp& out, complex_iv_mp const& a)
 {
     acb_neg(out.acb(), a.acb());
     out.precision(a.precision());
 }
 
 /// \brief out = a + b, with a real interval.
-inline void Add(complex_iv_mp& out, complex_iv_mp const& a, real_iv_mp const& b)
+inline void AddInPlace(complex_iv_mp& out, complex_iv_mp const& a, real_iv_mp const& b)
 {
     const unsigned digits = std::max(a.precision(), b.precision());
     acb_add_arb(out.acb(), a.acb(), b.arb(), interval_detail::Bits(digits));
@@ -722,10 +724,10 @@ inline void Add(complex_iv_mp& out, complex_iv_mp const& a, real_iv_mp const& b)
 }
 
 /// \brief out = a + b, with a real interval.
-inline void Add(complex_iv_mp& out, real_iv_mp const& a, complex_iv_mp const& b) { Add(out, b, a); }
+inline void AddInPlace(complex_iv_mp& out, real_iv_mp const& a, complex_iv_mp const& b) { AddInPlace(out, b, a); }
 
 /// \brief out = a - b, with a real interval.
-inline void Sub(complex_iv_mp& out, complex_iv_mp const& a, real_iv_mp const& b)
+inline void SubtractInPlace(complex_iv_mp& out, complex_iv_mp const& a, real_iv_mp const& b)
 {
     const unsigned digits = std::max(a.precision(), b.precision());
     acb_sub_arb(out.acb(), a.acb(), b.arb(), interval_detail::Bits(digits));
@@ -733,14 +735,14 @@ inline void Sub(complex_iv_mp& out, complex_iv_mp const& a, real_iv_mp const& b)
 }
 
 /// \brief out = a - b, with a real interval: -(b - a), the negation exact.
-inline void Sub(complex_iv_mp& out, real_iv_mp const& a, complex_iv_mp const& b)
+inline void SubtractInPlace(complex_iv_mp& out, real_iv_mp const& a, complex_iv_mp const& b)
 {
-    Sub(out, b, a);
+    SubtractInPlace(out, b, a);
     acb_neg(out.acb(), out.acb());
 }
 
 /// \brief out = a * b, with a real interval.
-inline void Mul(complex_iv_mp& out, complex_iv_mp const& a, real_iv_mp const& b)
+inline void MultiplyInPlace(complex_iv_mp& out, complex_iv_mp const& a, real_iv_mp const& b)
 {
     const unsigned digits = std::max(a.precision(), b.precision());
     acb_mul_arb(out.acb(), a.acb(), b.arb(), interval_detail::Bits(digits));
@@ -748,10 +750,10 @@ inline void Mul(complex_iv_mp& out, complex_iv_mp const& a, real_iv_mp const& b)
 }
 
 /// \brief out = a * b, with a real interval.
-inline void Mul(complex_iv_mp& out, real_iv_mp const& a, complex_iv_mp const& b) { Mul(out, b, a); }
+inline void MultiplyInPlace(complex_iv_mp& out, real_iv_mp const& a, complex_iv_mp const& b) { MultiplyInPlace(out, b, a); }
 
 /// \brief out = a / b, with a real interval; not finite when b contains zero.
-inline void Div(complex_iv_mp& out, complex_iv_mp const& a, real_iv_mp const& b)
+inline void DivideInPlace(complex_iv_mp& out, complex_iv_mp const& a, real_iv_mp const& b)
 {
     const unsigned digits = std::max(a.precision(), b.precision());
     acb_div_arb(out.acb(), a.acb(), b.arb(), interval_detail::Bits(digits));
@@ -759,62 +761,62 @@ inline void Div(complex_iv_mp& out, complex_iv_mp const& a, real_iv_mp const& b)
 }
 
 /// \brief out = a / b, with a real interval numerator; not finite when b contains zero.
-inline void Div(complex_iv_mp& out, real_iv_mp const& a, complex_iv_mp const& b)
+inline void DivideInPlace(complex_iv_mp& out, real_iv_mp const& a, complex_iv_mp const& b)
 {
-    Div(out, complex_iv_mp(a), b);
+    DivideInPlace(out, complex_iv_mp(a), b);
 }
 
 
 // ---- operators, through the in-place forms ----
 
 /// \brief Sum of two real intervals.
-inline real_iv_mp operator+(real_iv_mp const& a, real_iv_mp const& b) { real_iv_mp r; Add(r, a, b); return r; }
+inline real_iv_mp operator+(real_iv_mp const& a, real_iv_mp const& b) { real_iv_mp r; AddInPlace(r, a, b); return r; }
 /// \brief Difference of two real intervals.
-inline real_iv_mp operator-(real_iv_mp const& a, real_iv_mp const& b) { real_iv_mp r; Sub(r, a, b); return r; }
+inline real_iv_mp operator-(real_iv_mp const& a, real_iv_mp const& b) { real_iv_mp r; SubtractInPlace(r, a, b); return r; }
 /// \brief Product of two real intervals.
-inline real_iv_mp operator*(real_iv_mp const& a, real_iv_mp const& b) { real_iv_mp r; Mul(r, a, b); return r; }
+inline real_iv_mp operator*(real_iv_mp const& a, real_iv_mp const& b) { real_iv_mp r; MultiplyInPlace(r, a, b); return r; }
 /// \brief Quotient of two real intervals.
-inline real_iv_mp operator/(real_iv_mp const& a, real_iv_mp const& b) { real_iv_mp r; Div(r, a, b); return r; }
+inline real_iv_mp operator/(real_iv_mp const& a, real_iv_mp const& b) { real_iv_mp r; DivideInPlace(r, a, b); return r; }
 /// \brief Negation of a real interval, exact.
-inline real_iv_mp operator-(real_iv_mp const& a) { real_iv_mp r; Neg(r, a); return r; }
+inline real_iv_mp operator-(real_iv_mp const& a) { real_iv_mp r; NegateInPlace(r, a); return r; }
 
 /// \brief Sum of two complex intervals.
-inline complex_iv_mp operator+(complex_iv_mp const& a, complex_iv_mp const& b) { complex_iv_mp r; Add(r, a, b); return r; }
+inline complex_iv_mp operator+(complex_iv_mp const& a, complex_iv_mp const& b) { complex_iv_mp r; AddInPlace(r, a, b); return r; }
 /// \brief Difference of two complex intervals.
-inline complex_iv_mp operator-(complex_iv_mp const& a, complex_iv_mp const& b) { complex_iv_mp r; Sub(r, a, b); return r; }
+inline complex_iv_mp operator-(complex_iv_mp const& a, complex_iv_mp const& b) { complex_iv_mp r; SubtractInPlace(r, a, b); return r; }
 /// \brief Product of two complex intervals.
-inline complex_iv_mp operator*(complex_iv_mp const& a, complex_iv_mp const& b) { complex_iv_mp r; Mul(r, a, b); return r; }
+inline complex_iv_mp operator*(complex_iv_mp const& a, complex_iv_mp const& b) { complex_iv_mp r; MultiplyInPlace(r, a, b); return r; }
 /// \brief Quotient of two complex intervals.
-inline complex_iv_mp operator/(complex_iv_mp const& a, complex_iv_mp const& b) { complex_iv_mp r; Div(r, a, b); return r; }
+inline complex_iv_mp operator/(complex_iv_mp const& a, complex_iv_mp const& b) { complex_iv_mp r; DivideInPlace(r, a, b); return r; }
 /// \brief Negation of a complex interval, exact.
-inline complex_iv_mp operator-(complex_iv_mp const& a) { complex_iv_mp r; Neg(r, a); return r; }
+inline complex_iv_mp operator-(complex_iv_mp const& a) { complex_iv_mp r; NegateInPlace(r, a); return r; }
 
 /// \brief Sum of a complex and a real interval.
-inline complex_iv_mp operator+(complex_iv_mp const& a, real_iv_mp const& b) { complex_iv_mp r; Add(r, a, b); return r; }
+inline complex_iv_mp operator+(complex_iv_mp const& a, real_iv_mp const& b) { complex_iv_mp r; AddInPlace(r, a, b); return r; }
 /// \brief Sum of a real and a complex interval.
-inline complex_iv_mp operator+(real_iv_mp const& a, complex_iv_mp const& b) { complex_iv_mp r; Add(r, a, b); return r; }
+inline complex_iv_mp operator+(real_iv_mp const& a, complex_iv_mp const& b) { complex_iv_mp r; AddInPlace(r, a, b); return r; }
 /// \brief Difference of a complex and a real interval.
-inline complex_iv_mp operator-(complex_iv_mp const& a, real_iv_mp const& b) { complex_iv_mp r; Sub(r, a, b); return r; }
+inline complex_iv_mp operator-(complex_iv_mp const& a, real_iv_mp const& b) { complex_iv_mp r; SubtractInPlace(r, a, b); return r; }
 /// \brief Difference of a real and a complex interval.
-inline complex_iv_mp operator-(real_iv_mp const& a, complex_iv_mp const& b) { complex_iv_mp r; Sub(r, a, b); return r; }
+inline complex_iv_mp operator-(real_iv_mp const& a, complex_iv_mp const& b) { complex_iv_mp r; SubtractInPlace(r, a, b); return r; }
 /// \brief Product of a complex and a real interval.
-inline complex_iv_mp operator*(complex_iv_mp const& a, real_iv_mp const& b) { complex_iv_mp r; Mul(r, a, b); return r; }
+inline complex_iv_mp operator*(complex_iv_mp const& a, real_iv_mp const& b) { complex_iv_mp r; MultiplyInPlace(r, a, b); return r; }
 /// \brief Product of a real and a complex interval.
-inline complex_iv_mp operator*(real_iv_mp const& a, complex_iv_mp const& b) { complex_iv_mp r; Mul(r, a, b); return r; }
+inline complex_iv_mp operator*(real_iv_mp const& a, complex_iv_mp const& b) { complex_iv_mp r; MultiplyInPlace(r, a, b); return r; }
 /// \brief Quotient of a complex by a real interval.
-inline complex_iv_mp operator/(complex_iv_mp const& a, real_iv_mp const& b) { complex_iv_mp r; Div(r, a, b); return r; }
+inline complex_iv_mp operator/(complex_iv_mp const& a, real_iv_mp const& b) { complex_iv_mp r; DivideInPlace(r, a, b); return r; }
 /// \brief Quotient of a real by a complex interval.
-inline complex_iv_mp operator/(real_iv_mp const& a, complex_iv_mp const& b) { complex_iv_mp r; Div(r, a, b); return r; }
+inline complex_iv_mp operator/(real_iv_mp const& a, complex_iv_mp const& b) { complex_iv_mp r; DivideInPlace(r, a, b); return r; }
 
-inline real_iv_mp& real_iv_mp::operator+=(real_iv_mp const& other) { Add(*this, *this, other); return *this; }
-inline real_iv_mp& real_iv_mp::operator-=(real_iv_mp const& other) { Sub(*this, *this, other); return *this; }
-inline real_iv_mp& real_iv_mp::operator*=(real_iv_mp const& other) { Mul(*this, *this, other); return *this; }
-inline real_iv_mp& real_iv_mp::operator/=(real_iv_mp const& other) { Div(*this, *this, other); return *this; }
+inline real_iv_mp& real_iv_mp::operator+=(real_iv_mp const& other) { AddInPlace(*this, *this, other); return *this; }
+inline real_iv_mp& real_iv_mp::operator-=(real_iv_mp const& other) { SubtractInPlace(*this, *this, other); return *this; }
+inline real_iv_mp& real_iv_mp::operator*=(real_iv_mp const& other) { MultiplyInPlace(*this, *this, other); return *this; }
+inline real_iv_mp& real_iv_mp::operator/=(real_iv_mp const& other) { DivideInPlace(*this, *this, other); return *this; }
 
-inline complex_iv_mp& complex_iv_mp::operator+=(complex_iv_mp const& other) { Add(*this, *this, other); return *this; }
-inline complex_iv_mp& complex_iv_mp::operator-=(complex_iv_mp const& other) { Sub(*this, *this, other); return *this; }
-inline complex_iv_mp& complex_iv_mp::operator*=(complex_iv_mp const& other) { Mul(*this, *this, other); return *this; }
-inline complex_iv_mp& complex_iv_mp::operator/=(complex_iv_mp const& other) { Div(*this, *this, other); return *this; }
+inline complex_iv_mp& complex_iv_mp::operator+=(complex_iv_mp const& other) { AddInPlace(*this, *this, other); return *this; }
+inline complex_iv_mp& complex_iv_mp::operator-=(complex_iv_mp const& other) { SubtractInPlace(*this, *this, other); return *this; }
+inline complex_iv_mp& complex_iv_mp::operator*=(complex_iv_mp const& other) { MultiplyInPlace(*this, *this, other); return *this; }
+inline complex_iv_mp& complex_iv_mp::operator/=(complex_iv_mp const& other) { DivideInPlace(*this, *this, other); return *this; }
 
 
 // ---- arithmetic with integers, mpz_int and mpq_rational: the scalar is held exactly (a rational
@@ -873,6 +875,22 @@ interval_detail::EnableForScalar<IntervalT, S> operator/(S const& s, IntervalT c
 
 
 // ---- elementary functions: one FLINT call each, at the operand's precision ----
+
+// The functions below share their names with the C library's (::sqrt(double), ::cos(double), ...).
+// Declaring a function of one of those names in namespace bertini hides the C library's from an
+// unqualified call made inside the namespace, so `cos(x)` on a double would stop compiling
+// wherever this header is included.  These using-declarations keep such a call resolving to the
+// standard library.
+using std::sqrt;
+using std::exp;
+using std::log;
+using std::sin;
+using std::cos;
+using std::tan;
+using std::asin;
+using std::acos;
+using std::atan;
+using std::abs;
 
 /// \brief Square root; for a real ball reaching below zero, not finite.
 inline real_iv_mp sqrt(real_iv_mp const& x) { real_iv_mp r; arb_sqrt(r.arb(), x.arb(), x.bits()); r.precision(x.precision()); return r; }
@@ -1143,6 +1161,12 @@ inline std::ostream& operator<<(std::ostream& out, complex_iv_mp const& z)
 
 
 // ---- traits ----
+
+/// \brief `real_iv_mp` is an interval type.
+template <> struct IsInterval<real_iv_mp> : std::true_type {};
+
+/// \brief `complex_iv_mp` is an interval type.
+template <> struct IsInterval<complex_iv_mp> : std::true_type {};
 
 /// \brief Numeric traits for the real multiprecision interval type.
 template <> struct NumTraits<real_iv_mp>

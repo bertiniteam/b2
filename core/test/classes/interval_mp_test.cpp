@@ -322,7 +322,7 @@ BOOST_AUTO_TEST_CASE(a_result_takes_the_larger_operand_precision)
     BOOST_CHECK_EQUAL((b - a).precision(), 60u);
 
     real_iv_mp out(Q(5, 13), 90);
-    Add(out, a, b);
+    AddInPlace(out, a, b);
     BOOST_CHECK_EQUAL(out.precision(), 60u);
 
     BOOST_CHECK_EQUAL(exp(a).precision(), 30u);
@@ -383,7 +383,7 @@ BOOST_AUTO_TEST_CASE(in_place_forms_allow_the_output_to_alias_an_operand)
     const complex_iv_mp square = a * complex_iv_mp(a);
 
     complex_iv_mp aliased = a;
-    Mul(aliased, aliased, aliased);
+    MultiplyInPlace(aliased, aliased, aliased);
     BOOST_CHECK(overlaps(aliased, square));
     // (3/7 - 2/5 i)^2 = (9/49 - 4/25) - (12/35) i
     const mpq_rational square_re = Q(9, 49) - Q(4, 25);
@@ -391,7 +391,7 @@ BOOST_AUTO_TEST_CASE(in_place_forms_allow_the_output_to_alias_an_operand)
     BOOST_CHECK(contains(aliased.imag(), Q(-12, 35)));
 
     complex_iv_mp b(real_iv_mp(Q(1, 11)), real_iv_mp(Q(4, 11)));
-    Sub(b, a, b);
+    SubtractInPlace(b, a, b);
     const mpq_rational diff_re = Q(3, 7) - Q(1, 11), diff_im = Q(-2, 5) - Q(4, 11);
     BOOST_CHECK(contains(b.real(), diff_re));
     BOOST_CHECK(contains(b.imag(), diff_im));

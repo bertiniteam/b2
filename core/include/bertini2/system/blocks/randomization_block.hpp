@@ -50,6 +50,11 @@ Templated on the system type so `SystemT` stays a dependent name in the `Block` 
 System contains a Block which contains a RandomizationBlock<System> holding a shared_ptr<System>
 -- the template parameter breaks the recursive type), exactly as for `BlendBlock<SystemT>`.
 
+Over an interval type the block multiplies by an exact copy of the master matrix: each entry is
+the point it is stored as, never rounded to the working precision, so the enclosure is of the
+randomized system as it is defined.  (The multiprecision working copy is the master rounded to
+the working precision.)
+
 \note Like BlendBlock, the operand is held by shared_ptr and its mutable per-evaluation state
 (variable values) is shared across copies; per-thread tracking must Clone (the deep-clone of a
 block operand is a shared follow-up with BlendBlock).
@@ -66,6 +71,7 @@ block operand is a shared follow-up with BlendBlock).
 #include <boost/serialization/split_member.hpp>
 
 #include "bertini2/num_traits.hpp"
+#include "bertini2/interval_mp.hpp"
 #include "bertini2/eigen_extensions.hpp"
 #include "bertini2/function_tree.hpp"
 #include "bertini2/function_tree/reintern.hpp"
@@ -341,6 +347,12 @@ public:
                         wm(r, c) = coefficients_highest_precision_(r, c);
                 }
         }
+        // The interval copy stays the exact master; only the precision its entries work at moves
+        // (setting an interval's precision does not round it).
+        auto& wi = std::get<Mat<complex_iv_mp>>(coefficients_working_);
+        for (Eigen::Index r = 0; r < wi.rows(); ++r)
+            for (Eigen::Index c = 0; c < wi.cols(); ++c)
+                wi(r, c).precision(new_precision);
         // operand_ is a System: it self-aligns from the point it is evaluated at (ADR-0057)
         precision_ = new_precision;
     }
@@ -462,6 +474,9 @@ private:
 
     static bool IsZero(complex_dbl const& c) { return c == complex_dbl(0); }
     static bool IsZero(complex_mp const& c) { return c.real() == 0 && c.imag() == 0; }
+    /// Certainly zero: the exact point zero.  The interval coefficients are exact copies of the
+    /// master, so this skips exactly the entries the point types skip.
+    static bool IsZero(complex_iv_mp const& c) { return acb_is_zero(c.acb()); }
 
     /// The (signed) degree deficit of operand function j against row i's target, in group g.
     int Deficit(size_t i, size_t j, size_t g) const
@@ -550,11 +565,28 @@ private:
                 wd(r, c) = complex_dbl(M(r, c));
                 wm(r, c) = M(r, c);
             }
+        BuildIntervalWorking();
+    }
+
+    /// The interval copy of the master matrix: each entry the exact point the master holds,
+    /// working at the block's precision.  Derived from the master, so it is rebuilt after a load
+    /// rather than archived.
+    void BuildIntervalWorking() const
+    {
+        const auto& M = coefficients_highest_precision_;
+        auto& wi = std::get<Mat<complex_iv_mp>>(coefficients_working_);
+        wi.resize(M.rows(), M.cols());
+        for (Eigen::Index r = 0; r < M.rows(); ++r)
+            for (Eigen::Index c = 0; c < M.cols(); ++c)
+            {
+                wi(r, c) = complex_iv_mp(M(r, c));
+                wi(r, c).precision(precision_);
+            }
     }
 
     OperandPtr operand_;
     Mat<complex_mp> coefficients_highest_precision_;             ///< master n x N randomization matrix
-    mutable std::tuple<Mat<complex_dbl>, Mat<complex_mp>> coefficients_working_;
+    mutable std::tuple<Mat<complex_dbl>, Mat<complex_mp>, Mat<complex_iv_mp>> coefficients_working_;  ///< the working copies: double, multiprecision (the master rounded to the working precision), interval (the master exactly)
     std::vector<std::vector<int>> target_multidegrees_;            ///< n x G
     std::vector<std::vector<int>> operand_multidegrees_;           ///< N x G
     size_t num_groups_;                                            ///< G (affine variable groups)
@@ -597,6 +629,7 @@ private:
         ar & hom_vars_;
         ar & hom_var_index_;
         ar & precision_;
+        BuildIntervalWorking();  // derived from the master, not archived
     }
 
     BOOST_SERIALIZATION_SPLIT_MEMBER()

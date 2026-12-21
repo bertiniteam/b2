@@ -120,6 +120,53 @@ namespace bertini{
         throw std::runtime_error("unrecognized ConstantRecipe kind in ProduceReal<real_mp>");
     }
 
+    // The interval forms ENCLOSE the constant rather than round it.  An integer is a point.  A
+    // Complex literal is the point it is stored as, at its authored precision: the system being
+    // evaluated is the one with the numbers it holds, so the literal is not rounded to the working
+    // precision (the precision set on it afterwards governs later operations, not its value).  A
+    // rational, Pi and E are enclosed at the working precision.
+    template<>
+    complex_iv_mp ConstantRecipe::Produce<complex_iv_mp>() const {
+        const unsigned digits = ThreadPrecision();
+        switch (kind) {
+            case Kind::Integer: {
+                complex_iv_mp value(int_value);
+                value.precision(digits);
+                return value;
+            }
+            case Kind::Rational: return complex_iv_mp(real_iv_mp(rat_real, digits), real_iv_mp(rat_imag, digits));
+            case Kind::Complex: {
+                complex_iv_mp value(float_value);
+                value.precision(digits);
+                return value;
+            }
+            case Kind::Pi:       return complex_iv_mp(PiInterval(digits));
+            case Kind::E:        return complex_iv_mp(EInterval(digits));
+        }
+        throw std::runtime_error("unrecognized ConstantRecipe kind in Produce<complex_iv_mp>");
+    }
+
+    template<>
+    real_iv_mp ConstantRecipe::ProduceReal<real_iv_mp>() const {
+        const unsigned digits = ThreadPrecision();
+        switch (kind) {
+            case Kind::Integer: {
+                real_iv_mp value(int_value);
+                value.precision(digits);
+                return value;
+            }
+            case Kind::Rational: return real_iv_mp(rat_real, digits);
+            case Kind::Complex: {
+                real_iv_mp value(float_value.real());
+                value.precision(digits);
+                return value;
+            }
+            case Kind::Pi:       return PiInterval(digits);
+            case Kind::E:        return EInterval(digits);
+        }
+        throw std::runtime_error("unrecognized ConstantRecipe kind in ProduceReal<real_iv_mp>");
+    }
+
 
     // the constructor
     StraightLineProgram::StraightLineProgram(System const& sys){
@@ -192,12 +239,16 @@ namespace bertini{
         DefaultPrecision(memory_.precision_);
 
         // adjust the sizes of the memory blocks to match the number expected via compilation.
-        // All four banks (real/complex x dbl/mp) are sized to the slot count; a slot lives in exactly
-        // one bank per its NumType, so the off-type banks hold default, never-read entries for now.
+        // Every bank (real/complex x dbl/mp/interval) is sized to the slot count; a slot lives in
+        // exactly one bank per its NumType, so the off-type banks hold default, never-read entries
+        // for now.
         memory_.Get<real_dbl>().resize(program_->num_slots_);
         memory_.Get<complex_dbl>().resize(program_->num_slots_);
         memory_.Get<real_mp>().resize(program_->num_slots_);
         memory_.Get<complex_mp>().resize(program_->num_slots_);
+        memory_.Get<real_iv_mp>().resize(program_->num_slots_);
+        memory_.Get<complex_iv_mp>().resize(program_->num_slots_);
+        memory_.frozen_valid_iv_mp_precision_ = 0;  // the interval constants are filled by the first interval evaluation
 
         // downsample to get ready for evaluation
         CopyNumbersIntoMemory<complex_dbl>();
@@ -335,10 +386,18 @@ namespace bertini{
         auto& cplx = mem.Get<NumT>();
         auto& real = mem.Get<RealT>();
 
+        // The three number families, named once.  Every branch below that differs by family asks
+        // for its family by name: "not double" is two families, not one.
+        constexpr bool is_dbl = std::is_same<NumT,complex_dbl>::value;
+        constexpr bool is_mp = std::is_same<NumT,complex_mp>::value;
+        constexpr bool is_interval = IsInterval<NumT>::value;
+        static_assert(is_dbl || is_mp || std::is_same<NumT,complex_iv_mp>::value,
+            "SLPProgram::Eval has no frozen-prologue flag for this number type; give it one");
+
         // Bring the std math functions into scope so the REAL (double) path resolves them: a plain
         // double has no associated namespace, so unqualified sin/pow/... would otherwise bind to the
-        // function-tree node operators.  ADL still finds Boost's overloads for real_mp / complex_mp
-        // and std's for complex_dbl, so all four numeric types resolve correctly.
+        // function-tree node operators.  ADL still finds Boost's overloads for real_mp / complex_mp,
+        // std's for complex_dbl and the interval types' own, so every numeric type resolves correctly.
         using std::pow;  using std::sqrt; using std::log;  using std::exp;
         using std::sin;  using std::cos;  using std::tan;
         using std::asin; using std::acos; using std::atan;
@@ -347,8 +406,9 @@ namespace bertini{
         // complex in Power/sqrt/log/...).  Boost inits such a new mpc at the *thread default* precision,
         // which is not guaranteed to be the working precision on this path -- if it is 0, mpc_init2
         // aborts.  Pin the thread-local default to the working precision (thread-safe; no global write).
-        // (The old eval never constructed mp temporaries, so it didn't need this.)
-        if constexpr (!std::is_same<NumT,complex_dbl>::value)
+        // (The old eval never constructed mp temporaries, so it didn't need this.)  An interval
+        // temporary takes the thread's precision too, and the interval constants are produced at it.
+        if constexpr (!is_dbl)
             SetThreadPrecision(mem.precision_);
 
         // Re-tag a freshly written complex slot to the working precision.  Boost.Multiprecision has a
@@ -357,15 +417,17 @@ namespace bertini{
         // aborts when that slot is copied (mpc_init2 with precision 0).  Minimal bertini-free repro:
         // two operands at precision 40, `out = r / z` gives out.precision()==0.  Re-tagging restores it.
         // No-op for complex_dbl (std::complex has no precision tag), so the hot double path keeps native
-        // mixed arithmetic with zero overhead.
+        // mixed arithmetic with zero overhead.  No-op for the interval types, which have no such bug.
         auto retag = [&](size_t o){
-            if constexpr (!std::is_same<NumT,complex_dbl>::value) Precision(cplx[o], mem.precision_);
+            if constexpr (is_mp) Precision(cplx[o], mem.precision_);
         };
 
 
 #ifndef BERTINI_DISABLE_PRECISION_CHECKS
-        if (! std::is_same<NumT,complex_dbl>::value && Precision(cplx[0])!=mem.precision_){
-            throw std::runtime_error("memory and SLP are out-of-sync WRT precision");
+        if constexpr (is_mp)
+        {
+            if (Precision(cplx[0])!=mem.precision_)
+                throw std::runtime_error("memory and SLP are out-of-sync WRT precision");
         }
 #endif
 
@@ -374,13 +436,30 @@ namespace bertini{
             return;
 
         // If the frozen prologue's results are already valid for this number type (double constants
-        // never change; mpfr constants are valid while the working precision is unchanged), skip it
-        // and re-run only the live segment, reusing the frozen slots already in memory.
+        // never change; mpfr constants and interval constants are each valid while the working
+        // precision is the one they were computed at), skip it and re-run only the live segment,
+        // reusing the frozen slots already in memory.  Each family reads its own flag.
         bool frozen_valid;
-        if constexpr (std::is_same<NumT,complex_dbl>::value)
+        if constexpr (is_dbl)
             frozen_valid = mem.frozen_valid_dbl_;
-        else
+        else if constexpr (is_mp)
             frozen_valid = (mem.frozen_valid_mp_precision_ == mem.precision_);
+        else
+            frozen_valid = (mem.frozen_valid_iv_mp_precision_ == mem.precision_);
+
+        // The interval constants are filled here, by the first interval evaluation at a precision,
+        // from the exact recipes -- not by SetupMemory or precision(), so a program that is only
+        // ever evaluated at points never pays for them.
+        if constexpr (is_interval)
+        {
+            if (!frozen_valid)
+                for (auto const& c : constant_recipes_){
+                    if (slot_numtype_[c.slot] == NumType::Real)
+                        real[c.slot] = c.template ProduceReal<RealT>();
+                    else
+                        cplx[c.slot] = c.template Produce<NumT>();
+                }
+        }
 
         const size_t loop_start = frozen_valid ? first_live_instruction_ : 0;
 
@@ -393,15 +472,35 @@ namespace bertini{
         // (real * complex is ~half the work of complex * complex), promoting nothing.  `is_div` marks
         // Divide: only `real_mp / complex_mp` trips the Boost precision bug (and only when the complex
         // value's imaginary part is 0), so we re-tag exactly that branch -- mixed +,-,* need no fix-up.
-        auto binop = [&](size_t i1, size_t i2, size_t o, bool r0, bool r1, bool ro, bool is_div, auto fn){
-            if (ro)               real[o] = fn(real[i1], real[i2]);  // all-real, cheap
-            else if (!r0 && !r1)  cplx[o] = fn(cplx[i1], cplx[i2]);  // pure complex
-            else if (r0) {                                           // real (op) complex
-                cplx[o] = fn(real[i1], cplx[i2]);
-                if (is_div) retag(o);
+        //
+        // The interval types go through their in-place forms (`in_place(out, x, y)`), one FLINT
+        // call writing straight into the result slot, with no temporary ball per operation.
+        auto binop = [&](size_t i1, size_t i2, size_t o, bool r0, bool r1, bool ro, bool is_div, auto fn, auto in_place){
+            if constexpr (is_interval)
+            {
+                if (ro)               in_place(real[o], real[i1], real[i2]);
+                else if (!r0 && !r1)  in_place(cplx[o], cplx[i1], cplx[i2]);
+                else if (r0)          in_place(cplx[o], real[i1], cplx[i2]);
+                else                  in_place(cplx[o], cplx[i1], real[i2]);
             }
-            else                  cplx[o] = fn(cplx[i1], real[i2]);  // complex (op) real
+            else
+            {
+                if (ro)               real[o] = fn(real[i1], real[i2]);  // all-real, cheap
+                else if (!r0 && !r1)  cplx[o] = fn(cplx[i1], cplx[i2]);  // pure complex
+                else if (r0) {                                           // real (op) complex
+                    cplx[o] = fn(real[i1], cplx[i2]);
+                    if (is_div) retag(o);
+                }
+                else                  cplx[o] = fn(cplx[i1], real[i2]);  // complex (op) real
+            }
         };
+
+        // The in-place forms, for the interval types only; a point type never calls them (the
+        // branch above is discarded for it), so they name nothing a point type must provide.
+        auto add_in_place      = [](auto& out, auto const& x, auto const& y){ if constexpr (is_interval) AddInPlace(out, x, y); };
+        auto subtract_in_place = [](auto& out, auto const& x, auto const& y){ if constexpr (is_interval) SubtractInPlace(out, x, y); };
+        auto multiply_in_place = [](auto& out, auto const& x, auto const& y){ if constexpr (is_interval) MultiplyInPlace(out, x, y); };
+        auto divide_in_place   = [](auto& out, auto const& x, auto const& y){ if constexpr (is_interval) DivideInPlace(out, x, y); };
 
         // Type-preserving unary (result NumType == operand NumType): negate/copy/exp/sin/cos/tan/atan.
         auto un_preserve = [&](size_t i, size_t o, bool ro, auto fn){
@@ -433,10 +532,10 @@ namespace bertini{
 
             switch (op) {
 
-                case Add:      binop(a, b, c, r0, r1, ro, false, [](auto const& x, auto const& y){ return x + y; }); break;
-                case Subtract: binop(a, b, c, r0, r1, ro, false, [](auto const& x, auto const& y){ return x - y; }); break;
-                case Multiply: binop(a, b, c, r0, r1, ro, false, [](auto const& x, auto const& y){ return x * y; }); break;
-                case Divide:   binop(a, b, c, r0, r1, ro, true,  [](auto const& x, auto const& y){ return x / y; }); break;
+                case Add:      binop(a, b, c, r0, r1, ro, false, [](auto const& x, auto const& y){ return x + y; }, add_in_place); break;
+                case Subtract: binop(a, b, c, r0, r1, ro, false, [](auto const& x, auto const& y){ return x - y; }, subtract_in_place); break;
+                case Multiply: binop(a, b, c, r0, r1, ro, false, [](auto const& x, auto const& y){ return x * y; }, multiply_in_place); break;
+                case Divide:   binop(a, b, c, r0, r1, ro, true,  [](auto const& x, auto const& y){ return x / y; }, divide_in_place); break;
 
                 case Power: {
                     // general a^b (slot exponent); result is Complex, so promote any real operand to
@@ -459,7 +558,10 @@ namespace bertini{
                 // Direct, in-place (no by-value lambda): `return x` / `return -x` would mint a temporary
                 // (an allocation per op at mp); a slot-to-slot copy / negate evaluates in place.
                 case Assign:   if (ro) real[b] = real[a];  else cplx[b] = cplx[a];   break;
-                case Negate:   if (ro) real[b] = -real[a]; else cplx[b] = -cplx[a];  break;
+                case Negate:
+                    if constexpr (is_interval) { if (ro) NegateInPlace(real[b], real[a]); else NegateInPlace(cplx[b], cplx[a]); }
+                    else                       { if (ro) real[b] = -real[a]; else cplx[b] = -cplx[a]; }
+                    break;
                 case Exp:      un_preserve(a, b, ro, [](auto const& x){ return exp(x); }); break;
                 case Sin:      un_preserve(a, b, ro, [](auto const& x){ return sin(x); }); break;
                 case Cos:      un_preserve(a, b, ro, [](auto const& x){ return cos(x); }); break;
@@ -480,10 +582,12 @@ namespace bertini{
         // A full run (from instruction 0) has just refreshed the frozen prologue at this precision.
         if (!frozen_valid)
         {
-            if constexpr (std::is_same<NumT,complex_dbl>::value)
+            if constexpr (is_dbl)
                 mem.frozen_valid_dbl_ = true;
-            else
+            else if constexpr (is_mp)
                 mem.frozen_valid_mp_precision_ = mem.precision_;
+            else
+                mem.frozen_valid_iv_mp_precision_ = mem.precision_;
         }
 
         mem.is_evaluated_ = true;
@@ -491,6 +595,21 @@ namespace bertini{
 
     template void SLPProgram::Eval<complex_dbl>(SLPMemory&) const;
     template void SLPProgram::Eval<complex_mp>(SLPMemory&) const;
+    template void SLPProgram::Eval<complex_iv_mp>(SLPMemory&) const;
+
+
+    bool SLPProgram::HasTranscendentalOperation() const
+    {
+        const int beyond_the_field = Power | Exp | Log | Sqrt | TrigOperations;
+        for (size_t ii = 0; ii < instructions_.size(); )
+        {
+            const Operation op = static_cast<Operation>(instructions_[ii] & kOpcodeMask);
+            if (op & beyond_the_field)
+                return true;
+            ii += IsUnary(op) ? 3 : 4;
+        }
+        return false;
+    }
 
 
     namespace {

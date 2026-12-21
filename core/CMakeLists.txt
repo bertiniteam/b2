@@ -857,6 +857,7 @@ if (ENABLE_UNIT_TESTING)
         test/classes/precision_propagation_test.cpp
         test/classes/eigen_test.cpp
         test/classes/complex_test.cpp
+        test/classes/interval_evaluation_test.cpp
         test/classes/interval_mp_test.cpp
         test/classes/function_tree_transform.cpp
         test/classes/structural_hash_test.cpp

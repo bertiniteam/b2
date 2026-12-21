@@ -50,6 +50,7 @@ the historical API unchanged.
 
 #include "bertini2/mpfr_complex.hpp"
 #include "bertini2/mpfr_extensions.hpp"
+#include "bertini2/interval_mp.hpp"
 #include "bertini2/eigen_extensions.hpp"
 #include "bertini2/function_tree/forward_declares.hpp"
 #include "bertini2/detail/visitor.hpp"
@@ -154,9 +155,10 @@ namespace bertini {
     /**
     \brief The numeric type a memory slot holds, orthogonal to working precision (ADR-0034).
 
-    Precision (double vs multiprecision) is the Eval<NumT> template parameter; this is the ℝ/ℂ
-    axis within a precision.  A slot tagged Real lives in the real register bank (real_dbl /
-    real_mp), Complex in the complex bank (complex_dbl / complex_mp).  The compiler infers each
+    The number family (double, multiprecision, multiprecision interval) is the Eval<NumT> template
+    parameter; this is the ℝ/ℂ axis within a family.  A slot tagged Real lives in the real register
+    bank (real_dbl / real_mp / real_iv_mp), Complex in the complex bank (complex_dbl / complex_mp /
+    complex_iv_mp).  The compiler infers each
     slot's NumType from the function tree (a constant whose imaginary part is zero, an Integer, a
     Rational with zero imaginary part, Pi/E are Real; variables and the path variable are Complex;
     an operator's result is the join of its operands, escaping to Complex for ops that can leave ℝ).
@@ -316,6 +318,10 @@ namespace bertini {
 
         /// Produce the constant's value at the ambient working precision (ThreadPrecision), matching
         /// the corresponding number node's FreshEval exactly.  Definition + instantiations in the cpp.
+        ///
+        /// For an interval type the result ENCLOSES the constant: an integer and a Complex literal
+        /// are held exactly (a literal as stored, at its authored precision, never rounded to the
+        /// working precision), and a rational, Pi and E are enclosed at the working precision.
         template<typename NumT> NumT Produce() const;
 
         /// Produce just the REAL value (for a slot inferred NumType::Real).  Only valid when IsReal().
@@ -356,6 +362,11 @@ namespace bertini {
      The per-thread mutable working state of a straight-line program evaluation: the register
      file (one bank per number type), the working precision, and the freshness / frozen-prologue
      flags.  Cheap to allocate; never shared across threads (ADR-0027).
+
+     The interval banks hold nothing until the first interval evaluation, which fills their
+     constants from the exact recipes (so a program never evaluated over intervals pays only for
+     the empty slots).  They are not archived: a loaded memory sizes them and the next interval
+     evaluation fills them, so the archive is the same with and without them.
      */
     class SLPMemory{
     public:
@@ -367,20 +378,26 @@ namespace bertini {
         template<typename NumT>
         std::vector<NumT> const& Get() const { return std::get<std::vector<NumT>>(registers_); }
 
-        /// The register file (ADR-0034): one bank per (precision, NumType).  A slot lives in exactly
-        /// one bank, chosen by its NumType; the real banks are the real companions of the complex ones
-        /// (real_dbl for complex_dbl, real_mp for complex_mp).  Get<NumT>() selects a bank by type.
+        /// The register file (ADR-0034): one bank per (number family, NumType).  A slot lives in
+        /// exactly one bank, chosen by its NumType; the real banks are the real companions of the
+        /// complex ones (real_dbl for complex_dbl, real_mp for complex_mp, real_iv_mp for
+        /// complex_iv_mp).  Get<NumT>() selects a bank by type.
         mutable std::tuple< std::vector<real_dbl>, std::vector<complex_dbl>,
-                            std::vector<real_mp>,  std::vector<complex_mp> > registers_;
+                            std::vector<real_mp>,  std::vector<complex_mp>,
+                            std::vector<real_iv_mp>, std::vector<complex_iv_mp> > registers_;
 
         mutable unsigned precision_ = 16; ///< The current working number of digits.
         mutable bool is_evaluated_ = false;  ///< Whether the program has been evaluated against this memory.
 
-        // Whether the frozen prologue's results in memory are valid.  Tracked per number type: the
-        // double constants never change once computed; the mpfr constants are valid only while the
-        // working precision is unchanged.  Transient (recomputed on first eval; not serialized).
+        // Whether the frozen prologue's results in memory are valid.  Tracked per number type, each
+        // with its own flag: the double constants never change once computed; the mpfr constants
+        // and the interval constants are each valid only while the working precision is the one
+        // they were computed at.  One flag for "everything that is not double" would let an mpfr
+        // evaluation mark the interval constants valid (or the reverse) and skip the prologue that
+        // computes them.  Transient (recomputed on first eval; not serialized).
         mutable bool frozen_valid_dbl_ = false;  ///< Whether the frozen prologue's double results in memory are valid.
         mutable unsigned frozen_valid_mp_precision_ = 0;  ///< Precision at which the frozen prologue's mp results are valid (0 = none).
+        mutable unsigned frozen_valid_iv_mp_precision_ = 0;  ///< Precision at which the interval constants and the frozen prologue's interval results are valid (0 = none).
 
         friend class boost::serialization::access;
 
@@ -394,6 +411,15 @@ namespace bertini {
             ar & precision_;
             ar & is_evaluated_;
             // frozen_valid_* are transient (recomputed on first eval); not serialized.
+
+            // The interval banks are not archived (see the class documentation): a loaded memory
+            // sizes them to the slot count, and the next interval evaluation fills them.
+            if (Archive::is_loading::value)
+            {
+                const size_t num_slots = std::get<std::vector<complex_mp>>(registers_).size();
+                std::get<std::vector<real_iv_mp>>(registers_).resize(num_slots);
+                std::get<std::vector<complex_iv_mp>>(registers_).resize(num_slots);
+            }
         }
         /// \endcond
     };
@@ -445,6 +471,12 @@ namespace bertini {
         /// Exact content equality over every field ContentHash folds; disambiguates hash
         /// collisions in the program intern table.  SameContent(a,b) implies equal ContentHash.
         bool SameContent(SLPProgram const& other) const;
+
+        /// Whether the tape holds an operation outside the field operations: a general power, an
+        /// exponential, a logarithm, a square root or a trigonometric function.  Read from the tape,
+        /// not stored.  A number type that defines only the field operations (a polynomial-only
+        /// interval type) refuses a program for which this is true.
+        bool HasTranscendentalOperation() const;
 
         /**
         \brief loops through the instructions in the tape and evaluates each operation against the
@@ -945,6 +977,9 @@ namespace bertini {
         void SetupMemory();
 
         /// \brief Downsample the exact constant recipes into the working memory at number type NumT.
+        ///
+        /// For the point types only.  The interval banks are filled by the first interval evaluation
+        /// at each precision (SLPProgram::Eval), so a precision change costs them nothing.
         template<typename NumT>
         void CopyNumbersIntoMemory() const;
 
