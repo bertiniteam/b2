@@ -46,6 +46,7 @@ namespace bertini { namespace python {
 void ExportContainers();
 void ExportDetails();
 void ExportMpfr();
+void ExportInterval();
 void ExportLinalg();
 void ExportRandom();
 void ExportAllSystems();
@@ -90,6 +91,10 @@ namespace bertini
             ExportDetails();
 
             ExportMpfr();
+
+            // after ExportMpfr: the interval types are built from the mp types, and their numpy
+            // casts name the mp dtypes.  Before the systems, which return vectors of intervals.
+            ExportInterval();
 
             // after ExportMpfr: the mp types + their Eigen<->numpy converters are registered,
             // which bertini.linalg's decomposition wrappers and solve() marshalling depend on.

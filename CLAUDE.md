@@ -235,6 +235,10 @@ SuccessCode wrap(Eigen::Ref<Vec<ComplexT>> result,
 
 Single-argument bindings and read-only `Vec<T> const&` bindings are unaffected. See `docs/adr/0001-eigenpy-writable-ref-scalar-by-value.md`.
 
+### A numpy-dtype scalar class defines what it refuses (ADR-0082)
+
+Registering a class as a numpy dtype (`eigenpy::registerNewType`) makes it inherit from `numpy.generic`, and the inherited `float()`, `complex()`, `int()`, `byteswap` and ordering operators reach for casts and ufunc loops the dtype may not have: they segfault or recurse until the stack overflows (issues #348, #389; `a < b` on two intervals did the latter).  Every such class binds each of them explicitly, to convert or to raise `TypeError`.  The interval types (`python_bindings/src/interval_export.cpp`) raise for all of them: an interval is a set, with no ordering and no conversion to a number.  A new dtype also takes the hardening of `eigenpy_interaction.hpp` (owned-copy `getitem`, `HardenSetitem`, `HardenDotfunc`, `HardenCopyswap`, `slot_write` in every ufunc loop) whenever its values can own heap memory.
+
 ## Architecture Decision Records
 
 `docs/adr/` contains ADRs for load-bearing design decisions — where the *why* would not be obvious from reading the code. Check there before undoing anything that looks strange.

@@ -166,3 +166,27 @@ Boundaries by design
   does not reproduce that.)  Sort a derived real quantity: ``np.argsort(np.abs(w))``.
 * **No casts to integer types.**  ``arr.astype(int)`` fails; go through double
   explicitly if you truly want it.
+
+
+Interval arrays
+================
+
+The interval types :class:`~bertini.interval.real_iv_mp` and
+:class:`~bertini.interval.complex_iv_mp` are numpy dtypes too: a box is a plain array of
+intervals, and :meth:`System.eval <bertini.System.eval>` takes one.  An interval is a set of
+numbers and not a number, so the numpy surface is deliberately smaller than for the
+multiprecision types:
+
+* arithmetic (``+``, ``-``, ``*``, ``/``, unary minus, :func:`numpy.square`), ``@`` /
+  :func:`numpy.dot`, and the reductions built on them (:func:`numpy.sum`,
+  :func:`numpy.prod`, :func:`numpy.cumsum`): every result encloses;
+* :func:`numpy.abs` (to a real interval), :func:`numpy.conjugate`, :func:`numpy.isfinite`;
+* ``==`` / ``!=``, with the scalar meaning: *certainly* equal, both the same single point;
+* no ordering at all: ``<``, :func:`numpy.sort`, :func:`numpy.maximum` raise.
+
+Integers, ``real_mp`` and ``complex_mp`` cast to intervals safely (a point is held
+exactly), and a real interval casts safely to a complex one.  A float casts only when you
+ask with ``astype``.  Nothing casts an interval to a number: take
+:func:`bertini.interval.mid`.
+
+See the tutorial on evaluating a system over a box for what these are for.

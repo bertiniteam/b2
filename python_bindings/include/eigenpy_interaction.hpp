@@ -15,6 +15,8 @@
 #include <eigenpy/user-type.hpp>
 #include <eigenpy/ufunc.hpp>
 
+#include <bertini2/interval_mp.hpp>
+
 // this code derived from
 // https://github.com/stack-of-tasks/eigenpy/issues/365
 // where I asked about using custom types, and @jcarpent responded with a discussion
@@ -122,6 +124,35 @@ namespace eigenpy
                     mpfr_scalar = NumT(0);
                 }
                 boost::python::object m(mpfr_scalar); // owned copy — never boost::ref (see above)
+                Py_INCREF(m.ptr());
+                return m.ptr();
+            }
+        };
+
+        // The interval types (real_iv_mp, complex_iv_mp; FLINT's Arb balls).  An all-zero slot
+        // IS a valid value for them -- an exact zero at the thread's precision -- so
+        // mpfr_slot<T>::uninitialized stays false (the primary template) and nothing heals on
+        // read.  What they share with the mpfr types is everything about OWNERSHIP: a ball whose
+        // midpoint needs more than two limbs holds them on the heap, so an element handed out by
+        // reference dangles (hence the owned copy here), and numpy's memcpy of a slot aliases its
+        // limbs (hence slot_write, HardenSetitem and HardenCopyswap for these types too).
+        template <>
+        struct getitem<bertini::real_iv_mp>
+        {
+            static PyObject *run(void *data, void * /* arr */)
+            {
+                boost::python::object m(*static_cast<bertini::real_iv_mp *>(data)); // owned copy — never boost::ref
+                Py_INCREF(m.ptr());
+                return m.ptr();
+            }
+        };
+
+        template <>
+        struct getitem<bertini::complex_iv_mp>
+        {
+            static PyObject *run(void *data, void * /* arr */)
+            {
+                boost::python::object m(*static_cast<bertini::complex_iv_mp *>(data)); // owned copy — never boost::ref
                 Py_INCREF(m.ptr());
                 return m.ptr();
             }
@@ -804,6 +835,21 @@ namespace eigenpy
             if (internal::mpfr_slot<bertini::complex_mp>::uninitialized(from))
                 return {0.0, 0.0};
             return {from.real().convert_to<double>(), from.imag().convert_to<double>()};
+        }
+    };
+
+
+    // complex_mp -> complex_iv_mp: the point, exactly, both parts.  Needed because the
+    // partial specialization cast<complex_mp, To> above is written for a REAL target and
+    // keeps the real part only.
+    template <>
+    struct cast<bertini::complex_mp, bertini::complex_iv_mp>
+    {
+        static bertini::complex_iv_mp run(bertini::complex_mp const& from)
+        {
+            if (internal::mpfr_slot<bertini::complex_mp>::uninitialized(from))
+                return bertini::complex_iv_mp(0);
+            return bertini::complex_iv_mp(from);
         }
     };
 

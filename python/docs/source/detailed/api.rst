@@ -33,6 +33,7 @@ so appear in no listing here.
    algorithms
    config
    endgame
+   interval
    logging
    multiprec
    nag_algorithm

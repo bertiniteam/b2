@@ -31,6 +31,14 @@ The straight-line program (SLP, ADR-0027) is the sole evaluator of the polynomia
 - Namespace-scope `using std::sqrt;` and its kin (`exp`, `log`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `abs`) stand beside the interval overloads.  A function named `cos` declared in namespace `bertini` hides the C library's `::cos(double)` from an unqualified call inside the namespace; `cauchy.hpp` made such a call and stopped compiling when the SLP header began to include the interval header.
 - `bertini::IsInterval<T>` (in `num_traits.hpp`, specialized by an interval type's header) is how evaluation code asks whether a number type is an interval.
 
+**In Python** (`python_bindings/src/interval_export.cpp`, `python/bertini/interval/`): the two types are classes and numpy dtypes, and `System.eval` / `eval_jacobian` / `eval_time_derivative` take arrays of `complex_iv_mp`.
+
+- **The numpy registration reuses the mpfr dtypes' hardening** (`eigenpy_interaction.hpp`, ADR-0006): an owned copy from `getitem`, a zeroed slot before `setitem`, the guarded dot product and copyswap, and every ufunc loop writing its output through `slot_write`.  An all-zero slot is a valid interval (an exact zero), so nothing heals on read; what the hardening protects is ownership, because a ball above 128 bits holds its midpoint on the heap and numpy copies slots byte for byte.
+- **What an interval refuses is defined, in order to refuse.**  Once its dtype is registered a class inherits from `numpy.generic`, whose `float()`, `complex()`, `int()`, `byteswap` and ordering operators reach for casts and loops this dtype does not have; left alone, `a < b` recursed until the stack overflowed.  Each is bound to raise `TypeError`.
+- **Casts follow exactness and intent.**  Integers, `real_mp` and `complex_mp` cast to an interval safely (a point, exactly), and a real interval to a complex one.  A float casts only on request (`astype`), as it does to `real_mp`: the cast is exact, but `0.1` is not one tenth.  No cast leaves the interval types.  `cast<complex_mp, complex_iv_mp>` is a full specialization because the partial one for `complex_mp` keeps only the real part.
+- **The ufuncs are the ones that mean something for a set**: the field operations, `matmul`, `square`, `conjugate`, `absolute`, `isfinite`, and `equal` / `not_equal` with the scalar meaning (certainly equal).  No ordering loop.
+- **The interval overloads of `System.eval` are registered before the point overloads**, so Boost.Python tries them last and an array of numbers reaches the overload it always did.
+
 ## Consequences
 
 - Do not merge the constants-valid flags, and do not write `!is_same<NumT, complex_dbl>` to mean multiprecision in the SLP.  The tests `a_multiprecision_evaluation_does_not_mark_the_interval_constants_valid` and its reverse hold this.
@@ -42,3 +50,6 @@ The straight-line program (SLP, ADR-0027) is the sole evaluator of the polynomia
 - A second interval type (the double one) needs its own register banks, its own constants-valid flag and its own branch where `Eval` names families; the `static_assert` in `Eval` is where the compiler says so.
 - Evaluating over intervals at a precision other than the one the memory holds goes through `precision()`, which re-rounds every multiprecision slot.  That is the existing cost of a precision change, paid by an evaluation that did not need it; it is not on any hot path.
 - The patch, and the linear-forms, products-of-linears and blend blocks, do not evaluate over intervals yet.
+- Do not remove the refusing `__float__`, `__complex__`, `__int__`, `byteswap`, `__lt__`, `__le__`, `__gt__`, `__ge__` from the Python classes as dead code, and give a further interval type the same set.  `test_intervals_have_no_ordering` and `test_an_interval_does_not_convert_to_a_number` hold this.
+- Do not register a cast from an interval dtype to a point dtype, and do not make the float cast safe.
+- Do not move the interval `eval` overloads after the point ones.

@@ -45,9 +45,11 @@ def coerce_point_vector(value):
     """A point vector in a shape the native overloads accept.
 
     Returns the value unchanged unless it is a list/tuple, or a one-dimensional object-dtype
-    numpy array whose every entry is a number.  Converted vectors come back as a numpy array:
-    ``complex_mp`` when any entry is already multiprecision, double otherwise -- so the same call
-    reaches the multiprecision overload or the double one according to what the caller supplied.
+    numpy array whose every entry is a number or an interval.  Converted vectors come back as a
+    numpy array: ``complex_iv_mp`` when any entry is an interval (a box: the other entries become
+    the single points they are), ``complex_mp`` when any entry is already multiprecision, double
+    otherwise -- so the same call reaches the interval overload, the multiprecision one or the
+    double one according to what the caller supplied.
 
     Anything else passes through untouched, including an object array holding something other than
     numbers: widening what works must not silently reinterpret what did not.
@@ -63,16 +65,20 @@ def coerce_point_vector(value):
         The value, converted if it was a convertible vector and unchanged otherwise.
     """
     from bertini._pybertini.multiprec import complex_mp as _complex_mp, real_mp as _real_mp
+    from bertini._pybertini.interval import complex_iv_mp as _complex_iv_mp, real_iv_mp as _real_iv_mp
 
     if isinstance(value, _np.ndarray):
         if value.dtype != object or value.ndim != 1:
             return value
-        if not all(isinstance(e, (_complex_mp, _real_mp, int, float, complex)) for e in value):
+        if not all(isinstance(e, (_complex_iv_mp, _real_iv_mp, _complex_mp, _real_mp, int, float, complex))
+                   for e in value):
             return value
         value = list(value)
     elif not isinstance(value, (list, tuple)):
         return value
 
+    if any(isinstance(e, (_complex_iv_mp, _real_iv_mp)) for e in value):
+        return _np.array([e if isinstance(e, _complex_iv_mp) else _complex_iv_mp(e) for e in value])
     if any(isinstance(e, (_complex_mp, _real_mp)) for e in value):
         return _np.array([e if isinstance(e, _complex_mp) else _complex_mp(e) for e in value])
     return _np.asarray(value, dtype=complex)

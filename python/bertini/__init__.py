@@ -62,6 +62,7 @@ from . import random
 from . import parallel
 
 from . import multiprec
+from . import interval
 
 # some convenience assignments
 Variable = symbolics.Variable
@@ -80,6 +81,9 @@ from ._pybertini import request_stop, clear_stop_request, stop_requested
 
 # the multiprecision number types, hoisted to the top level (they also live in bertini.multiprec)
 from .multiprec import complex_mp, real_mp, int_mp, rational_mp
+
+# the interval types, hoisted likewise (they also live in bertini.interval)
+from .interval import complex_iv_mp, real_iv_mp
 
 # symbolic constants, ready to drop straight into expressions (bertini.E, bertini.Pi, bertini.I)
 E = symbolics.E()
@@ -193,6 +197,7 @@ __all__ = ['solve','save','load','annotate','solutions_of','provenance','recordi
            'Variable','variables','gather_variables','VariableGroup','Named','system','System',
            'jacobian','randomize','linalg','random_matrix','random_vector','random_real','random_complex','coefficient','coefficients',
            'complex_mp','real_mp','int_mp','rational_mp',
+           'complex_iv_mp','real_iv_mp','interval',
            'nag_algorithm','default_precision','max_precision','precision','is_distinct_up_to',
            'request_stop','clear_stop_request','stop_requested','ProgressReport',
            'real','imag','conj','arg','norm','is_real',
