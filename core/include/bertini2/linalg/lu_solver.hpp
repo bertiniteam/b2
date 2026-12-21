@@ -214,6 +214,77 @@ private:
     RealT acur_;                     ///< Reused scratch: current magnitude in pivot search.
 };
 
+
+/**
+ \brief Double precision: the same interface over Eigen's blocked PartialPivLU.
+
+ The primary template's elimination is a scalar triple loop.  That is the right shape in
+ multiple precision, where every operation is an MPFR call and the point is to allocate
+ nothing, but in hardware double it gives up the cache blocking and vectorization of Eigen's
+ PartialPivLU: measured, the scalar loop was 1.8 to 7 times slower than Eigen's at N = 100 and
+ N = 164, and a whole double-precision track of a 164-variable system took 1.78 s with it
+ against 0.27 s with Eigen's (medians of seven interleaved runs; same steps, endpoints within
+ 5e-15).  So in double, Factor and Solve are Eigen's, with the same partial pivoting
+ (largest magnitude in the column), the same factored-matrix layout for Factors(), and
+ Eigen's workspace kept across calls.  The factorization rounds in a different order than the
+ scalar loop, so double-precision results differ from before at the level of roundoff.
+*/
+template<>
+class PartialPivLU<complex_dbl>
+{
+public:
+    /// \brief (Re)size the workspace to hold n x n systems.  Call on a system-size change.
+    /// \param n The matrix dimension.
+    void ChangeSize(unsigned n)
+    {
+        lu_ = Eigen::PartialPivLU<Mat<complex_dbl>>(n);
+    }
+
+    /// \brief Precision is fixed in double; kept so callers can treat both scalar types alike.
+    /// \param prec The requested precision, recorded and otherwise ignored.
+    void ChangePrecision(unsigned prec) { precision_ = prec; }
+
+    /// \brief Get the precision last passed to ChangePrecision (digits).
+    unsigned precision() const { return precision_; }
+
+    /// \brief Factor A with partial pivoting; A is preserved.
+    /// \param A The square matrix to factor.
+    /// \return Success unless the factored diagonal looks near-singular / ill-conditioned.
+    MatrixSuccessCode Factor(Mat<complex_dbl> const& A)
+    {
+        lu_.compute(A);
+        return LUPartialPivotDecompositionSuccessful(lu_.matrixLU());
+    }
+
+    /// \brief Factor A with partial pivoting.  In double A is left unchanged (the primary
+    /// template's caller may not rely on A's contents afterward, so this is compatible).
+    /// \param A The square matrix to factor.
+    /// \return Success unless the factored diagonal looks near-singular / ill-conditioned.
+    MatrixSuccessCode FactorDestructive(Mat<complex_dbl> & A)
+    {
+        return Factor(A);
+    }
+
+    /// \brief Solve A x = b using the stored factors.
+    /// \tparam OutDerived The output type -- a Vec or a writable block such as K.col(stage).
+    /// \param b The right-hand side.
+    /// \param[out] x_out The solution (sized n).  A temporary expression (e.g. .col()) is fine.
+    template<typename OutDerived>
+    void Solve(Vec<complex_dbl> const& b, Eigen::MatrixBase<OutDerived> const& x_out) const
+    {
+        Eigen::MatrixBase<OutDerived>& x = const_cast<Eigen::MatrixBase<OutDerived>&>(x_out);
+        x = lu_.solve(b);
+    }
+
+    /// \brief The factored matrix (L below the diagonal, U on and above), for the caller's
+    /// LUPartialPivotDecompositionSuccessful()-style health check.
+    Mat<complex_dbl> const& Factors() const { return lu_.matrixLU(); }
+
+private:
+    Eigen::PartialPivLU<Mat<complex_dbl>> lu_;   ///< Eigen's factorization, its storage reused across calls.
+    unsigned precision_ = 0;                      ///< The precision last passed to ChangePrecision (digits).
+};
+
 } // namespace linalg
 } // namespace bertini
 
