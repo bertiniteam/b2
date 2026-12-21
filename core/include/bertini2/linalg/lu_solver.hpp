@@ -84,6 +84,7 @@ public:
         n_ = n;
         lu_.resize(n, n);   // new mp elements come up at the thread default precision
         piv_.resize(n);
+        nonzero_rows_.resize(n);
         y_.resize(n);
         rdiag_.resize(n);
         if (is_mp && precision_ != 0)   // re-establish a previously-set precision on the new storage
@@ -192,9 +193,13 @@ private:
             // in rdiag_ for Solve.  Pin it to the pivot's own precision first: during AMP the working
             // precision changes, and a reciprocal left at a stale precision would contaminate the
             // factorization (and, through the solution, trip the endgame's uniform-precision checks).
+            // An entry that is exactly zero stays zero, and is left out of the update below.
             Reciprocal(rdiag_[k], lu_(k, k));
+            unsigned num_nonzero_rows = 0;
             for (unsigned i = k + 1; i < n_; ++i)
             {
+                if (IsExactZero(lu_(i, k)))
+                    continue;
                 if constexpr (is_mp)
                 {
                     t_ = lu_(i, k) * rdiag_[k];   // into t_, then swapped in: an in-place multiply
@@ -202,18 +207,26 @@ private:
                 }
                 else
                     lu_(i, k) *= rdiag_[k];      // l_ik = a_ik * (1 / a_kk)
+                nonzero_rows_[num_nonzero_rows++] = i;
             }
 
             // rank-1 trailing-submatrix update, reusing t_ for every multiply-subtract.  The product
             // is formed as t_ = a * b, not t_ = a; t_ *= b:
             // multiplying into its own operand makes MPC allocate a temporary every time (see the
-            // file comment).
+            // file comment).  A product with an exact zero factor is exactly zero, so only the rows
+            // with l_ik != 0 and the columns with u_kj != 0 change: Jacobians of homotopies are
+            // mostly zeros, and the dense update spent most of its time subtracting them.
             for (unsigned j = k + 1; j < n_; ++j)
-                for (unsigned i = k + 1; i < n_; ++i)
+            {
+                if (IsExactZero(lu_(k, j)))
+                    continue;
+                for (unsigned r = 0; r < num_nonzero_rows; ++r)
                 {
+                    const unsigned i = nonzero_rows_[r];
                     t_ = lu_(i, k) * lu_(k, j);
                     lu_(i, j) -= t_;   // lu_(i,j) -= lu_(i,k) * lu_(k,j)
                 }
+            }
         }
         return CheckFactors();
     }
@@ -268,6 +281,17 @@ private:
             SquaredMagnitude(out, z);
         else
             out = abs(z);
+    }
+
+    /// \brief Whether both parts of z are zero, read from the sign and exponent without arithmetic.
+    /// \param z The entry.
+    /// \return true if z is exactly zero.
+    static bool IsExactZero(NumT const& z)
+    {
+        if constexpr (is_mp)
+            return mpfr_zero_p(mpc_realref(z.backend().data())) && mpfr_zero_p(mpc_imagref(z.backend().data()));
+        else
+            return z.real() == 0 && z.imag() == 0;
     }
 
     /// \brief out = |z|^2 = re^2 + im^2, by MPFR into preallocated storage (no allocation).
@@ -328,6 +352,7 @@ private:
     unsigned precision_ = 0;         ///< The current working precision (digits).
     Mat<NumT> lu_;                   ///< Factored-matrix workspace (reused across calls).
     std::vector<unsigned> piv_;      ///< Row pivots: piv_[k] is the row swapped into position k.
+    std::vector<unsigned> nonzero_rows_; ///< The rows below the pivot whose multiplier is not exactly zero, for one column.
     mutable Vec<NumT> y_;            ///< Solve scratch (permuted rhs / forward-sub result).
     mutable NumT t_;                 ///< Reused scalar scratch for multiply-subtract.
     Vec<NumT> rdiag_;                ///< Reciprocals of the pivots, from FactorInPlace, used by Solve.
