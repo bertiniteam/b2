@@ -242,8 +242,9 @@ namespace {
     }
 }
 
-// The elimination's O(N^3) multiply-subtracts must allocate nothing, so a multiprecision
-// factor+solve makes O(N^2) allocations.  Measured 7.75 N^2 at N = 60; the bound is 16 N^2.
+// A multiprecision factor+solve must make O(N^2) allocations, not O(N^3): its O(N^3)
+// multiply-subtracts must not allocate.  It is not allocation-free; measured 7.75 N^2 at
+// N = 60, and the bound is 16 N^2.
 // Forming a product in place (t_ = a; t_ *= b) makes MPC allocate a temporary for every
 // multiply: 175,395 allocations, 48.7 N^2, at this size and growing like N^3, which fails this.
 BOOST_AUTO_TEST_CASE(allocations_grow_like_n_squared)

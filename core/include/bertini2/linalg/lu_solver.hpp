@@ -26,10 +26,11 @@
  ownership check) per factorization.  For runtime-precision mpc that allocation churn is
  a large fraction of the cost and it scales with N^3.
 
- This class factors in place, reusing a single scratch scalar across the whole
- elimination, so the O(N^3) multiply-subtracts of a factorization allocate nothing.  What
- allocates is O(N^2) (measured, about 7 allocations per matrix entry per factor+solve), so
- a factorization performs O(N^2) allocations instead of Eigen's O(N^3).  It owns its
+ This class factors in place, reusing a single scratch scalar for the O(N^3)
+ multiply-subtracts.  It is NOT allocation-free: a factor+solve makes O(N^2) allocations,
+ measured 7.75 N^2 at N = 60 and 7.3 N^2 at N = 164, so the multiply-subtracts contribute
+ essentially none and the rest comes from O(N^2) work (the copy into the workspace, the row
+ swaps, the pivot search's abs; which of them is not yet located).  Eigen's makes O(N^3).  It owns its
  workspace across calls and exposes a ChangePrecision() so the owner (a Newton corrector /
  predictor) can move it up and down in precision the way the AMP tracker and endgames
  re-precision their scratch -- see NewtonCorrector::ChangePrecision.
@@ -39,7 +40,7 @@
  temporary: two allocations per multiply-subtract, 3.2 million per factor+solve at N = 164,
  and 22% of a multiprecision tracking step on a 164-variable system.  The two forms give
  the same, correctly rounded product.  A test (LU_solver/allocations_grow_like_n_squared)
- fails if the elimination allocates again.
+ fails if a factor+solve's allocations grow like N^3 again.
 */
 
 #ifndef BERTINI_LINALG_LU_SOLVER_HPP
@@ -93,7 +94,7 @@ public:
     /// \brief Get the current working precision (digits).
     unsigned precision() const { return precision_; }
 
-    /// \brief Factor a copy of A with partial pivoting; A is preserved.  O(N^2) allocations, none in the elimination.
+    /// \brief Factor a copy of A with partial pivoting; A is preserved.  O(N^2) allocations (not zero).
     /// \param A The square matrix to factor.
     /// \return Success unless the factored diagonal looks near-singular / ill-conditioned.
     MatrixSuccessCode Factor(Mat<NumT> const& A)
@@ -112,7 +113,7 @@ public:
         return code;
     }
 
-    /// \brief Solve A x = b using the stored factors.  Reuses scratch; the substitutions allocate nothing.
+    /// \brief Solve A x = b using the stored factors.  Reuses scratch.
     /// \tparam OutDerived The output type -- a Vec or a writable block such as K.col(stage).
     /// \param b The right-hand side (must be materialized storage, distinct from x).
     /// \param[out] x_out The solution (sized n).  A temporary expression (e.g. .col()) is fine.
@@ -183,10 +184,11 @@ private:
             for (unsigned i = k + 1; i < n_; ++i)
                 lu_(i, k) *= recip_;             // l_ik = a_ik * (1 / a_kk)
 
-            // rank-1 trailing-submatrix update, reusing t_ for every multiply-subtract so the
-            // whole O(N^3) sweep allocates nothing beyond the scratch scalar.  The product is
-            // formed as t_ = a * b, not t_ = a; t_ *= b: multiplying into its own operand makes
-            // MPC allocate a temporary every time (see the file comment).
+            // rank-1 trailing-submatrix update, reusing t_ for every multiply-subtract (the total
+            // allocations of a factor+solve grow like N^2, so this O(N^3) sweep contributes
+            // essentially none).  The product is formed as t_ = a * b, not t_ = a; t_ *= b:
+            // multiplying into its own operand makes MPC allocate a temporary every time (see the
+            // file comment).
             for (unsigned j = k + 1; j < n_; ++j)
                 for (unsigned i = k + 1; i < n_; ++i)
                 {
