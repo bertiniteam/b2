@@ -79,6 +79,7 @@ The arm64 macOS wheels move to macOS 15, and the fixes made since 4.0.0.
 
 ### Changed
 
+- Double-precision tracking factors its Jacobians with Eigen's blocked `PartialPivLU`.  The trackers' own LU solver is a scalar loop, written to allocate nothing in multiple precision, and in double it gave up Eigen's cache blocking and vectorization: 1.8 to 7 times slower than Eigen's at N = 100 and 164.  `linalg::PartialPivLU<complex_dbl>` is now a specialization over Eigen's, with the same interface and the same partial pivoting; multiple precision is unchanged.  A whole double-precision track of a 164-variable system takes 0.27 s instead of 1.78 s (medians of seven interleaved runs), with the same steps and an endpoint within 5e-15 of the old one: the factorization rounds in a different order, so double-precision results move at the level of roundoff.
 - The arm64 macOS wheels are built on GitHub's `macos-15` runners, and require macOS 15, as the Intel wheels already did.  The `macos-14` runner images were retired on 2026-11-02, and a wheel's minimum macOS follows the runner it is built on, since the Homebrew libraries bundled into it are built for that macOS.  The prebuilt macOS dependency tarballs are rebuilt on the same runners.
 
 ### Deprecated
