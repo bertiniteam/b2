@@ -166,6 +166,10 @@ Boundaries by design
   does not reproduce that.)  Sort a derived real quantity: ``np.argsort(np.abs(w))``.
 * **No casts to integer types.**  ``arr.astype(int)`` fails; go through double
   explicitly if you truly want it.
+* **Save with pickle, not** :func:`numpy.save`.  A slot of these dtypes holds a handle to
+  digits kept elsewhere, and ``np.save`` writes the slots as raw bytes; what
+  ``np.load`` returns is not an array of multiprecision numbers or intervals.
+  ``pickle.dump(arr, f)`` writes the values, exactly.
 
 
 Interval arrays
@@ -185,8 +189,11 @@ multiprecision types:
 * no ordering at all: ``<``, :func:`numpy.sort`, :func:`numpy.maximum` raise.
 
 Integers, ``real_mp`` and ``complex_mp`` cast to intervals safely (a point is held
-exactly), and a real interval casts safely to a complex one.  A float casts only when you
-ask with ``astype``.  Nothing casts an interval to a number: take
-:func:`bertini.interval.mid`.
+exactly), and a real interval casts safely to a complex one.  A float does not cast at
+all, not even with ``astype`` and not by assignment into a slot: build the interval from
+it with the constructor or :func:`bertini.interval.box`, which take it as the binary
+number it is.  Nothing casts an interval to a number: take :func:`bertini.interval.mid`.
+
+``np.nonzero`` and ``np.count_nonzero`` count the entries that are not *certainly* zero.
 
 See the tutorial on evaluating a system over a box for what these are for.

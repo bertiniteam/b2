@@ -36,8 +36,11 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
+// interval_mp.hpp first, on purpose: a file that meets Eigen through it must still be able to
+// archive a System (an_archived_randomized_system_evaluates_the_same_after_loading does).
 #include "bertini2/interval_mp.hpp"
 #include "bertini2/system/straight_line_program.hpp"
 #include "bertini2/system/system.hpp"
@@ -936,6 +939,629 @@ BOOST_AUTO_TEST_CASE(a_linear_forms_block_refuses)
         "interval evaluation is not yet supported for a linear-forms block");
     BOOST_CHECK_EQUAL(RefusalOf([&]{ sys.Jacobian(box); }),
         "interval evaluation is not yet supported for a linear-forms block");
+}
+
+
+BOOST_AUTO_TEST_SUITE_END()
+
+
+
+
+// Edge conditions: the ways an interval evaluation could come back wrong without saying so.
+
+namespace {
+
+// 1 / q, exactly.  The denominator must not be zero.
+Qi Inverse(Qi const& q)
+{
+    const mpq_rational n = q.re * q.re + q.im * q.im;
+    return {q.re / n, mpq_rational(-q.im / n)};
+}
+
+Qi Power(Qi const& base, unsigned exponent)
+{
+    Qi result = Q(1);
+    for (unsigned k = 0; k < exponent; ++k)
+        result = result * base;
+    return result;
+}
+
+// A box far from TheBox(): x near -3 + 2 i, y near 4 - i.  Nothing true of one is true of the other.
+const DyadicBox other_x_box{-3.03125, -3.0, 2.0, 2.03125};
+const DyadicBox other_y_box{4.0, 4.03125, -1.03125, -1.0};
+
+Vec<complex_iv_mp> TheOtherBox()
+{
+    Vec<complex_iv_mp> box(2);
+    box << other_x_box.Interval(), other_y_box.Interval();
+    return box;
+}
+
+// Whether F encloses the polynomial system's values at the grid points of two given boxes.
+bool EnclosesPolynomialValuesOver(Vec<complex_iv_mp> const& F, DyadicBox const& bx, DyadicBox const& by)
+{
+    for (int a = 0; a <= 2; ++a)
+        for (int b = 0; b <= 2; ++b)
+            for (int c = 0; c <= 2; ++c)
+                for (int d = 0; d <= 2; ++d)
+                {
+                    const auto f = PolynomialValues(bx.Point(a, b, 2), by.Point(c, d, 2));
+                    if (!Encloses(F(0), f[0]) || !Encloses(F(1), f[1]))
+                        return false;
+                }
+    return true;
+}
+
+template <typename Callable>
+std::string MessageOf(Callable&& call)
+{
+    try { call(); }
+    catch (std::exception const& e) { return e.what(); }
+    return "";
+}
+
+} // namespace
+
+
+BOOST_FIXTURE_TEST_SUITE(interval_evaluation_edges, KnownPrecision)
+
+
+// ---- an evaluation in one number type is not an evaluation in another ----
+
+BOOST_AUTO_TEST_CASE(a_multiprecision_evaluation_does_not_pass_for_an_interval_one)
+{
+    // Intervals at one box, then a NEW box is set, then the program is evaluated in complex_mp
+    // (which marks the memory "evaluated"), then the interval values are asked for.  They must be
+    // the values over the new box.  A memory that only remembers "evaluated", not "as what",
+    // hands back the first box's values: an enclosure of the wrong thing.
+    const System sys = PolynomialSystem();
+    SLP slp(sys);
+
+    slp.Eval(TheBox());
+    BOOST_REQUIRE(EnclosesPolynomialValuesOver(slp.GetFuncVals<complex_iv_mp>(), x_box, y_box));
+
+    Vec<complex_mp> point(2);
+    point << complex_mp(real_mp(1.25), real_mp(0.375)), complex_mp(real_mp(-0.875), real_mp(2.25));
+    slp.SetVariableValues(point);
+    slp.SetVariableValues(TheOtherBox());
+    slp.EvalFunctions<complex_mp>();
+
+    const Vec<complex_iv_mp> F = slp.GetFuncVals<complex_iv_mp>();
+    BOOST_CHECK(EnclosesPolynomialValuesOver(F, other_x_box, other_y_box));
+    BOOST_CHECK(!EnclosesPolynomialValuesOver(F, x_box, y_box));
+
+    const Mat<complex_iv_mp> J = slp.GetJacobian<complex_iv_mp>();
+    const auto jac = PolynomialJacobian(other_x_box.Point(1, 1, 2), other_y_box.Point(1, 1, 2));
+    BOOST_CHECK(Encloses(J(0, 0), jac[0]));
+    BOOST_CHECK(Encloses(J(1, 1), jac[3]));
+}
+
+
+BOOST_AUTO_TEST_CASE(an_interval_evaluation_does_not_pass_for_a_point_one)
+{
+    // the same trap the other way round, for both point types
+    const System sys = PolynomialSystem();
+    SLP slp(sys);
+    SLP fresh(sys);
+
+    Vec<complex_mp> point_mp(2);
+    point_mp << complex_mp(real_mp(-3.0), real_mp(2.0)), complex_mp(real_mp(4.0), real_mp(-1.0));
+    Vec<complex_dbl> point_dbl(2);
+    point_dbl << complex_dbl(-3.0, 2.0), complex_dbl(4.0, -1.0);
+
+    fresh.Eval(point_mp);
+    const Vec<complex_mp> expected_mp = fresh.GetFuncVals<complex_mp>();
+    fresh.Eval(point_dbl);
+    const Vec<complex_dbl> expected_dbl = fresh.GetFuncVals<complex_dbl>();
+
+    slp.SetVariableValues(point_mp);
+    slp.SetVariableValues(point_dbl);
+    slp.SetVariableValues(TheBox());
+    slp.EvalFunctions<complex_iv_mp>();
+
+    const Vec<complex_mp> value_mp = slp.GetFuncVals<complex_mp>();
+    const Vec<complex_dbl> value_dbl = slp.GetFuncVals<complex_dbl>();
+    for (Eigen::Index i = 0; i < 2; ++i)
+    {
+        BOOST_CHECK(value_mp(i) == expected_mp(i));
+        BOOST_CHECK(value_dbl(i) == expected_dbl(i));
+    }
+}
+
+
+// ---- nothing staged ----
+
+BOOST_AUTO_TEST_CASE(evaluating_with_no_point_staged_throws_for_every_number_type)
+{
+    // the forms that take no point use the one staged before; with none staged they read past
+    // the end of an empty vector
+    const System sys = PolynomialSystem();
+
+    BOOST_CHECK(MessageOf([&]{ sys.Eval<complex_iv_mp>(); }).find("no point has been set") != std::string::npos);
+    BOOST_CHECK(MessageOf([&]{ sys.Jacobian<complex_iv_mp>(); }).find("no point has been set") != std::string::npos);
+    BOOST_CHECK(MessageOf([&]{ sys.Eval<complex_mp>(); }).find("no point has been set") != std::string::npos);
+    BOOST_CHECK(MessageOf([&]{ sys.Eval<complex_dbl>(); }).find("no point has been set") != std::string::npos);
+    BOOST_CHECK(MessageOf([&]{ sys.Jacobian<complex_dbl>(); }).find("no point has been set") != std::string::npos);
+
+    // a point staged in one type is not a point staged in another
+    Vec<complex_mp> point(2);
+    point << complex_mp(real_mp(1.25), real_mp(0.375)), complex_mp(real_mp(-0.875), real_mp(2.25));
+    sys.SetVariables(point);
+    BOOST_CHECK_NO_THROW(sys.Eval<complex_mp>());
+    BOOST_CHECK(MessageOf([&]{ sys.Eval<complex_iv_mp>(); }).find("no point has been set") != std::string::npos);
+
+    sys.SetVariables(TheBox());
+    Mat<complex_iv_mp> J;
+    BOOST_CHECK_NO_THROW(J = sys.Jacobian<complex_iv_mp>());
+    CheckPolynomialEnclosure(sys.Eval<complex_iv_mp>(), J);
+}
+
+
+BOOST_AUTO_TEST_CASE(a_box_of_the_wrong_length_throws)
+{
+    const System sys = PolynomialSystem();
+    Vec<complex_iv_mp> short_box(1), long_box(3), empty_box(0);
+    short_box << x_box.Interval();
+    long_box << x_box.Interval(), y_box.Interval(), x_box.Interval();
+
+    BOOST_CHECK_THROW(sys.Eval(short_box), std::runtime_error);
+    BOOST_CHECK_THROW(sys.Eval(long_box), std::runtime_error);
+    BOOST_CHECK_THROW(sys.Eval(empty_box), std::runtime_error);
+    BOOST_CHECK_THROW(sys.Jacobian(short_box), std::runtime_error);
+    BOOST_CHECK_THROW(sys.Jacobian(long_box), std::runtime_error);
+}
+
+
+// ---- precision ----
+
+BOOST_AUTO_TEST_CASE(a_box_whose_entries_differ_in_precision_encloses)
+{
+    const System sys = PolynomialSystem();
+
+    bertini::DefaultPrecision(2 * working_digits);
+    const complex_iv_mp x_at_60 = x_box.Interval();
+    const complex_iv_mp y_at_60 = y_box.Interval();
+    bertini::DefaultPrecision(working_digits);
+
+    Vec<complex_iv_mp> first_is_low(2), first_is_high(2);
+    first_is_low << x_box.Interval(), y_at_60;
+    first_is_high << x_at_60, y_box.Interval();
+    BOOST_REQUIRE_EQUAL(Precision(first_is_low(0)), working_digits);
+    BOOST_REQUIRE_EQUAL(Precision(first_is_low(1)), 2 * working_digits);
+
+    CheckPolynomialEnclosure(sys.Eval(first_is_low), sys.Jacobian(first_is_low));
+    CheckPolynomialEnclosure(sys.Eval(first_is_high), sys.Jacobian(first_is_high));
+}
+
+
+BOOST_AUTO_TEST_CASE(lowering_the_precision_evaluates_at_the_lower_precision)
+{
+    // up to 60 digits and back down to 30 on one memory: the second evaluation must not keep the
+    // 60-digit constants (it would work, and report, at 60)
+    const System sys = SLP_interval::ConstantPrologueSystem();
+    SLP slp(sys);
+
+    bertini::DefaultPrecision(2 * working_digits);
+    Vec<complex_iv_mp> two_at_60(1);
+    two_at_60 << complex_iv_mp(2);
+    slp.Eval(two_at_60);
+    BOOST_REQUIRE(NarrowerThan(slp.GetFuncVals<complex_iv_mp>()(0), 1e-55));
+
+    bertini::DefaultPrecision(working_digits);
+    Vec<complex_iv_mp> two(1);
+    two << complex_iv_mp(2);
+    slp.Eval(two);
+    const complex_iv_mp at_30 = slp.GetFuncVals<complex_iv_mp>()(0);
+
+    BOOST_CHECK_EQUAL(Precision(at_30), working_digits);
+    BOOST_CHECK(overlaps(at_30, SLP_interval::TwicePiPlusTwoThirds()));
+    BOOST_CHECK(NarrowerThan(at_30, 1e-25));
+    BOOST_CHECK(!NarrowerThan(at_30, 1e-45));     // really at 30 digits
+}
+
+
+BOOST_AUTO_TEST_CASE(a_system_compiled_at_a_high_default_precision_evaluates_a_low_precision_box)
+{
+    bertini::DefaultPrecision(2 * working_digits);
+    const System sys = PolynomialSystem();
+    Vec<complex_mp> point(2);
+    point << complex_mp(real_mp(1.25), real_mp(0.375)), complex_mp(real_mp(-0.875), real_mp(2.25));
+    sys.Eval(point);                       // compiles, and leaves the memory at 60 digits
+
+    bertini::DefaultPrecision(working_digits);
+    const Vec<complex_iv_mp> box = TheBox();
+    const Vec<complex_iv_mp> F = sys.Eval(box);
+    BOOST_CHECK_EQUAL(Precision(F(0)), working_digits);
+    CheckPolynomialEnclosure(F, sys.Jacobian(box));
+}
+
+
+BOOST_AUTO_TEST_CASE(a_time_at_a_higher_precision_than_the_box_encloses)
+{
+    using bertini::node::Variable;
+    using bertini::node::Integer;
+    auto x = Variable::Make("x"), y = Variable::Make("y"), t = Variable::Make("t");
+    System sys;
+    sys.AddVariableGroup(VariableGroup{x, y});
+    sys.AddPathVariable(t);
+    sys.AddFunction(x * x * t + (Integer::Make(3) - t) * y);
+
+    const DyadicBox t_box{0.59375, 0.625, -0.15625, -0.125};
+    bertini::DefaultPrecision(2 * working_digits);
+    const complex_iv_mp time_at_60 = t_box.Interval();
+    bertini::DefaultPrecision(working_digits);
+    const Vec<complex_iv_mp> box = TheBox();
+
+    const Vec<complex_iv_mp> H = sys.Eval(box, time_at_60);
+    const Vec<complex_iv_mp> dH_dt = sys.TimeDerivative(box, time_at_60);
+    size_t misses = 0;
+    ForEachPointPair(2, [&](Qi const& xq, Qi const& yq)
+    {
+        for (int a = 0; a <= 2; ++a)
+        {
+            const Qi tq = t_box.Point(a, 2 - a, 2);
+            if (!Encloses(H(0), xq * xq * tq + (Q(3) - tq) * yq)) ++misses;
+            if (!Encloses(dH_dt(0), xq * xq - yq)) ++misses;
+        }
+    });
+    BOOST_CHECK_EQUAL(misses, 0u);
+}
+
+
+// ---- shapes and structure of the program ----
+
+BOOST_AUTO_TEST_CASE(jacobians_that_are_not_square_put_every_entry_in_its_place)
+{
+    // three functions of two variables, then one function of three
+    const System tall = Parse("function f0, f1, f2; variable_group x, y; "
+                              "f0 = x^2 + y^2 - 6; f1 = 3*x - 2*y; f2 = 2*x*y - 5;");
+    const Mat<complex_iv_mp> J_tall = tall.Jacobian(TheBox());
+    BOOST_REQUIRE_EQUAL(J_tall.rows(), 3);
+    BOOST_REQUIRE_EQUAL(J_tall.cols(), 2);
+
+    const System wide = Parse("function f; variable_group x, y, z; f = x*y^2*z^3 - 4*x*z;");
+    const DyadicBox z_box{0.4375, 0.46875, -1.21875, -1.1875};
+    Vec<complex_iv_mp> box3(3);
+    box3 << x_box.Interval(), y_box.Interval(), z_box.Interval();
+    const Mat<complex_iv_mp> J_wide = wide.Jacobian(box3);
+    BOOST_REQUIRE_EQUAL(J_wide.rows(), 1);
+    BOOST_REQUIRE_EQUAL(J_wide.cols(), 3);
+
+    size_t misses = 0;
+    ForEachPointPair(2, [&](Qi const& x, Qi const& y)
+    {
+        const std::vector<Qi> tall_truth = {Q(2) * x, Q(2) * y, Q(3), Q(-2), Q(2) * y, Q(2) * x};
+        for (Eigen::Index i = 0; i < 3; ++i)
+            for (Eigen::Index j = 0; j < 2; ++j)
+                if (!Encloses(J_tall(i, j), tall_truth[static_cast<size_t>(2 * i + j)])) ++misses;
+
+        for (int a = 0; a <= 2; ++a)
+        {
+            const Qi z = z_box.Point(a, 2 - a, 2);
+            if (!Encloses(J_wide(0, 0), y * y * z * z * z - Q(4) * z)) ++misses;
+            if (!Encloses(J_wide(0, 1), Q(2) * x * y * z * z * z)) ++misses;
+            if (!Encloses(J_wide(0, 2), Q(3) * x * y * y * z * z - Q(4) * x)) ++misses;
+        }
+    });
+    BOOST_CHECK_EQUAL(misses, 0u);
+}
+
+
+BOOST_AUTO_TEST_CASE(a_function_that_ignores_a_variable_has_an_exactly_zero_derivative)
+{
+    const System sys = Parse("function f, g; variable_group x, y; f = 7; g = 3*x^2 - 2/5;");
+    const Vec<complex_iv_mp> box = TheBox();
+    const Vec<complex_iv_mp> F = sys.Eval(box);
+    const Mat<complex_iv_mp> J = sys.Jacobian(box);
+
+    BOOST_CHECK(is_exact(F(0)));
+    BOOST_CHECK(Encloses(F(0), Q(7)));
+    for (Eigen::Index j = 0; j < 2; ++j)
+    {
+        BOOST_CHECK(is_exact(J(0, j)));
+        BOOST_CHECK(Encloses(J(0, j), Q(0)));
+    }
+    BOOST_CHECK(is_exact(J(1, 1)));
+    BOOST_CHECK(Encloses(J(1, 1), Q(0)));
+    BOOST_CHECK(Encloses(J(1, 0), Q(6) * x_box.Point(1, 2, 3)));
+}
+
+
+BOOST_AUTO_TEST_CASE(a_shared_constant_subexpression_encloses)
+{
+    const System sys = Parse("constant c; c = 3/7; function f, g; variable_group x, y; "
+                             "f = c*x + c^2*y; g = (c*x)*(c*x) - c;");
+    const Vec<complex_iv_mp> F = sys.Eval(TheBox());
+    const Qi c = Q(3, 7);
+    size_t misses = 0;
+    ForEachPointPair(2, [&](Qi const& x, Qi const& y)
+    {
+        if (!Encloses(F(0), c * x + c * c * y)) ++misses;
+        if (!Encloses(F(1), c * x * c * x - c)) ++misses;
+    });
+    BOOST_CHECK_EQUAL(misses, 0u);
+}
+
+
+BOOST_AUTO_TEST_CASE(integer_powers_high_zero_and_negative)
+{
+    const System sys = Parse("function f0, f1, f2, f3; variable_group x, y; "
+                             "f0 = x^7*y^5; f1 = x^0 + y^0; f2 = x^(-2); f3 = (x*y)^(-3);");
+    const Vec<complex_iv_mp> box = TheBox();          // away from zero
+    const Vec<complex_iv_mp> F = sys.Eval(box);
+    const Mat<complex_iv_mp> J = sys.Jacobian(box);
+
+    BOOST_CHECK(Encloses(F(1), Q(2)));
+    size_t misses = 0;
+    ForEachPointPair(2, [&](Qi const& x, Qi const& y)
+    {
+        if (!Encloses(F(0), Power(x, 7) * Power(y, 5))) ++misses;
+        if (!Encloses(F(2), Inverse(x * x))) ++misses;
+        if (!Encloses(F(3), Inverse(Power(x * y, 3)))) ++misses;
+        if (!Encloses(J(0, 0), Q(7) * Power(x, 6) * Power(y, 5))) ++misses;
+        if (!Encloses(J(2, 0), Q(-2) * Inverse(Power(x, 3)))) ++misses;
+        if (!Encloses(J(3, 1), Q(-3) * Inverse(Power(x, 3) * Power(y, 4)))) ++misses;
+    });
+    BOOST_CHECK_EQUAL(misses, 0u);
+
+    // over a box containing zero: a zeroth power is still 1, a negative power cannot be bounded
+    Vec<complex_iv_mp> around_zero(2);
+    around_zero << DyadicBox{-0.125, 0.25, -0.375, 0.0625}.Interval(), DyadicBox{-0.5, 0.125, -0.0625, 0.25}.Interval();
+    const Vec<complex_iv_mp> G = sys.Eval(around_zero);
+    BOOST_CHECK(Encloses(G(1), Q(2)));
+    BOOST_CHECK(is_finite(G(0)));
+    BOOST_CHECK(Encloses(G(0), Q(0)));
+    BOOST_CHECK(!is_finite(G(2)));
+    BOOST_CHECK(!is_finite(G(3)));
+}
+
+
+BOOST_AUTO_TEST_CASE(a_real_box_through_a_real_polynomial_has_an_exactly_zero_imaginary_part)
+{
+    // the box is a segment of the real axis: imaginary parts the exact point zero
+    const System sys = Parse("function f, g; variable_group x, y; f = x^2*y - 3*y + 7/5; g = x*y^3 + 2*x - 1/3;");
+    Vec<complex_iv_mp> real_box(2);
+    real_box << complex_iv_mp(real_iv_mp(real_mp(1.234375), real_mp(1.265625))),
+                complex_iv_mp(real_iv_mp(real_mp(-0.890625), real_mp(-0.859375)));
+
+    const Vec<complex_iv_mp> F = sys.Eval(real_box);
+    const Mat<complex_iv_mp> J = sys.Jacobian(real_box);
+    for (Eigen::Index i = 0; i < 2; ++i)
+    {
+        BOOST_CHECK(is_exact(F(i).imag()));
+        BOOST_CHECK(contains(F(i).imag(), mpq_rational(0)));
+        BOOST_CHECK(!is_exact(F(i).real()));
+        for (Eigen::Index j = 0; j < 2; ++j)
+            BOOST_CHECK(is_exact(J(i, j).imag()) && contains(J(i, j).imag(), mpq_rational(0)));
+    }
+    const Qi x = Q(5, 4), y = Q(-7, 8);
+    BOOST_CHECK(Encloses(F(0), x * x * y - Q(3) * y + Q(7, 5)));
+}
+
+
+// ---- inputs and operations that cannot be bounded ----
+
+BOOST_AUTO_TEST_CASE(a_box_that_is_not_finite_gives_values_that_are_not_finite_and_no_exception)
+{
+    const System sys = PolynomialSystem();
+    Vec<complex_iv_mp> box = TheBox();
+    box(0) = complex_iv_mp(1) / complex_iv_mp(real_iv_mp(real_mp(-1.0), real_mp(1.0)));     // everything
+    BOOST_REQUIRE(!is_finite(box(0)));
+
+    Vec<complex_iv_mp> F;
+    Mat<complex_iv_mp> J;
+    BOOST_CHECK_NO_THROW(F = sys.Eval(box));
+    BOOST_CHECK_NO_THROW(J = sys.Jacobian(box));
+    BOOST_CHECK(!is_finite(F(0)));
+    BOOST_CHECK(!is_finite(F(1)));
+    BOOST_CHECK(is_finite(J(0, 1)) == false);       // x^2 - 3 over an unbounded x
+    BOOST_CHECK(is_finite(J(1, 0)));                // y^3 + 2 - 5i does not involve x
+
+    // and the next evaluation, over a finite box, is clean again
+    CheckPolynomialEnclosure(sys.Eval(TheBox()), sys.Jacobian(TheBox()));
+}
+
+
+BOOST_AUTO_TEST_CASE(across_a_branch_cut_the_enclosure_holds_both_sides_or_is_not_finite)
+{
+    // x straddles the negative real axis, where the principal square root, logarithm and
+    // non-integer power jump.  An enclosure over the box must hold the values on BOTH sides of
+    // the jump (or admit it cannot bound them); the value on one side alone would be a lie.
+    const System sys = Parse("function f0, f1, f2; variable_group x; f0 = sqrt(x); f1 = log(x); f2 = x^(1/2) + x^(5/2);");
+    const DyadicBox cut_box{-2.25, -1.75, -0.25, 0.25};
+    Vec<complex_iv_mp> box(1);
+    box << cut_box.Interval();
+
+    const Vec<complex_iv_mp> F = sys.Eval(box);
+    const Mat<complex_iv_mp> J = sys.Jacobian(box);
+
+    bertini::DefaultPrecision(3 * working_digits);
+    SLP reference(sys);
+    size_t misses = 0;
+    const int steps = 8;
+    for (int a = 1; a < steps; ++a)
+        for (int b = 1; b < steps; ++b)
+        {
+            if (2 * b == steps)
+                continue;               // on the cut itself the principal value is a convention
+            Vec<complex_mp> point(1);
+            point << cut_box.InteriorPoint(a, b, steps);
+            reference.Eval(point);
+            const Vec<complex_mp> f = reference.GetFuncVals<complex_mp>();
+            const Mat<complex_mp> df = reference.GetJacobian<complex_mp>();
+            for (Eigen::Index i = 0; i < 3; ++i)
+            {
+                if (is_finite(F(i)) && !contains(F(i), f(i))) ++misses;
+                if (is_finite(J(i, 0)) && !contains(J(i, 0), df(i, 0))) ++misses;
+            }
+        }
+    BOOST_CHECK_EQUAL(misses, 0u);
+
+    // the two sides really differ: sqrt is near +i sqrt(2) above the cut and -i sqrt(2) below
+    BOOST_CHECK(!is_finite(F(0)) || !NarrowerThan(F(0), 1.0));
+    BOOST_TEST_MESSAGE("sqrt, log, x^(1/2)+x^(5/2) across the cut: " << F(0) << "  " << F(1) << "  " << F(2));
+}
+
+
+BOOST_AUTO_TEST_CASE(a_logarithm_of_a_box_containing_zero_is_not_finite)
+{
+    const System sys = Parse("function f; variable_group x; f = log(x)*x;");
+    Vec<complex_iv_mp> around_zero(1);
+    around_zero << DyadicBox{-0.125, 0.25, -0.375, 0.0625}.Interval();
+    BOOST_CHECK(!is_finite(sys.Eval(around_zero)(0)));
+}
+
+
+// ---- randomization with homogenizing-variable powers ----
+
+BOOST_AUTO_TEST_CASE(a_homogenized_randomized_system_encloses)
+{
+    // functions of degrees 2, 1, 2 squared down to two, then homogenized: the block multiplies
+    // each term by a power of the homogenizing variable, and its Jacobian gains a column
+    const System over = system_interval_evaluation::OverdeterminedSystem();
+    Mat<complex_mp> R(2, 3);
+    R << complex_mp(real_mp("0.3"), real_mp("-1.7")), complex_mp(real_mp("2.1"), real_mp("0.9")),  complex_mp(real_mp("-0.6"), real_mp("1.3")),
+         complex_mp(real_mp("1.9"), real_mp("0.2")),  complex_mp(real_mp("-0.4"), real_mp("-2.3")), complex_mp(real_mp("0.7"), real_mp("1.1"));
+    System randomized = over.Randomize(R);
+    randomized.Homogenize();
+    BOOST_REQUIRE_EQUAL(randomized.NumVariables(), 3u);
+
+    // the homogenizing variable gets a box too, away from 1
+    const DyadicBox h_box{0.71875, 0.75, 0.40625, 0.4375};
+    const std::vector<DyadicBox> boxes = {h_box, x_box, y_box};
+    Vec<complex_iv_mp> box(3);
+    std::vector<size_t> box_of_variable(3);
+    const auto variables = randomized.Variables();
+    for (Eigen::Index k = 0; k < 3; ++k)
+    {
+        const std::string name = variables[static_cast<size_t>(k)]->name();
+        box_of_variable[static_cast<size_t>(k)] = (name == "x") ? 1 : (name == "y") ? 2 : 0;
+        box(k) = boxes[box_of_variable[static_cast<size_t>(k)]].Interval();
+    }
+
+    const Vec<complex_iv_mp> G = randomized.Eval(box);
+    const Mat<complex_iv_mp> DG = randomized.Jacobian(box);
+    BOOST_REQUIRE_EQUAL(DG.cols(), 3);
+    for (Eigen::Index i = 0; i < G.size(); ++i)
+        BOOST_CHECK(NarrowerThan(G(i), 8.0));
+
+    // the truth to 90 digits at interior points; at 90 digits the block's matrix is R exactly
+    bertini::DefaultPrecision(3 * working_digits);
+    size_t misses = 0, checked = 0;
+    const int steps = 4;
+    for (int a = 1; a < steps; ++a)
+        for (int b = 1; b < steps; ++b)
+            for (int c = 1; c < steps; ++c)
+            {
+                Vec<complex_mp> point(3);
+                const int fraction[3] = {a, b, c};
+                for (Eigen::Index k = 0; k < 3; ++k)
+                    point(k) = boxes[box_of_variable[static_cast<size_t>(k)]].InteriorPoint(fraction[k], steps - fraction[k], steps);
+                const Vec<complex_mp> g = randomized.Eval(point);
+                const Mat<complex_mp> dg = randomized.Jacobian(point);
+                for (Eigen::Index i = 0; i < G.size(); ++i)
+                {
+                    ++checked;
+                    if (!contains(G(i), g(i))) ++misses;
+                    for (Eigen::Index j = 0; j < 3; ++j)
+                        if (!contains(DG(i, j), dg(i, j))) ++misses;
+                }
+            }
+    BOOST_CHECK(checked > 0);
+    BOOST_CHECK_EQUAL(misses, 0u);
+}
+
+
+// ---- copies, archives, threads ----
+
+BOOST_AUTO_TEST_CASE(a_copy_of_a_system_evaluates_on_its_own_memory)
+{
+    const System sys = PolynomialSystem();
+    const Vec<complex_iv_mp> first = sys.Eval(TheBox());
+
+    const System copy = sys;
+    const Vec<complex_iv_mp> from_copy = copy.Eval(TheOtherBox());
+    BOOST_CHECK(EnclosesPolynomialValuesOver(from_copy, other_x_box, other_y_box));
+
+    // the original still answers for its own box
+    const Vec<complex_iv_mp> again = sys.Eval(TheBox());
+    for (Eigen::Index i = 0; i < 2; ++i)
+        BOOST_CHECK(identical(first(i), again(i)));
+}
+
+
+BOOST_AUTO_TEST_CASE(an_archived_randomized_system_evaluates_the_same_after_loading)
+{
+    // the block's interval matrix and the program's interval registers are not archived; both
+    // are rebuilt, and must give the same enclosure
+    const System over = system_interval_evaluation::OverdeterminedSystem();
+    Mat<complex_mp> R(2, 3);
+    R << complex_mp(real_mp("0.3"), real_mp("-1.7")), complex_mp(real_mp("2.1"), real_mp("0.9")),  complex_mp(real_mp("-0.6"), real_mp("1.3")),
+         complex_mp(real_mp("1.9"), real_mp("0.2")),  complex_mp(real_mp("-0.4"), real_mp("-2.3")), complex_mp(real_mp("0.7"), real_mp("1.1"));
+    const System randomized = over.Randomize(R);
+    const Vec<complex_iv_mp> box = TheBox();
+    const Vec<complex_iv_mp> before = randomized.Eval(box);
+    const Mat<complex_iv_mp> jacobian_before = randomized.Jacobian(box);
+
+    std::stringstream archive;
+    {
+        boost::archive::text_oarchive out(archive);
+        out << randomized;
+    }
+    System loaded;
+    {
+        boost::archive::text_iarchive in(archive);
+        in >> loaded;
+    }
+
+    const Vec<complex_iv_mp> after = loaded.Eval(box);
+    const Mat<complex_iv_mp> jacobian_after = loaded.Jacobian(box);
+    BOOST_REQUIRE_EQUAL(after.size(), before.size());
+    for (Eigen::Index i = 0; i < before.size(); ++i)
+    {
+        BOOST_CHECK(identical(before(i), after(i)));
+        for (Eigen::Index j = 0; j < 2; ++j)
+            BOOST_CHECK(identical(jacobian_before(i, j), jacobian_after(i, j)));
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE(threads_evaluating_their_own_copies_agree_with_one_thread)
+{
+    // pi in the program: FLINT keeps its constants in a per-thread cache
+    const System sys = Parse("function f, g; variable_group x, y; f = pi*x^2*y - 2/3; g = x*y - pi;");
+    const Vec<complex_iv_mp> box = TheBox();
+    const Vec<complex_iv_mp> expected_values = sys.Eval(box);
+    const Mat<complex_iv_mp> expected_jacobian = sys.Jacobian(box);
+
+    const int num_threads = 4;
+    std::vector<int> disagreements(static_cast<size_t>(num_threads), 0);
+    std::vector<std::thread> threads;
+    for (int k = 0; k < num_threads; ++k)
+        threads.emplace_back([&, k]
+        {
+            bertini::SetThreadPrecision(working_digits);
+            {
+                const System mine = sys;                     // its own memory
+                for (int repeat = 0; repeat < 100; ++repeat)
+                {
+                    const Vec<complex_iv_mp> F = mine.Eval(box);
+                    const Mat<complex_iv_mp> J = mine.Jacobian(box);
+                    for (Eigen::Index i = 0; i < 2; ++i)
+                    {
+                        if (!identical(F(i), expected_values(i))) ++disagreements[static_cast<size_t>(k)];
+                        for (Eigen::Index j = 0; j < 2; ++j)
+                            if (!identical(J(i, j), expected_jacobian(i, j))) ++disagreements[static_cast<size_t>(k)];
+                    }
+                }
+            }
+            bertini::ReleaseThreadIntervalCaches();
+        });
+    for (auto& thread : threads)
+        thread.join();
+
+    for (int k = 0; k < num_threads; ++k)
+        BOOST_CHECK_EQUAL(disagreements[static_cast<size_t>(k)], 0);
 }
 
 

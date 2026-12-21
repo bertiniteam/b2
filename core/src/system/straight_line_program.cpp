@@ -432,7 +432,9 @@ namespace bertini{
 #endif
 
 
-        if (mem.is_evaluated_)
+        // Evaluated in THIS number type, at the values now set: an evaluation in another type
+        // filled other registers, and its outputs are not this type's.
+        if (mem.template IsEvaluatedAs<NumT>())
             return;
 
         // If the frozen prologue's results are already valid for this number type (double constants
@@ -591,6 +593,7 @@ namespace bertini{
         }
 
         mem.is_evaluated_ = true;
+        mem.evaluated_as_ = SLPMemory::FamilyOf<NumT>();
     }
 
     template void SLPProgram::Eval<complex_dbl>(SLPMemory&) const;

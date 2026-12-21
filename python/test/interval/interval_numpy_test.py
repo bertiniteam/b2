@@ -175,16 +175,6 @@ def test_a_real_interval_array_combines_with_a_complex_one():
     assert product[0].real.contains(q(1, 20)) and product[1].imag.contains(q(-1, 10))
 
 
-def test_floats_cast_only_when_asked():
-    floats = np.array([0.5, 0.25])
-    assert not np.can_cast(floats.dtype, np.dtype(real_iv_mp))
-    explicit = floats.astype(real_iv_mp)
-    assert explicit[0].is_exact() and explicit[0].contains(q(1, 2))
-    with pytest.raises(TypeError):
-        floats + tenths(1, 2)
-    assert np.array([0.5 + 0.25j]).astype(complex_iv_mp)[0].contains(complex_mp("0.5", "0.25"))
-
-
 def test_an_interval_array_does_not_cast_to_numbers():
     a = tenths(1, 2)
     for target in (float, complex, int, np.dtype(real_mp), np.dtype(complex_mp)):

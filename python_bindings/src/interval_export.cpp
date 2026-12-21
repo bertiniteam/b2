@@ -99,6 +99,53 @@ namespace bertini{
                 "Take .mid for its midpoint (a choice among its points), or .lower / .upper of a real interval.";
 
 
+            // The Python type names of some arguments, for a message: "(str, float)".
+            template <typename... Objects>
+            std::string TypeNames(Objects const&... objects)
+            {
+                std::string names = "(";
+                bool first = true;
+                for (PyObject* o : {objects.ptr()...})
+                {
+                    if (!first)
+                        names += ", ";
+                    names += Py_TYPE(o)->tp_name;
+                    first = false;
+                }
+                return names + ")";
+            }
+
+            // Raise a TypeError saying what `what` accepts and what it was given.  These are the
+            // last-resort overloads: registered first, so tried after every real one, they replace
+            // Boost.Python's ArgumentError (a dump of C++ signatures) with a sentence.
+            template <typename... Objects>
+            void RaiseNotAccepted(std::string const& what, std::string const& accepted, Objects const&... given)
+            {
+                const std::string message = what + " takes " + accepted + "; it was given " + TypeNames(given...) + ".";
+                PyErr_SetString(PyExc_TypeError, message.c_str());
+                boost::python::throw_error_already_set();
+            }
+
+            // An interval that is exactly a Python int of any size.
+            template <typename T>
+            T FromPythonInt(boost::python::long_ const& n)
+            {
+                int overflow = 0;
+                const long long small = PyLong_AsLongLongAndOverflow(n.ptr(), &overflow);
+                if (!overflow)
+                    return T(small);
+                const std::string digits = boost::python::extract<std::string>(boost::python::str(n));
+                return T(mpz_int(digits));
+            }
+
+            char const* const no_truth_value =
+                "the truth value of an interval is ambiguous: one that contains zero and other numbers is neither zero nor not.  "
+                "Ask x == 0 (certainly zero), x.contains(0), or x.is_exact().";
+
+            char const* const no_float_comparison =
+                "an interval is not compared with a float: 0.1 is not one tenth, so the answer would not mean what it reads as.  "
+                "Compare with an int, a real_mp, or another interval.";
+
             char const* const no_ordering =
                 "intervals have no ordering: two that overlap are neither less nor greater.  "
                 "Ask overlaps(), contains(), or compare .lower and .upper of real intervals.";
@@ -228,14 +275,12 @@ namespace bertini{
                 .def("__int__", +[](T const&) { return RaiseTypeError(no_number); }, (arg("self")), "raises TypeError: an interval does not convert to a number.")
                 .def("byteswap", +[](T const&, bool) { return RaiseTypeError("an interval has no byte order to swap"); }, (arg("self"), arg("inplace")=false), "raises TypeError: the value is a handle to digits held elsewhere, so it has no byte order.")
 
+                // No in-place operators: `a += b` rebinds a to a + b, as for any Python number,
+                // rather than changing an object that other names may share.
                 .def(self + self)
                 .def(self - self)
                 .def(self * self)
                 .def(self / self)
-                .def(self += self)
-                .def(self -= self)
-                .def(self *= self)
-                .def(self /= self)
                 .def(-self)
 
                 .def(self + other<long>())
@@ -266,13 +311,19 @@ namespace bertini{
                 .def(other<mpq_rational>() / self)
 
                 .def("__pow__", +[](T const& x, long n) { return pow(x, n); }, (arg("self"), arg("exponent")), "An integer power.")
+                // refused explicitly: numpy.generic's reflected power recurses until the stack overflows
+                .def("__rpow__", +[](T const&, boost::python::object const&) { return RaiseTypeError("a power with an interval exponent is not supported; the exponent is an int"); }, (arg("self"), arg("base")), "raises TypeError: the exponent of a power is an int.")
 
+                // a float or a Python complex, last of all (tried only if nothing below matches): refused
+                .def("__eq__", +[](T const&, std::complex<double>) -> bool { RaiseTypeError(no_float_comparison); return false; }, (arg("self"), arg("other")), "raises TypeError: an interval is not compared with a float or a complex.")
+                .def("__ne__", +[](T const&, std::complex<double>) -> bool { RaiseTypeError(no_float_comparison); return false; }, (arg("self"), arg("other")), "raises TypeError: an interval is not compared with a float or a complex.")
+                .def("__eq__", +[](T const&, double) -> bool { RaiseTypeError(no_float_comparison); return false; }, (arg("self"), arg("other")), "raises TypeError: an interval is not compared with a float.")
+                .def("__ne__", +[](T const&, double) -> bool { RaiseTypeError(no_float_comparison); return false; }, (arg("self"), arg("other")), "raises TypeError: an interval is not compared with a float.")
                 .def(self == self)
                 .def(self != self)
-                // against an integer too: without these, `x == 3` falls through to numpy's
-                // default and is False even when x is exactly 3
-                .def("__eq__", +[](T const& x, long n) { return x == T(n); }, (arg("self"), arg("other")), "Certainly equal to an integer: the interval is exactly that point.")
-                .def("__ne__", +[](T const& x, long n) { return x != T(n); }, (arg("self"), arg("other")), "Not certainly equal to an integer.")
+                // == against an integer, a multiprecision number and the other interval type is
+                // bound per class below: left to numpy's default, `x == 3` is False even when x is
+                // exactly 3, and a real interval is never equal to a complex one
 
                 // The ordering operators are defined in order to refuse.  Left undefined, the
                 // class inherits numpy.generic's, which look for a `less` loop this dtype does
@@ -282,10 +333,14 @@ namespace bertini{
                 .def("__gt__", +[](T const&, boost::python::object const&) { return RaiseTypeError(no_ordering); }, (arg("self"), arg("other")), "raises TypeError: intervals have no ordering.")
                 .def("__ge__", +[](T const&, boost::python::object const&) { return RaiseTypeError(no_ordering); }, (arg("self"), arg("other")), "raises TypeError: intervals have no ordering.")
 
-                .def("contains_interior", +[](T const& outer, T const& inner) { return contains_interior(outer, inner); }, (arg("self"), arg("inner")),
-                    "Whether `inner` lies in the interior of this interval: contained, and touching no edge.  This is the containment the Krawczyk test asks for.")
+                .def("overlaps", +[](T const&, boost::python::object const& other) -> bool { RaiseNotAccepted("overlaps", "an interval of the same type", other); return false; }, (arg("self"), arg("other")), "raises TypeError for anything that is not an interval of the same type.")
                 .def("overlaps", +[](T const& a, T const& b) { return overlaps(a, b); }, (arg("self"), arg("other")),
                     "Whether the two intervals share a point: whether they could be the same number.")
+                .def("identical", +[](T const&, boost::python::object const& other) -> bool { RaiseNotAccepted("identical", "an interval of the same type", other); return false; }, (arg("self"), arg("other")), "raises TypeError for anything that is not an interval of the same type.")
+                // numpy.generic's truth value is "not the exact zero", which calls an interval
+                // around zero true; refused, like the truth value of an array
+                .def("__bool__", +[](T const&) -> bool { RaiseTypeError(no_truth_value); return false; }, (arg("self")), "raises TypeError: the truth value of an interval is ambiguous.")
+
                 .def("is_finite", +[](T const& x) { return is_finite(x); }, (arg("self")),
                     "Whether the interval is bounded.  One that is not came from an operation that could not be bounded (a quotient by an interval containing zero, a logarithm across its branch cut); it contains every value and so says nothing.")
                 .def("is_exact", +[](T const& x) { return is_exact(x); }, (arg("self")),
@@ -293,6 +348,46 @@ namespace bertini{
                 .def("identical", +[](T const& a, T const& b) { return identical(a, b); }, (arg("self"), arg("other")),
                     "Whether the two intervals are the same set: the same midpoint and the same radius.  (== asks something else: whether both are the same single point.)")
                 ;
+            }
+
+
+            // The last-resort constructors: one, two or three arguments of any type, refused in a
+            // sentence.  Registered first, so every real constructor is tried before them.
+            template <typename T>
+            struct NotConstructible
+            {
+                static char const* name();
+                static char const* accepted();
+
+                static std::shared_ptr<T> one(boost::python::object const& a)
+                { RaiseNotAccepted(name(), accepted(), a); return nullptr; }
+                static std::shared_ptr<T> two(boost::python::object const& a, boost::python::object const& b)
+                { RaiseNotAccepted(name(), accepted(), a, b); return nullptr; }
+                static std::shared_ptr<T> three(boost::python::object const& a, boost::python::object const& b, boost::python::object const& c)
+                { RaiseNotAccepted(name(), accepted(), a, b, c); return nullptr; }
+
+                template <typename PyClass>
+                static void Define(PyClass& cl)
+                {
+                    cl
+                    .def("__init__", boost::python::make_constructor(&NotConstructible::one))
+                    .def("__init__", boost::python::make_constructor(&NotConstructible::two))
+                    .def("__init__", boost::python::make_constructor(&NotConstructible::three));
+                }
+            };
+
+            template <> char const* NotConstructible<real_iv_mp>::name() { return "real_iv_mp"; }
+            template <> char const* NotConstructible<real_iv_mp>::accepted()
+            {
+                return "an int, a real_mp, a rational_mp, a decimal string or a float; a string or a rational and a precision; "
+                       "or a lower and an upper bound as two real_mp";
+            }
+            template <> char const* NotConstructible<complex_iv_mp>::name() { return "complex_iv_mp"; }
+            template <> char const* NotConstructible<complex_iv_mp>::accepted()
+            {
+                return "an int, a real_mp, a complex_mp, a rational_mp, a real_iv_mp, a decimal string, a float or a complex; "
+                       "a real and an imaginary part as two real_iv_mp, two ints or two decimal strings; "
+                       "or a rational, a string, or two strings and a precision";
             }
 
 
@@ -308,6 +403,7 @@ namespace bertini{
                     "Points (integers, real_mp, a float) are held exactly; a decimal string or a rational is enclosed.  "
                     "There is no ordering and no conversion to a number.  == means certainly equal: both the same single point.",
                     init<>((arg("self")), "The exact zero."));
+                NotConstructible<T>::Define(cl);
                 cl
                 .def(init<double>((arg("self"), arg("value")), "The point a float is, exactly.  With caution: the float 0.1 is not one tenth, so this interval does not contain one tenth.  Use a string to enclose a decimal."))
                 .def(init<mpq_rational>((arg("self"), arg("value")), "An interval containing a rational, at the default precision."))
@@ -318,21 +414,41 @@ namespace bertini{
                 .def(init<real_mp>((arg("self"), arg("value")), "The point a real_mp is, exactly, at its precision."))
                 .def(init<mpz_int>((arg("self"), arg("value")), "An integer, exactly."))
                 .def(init<T>((arg("self"), arg("value")), "A copy."))
-                .def(init<long>((arg("self"), arg("value")), "An integer, exactly."))
+                // a Python int of any size, exactly; last, so it is tried first
+                .def("__init__", boost::python::make_constructor(+[](boost::python::long_ const& n) { return std::make_shared<T>(FromPythonInt<T>(n)); }, boost::python::default_call_policies(), (arg("value"))), "An integer of any size, exactly.")
                 ;
 
                 DefineShared<T>(cl);
 
                 cl
+                // == between a real and a complex interval, either way round
+                .def("__eq__", +[](T const& x, complex_iv_mp const& z) { return complex_iv_mp(x) == z; }, (arg("self"), arg("other")), "Certainly equal to a complex interval: both the same single point.")
+                .def("__ne__", +[](T const& x, complex_iv_mp const& z) { return complex_iv_mp(x) != z; }, (arg("self"), arg("other")), "Not certainly equal to a complex interval.")
+                .def("__eq__", +[](T const& x, real_mp const& v) { return x == T(v); }, (arg("self"), arg("other")), "Certainly equal to a number: the interval is exactly that point.")
+                .def("__ne__", +[](T const& x, real_mp const& v) { return x != T(v); }, (arg("self"), arg("other")), "Not certainly equal to a number.")
+                .def("__eq__", +[](T const& x, long n) { return x == T(n); }, (arg("self"), arg("other")), "Certainly equal to an integer: the interval is exactly that point.")
+                .def("__ne__", +[](T const& x, long n) { return x != T(n); }, (arg("self"), arg("other")), "Not certainly equal to an integer.")
+
+                .def("contains_interior", +[](T const&, boost::python::object const& inner) -> bool { RaiseNotAccepted("contains_interior", "a real_iv_mp or a real_mp", inner); return false; }, (arg("self"), arg("inner")), "raises TypeError for anything else.")
+                .def("contains_interior", +[](T const& outer, real_mp const& x) { return contains_interior(outer, T(x)); }, (arg("self"), arg("inner")), "Whether a number lies strictly inside the interval, on no edge.")
+                .def("contains_interior", +[](T const& outer, T const& inner) { return contains_interior(outer, inner); }, (arg("self"), arg("inner")),
+                    "Whether `inner` lies in the interior of this interval: contained, and touching no edge.  This is the containment the Krawczyk test asks for.")
+
                 .add_property("mid", +[](T const& x) { return mid(x); }, "The midpoint, exactly, as a real_mp.")
                 .add_property("rad", +[](T const& x) { return rad(x); }, "The radius, exactly, as a real_mp.")
                 .add_property("lower", +[](T const& x) { return lower(x); }, "The lower bound, exactly, as a real_mp.")
                 .add_property("upper", +[](T const& x) { return upper(x); }, "The upper bound, exactly, as a real_mp.")
 
+                .def("contains", +[](T const&, boost::python::object const& value) -> bool { RaiseNotAccepted("contains", "a real_iv_mp, a real_mp, a rational_mp or an int", value); return false; }, (arg("self"), arg("value")), "raises TypeError for anything else.")
                 .def("contains", +[](T const& outer, mpq_rational const& q) { return contains(outer, q); }, (arg("self"), arg("value")), "Whether the interval contains a rational.")
                 .def("contains", +[](T const& outer, real_mp const& x) { return contains(outer, x); }, (arg("self"), arg("value")), "Whether the interval contains a number.")
                 .def("contains", +[](T const& outer, T const& inner) { return contains(outer, inner); }, (arg("self"), arg("value")), "Whether the interval contains another interval, edges allowed.")
                 ;
+
+                // == is "certainly equal", and an interval can be changed in place (its precision):
+                // not something to key a dict with.  numpy.generic's hash goes by identity, which
+                // would let two intervals that compare equal land in a set twice.
+                cl.setattr("__hash__", boost::python::object());
 
                 RegisterIntervalDtype<T>();
 
@@ -341,7 +457,9 @@ namespace bertini{
                 eigenpy::registerCast<int, T>(true);
                 eigenpy::registerCast<int64_t, T>(true);
                 eigenpy::registerCast<real_mp, T>(true);     // a point, exactly
-                eigenpy::registerCast<double, T>(false);     // exact too, but 0.1 is not one tenth: ask for it
+                // No cast from a float, safe or not.  numpy uses any registered cast for an
+                // assignment, so with one `a[0] = np.float64(0.1)` stores the binary 0.1 without a
+                // word.  A float becomes an interval by the constructor, in the open.
 
                 RegisterIntervalUfuncs<T>();
                 RegisterEigenConverters<T>();
@@ -358,11 +476,14 @@ namespace bertini{
                     "Points (integers, real_mp, complex_mp, a float or a complex) are held exactly; decimal strings and rationals are enclosed.  "
                     "There is no ordering and no conversion to a number.  == means certainly equal: both the same single point.",
                     init<>((arg("self")), "The exact zero."));
+                NotConstructible<T>::Define(cl);
                 cl
                 .def("__init__", boost::python::make_constructor(+[](std::complex<double> z) { return std::make_shared<T>(z); }, boost::python::default_call_policies(), (arg("value"))), "The point a Python complex is, exactly.  With caution: 0.1 is not one tenth.")
                 .def(init<double>((arg("self"), arg("real")), "The point a float is, exactly, with zero imaginary part.  With caution: the float 0.1 is not one tenth.  Use strings to enclose a decimal."))
                 .def(init<mpq_rational>((arg("self"), arg("real")), "A box containing a rational, with zero imaginary part, at the default precision."))
                 .def(init<mpq_rational, unsigned>((arg("self"), arg("real"), arg("precision")), "A box containing a rational, with zero imaginary part, at the given precision (decimal digits)."))
+                .def("__init__", boost::python::make_constructor(+[](std::string const& re) { return std::make_shared<T>(real_iv_mp(re)); }, boost::python::default_call_policies(), (arg("real"))), "A box containing the real number a decimal string names, with zero imaginary part.")
+                .def("__init__", boost::python::make_constructor(+[](std::string const& re, unsigned digits) { return std::make_shared<T>(real_iv_mp(re, digits)); }, boost::python::default_call_policies(), (arg("real"), arg("precision"))), "A box containing the real number a decimal string names, with zero imaginary part, at the given precision (decimal digits).")
                 .def(init<std::string, std::string>((arg("self"), arg("real"), arg("imag")), "A box containing the complex number two decimal strings name, at the default precision."))
                 .def(init<std::string, std::string, unsigned>((arg("self"), arg("real"), arg("imag"), arg("precision")), "A box containing the complex number two decimal strings name, at the given precision (decimal digits)."))
                 .def(init<complex_mp>((arg("self"), arg("value")), "The point a complex_mp is, exactly, at its precision."))
@@ -371,7 +492,9 @@ namespace bertini{
                 .def(init<real_iv_mp>((arg("self"), arg("real")), "A real interval, with zero imaginary part."))
                 .def(init<mpz_int>((arg("self"), arg("real")), "An integer, exactly."))
                 .def(init<T>((arg("self"), arg("value")), "A copy."))
-                .def(init<long>((arg("self"), arg("real")), "An integer, exactly."))
+                // Python ints of any size, exactly; last, so they are tried first
+                .def("__init__", boost::python::make_constructor(+[](boost::python::long_ const& re, boost::python::long_ const& im) { return std::make_shared<T>(FromPythonInt<real_iv_mp>(re), FromPythonInt<real_iv_mp>(im)); }, boost::python::default_call_policies(), (arg("real"), arg("imag"))), "A Gaussian integer, exactly.")
+                .def("__init__", boost::python::make_constructor(+[](boost::python::long_ const& re) { return std::make_shared<T>(FromPythonInt<T>(re)); }, boost::python::default_call_policies(), (arg("real"))), "An integer of any size, exactly.")
                 ;
 
                 DefineShared<T>(cl);
@@ -386,15 +509,34 @@ namespace bertini{
                 .def(self / other<real_iv_mp>())
                 .def(other<real_iv_mp>() / self)
 
+                .def("__eq__", +[](T const& z, real_iv_mp const& x) { return z == T(x); }, (arg("self"), arg("other")), "Certainly equal to a real interval: both the same single point.")
+                .def("__ne__", +[](T const& z, real_iv_mp const& x) { return z != T(x); }, (arg("self"), arg("other")), "Not certainly equal to a real interval.")
+                .def("__eq__", +[](T const& z, complex_mp const& v) { return z == T(v); }, (arg("self"), arg("other")), "Certainly equal to a number: the box is exactly that point.")
+                .def("__ne__", +[](T const& z, complex_mp const& v) { return z != T(v); }, (arg("self"), arg("other")), "Not certainly equal to a number.")
+                .def("__eq__", +[](T const& z, long n) { return z == T(n); }, (arg("self"), arg("other")), "Certainly equal to an integer: the box is exactly that point.")
+                .def("__ne__", +[](T const& z, long n) { return z != T(n); }, (arg("self"), arg("other")), "Not certainly equal to an integer.")
+
+                .def("contains_interior", +[](T const&, boost::python::object const& inner) -> bool { RaiseNotAccepted("contains_interior", "a complex_iv_mp, a real_iv_mp or a complex_mp", inner); return false; }, (arg("self"), arg("inner")), "raises TypeError for anything else.")
+                .def("contains_interior", +[](T const& outer, complex_mp const& z) { return contains_interior(outer, T(z)); }, (arg("self"), arg("inner")), "Whether a number lies strictly inside the box, on no edge.")
+                .def("contains_interior", +[](T const& outer, real_iv_mp const& inner) { return contains_interior(outer, T(inner)); }, (arg("self"), arg("inner")), "Whether a real interval lies in the interior of the box.")
+                .def("contains_interior", +[](T const& outer, T const& inner) { return contains_interior(outer, inner); }, (arg("self"), arg("inner")),
+                    "Whether `inner` lies in the interior of this box: contained, and touching no edge.  This is the containment the Krawczyk test asks for.")
+
                 .add_property("real", +[](T const& z) { return z.real(); }, "The real part, a real_iv_mp.")
                 .add_property("imag", +[](T const& z) { return z.imag(); }, "The imaginary part, a real_iv_mp.")
                 .add_property("mid", +[](T const& z) { return mid(z); }, "The midpoint of the box, exactly, as a complex_mp.")
 
+                .def("contains", +[](T const&, boost::python::object const& value) -> bool { RaiseNotAccepted("contains", "a complex_iv_mp, a real_iv_mp, a complex_mp, a real_mp, a rational_mp or an int", value); return false; }, (arg("self"), arg("value")), "raises TypeError for anything else.")
                 .def("contains", +[](T const& outer, mpq_rational const& q) { return contains(outer, q); }, (arg("self"), arg("value")), "Whether the box contains a rational.")
                 .def("contains", +[](T const& outer, complex_mp const& z) { return contains(outer, z); }, (arg("self"), arg("value")), "Whether the box contains a number.")
                 .def("contains", +[](T const& outer, real_iv_mp const& inner) { return contains(outer, T(inner)); }, (arg("self"), arg("value")), "Whether the box contains a real interval.")
                 .def("contains", +[](T const& outer, T const& inner) { return contains(outer, inner); }, (arg("self"), arg("value")), "Whether the box contains another box, edges allowed.")
                 ;
+
+                // == is "certainly equal", and an interval can be changed in place (its precision):
+                // not something to key a dict with.  numpy.generic's hash goes by identity, which
+                // would let two intervals that compare equal land in a set twice.
+                cl.setattr("__hash__", boost::python::object());
 
                 RegisterIntervalDtype<T>();
 
@@ -405,13 +547,24 @@ namespace bertini{
                 eigenpy::registerCast<real_mp, T>(true);       // a point, exactly
                 eigenpy::registerCast<complex_mp, T>(true);    // a point, exactly, both parts
                 eigenpy::registerCast<real_iv_mp, T>(true);    // zero imaginary part
-                eigenpy::registerCast<double, T>(false);       // exact too, but 0.1 is not one tenth: ask for it
-                eigenpy::registerCast<std::complex<double>, T>(false);
+                // no cast from a float or a complex: see the real type
 
                 RegisterIntervalUfuncs<T>();
                 RegisterEigenConverters<T>();
             }
 
+
+            // Registered before the real overloads, so tried after them: anything that is not an
+            // interval is refused in a sentence.
+            void ExposeElementaryFunctionRefusals()
+            {
+                for (char const* name : {"abs", "sqrt", "exp", "log", "sin", "cos", "tan"})
+                    def(name, +[](boost::python::object const& x) -> boost::python::object
+                        {
+                            RaiseNotAccepted("this interval function", "a real_iv_mp or a complex_iv_mp (for numbers, use the functions of bertini.multiprec)", x);
+                            return boost::python::object();
+                        }, (arg("x")), "raises TypeError for anything that is not an interval.");
+            }
 
             template <typename T>
             void ExposeElementaryFunctions()
@@ -423,6 +576,25 @@ namespace bertini{
                 def("sin",  +[](T const& x) { return sin(x); },  (arg("x")), "An interval containing the sine of every point of x.");
                 def("cos",  +[](T const& x) { return cos(x); },  (arg("x")), "An interval containing the cosine of every point of x.");
                 def("tan",  +[](T const& x) { return tan(x); },  (arg("x")), "An interval containing the tangent of every point of x.");
+            }
+
+
+            // Precision of whole vectors and matrices, as bertini.multiprec.precision does for the
+            // mp types.  The setter returns a copy: eigenpy marshals these arrays by copy, so
+            // nothing written to the argument would reach the caller's numpy buffer.  These are
+            // also the only bound functions that take a vector or a matrix of real intervals, or
+            // a matrix of complex ones, so they are what the converter tests go through.
+            template <typename T>
+            void ExposeContainerPrecision()
+            {
+                def("precision", +[](Mat<T> const& m) { return bertini::Precision(m); },
+                    (arg("container")), "The precision, in digits, of a matrix of intervals (that of its first entry).");
+                def("precision", +[](Vec<T> const& v) { return bertini::Precision(v); },
+                    (arg("container")), "The precision, in digits, of a vector of intervals (that of its first entry).");
+                def("precision", +[](Mat<T> m, unsigned digits) { bertini::Precision(m, digits); return m; },
+                    (arg("container"), arg("digits")), "A copy of the matrix with every entry working at `digits` of precision.  No entry is rounded.");
+                def("precision", +[](Vec<T> v, unsigned digits) { bertini::Precision(v, digits); return v; },
+                    (arg("container"), arg("digits")), "A copy of the vector with every entry working at `digits` of precision.  No entry is rounded.");
             }
 
         } // namespace
@@ -442,7 +614,11 @@ namespace bertini{
             ExposeRealInterval();
             ExposeComplexInterval();
 
+            ExposeContainerPrecision<complex_iv_mp>();
+            ExposeContainerPrecision<real_iv_mp>();
+
             // complex first, so that a real interval reaches the real overload (last registered is tried first)
+            ExposeElementaryFunctionRefusals();
             ExposeElementaryFunctions<complex_iv_mp>();
             ExposeElementaryFunctions<real_iv_mp>();
         }

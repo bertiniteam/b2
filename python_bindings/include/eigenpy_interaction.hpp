@@ -186,10 +186,20 @@ namespace eigenpy
         {
             static inline PyArray_SetItemFunc *original = nullptr;
 
+            // A REFUSED assignment must leave the slot as it was.  The original setitem can fail
+            // (a float or a string offered to a dtype that takes neither, an integer too big for
+            // it): it returns nonzero with a Python error set, having written nothing.  Zeroing
+            // first and returning would turn `a[0] = "oops"` into "raise, and also set a[0] to
+            // zero".  So the slot's bytes are kept and put back on failure.
             static int run(PyObject *src_obj, void *dest_ptr, void *array)
             {
+                unsigned char kept[sizeof(NumT)];
+                std::memcpy(kept, dest_ptr, sizeof(NumT));
                 std::memset(dest_ptr, 0, sizeof(NumT));
-                return original(src_obj, dest_ptr, array);
+                const int status = original(src_obj, dest_ptr, array);
+                if (status != 0)
+                    std::memcpy(dest_ptr, kept, sizeof(NumT));
+                return status;
             }
         };
 

@@ -223,6 +223,7 @@ namespace bertini {
             if (!is_differentiated_)
                 Differentiate();   // syncs + (for the polynomial block) compiles the SLP
 
+            RequireStagedPoint<T>();
             EvalBlocksInPlace<T>(function_values);
             if (IsPatched())
             {
@@ -427,6 +428,7 @@ namespace bertini {
             if (!is_differentiated_)
                 Differentiate();
 
+            RequireStagedPoint<T>();
             JacobianBlocksInPlace<T>(J);
             if (IsPatched())
             {
@@ -714,6 +716,7 @@ namespace bertini {
             if (!is_differentiated_)
                 Differentiate();
 
+            RequireStagedPoint<T>();
             TimeDerivBlocksInPlace<T>(ds_dt);
             // the patch doesn't move with time.  derivatives 0.
             if (IsPatched())
@@ -2317,6 +2320,18 @@ namespace bertini {
                 auto const& staged = std::get<Vec<Scalar> >(current_variable_values_);
                 Precision(result, staged.size() ? Precision(staged) : DefaultPrecision());
             }
+        }
+
+        /// \brief Refuse to evaluate at "the point already set" when none has been set in number type T.
+        ///
+        /// The evaluation forms that take no point use the one staged by SetVariables (or by an
+        /// evaluation that was given one), and each number type has its own.  Without this check
+        /// a call with nothing staged in T read past the end of an empty vector.
+        template <typename T>
+        void RequireStagedPoint() const
+        {
+            if (std::get<Vec<T> >(current_variable_values_).size() != static_cast<Eigen::Index>(NumVariables()))
+                throw std::runtime_error("no point has been set for this number type: pass the variable values to the evaluation, or call SetVariables first");
         }
 
         /// \brief Refuse to evaluate a block over an interval type it does not evaluate over.

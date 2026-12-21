@@ -102,7 +102,7 @@ An interval is a set, not a number.  It has no ordering, and it does not turn in
     refused
     refused
 
-To get a number out, take the midpoint with ``mid``, knowing it is one point among many.  ``==`` asks whether two intervals are *certainly* equal, which is only so when both are the same single point; to ask whether they *could* be the same number, use ``overlaps``.
+To get a number out, take the midpoint with ``mid``, knowing it is one point among many.  ``==`` asks whether two intervals are *certainly* equal, which is only so when both are the same single point; to ask whether they *could* be the same number, use ``overlaps``.  For the same reason an interval has no truth value (``if x:`` raises) and cannot be a dictionary key.
 
 .. testcode::
 
@@ -299,7 +299,7 @@ Both interval types are numpy dtypes, so a box is an ordinary array and the arit
     complex_iv_mp (2,)
     [True, True]
 
-Integers and multiprecision numbers convert to intervals without asking, because the conversion is exact.  Floats convert only when you ask with ``astype``, for the reason given at the top: ``0.1`` is not one tenth.  Nothing converts an interval back to a number.
+Integers and multiprecision numbers convert to intervals without asking, because the conversion is exact.  A float never converts on its own, for the reason given at the top: ``0.1`` is not one tenth.  Pass it to the constructor, or to :func:`~bertini.interval.box`, where it is taken as the binary number it is.  Nothing converts an interval back to a number.
 
 What evaluates over intervals
 ===============================

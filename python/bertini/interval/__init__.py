@@ -48,12 +48,24 @@ from bertini._pybertini.interval import abs, sqrt, exp, log, sin, cos, tan   # n
 from bertini._pybertini.multiprec import real_mp as _real_mp, complex_mp as _complex_mp
 
 __all__ = ['real_iv_mp', 'complex_iv_mp',
-           'box', 'mid', 'rad', 'is_finite', 'contains', 'contains_interior', 'overlaps',
+           'precision', 'box', 'mid', 'rad', 'is_finite', 'contains', 'contains_interior', 'overlaps',
            'abs', 'sqrt', 'exp', 'log', 'sin', 'cos', 'tan']
 
 
 def _is_interval(value):
     return isinstance(value, (real_iv_mp, complex_iv_mp))
+
+
+def _intervals(value, asked_by):
+    """``value`` as an interval or an array of intervals, or a TypeError naming who asked."""
+    value = _as_array(value)
+    if isinstance(value, _np.ndarray):
+        if value.dtype in (_np.dtype(real_iv_mp), _np.dtype(complex_iv_mp)):
+            return value
+        raise TypeError(f"{asked_by} takes an interval or an array of intervals, not an array of {value.dtype}")
+    if _is_interval(value):
+        return value
+    raise TypeError(f"{asked_by} takes an interval or an array of intervals, not a {type(value).__name__}")
 
 
 def _elementwise(function, dtype, first, *rest):
@@ -103,6 +115,9 @@ def _radius_as_real_mp(radius):
         value = _real_mp(repr(float(radius)))
     else:
         raise TypeError(f"a radius is a real_mp, an int, a decimal string or a float, not a {type(radius).__name__}")
+    infinity = _real_mp("inf")
+    if value != value or value == infinity or value == -infinity:      # value != value: not a number
+        raise ValueError("a radius is a finite number")
     if value < 0:
         raise ValueError("a radius is not negative")
     return value
@@ -161,7 +176,7 @@ def mid(x):
     real_mp, complex_mp or numpy.ndarray
         ``real_mp`` for a real interval, ``complex_mp`` for a box; an array of them for an array.
     """
-    x = _as_array(x)
+    x = _intervals(x, "mid")
     if isinstance(x, _np.ndarray):
         dtype = _real_mp if x.dtype == _np.dtype(real_iv_mp) else _complex_mp
         return _elementwise(lambda e: e.mid, dtype, x)
@@ -192,7 +207,7 @@ def rad(x):
     real_mp or numpy.ndarray
         The radius; for an array, an array of ``real_mp`` of the same shape.
     """
-    return _elementwise(_one_radius, _real_mp, _as_array(x))
+    return _elementwise(_one_radius, _real_mp, _intervals(x, "rad"))
 
 
 def is_finite(x):
@@ -212,7 +227,7 @@ def is_finite(x):
     bool or numpy.ndarray
         For an array, a boolean array of the same shape.
     """
-    x = _as_array(x)
+    x = _intervals(x, "is_finite")
     if isinstance(x, _np.ndarray):
         return _np.isfinite(x)
     return x.is_finite()
@@ -236,7 +251,7 @@ def contains(outer, inner):
     bool or numpy.ndarray
         For an array, a boolean array of the same shape.
     """
-    return _elementwise(lambda o, i: o.contains(i), bool, _as_array(outer), _as_array(inner))
+    return _elementwise(lambda o, i: o.contains(i), bool, _intervals(outer, "contains"), _as_array(inner))
 
 
 def contains_interior(outer, inner):
@@ -249,15 +264,15 @@ def contains_interior(outer, inner):
     ----------
     outer : real_iv_mp, complex_iv_mp, or an array of either
         The containing interval or intervals.
-    inner : an interval of the same type, or an array of them
-        The interval or intervals asked about.
+    inner : an interval, a multiprecision number, or an array of either
+        What is asked about.  A number is strictly inside when it lies on no edge.
 
     Returns
     -------
     bool or numpy.ndarray
         For an array, a boolean array of the same shape.
     """
-    return _elementwise(lambda o, i: o.contains_interior(i), bool, _as_array(outer), _as_array(inner))
+    return _elementwise(lambda o, i: o.contains_interior(i), bool, _intervals(outer, "contains_interior"), _as_array(inner))
 
 
 def overlaps(a, b):
@@ -277,4 +292,49 @@ def overlaps(a, b):
     bool or numpy.ndarray
         For an array, a boolean array of the same shape.
     """
-    return _elementwise(lambda x, y: x.overlaps(y), bool, _as_array(a), _as_array(b))
+    return _elementwise(lambda x, y: x.overlaps(y), bool, _intervals(a, "overlaps"), _as_array(b))
+
+
+def precision(x, digits=None):
+    """The working precision of an interval or an array of intervals, or a copy at another one.
+
+    ``precision(x)`` reads it; for an array, that of its first entry.  ``precision(x, digits)``
+    returns a copy whose every entry works at ``digits``; the argument is left as it is.
+
+    The precision of an interval is what later operations on it round to (outward).  Changing it
+    rounds nothing: every entry of the copy is the same set as before.
+
+    Parameters
+    ----------
+    x : real_iv_mp, complex_iv_mp, or an array of either
+        The interval or intervals.
+    digits : int, optional
+        The precision to give the copy, in decimal digits.  Omit to read the precision.
+
+    Returns
+    -------
+    int, an interval, or numpy.ndarray
+        The precision when ``digits`` is omitted; otherwise the copy, of the shape of ``x``.
+
+    Raises
+    ------
+    ValueError
+        Reading the precision of an empty array, which has none.
+    """
+    x = _intervals(x, "precision")
+    if not isinstance(x, _np.ndarray):
+        if digits is None:
+            return x.precision
+        result = type(x)(x)
+        result.precision = digits
+        return result
+    if x.size == 0:
+        if digits is None:
+            raise ValueError("an empty array has no precision")
+        return x.copy()
+    if digits is None:
+        return x.flat[0].precision
+    if x.ndim in (1, 2):
+        # through Eigen; the reshape undoes eigenpy's habit of flattening a one-row matrix
+        return _np.asarray(_native.precision(x, digits)).reshape(x.shape)
+    return _elementwise(lambda e: precision(e, digits), x.dtype, x)

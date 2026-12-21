@@ -85,10 +85,13 @@ certainly equal (both the same single point), and `!=` its negation, not certain
 #include <boost/serialization/split_member.hpp>
 #include <boost/serialization/string.hpp>
 
-#include <Eigen/Core>
-
 #include "bertini2/mpfr_complex.hpp"
 #include "bertini2/num_traits.hpp"
+
+// Eigen comes through eigen_extensions.hpp and never directly: that header defines the plugin
+// that makes every Eigen matrix archivable before it includes Eigen.  A translation unit whose
+// first sight of Eigen is a bare <Eigen/Core> gets matrices without it.
+#include "bertini2/eigen_extensions.hpp"
 
 
 namespace bertini {
@@ -1158,6 +1161,18 @@ inline std::ostream& operator<<(std::ostream& out, complex_iv_mp const& z)
     return out << '(' << interval_detail::ArbToDecimal(acb_realref(z.acb()), z.precision()) << ", "
                << interval_detail::ArbToDecimal(acb_imagref(z.acb()), z.precision()) << ')';
 }
+
+
+// ---- threads ----
+
+/**
+\brief Free the calling thread's FLINT caches.  Call it last in any thread that has used the
+interval types and is about to end.
+
+FLINT keeps computed constants (pi, e, ...) and scratch memory per thread and frees them only
+when asked; a thread that ends without asking leaks them.
+*/
+inline void ReleaseThreadIntervalCaches() { flint_cleanup(); }
 
 
 // ---- traits ----

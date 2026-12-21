@@ -370,6 +370,31 @@ namespace bertini {
      */
     class SLPMemory{
     public:
+        /// \brief The number families a memory can hold an evaluation in.
+        enum class NumberFamily : unsigned char {
+            None = 0,                 ///< No evaluation is in memory.
+            Double,                   ///< complex_dbl and its real companion.
+            Multiprecision,           ///< complex_mp and its real companion.
+            MultiprecisionInterval    ///< complex_iv_mp and its real companion.
+        };
+
+        /// \brief The family of the complex number type NumT.
+        template<typename NumT>
+        static constexpr NumberFamily FamilyOf()
+        {
+            return std::is_same<NumT, complex_dbl>::value ? NumberFamily::Double
+                 : std::is_same<NumT, complex_mp>::value ? NumberFamily::Multiprecision
+                 : std::is_same<NumT, complex_iv_mp>::value ? NumberFamily::MultiprecisionInterval
+                 : NumberFamily::None;
+        }
+
+        /// \brief Whether the outputs in memory are those of an evaluation in NumT at the values now set.
+        ///
+        /// "Evaluated" alone is not enough to skip an evaluation: every family has its own
+        /// registers, and an evaluation in one leaves the others' outputs as they were.
+        template<typename NumT>
+        bool IsEvaluatedAs() const { return is_evaluated_ && evaluated_as_ == FamilyOf<NumT>(); }
+
         /// \brief Get a mutable reference to the register bank for number type NumT.
         template<typename NumT>
         std::vector<NumT>& Get() { return std::get<std::vector<NumT>>(registers_); }
@@ -388,6 +413,7 @@ namespace bertini {
 
         mutable unsigned precision_ = 16; ///< The current working number of digits.
         mutable bool is_evaluated_ = false;  ///< Whether the program has been evaluated against this memory.
+        mutable NumberFamily evaluated_as_ = NumberFamily::None;  ///< The family that evaluation was in.  Transient: a loaded memory evaluates again.
 
         // Whether the frozen prologue's results in memory are valid.  Tracked per number type, each
         // with its own flag: the double constants never change once computed; the mpfr constants
@@ -724,7 +750,7 @@ namespace bertini {
         /// \param[out] result The vector to write the function values into.
         template<typename NumT>
         void GetFuncValsInPlace(Eigen::Ref<Vec<NumT>> result) const{
-            if (!memory_.is_evaluated_)
+            if (!memory_.template IsEvaluatedAs<NumT>())
                 program_->Eval<NumT>(memory_);
 
             // copy content (an output slot may be Real-typed; read from the bank its NumType selects)
@@ -746,7 +772,7 @@ namespace bertini {
 
         template<typename NumT>
         void GetJacobianInPlace(Eigen::Ref<Mat<NumT>> result) const{
-            if (!memory_.is_evaluated_)
+            if (!memory_.template IsEvaluatedAs<NumT>())
                 program_->Eval<NumT>(memory_);
 
             // copy content (a derivative slot may be Real-typed; read from the bank its NumType selects)
@@ -770,7 +796,7 @@ namespace bertini {
 
         template<typename NumT>
         void GetTimeDerivInPlace(Eigen::Ref<Vec<NumT>> result) const{
-            if (!memory_.is_evaluated_)
+            if (!memory_.template IsEvaluatedAs<NumT>())
                 program_->Eval<NumT>(memory_);
 
             // copy content (a time-derivative slot may be Real-typed; read from the right bank)

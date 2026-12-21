@@ -47,9 +47,11 @@ def coerce_point_vector(value):
     Returns the value unchanged unless it is a list/tuple, or a one-dimensional object-dtype
     numpy array whose every entry is a number or an interval.  Converted vectors come back as a
     numpy array: ``complex_iv_mp`` when any entry is an interval (a box: the other entries become
-    the single points they are), ``complex_mp`` when any entry is already multiprecision, double
-    otherwise -- so the same call reaches the interval overload, the multiprecision one or the
-    double one according to what the caller supplied.
+    the single points they are, and a float among them is refused), ``complex_mp`` when any entry
+    is already multiprecision, double otherwise -- so the same call reaches the interval overload,
+    the multiprecision one or the double one according to what the caller supplied.  An array of
+    ``real_iv_mp`` comes back as ``complex_iv_mp``, and a two-dimensional array with a single row
+    or a single column comes back one-dimensional.
 
     Anything else passes through untouched, including an object array holding something other than
     numbers: widening what works must not silently reinterpret what did not.
@@ -68,6 +70,10 @@ def coerce_point_vector(value):
     from bertini._pybertini.interval import complex_iv_mp as _complex_iv_mp, real_iv_mp as _real_iv_mp
 
     if isinstance(value, _np.ndarray):
+        if value.ndim == 2 and 1 in value.shape:
+            value = value.reshape(-1)                # a point written as one row or one column
+        if value.dtype == _np.dtype(_real_iv_mp):
+            return value.astype(_complex_iv_mp)      # real intervals are boxes with no imaginary extent
         if value.dtype != object or value.ndim != 1:
             return value
         if not all(isinstance(e, (_complex_iv_mp, _real_iv_mp, _complex_mp, _real_mp, int, float, complex))
@@ -78,6 +84,9 @@ def coerce_point_vector(value):
         return value
 
     if any(isinstance(e, (_complex_iv_mp, _real_iv_mp)) for e in value):
+        if any(isinstance(e, (float, complex)) for e in value):
+            raise TypeError("a box holds intervals and exact points, not a float: 0.1 is not one tenth.  "
+                            "Write complex_iv_mp(x) for the double itself, or give a decimal string.")
         return _np.array([e if isinstance(e, _complex_iv_mp) else _complex_iv_mp(e) for e in value])
     if any(isinstance(e, (_complex_mp, _real_mp)) for e in value):
         return _np.array([e if isinstance(e, _complex_mp) else _complex_mp(e) for e in value])
