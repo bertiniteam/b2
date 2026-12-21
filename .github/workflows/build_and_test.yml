@@ -314,10 +314,13 @@ jobs:
       # The conda environment is not cached (ADR-0078): measured, a restored cache of its package
       # archives saved no time (conda fetched every package again), and downloading the whole
       # ~325 MB environment from conda-forge takes about as long as restoring a cache of it.
+      # Python is pinned here because nothing else would pin it: the wheel jobs name theirs in the
+      # matrix, and this job, left to the solver, took a Python newer than any wheel b2 ships for.
       - uses: conda-incubator/setup-miniconda@v4
         with:
           activate-environment: b2-windows
           environment-file: environment-win.yml
+          python-version: '3.14'
           auto-activate: false
           channel-priority: strict
 
@@ -345,8 +348,8 @@ jobs:
           $env:CMAKE_GENERATOR_TOOLSET = ''
           $env:CMAKE_PREFIX_PATH = "$env:CONDA_PREFIX\Library"
 
-          # The runner's Visual Studio 2026 STL (<yvals_core.h>, STL1000) requires Clang >= 20, so
-          # environment-win.yml asks for clang >=20.
+          # The runner's Visual Studio STL (<yvals_core.h>, STL1000) refuses a Clang older than it
+          # was released for (18.13 / MSVC 14.52 wants 22), so environment-win.yml pins clang 22.1.8.
 
           $boostHeader = "$env:CONDA_PREFIX\Library\include\boost\archive\archive_exception.hpp"
           (Get-Content $boostHeader).Replace('public virtual std::exception', 'public std::exception') | Set-Content $boostHeader
@@ -748,8 +751,8 @@ jobs:
           $env:CMAKE_GENERATOR_TOOLSET = ''
           $env:CMAKE_PREFIX_PATH = "$env:CONDA_PREFIX\Library"
 
-          # The runner's Visual Studio 2026 STL (<yvals_core.h>, STL1000) requires Clang >= 20, so
-          # environment-win.yml asks for clang >=20.
+          # The runner's Visual Studio STL (<yvals_core.h>, STL1000) refuses a Clang older than it
+          # was released for (18.13 / MSVC 14.52 wants 22), so environment-win.yml pins clang 22.1.8.
 
           $boostHeader = "$env:CONDA_PREFIX\Library\include\boost\archive\archive_exception.hpp"
           (Get-Content $boostHeader).Replace('public virtual std::exception', 'public std::exception') | Set-Content $boostHeader
