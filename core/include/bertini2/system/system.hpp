@@ -2332,9 +2332,11 @@ namespace bertini {
             for (auto const& blk : blocks_)
                 std::visit([&](auto const& b){
                     const Eigen::Index n = static_cast<Eigen::Index>(b.NumFunctions());
-                    Mat<T> jb(n, J.cols());                 // blocks write into a contiguous target
-                    b.template JacobianInPlace<T>(jb, vars, t);
-                    J.block(row, 0, n, J.cols()) = jb;
+                    // Each block writes straight into its rows of J: a block's Eigen::Ref<Mat<T>>
+                    // binds to them through its outer stride (rows of a column-major matrix are not
+                    // contiguous), and every block writes all of its entries.  A temporary here
+                    // cost an allocation, a zero fill and a copy of every entry, per evaluation.
+                    b.template JacobianInPlace<T>(J.block(row, 0, n, J.cols()), vars, t);
                     row += n;
                 }, blk);
         }

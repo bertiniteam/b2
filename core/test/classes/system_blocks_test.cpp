@@ -233,4 +233,83 @@ BOOST_AUTO_TEST_CASE(serialize_blend_block)
     BOOST_CHECK_CLOSE(after(0).real(), before(0).real(), 1e-9);  // -1
 }
 
+// The blocks write their Jacobians straight into their rows of the caller's matrix, which the
+// trackers reuse from one evaluation to the next.  So every block must write every one of its
+// entries: evaluate into a matrix filled with a sentinel and check every entry against values
+// computed by hand, for a system of two block kinds (which also checks the row offsets), a
+// polynomial (SLP) block and a blend block, in double and in multiple precision.
+template <typename T>
+static void CheckJacobianOverwritesSentinel(System& sys, bertini::Vec<T> const& point, T const& t,
+                                            std::vector<std::vector<double>> const& expected)
+{
+    if (sys.HavePathVariable())
+        sys.SetPathVariable(t);
+    sys.SetVariables(point);
+    const auto rows = static_cast<Eigen::Index>(expected.size());
+    const auto cols = static_cast<Eigen::Index>(expected[0].size());
+    bertini::Mat<T> J(rows, cols);
+    for (Eigen::Index i = 0; i < rows; ++i)
+        for (Eigen::Index j = 0; j < cols; ++j)
+            J(i, j) = T(123.25, -7.5);
+    sys.JacobianInPlace(J);
+    for (Eigen::Index i = 0; i < rows; ++i)
+        for (Eigen::Index j = 0; j < cols; ++j)
+        {
+            const double expected_ij = expected[static_cast<size_t>(i)][static_cast<size_t>(j)];
+            BOOST_CHECK_SMALL(static_cast<double>(abs(J(i, j) - T(expected_ij))), 1e-12);
+        }
+}
+
+BOOST_AUTO_TEST_CASE(jacobian_overwrites_every_entry_of_a_reused_matrix)
+{
+    DefaultPrecision(30);
+    Var x = node::Variable::Make("x"), y = node::Variable::Make("y");
+
+    // products of linears (2x+3y+1)(x-y+4), then linear forms 2x+3y+1 and x-y+4: at (1,1) the
+    // Jacobian is [14, 6; 2, 3; 1, -1].
+    System two_blocks;
+    two_blocks.AddVariableGroup(VariableGroup{x, y});
+    bertini::Mat<complex_mp> M(2, 3);
+    M << complex_mp(2), complex_mp(3),  complex_mp(1),
+         complex_mp(1), complex_mp(-1), complex_mp(4);
+    two_blocks.AddBlock(ProductsOfLinearsBlock(2, std::vector<bertini::Mat<complex_mp>>{M}));
+    two_blocks.AddBlock(LinearFormsBlock(2, M));
+    const std::vector<std::vector<double>> two_blocks_J{{14, 6}, {2, 3}, {1, -1}};
+
+    // a polynomial block: x^2 y and x - 3y: at (1,1) the Jacobian is [2, 1; 1, -3].
+    System polynomial;
+    polynomial.AddVariableGroup(VariableGroup{x, y});
+    polynomial.AddFunction(x * x * y);
+    polynomial.AddFunction(x - node::Integer::Make(3) * y);
+    const std::vector<std::vector<double>> polynomial_J{{2, 1}, {1, -3}};
+
+    // a blend (1-t)(x^2 - 2) + t(x - 5): at x = 1, t = 1/4 the derivative is (3/4)(2x) + 1/4 = 1.75.
+    auto t = node::Variable::Make("t");
+    auto target = std::make_shared<System>();
+    target->AddVariableGroup(VariableGroup{x});
+    target->AddFunction(x * x - node::Integer::Make(2));
+    auto start = std::make_shared<System>();
+    start->AddVariableGroup(VariableGroup{x});
+    start->AddFunction(x - node::Integer::Make(5));
+    System blend;
+    blend.AddVariableGroup(VariableGroup{x});
+    blend.AddPathVariable(t);
+    std::vector<std::shared_ptr<node::Node>> coeffs{ node::Integer::Make(1) - t, t };
+    std::vector<std::shared_ptr<const System>> operands{ target, start };
+    blend.AddBlock(BlendBlock<System>(t, std::move(coeffs), std::move(operands)));
+    const std::vector<std::vector<double>> blend_J{{1.75}};
+
+    bertini::Vec<complex_dbl> pd(2); pd << complex_dbl(1), complex_dbl(1);
+    bertini::Vec<complex_mp> pm(2); pm << complex_mp(1), complex_mp(1);
+    bertini::Vec<complex_dbl> qd(1); qd << complex_dbl(1);
+    bertini::Vec<complex_mp> qm(1); qm << complex_mp(1);
+
+    CheckJacobianOverwritesSentinel(two_blocks, pd, complex_dbl(0), two_blocks_J);
+    CheckJacobianOverwritesSentinel(two_blocks, pm, complex_mp(0), two_blocks_J);
+    CheckJacobianOverwritesSentinel(polynomial, pd, complex_dbl(0), polynomial_J);
+    CheckJacobianOverwritesSentinel(polynomial, pm, complex_mp(0), polynomial_J);
+    CheckJacobianOverwritesSentinel(blend, qd, complex_dbl(0.25), blend_J);
+    CheckJacobianOverwritesSentinel(blend, qm, complex_mp(0.25), blend_J);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
