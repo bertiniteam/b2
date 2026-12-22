@@ -535,6 +535,59 @@ std::ostream& operator<<(std::ostream & out, const SolveReport & r)
 }
 
 /**
+\brief Group points that are the same point, and name one representative for each group.
+
+Two points within \p tol of each other (infinity norm of the difference) are the same point, and so
+are two points joined by a chain of such pairs.  Being the same point is therefore transitive: every
+point is in exactly one group, and all members of a group agree on what the group is.  Points in
+different groups are at least \p tol apart, representatives included (ADR-0056 relies on this).
+
+\param points The points to group, all in the same coordinates.
+\param eligible Which points take part (nonzero); the others are left alone, and may be empty.
+\param tol The distance below which two points are the same.
+\return For each point, the index of its group's representative: the group's lowest index.  A point
+that is not eligible is its own representative.
+*/
+// Counting each point's own neighbours instead is not a grouping: with A near B and B near C but A
+// not near C, it gives the three members of one cluster multiplicities 2, 3 and 2 (#541).
+template<typename ComplexT>
+std::vector<std::size_t> GroupSamePoints(std::vector<Vec<ComplexT>> const& points,
+                                         std::vector<char> const& eligible,
+                                         NumErrorT tol)
+{
+    std::vector<std::size_t> parent(points.size());
+    for (std::size_t ii = 0; ii < parent.size(); ++ii)
+        parent[ii] = ii;
+
+    auto root_of = [&parent](std::size_t ii)
+    {
+        while (parent[ii] != ii)
+            ii = parent[ii] = parent[parent[ii]];
+        return ii;
+    };
+
+    for (std::size_t ii = 0; ii < points.size(); ++ii)
+    {
+        if (!eligible[ii]) continue;
+        for (std::size_t jj = ii+1; jj < points.size(); ++jj)
+        {
+            if (!eligible[jj]) continue;
+            if (static_cast<NumErrorT>((points[ii] - points[jj]).template lpNorm<Eigen::Infinity>()) < tol)
+            {
+                auto const a = root_of(ii);
+                auto const b = root_of(jj);
+                // the lower index stays the root, so a root is always its group's lowest index
+                parent[std::max(a,b)] = std::min(a,b);
+            }
+        }
+    }
+
+    for (std::size_t ii = 0; ii < parent.size(); ++ii)
+        parent[ii] = root_of(ii);
+    return parent;
+}
+
+/**
 \brief The continuation engine -- track a set of start points through a (caller-owned) homotopy,
 run the endgame, classify the endpoints, report.  See the forward-declare doc above.
 */
@@ -1487,9 +1540,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             Like MetadataForPoint, but returns EVERY coincident copy's record -- their individual per-path
             diagnostics (condition number, residual, precision) -- ALWAYS as a list (length 1 for a simple
             root).  The point is matched to its cluster REPRESENTATIVE (nearest representative within \p tol,
-            like MetadataForPoint), then the whole cluster is gathered: every endpoint within
-            \ref SamePointTolerance of that representative -- i.e. exactly the paths ComputeMultiplicities
-            grouped together.  So the returned count is the multiplicity, independent of \p tol.  Throws if no
+            like MetadataForPoint), then the whole cluster is gathered: exactly the paths
+            ComputeMultiplicities grouped together, which may lie farther than \ref SamePointTolerance
+            from the representative when a chain of endpoints joins them.  So the returned count is the multiplicity, independent of \p tol.  Throws if no
             representative matches within \p tol.
 
             \param point The point to look up.
@@ -1516,12 +1569,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 if (rep == md.size())
                     throw std::runtime_error("metadata_for: no solution matches the given point within tol");
 
-                // Gather the whole cluster: every endpoint the solver deemed the same solution as the
-                // representative (within the same-point clustering tolerance).
-                const NumErrorT same_tol = SamePointTolerance();
+                // Gather the whole cluster, as ComputeMultiplicities formed it.
                 std::vector<SolutionMetaDataT> out;
-                for (size_t i = 0; i < md.size() && i < sols.size(); ++i)
-                    if (!bertini::IsDistinct(sols[i], sols[rep], same_tol))
+                for (size_t i = 0; i < md.size(); ++i)
+                    if (i == rep || (i < cluster_representative_.size() && cluster_representative_[i] == rep))
                         out.push_back(md[i]);
                 return out;
             }
@@ -2269,7 +2320,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \brief Cluster identical endpoints to compute multiplicities.
 
             Two endpoints are the same point when the infinity norm of the difference of their
-            *dehomogenized* coordinates is below `final_tolerance * same_point_tolerance_multiplier`.
+            *dehomogenized* coordinates is below `final_tolerance * same_point_tolerance_multiplier`,
+            or when a chain of such pairs joins them (\ref GroupSamePoints).  The multiplicity of
+            every member is the size of its cluster, and the member with the lowest index is the
+            cluster's one representative.
             Comparing dehomogenized (user) coordinates -- not the internal homogenized, on-patch
             coordinates, which carry the homogenizing variable and patch scaling -- is essential;
             the infinity norm matches the convergence norm the endgames use.  Only finite,
@@ -2278,8 +2332,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             void ComputeMultiplicities()
             {
-                const NumErrorT same_tol = this->SamePointTolerance();
-
                 std::vector<Vec<BaseComplexT>> user_pts(num_start_points_);
                 std::vector<char> eligible(num_start_points_, 0);
                 for (decltype(num_start_points_) ii{0}; ii < num_start_points_; ++ii)
@@ -2292,22 +2344,17 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     }
                 }
 
+                cluster_representative_ = GroupSamePoints(user_pts, eligible, this->SamePointTolerance());
+
+                std::vector<int> cluster_size(num_start_points_, 0);
+                for (auto rep : cluster_representative_)
+                    ++cluster_size[rep];
+
                 for (decltype(num_start_points_) ii{0}; ii < num_start_points_; ++ii)
                 {
-                    if (!eligible[ii]) continue;
-                    for (decltype(num_start_points_) jj{ii+1}; jj < num_start_points_; ++jj)
-                    {
-                        if (!eligible[jj]) continue;
-                        if ( static_cast<NumErrorT>((user_pts[ii] - user_pts[jj]).template lpNorm<Eigen::Infinity>()) < same_tol )
-                        {
-                            ++solution_final_metadata_[ii].multiplicity;
-                            ++solution_final_metadata_[jj].multiplicity;
-                            // jj coincides with the earlier ii, so it is a duplicate, not the
-                            // representative; the lowest-index member of a cluster is never marked
-                            // here, so it remains the single representative.
-                            solution_final_metadata_[jj].multiplicity_representative = false;
-                        }
-                    }
+                    auto& smd = solution_final_metadata_[ii];
+                    smd.multiplicity = cluster_size[cluster_representative_[ii]];
+                    smd.multiplicity_representative = (cluster_representative_[ii] == ii);
                 }
             }
 
@@ -3097,6 +3144,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             mutable SolnCont<Vec<BaseComplexT> > solutions_user_coords_; ///< lazy cache for SolutionsUserCoords; serial post-solve access assumed
             mutable bool solutions_user_coords_fresh_ = false;            ///< Whether the user-coordinate cache is up to date.
             SolnCont<SolutionMetaDataT> solution_final_metadata_;        ///< Final per-solution metadata.
+            std::vector<std::size_t> cluster_representative_;            ///< For each path, the path that represents its solution's cluster (see ComputeMultiplicities); empty before a solve.
 
 
         }; // struct HomotopySolver
