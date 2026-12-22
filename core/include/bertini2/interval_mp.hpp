@@ -71,6 +71,16 @@ certainly equal (both the same single point), and `!=` its negation, not certain
 #include <flint/arb.h>
 #include <flint/acb.h>
 
+// flint.h, on a compiler that does not define __GNUC__, does `#define __attribute__(x)` with an
+// empty body, and leaves it defined.  clang-cl is such a compiler, and it does understand
+// __attribute__: Boost spells dllimport and dllexport with it there (BOOST_SYMBOL_IMPORT,
+// BOOST_SYMBOL_EXPORT).  Left in place, the macro strips those from every Boost header included
+// afterwards: Boost.Test's data is no longer imported (unresolved externals at link), and a
+// Boost.Python module no longer exports its init function (the import fails).  Take it back.
+#ifdef __attribute__
+# undef __attribute__
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>

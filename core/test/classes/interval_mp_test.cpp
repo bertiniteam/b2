@@ -38,6 +38,12 @@
 
 #include "bertini2/interval_mp.hpp"
 
+// FLINT blanks __attribute__ under clang-cl; the header must not let that out (see its comment).
+// With it blanked, Boost's dllimport and dllexport vanish from everything included afterwards.
+#ifdef __attribute__
+# error "interval_mp.hpp leaves FLINT's empty __attribute__ macro defined"
+#endif
+
 
 namespace {
 
