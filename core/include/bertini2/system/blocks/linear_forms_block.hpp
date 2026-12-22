@@ -118,6 +118,8 @@ public:
 
     /// Linear forms are polynomial.
     bool IsPolynomial(VariableGroup const&) const { return true; }
+    /// Linear forms have no branch cut.
+    bool HasBranchCutOperation() const { return false; }
     /// An affine form a.x + b is inhomogeneous (it carries a constant); once homogenized the
     /// constant has become a homogenizing-variable coefficient, so it is degree-1 homogeneous.
     bool IsHomogeneous(VariableGroup const&) const { return homogeneous_; }

@@ -615,6 +615,20 @@ namespace bertini{
     }
 
 
+    bool SLPProgram::HasBranchCutOperation() const
+    {
+        const int with_a_branch_cut = Power | Log | Sqrt | Asin | Acos | Atan;
+        for (size_t ii = first_live_instruction_; ii < instructions_.size(); )
+        {
+            const Operation op = static_cast<Operation>(instructions_[ii] & kOpcodeMask);
+            if (op & with_a_branch_cut)
+                return true;
+            ii += IsUnary(op) ? 3 : 4;
+        }
+        return false;
+    }
+
+
     namespace {
         // The NumType of a binary op's result given its operands' NumTypes (ADR-0034).  Real only when
         // the result is GUARANTEED real for all inputs; otherwise Complex (the safe escape).  IntPower

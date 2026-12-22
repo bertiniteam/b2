@@ -145,6 +145,8 @@ public:
     }
     /// \brief Always true: a product of linear forms is a polynomial.
     bool IsPolynomial(VariableGroup const&) const { return true; }
+    /// \brief Always false: a product of linear forms has no branch cut.
+    bool HasBranchCutOperation() const { return false; }
 
     /// Number of variables the block expects in the input vector.
     size_t NumVariables() const { return num_vars_; }

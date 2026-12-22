@@ -1,0 +1,468 @@
+# This file is part of Bertini 2.
+#
+# python/test/interval/interval_krawczyk_test.py is free software: you can redistribute it
+# and/or modify it under the terms of the GNU General Public License as published
+# by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# python/test/interval/interval_krawczyk_test.py is distributed in the hope that it will be
+# useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this file.  If not, see <http://www.gnu.org/licenses/>.
+#
+#  Copyright(C) Bertini2 Development Team
+#
+#  See <http://www.gnu.org/licenses/> for a copy of the license,
+#  as well as COPYING.  Bertini2 is provided with permitted
+#  additional terms in the b2/licenses/ directory.
+
+"""The Krawczyk test from Python (bertiniteam/b2#412): ``bertini.interval.krawczyk``.
+
+The theorem's content is tested in C++ (core/test/nag_algorithms/krawczyk.cpp).  These tests are
+about the Python face: what comes back and in what types, what the wrapper accepts for the box,
+the center and the matrix, and what it refuses and how.
+"""
+
+import numpy as np
+import pytest
+
+import bertini
+from bertini import System, VariableGroup, complex_mp, real_mp, rational_mp
+from bertini.symbolics import Variable
+from bertini.interval import (real_iv_mp, complex_iv_mp, box, krawczyk,
+                              KrawczykResult, KrawczykVerdict)
+from bertini import interval
+from bertini.tracking import SuccessCode
+
+
+def rect(re_lower, re_upper, im_lower, im_upper):
+    """A complex rectangle with the given bounds (floats, held exactly)."""
+    return complex_iv_mp(real_iv_mp(real_mp(repr(re_lower)), real_mp(repr(re_upper))),
+                         real_iv_mp(real_mp(repr(im_lower)), real_mp(repr(im_upper))))
+
+
+def segment(lower, upper):
+    """A real segment as a complex box: the imaginary part is exactly zero."""
+    return complex_iv_mp(real_iv_mp(real_mp(repr(lower)), real_mp(repr(upper))))
+
+
+def system_in(names, make_functions):
+    variables = [Variable(name) for name in names]
+    s = System()
+    s.add_variable_group(VariableGroup(variables))
+    s.add_functions(make_functions(*variables))
+    return s
+
+
+def square_minus_three():
+    return system_in('x', lambda x: [x**2 - 3])
+
+
+def circle_and_hyperbola():
+    """Roots (1,2), (2,1), (-1,-2), (-2,-1), all regular."""
+    return system_in('xy', lambda x, y: [x**2 + y**2 - 5, x * y - 2])
+
+
+def holds(z, re, im=0):
+    """Whether a complex interval certainly holds the number re + i im (ints or rational_mp)."""
+    return bool(z.real.contains(re) and z.imag.contains(im))
+
+
+def disjoint(a, b):
+    return not all(interval.overlaps(a, b))
+
+
+PLUS = [rect(1.7265625, 1.7421875, -0.0078125, 0.0078125)]
+MINUS = [rect(-1.7421875, -1.7265625, -0.0078125, 0.0078125)]
+
+
+# ---- what comes back ----
+
+def test_the_two_roots_of_x_squared_minus_three_get_disjoint_certified_boxes():
+    s = square_minus_three()
+    at_plus, at_minus = krawczyk(s, PLUS), krawczyk(s, MINUS)
+    assert at_plus.unique_root and at_minus.unique_root
+    assert disjoint(np.array(PLUS), np.array(MINUS))
+    assert disjoint(at_plus.image, at_minus.image)
+    assert interval.contains(np.array(PLUS), at_plus.image).all()
+
+
+def test_the_result_and_its_types():
+    result = krawczyk(square_minus_three(), PLUS)
+    assert isinstance(result, KrawczykResult)
+    assert result.verdict == KrawczykVerdict.UniqueRoot
+    assert isinstance(result.image, np.ndarray)
+    assert result.image.dtype == np.dtype(complex_iv_mp)
+    assert result.image.shape == (1,)
+    assert isinstance(result.contraction_bound, real_mp)
+    assert 0 < result.contraction_bound < 1
+    assert result.code == SuccessCode.Success
+    assert (result.unique_root, result.no_root, result.undecided) == (True, False, False)
+    assert repr(result).startswith("KrawczykResult(verdict=UniqueRoot, contraction_bound=")
+
+
+def test_the_three_verdicts_are_three_values():
+    assert len({KrawczykVerdict.UniqueRoot, KrawczykVerdict.NoRoot, KrawczykVerdict.Undecided}) == 3
+    assert interval.KrawczykVerdict is KrawczykVerdict
+
+
+def test_a_box_far_from_every_root_is_certified_empty():
+    s = square_minus_three()
+    far = [rect(9.5, 10.5, -0.5, 0.5)]
+    result = krawczyk(s, far)
+    assert result.no_root and not result.unique_root and not result.undecided
+    assert result.verdict == KrawczykVerdict.NoRoot
+    assert disjoint(np.array(far), result.image)
+
+
+def test_a_box_holding_both_roots_is_undecided():
+    result = krawczyk(square_minus_three(), [rect(-2, 2.5, -0.5, 0.75)])
+    assert result.undecided
+    assert result.verdict == KrawczykVerdict.Undecided
+    assert result.code == SuccessCode.Success
+
+
+def test_a_double_root_is_undecided():
+    s = system_in('x', lambda x: [x**2])
+    result = krawczyk(s, [rect(-0.0078125, 0.015625, -0.015625, 0.0078125)])
+    assert result.undecided
+    assert holds(result.image[0], 0)
+
+
+def test_four_roots_of_two_equations():
+    s = circle_and_hyperbola()
+    boxes = []
+    for root in [(1, 2), (2, 1), (-1, -2), (-2, -1)]:
+        b = np.array([rect(root[0] - 0.0078125, root[0] + 0.01171875, -0.009765625, 0.005859375),
+                      rect(root[1] - 0.01171875, root[1] + 0.00390625, -0.00390625, 0.0078125)])
+        result = krawczyk(s, b)
+        assert result.unique_root
+        assert result.image.shape == (2,)
+        assert holds(result.image[0], root[0]) and holds(result.image[1], root[1])
+        boxes.append(b)
+    for a in range(4):
+        for b in range(a + 1, 4):
+            assert disjoint(boxes[a], boxes[b])
+
+
+def test_a_singular_jacobian_at_the_midpoint_is_reported():
+    result = krawczyk(square_minus_three(), [rect(-2, 2, -1, 1)])
+    assert result.undecided
+    assert result.code == SuccessCode.MatrixSolveFailure
+    assert result.image.shape == (0,)
+    assert result.contraction_bound == real_mp("inf")
+
+
+def test_a_box_that_is_not_finite_is_undecided():
+    everything = complex_iv_mp(1) / complex_iv_mp(real_iv_mp(real_mp(-1), real_mp(1)))
+    assert not everything.is_finite()
+    result = krawczyk(square_minus_three(), [everything])
+    assert result.undecided
+    assert result.image.shape == (0,)
+
+
+# ---- what the box may be ----
+
+def test_the_box_may_be_a_list_or_an_array():
+    s = square_minus_three()
+    from_list = krawczyk(s, PLUS)
+    from_array = krawczyk(s, np.array(PLUS))
+    from_tuple = krawczyk(s, tuple(PLUS))
+    assert from_list.unique_root and from_array.unique_root and from_tuple.unique_root
+    assert from_list.image[0].identical(from_array.image[0])
+    assert from_list.image[0].identical(from_tuple.image[0])
+
+
+def test_the_box_from_interval_box():
+    s = square_minus_three()
+    assert krawczyk(s, box([complex_mp("1.732", "0")], "1e-2")).unique_root
+    # one box, not in a list, for a system in one variable is not a box of the system
+    with pytest.raises(TypeError, match="krawczyk tests a box"):
+        krawczyk(s, box(complex_mp("1.732", "0"), "1e-2"))
+
+
+def test_a_box_of_real_intervals_certifies_a_real_root_and_the_image_is_real():
+    s = square_minus_three()
+    for real_box in ([real_iv_mp(real_mp("1.71875"), real_mp("1.75"))],
+                     np.array([real_iv_mp(real_mp("1.71875"), real_mp("1.75"))]),
+                     [segment(1.71875, 1.75)]):
+        result = krawczyk(s, real_box)
+        assert result.unique_root
+        assert result.image[0].imag == 0
+
+
+def test_a_box_of_two_variables_written_as_a_column_is_accepted():
+    s = circle_and_hyperbola()
+    column = np.array([[rect(0.9921875, 1.01171875, -0.009765625, 0.005859375)],
+                       [rect(1.98828125, 2.00390625, -0.00390625, 0.0078125)]])
+    assert column.shape == (2, 1)
+    assert krawczyk(s, column).unique_root
+
+
+@pytest.mark.parametrize("not_a_box", [
+    [1.7, ], [complex_mp("1.7", "0")], np.array([1.7]), np.array([complex_mp("1.7", "0")]), 1.7, "1.7", None,
+], ids=["float list", "complex_mp list", "float array", "complex_mp array", "float", "str", "None"])
+def test_a_box_that_is_not_made_of_intervals_is_refused(not_a_box):
+    with pytest.raises(TypeError, match="krawczyk tests a box"):
+        krawczyk(square_minus_three(), not_a_box)
+
+
+def test_a_float_among_the_intervals_of_a_box_is_refused():
+    with pytest.raises(TypeError, match="not a float"):
+        krawczyk(circle_and_hyperbola(), [rect(0.9921875, 1.01171875, -0.009765625, 0.005859375), 2.0])
+
+
+def test_a_square_array_of_intervals_is_not_a_box():
+    grid = np.array([[PLUS[0], PLUS[0]], [PLUS[0], PLUS[0]]])
+    with pytest.raises(TypeError, match="krawczyk tests a box"):
+        krawczyk(circle_and_hyperbola(), grid)
+
+
+# ---- the center and the matrix ----
+
+def test_a_test_worked_by_hand():
+    # f = x^2 - 3 on [1.5, 2], c = 1.75, Y = 1/4:  1 - Y * 2X = [0, 0.25],  K = [1.671875, 1.796875]
+    result = krawczyk(square_minus_three(), [segment(1.5, 2)], center=[1.75], Y=[[0.25]])
+    assert result.unique_root
+    assert real_mp("0.35355339") < result.contraction_bound < real_mp("0.35355340")
+    assert result.image[0].real.contains(rational_mp("1671875/1000000"))
+    assert result.image[0].real.contains(rational_mp("1796875/1000000"))
+    assert result.image[0].real.rad < real_mp("0.0625001")
+
+
+def test_containment_alone_does_not_certify():
+    # Y = 1/16: the image [1.54296875, 1.94921875] is in [1.5, 2], and sqrt(2) * 0.8125 >= 1
+    the_box = np.array([segment(1.5, 2)])
+    result = krawczyk(square_minus_three(), the_box, center=[1.75], Y=[[0.0625]])
+    assert interval.contains(the_box, result.image).all()
+    assert real_mp("1.149") < result.contraction_bound < real_mp("1.15")
+    assert result.undecided
+
+
+@pytest.mark.parametrize("center, Y", [
+    ([1.75], [[0.25]]),
+    ((1.75,), ((0.25,),)),
+    (np.array([1.75]), np.array([[0.25]])),
+    ([complex_mp("1.75", "0")], [[complex_mp("0.25", "0")]]),
+    ([real_mp("1.75")], [[real_mp("0.25")]]),
+    (np.array([complex_mp("1.75", "0")]), np.array([[complex_mp("0.25", "0")]])),
+    ([1.75 + 0j], [[0.25 + 0j]]),
+    ([7], [[0.25]]),
+], ids=["floats", "tuples", "float arrays", "complex_mp", "real_mp", "complex_mp arrays", "complex", "numpy scalar"])
+def test_the_center_and_the_matrix_in_every_shape_a_caller_writes(center, Y):
+    if center == [7]:
+        center = [np.int64(7) / 4]      # a numpy scalar
+    result = krawczyk(square_minus_three(), [segment(1.5, 2)], center=center, Y=Y)
+    assert result.unique_root
+    assert real_mp("0.35355339") < result.contraction_bound < real_mp("0.35355340")
+
+
+def test_an_integer_center_and_matrix_are_exact():
+    # A = [1 2; 3 4] with its exact inverse: 1 - Y A is exactly zero and the image is the root itself
+    s = system_in('xy', lambda x, y: [x + 2 * y - 5, 3 * x + 4 * y - 6])
+    the_box = [rect(-4.5, -3.25, -0.5, 0.75), rect(4.25, 5, -0.25, 0.5)]
+    result = krawczyk(s, the_box, center=[-4, 5], Y=[[-2, 1], [1.5, -0.5]])
+    assert result.unique_root
+    assert result.contraction_bound == 0
+    assert result.image[0] == -4
+    assert result.image[1] == complex_mp("4.5", "0")
+
+
+def test_the_center_and_the_matrix_come_together():
+    s = square_minus_three()
+    with pytest.raises(TypeError, match="together, or neither"):
+        krawczyk(s, PLUS, center=[1.734375])
+    with pytest.raises(TypeError, match="together, or neither"):
+        krawczyk(s, PLUS, Y=[[0.2890625]])
+
+
+def test_a_matrix_that_is_not_two_dimensional_is_refused():
+    s = square_minus_three()
+    with pytest.raises(TypeError, match="two-dimensional"):
+        krawczyk(s, PLUS, center=[1.734375], Y=[0.2890625])
+    with pytest.raises(TypeError, match="two-dimensional"):
+        krawczyk(s, PLUS, center=[1.734375], Y=0.2890625)
+
+
+def test_a_bool_a_string_or_a_rational_is_not_a_point():
+    s = square_minus_three()
+    with pytest.raises(TypeError, match="the center holds points"):
+        krawczyk(s, PLUS, center=[rational_mp("111/64")], Y=[[0.2890625]])
+    with pytest.raises(TypeError, match="not a bool"):
+        krawczyk(s, PLUS, center=[True], Y=[[0.2890625]])
+    with pytest.raises(TypeError, match="the matrix Y holds points"):
+        krawczyk(s, PLUS, center=[1.734375], Y=[["0.2890625"]])
+
+
+def test_sizes_that_do_not_match_are_refused():
+    s = circle_and_hyperbola()
+    the_box = [rect(0.9375, 1.0625, -0.0625, 0.0625), rect(1.9375, 2.0625, -0.0625, 0.0625)]
+    Y = [[-0.25, 0.5], [0.5, -0.25]]
+    with pytest.raises(RuntimeError, match="the box has 1 coordinates but the system has 2 variables"):
+        krawczyk(s, the_box[:1])
+    with pytest.raises(RuntimeError, match="the center has 1 coordinates but the box has 2"):
+        krawczyk(s, the_box, center=[1], Y=Y)
+    with pytest.raises(RuntimeError, match="the matrix Y is 1 by 1"):
+        krawczyk(s, the_box, center=[1, 2], Y=[[1]])
+    with pytest.raises(RuntimeError, match="the matrix Y is 2 by 3"):
+        krawczyk(s, the_box, center=[1, 2], Y=[[1, 0, 0], [0, 1, 0]])
+
+
+def test_a_center_outside_the_box_is_refused():
+    with pytest.raises(RuntimeError, match="the center is not in the box"):
+        krawczyk(square_minus_three(), [rect(1.5, 2, -0.25, 0.25)], center=[2.5], Y=[[0.25]])
+
+
+def test_any_matrix_gives_a_sound_answer():
+    # x^2 - 4 on a box holding the root 2 and not -2: never "no root", and the image holds 2
+    s = system_in('x', lambda x: [x**2 - 4])
+    the_box = [rect(1, 3.5, -0.75, 0.5)]
+    for y in [0.25, -0.25, 1, 100, 0, 0.1875 + 0.3125j, -1j]:
+        for c in [1, 2.25, 3.5, 2.25 - 0.75j, 1 + 0.5j]:
+            result = krawczyk(s, the_box, center=[c], Y=[[y]])
+            assert not result.no_root
+            assert holds(result.image[0], 2)
+
+
+# ---- systems ----
+
+def test_a_system_that_is_not_square_is_refused():
+    tall = system_in('x', lambda x: [x**2 - 3, x**3 - 3 * x])
+    with pytest.raises(RuntimeError, match="requires a SQUARE system"):
+        krawczyk(tall, [rect(1.5, 2, -0.25, 0.25)])
+
+
+def test_a_system_with_a_path_variable_is_refused():
+    x, t = Variable('x'), Variable('t')
+    s = System()
+    s.add_variable_group(VariableGroup([x]))
+    s.add_path_variable(t)
+    s.add_function(x**2 - 3 * t)
+    with pytest.raises(RuntimeError, match="path variable"):
+        krawczyk(s, [rect(1.5, 2, -0.25, 0.25)])
+
+
+def test_a_patched_system_is_refused():
+    s = square_minus_three()
+    s.homogenize()
+    s.auto_patch()
+    with pytest.raises(RuntimeError, match="not yet supported for a patched system"):
+        krawczyk(s, [rect(0.9375, 1.0625, -0.0625, 0.0625), rect(1.6875, 1.8125, -0.0625, 0.0625)])
+
+
+def test_a_randomized_system_certifies():
+    over = system_in('xy', lambda x, y: [x**2 + y**2 - 5, x * y - 2, x + y - 3])
+    squared = bertini.randomize(over)
+    result = krawczyk(squared, [rect(0.998046875, 1.0029296875, -0.001953125, 0.0029296875),
+                                rect(1.9970703125, 2.001953125, -0.0029296875, 0.001953125)])
+    assert result.unique_root
+    assert holds(result.image[0], 1) and holds(result.image[1], 2)
+    with pytest.raises(RuntimeError, match="requires a SQUARE system"):
+        krawczyk(over, [rect(0.9375, 1.0625, -0.0625, 0.0625), rect(1.9375, 2.0625, -0.0625, 0.0625)])
+
+
+def test_a_singular_point_certifies_on_its_deflated_system():
+    # the double cone x^2 + y^2 - z^2 and its gradient, squared by fixed integer combinations
+    def functions(x, y, z):
+        f, fx, fy, fz = x**2 + y**2 - z**2, 2 * x, 2 * y, -2 * z
+        return [1 * f + 2 * fx + 3 * fy + 5 * fz,
+                7 * f + 11 * fx + 13 * fy + 17 * fz,
+                19 * f + 23 * fx + 29 * fy + 31 * fz]
+    s = system_in('xyz', functions)
+    around = box([complex_mp("1e-7", "2e-7"), complex_mp("-2e-7", "1e-7"), complex_mp("5e-8", "-3e-7")], "1e-6")
+    result = krawczyk(s, around)
+    assert result.unique_root
+    assert all(holds(z, 0) for z in result.image)
+
+
+@pytest.mark.parametrize("name", ["log", "sqrt", "asin", "acos", "atan"])
+def test_a_function_with_a_branch_cut_is_refused(name):
+    function = getattr(bertini.symbolics, name)
+    s = system_in('x', lambda x: [function(x) - 1])
+    with pytest.raises(RuntimeError, match="branch cut"):
+        krawczyk(s, [rect(3.9375, 4.0625, -0.0625, 0.0625)])
+    with pytest.raises(RuntimeError, match="branch cut"):
+        krawczyk(s, [rect(3.9375, 4.0625, -0.0625, 0.0625)], center=[4], Y=[[1]])
+
+
+def test_a_fractional_power_is_refused_and_an_integer_power_is_not():
+    from bertini.symbolics import Rational
+    half = system_in('x', lambda x: [x**Rational('1/2') - 2])
+    with pytest.raises(RuntimeError, match="branch cut"):
+        krawczyk(half, [rect(3.9375, 4.0625, -0.0625, 0.0625)])
+    cube = system_in('x', lambda x: [x**3 - 8])
+    assert krawczyk(cube, [rect(1.9921875, 2.01171875, -0.009765625, 0.005859375)]).unique_root
+
+
+def test_exponential_and_quotient_systems_are_not_refused():
+    exponential = system_in('x', lambda x: [bertini.symbolics.exp(x) - 2])
+    result = krawczyk(exponential, [rect(0.6875, 0.703125, -0.0078125, 0.0078125)])
+    assert result.unique_root
+    assert result.image[0].real.lower < real_mp("0.693147180559945309417232121458")
+    assert result.image[0].real.upper > real_mp("0.693147180559945309417232121459")
+    quotient = system_in('x', lambda x: [1 / x - 2])
+    assert krawczyk(quotient, [rect(0.4921875, 0.50390625, -0.00390625, 0.0078125)]).unique_root
+    assert krawczyk(quotient, [rect(-0.25, 0.75, -0.25, 0.25)]).undecided      # the pole is in the box
+
+
+def test_a_transcendental_system():
+    s = system_in('x', lambda x: [bertini.symbolics.sin(x)])
+    result = krawczyk(s, [rect(3.125, 3.15625, -0.015625, 0.015625)])
+    assert result.unique_root
+    # pi lies between these two decimals, so an interval reaching below one and above the other holds it
+    assert result.image[0].real.lower < real_mp("3.14159265358979323846264338327")
+    assert result.image[0].real.upper > real_mp("3.14159265358979323846264338328")
+    assert result.image[0].real.rad < real_mp("1e-3")
+
+
+# ---- sameness ----
+
+def test_an_image_inside_another_certified_box_means_the_same_root():
+    s = square_minus_three()
+    one = np.array([rect(1.7265625, 1.734375, -0.00390625, 0.00390625)])
+    other = np.array([rect(1.73046875, 1.7421875, -0.0078125, 0.001953125)])
+    at_one, at_other = krawczyk(s, one), krawczyk(s, other)
+    assert at_one.unique_root and at_other.unique_root
+    assert interval.contains(other, at_one.image).all()
+    assert interval.contains(one, at_other.image).all()
+
+
+# ---- precision ----
+
+@pytest.mark.parametrize("precision", [30, 50, 80], indirect=True)
+def test_the_test_runs_at_the_precision_of_the_box(precision):
+    s = square_minus_three()
+    root, code, achieved, _ = bertini.newton_refine(s, [complex_mp("1.7", "0")], tolerance=10.0 ** (5 - precision))
+    assert code == SuccessCode.Success
+    radius = "1e-%d" % (precision - 12)
+    result = krawczyk(s, box(root, radius))
+    assert result.unique_root
+    assert result.image[0].precision == precision
+    assert result.image[0].real.rad < real_mp("1e-%d" % (precision - 8))
+
+
+def test_the_default_precision_is_as_it_was_after_a_test_at_another_precision():
+    s = square_minus_three()
+    before = bertini.default_precision()
+    high = interval.precision(np.array(PLUS), before + 40)
+    result = krawczyk(s, high)
+    assert result.unique_root
+    assert result.image[0].precision == before + 40
+    assert bertini.default_precision() == before
+    assert complex_mp("1.5", "0").precision == before
+
+
+def test_the_same_test_twice_gives_the_same_box_bit_for_bit():
+    s = circle_and_hyperbola()
+    the_box = [rect(0.9921875, 1.01171875, -0.009765625, 0.005859375),
+               rect(1.98828125, 2.00390625, -0.00390625, 0.0078125)]
+    first = krawczyk(s, the_box)
+    bertini.newton_refine(s, [complex_mp("1.001", "0"), complex_mp("1.999", "0")])
+    krawczyk(s, [rect(2.9375, 3.0625, -0.0625, 0.0625), rect(0.4375, 0.5625, -0.0625, 0.0625)])
+    second = krawczyk(s, the_box)
+    assert first.verdict == second.verdict
+    assert first.contraction_bound == second.contraction_bound
+    assert all(a.identical(b) for a, b in zip(first.image, second.image))

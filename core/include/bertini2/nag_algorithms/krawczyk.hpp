@@ -1,0 +1,441 @@
+//This file is part of Bertini 2.
+//
+//bertini2/nag_algorithms/krawczyk.hpp is free software: you can redistribute it and/or modify
+//it under the terms of the GNU General Public License as published by
+//the Free Software Foundation, either version 3 of the License, or
+//(at your option) any later version.
+//
+//bertini2/nag_algorithms/krawczyk.hpp is distributed in the hope that it will be useful,
+//but WITHOUT ANY WARRANTY; without even the implied warranty of
+//MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//GNU General Public License for more details.
+//
+//You should have received a copy of the GNU General Public License
+//along with bertini2/nag_algorithms/krawczyk.hpp.  If not, see <http://www.gnu.org/licenses/>.
+//
+// silviana amethyst, university of wisconsin eau claire
+
+/**
+\file bertini2/nag_algorithms/krawczyk.hpp
+
+\brief The Krawczyk test: an interval certificate that a box holds exactly one root of a square system.
+
+The reference is P. Breiding, K. Rose and S. Timme, "Certifying zeros of polynomial systems using
+interval arithmetic", arXiv:2011.05000; the names below are that paper's.  The operator is
+Krawczyk's (Computing 4 (1969) 187-201), and its use as a test for existence and uniqueness is
+Moore's (SIAM J. Numer. Anal. 14 (1977) 611-615).
+
+For a system \f$F:\mathbb{C}^n\to\mathbb{C}^n\f$, a box \f$X\f$ (a complex rectangle in each
+coordinate), a point \f$c\in X\f$ and a matrix \f$Y\f$, the Krawczyk operator (Definition 3.3) is the box
+
+\f[ K_{c,Y}(X) = c - Y\,\square F(c) + \bigl(1 - Y\,\square JF(X)\bigr)(X - c), \f]
+
+where \f$\square F(c)\f$ encloses \f$F(c)\f$ and \f$\square JF(X)\f$ encloses the Jacobian at
+every point of \f$X\f$, and every operation is an interval operation.  The statements used here:
+
+- <b>Theorem 3.6.</b>  If \f$K_{c,Y}(X)\subseteq X\f$ and
+  \f$\sqrt2\,\lVert 1 - Y\,\square JF(X)\rVert_\infty < 1\f$, then \f$F\f$ has exactly one zero in
+  \f$X\f$.  The norm is the paper's Definition 3.2: the largest row sum of the largest moduli of
+  the entries.  The theorem asks for an invertible \f$Y\f$, and the norm condition gives it: for
+  every point matrix \f$B\f$ in \f$\square JF(X)\f$, \f$\lVert 1 - YB\rVert_\infty < 1\f$, so
+  \f$YB\f$ is invertible, and so are \f$Y\f$ and \f$B\f$.  The Jacobian at the zero is such a
+  \f$B\f$, so the zero is a regular one.
+- <b>Lemma 6.1, part 2.</b>  For every \f$z\in X\f$, \f$z - Y F(z)\in K_{c,Y}(X)\f$.  A zero
+  \f$z\f$ of \f$F\f$ in \f$X\f$ is therefore in \f$K_{c,Y}(X)\f$ too, and if the two boxes share
+  no point, \f$X\f$ holds no zero.  This needs \f$c\in X\f$ and nothing of \f$Y\f$.
+- <b>Proposition 3.10.</b>  When the conditions of Theorem 3.6 hold, the iteration
+  \f$x\mapsto x - Y F(x)\f$ from any point of \f$X\f$ converges to the zero, the error shrinking
+  by the factor \f$\sqrt2\,\lVert 1 - Y\,\square JF(X)\rVert_\infty\f$ each step.
+
+What is rigorous: the enclosures of \f$F(c)\f$ and of the Jacobian over \f$X\f$, and every
+operation after them.  What need not be: \f$c\f$ and \f$Y\f$.  Any point of the box and any
+matrix are admissible, and a poor choice costs a certificate, never a wrong one; the customary
+choice is the midpoint and an approximate inverse of the Jacobian there (Remark 3.5), computed in
+ordinary point arithmetic.
+
+<b>The system must be analytic on the box.</b>  Both statements are about a differentiable
+\f$F\f$.  A polynomial is analytic everywhere.  A quotient, an exponential, a sine, a cosine and
+a tangent are analytic wherever their enclosures are finite: at a pole the enclosure is not
+finite, and the verdict is then Undecided.  A logarithm, a square root, a power with an exponent
+that is not an integer and the inverse trigonometric functions have branch cuts, and Arb encloses
+them across a cut with a finite box that holds both sides.  The function is not continuous there
+and nothing in the enclosures says so; the test would certify a root of \f$\log x = i(\pi + 0.001)\f$
+in a box around \f$-1\f$, where the principal logarithm has none.  A system that applies such a
+function to its variables is therefore refused (System::HasBranchCutOperation), until crossing a
+cut is detected during the evaluation.
+
+The test is one evaluation.  Choosing, growing and shrinking boxes is the caller's work.
+
+A certificate is about the system as given.  For a system squared by randomization it certifies
+a zero of \f$R\cdot F\f$, which need not be a zero of \f$F\f$.
+*/
+
+#pragma once
+
+#include <algorithm>
+#include <limits>
+#include <sstream>
+#include <stdexcept>
+#include <type_traits>
+#include <utility>
+
+#include "bertini2/interval_mp.hpp"
+#include "bertini2/system/system.hpp"
+#include "bertini2/common/config.hpp"
+#include "bertini2/linalg/lu_solver.hpp"
+
+namespace bertini {
+namespace algorithm {
+
+/**
+\brief What one Krawczyk test proves about a box.
+*/
+enum class KrawczykVerdict
+{
+    UniqueRoot,  ///< Certified: the box holds exactly one root of the system, and it is a regular root (Theorem 3.6).
+    NoRoot,      ///< Certified: the box holds no root of the system (Lemma 6.1, part 2).
+    Undecided    ///< Nothing is proved.  The box may hold no root, one, or several.
+};
+
+/// \brief The type of a point of a box of \p IntervalT: what its midpoint is.
+template <typename IntervalT>
+using KrawczykPointT = typename std::decay<decltype(mid(std::declval<IntervalT const&>()))>::type;
+
+/// \brief The real point type that goes with \p IntervalT: what the upper bound of a modulus is.
+template <typename IntervalT>
+using KrawczykRealT = typename std::decay<decltype(upper(abs(std::declval<IntervalT const&>())))>::type;
+
+/**
+\brief The outcome of one Krawczyk test.
+
+\tparam IntervalT the complex interval type the test ran in.
+*/
+template <typename IntervalT>
+struct KrawczykResult
+{
+    KrawczykVerdict verdict;  ///< What the test proves about the box.
+    Vec<IntervalT> image;     ///< The Krawczyk operator's box \f$K_{c,Y}(X)\f$.  Every root of the system in the box is in it.  Empty when the operator was not evaluated: the box or the center is not finite, or the Jacobian at the midpoint could not be inverted.
+    KrawczykRealT<IntervalT> contraction_bound;  ///< An upper bound for \f$\sqrt2\,\lVert 1 - Y\,\square JF(X)\rVert_\infty\f$.  Below 1 it is the factor of Proposition 3.10.  Infinity when it was not computed or is not finite.
+    SuccessCode code;         ///< Success when the operator was evaluated, whatever the verdict.  MatrixSolveFailure when the Jacobian at the midpoint could not be inverted.
+};
+
+
+namespace krawczyk_detail {
+
+/// \brief Puts the default multiprecision precision and the thread's back when it goes out of scope.
+///
+/// Evaluating a system at the precision of a box moves both to that precision.  A test of a box
+/// is a question, and leaves the precision the caller works at alone.
+struct RestorePrecision
+{
+    unsigned saved_default = DefaultPrecision();  ///< The default precision to restore.
+    unsigned saved_thread = ThreadPrecision();    ///< The thread's precision to restore.
+    ~RestorePrecision()
+    {
+        if (DefaultPrecision() != saved_default)
+            DefaultPrecision(saved_default);
+        SetThreadPrecision(saved_thread);
+    }
+};
+
+/// \brief Throw unless \p S is a square system without a path variable or a branch cut, in as many variables as the box has coordinates.
+/// \param S the system.
+/// \param box_size the number of coordinates of the box.
+inline void RequireSquareAutonomous(System const& S, Eigen::Index box_size)
+{
+    const auto n_funcs = S.NumTotalFunctions();
+    const auto n_vars = S.NumVariables();
+    if (n_vars == 0)
+        throw std::runtime_error("Krawczyk: the system has no variables.");
+    if (n_funcs != n_vars)
+    {
+        std::stringstream ss;
+        ss << "Krawczyk requires a SQUARE system, but this one has "
+           << n_funcs << " total functions (user functions plus patches) over "
+           << n_vars << " variables.  Square an overdetermined system by "
+           << "randomization (multiply by a generic full-rank matrix) first; the certificate "
+           << "is then about the randomized system.";
+        throw std::runtime_error(ss.str());
+    }
+    if (S.HavePathVariable())
+        throw std::runtime_error("Krawczyk: the system has a path variable.  The test is for a system "
+                                 "in its variables alone; certifying a homotopy at a fixed time is not supported.");
+    if (box_size != static_cast<Eigen::Index>(n_vars))
+    {
+        std::stringstream ss;
+        ss << "Krawczyk: the box has " << box_size << " coordinates but the system has "
+           << n_vars << " variables.";
+        throw std::runtime_error(ss.str());
+    }
+    if (S.HasBranchCutOperation())
+        throw std::runtime_error("Krawczyk: the system applies a function with a branch cut (a logarithm, a square "
+                                 "root, a power whose exponent is not an integer, or an inverse trigonometric "
+                                 "function) to its variables.  The test's theorem needs a system that is analytic "
+                                 "on the whole box, and whether a box stays clear of the cuts is not checked: "
+                                 "the system is refused rather than risk a false certificate.");
+}
+
+/// \brief Whether every coordinate of \p box is finite.
+/// \param box the box.
+template <typename IntervalT>
+bool AllFinite(Vec<IntervalT> const& box)
+{
+    for (Eigen::Index ii = 0; ii < box.size(); ++ii)
+        if (!is_finite(box(ii)))
+            return false;
+    return true;
+}
+
+/// \brief The largest precision among the coordinates of \p box.
+/// \param box the box, not empty.
+template <typename IntervalT>
+unsigned LargestPrecision(Vec<IntervalT> const& box)
+{
+    unsigned digits = Precision(box(0));
+    for (Eigen::Index ii = 1; ii < box.size(); ++ii)
+        digits = std::max(digits, Precision(box(ii)));
+    return digits;
+}
+
+} // namespace krawczyk_detail
+
+
+/**
+\brief The Krawczyk test of a box, with the center and the matrix supplied.
+
+Evaluates \f$K_{c,Y}(X) = c - Y\,\square F(c) + (1 - Y\,\square JF(X))(X - c)\f$ in interval
+arithmetic and reads the verdict off it: UniqueRoot when \f$K_{c,Y}(X)\subseteq X\f$ and
+\f$\sqrt2\,\lVert 1 - Y\,\square JF(X)\rVert_\infty < 1\f$; NoRoot when \f$K_{c,Y}(X)\f$ and
+\f$X\f$ share no point; Undecided otherwise, and whenever anything is not finite.
+
+The system is evaluated at the precision of the box, and at the center at the center's
+precision.  The entries of \p center and \p Y are used as the exact numbers they hold.
+
+\tparam IntervalT the complex interval type of the box (\c complex_iv_mp).
+
+\param S the system.  Square, without a path variable, and one that evaluates over intervals.
+\param box the box \f$X\f$, one complex interval per variable.
+\param center the point \f$c\f$.  Must lie in the box.
+\param Y the matrix \f$Y\f$, as many rows and columns as there are variables.  Any matrix is
+    admissible; an approximate inverse of the Jacobian at the center is the one that certifies.
+
+\return the verdict, the box \f$K_{c,Y}(X)\f$, and the contraction bound.
+
+\throws std::runtime_error if the system is not square, has a path variable or no variables, or
+    applies a function with a branch cut to its variables; if a size does not match; if the center
+    is not in the box; or if the system does not evaluate over intervals (a patched system, for one).
+*/
+template <typename IntervalT>
+KrawczykResult<IntervalT> Krawczyk(System const& S,
+                                   Vec<IntervalT> const& box,
+                                   Vec<KrawczykPointT<IntervalT>> const& center,
+                                   Mat<KrawczykPointT<IntervalT>> const& Y)
+{
+    using RealIntervalT = typename std::decay<decltype(abs(std::declval<IntervalT const&>()))>::type;
+    using RealT = KrawczykRealT<IntervalT>;
+
+    krawczyk_detail::RequireSquareAutonomous(S, box.size());
+    const Eigen::Index n = box.size();
+    if (center.size() != n)
+    {
+        std::stringstream ss;
+        ss << "Krawczyk: the center has " << center.size() << " coordinates but the box has " << n << ".";
+        throw std::runtime_error(ss.str());
+    }
+    if (Y.rows() != n || Y.cols() != n)
+    {
+        std::stringstream ss;
+        ss << "Krawczyk: the matrix Y is " << Y.rows() << " by " << Y.cols()
+           << " but the system has " << n << " variables; it must be " << n << " by " << n << ".";
+        throw std::runtime_error(ss.str());
+    }
+
+    krawczyk_detail::RestorePrecision restore_precision_on_exit;
+
+    KrawczykResult<IntervalT> result{KrawczykVerdict::Undecided, Vec<IntervalT>(),
+                                     std::numeric_limits<RealT>::infinity(), SuccessCode::Success};
+
+    // The center as a box that is one point: its enclosure of F is the rounding of that
+    // evaluation and nothing else.
+    Vec<IntervalT> center_box(n);
+    for (Eigen::Index ii = 0; ii < n; ++ii)
+        center_box(ii) = IntervalT(center(ii));
+
+    // A box or a center that is not finite proves nothing, and containment questions about it
+    // have no useful answer.
+    if (!krawczyk_detail::AllFinite(box) || !krawczyk_detail::AllFinite(center_box))
+        return result;
+
+    for (Eigen::Index ii = 0; ii < n; ++ii)
+        if (!contains(box(ii), center(ii)))
+        {
+            std::stringstream ss;
+            ss << "Krawczyk: the center is not in the box (coordinate " << ii
+               << ").  The test's statements hold only for a center in the box.";
+            throw std::runtime_error(ss.str());
+        }
+
+    const unsigned digits = krawczyk_detail::LargestPrecision(box);
+
+    Vec<IntervalT> F_at_center(n);
+    S.template SetAndReset<IntervalT>(center_box);
+    S.EvalInPlace(F_at_center);
+
+    Mat<IntervalT> J_over_box(n, n);
+    S.template SetAndReset<IntervalT>(box);
+    S.JacobianInPlace(J_over_box);
+
+    // From here on the loops are written out, one interval operation after another, so that what
+    // is computed is the expression of Definition 3.3 and no library's rearrangement of it.
+    IntervalT zero(0), one(1);
+    Precision(zero, digits);
+    Precision(one, digits);
+
+    // 1 - Y * JF(X)
+    Mat<IntervalT> one_minus_YJ(n, n);
+    for (Eigen::Index ii = 0; ii < n; ++ii)
+        for (Eigen::Index jj = 0; jj < n; ++jj)
+        {
+            IntervalT entry = (ii == jj) ? one : zero;
+            for (Eigen::Index kk = 0; kk < n; ++kk)
+                entry -= IntervalT(Y(ii, kk)) * J_over_box(kk, jj);
+            one_minus_YJ(ii, jj) = entry;
+        }
+
+    // K = c - Y * F(c) + (1 - Y * JF(X)) * (X - c)
+    result.image.resize(n);
+    for (Eigen::Index ii = 0; ii < n; ++ii)
+    {
+        IntervalT coordinate = center_box(ii);
+        for (Eigen::Index kk = 0; kk < n; ++kk)
+            coordinate -= IntervalT(Y(ii, kk)) * F_at_center(kk);
+        for (Eigen::Index jj = 0; jj < n; ++jj)
+            coordinate += one_minus_YJ(ii, jj) * (box(jj) - center_box(jj));
+        result.image(ii) = coordinate;
+    }
+
+    // sqrt(2) * ||1 - Y * JF(X)||_inf, from above: each modulus is enclosed, the sums and the
+    // product are interval operations, and the bound reported is the upper end of the largest.
+    bool norm_is_finite = true;
+    RealT largest_row_sum(0);
+    for (Eigen::Index ii = 0; ii < n && norm_is_finite; ++ii)
+    {
+        RealIntervalT row_sum(0);
+        Precision(row_sum, digits);
+        for (Eigen::Index jj = 0; jj < n; ++jj)
+            row_sum += abs(one_minus_YJ(ii, jj));
+        if (!is_finite(row_sum))
+        {
+            norm_is_finite = false;
+            break;
+        }
+        RealIntervalT two(2);
+        Precision(two, digits);
+        const RealIntervalT scaled = sqrt(two) * row_sum;
+        const RealT bound = upper(scaled);
+        if (ii == 0 || bound > largest_row_sum)
+            largest_row_sum = bound;
+    }
+    if (norm_is_finite)
+        result.contraction_bound = largest_row_sum;
+
+    if (!krawczyk_detail::AllFinite(result.image))
+        return result;
+
+    bool image_in_box = true;
+    bool image_misses_box = false;
+    for (Eigen::Index ii = 0; ii < n; ++ii)
+    {
+        if (!contains(box(ii), result.image(ii)))
+            image_in_box = false;
+        if (!overlaps(box(ii), result.image(ii)))
+            image_misses_box = true;
+    }
+
+    if (image_misses_box)
+        result.verdict = KrawczykVerdict::NoRoot;
+    else if (image_in_box && norm_is_finite && result.contraction_bound < RealT(1))
+        result.verdict = KrawczykVerdict::UniqueRoot;
+
+    return result;
+}
+
+
+/**
+\brief The Krawczyk test of a box, with the customary center and matrix.
+
+The center is the midpoint of the box, exactly.  The matrix is the inverse of the Jacobian at
+the midpoint, computed in point arithmetic at the precision of the box by a partial-pivoting LU
+factorization (Remark 3.5).  Neither needs to be exact for the verdict to be rigorous.
+
+\tparam IntervalT the complex interval type of the box (\c complex_iv_mp).
+
+\param S the system.  Square, without a path variable, and one that evaluates over intervals.
+\param box the box, one complex interval per variable.
+
+\return the verdict, the box \f$K_{c,Y}(X)\f$, and the contraction bound.  When the Jacobian at
+    the midpoint cannot be inverted the verdict is Undecided and the code is MatrixSolveFailure.
+
+\throws std::runtime_error if the system is not square, has a path variable or no variables, or
+    applies a function with a branch cut to its variables; if the box has the wrong number of
+    coordinates; or if the system does not evaluate over intervals.
+*/
+template <typename IntervalT>
+KrawczykResult<IntervalT> Krawczyk(System const& S, Vec<IntervalT> const& box)
+{
+    using PointT = KrawczykPointT<IntervalT>;
+    using RealT = KrawczykRealT<IntervalT>;
+
+    krawczyk_detail::RequireSquareAutonomous(S, box.size());
+    const Eigen::Index n = box.size();
+
+    krawczyk_detail::RestorePrecision restore_precision_on_exit;
+
+    KrawczykResult<IntervalT> result{KrawczykVerdict::Undecided, Vec<IntervalT>(),
+                                     std::numeric_limits<RealT>::infinity(), SuccessCode::Success};
+    if (!krawczyk_detail::AllFinite(box))
+        return result;
+
+    const unsigned digits = krawczyk_detail::LargestPrecision(box);
+    SetThreadPrecision(digits);
+
+    // The exact midpoint is the center.  The point the Jacobian is inverted at is the midpoint
+    // at the working precision: the LU wants one precision throughout, and Y need not be exact.
+    Vec<PointT> center(n), working_center(n);
+    for (Eigen::Index ii = 0; ii < n; ++ii)
+    {
+        center(ii) = mid(box(ii));
+        working_center(ii) = center(ii);
+        Precision(working_center(ii), digits);
+    }
+
+    Mat<PointT> J_at_center(n, n);
+    S.template SetAndReset<PointT>(working_center);
+    S.JacobianInPlace(J_at_center);
+
+    linalg::PartialPivLU<PointT> lu;
+    lu.ChangeSize(static_cast<unsigned>(n));
+    if (lu.Factor(J_at_center) != MatrixSuccessCode::Success)
+    {
+        result.code = SuccessCode::MatrixSolveFailure;
+        return result;
+    }
+
+    Mat<PointT> Y(n, n);
+    Vec<PointT> unit(n), column(n);
+    for (Eigen::Index jj = 0; jj < n; ++jj)
+    {
+        for (Eigen::Index ii = 0; ii < n; ++ii)
+        {
+            unit(ii) = PointT(ii == jj ? 1 : 0);
+            Precision(unit(ii), digits);
+        }
+        lu.Solve(unit, column);
+        Y.col(jj) = column;
+    }
+
+    return Krawczyk(S, box, center, Y);
+}
+
+} // namespace algorithm
+} // namespace bertini

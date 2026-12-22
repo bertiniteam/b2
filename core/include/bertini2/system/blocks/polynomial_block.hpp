@@ -135,6 +135,14 @@ public:
         for (auto const& f : functions_) if (!f->IsPolynomial(vars)) return false;
         return true;
     }
+    /// \brief Query whether a function of the block, or a derivative, applies an operation with a
+    /// branch cut to something that depends on the variables (SLPProgram::HasBranchCutOperation).
+    /// Reads the compiled program: the owning System differentiates first, as it does before an
+    /// evaluation (the block cannot compile without the System's variable ordering).
+    bool HasBranchCutOperation() const
+    {
+        return slp_.Program()->HasBranchCutOperation();
+    }
 
     // ---- block contract: metadata ----
     /// \brief Get the number of functions in the block.

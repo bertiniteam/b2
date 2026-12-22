@@ -610,6 +610,17 @@ namespace bertini
     }
 
 
+    bool System::HasBranchCutOperation() const
+    {
+        if (!is_differentiated_)
+            Differentiate();     // compiles each block's program, which is what the blocks read
+        for (auto const& b : blocks_)
+            if (std::visit([](auto const& blk){ return blk.HasBranchCutOperation(); }, b))
+                return true;
+        return false;
+    }
+
+
     bool System::IsPolynomial() const
     {
 
