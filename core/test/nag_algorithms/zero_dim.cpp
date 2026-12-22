@@ -498,13 +498,8 @@ BOOST_AUTO_TEST_CASE(solve_report_from_a_real_solve)
     BOOST_CHECK(!oss.str().empty());
 }
 
-// ADR-0038 regression: AMP Criterion B in the tracker cost model must use the latest Newton residual
-// (norm_delta_z), NOT size_proportion.  size_proportion = err_est/|dt|^(p+1) blows up to ~1e51 in the
-// endgame roundoff regime; passed raw into Criterion B it added ~25 spurious digits and forced ~39 of
-// cyclic5's 70 finite paths into multiprecision even though all 70 converge in pure double.  After the
-// fix only a couple paths need MP.  Guard: solve cyclic5 with AMP and assert almost every path stays
-// in double.
-BOOST_AUTO_TEST_CASE(cyclic5_amp_does_not_overescalate_precision)
+// The cyclic-5 roots system: 120 total-degree paths, 70 of them to finite solutions.
+static bertini::System Cyclic5()
 {
     using namespace bertini;
     const int N = 5;
@@ -533,8 +528,22 @@ BOOST_AUTO_TEST_CASE(cyclic5_amp_does_not_overescalate_precision)
         prod = prod * x[i];
     sys.AddFunction(prod - 1);
     sys.AddVariableGroup(x);
+    return sys;
+}
 
-    auto zd = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, System>(sys);
+// ADR-0038 regression: AMP Criterion B in the tracker cost model must use the latest Newton residual
+// (norm_delta_z), NOT size_proportion.  size_proportion = err_est/|dt|^(p+1) blows up to ~1e51 in the
+// endgame roundoff regime; passed raw into Criterion B it added ~25 spurious digits and forced ~39 of
+// cyclic5's 70 finite paths into multiprecision even though all 70 converge in pure double.  After the
+// fix only a couple paths need MP.  Guard: solve cyclic5 with AMP and assert almost every path stays
+// in double.
+BOOST_AUTO_TEST_CASE(cyclic5_amp_does_not_overescalate_precision)
+{
+    using namespace bertini;
+    using AMPTracker = tracking::AMPTracker;   // not this file's TrackerT, which is fixed double
+    auto sys = Cyclic5();
+
+    auto zd = algorithm::ZeroDimSolver<AMPTracker, endgame::EndgameSelector<AMPTracker>::Cauchy, System>(sys);
     zd.DefaultSetup();
     zd.Solve();
 
@@ -542,10 +551,34 @@ BOOST_AUTO_TEST_CASE(cyclic5_amp_does_not_overescalate_precision)
 
     unsigned escalated = 0;
     for (auto const& m : zd.SolutionMetadata())
-        if (m.precision_changed)
+        if (m.endgame_success_code == SuccessCode::Success && m.max_precision_used > DoublePrecision())
             ++escalated;
     BOOST_TEST_MESSAGE("cyclic5 AMP finite paths that escalated to multiprecision: " << escalated << " / 70");
     BOOST_CHECK_LT(escalated, 10u);   // ~39 before the ADR-0038 fix; ~2 after
+}
+
+// #577: the power series endgame raises the precision between two tracks, and the tracker starts the
+// next one there without a PrecisionChanged event.  The path's metadata must still say it changed, and
+// when.  Every path here is started in double, so using more than double means precision increased.
+BOOST_AUTO_TEST_CASE(precision_metadata_sees_increases_made_between_endgame_tracks)
+{
+    using namespace bertini;
+
+    using AMPTracker = tracking::AMPTracker;   // not this file's TrackerT, which is fixed double
+    auto sys = Cyclic5();
+    auto zd = algorithm::ZeroDimSolver<AMPTracker, endgame::EndgameSelector<AMPTracker>::PSEG, System>(sys);
+    zd.DefaultSetup();
+    zd.Solve();
+
+    unsigned above_double = 0;
+    for (auto const& m : zd.SolutionMetadata())
+    {
+        bool const used_more_than_double = m.max_precision_used > DoublePrecision();
+        above_double += used_more_than_double;
+        BOOST_CHECK_EQUAL(m.precision_changed, used_more_than_double);
+        BOOST_CHECK_EQUAL(m.time_of_first_prec_increase != complex_mp(0), used_more_than_double);
+    }
+    BOOST_CHECK_GT(above_double, 0u);   // otherwise this test exercises nothing
 }
 
 // The filtered-solution convenience accessors, on the same x^2-1, y^2-1 solve: all four roots
