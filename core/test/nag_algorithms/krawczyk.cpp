@@ -35,6 +35,7 @@ check that the returned box holds it.
 
 #include <boost/test/unit_test.hpp>
 
+#include <functional>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -624,6 +625,31 @@ BOOST_AUTO_TEST_CASE(a_box_holding_a_root_is_never_declared_empty_and_the_return
 }
 
 
+BOOST_AUTO_TEST_CASE(on_a_small_box_some_of_the_sweep_certifies_and_none_of_it_is_wrong)
+{
+    // The same sweep on a box small enough for a good matrix to certify: the certifying branch
+    // under every center, edges and corners included, and the others still sound.
+    const System sys = SquareMinusFour();
+    const auto box = Box({Rect(1.984375, 2.0234375, -0.01171875, 0.015625)});
+    int certified = 0;
+    ForEveryCenterAndMatrix(1.984375, 2.0234375, -0.01171875, 0.015625, [&](complex_mp const& center, complex_mp const& y)
+    {
+        const auto result = Krawczyk(sys, box, Point({center}), Matrix1(y));
+        BOOST_CHECK(result.verdict != KrawczykVerdict::NoRoot);
+        BOOST_CHECK(Holds(result.image(0), 2));
+        if (result.verdict == KrawczykVerdict::UniqueRoot)
+        {
+            ++certified;
+            BOOST_CHECK(BoxInBox(box, result.image));
+            BOOST_CHECK(result.contraction_bound < 1);
+        }
+    });
+    // Y = 1/4 is the reciprocal of the derivative at the root: it certifies from all 15 centers
+    BOOST_CHECK_GE(certified, 15);
+    BOOST_CHECK_LT(certified, 150);      // and the matrices that are no inverse do not
+}
+
+
 BOOST_AUTO_TEST_CASE(a_box_holding_two_roots_is_never_certified_and_never_declared_empty)
 {
     const System sys = SquareMinusFour();
@@ -827,15 +853,71 @@ BOOST_AUTO_TEST_CASE(an_ill_conditioned_root_certifies_at_60_digits_and_is_undec
 }
 
 
-BOOST_AUTO_TEST_CASE(coordinates_at_different_precisions_certify)
+BOOST_AUTO_TEST_CASE(the_test_runs_at_the_largest_precision_among_the_box_and_the_center)
 {
-    const System sys = CircleAndHyperbola();
-    auto box = Box({Rect(0.9921875, 1.01171875, -0.009765625, 0.005859375),
-                    Rect(1.98828125, 2.00390625, -0.00390625, 0.0078125)});
-    bertini::Precision(box(1), 60);
-    const auto result = Krawczyk(sys, box);
+    // x^2 / 3 - 4/3 and x y - 2/3 have constants that no float holds, so their enclosures are as
+    // wide as the working precision allows.  A box of radius 1e-50 certifies only if the whole test
+    // runs at a precision that resolves it, whichever coordinate carries that precision.
+    const System one_variable = Parse("function f; variable_group x; f = x^2/3 - 4/3;");
+    const System two_variables = Parse("function f1, f2; variable_group x, y; f1 = x^2/3 + y^2/3 - 5/3; f2 = x*y/3 - 2/3;");
+
+    // Boxes whose midpoints are exactly 1 and 2: a midpoint that needed 80 digits to hold would
+    // itself raise the precision of the test, the center being the midpoint.
+    bertini::DefaultPrecision(80);
+    const real_mp radius("1e-50");
+    const complex_iv_mp spread(real_iv_mp(-radius, radius), real_iv_mp(-radius, radius));
+    const complex_iv_mp around_two = complex_iv_mp(C(2)) + spread, around_one = complex_iv_mp(C(1)) + spread;
+    bertini::DefaultPrecision(working_digits);
+    BOOST_REQUIRE(mid(around_two) == C(2));
+    BOOST_REQUIRE(mid(around_one) == C(1));
+
+    auto with_precisions = [&](unsigned first, unsigned second)
+    {
+        auto box = Box({around_one, around_two});
+        bertini::Precision(box(0), first);
+        bertini::Precision(box(1), second);
+        return box;
+    };
+    // Whichever coordinate carries the 80 digits, the Jacobian over the box is enclosed at 80 too:
+    // 1 - Y JF(X) is then as small as the box makes it, about 1e-50, where at 30 digits it would
+    // be the rounding of the constants, about 1e-30.
+    const unsigned orders[3][2] = {{80, 80}, {80, 30}, {30, 80}};
+    for (auto const& order : orders)
+    {
+        const auto result = Krawczyk(two_variables, with_precisions(order[0], order[1]));
+        BOOST_CHECK_MESSAGE(result.verdict == KrawczykVerdict::UniqueRoot, order[0] << ", " << order[1]);
+        BOOST_CHECK_MESSAGE(result.contraction_bound < real_mp("1e-45"), order[0] << ", " << order[1] << ": " << result.contraction_bound);
+        BOOST_CHECK_EQUAL(bertini::Precision(result.image(0)), 80u);
+        BOOST_CHECK_EQUAL(bertini::Precision(result.image(1)), 80u);
+    }
+    // at 30 digits throughout, the rounding of 1/3 swamps a box of radius 1e-50
+    BOOST_CHECK(Krawczyk(two_variables, with_precisions(30, 30)).verdict == KrawczykVerdict::Undecided);
+
+    // a midpoint that needs more digits than the box is tagged with raises the precision too:
+    // the same box from two 80-digit bounds, tagged 30, runs at 80 and certifies
+    bertini::DefaultPrecision(80);
+    auto from_bounds = Box({Around(C(1), radius), Around(C(2), radius)});
+    bertini::DefaultPrecision(working_digits);
+    bertini::Precision(from_bounds(0), 30);
+    bertini::Precision(from_bounds(1), 30);
+    BOOST_CHECK(Krawczyk(two_variables, from_bounds).verdict == KrawczykVerdict::UniqueRoot);
+
+    // a center and a matrix at the low default precision, a box at 80 digits
+    const auto box = Box({around_two});
+    BOOST_REQUIRE_EQUAL(bertini::Precision(box(0)), 80u);
+    const complex_mp low_center = C(2);
+    BOOST_REQUIRE_EQUAL(low_center.precision(), working_digits);
+    const auto result = Krawczyk(one_variable, box, Point({low_center}), Matrix1(C(0.75)));
     BOOST_CHECK(result.verdict == KrawczykVerdict::UniqueRoot);
-    BOOST_CHECK(Holds(result.image(0), 1) && Holds(result.image(1), 2));
+    BOOST_CHECK(rad(result.image(0).real()) < real_mp("1e-70"));
+
+    // and the other way about: a box at 30 digits, a center at 80
+    auto low_box = Box({around_two});
+    bertini::Precision(low_box(0), 30);
+    bertini::DefaultPrecision(80);
+    const complex_mp high_center = C(2);
+    bertini::DefaultPrecision(working_digits);
+    BOOST_CHECK(Krawczyk(one_variable, low_box, Point({high_center}), Matrix1(C(0.75))).verdict == KrawczykVerdict::UniqueRoot);
 }
 
 
@@ -877,6 +959,31 @@ BOOST_AUTO_TEST_CASE(the_precision_is_as_it_was_after_a_test_at_another_precisio
 
     // and a new number is made at the precision the caller works at
     BOOST_CHECK_EQUAL(complex_mp(1).precision(), working_digits);
+}
+
+
+BOOST_AUTO_TEST_CASE(a_system_first_compiled_by_the_test_leaves_the_default_precision_alone)
+{
+    // A system is compiled by its first use, and compiling sets the default precision to the
+    // thread's.  A caller whose thread precision is not the default (as after any evaluation at
+    // another precision) must find both as they were, for each way into the test and each way out.
+    const auto box = Box({Rect(1.7265625, 1.7421875, -0.0078125, 0.0078125)});
+    const unsigned thread_digits = 70;
+
+    auto check = [&](const char* which, std::function<void(System const&)> const& call)
+    {
+        bertini::DefaultPrecision(working_digits);
+        bertini::SetThreadPrecision(thread_digits);
+        const System fresh = Parse("function f; variable_group x; f = x^2 - 3;");
+        call(fresh);
+        BOOST_CHECK_MESSAGE(bertini::DefaultPrecision() == working_digits, which << ": default " << bertini::DefaultPrecision());
+        BOOST_CHECK_MESSAGE(bertini::ThreadPrecision() == thread_digits, which << ": thread " << bertini::ThreadPrecision());
+    };
+    check("customary", [&](System const& s){ BOOST_CHECK(Krawczyk(s, box).verdict == KrawczykVerdict::UniqueRoot); });
+    check("supplied", [&](System const& s){ Krawczyk(s, box, Point({C(1.734375)}), Matrix1(C(0.2890625))); });
+    check("refused center", [&](System const& s){ BOOST_CHECK(!RefusalOf([&]{ Krawczyk(s, box, Point({C(5)}), Matrix1(C(0.25))); }).empty()); });
+    check("wrong size", [&](System const& s){ BOOST_CHECK(!RefusalOf([&]{ Krawczyk(s, Box({box(0), box(0)})); }).empty()); });
+    bertini::DefaultPrecision(working_digits);
 }
 
 
@@ -975,20 +1082,30 @@ BOOST_AUTO_TEST_CASE(a_system_that_applies_a_function_with_a_branch_cut_to_its_v
 
 BOOST_AUTO_TEST_CASE(the_false_certificate_the_refusal_prevents)
 {
-    // The imaginary part of the principal logarithm is at most pi, so log(x) = i (pi + 1/1000) has
-    // no solution.  Its continuation across the cut has one, at exp(i (pi + 1/1000)), just below
-    // -1.  Over a box around -1, which the cut runs through, Arb encloses the logarithm and its
-    // derivative 1/x with finite boxes, and the two conditions of the theorem hold for them: the
-    // test would certify a root that the system does not have.  It refuses instead.  (With the
-    // refusal taken out, the last check is the one that fails.)
-    const System sys = Parse("function f; variable_group x; f = log(x) - I*3.1425926535897932;");
-    const auto box = Box({Rect(-1.0625, -0.9375, -0.0625, 0.0625)});
+    // The imaginary part of the principal logarithm is at most pi, so F(x) = log(x) - i (pi + 1/1000)
+    // has no zero.  Its continuation across the cut has one, at exp(i (pi + 1/1000)), just below -1.
+    // Here is the Krawczyk test of a box around -1, which the cut runs through, done by hand from
+    // enclosures every one of which is correct: F at the center on the principal branch, and the
+    // derivative 1/x over the box.  Both conditions of Theorem 3.6 hold, and there is no root.
+    const complex_iv_mp X = Rect(-1.0625, -0.9375, -0.0625, 0.0625);
+    const complex_iv_mp c(C(-1));
+    const complex_iv_mp Y(C(-1));                                              // 1 / F'(c) = c
+    const complex_iv_mp target(real_iv_mp(0), real_iv_mp(std::string("3.1425926535897932")));
+    BOOST_REQUIRE(lower(target.imag()) > upper(bertini::PiInterval()));        // above every principal logarithm
 
-    KrawczykResult<complex_iv_mp> result;
-    result.verdict = KrawczykVerdict::Undecided;
-    const std::string refusal = RefusalOf([&]{ result = Krawczyk(sys, box); });
-    BOOST_CHECK(Mentions(refusal, "branch cut"));
-    BOOST_CHECK(result.verdict != KrawczykVerdict::UniqueRoot);
+    const complex_iv_mp F_at_c = log(c) - target;                              // i pi - i (pi + 1/1000), about
+    const complex_iv_mp one_minus_YJ = complex_iv_mp(1) - Y * (complex_iv_mp(1) / X);
+    const complex_iv_mp K = c - Y * F_at_c + one_minus_YJ * (X - c);
+
+    BOOST_CHECK(is_finite(K));
+    BOOST_CHECK(contains(X, K));                                               // the image is in the box
+    BOOST_CHECK(upper(sqrt(real_iv_mp(2)) * abs(one_minus_YJ)) < real_mp(1));  // and the norm condition holds
+
+    // So the test refuses the system instead of evaluating it.
+    const System sys = Parse("function f; variable_group x; f = log(x) - I*3.1425926535897932;");
+    const auto box = Box({X});
+    BOOST_CHECK(Mentions(RefusalOf([&]{ Krawczyk(sys, box); }), "branch cut"));
+    BOOST_CHECK(Mentions(RefusalOf([&]{ Krawczyk(sys, box, Point({C(-1)}), Matrix1(C(-1))); }), "branch cut"));
 }
 
 
@@ -1070,6 +1187,15 @@ BOOST_AUTO_TEST_CASE(a_randomized_system_has_no_branch_cut_because_only_polynomi
                                   "f0 = x^2 + y^2 - 5; f1 = log(x*y) - log(2); f2 = x + y - 3;");
     BOOST_CHECK(with_log.HasBranchCutOperation());
     BOOST_CHECK(Mentions(RefusalOf([&]{ with_log.Randomize(); }), "not a polynomial"));
+}
+
+
+BOOST_AUTO_TEST_CASE(a_pole_at_the_midpoint_is_undecided)
+{
+    // 1/x - 2 on a box symmetric about zero: the Jacobian at the midpoint is not a number
+    const System sys = Parse("function f; variable_group x; f = 1/x - 2;");
+    const auto result = Krawczyk(sys, Box({Rect(-0.5, 0.5, -0.25, 0.25)}));
+    BOOST_CHECK(result.verdict == KrawczykVerdict::Undecided);
 }
 
 

@@ -155,7 +155,7 @@ Too large, and the Jacobian varies too much across the box for the test to succe
 
 So refine the point first, then choose a radius comfortably larger than the accuracy of the point.  :func:`bertini.newton_refine` does the refining.
 
-The test runs at the precision of the box, as evaluation over a box does, and a box cannot usefully be tighter than its precision resolves.  These pages run at 20 digits.  For a box of radius :math:`10^{-30}`, work at 50:
+The test runs at the precision of the box (or of the center you supply, if that is higher), and a box cannot usefully be tighter than its precision resolves.  These pages run at 20 digits.  For a box of radius :math:`10^{-30}`, work at 50:
 
 .. testcode::
 
@@ -292,7 +292,7 @@ Functions with branch cuts
 
 The theorem needs a system that is analytic on the whole box.  A polynomial is, everywhere.  A quotient, ``exp``, ``sin``, ``cos`` and ``tan`` are wherever they are finite, and over a box that holds a pole the test answers ``Undecided``.
 
-``log``, ``sqrt``, a power with an exponent that is not an integer, and the inverse trigonometric functions are different.  Each has a branch cut, a curve it jumps across, and the interval enclosure over a box that crosses the cut is a finite box holding both sides: correct as an enclosure, and silent about the jump.  The test could then certify a root that is not there.  So a system that applies one of these to its variables is refused:
+``log``, ``sqrt``, the inverse trigonometric functions, and a power whose exponent is not written as an integer (``x**Rational('1/2')``, ``x**y``, ``2**x``) are different.  Each has a branch cut, a curve it jumps across, and nothing in the enclosures reports the jump.  Over a box that crosses the cut, the enclosure of the function is a finite box holding both sides, and the enclosure of its derivative is that of the function continued smoothly across (for ``log`` the derivative is ``1/x``, which has no cut at all).  The test would then reason about the continued function, and could certify a root that the function as defined does not have: :math:`\log x = i(\pi + 0.001)` has no solution, and a box around :math:`-1` would be certified.  So a system that applies one of these to its variables is refused:
 
 .. testcode::
 

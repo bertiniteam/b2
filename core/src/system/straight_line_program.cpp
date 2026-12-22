@@ -601,31 +601,31 @@ namespace bertini{
     template void SLPProgram::Eval<complex_iv_mp>(SLPMemory&) const;
 
 
-    bool SLPProgram::HasTranscendentalOperation() const
-    {
-        const int beyond_the_field = Power | Exp | Log | Sqrt | TrigOperations;
-        for (size_t ii = 0; ii < instructions_.size(); )
+    namespace {
+        // Whether an instruction at or after word offset `first` of a tape has an opcode in `mask`.
+        bool TapeHasOperationIn(std::vector<size_t> const& instructions, size_t first, int mask)
         {
-            const Operation op = static_cast<Operation>(instructions_[ii] & kOpcodeMask);
-            if (op & beyond_the_field)
-                return true;
-            ii += IsUnary(op) ? 3 : 4;
+            for (size_t ii = first; ii < instructions.size(); )
+            {
+                const Operation op = static_cast<Operation>(instructions[ii] & kOpcodeMask);
+                if (op & mask)
+                    return true;
+                ii += IsUnary(op) ? 3 : 4;
+            }
+            return false;
         }
-        return false;
     }
 
+    bool SLPProgram::HasTranscendentalOperation() const
+    {
+        return TapeHasOperationIn(instructions_, 0, Power | Exp | Log | Sqrt | TrigOperations);
+    }
 
+    // The live segment only: an operation in the frozen prologue acts on constants, and a constant
+    // is one value on whichever branch it is.  See ADR-0083 for why the certificate needs this.
     bool SLPProgram::HasBranchCutOperation() const
     {
-        const int with_a_branch_cut = Power | Log | Sqrt | Asin | Acos | Atan;
-        for (size_t ii = first_live_instruction_; ii < instructions_.size(); )
-        {
-            const Operation op = static_cast<Operation>(instructions_[ii] & kOpcodeMask);
-            if (op & with_a_branch_cut)
-                return true;
-            ii += IsUnary(op) ? 3 : 4;
-        }
-        return false;
+        return TapeHasOperationIn(instructions_, first_live_instruction_, Power | Log | Sqrt | Asin | Acos | Atan);
     }
 
 

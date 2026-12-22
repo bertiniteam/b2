@@ -74,7 +74,7 @@ void ExportKrawczyk()
     def("krawczyk", &KrawczykSupplied,
         (arg("system"), arg("box"), arg("center"), arg("Y")),
         "krawczyk(system, box, center, Y) -> (verdict, image, contraction_bound, code)\n\n"
-        "As krawczyk/2, with the center (a point of the box) and the matrix Y supplied.");
+        "As the two-argument form, with the center (a point of the box) and the matrix Y supplied.");
 }
 
 } // namespace python

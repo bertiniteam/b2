@@ -362,8 +362,9 @@ class KrawczykResult:
         is that this is below 1, and then it is the factor by which each step of ``x - Y F(x)``
         shrinks the distance to the root.  Infinite when it was not computed.
     code : bertini.tracking.SuccessCode
-        ``Success`` when the operator was evaluated, whatever the verdict; ``MatrixSolveFailure``
-        when the Jacobian at the midpoint could not be inverted.
+        ``MatrixSolveFailure`` when the Jacobian at the midpoint could not be inverted, ``Success``
+        otherwise.  ``Success`` says that nothing went wrong, not that the operator was evaluated:
+        for a box or a center that is not finite it was not, and ``image`` is empty.
     """
 
     def __init__(self, verdict, image, contraction_bound, code):
@@ -394,13 +395,31 @@ class KrawczykResult:
 def _point_as_complex_mp(value, what):
     if isinstance(value, _complex_mp):
         return value
-    if isinstance(value, bool):
+    if isinstance(value, (bool, _np.bool_)):
         raise TypeError(f"{what} holds numbers, not a bool")
-    if isinstance(value, (_real_mp, int)):
+    if isinstance(value, _real_mp):
         return _complex_mp(value)
-    if isinstance(value, (float, complex, _np.floating, _np.complexfloating, _np.integer)):
+    if isinstance(value, (int, _np.integer)):
+        value = int(value)
+        if -2**62 < value < 2**62:
+            return _complex_mp(value)
+        return _complex_mp(_real_mp(str(value)))      # past a machine word: by its digits, at the default precision
+    if isinstance(value, (float, complex, _np.floating, _np.complexfloating)):
         return _complex_mp(complex(value))
     raise TypeError(f"{what} holds points (complex_mp, real_mp, int, float or complex), not a {type(value).__name__}")
+
+
+def _points(values, what):
+    """``values`` as a numpy array of ``complex_mp`` of the same shape, each entry checked on its own.
+
+    A list goes into an object array first, so that numpy does not turn a ``True`` beside a float
+    into ``1.0`` or an ``int`` into a double before the entries are looked at.
+    """
+    given = values if isinstance(values, _np.ndarray) else _np.array(values, dtype=object)
+    converted = _np.empty(given.shape, dtype=_complex_mp)
+    for index in _np.ndindex(given.shape):
+        converted[index] = _point_as_complex_mp(given[index], what)
+    return converted
 
 
 def krawczyk(system, box, center=None, Y=None):
@@ -418,7 +437,7 @@ def krawczyk(system, box, center=None, Y=None):
     * if ``K`` and the box share no point, the box holds **no root**;
     * otherwise nothing is proved.
 
-    Every root in the box is in ``K``, whatever the verdict.  That settles whether two certified
+    Every root in the box is in ``K``, whatever the verdict (when it is finite).  That settles whether two certified
     boxes ``A`` and ``B`` hold the same root: if the image of ``A`` lies in ``B`` they do, and if
     the image of ``A`` and ``B`` share no point they do not.  Boxes that share no point hold
     different roots; boxes that merely overlap prove neither.
@@ -433,22 +452,29 @@ def krawczyk(system, box, center=None, Y=None):
     The test is of one box.  It does not look for a box that certifies: make the box with
     :func:`box`, around a point refined to well within its radius.
 
+    The test runs at one precision, the largest among the box and the center.  A certificate is
+    about the system as it is stored: an expression simplified when it was written (``x**2 / x``
+    is stored as ``x``) is certified as simplified.
+
     Parameters
     ----------
     system : bertini.System
         A square system (as many functions as variables) without a path variable.  For a system
         squared by randomization the certificate is about the randomized system.  It may be
         polynomial or rational, and may use ``exp``, ``sin``, ``cos`` and ``tan``; a system that
-        applies ``log``, ``sqrt``, a power with an exponent that is not an integer, or an inverse
-        trigonometric function to its variables is refused, because those are not analytic across
-        their branch cuts.
+        applies ``log``, ``sqrt``, an inverse trigonometric function, or a power whose exponent
+        is not written as an integer (``x**Rational('1/2')``, ``x**y``, ``2**x``) to its variables
+        is refused, because those are not analytic across their branch cuts.
     box : array of complex_iv_mp
-        The box to test, one interval per variable.  The test runs at the precision of the box.
-    center : array_like of complex_mp, optional
-        A point of the box.  Given together with ``Y``.
-    Y : array_like of complex_mp, two-dimensional, optional
-        A matrix with as many rows and columns as the system has variables.  Given together with
-        ``center``.
+        The box to test, one interval per variable.
+    center : array_like, one-dimensional, optional
+        A point of the box, one number per variable: ``complex_mp``, ``real_mp``, ``int``,
+        ``float`` or ``complex``.  Given together with ``Y``.  Any point of the box is admissible.
+        A ``float`` becomes a ``complex_mp`` at the default precision, which holds a double
+        exactly from 17 digits up.
+    Y : array_like, two-dimensional, optional
+        A matrix with as many rows and columns as the system has variables, of the same kinds of
+        number.  Given together with ``center``.
 
     Returns
     -------
@@ -460,9 +486,12 @@ def krawczyk(system, box, center=None, Y=None):
     RuntimeError
         The system is not square, has a path variable, applies a function with a branch cut to
         its variables, or does not evaluate over intervals (a patched system); a size does not
-        match; or the center is not in the box.
+        match; or the center is not in the box.  (A box or a center that is not finite does not
+        raise: the verdict is ``Undecided``.)
     TypeError
-        The box is not made of intervals, or only one of ``center`` and ``Y`` was given.
+        The first argument is not a system; the box is not made of intervals; the center is not
+        one-dimensional or ``Y`` not two-dimensional, or an entry of either is not a number; or
+        only one of ``center`` and ``Y`` was given.
 
     Examples
     --------
@@ -479,6 +508,10 @@ def krawczyk(system, box, center=None, Y=None):
     True
     """
     from bertini._points import coerce_point_vector
+    from bertini._pybertini.system import System as _System
+
+    if not isinstance(system, _System):
+        raise TypeError(f"krawczyk tests a bertini.System, not a {type(system).__name__}")
 
     box = coerce_point_vector(_as_array(box))
     if not (isinstance(box, _np.ndarray) and box.dtype == _np.dtype(complex_iv_mp) and box.ndim == 1):
@@ -490,14 +523,14 @@ def krawczyk(system, box, center=None, Y=None):
     elif center is None or Y is None:
         raise TypeError("krawczyk takes the center and the matrix Y together, or neither")
     else:
-        center_array = _np.array([_point_as_complex_mp(c, "the center") for c in _np.asarray(center).ravel()],
-                                 dtype=_complex_mp)
-        given = _np.asarray(Y)
-        if given.ndim != 2:
+        center_array = _points(center, "the center")
+        if center_array.ndim == 2 and 1 in center_array.shape:
+            center_array = center_array.reshape(-1)        # a point written as one row or one column
+        if center_array.ndim != 1:
+            raise TypeError("the center is one-dimensional: one number per variable")
+        Y_array = _points(Y, "the matrix Y")
+        if Y_array.ndim != 2:
             raise TypeError("the matrix Y is two-dimensional: one row and one column per variable")
-        Y_array = _np.empty(given.shape, dtype=_complex_mp)
-        for index in _np.ndindex(given.shape):
-            Y_array[index] = _point_as_complex_mp(given[index], "the matrix Y")
         verdict, image, bound, code = _native.krawczyk(system, box, center_array, Y_array)
 
     return KrawczykResult(verdict, _np.asarray(image).reshape(-1), bound, code)

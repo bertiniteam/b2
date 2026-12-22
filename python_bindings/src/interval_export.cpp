@@ -428,7 +428,7 @@ namespace bertini{
                 .def("contains_interior", +[](T const&, boost::python::object const& inner) -> bool { RaiseNotAccepted("contains_interior", "a real_iv_mp or a real_mp", inner); return false; }, (arg("self"), arg("inner")), "raises TypeError for anything else.")
                 .def("contains_interior", +[](T const& outer, real_mp const& x) { return contains_interior(outer, T(x)); }, (arg("self"), arg("inner")), "Whether a number lies strictly inside the interval, on no edge.")
                 .def("contains_interior", +[](T const& outer, T const& inner) { return contains_interior(outer, inner); }, (arg("self"), arg("inner")),
-                    "Whether `inner` lies in the interior of this interval: contained, and touching no edge.  This is the containment the Krawczyk test asks for.")
+                    "Whether `inner` lies in the interior of this interval: contained, and touching no edge.")
 
                 .add_property("mid", +[](T const& x) { return mid(x); }, "The midpoint, exactly, as a real_mp.")
                 .add_property("rad", +[](T const& x) { return rad(x); }, "The radius, exactly, as a real_mp.")
@@ -516,7 +516,7 @@ namespace bertini{
                 .def("contains_interior", +[](T const& outer, complex_mp const& z) { return contains_interior(outer, T(z)); }, (arg("self"), arg("inner")), "Whether a number lies strictly inside the box, on no edge.")
                 .def("contains_interior", +[](T const& outer, real_iv_mp const& inner) { return contains_interior(outer, T(inner)); }, (arg("self"), arg("inner")), "Whether a real interval lies in the interior of the box.")
                 .def("contains_interior", +[](T const& outer, T const& inner) { return contains_interior(outer, inner); }, (arg("self"), arg("inner")),
-                    "Whether `inner` lies in the interior of this box: contained, and touching no edge.  This is the containment the Krawczyk test asks for.")
+                    "Whether `inner` lies in the interior of this box: contained, and touching no edge.")
 
                 .add_property("real", +[](T const& z) { return z.real(); }, "The real part, a real_iv_mp.")
                 .add_property("imag", +[](T const& z) { return z.imag(); }, "The imaginary part, a real_iv_mp.")

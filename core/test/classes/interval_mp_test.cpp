@@ -778,7 +778,7 @@ BOOST_AUTO_TEST_CASE(an_eigen_matrix_is_archivable_when_this_header_is_included_
 
 // ---- Eigen over interval scalars ----
 //
-// The System and the Krawczyk operator do their linear algebra in Eigen on matrices of intervals.
+// Matrices of intervals go through Eigen: a caller's own linear algebra, and numpy's from Python.
 // Every entry Eigen computes must enclose the exact entry, which is computed here in rationals.
 
 namespace {

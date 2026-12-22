@@ -509,7 +509,7 @@ namespace bertini {
         /// from the live segment of the tape, not stored; such an operation on constants alone (the
         /// frozen prologue) does not count, a constant being one value.  When this is false the
         /// program's functions are analytic wherever their interval enclosures are finite, which is
-        /// what an interval certificate of a root needs (ADR-0083).
+        /// what an interval certificate of a root needs.
         bool HasBranchCutOperation() const;
 
         /**

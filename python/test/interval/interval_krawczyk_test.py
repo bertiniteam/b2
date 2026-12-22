@@ -250,11 +250,12 @@ def test_containment_alone_does_not_certify():
     ([real_mp("1.75")], [[real_mp("0.25")]]),
     (np.array([complex_mp("1.75", "0")]), np.array([[complex_mp("0.25", "0")]])),
     ([1.75 + 0j], [[0.25 + 0j]]),
-    ([7], [[0.25]]),
-], ids=["floats", "tuples", "float arrays", "complex_mp", "real_mp", "complex_mp arrays", "complex", "numpy scalar"])
+    ([np.float64(1.75)], [[np.float32(0.25)]]),
+    ([[1.75]], [[0.25]]),
+    (np.array([[1.75]]), np.array([[0.25]])),
+], ids=["floats", "tuples", "float arrays", "complex_mp", "real_mp", "complex_mp arrays", "complex",
+        "numpy scalars", "center as a row", "center as a 1 by 1 array"])
 def test_the_center_and_the_matrix_in_every_shape_a_caller_writes(center, Y):
-    if center == [7]:
-        center = [np.int64(7) / 4]      # a numpy scalar
     result = krawczyk(square_minus_three(), [segment(1.5, 2)], center=center, Y=Y)
     assert result.unique_root
     assert real_mp("0.35355339") < result.contraction_bound < real_mp("0.35355340")
@@ -271,12 +272,58 @@ def test_an_integer_center_and_matrix_are_exact():
     assert result.image[1] == complex_mp("4.5", "0")
 
 
+def test_integers_are_taken_exactly_whether_python_or_numpy():
+    # x^2 - 4 on a box around 2, center the integer 2 and Y the reciprocal of the derivative there
+    s = system_in('x', lambda x: [x**2 - 4])
+    the_box = [rect(1.984375, 2.0234375, -0.01171875, 0.015625)]
+    for two in (2, np.int64(2), np.int32(2)):
+        result = krawczyk(s, the_box, center=[two], Y=[[0.25]])
+        assert result.unique_root
+        assert holds(result.image[0], 2)
+    # an integer past a machine word neither overflows nor wraps around: it is the number it is,
+    # and as a center it is refused as outside the box
+    with pytest.raises(RuntimeError, match="the center is not in the box"):
+        krawczyk(s, the_box, center=[2**70 + 1], Y=[[0.25]])
+
+
+def test_a_float_center_does_not_lower_the_precision_of_the_test():
+    # f = x^2/3 - 4/3: the constants are enclosed at the working precision.  The box is at 80
+    # digits and of radius 1e-50; the center and the matrix are plain floats, made at the default
+    # precision, which is lower.
+    from bertini.symbolics import Rational
+    s = system_in('x', lambda x: [x**2 * Rational('1/3') - Rational('4/3')])
+    the_box = interval.precision(box([complex_mp("2", "0")], "1e-50"), 80)
+    assert the_box[0].precision == 80
+    assert bertini.default_precision() < 80
+    assert krawczyk(s, the_box).unique_root
+    result = krawczyk(s, the_box, center=[2.0], Y=[[0.75]])
+    assert result.unique_root
+    assert result.image[0].real.rad < real_mp("1e-70")
+
+
 def test_the_center_and_the_matrix_come_together():
     s = square_minus_three()
     with pytest.raises(TypeError, match="together, or neither"):
         krawczyk(s, PLUS, center=[1.734375])
     with pytest.raises(TypeError, match="together, or neither"):
         krawczyk(s, PLUS, Y=[[0.2890625]])
+
+
+def test_a_center_that_is_not_one_dimensional_is_refused():
+    two = circle_and_hyperbola()
+    two_box = [rect(0.9375, 1.0625, -0.0625, 0.0625), rect(1.9375, 2.0625, -0.0625, 0.0625)]
+    with pytest.raises(TypeError, match="the center is one-dimensional"):
+        krawczyk(two, two_box, center=[[1, 2], [1, 2]], Y=[[-0.25, 0.5], [0.5, -0.25]])
+    with pytest.raises(TypeError, match="the center is one-dimensional"):
+        krawczyk(square_minus_three(), PLUS, center=1.734375, Y=[[0.2890625]])
+
+
+@pytest.mark.parametrize("not_a_system", ["x^2 - 3", None, 3, [1, 2]], ids=["str", "None", "int", "list"])
+def test_something_that_is_not_a_system_is_refused_in_a_sentence(not_a_system):
+    with pytest.raises(TypeError, match="krawczyk tests a bertini.System, not a"):
+        krawczyk(not_a_system, PLUS)
+    with pytest.raises(TypeError, match="krawczyk tests a bertini.System, not a"):
+        krawczyk(not_a_system, PLUS, center=[1.734375], Y=[[0.2890625]])
 
 
 def test_a_matrix_that_is_not_two_dimensional_is_refused():
@@ -289,6 +336,15 @@ def test_a_matrix_that_is_not_two_dimensional_is_refused():
 
 def test_a_bool_a_string_or_a_rational_is_not_a_point():
     s = square_minus_three()
+    # a bool beside a float is still a bool, not the 1.0 numpy would make of it
+    two = circle_and_hyperbola()
+    two_box = [rect(0.9375, 1.0625, -0.0625, 0.0625), rect(1.9375, 2.0625, -0.0625, 0.0625)]
+    with pytest.raises(TypeError, match="the center holds numbers, not a bool"):
+        krawczyk(two, two_box, center=[True, 2.0], Y=[[-0.25, 0.5], [0.5, -0.25]])
+    with pytest.raises(TypeError, match="the matrix Y holds numbers, not a bool"):
+        krawczyk(two, two_box, center=[1, 2], Y=[[True, 0.5], [0.5, -0.25]])
+    with pytest.raises(TypeError, match="the center holds numbers, not a bool"):
+        krawczyk(s, PLUS, center=np.array([True]), Y=[[0.2890625]])
     with pytest.raises(TypeError, match="the center holds points"):
         krawczyk(s, PLUS, center=[rational_mp("111/64")], Y=[[0.2890625]])
     with pytest.raises(TypeError, match="not a bool"):
@@ -388,6 +444,13 @@ def test_a_function_with_a_branch_cut_is_refused(name):
         krawczyk(s, [rect(3.9375, 4.0625, -0.0625, 0.0625)], center=[4], Y=[[1]])
 
 
+def test_the_refusal_says_what_kind_of_power():
+    from bertini.symbolics import Rational
+    s = system_in('x', lambda x: [x**Rational('2/1') - 4])       # an integer, written as a rational
+    with pytest.raises(RuntimeError, match="not written as an integer"):
+        krawczyk(s, [rect(1.984375, 2.0234375, -0.01171875, 0.015625)])
+
+
 def test_a_fractional_power_is_refused_and_an_integer_power_is_not():
     from bertini.symbolics import Rational
     half = system_in('x', lambda x: [x**Rational('1/2') - 2])
@@ -444,15 +507,32 @@ def test_the_test_runs_at_the_precision_of_the_box(precision):
     assert result.image[0].real.rad < real_mp("1e-%d" % (precision - 8))
 
 
-def test_the_default_precision_is_as_it_was_after_a_test_at_another_precision():
+def test_new_numbers_are_at_the_callers_precision_after_a_test_at_another_precision():
+    # the evaluation at the precision of the box moves the precision new numbers are made at
     s = square_minus_three()
     before = bertini.default_precision()
     high = interval.precision(np.array(PLUS), before + 40)
     result = krawczyk(s, high)
     assert result.unique_root
     assert result.image[0].precision == before + 40
-    assert bertini.default_precision() == before
     assert complex_mp("1.5", "0").precision == before
+    assert bertini.default_precision() == before
+
+
+def test_a_system_first_compiled_by_the_test_leaves_the_default_precision_alone():
+    # A plain evaluation at 70 digits leaves new numbers at 70 and the default where it was (that
+    # is how System.eval behaves).  A system that has never been evaluated is compiled by its first
+    # use, and compiling sets the default to the precision in force: the test must put it back.
+    before = bertini.default_precision()
+    high = interval.precision(np.array(PLUS), before + 40)
+    square_minus_three().eval(high)
+    assert complex_mp("1.5", "0").precision == before + 40      # the state the test is entered in
+    assert bertini.default_precision() == before
+
+    fresh = square_minus_three()
+    assert krawczyk(fresh, PLUS).unique_root
+    assert bertini.default_precision() == before
+    assert complex_mp("1.5", "0").precision == before + 40      # as the caller had it
 
 
 def test_the_same_test_twice_gives_the_same_box_bit_for_bit():

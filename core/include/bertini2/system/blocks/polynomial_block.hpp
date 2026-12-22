@@ -40,6 +40,7 @@ variable, functions, and derivatives this block owns (see SLPCompiler::Compile).
 
 #include <vector>
 #include <memory>
+#include <stdexcept>
 
 #include <boost/serialization/access.hpp>
 #include <boost/serialization/vector.hpp>
@@ -137,10 +138,15 @@ public:
     }
     /// \brief Query whether a function of the block, or a derivative, applies an operation with a
     /// branch cut to something that depends on the variables (SLPProgram::HasBranchCutOperation).
-    /// Reads the compiled program: the owning System differentiates first, as it does before an
-    /// evaluation (the block cannot compile without the System's variable ordering).
+    /// Reads the compiled program, so the owning System differentiates first
+    /// (System::HasBranchCutOperation does); a block that is not compiled has no program to read,
+    /// and "no" would be a wrong answer to a question asked for safety.
+    /// \throws std::logic_error if the block has not been differentiated.
     bool HasBranchCutOperation() const
     {
+        if (!is_differentiated_)
+            throw std::logic_error("PolynomialBlock::HasBranchCutOperation asked of a block whose program is not "
+                                   "compiled; ask the System, which differentiates first");
         return slp_.Program()->HasBranchCutOperation();
     }
 
