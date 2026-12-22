@@ -55,6 +55,13 @@ def _lies_in(inner_box, outer_box):
     return bool(_np.all(interval.contains(outer_box, inner_box)))
 
 
+def _require_certificate(other, asked_by):
+    """Raise a TypeError in a sentence unless ``other`` is a Certificate."""
+    if not isinstance(other, Certificate):
+        raise TypeError(f"{asked_by} compares two certificates, and was given a {type(other).__name__}.  "
+                        "For two points, use bertini.certify_same_root(system, first_point, second_point).")
+
+
 class Certificate:
     """What :func:`certify` established about one point.
 
@@ -114,13 +121,14 @@ class Certificate:
         Parameters
         ----------
         other : Certificate
-            A certificate from the same system.
+            A certificate from the same system: what :func:`certify` returns, not a point.
 
         Returns
         -------
         bool
             ``True`` when the two roots are proved to be one.
         """
+        _require_certificate(other, "is_certified_same_root_as")
         if not (self.is_certified and other.is_certified):
             return False
         return _lies_in(self.enclosure, other.box) or _lies_in(other.enclosure, self.box)
@@ -142,6 +150,7 @@ class Certificate:
         bool
             ``True`` when the two roots are proved to differ.  ``False`` means not proved.
         """
+        _require_certificate(other, "is_certified_distinct_from")
         if not (self.is_certified and other.is_certified):
             return False
         return (_share_no_point(self.box, other.box)

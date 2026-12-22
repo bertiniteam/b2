@@ -458,6 +458,15 @@ def test_an_entry_that_is_not_a_number_is_refused():
         certify(square_minus_three(), [rational_mp("7/4")])
 
 
+def test_comparing_a_certificate_with_a_point_says_what_to_call_instead():
+    certificate = certify(square_minus_three(), [1.7])
+    for not_a_certificate in ([1.7], np.array([1.7]), 1.7, None, certificate.box):
+        with pytest.raises(TypeError, match="compares two certificates.*use bertini.certify_same_root"):
+            certificate.is_certified_same_root_as(not_a_certificate)
+        with pytest.raises(TypeError, match="compares two certificates.*use bertini.certify_same_root"):
+            certificate.is_certified_distinct_from(not_a_certificate)
+
+
 def test_certify_same_root_takes_two_single_points():
     s = circle_and_hyperbola()
     with pytest.raises(TypeError, match="compares two points"):
