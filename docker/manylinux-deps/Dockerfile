@@ -56,6 +56,13 @@ RUN python3 -m venv /tmp/pe \
 # ships 6.2.0, so GMP is built here -- fat on x86_64, so the CPU-specific code is chosen at run time
 # rather than fixed to the build host -- and MPFR, MPC and FLINT are built against it.  Everything
 # is stripped: an unstripped libflint.so adds about 25 MB to every wheel.
+#
+# FLINT has no run-time choice of CPU code.  Its configure reads the model of the machine it runs
+# on and compiles for that model alone (on a Zen 5 runner: -march=znver5, AVX-512 throughout), and
+# the library then dies with "Illegal instruction" on any older CPU.  The --build triplet names the
+# architecture only, so FLINT is compiled for every CPU of it: no -march on x86_64 (which also
+# turns off the AVX2 fft_small module and the ADX assembly), -march=armv8-a on aarch64.  The check
+# after configure fails the image build if any other CPU flag appears.
 RUN cd /tmp \
  && wget -q "https://ftp.gnu.org/gnu/gmp/gmp-${GMP_VERSION}.tar.xz" \
  && tar xJf "gmp-${GMP_VERSION}.tar.xz" \
@@ -88,7 +95,8 @@ RUN cd /tmp \
  && wget -q "https://github.com/flintlib/flint/releases/download/v${FLINT_VERSION}/flint-${FLINT_VERSION}.tar.gz" \
  && tar xzf "flint-${FLINT_VERSION}.tar.gz" \
  && cd "flint-${FLINT_VERSION}" \
- && ./configure --prefix=/usr/local --disable-static --with-gmp=/usr/local --with-mpfr=/usr/local \
+ && ./configure --build="$(uname -m)-pc-linux-gnu" --prefix=/usr/local --disable-static --with-gmp=/usr/local --with-mpfr=/usr/local \
+ && if grep -o -- '-m\(arch\|cpu\|tune\)=[^ ]*' Makefile | sort -u | grep -v -x -- '-march=armv8-a'; then echo "FLINT's configure chose the CPU-specific flags above; the image must run on any CPU of its architecture" >&2; exit 1; fi \
  && make -j"$(nproc)" \
  && make install \
  && strip --strip-unneeded /usr/local/lib/libflint.so.* \
