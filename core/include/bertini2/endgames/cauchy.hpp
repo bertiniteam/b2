@@ -1210,7 +1210,6 @@ public:
 
         Vec<ComplexT>& latest_approx = this->final_approximation_;
         Vec<ComplexT>& prev_approx = this->previous_approximation_;
-        NumErrorT& approx_error = this->approximate_error_;
 
 
         ClearTimesAndSamples<ComplexT>(); //clear times and samples before we begin.
@@ -1265,7 +1264,7 @@ public:
                 same_cycle_count = 1;
             prev_cycle = cur_cycle;
 
-            approx_error = static_cast<NumErrorT>((latest_approx - prev_approx).template lpNorm<Eigen::Infinity>());
+            this->MeasureConvergence(latest_approx, prev_approx);
             NotifyObservers(ApproximatedRoot<EmitterType>(*this));
 
             // the operating-zone ACCEPTANCE GATE: negative-mode (pole) mass in the loop.
@@ -1355,7 +1354,7 @@ public:
 
             if (in_operating_zone
                 && !above_ceiling
-                && approx_error < this->FinalTolerance()
+                && this->convergence_error_ < this->FinalTolerance()
                 && same_cycle_count >= GetCauchySettings().num_consecutive_same_cycle_number)
             {
                 NotifyObservers(Converged<EmitterType>(*this));
@@ -1472,7 +1471,7 @@ public:
             prev_cycle = cur_cycle;
 
             Precision(this->previous_approximation_, Precision(this->final_approximation_));
-            this->approximate_error_ = static_cast<NumErrorT>((this->final_approximation_ - this->previous_approximation_).template lpNorm<Eigen::Infinity>());
+            this->MeasureConvergence(this->final_approximation_, this->previous_approximation_);
             NotifyObservers(ApproximatedRoot<EmitterType>(*this));
 
             // the operating-zone ACCEPTANCE GATE (see RunImpl for the full reasoning):
@@ -1535,7 +1534,7 @@ public:
 
             if (in_operating_zone
                 && !above_ceiling
-                && this->approximate_error_ < this->FinalTolerance()
+                && this->convergence_error_ < this->FinalTolerance()
                 && same_cycle_count >= GetCauchySettings().num_consecutive_same_cycle_number)
             {
                 NotifyObservers(Converged<EmitterType>(*this));

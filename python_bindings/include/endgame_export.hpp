@@ -92,6 +92,16 @@ namespace bertini{
                 return self.ApproximateError();
             }
 
+
+            // Free function rather than a member pointer, for the same reason CycleNumber
+            // needs GetCycleNumberFn(): the accessor lives on the CRTP base, and naming it
+            // through the derived endgame type keeps overload resolution unambiguous.
+            static
+            NumErrorT return_convergence_error(EndgameT const& self)
+            {
+                return self.ConvergenceError();
+            }
+
         };// EndgameVisitor class
 
 
@@ -178,10 +188,12 @@ namespace bertini{
                 "give you a second sample of the root at a KNOWN, coarser accuracy -- useful for judging how a quantity computed "
                 "at the root (a Jacobian's singular values, say) behaves as the approximation improves.  Empty before a run.")
 
+            .def("convergence_error", &return_convergence_error,arg("self"),
+                 "The number the last convergence test compared with the final tolerance: how far apart the last two approximations are in the user's (dehomogenized) coordinates, relative to max(1, size of the latest).  Infinity before a run.")
             .def("approximate_error", &return_approximate_error,arg("self"),
                 "Get the endgame's most recent accuracy estimate: the infinity norm of the difference between "
-                "final_approximation() and previous_approximation().  This is the quantity the endgame compares against the "
-                "final tolerance to decide it has converged.  Returns infinity when no approximation has been computed yet.")
+                "final_approximation() and previous_approximation(), in the internal (homogenized) coordinates.  Convergence is "
+                "decided on convergence_error(), not on this.  Returns infinity when no approximation has been computed yet.")
 
             .def("run", &EndgameBaseVisitor::WrapRun,
                  (arg("self"), "start_point"),

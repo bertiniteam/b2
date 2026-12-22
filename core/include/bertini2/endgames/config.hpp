@@ -110,7 +110,7 @@ namespace bertini{ namespace endgame{
 
         unsigned max_num_refinements = 4; ///< Maximum Newton refinements when sharpening endgame sample points.  A tracked sample is already on the path to tracking tolerance (~1e-6), and Newton doubles the correct digits per iteration, so 4 covers any realistic refinement target (6 -> 12 -> 24 -> 48 -> 96 digits); more is never legitimately needed.  (The old default of 15 was a remnant of poorly scaled random coefficient draws, since fixed by seed-rooted derivation.)
 
-        T final_tolerance = 1e-11;///< The tolerance to which to compute the endpoint using the endgame.
+        T final_tolerance = 1e-11;///< The accuracy asked of the endpoint, as a number of correct digits in the user's coordinates: the last two approximations, dehomogenized, differ by at most this times max(1, size of the endpoint).
 
         // When the adaptive-numeric-type (double-first) endgame crosses a sample set from double up into
         // mpfr, the retained samples are widened (zero-padded) -- they were already tracked/refined to

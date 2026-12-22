@@ -215,18 +215,19 @@ struct SolutionMetaData
     ComplexT final_time_used;               ///< The last time value the path reached: the endgame's latest time for a successful path, the tracker's time when it stopped for one that did not succeed in either stage.
     // Two accuracy estimates, and each says in its NAME which coordinates it is in (ADR-0069).
     // Both are the distance between the endgame's last two approximations of the root.  The
-    // internal one is what the endgame's convergence test compares against final_tolerance;
-    // it reads as a number of digits.  The user one is the absolute error in the units of
-    // the caller's own variables.  There is deliberately no field named plain
+    // internal one does not grow with the scale of the solution.  The user one is the absolute
+    // error in the units of the caller's own variables; divided by max(1, size of the solution)
+    // it is what the endgame's convergence test compares against final_tolerance (ADR-0084).  There is deliberately no field named plain
     // `accuracy_estimate`: a reader takes that to be in their own coordinates, and it was not.
-    NumErrorT accuracy_estimate_internal_coords;    ///< Distance between the endgame's last two approximations, in the solver's internal coordinates (homogenized, on the patch).  The quantity the convergence test compares with final_tolerance; it does not grow with the scale of the solution.
-    NumErrorT accuracy_estimate_user_coords;    ///< Distance between the endgame's last two approximations after each is dehomogenized: the absolute error in the units of the user's variables.
+    NumErrorT accuracy_estimate_internal_coords;    ///< Distance between the endgame's last two approximations, in the solver's internal coordinates (homogenized, on the patch).  It does not grow with the scale of the solution, and it is not the accuracy of the point you receive.
+    NumErrorT accuracy_estimate_user_coords;    ///< Distance between the endgame's last two approximations after each is dehomogenized: the absolute error in the units of the user's variables.  For a finite solution, at most final_tolerance * max(1, size of the solution).
     unsigned cycle_num;                         ///< Cycle number used in extrapolations.
     // Honest precision/accuracy of the computed solution, as DIGIT COUNTS.  precision_digits is the
     // working precision the endgame actually finished in (DoublePrecision() ~16 for a path that stayed in
     // the adaptive-numeric-type endgame's hardware-double fast lane; the mpfr precision for one that
     // escalated).  accuracy_digits is how many of those digits are trustworthy, from the convergence
-    // agreement: floor(-log10(accuracy_estimate_internal_coords)), clamped to [0, precision_digits].  Read together:
+    // agreement in the user's coordinates: floor(-log10(the endgame's ConvergenceError())), clamped to
+    // [0, precision_digits].  Read together:
     // "computed in precision_digits digits, good to accuracy_digits of them."
     unsigned precision_digits = 0;  ///< Working precision (digits) the endgame finished this solution in.
     unsigned accuracy_digits = 0;   ///< Trustworthy digit count, from the convergence agreement.
@@ -537,14 +538,15 @@ std::ostream& operator<<(std::ostream & out, const SolveReport & r)
 /**
 \brief Group points that are the same point, and name one representative for each group.
 
-Two points within \p tol of each other (infinity norm of the difference) are the same point, and so
+Two points are the same when the infinity norm of their difference is below \p tol times max(1, the
+larger of their sizes), the relative measure the endgames judge convergence by (ADR-0084), and so
 are two points joined by a chain of such pairs.  Being the same point is therefore transitive: every
 point is in exactly one group, and all members of a group agree on what the group is.  Points in
 different groups are at least \p tol apart, representatives included (ADR-0056 relies on this).
 
 \param points The points to group, all in the same coordinates.
 \param eligible Which points take part (nonzero); the others are left alone, and may be empty.
-\param tol The distance below which two points are the same.
+\param tol The relative distance below which two points are the same.
 \return For each point, the index of its group's representative: the group's lowest index.  A point
 that is not eligible is its own representative.
 */
@@ -559,6 +561,11 @@ std::vector<std::size_t> GroupSamePoints(std::vector<Vec<ComplexT>> const& point
     for (std::size_t ii = 0; ii < parent.size(); ++ii)
         parent[ii] = ii;
 
+    std::vector<NumErrorT> scale(points.size(), 1);
+    for (std::size_t ii = 0; ii < points.size(); ++ii)
+        if (eligible[ii])
+            scale[ii] = std::max(NumErrorT(1), static_cast<NumErrorT>(points[ii].template lpNorm<Eigen::Infinity>()));
+
     auto root_of = [&parent](std::size_t ii)
     {
         while (parent[ii] != ii)
@@ -572,7 +579,8 @@ std::vector<std::size_t> GroupSamePoints(std::vector<Vec<ComplexT>> const& point
         for (std::size_t jj = ii+1; jj < points.size(); ++jj)
         {
             if (!eligible[jj]) continue;
-            if (static_cast<NumErrorT>((points[ii] - points[jj]).template lpNorm<Eigen::Infinity>()) < tol)
+            if (static_cast<NumErrorT>((points[ii] - points[jj]).template lpNorm<Eigen::Infinity>())
+                    < tol * std::max(scale[ii], scale[jj]))
             {
                 auto const a = root_of(ii);
                 auto const b = root_of(jj);
@@ -2239,11 +2247,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // precision the endgame actually finished in -- which is exactly the precision of the
                 // stored solution point (DoublePrecision() for a fast-lane path, the mpfr precision for an
                 // escalated one).  accuracy_digits is how many of those digits the convergence agreement
-                // supports: floor(-log10(accuracy_estimate_internal_coords)), clamped to [0, precision_digits].
+                // supports: floor(-log10(ConvergenceError())), clamped to [0, precision_digits].
                 smd.precision_digits = static_cast<unsigned>(Precision(solutions_post_endgame_[soln_ind]));
                 {
                     using std::log10; using std::floor; using std::min; using std::max;
-                    double err = static_cast<double>(smd.accuracy_estimate_internal_coords);
+                    double err = static_cast<double>(ctx.endgame.ConvergenceError());
                     unsigned acc = (err > 0.0)
                         ? static_cast<unsigned>(max(0.0, floor(-log10(err))))
                         : smd.precision_digits;
@@ -2321,7 +2329,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             Two endpoints are the same point when the infinity norm of the difference of their
             *dehomogenized* coordinates is below `final_tolerance * same_point_tolerance_multiplier`,
-            or when a chain of such pairs joins them (\ref GroupSamePoints).  The multiplicity of
+            relative to max(1, their size), or when a chain of such pairs joins them (\ref GroupSamePoints).  The multiplicity of
             every member is the size of its cluster, and the member with the lowest index is the
             cluster's one representative.
             Comparing dehomogenized (user) coordinates -- not the internal homogenized, on-patch

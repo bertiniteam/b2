@@ -134,10 +134,13 @@ protected:
     mutable unsigned int cycle_number_ = 0;       ///< The current estimate of the cycle number.
     /// The error estimate between successive approximations.  Initialized to infinity, not
     /// left indeterminate: ApproximateError() is a public accessor, so a caller may read it
-    /// before any endgame has run.  Infinity is also the only safe sentinel here -- every
-    /// convergence gate in the flavors has the shape `approximate_error_ < FinalTolerance()`,
-    /// and an indeterminate value that happened to be small would be a false convergence.
+    /// before any endgame has run.  In the internal coordinates; reported, not tested.
     mutable NumErrorT approximate_error_ = std::numeric_limits<NumErrorT>::infinity();
+    /// What convergence is judged on: the same difference in the user's coordinates, relative to
+    /// the size of the point (see MeasureConvergence, ADR-0084).  Infinity is the only safe
+    /// sentinel: every convergence gate has the shape `convergence_error_ < FinalTolerance()`,
+    /// and an indeterminate value that happened to be small would be a false convergence.
+    mutable NumErrorT convergence_error_ = std::numeric_limits<NumErrorT>::infinity();
 
     // The adaptive-numeric-type state (current_endgame_precision_, adaptive_numeric_type_active_) lives in
     // the AMP precision policy, AMPEndgame -- the flavors reach it through this-> (it is a base via PrecT).
@@ -392,7 +395,7 @@ public:
         for (size_t ii=0; ii<samples.size(); ++ii)
         {
             auto refine_success = this->RefineSample(samples[ii], samples[ii],  times[ii],
-                                        this->FinalTolerance() * this->EndgameSettings().sample_point_refinement_factor,
+                                        this->SampleRefinementTolerance(samples[ii]),
                                         this->EndgameSettings().max_num_refinements);
             if (refine_success != SuccessCode::Success)
             {
@@ -524,6 +527,80 @@ public:
         return isnan(norm) || norm > static_cast<RealT>(this->SecuritySettings().max_norm);
     }
 
+    /**
+    \brief Measure how far apart the last two approximations are, setting both error estimates.
+
+    `final_tolerance` is a number of correct digits of the solution the user receives, so the
+    difference is taken between the dehomogenized points, relative to max(1, size of the latest).
+    The internal representative cannot stand in for it: dehomogenizing divides by the homogenizing
+    coordinate, which magnifies the error by about the size of the point (#515).
+
+    A point beyond the security max_norm counts as infinite.  Its user coordinates blow up, so it is
+    judged in the internal ones, where a point at infinity is an ordinary point.
+    */
+    // One function for both flavors and both lanes: they must differ in how they estimate the root
+    // and in nothing else (ADR-0067).
+    template<typename ComplexT>
+    void MeasureConvergence(Vec<ComplexT> const& latest, Vec<ComplexT> const& previous) const
+    {
+        using std::isnan; using std::max;
+        approximate_error_ = static_cast<NumErrorT>((latest - previous).template lpNorm<Eigen::Infinity>());
+
+        if (BeyondSecurityMaxNorm(this->GetSystem().InfinityNormOfDehomogenized(latest)))
+        {
+            convergence_error_ = approximate_error_;
+            return;
+        }
+
+        Vec<ComplexT> const latest_user = this->GetSystem().DehomogenizePoint(latest);
+        Vec<ComplexT> const previous_user = this->GetSystem().DehomogenizePoint(previous);
+        auto const difference = static_cast<NumErrorT>((latest_user - previous_user).template lpNorm<Eigen::Infinity>());
+        auto const size = static_cast<NumErrorT>(latest_user.template lpNorm<Eigen::Infinity>());
+        convergence_error_ = difference / max(NumErrorT(1), size);
+
+        // a previous approximation at infinity gives NaN, which compares false with everything,
+        // and the loop condition `error > tolerance` would read it as converged
+        if (isnan(convergence_error_))
+            convergence_error_ = std::numeric_limits<NumErrorT>::infinity();
+    }
+
+    /**
+    \brief The tolerance to refine one sample to, in the internal coordinates Newton works in.
+
+    An extrapolation is no better than its samples, so they are refined past the final tolerance, by
+    `sample_point_refinement_factor`, in the coordinates and relative measure convergence is judged
+    in.  An internal error is magnified by about (size of the user's point) / (size of the internal
+    representative) on its way there, so the tolerance is divided by that ratio where it exceeds 1.
+
+    A fixed-precision tracker cannot add digits to reach a tolerance, so there the tightening stops at
+    what the working precision can resolve.  The convergence test does not relax with it.
+    */
+    template<typename ComplexT>
+    NumErrorT SampleRefinementTolerance(Vec<ComplexT> const& sample) const
+    {
+        using std::max;
+        NumErrorT const tol = this->FinalTolerance() * this->EndgameSettings().sample_point_refinement_factor;
+
+        auto const user_size = this->GetSystem().InfinityNormOfDehomogenized(sample);
+        if (BeyondSecurityMaxNorm(user_size))
+            return tol;   // on its way to infinity; judged in the internal coordinates
+
+        auto const internal_size = static_cast<NumErrorT>(sample.template lpNorm<Eigen::Infinity>());
+        NumErrorT const magnification = max(NumErrorT(1), static_cast<NumErrorT>(user_size)) / internal_size;
+        if (!(magnification > 1))
+            return tol;
+
+        NumErrorT const tightened = tol / magnification;
+        if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
+            return tightened;   // asks for more precision when it needs it
+        else
+        {
+            using std::min;
+            NumErrorT const resolvable = NumErrorT(1e3) * static_cast<NumErrorT>(Eigen::NumTraits<ComplexT>::epsilon());
+            return max(tightened, min(tol, resolvable));
+        }
+    }
+
     /// \brief Construct the endgame for a tracker, with its configuration as a tuple.
     explicit EndgameBase(TrackerType const& tr, const ConfigsAsTuple& settings ) :
         EndgamePrecPolicyBase<TrackerType>(tr), Configured( settings ), PrecT(tr)
@@ -600,6 +677,18 @@ public:
     NumErrorT ApproximateError() const
     {
         return approximate_error_;
+    }
+
+    /**
+    \brief Get the number the last convergence test compared with the final tolerance: the
+    difference of the last two approximations in the user's coordinates, relative to max(1, the
+    size of the latest).  For a point beyond the security max_norm, whose user coordinates mean
+    nothing, it is the difference in the internal coordinates.
+    */
+    inline
+    NumErrorT ConvergenceError() const
+    {
+        return convergence_error_;
     }
 
 

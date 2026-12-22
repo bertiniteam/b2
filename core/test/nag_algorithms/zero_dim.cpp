@@ -897,43 +897,49 @@ BOOST_AUTO_TEST_CASE(merge_multiplicities_and_metadata_for_point)
     BOOST_CHECK_THROW(zd.MetadataForPoint(far, 1e-5), std::runtime_error);
 }
 
-// #541: being the same point is transitive.  Points 0, 1 and 2 are a chain (0 and 2 are farther apart
-// than the tolerance), listed out of order; 10 stands alone, and the last point does not take part.
+// #541: being the same point is transitive.  Points 10, 12 and 14 are a chain (10 and 14 are farther apart
+// than the tolerance), listed out of order; 100 stands alone, and the last point does not take part.
 BOOST_AUTO_TEST_CASE(same_points_are_grouped_through_chains)
 {
     using namespace bertini;
 
     std::vector<Vec<complex_dbl>> points;
-    for (double v : {2.0, 10.0, 0.0, 1.0, 1.0})
+    for (double v : {14.0, 100.0, 10.0, 12.0, 12.0})
         points.push_back(Vec<complex_dbl>::Constant(1, complex_dbl(v)));
     std::vector<char> const eligible{1, 1, 1, 1, 0};
 
     std::vector<std::size_t> const expected{0, 1, 0, 0, 4};
-    auto const found = algorithm::GroupSamePoints(points, eligible, 1.5);
+    auto const found = algorithm::GroupSamePoints(points, eligible, 0.2);
     BOOST_CHECK_EQUAL_COLLECTIONS(found.begin(), found.end(), expected.begin(), expected.end());
 
     // too tight to join anything: every point represents itself
-    auto const apart = algorithm::GroupSamePoints(points, eligible, 0.5);
+    auto const apart = algorithm::GroupSamePoints(points, eligible, 0.1);
     for (std::size_t ii = 0; ii < apart.size(); ++ii)
         BOOST_CHECK_EQUAL(apart[ii], ii);
+
+    // the tolerance is relative above size 1 and absolute below it
+    std::vector<Vec<complex_dbl>> const small{Vec<complex_dbl>::Constant(1, complex_dbl(0.0)),
+                                              Vec<complex_dbl>::Constant(1, complex_dbl(0.15))};
+    BOOST_CHECK_EQUAL(algorithm::GroupSamePoints(small, {1, 1}, 0.2)[1], 0u);
 }
 
-// #541, through the solver: with a same-point tolerance of 1.5 the roots 1, 2 and 3 are one cluster
-// by a chain, and 10 is another.  Every member must report the cluster's size, and the coincident
+// #541, through the solver: with a same-point tolerance of 0.2 the roots 10, 12 and 14 are one
+// cluster by a chain, and 100 is another.  Every member must report the cluster's size, and the coincident
 // lookup must return the whole cluster.
 BOOST_AUTO_TEST_CASE(every_member_of_a_cluster_reports_its_multiplicity)
 {
     using namespace bertini;
+    using AMPTracker = tracking::AMPTracker;   // roots 10 to 100 together are too hard for fixed double
 
     auto x = node::Variable::Make("x");
     System sys;
-    sys.AddFunction((x-1)*(x-2)*(x-3)*(x-10));
+    sys.AddFunction((x-10)*(x-12)*(x-14)*(x-100));
     sys.AddVariableGroup(VariableGroup{x});
 
-    auto zd = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, System>(sys);
+    auto zd = algorithm::ZeroDimSolver<AMPTracker, endgame::EndgameSelector<AMPTracker>::Cauchy, System>(sys);
     zd.DefaultSetup();
     auto pp = zd.Get<algorithm::PostProcessingConfig>();
-    pp.same_point_tolerance_multiplier = 1.5 / zd.GetFromEndgame<endgame::EndgameConfig>().final_tolerance;
+    pp.same_point_tolerance_multiplier = 0.2 / zd.GetFromEndgame<endgame::EndgameConfig>().final_tolerance;
     zd.Set(pp);
     zd.Solve();
 
@@ -941,7 +947,7 @@ BOOST_AUTO_TEST_CASE(every_member_of_a_cluster_reports_its_multiplicity)
     BOOST_REQUIRE_EQUAL(all.size(), 4u);
     for (auto const& pt : all)
     {
-        int const expected = abs(pt(0) - 10.0) < 0.5 ? 1 : 3;
+        int const expected = abs(pt(0) - 100.0) < 0.5 ? 1 : 3;
         auto const md = zd.MetadataForPoint(pt, 1e-5, /*user_coords=*/true, /*representatives_only=*/false);
         BOOST_CHECK_EQUAL(md.multiplicity, expected);
     }
@@ -952,6 +958,61 @@ BOOST_AUTO_TEST_CASE(every_member_of_a_cluster_reports_its_multiplicity)
     {
         auto const cluster = zd.CoincidentMetadataForPoint(pt, 1e-5);
         BOOST_CHECK_EQUAL(cluster.size(), static_cast<std::size_t>(cluster.front().multiplicity));
+    }
+}
+
+// #515, ADR-0084: final_tolerance bounds the error of the point the user receives.  The roots of
+// x^3 = 2 S^3, y^2 = 3 S x have size about S; judged in the internal coordinates, the user's error
+// grew with S.  Checked against the known roots as well as against the solver's own estimate.
+template<typename SolverT>
+void CheckFinalToleranceHoldsInUserCoordinates(int S)
+{
+    using namespace bertini;
+
+    auto x = node::Variable::Make("x");
+    auto y = node::Variable::Make("y");
+    System sys;
+    sys.AddFunction(pow(x,3) - 2*pow(node::Integer::Make(S),3));
+    sys.AddFunction(pow(y,2) - 3*S*x);
+    sys.AddVariableGroup(VariableGroup{x, y});
+
+    SolverT zd(sys);
+    zd.DefaultSetup();
+    zd.Solve();
+    double const tol = static_cast<double>(zd.template GetFromEndgame<endgame::EndgameConfig>().final_tolerance);
+
+    unsigned finite = 0;
+    auto const& points = zd.SolutionsUserCoords();
+    for (std::size_t ii = 0; ii < points.size(); ++ii)
+    {
+        auto const& m = zd.SolutionMetadata()[ii];
+        if (m.endgame_success_code != SuccessCode::Success || !m.is_finite)
+            continue;
+        ++finite;
+        double const size = std::max(1.0, static_cast<double>(points[ii].template lpNorm<Eigen::Infinity>()));
+        BOOST_CHECK_LE(static_cast<double>(m.accuracy_estimate_user_coords), tol * size * 1.000001);
+
+        // relative residuals of the two equations: each is a relative error of a coordinate, times its degree
+        complex_dbl const px(points[ii](0)), py(points[ii](1));
+        double const Sd = S;
+        BOOST_CHECK_LE(std::abs(px*px*px/(2*Sd*Sd*Sd) - 1.0), 10*tol);
+        BOOST_CHECK_LE(std::abs(py*py/(3*Sd*px) - 1.0), 10*tol);
+    }
+    BOOST_CHECK_EQUAL(finite, 6u);
+}
+
+BOOST_AUTO_TEST_CASE(final_tolerance_bounds_the_error_in_user_coordinates)
+{
+    using namespace bertini;
+    using AMPTracker = tracking::AMPTracker;
+    using Endgames = endgame::EndgameSelector<AMPTracker>;
+    for (int S : {2, 200, 2000})
+    {
+        BOOST_TEST_CONTEXT("roots of size about " << S)
+        {
+            CheckFinalToleranceHoldsInUserCoordinates<algorithm::ZeroDimSolver<AMPTracker, Endgames::PSEG, System>>(S);
+            CheckFinalToleranceHoldsInUserCoordinates<algorithm::ZeroDimSolver<AMPTracker, Endgames::Cauchy, System>>(S);
+        }
     }
 }
 

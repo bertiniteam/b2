@@ -85,7 +85,7 @@ namespace bertini{
                 "Bertini 1's EndpointSameThreshold. A multiplier (>= 1) on final_tolerance: two "
                 "endpoints are the same point (raising multiplicity) when the infinity norm of the "
                 "difference of their dehomogenized coordinates is below "
-                "final_tolerance * same_point_tolerance_multiplier. Default 10.")
+                "final_tolerance * same_point_tolerance_multiplier, relative to max(1, size of the endpoints), or when a chain of such endpoints joins them. Default 10.")
             .def_readwrite("condition_number_threshold", &PostProcessingConfig::condition_number_threshold,
                 "Bertini 1's CondNumThreshold. An endpoint is classified singular if it is the endpoint "
                 "of multiple paths (multiplicity > 1), or if its spectral-norm condition-number estimate "

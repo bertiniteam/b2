@@ -630,7 +630,7 @@ public:
         Precision(result, Precision(s_derivatives.back()));
         result = HermiteInterpolateAndSolve(ComplexT(0), num_pts, s_times, std::get<SampCont<ComplexT> >(samples_), s_derivatives, ContStart::Back);
         // A NaN extrapolation must be a FAILURE code.  The run loop converges on
-        // `approx_error > FinalTolerance()` becoming false, and every IEEE comparison against
+        // `convergence_error_ > FinalTolerance()` becoming false, and every IEEE comparison against
         // NaN is false -- so a NaN approximation would exit the loop down the SUCCESS path,
         // reporting Converged with a poisoned answer.
         if (bertini::ContainsNaN(result))
@@ -695,7 +695,7 @@ public:
 
 
         auto refine_success = this->RefineSample(samples.back(), next_sample,  times.back(),
-                                        this->FinalTolerance() * this->EndgameSettings().sample_point_refinement_factor,
+                                        this->SampleRefinementTolerance(next_sample),
                                         this->EndgameSettings().max_num_refinements);
         if (refine_success != SuccessCode::Success)
         {
@@ -850,10 +850,10 @@ public:
             norm_of_dehom_of_prev_approx = this->GetSystem().InfinityNormOfDehomogenized(prev_approx);
 
 
-        NumErrorT& approx_error = this->approximate_error_;
-        approx_error = 1;
+        this->approximate_error_ = 1;
+        this->convergence_error_ = 1;
 
-        while (approx_error > this->FinalTolerance())
+        while (this->convergence_error_ > this->FinalTolerance())
         {
             auto advance_code = AdvanceTime<ComplexT>(target_time);
             if (advance_code!=SuccessCode::Success)
@@ -873,7 +873,7 @@ public:
                 return extrapolation_code;
             }
 
-            approx_error = static_cast<NumErrorT>((latest_approx - prev_approx).template lpNorm<Eigen::Infinity>());
+            this->MeasureConvergence(latest_approx, prev_approx);
             NotifyObservers(ApproximatedRoot<EmitterType>(*this));
 
 
@@ -900,7 +900,7 @@ public:
             // successful run, so the reported error described a pair the caller could not
             // see.  The loop's own condition is left in place so a FinalTolerance() >= 1
             // still refuses to enter at all, exactly as before.
-            if (approx_error <= this->FinalTolerance())
+            if (this->convergence_error_ <= this->FinalTolerance())
                 break;
 
             Precision(prev_approx, Precision(latest_approx));
@@ -974,9 +974,10 @@ public:
             norm_prev = this->GetSystem().InfinityNormOfDehomogenized(this->previous_approximation_);
 
         this->approximate_error_ = 1;
+        this->convergence_error_ = 1;
 
         // ---- MAIN LOOP: each tracker-touching phase self-heals (migrate-and-retry in mpfr) ----
-        while (this->approximate_error_ > this->FinalTolerance())
+        while (this->convergence_error_ > this->FinalTolerance())
         {
             auto adv = AdvanceTimeAMP(target_time);
             if (adv != SuccessCode::Success) { NotifyObservers(EndgameFailure<EmitterType>(*this)); return adv; }
@@ -990,7 +991,7 @@ public:
             if (ext != SuccessCode::Success) { NotifyObservers(EndgameFailure<EmitterType>(*this)); return ext; }
 
             Precision(this->previous_approximation_, Precision(this->final_approximation_));
-            this->approximate_error_ = static_cast<NumErrorT>((this->final_approximation_ - this->previous_approximation_).template lpNorm<Eigen::Infinity>());
+            this->MeasureConvergence(this->final_approximation_, this->previous_approximation_);
             NotifyObservers(ApproximatedRoot<EmitterType>(*this));
 
             if (this->SecuritySettings().level <= 0)
@@ -1013,7 +1014,7 @@ public:
             // successful run, so the reported error described a pair the caller could not
             // see.  The loop's own condition is left in place so a FinalTolerance() >= 1
             // still refuses to enter at all, exactly as before.
-            if (this->approximate_error_ <= this->FinalTolerance())
+            if (this->convergence_error_ <= this->FinalTolerance())
                 break;
 
             this->previous_approximation_ = this->final_approximation_;
