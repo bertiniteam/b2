@@ -365,13 +365,20 @@ class KrawczykResult:
         ``MatrixSolveFailure`` when the Jacobian at the midpoint could not be inverted, ``Success``
         otherwise.  ``Success`` says that nothing went wrong, not that the operator was evaluated:
         for a box or a center that is not finite it was not, and ``image`` is empty.
+    is_blocked_by_branch_cut : bool
+        Whether the test stopped because the box meets a branch cut of the system: somewhere over
+        the box, what a ``log``, a ``sqrt``, a power or an inverse trigonometric function is
+        applied to reaches that function's cut.  The system is then not known to be analytic on
+        the box, the verdict is ``Undecided`` and ``image`` is empty.  A smaller box, or one away
+        from the cut, may not be blocked.
     """
 
-    def __init__(self, verdict, image, contraction_bound, code):
+    def __init__(self, verdict, image, contraction_bound, code, is_blocked_by_branch_cut=False):
         self.verdict = verdict
         self.image = image
         self.contraction_bound = contraction_bound
         self.code = code
+        self.is_blocked_by_branch_cut = is_blocked_by_branch_cut
 
     @property
     def is_certified_unique_root(self):
@@ -462,10 +469,12 @@ def krawczyk(system, box, center=None, Y=None):
     system : bertini.System
         A square system (as many functions as variables) without a path variable.  For a system
         squared by randomization the certificate is about the randomized system.  It may be
-        polynomial or rational, and may use ``exp``, ``sin``, ``cos`` and ``tan``; a system that
-        applies ``log``, ``sqrt``, an inverse trigonometric function, or a power whose exponent
-        is not written as an integer (``x**Rational('1/2')``, ``x**y``, ``2**x``) to its variables
-        is refused, because those are not analytic across their branch cuts.
+        polynomial or rational, and may use ``exp``, ``sin``, ``cos`` and ``tan``.  It may also
+        use ``log``, ``sqrt``, the inverse trigonometric functions and powers whose exponent is
+        not written as an integer (``x**Rational('1/2')``, ``x**y``, ``2**x``): those are not
+        analytic across their branch cuts, so a box over which one of them is applied to
+        something that reaches its cut is not tested.  The verdict for it is ``Undecided``, and
+        ``is_blocked_by_branch_cut`` says why.
     box : array of complex_iv_mp
         The box to test, one interval per variable.
     center : array_like, one-dimensional, optional
@@ -480,15 +489,15 @@ def krawczyk(system, box, center=None, Y=None):
     Returns
     -------
     KrawczykResult
-        The verdict, the image, the contraction bound and a success code.
+        The verdict, the image, the contraction bound, a success code, and whether the box was
+        blocked by a branch cut.
 
     Raises
     ------
     RuntimeError
-        The system is not square, has a path variable, applies a function with a branch cut to
-        its variables, or does not evaluate over intervals (a patched system); a size does not
-        match; or the center is not in the box.  (A box or a center that is not finite does not
-        raise: the verdict is ``Undecided``.)
+        The system is not square or has a path variable; a size does not match; or the center
+        is not in the box.  (A box or a center that is not finite does not raise, and neither does
+        a box that meets a branch cut: the verdict is ``Undecided``.)
     TypeError
         The first argument is not a system; the box is not made of intervals; the center is not
         one-dimensional or ``Y`` not two-dimensional, or an entry of either is not a number; or
@@ -520,7 +529,7 @@ def krawczyk(system, box, center=None, Y=None):
                         "variable.  bertini.interval.box(point, radius) makes one around a point.")
 
     if center is None and Y is None:
-        verdict, image, bound, code = _native.krawczyk(system, box)
+        verdict, image, bound, code, blocked = _native.krawczyk(system, box)
     elif center is None or Y is None:
         raise TypeError("krawczyk takes the center and the matrix Y together, or neither")
     else:
@@ -532,6 +541,6 @@ def krawczyk(system, box, center=None, Y=None):
         Y_array = _points(Y, "the matrix Y")
         if Y_array.ndim != 2:
             raise TypeError("the matrix Y is two-dimensional: one row and one column per variable")
-        verdict, image, bound, code = _native.krawczyk(system, box, center_array, Y_array)
+        verdict, image, bound, code, blocked = _native.krawczyk(system, box, center_array, Y_array)
 
-    return KrawczykResult(verdict, _np.asarray(image).reshape(-1), bound, code)
+    return KrawczykResult(verdict, _np.asarray(image).reshape(-1), bound, code, bool(blocked))

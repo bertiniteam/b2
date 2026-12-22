@@ -1158,6 +1158,61 @@ inline real_mp upper(real_iv_mp const& x)
 }
 
 
+// ---- branch cuts.  An enclosure of a function over a box that meets the function's cut is a
+// ---- finite box holding both sides, and says nothing of the jump: these say when that happened.
+// ---- Each answers "possibly", so a box that is not finite meets every cut.
+
+/// \brief Whether the box has a point on the non-positive real axis: the cut of the principal
+/// logarithm, square root and power, with their branch point 0.
+inline bool MeetsNonPositiveRealAxis(complex_iv_mp const& z)
+{
+    return arb_contains_zero(acb_imagref(z.acb())) && !arb_is_positive(acb_realref(z.acb()));
+}
+
+/// \brief Whether the real interval reaches zero or below: the part of the reals where the
+/// principal logarithm, square root and power are not analytic.
+inline bool MeetsNonPositiveRealAxis(real_iv_mp const& x)
+{
+    return !arb_is_positive(x.arb());
+}
+
+namespace interval_detail {
+    /// \brief Whether every point of the ball has absolute value below 1.
+    inline bool CertainlyInsideUnitInterval(arb_srcptr x)
+    {
+        if (!arb_is_finite(x))
+            return false;
+        arf_t bound;
+        arf_init(bound);
+        arb_get_abs_ubound_arf(bound, x, arb_bits(x) + MAG_BITS + 2);    // the exact upper end, or just above it
+        const bool inside = arf_cmpabs_2exp_si(bound, 0) < 0;
+        arf_clear(bound);
+        return inside;
+    }
+}
+
+/// \brief Whether the box has a point on the real axis at or beyond -1 or 1: the cuts of the
+/// principal arcsine and arccosine, with their branch points.
+inline bool MeetsRealAxisOutsideUnitInterval(complex_iv_mp const& z)
+{
+    return arb_contains_zero(acb_imagref(z.acb())) && !interval_detail::CertainlyInsideUnitInterval(acb_realref(z.acb()));
+}
+
+/// \brief Whether the real interval reaches -1 or below, or 1 or above: where the principal
+/// arcsine and arccosine are not analytic.
+inline bool MeetsRealAxisOutsideUnitInterval(real_iv_mp const& x)
+{
+    return !interval_detail::CertainlyInsideUnitInterval(x.arb());
+}
+
+/// \brief Whether the box has a point on the imaginary axis at or beyond -i or i: the cuts of the
+/// principal arctangent, with its branch points.
+inline bool MeetsImaginaryAxisOutsideUnitInterval(complex_iv_mp const& z)
+{
+    return arb_contains_zero(acb_realref(z.acb())) && !interval_detail::CertainlyInsideUnitInterval(acb_imagref(z.acb()));
+}
+
+
 // ---- printing ----
 
 /// \brief Print Arb's decimal rendering, `[mid +/- rad]`, to the interval's precision.

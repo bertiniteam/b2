@@ -489,6 +489,44 @@ namespace bertini{
 
         const size_t loop_start = frozen_valid ? first_live_instruction_ : 0;
 
+        // Branch cuts, for an evaluation over intervals (ADR-0084, #575).  Over a box that meets
+        // the cut of a logarithm, a square root, a power or an inverse trigonometric function, the
+        // enclosure is a finite box holding both sides of the cut, and the enclosure of the
+        // derivative is that of the function continued across it: nothing in the numbers says the
+        // function jumps there.  So each such operation looks at its operand box and records a
+        // meeting.  Only the live segment counts: an operation of the frozen prologue acts on
+        // constants, and a constant is one value on whichever branch it is.  A real operand is
+        // tested as the real interval it is.
+        if constexpr (is_interval)
+            mem.met_branch_cut_ = false;
+        auto note_cut = [&](size_t instruction, bool met){
+            if constexpr (is_interval)
+            {
+                if (met && instruction >= first_live_instruction_)
+                    mem.met_branch_cut_ = true;
+            }
+            else
+            {
+                (void)instruction;
+                (void)met;
+            }
+        };
+        // The tests themselves, named for the interval types only: a point type never asks.
+        auto meets_non_positive_reals = [&](size_t slot, bool slot_is_real){
+            if constexpr (is_interval) return slot_is_real ? MeetsNonPositiveRealAxis(real[slot]) : MeetsNonPositiveRealAxis(cplx[slot]);
+            else { (void)slot; (void)slot_is_real; return false; }
+        };
+        auto meets_reals_outside_unit_interval = [&](size_t slot, bool slot_is_real){
+            if constexpr (is_interval) return slot_is_real ? MeetsRealAxisOutsideUnitInterval(real[slot]) : MeetsRealAxisOutsideUnitInterval(cplx[slot]);
+            else { (void)slot; (void)slot_is_real; return false; }
+        };
+        auto meets_imaginaries_outside_unit_interval = [&](size_t slot, bool slot_is_real){
+            // a real operand goes to the real arctangent, which is analytic on the whole real line
+            if constexpr (is_interval) return slot_is_real ? false : MeetsImaginaryAxisOutsideUnitInterval(cplx[slot]);
+            else { (void)slot; (void)slot_is_real; return false; }
+        };
+        (void)note_cut; (void)meets_non_positive_reals; (void)meets_reals_outside_unit_interval; (void)meets_imaginaries_outside_unit_interval;
+
         // The operand/result banks are baked into each instruction's opcode word at compile time
         // (SpecializeInstructions), so these take the decoded flags directly -- no slot_numtype_ lookup
         // in the hot loop.  r0/r1 = operand-is-real, ro = result-is-real.
@@ -567,6 +605,9 @@ namespace bertini{
                     // general a^b (slot exponent); result is Complex, so promote any real operand to
                     // complex (a single converting construction at the working precision, not a mixed
                     // expression template), then a pure-complex pow -- so the result is tagged correctly.
+                    // The cut is in the base (z^w = exp(w log z) is entire in w): a positive
+                    // constant base, as in 2^x, never meets it.
+                    if constexpr (is_interval) note_cut(ii, meets_non_positive_reals(a, r0));
                     const NumT base = r0 ? NumT(real[a]) : cplx[a];
                     const NumT expo = r1 ? NumT(real[b]) : cplx[b];
                     cplx[c] = pow(base, expo);
@@ -592,12 +633,27 @@ namespace bertini{
                 case Sin:      un_preserve(a, b, ro, [](auto const& x){ return sin(x); }); break;
                 case Cos:      un_preserve(a, b, ro, [](auto const& x){ return cos(x); }); break;
                 case Tan:      un_preserve(a, b, ro, [](auto const& x){ return tan(x); }); break;
-                case Atan:     un_preserve(a, b, ro, [](auto const& x){ return atan(x); }); break;
+                case Atan:
+                    if constexpr (is_interval) note_cut(ii, meets_imaginaries_outside_unit_interval(a, ro));
+                    un_preserve(a, b, ro, [](auto const& x){ return atan(x); });
+                    break;
 
-                case Sqrt:     un_escape(a, b, r0, [](auto const& x){ return sqrt(x); }); break;
-                case Log:      un_escape(a, b, r0, [](auto const& x){ return log(x); }); break;
-                case Asin:     un_escape(a, b, r0, [](auto const& x){ return asin(x); }); break;
-                case Acos:     un_escape(a, b, r0, [](auto const& x){ return acos(x); }); break;
+                case Sqrt:
+                    if constexpr (is_interval) note_cut(ii, meets_non_positive_reals(a, r0));
+                    un_escape(a, b, r0, [](auto const& x){ return sqrt(x); });
+                    break;
+                case Log:
+                    if constexpr (is_interval) note_cut(ii, meets_non_positive_reals(a, r0));
+                    un_escape(a, b, r0, [](auto const& x){ return log(x); });
+                    break;
+                case Asin:
+                    if constexpr (is_interval) note_cut(ii, meets_reals_outside_unit_interval(a, r0));
+                    un_escape(a, b, r0, [](auto const& x){ return asin(x); });
+                    break;
+                case Acos:
+                    if constexpr (is_interval) note_cut(ii, meets_reals_outside_unit_interval(a, r0));
+                    un_escape(a, b, r0, [](auto const& x){ return acos(x); });
+                    break;
 
             } // switch for operation
 
@@ -650,6 +706,14 @@ namespace bertini{
     bool SLPProgram::HasBranchCutOperation() const
     {
         return TapeHasOperationIn(instructions_, first_live_instruction_, Power | Log | Sqrt | Asin | Acos | Atan);
+    }
+
+    bool SLPProgram::IntervalEvaluationMetBranchCut(SLPMemory const& mem) const
+    {
+        if (!mem.IsEvaluatedAs<complex_iv_mp>())
+            throw std::logic_error("SLPProgram::IntervalEvaluationMetBranchCut asked of a program that has not been "
+                                   "evaluated over intervals at the values now set");
+        return mem.met_branch_cut_;
     }
 
 

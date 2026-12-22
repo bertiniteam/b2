@@ -1634,5 +1634,127 @@ BOOST_AUTO_TEST_CASE(approximate_inverse_twice_is_the_matrix_again)
             BOOST_CHECK(abs(back(i, j) - A(i, j)) < real_mp("1e-24"));
 }
 
+// ---- which boxes meet a branch cut ----
+
+namespace {
+
+complex_iv_mp RectOf(double re_lower, double re_upper, double im_lower, double im_upper)
+{
+    return complex_iv_mp(real_iv_mp(real_mp(re_lower), real_mp(re_upper)), real_iv_mp(real_mp(im_lower), real_mp(im_upper)));
+}
+
+} // namespace
+
+
+BOOST_AUTO_TEST_CASE(a_box_meets_the_non_positive_real_axis_when_it_has_a_point_on_it)
+{
+    using bertini::MeetsNonPositiveRealAxis;
+    BOOST_CHECK(MeetsNonPositiveRealAxis(RectOf(-2, -1, -1, 1)));          // across
+    BOOST_CHECK(MeetsNonPositiveRealAxis(RectOf(-2, -1, 0, 1)));           // an edge on it
+    BOOST_CHECK(MeetsNonPositiveRealAxis(RectOf(-2, -1, -1, 0)));
+    BOOST_CHECK(MeetsNonPositiveRealAxis(RectOf(-1, 1, -1, 1)));           // zero inside
+    BOOST_CHECK(MeetsNonPositiveRealAxis(RectOf(0, 1, -1, 1)));            // zero on an edge
+    BOOST_CHECK(MeetsNonPositiveRealAxis(RectOf(0, 1, 0, 1)));             // zero at a corner
+    BOOST_CHECK(MeetsNonPositiveRealAxis(complex_iv_mp(0)));               // the point zero
+    BOOST_CHECK(MeetsNonPositiveRealAxis(complex_iv_mp(-3)));              // a point on the cut
+    BOOST_CHECK(!MeetsNonPositiveRealAxis(RectOf(-2, -1, 0.25, 1)));       // above
+    BOOST_CHECK(!MeetsNonPositiveRealAxis(RectOf(-2, -1, -1, -0.25)));     // below
+    BOOST_CHECK(!MeetsNonPositiveRealAxis(RectOf(0.25, 1, -1, 1)));        // to the right
+    BOOST_CHECK(!MeetsNonPositiveRealAxis(complex_iv_mp(3)));              // a positive point
+    BOOST_CHECK(!MeetsNonPositiveRealAxis(complex_iv_mp(real_iv_mp(-3), real_iv_mp(1))));
+
+    // as close as the precision can say: 2^-90 is positive, and its neighbourhood down to zero is not
+    const real_mp tiny = pow(real_mp(2), -90);
+    BOOST_CHECK(!MeetsNonPositiveRealAxis(complex_iv_mp(real_iv_mp(tiny, real_mp(1)), real_iv_mp(real_mp(-1), real_mp(1)))));
+    BOOST_CHECK(MeetsNonPositiveRealAxis(complex_iv_mp(real_iv_mp(real_mp(0), tiny), real_iv_mp(real_mp(-1), real_mp(1)))));
+    BOOST_CHECK(!MeetsNonPositiveRealAxis(complex_iv_mp(real_iv_mp(real_mp(-1), real_mp(1)), real_iv_mp(tiny, real_mp(1)))));
+
+    // a real interval is on the real axis: only its sign matters
+    BOOST_CHECK(MeetsNonPositiveRealAxis(real_iv_mp(real_mp(-1), real_mp(1))));
+    BOOST_CHECK(MeetsNonPositiveRealAxis(real_iv_mp(real_mp(0), real_mp(1))));
+    BOOST_CHECK(MeetsNonPositiveRealAxis(real_iv_mp(-2)));
+    BOOST_CHECK(MeetsNonPositiveRealAxis(real_iv_mp(0)));
+    BOOST_CHECK(!MeetsNonPositiveRealAxis(real_iv_mp(real_mp(0.5), real_mp(1))));
+    BOOST_CHECK(!MeetsNonPositiveRealAxis(real_iv_mp(Q(1, 3))));
+}
+
+BOOST_AUTO_TEST_CASE(a_box_meets_the_real_axis_outside_the_unit_interval_when_it_has_a_point_there)
+{
+    using bertini::MeetsRealAxisOutsideUnitInterval;
+    BOOST_CHECK(MeetsRealAxisOutsideUnitInterval(RectOf(1.25, 2, -1, 1)));       // across the right cut
+    BOOST_CHECK(MeetsRealAxisOutsideUnitInterval(RectOf(-2, -1.25, -1, 1)));     // across the left cut
+    BOOST_CHECK(MeetsRealAxisOutsideUnitInterval(RectOf(0.5, 1, -1, 1)));        // the branch point 1 on an edge
+    BOOST_CHECK(MeetsRealAxisOutsideUnitInterval(RectOf(-1, -0.5, -1, 1)));      // the branch point -1 on an edge
+    BOOST_CHECK(MeetsRealAxisOutsideUnitInterval(RectOf(-3, 3, -1, 1)));         // both
+    BOOST_CHECK(MeetsRealAxisOutsideUnitInterval(RectOf(1.25, 2, 0, 1)));        // an edge on the cut
+    BOOST_CHECK(MeetsRealAxisOutsideUnitInterval(complex_iv_mp(1)));             // the branch point itself
+    BOOST_CHECK(MeetsRealAxisOutsideUnitInterval(complex_iv_mp(-1)));
+    BOOST_CHECK(!MeetsRealAxisOutsideUnitInterval(RectOf(-0.5, 0.5, -3, 3)));    // between the branch points
+    BOOST_CHECK(!MeetsRealAxisOutsideUnitInterval(RectOf(1.25, 2, 0.25, 1)));    // above the cut
+    BOOST_CHECK(!MeetsRealAxisOutsideUnitInterval(RectOf(-2, 2, -1, -0.25)));    // below the whole axis
+    BOOST_CHECK(!MeetsRealAxisOutsideUnitInterval(complex_iv_mp(0)));
+
+    // just inside 1, and just reaching it
+    const real_mp tiny = pow(real_mp(2), -90);
+    BOOST_CHECK(!MeetsRealAxisOutsideUnitInterval(complex_iv_mp(real_iv_mp(real_mp(0), real_mp(1) - tiny))));
+    BOOST_CHECK(MeetsRealAxisOutsideUnitInterval(complex_iv_mp(real_iv_mp(real_mp(0), real_mp(1)))));
+    BOOST_CHECK(!MeetsRealAxisOutsideUnitInterval(complex_iv_mp(real_iv_mp(tiny - real_mp(1), real_mp(0)))));
+    BOOST_CHECK(MeetsRealAxisOutsideUnitInterval(complex_iv_mp(real_iv_mp(real_mp(-1), real_mp(0)))));
+
+    BOOST_CHECK(MeetsRealAxisOutsideUnitInterval(real_iv_mp(real_mp(0.5), real_mp(1.5))));
+    BOOST_CHECK(MeetsRealAxisOutsideUnitInterval(real_iv_mp(1)));
+    BOOST_CHECK(MeetsRealAxisOutsideUnitInterval(real_iv_mp(-4)));
+    BOOST_CHECK(!MeetsRealAxisOutsideUnitInterval(real_iv_mp(real_mp(-0.5), real_mp(0.75))));
+    BOOST_CHECK(!MeetsRealAxisOutsideUnitInterval(real_iv_mp(Q(-2, 3))));
+}
+
+BOOST_AUTO_TEST_CASE(a_box_meets_the_imaginary_axis_outside_the_unit_interval_when_it_has_a_point_there)
+{
+    using bertini::MeetsImaginaryAxisOutsideUnitInterval;
+    BOOST_CHECK(MeetsImaginaryAxisOutsideUnitInterval(RectOf(-1, 1, 1.25, 2)));      // across the upper cut
+    BOOST_CHECK(MeetsImaginaryAxisOutsideUnitInterval(RectOf(-1, 1, -2, -1.25)));    // across the lower cut
+    BOOST_CHECK(MeetsImaginaryAxisOutsideUnitInterval(RectOf(-1, 1, 0.5, 1)));       // the branch point i on an edge
+    BOOST_CHECK(MeetsImaginaryAxisOutsideUnitInterval(RectOf(0, 1, 1.25, 2)));       // an edge on the cut
+    BOOST_CHECK(MeetsImaginaryAxisOutsideUnitInterval(complex_iv_mp(real_iv_mp(0), real_iv_mp(1))));     // i itself
+    BOOST_CHECK(MeetsImaginaryAxisOutsideUnitInterval(complex_iv_mp(real_iv_mp(0), real_iv_mp(-5))));
+    BOOST_CHECK(!MeetsImaginaryAxisOutsideUnitInterval(RectOf(-3, 3, -0.5, 0.5)));   // between the branch points
+    BOOST_CHECK(!MeetsImaginaryAxisOutsideUnitInterval(RectOf(0.25, 1, 1.25, 2)));   // beside the cut
+    BOOST_CHECK(!MeetsImaginaryAxisOutsideUnitInterval(RectOf(-1, -0.25, -5, 5)));   // left of the whole axis
+    BOOST_CHECK(!MeetsImaginaryAxisOutsideUnitInterval(complex_iv_mp(0)));
+    BOOST_CHECK(!MeetsImaginaryAxisOutsideUnitInterval(complex_iv_mp(7)));
+}
+
+BOOST_AUTO_TEST_CASE(a_box_that_is_not_finite_meets_every_cut)
+{
+    const real_iv_mp everything = real_iv_mp(1) / real_iv_mp(real_mp(-1), real_mp(1));
+    const real_iv_mp not_a_number(std::numeric_limits<double>::quiet_NaN());
+    for (auto const& bad : {everything, not_a_number})
+    {
+        // not finite in the part that would have kept the box off the cut
+        BOOST_CHECK(bertini::MeetsNonPositiveRealAxis(complex_iv_mp(real_iv_mp(5), bad)));
+        BOOST_CHECK(bertini::MeetsNonPositiveRealAxis(complex_iv_mp(bad, real_iv_mp(0))));
+        BOOST_CHECK(bertini::MeetsNonPositiveRealAxis(bad));
+        BOOST_CHECK(bertini::MeetsRealAxisOutsideUnitInterval(complex_iv_mp(bad, real_iv_mp(0))));
+        BOOST_CHECK(bertini::MeetsRealAxisOutsideUnitInterval(complex_iv_mp(real_iv_mp(5), bad)));
+        BOOST_CHECK(bertini::MeetsRealAxisOutsideUnitInterval(bad));
+        BOOST_CHECK(bertini::MeetsImaginaryAxisOutsideUnitInterval(complex_iv_mp(real_iv_mp(0), bad)));
+        BOOST_CHECK(bertini::MeetsImaginaryAxisOutsideUnitInterval(complex_iv_mp(bad, real_iv_mp(5))));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(away_from_its_cut_each_function_is_enclosed_tightly_and_across_it_holds_both_sides)
+{
+    // What the predicates are for: where they say "clear", the enclosure is of one analytic
+    // function; where they say "meets", it spans the jump.
+    const complex_iv_mp clear = RectOf(-2.0625, -1.9375, 0.9375, 1.0625);
+    const complex_iv_mp across = RectOf(-2.0625, -1.9375, -0.0625, 0.0625);
+    BOOST_REQUIRE(!bertini::MeetsNonPositiveRealAxis(clear));
+    BOOST_REQUIRE(bertini::MeetsNonPositiveRealAxis(across));
+    BOOST_CHECK(rad(log(clear).imag()) < real_mp("0.1"));
+    BOOST_CHECK(rad(log(across).imag()) > real_mp("3"));        // from about -pi to about pi
+    BOOST_CHECK(rad(sqrt(clear).imag()) < real_mp("0.1"));
+    BOOST_CHECK(rad(sqrt(across).imag()) > real_mp("1"));       // from about -sqrt 2 to about sqrt 2
+}
+
 
 BOOST_AUTO_TEST_SUITE_END()

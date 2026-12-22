@@ -1412,6 +1412,128 @@ BOOST_AUTO_TEST_CASE(a_logarithm_of_a_box_containing_zero_is_not_finite)
 }
 
 
+BOOST_AUTO_TEST_CASE(an_evaluation_over_a_box_reports_whether_it_met_a_branch_cut)
+{
+    const System sys = Parse("function f0, f1, f2; variable_group x; f0 = sqrt(x); f1 = log(x); f2 = x^(1/2) + x^(5/2);");
+    Vec<complex_iv_mp> across(1), clear(1);
+    across << DyadicBox{-2.25, -1.75, -0.25, 0.25}.Interval();
+    clear << DyadicBox{1.75, 2.25, -0.25, 0.25}.Interval();
+
+    sys.Eval(across);
+    BOOST_CHECK(sys.IntervalEvaluationMetBranchCut());
+    sys.Eval(clear);                    // the report is of the last evaluation, and of none before it
+    BOOST_CHECK(!sys.IntervalEvaluationMetBranchCut());
+    sys.Jacobian(across);
+    BOOST_CHECK(sys.IntervalEvaluationMetBranchCut());
+    sys.Jacobian(clear);
+    BOOST_CHECK(!sys.IntervalEvaluationMetBranchCut());
+    sys.Jacobian(clear);                // the same box again: nothing is evaluated anew, and the report stands
+    BOOST_CHECK(!sys.IntervalEvaluationMetBranchCut());
+    sys.Eval(across);
+    sys.Eval(across);
+    BOOST_CHECK(sys.IntervalEvaluationMetBranchCut());
+}
+
+BOOST_AUTO_TEST_CASE(each_function_with_a_cut_reports_its_own_cut_and_no_other)
+{
+    // One function per system, over three boxes: across the negative reals, across the reals
+    // beyond 1, and across the imaginary axis beyond i.  Each function meets its own cut only.
+    using bertini::node::Variable;
+    using Node = std::shared_ptr<bertini::node::Node>;
+    auto x = Variable::Make("x");
+    const DyadicBox negative_reals{-2.25, -1.75, -0.25, 0.25};
+    const DyadicBox reals_beyond_one{1.75, 2.25, -0.25, 0.25};
+    const DyadicBox imaginaries_beyond_i{-0.25, 0.25, 1.75, 2.25};
+    const DyadicBox clear_of_all{0.25, 0.5, 0.25, 0.5};
+
+    struct Case { const char* name; Node function; bool on_negative_reals, on_reals_beyond_one, on_imaginaries_beyond_i; };
+    const std::vector<Case> cases = {
+        {"sqrt",  sqrt(Node(x)),                    true,  false, false},
+        {"log",   log(Node(x)),                     true,  false, false},
+        {"power", pow(Node(x), Node(x)),            true,  false, false},
+        {"asin",  asin(Node(x)),                    true,  true,  false},      // its cuts are both ends of the real axis
+        {"acos",  acos(Node(x)),                    true,  true,  false},
+        {"atan",  atan(Node(x)),                    false, false, true},
+        {"exp",   exp(Node(x)),                     false, false, false},
+        {"sin",   sin(Node(x)),                     false, false, false},
+        {"cube",  pow(x, 3),                        false, false, false}};
+    for (auto const& item : cases)
+    {
+        System sys;
+        sys.AddVariableGroup(VariableGroup{x});
+        sys.AddFunction(item.function);
+        auto met = [&](DyadicBox const& b){
+            Vec<complex_iv_mp> box(1);
+            box << b.Interval();
+            sys.Jacobian(box);
+            return sys.IntervalEvaluationMetBranchCut();
+        };
+        BOOST_CHECK_MESSAGE(met(negative_reals) == item.on_negative_reals, item.name << " across the negative reals");
+        BOOST_CHECK_MESSAGE(met(reals_beyond_one) == item.on_reals_beyond_one, item.name << " across the reals beyond 1");
+        BOOST_CHECK_MESSAGE(met(imaginaries_beyond_i) == item.on_imaginaries_beyond_i, item.name << " across the imaginary axis beyond i");
+        BOOST_CHECK_MESSAGE(!met(clear_of_all), item.name << " clear of every cut");
+    }
+}
+
+BOOST_AUTO_TEST_CASE(a_cut_function_of_a_constant_meets_no_cut_whatever_the_box)
+{
+    // sqrt(-2), log(-3) and (-2)^(1/2) are numbers: -2 and -3 are on the cuts, and nothing of the
+    // variable is.  The same report after the first evaluation (which computes the constants) and
+    // after a later one (which reuses them).
+    const System sys = Parse("function f; variable_group x; f = sqrt(-2)*x^2 + log(-3)*x + (-2)^(1/2);");
+    Vec<complex_iv_mp> box(1);
+    box << DyadicBox{-2.25, -1.75, -0.25, 0.25}.Interval();
+    sys.Jacobian(box);
+    BOOST_CHECK(!sys.IntervalEvaluationMetBranchCut());
+    box << DyadicBox{-0.25, 0.25, -0.25, 0.25}.Interval();
+    sys.Jacobian(box);
+    BOOST_CHECK(!sys.IntervalEvaluationMetBranchCut());
+    BOOST_CHECK(is_finite(sys.Eval(box)(0)));
+}
+
+BOOST_AUTO_TEST_CASE(the_report_of_a_branch_cut_is_refused_when_the_last_evaluation_was_not_over_intervals)
+{
+    const System sys = Parse("function f; variable_group x; f = log(x) - 1;");
+    BOOST_CHECK_THROW(sys.IntervalEvaluationMetBranchCut(), std::logic_error);       // never evaluated
+
+    Vec<complex_mp> point(1);
+    point << complex_mp(real_mp(-2), real_mp(0));
+    sys.Eval(point);
+    BOOST_CHECK_THROW(sys.IntervalEvaluationMetBranchCut(), std::logic_error);       // a point is no box
+
+    Vec<complex_iv_mp> box(1);
+    box << DyadicBox{-2.25, -1.75, -0.25, 0.25}.Interval();
+    sys.Eval(box);
+    BOOST_CHECK(sys.IntervalEvaluationMetBranchCut());
+
+    sys.Eval(point);                                                                 // and a point after a box
+    BOOST_CHECK_THROW(sys.IntervalEvaluationMetBranchCut(), std::logic_error);
+
+    Vec<bertini::complex_dbl> double_point(1);
+    double_point << bertini::complex_dbl(-2, 0);
+    sys.Eval(box);
+    sys.Eval(double_point);
+    BOOST_CHECK_THROW(sys.IntervalEvaluationMetBranchCut(), std::logic_error);
+}
+
+BOOST_AUTO_TEST_CASE(a_polynomial_system_meets_no_branch_cut_and_copies_report_for_themselves)
+{
+    const System polynomial = PolynomialSystem();
+    polynomial.Jacobian(TheBox());
+    BOOST_CHECK(!polynomial.IntervalEvaluationMetBranchCut());
+
+    const System original = Parse("function f; variable_group x; f = log(x) - 1;");
+    const System copy = original;
+    Vec<complex_iv_mp> across(1), clear(1);
+    across << DyadicBox{-2.25, -1.75, -0.25, 0.25}.Interval();
+    clear << DyadicBox{1.75, 2.25, -0.25, 0.25}.Interval();
+    original.Eval(across);
+    copy.Eval(clear);
+    BOOST_CHECK(original.IntervalEvaluationMetBranchCut());
+    BOOST_CHECK(!copy.IntervalEvaluationMetBranchCut());
+}
+
+
 // ---- randomization with homogenizing-variable powers ----
 
 BOOST_AUTO_TEST_CASE(a_homogenized_randomized_system_encloses)

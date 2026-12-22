@@ -621,6 +621,15 @@ namespace bertini
     }
 
 
+    bool System::IntervalEvaluationMetBranchCut() const
+    {
+        for (auto const& b : blocks_)
+            if (std::visit([](auto const& blk){ return blk.IntervalEvaluationMetBranchCut(); }, b))
+                return true;
+        return false;
+    }
+
+
     bool System::IsPolynomial() const
     {
 

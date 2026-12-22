@@ -147,6 +147,8 @@ public:
     bool IsPolynomial(VariableGroup const&) const { return true; }
     /// \brief Always false: a product of linear forms has no branch cut.
     bool HasBranchCutOperation() const { return false; }
+    /// \brief Always false: a product of linear forms has no branch cut to meet.
+    bool IntervalEvaluationMetBranchCut() const { return false; }
 
     /// Number of variables the block expects in the input vector.
     size_t NumVariables() const { return num_vars_; }

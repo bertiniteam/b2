@@ -1128,36 +1128,186 @@ BOOST_AUTO_TEST_CASE(a_function_that_is_not_finite_over_the_box_is_undecided)
 
 // ======== functions with branch cuts ========
 
-BOOST_AUTO_TEST_CASE(a_system_that_applies_a_function_with_a_branch_cut_to_its_variables_is_refused)
+BOOST_AUTO_TEST_CASE(systems_with_branch_cut_functions_certify_their_roots_away_from_the_cuts)
 {
-    const std::vector<std::string> functions = {
-        "log(x) - 1", "sqrt(x) - 2", "x^(1/2) - 2", "x^(3/2) - 8",
-        "x^2 + log(x + 3)", "exp(sqrt(x)) - 2", "2^x - 8"};
-    const auto box = Box({Rect(3.9375, 4.0625, -0.0625, 0.0625)});
-    for (auto const& function : functions)
+    // function, the box (re lower, re upper, im lower, im upper), and the root as a decimal string
+    struct Case { std::string function; double box[4]; std::string root; };
+    const std::vector<Case> cases = {
+        {"log(x) - 1",       {2.703125, 2.734375, -0.015625, 0.015625},   "2.7182818284590452353602874713526624977572"},
+        {"sqrt(x) - 2",      {3.9375, 4.0625, -0.0625, 0.0625},           "4"},
+        {"x^(1/2) - 2",      {3.9375, 4.0625, -0.0625, 0.0625},           "4"},
+        {"x^(3/2) - 8",      {3.9375, 4.0625, -0.0625, 0.0625},           "4"},
+        {"exp(sqrt(x)) - 2", {0.46875, 0.4921875, -0.0078125, 0.0078125}, "0.4804530139182014246671025263266649717305"},   // (log 2)^2
+        {"2^x - 8",          {2.96875, 3.03125, -0.03125, 0.03125},       "3"}};
+    for (auto const& item : cases)
     {
-        const System sys = Parse("function f; variable_group x; f = " + function + ";");
-        BOOST_CHECK_MESSAGE(sys.HasBranchCutOperation(), function);
-        BOOST_CHECK_MESSAGE(Mentions(RefusalOf([&]{ Krawczyk(sys, box); }), "branch cut"), function);
-        BOOST_CHECK_MESSAGE(Mentions(RefusalOf([&]{ Krawczyk(sys, box, Point({C(4)}), Matrix1(C(1))); }), "branch cut"), function);
+        const System sys = Parse("function f; variable_group x; f = " + item.function + ";");
+        BOOST_CHECK_MESSAGE(sys.HasBranchCutOperation(), item.function);
+        const auto box = Box({Rect(item.box[0], item.box[1], item.box[2], item.box[3])});
+        const auto result = Krawczyk(sys, box);
+        BOOST_CHECK_MESSAGE(!result.blocked_by_branch_cut, item.function);
+        BOOST_CHECK_MESSAGE(result.verdict == KrawczykVerdict::UniqueRoot, item.function);
+        BOOST_REQUIRE_MESSAGE(result.image.size() == 1, item.function);
+        BOOST_CHECK_MESSAGE(overlaps(result.image(0), complex_iv_mp(real_iv_mp(item.root))), item.function);
+        BOOST_CHECK_MESSAGE(rad(result.image(0).real()) < real_mp("1e-2"), item.function);
     }
 
     // the inverse trigonometric functions, which the classic parser does not read
     auto x = Variable::Make("x");
     using Node = std::shared_ptr<bertini::node::Node>;
-    const std::vector<Node> inverse_trig = {asin(Node(x)) - 1, acos(Node(x)) - 1, atan(Node(x)) - 1, pow(x, 2) + atan(2 * x)};
-    for (auto const& function : inverse_trig)
+    struct NodeCase { Node function; double box[4]; std::string root; };
+    const std::vector<NodeCase> node_cases = {
+        {asin(Node(x)) - 1,          {0.8359375, 0.84765625, -0.0078125, 0.0078125},  "0.8414709848078965066525023216302989996226"},   // sin 1
+        {acos(Node(x)) - 1,          {0.53125, 0.546875, -0.0078125, 0.0078125},      "0.5403023058681397174009366074429766037323"},   // cos 1
+        {atan(Node(x)) - 1,          {1.546875, 1.5703125, -0.0078125, 0.0078125},    "1.5574077246549022305069748074583601730873"},   // tan 1
+        {pow(x, 2) + atan(2 * x),    {-0.0625, 0.0625, -0.0625, 0.0625},              "0"}};
+    for (auto const& item : node_cases)
     {
         System sys;
         sys.AddVariableGroup(bertini::VariableGroup{x});
-        sys.AddFunction(function);
+        sys.AddFunction(item.function);
         BOOST_CHECK(sys.HasBranchCutOperation());
-        BOOST_CHECK(Mentions(RefusalOf([&]{ Krawczyk(sys, box); }), "branch cut"));
+        const auto result = Krawczyk(sys, Box({Rect(item.box[0], item.box[1], item.box[2], item.box[3])}));
+        BOOST_CHECK_MESSAGE(!result.blocked_by_branch_cut, "root " << item.root);
+        BOOST_CHECK_MESSAGE(result.verdict == KrawczykVerdict::UniqueRoot, "root " << item.root);
+        BOOST_REQUIRE(result.image.size() == 1);
+        BOOST_CHECK_MESSAGE(overlaps(result.image(0), complex_iv_mp(real_iv_mp(item.root))), "root " << item.root);
     }
 }
 
 
-BOOST_AUTO_TEST_CASE(the_false_certificate_the_refusal_prevents)
+BOOST_AUTO_TEST_CASE(a_box_that_meets_a_branch_cut_is_undecided_and_says_so)
+{
+    // function, the box, and whether the operand of its cut function reaches the cut over the box
+    struct Case { std::string function; double box[4]; bool meets; const char* why; };
+    const std::vector<Case> cases = {
+        // the logarithm, the square root and the power: the non-positive real axis
+        {"log(x) - 1",   {-1.0625, -0.9375, -0.0625, 0.0625}, true,  "across the cut"},
+        {"log(x) - 1",   {-2, -1, 0, 1},                      true,  "an edge of the box lies on the cut"},
+        {"log(x) - 1",   {-2, -1, -1, 0},                     true,  "the other edge lies on the cut"},
+        {"log(x) - 1",   {-0.5, 0.5, -0.5, 0.5},              true,  "the branch point is inside"},
+        {"log(x) - 1",   {0, 1, -0.125, 0.125},               true,  "the branch point is on an edge"},
+        {"log(x) - 1",   {-2, -1, 0.5, 1},                    false, "above the cut"},
+        {"log(x) - 1",   {-2, -1, -1, -0.5},                  false, "below the cut"},
+        {"log(x) - 1",   {0.0625, 1, -4, 4},                  false, "to the right of the branch point"},
+        {"sqrt(x) - 2",  {-4.5, -3.5, -0.25, 0.25},           true,  "across the cut"},
+        {"sqrt(x) - 2",  {-4.5, -3.5, 0.25, 0.5},             false, "above the cut"},
+        {"x^(1/2) - 2",  {-4.5, -3.5, -0.25, 0.25},           true,  "across the cut"},
+        {"x^(3/2) - 8",  {-0.25, 0.25, -0.25, 0.25},          true,  "the branch point is inside"},
+        {"x^(3/2) - 8",  {3.5, 4.5, -0.25, 0.25},             false, "on the positive reals"},
+        // an operand that is not the variable itself: the cut of log(x + 3) starts at x = -3
+        {"x^2 + log(x + 3)", {3.75, 4.25, -0.25, 0.25},       false, "x + 3 stays positive"},
+        {"x^2 + log(x + 3)", {-3.5, -2.5, -0.25, 0.25},       true,  "x + 3 reaches zero"},
+        {"x^2 + log(x + 3)", {-5, -4, -0.25, 0.25},           true,  "x + 3 is negative"},
+        {"exp(sqrt(x)) - 2", {-1, 1, -1, 1},                  true,  "the branch point is inside"},
+        // a constant positive base has no cut in the exponent at all
+        {"2^x - 8",      {-1, 1, -1, 1},                      false, "the base is the constant 2"},
+        {"2^x - 8",      {-40, -39, -1, 1},                   false, "the base is the constant 2"}};
+    for (auto const& item : cases)
+    {
+        const System sys = Parse("function f; variable_group x; f = " + item.function + ";");
+        const complex_iv_mp X = Rect(item.box[0], item.box[1], item.box[2], item.box[3]);
+        const std::string name = item.function + " over a box " + item.why;
+
+        const auto result = Krawczyk(sys, Box({X}));
+        BOOST_CHECK_MESSAGE(result.blocked_by_branch_cut == item.meets, name);
+        const auto supplied = Krawczyk(sys, Box({X}), Point({mid(X)}), Matrix1(C(1)));
+        BOOST_CHECK_MESSAGE(supplied.blocked_by_branch_cut == item.meets, name << " (center and matrix supplied)");
+        if (item.meets)
+        {
+            BOOST_CHECK_MESSAGE(result.verdict == KrawczykVerdict::Undecided, name);
+            BOOST_CHECK_MESSAGE(result.image.size() == 0, name);
+            BOOST_CHECK_MESSAGE(result.code == SuccessCode::Success, name);
+            BOOST_CHECK_MESSAGE(supplied.verdict == KrawczykVerdict::Undecided, name);
+            BOOST_CHECK_MESSAGE(supplied.image.size() == 0, name);
+        }
+    }
+
+    // the inverse trigonometric functions
+    auto x = Variable::Make("x");
+    using Node = std::shared_ptr<bertini::node::Node>;
+    struct NodeCase { Node function; double box[4]; bool meets; const char* why; };
+    const std::vector<NodeCase> node_cases = {
+        // arcsine and arccosine: the real axis at and beyond -1 and 1
+        {asin(Node(x)) - 1, {1.25, 1.75, -0.125, 0.125},   true,  "asin across its cut"},
+        {asin(Node(x)) - 1, {-1.75, -1.25, -0.125, 0.125}, true,  "asin across its other cut"},
+        {asin(Node(x)) - 1, {0.5, 1, -0.125, 0.125},       true,  "asin with the branch point on an edge"},
+        {asin(Node(x)) - 1, {1.25, 1.75, 0.25, 0.5},       false, "asin above its cut"},
+        {asin(Node(x)) - 1, {-0.5, 0.5, -3, 3},            false, "asin between its branch points"},
+        {acos(Node(x)) - 1, {1.25, 1.75, -0.125, 0.125},   true,  "acos across its cut"},
+        {acos(Node(x)) - 1, {-0.5, 0.5, -3, 3},            false, "acos between its branch points"},
+        // arctangent: the imaginary axis at and beyond -i and i
+        {atan(Node(x)) - 1, {-0.125, 0.125, 1.5, 2},       true,  "atan across its cut"},
+        {atan(Node(x)) - 1, {-0.125, 0.125, -2, -1.5},     true,  "atan across its other cut"},
+        {atan(Node(x)) - 1, {-0.125, 0.125, 0.5, 1},       true,  "atan with the branch point on an edge"},
+        {atan(Node(x)) - 1, {0.5, 1, 1.5, 2},              false, "atan beside its cut"},
+        {atan(Node(x)) - 1, {-3, 3, -0.5, 0.5},            false, "atan between its branch points"},
+        {pow(x, 2) + atan(2 * x), {-0.125, 0.125, 0.25, 0.75}, true, "atan(2 x) with 2 x reaching i"}};
+    for (auto const& item : node_cases)
+    {
+        System sys;
+        sys.AddVariableGroup(bertini::VariableGroup{x});
+        sys.AddFunction(item.function);
+        const auto result = Krawczyk(sys, Box({Rect(item.box[0], item.box[1], item.box[2], item.box[3])}));
+        BOOST_CHECK_MESSAGE(result.blocked_by_branch_cut == item.meets, item.why);
+        if (item.meets)
+            BOOST_CHECK_MESSAGE(result.verdict == KrawczykVerdict::Undecided, item.why);
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE(a_power_with_a_variable_base_and_a_variable_exponent)
+{
+    // x^y = 4 and y = 2: the roots (2, 2) and (-2, 2).  The cut is in the base.  At (2, 2) the box
+    // is clear of it and the root certifies; at (-2, 2) the base runs along the cut.
+    const System sys = Parse("function f1, f2; variable_group x, y; f1 = x^y - 4; f2 = y - 2;");
+    BOOST_CHECK(sys.HasBranchCutOperation());
+
+    const auto away = Krawczyk(sys, Box({Rect(1.96875, 2.03125, -0.03125, 0.03125), Rect(1.96875, 2.03125, -0.03125, 0.03125)}));
+    BOOST_CHECK(!away.blocked_by_branch_cut);
+    BOOST_CHECK(away.verdict == KrawczykVerdict::UniqueRoot);
+    BOOST_REQUIRE_EQUAL(away.image.size(), 2);
+    BOOST_CHECK(Holds(away.image(0), mpq_rational(2)));
+    BOOST_CHECK(Holds(away.image(1), mpq_rational(2)));
+
+    const auto on_the_cut = Krawczyk(sys, Box({Rect(-2.03125, -1.96875, -0.03125, 0.03125), Rect(1.96875, 2.03125, -0.03125, 0.03125)}));
+    BOOST_CHECK(on_the_cut.blocked_by_branch_cut);
+    BOOST_CHECK(on_the_cut.verdict == KrawczykVerdict::Undecided);
+}
+
+
+BOOST_AUTO_TEST_CASE(a_box_is_blocked_by_the_cut_of_any_one_function_of_the_system)
+{
+    // Two equations; only the second has a cut, and only the second coordinate decides.
+    const System sys = Parse("function f1, f2; variable_group x, y; f1 = x^2 - 3; f2 = sqrt(y) - x;");
+    const complex_iv_mp around_sqrt_three = Rect(1.71875, 1.75, -0.015625, 0.015625);
+
+    const auto clear = Krawczyk(sys, Box({around_sqrt_three, Rect(2.9375, 3.0625, -0.0625, 0.0625)}));       // y = 3
+    BOOST_CHECK(!clear.blocked_by_branch_cut);
+    BOOST_CHECK(clear.verdict == KrawczykVerdict::UniqueRoot);
+
+    const auto blocked = Krawczyk(sys, Box({around_sqrt_three, Rect(-3.0625, -2.9375, -0.0625, 0.0625)}));
+    BOOST_CHECK(blocked.blocked_by_branch_cut);
+    BOOST_CHECK(blocked.verdict == KrawczykVerdict::Undecided);
+}
+
+
+BOOST_AUTO_TEST_CASE(polynomial_systems_and_boxes_that_are_not_finite_are_never_marked_as_blocked)
+{
+    BOOST_CHECK(!Krawczyk(SquareMinusThree(), Box({Rect(1.5, 2, -0.25, 0.25)})).blocked_by_branch_cut);
+    BOOST_CHECK(!Krawczyk(SquareMinusThree(), Box({Rect(10, 11, -0.25, 0.25)})).blocked_by_branch_cut);
+    BOOST_CHECK(!Krawczyk(Parse("function f; variable_group x; f = exp(x) - 2;"), Box({Rect(-1, 1, -1, 1)})).blocked_by_branch_cut);
+
+    // a box that is not finite is Undecided before anything is evaluated, cut or no cut
+    const System with_log = Parse("function f; variable_group x; f = log(x) - 1;");
+    const complex_iv_mp everything = complex_iv_mp(1) / complex_iv_mp(real_iv_mp(real_mp(-1), real_mp(1)));
+    const auto result = Krawczyk(with_log, Box({everything}));
+    BOOST_CHECK(result.verdict == KrawczykVerdict::Undecided);
+    BOOST_CHECK(!result.blocked_by_branch_cut);
+}
+
+
+BOOST_AUTO_TEST_CASE(the_false_certificate_the_cut_detection_prevents)
 {
     // The imaginary part of the principal logarithm is at most pi, so F(x) = log(x) - i (pi + 1/1000)
     // has no zero.  Its continuation across the cut has one, at exp(i (pi + 1/1000)), just below -1.
@@ -1178,15 +1328,30 @@ BOOST_AUTO_TEST_CASE(the_false_certificate_the_refusal_prevents)
     BOOST_CHECK(contains(X, K));                                               // the image is in the box
     BOOST_CHECK(upper(sqrt(real_iv_mp(2)) * abs(one_minus_YJ)) < real_mp(1));  // and the norm condition holds
 
-    // So the test refuses the system instead of evaluating it.
+    // So the test looks at what the logarithm is applied to over the box, finds the cut, and stops.
     const System sys = Parse("function f; variable_group x; f = log(x) - I*3.1425926535897932;");
     const auto box = Box({X});
-    BOOST_CHECK(Mentions(RefusalOf([&]{ Krawczyk(sys, box); }), "branch cut"));
-    BOOST_CHECK(Mentions(RefusalOf([&]{ Krawczyk(sys, box, Point({C(-1)}), Matrix1(C(-1))); }), "branch cut"));
+    for (auto const& result : {Krawczyk(sys, box), Krawczyk(sys, box, Point({C(-1)}), Matrix1(C(-1)))})
+    {
+        BOOST_CHECK(result.verdict == KrawczykVerdict::Undecided);
+        BOOST_CHECK(result.blocked_by_branch_cut);
+        BOOST_CHECK_EQUAL(result.image.size(), 0);
+    }
+
+    // The same equation with a right-hand side the principal logarithm does reach, i (pi - 1/1000):
+    // the root is exp(i (pi - 1/1000)), just above -1.  A box around it that stays above the cut
+    // certifies it; a box around it that reaches down to the cut does not.
+    const System reachable = Parse("function f; variable_group x; f = log(x) - I*3.1405926535897932;");
+    const auto above = Krawczyk(reachable, Box({Rect(-1.0009765625, -0.9990234375, 0.00048828125, 0.00146484375)}));
+    BOOST_CHECK(!above.blocked_by_branch_cut);
+    BOOST_CHECK(above.verdict == KrawczykVerdict::UniqueRoot);
+    const auto reaching_down = Krawczyk(reachable, Box({Rect(-1.0009765625, -0.9990234375, -0.00048828125, 0.00146484375)}));
+    BOOST_CHECK(reaching_down.blocked_by_branch_cut);
+    BOOST_CHECK(reaching_down.verdict == KrawczykVerdict::Undecided);
 }
 
 
-BOOST_AUTO_TEST_CASE(functions_without_branch_cuts_are_not_refused_and_certify)
+BOOST_AUTO_TEST_CASE(functions_without_branch_cuts_certify)
 {
     // exponential: the root log 2
     {
@@ -1236,8 +1401,18 @@ BOOST_AUTO_TEST_CASE(a_tangent_over_a_box_holding_its_pole_is_undecided)
 }
 
 
-BOOST_AUTO_TEST_CASE(a_branch_cut_function_of_a_constant_is_not_refused)
+BOOST_AUTO_TEST_CASE(a_branch_cut_function_of_a_constant_never_blocks)
 {
+    // sqrt(-2) is a number, i sqrt(2), though -2 is on the square root's cut: x^2 = i sqrt(2) is
+    // a polynomial equation, with a root at 2^(1/4) (1 + i) / sqrt(2) = 0.8409 (1 + i).
+    {
+        const System on_the_cut = Parse("function f; variable_group x; f = x^2 - sqrt(-2);");
+        BOOST_CHECK(!on_the_cut.HasBranchCutOperation());
+        const auto result = Krawczyk(on_the_cut, Box({Rect(0.828125, 0.859375, 0.828125, 0.859375)}));
+        BOOST_CHECK(!result.blocked_by_branch_cut);
+        BOOST_CHECK(result.verdict == KrawczykVerdict::UniqueRoot);
+    }
+
     // sqrt(2) and log(3) are numbers; the system is a polynomial in x
     const System sys = Parse("function f; variable_group x; f = sqrt(2)*x^2 - log(3);");
     BOOST_CHECK(!sys.HasBranchCutOperation());

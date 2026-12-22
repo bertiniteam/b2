@@ -799,6 +799,16 @@ namespace bertini {
         */
         bool HasBranchCutOperation() const;
 
+        /**
+        \brief Whether the system's last evaluation, one over intervals, found the operand box of an operation with a branch cut meeting that cut.
+
+        Over a box that meets the cut of a logarithm, a square root, a power with an exponent that is not a fixed integer, or an inverse trigonometric function, the enclosures are finite and correct, and the function is not analytic on the box.  When this is false, the functions and derivatives the system computed are analytic on the box wherever their enclosures are finite, which is what an interval certificate of a root needs (the Krawczyk test asks, after evaluating the Jacobian over its box).
+
+        \return true if some block's evaluation met a cut.
+        \throws std::logic_error if the system's last evaluation was not over intervals, or it has not been evaluated: there is then nothing to report, and "no" would be a wrong answer to a question asked for safety.
+        */
+        bool IntervalEvaluationMetBranchCut() const;
+
 
         //////////////////
         //

@@ -246,6 +246,13 @@ public:
         for (auto const& op : operands_) if (op->HasBranchCutOperation()) return true;
         return false;
     }
+    /// \brief Query whether any operand's evaluation over intervals met a branch cut.  The
+    /// coefficients are functions of the path variable alone, and are not asked.
+    bool IntervalEvaluationMetBranchCut() const
+    {
+        for (auto const& op : operands_) if (op->IntervalEvaluationMetBranchCut()) return true;
+        return false;
+    }
 
     /// \brief A blend always depends on the path variable (through its coefficients).
     bool DependsOnPathVariable() const { return true; }

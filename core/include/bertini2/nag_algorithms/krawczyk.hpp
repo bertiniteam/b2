@@ -61,10 +61,14 @@ not written as an integer and the inverse trigonometric functions have branch cu
 jump, and nothing in the enclosures reports a jump: over a box that crosses a cut the enclosure of
 such a function is a finite box holding both sides, and the enclosure of its derivative is that of
 the function continued across the cut (\f$1/x\f$ for the logarithm, which has no cut at all).
-The test then reasons about the continuation while \f$F(c)\f$ is a value on one branch.  It
-would certify a root of \f$\log x = i(\pi + 0.001)\f$ in a box around \f$-1\f$, where the
-principal logarithm has none.  A system that applies such a function to its variables is therefore
-refused (System::HasBranchCutOperation), until crossing a cut is detected during the evaluation.
+A test that used those enclosures would reason about the continuation while \f$F(c)\f$ is a
+value on one branch: it would certify a root of \f$\log x = i(\pi + 0.001)\f$ in a box around
+\f$-1\f$, where the principal logarithm has none.  So the interval evaluation watches for it:
+each such operation looks at the enclosure of its operand over the box, and if that enclosure
+reaches the function's cut (branch points included) the test stops, Undecided, with
+\c blocked_by_branch_cut set (System::IntervalEvaluationMetBranchCut).  When no operand does,
+every operand's range over the box stays clear of its cut and the system is analytic there.  An
+operation on constants alone is never watched: a constant is one value.
 
 <b>Precision.</b>  The whole test runs at one precision: the largest among the coordinates of the
 box and of the center.  Raising the precision of an interval or of a point rounds nothing, so the
@@ -140,13 +144,20 @@ struct KrawczykResult
     /// otherwise.  Success says that nothing went wrong, not that the operator was evaluated:
     /// for a box or a center that is not finite it was not (see \c image).
     SuccessCode code;
+
+    /// Whether the test stopped because the box meets a branch cut: over the box, the operand of
+    /// a logarithm, a square root, a power or an inverse trigonometric function in the system
+    /// reaches that function's cut, so the system is not known to be analytic on the box and
+    /// neither statement of the test applies.  The verdict is then Undecided and the operator
+    /// was not evaluated.  A smaller box, or one placed away from the cut, may not be blocked.
+    bool blocked_by_branch_cut;
 };
 
 
 namespace krawczyk_detail {
 
 /// \brief Throw unless \p S is a system the test applies to: square, in as many variables as the
-/// box has coordinates, without a path variable, and without a branch cut on its variables.
+/// box has coordinates, and without a path variable.
 /// \param S the system.
 /// \param box_size the number of coordinates of the box.
 inline void RequireCertifiableSystem(System const& S, Eigen::Index box_size)
@@ -175,13 +186,6 @@ inline void RequireCertifiableSystem(System const& S, Eigen::Index box_size)
            << n_vars << " variables.";
         throw std::runtime_error(ss.str());
     }
-    if (S.HasBranchCutOperation())
-        throw std::runtime_error("Krawczyk: the system applies a function with a branch cut to its variables: a "
-                                 "logarithm, a square root, an inverse trigonometric function, or a power whose "
-                                 "exponent is not written as an integer (x^(1/2), x^y, 2^x).  The test's theorem "
-                                 "needs a system that is analytic on the whole box, and whether a box stays clear "
-                                 "of the cuts is not checked: the system is refused rather than risk a false "
-                                 "certificate.");
 }
 
 /// \brief Whether every coordinate of \p box is finite.
@@ -211,7 +215,7 @@ template <typename IntervalT>
 KrawczykResult<IntervalT> NothingEvaluated()
 {
     return {KrawczykVerdict::Undecided, Vec<IntervalT>(),
-            std::numeric_limits<KrawczykRealT<IntervalT>>::infinity(), SuccessCode::Success};
+            std::numeric_limits<KrawczykRealT<IntervalT>>::infinity(), SuccessCode::Success, false};
 }
 
 /**
@@ -262,6 +266,19 @@ KrawczykResult<IntervalT> Evaluate(System const& S,
     Mat<IntervalT> J_over_box(n, n);
     S.template SetAndReset<IntervalT>(box_at_digits);
     S.JacobianInPlace(J_over_box);
+
+    // Both statements of the test are about a system that is differentiable on the box.  That
+    // evaluation applied every operation of the system to its operand's enclosure over the box,
+    // and recorded whether an operation with a branch cut met its cut there.  If none did, the
+    // system is analytic on the box wherever the enclosures are finite.  If one did, the
+    // enclosures are still enclosures, of a function that may jump inside the box, and nothing
+    // is concluded from them.  (The center is in the box, so its evaluation meets no cut the
+    // box's does not.)
+    if (S.IntervalEvaluationMetBranchCut())
+    {
+        result.blocked_by_branch_cut = true;
+        return result;
+    }
 
     // Y * JF(X) is the one step that costs n^3 interval operations, and it is handed to the
     // interval type's own matrix product, which encloses the product of every pair of point
@@ -368,12 +385,12 @@ entries of \p center and \p Y are used as the exact numbers they hold.
 
 \return the verdict, the box \f$K_{c,Y}(X)\f$, and the contraction bound.  When the box or the
     center is not finite the verdict is Undecided and nothing is evaluated; that is decided
-    before the center is looked for in the box.
+    before the center is looked for in the box.  When the box meets a branch cut of the system
+    the verdict is Undecided and \c blocked_by_branch_cut is set.
 
-\throws std::runtime_error if the system is not square, has a path variable or no variables, or
-    applies a function with a branch cut to its variables; if a size does not match; if the box
-    and the center are finite and the center is not in the box; or if the system does not
-    evaluate over intervals (a patched system, for one).
+\throws std::runtime_error if the system is not square, or has a path variable or no variables;
+    if a size does not match; if the box and the center are finite and the center is not in the
+    box; or if the system does not evaluate over intervals.
 */
 template <typename IntervalT>
 KrawczykResult<IntervalT> Krawczyk(System const& S,
@@ -438,9 +455,9 @@ ApproximateInverse).  Neither needs to be exact for the verdict to be rigorous.
     the midpoint cannot be inverted the verdict is Undecided and the code is MatrixSolveFailure.
     When the box is not finite the verdict is Undecided and nothing is evaluated.
 
-\throws std::runtime_error if the system is not square, has a path variable or no variables, or
-    applies a function with a branch cut to its variables; if the box has the wrong number of
-    coordinates; or if the system does not evaluate over intervals.
+\throws std::runtime_error if the system is not square, or has a path variable or no variables;
+    if the box has the wrong number of coordinates; or if the system does not evaluate over
+    intervals.
 */
 template <typename IntervalT>
 KrawczykResult<IntervalT> Krawczyk(System const& S, Vec<IntervalT> const& box)
