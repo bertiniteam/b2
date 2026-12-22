@@ -113,7 +113,6 @@ jobs:
     outputs:
       os: ${{ steps.matrix.outputs.os }}
       wheels: ${{ steps.matrix.outputs.wheels }}
-      macos_wheels: ${{ steps.matrix.outputs.macos_wheels }}
       windows_python: ${{ steps.matrix.outputs.windows_python }}
     steps:
       - name: Set OS matrix
@@ -176,12 +175,10 @@ jobs:
             WHEELS=$(jq -cn --argjson os "$OS" --argjson pick "$PR_WHEEL_PY" '[$os[] | {os: ., "python-version": $pick[.]}]')
             WINDOWS_PY="$PR_WINDOWS_PY"
           fi
-          MACOS_WHEELS=$(jq -c '[.[] | select(.os | startswith("macos"))]' <<< "$WHEELS")
           echo "tier=$TIER os=$OS wheels=$WHEELS windows=$WINDOWS_PY"
           {
             echo "os=$OS"
             echo "wheels=$WHEELS"
-            echo "macos_wheels=$MACOS_WHEELS"
             echo "windows_python=$WINDOWS_PY"
           } >> "$GITHUB_OUTPUT"
 
@@ -723,6 +720,21 @@ jobs:
             elf=$(python -c "import bertini,os;print(os.path.join(os.path.dirname(bertini.__file__),'_bin','bertini2'))") &&
             "$elf" --version &&
             python -m pytest python/test/ -rs -q
+          # macOS wheels are tested here too, on the runner that built them (ADR-0083): a separate
+          # test job asked GitHub for a second macOS runner per wheel, and macOS arm64 runners are
+          # scarce enough that queued jobs were cancelled for want of one.  This runner still has
+          # the libraries the build used, and DYLD_FALLBACK_LIBRARY_PATH (CIBW_ENVIRONMENT_MACOS)
+          # points at them, so an import here could succeed through a library the wheel does not
+          # bundle: tools/check_macos_wheel_bundles.py runs first and fails, naming it, on any
+          # library a binary in the installed wheel links outside the wheel and macOS.  open-mpi
+          # (for mpi4py, so the MPI test modules run at 1 rank) is installed before the tests,
+          # after the wheel was built and repaired, so it cannot change what the wheel bundles.
+          CIBW_BEFORE_TEST_MACOS: "brew install open-mpi"
+          CIBW_TEST_REQUIRES_MACOS: "macholib pytest pytest-timeout numpy tqdm sympy pandas networkx matplotlib mpi4py"
+          CIBW_TEST_COMMAND_MACOS: >-
+            cd {project} &&
+            python tools/check_macos_wheel_bundles.py &&
+            python -m pytest python/test/ -rs -v
 
       - name: ccache size (cold run = grows from nothing; warm run = hits)
         if: always()
@@ -845,54 +857,6 @@ jobs:
         with:
           name: wheels-windows-${{ matrix.python-version }}
           path: ./dist/*.whl
-
-  test_wheels_linux_macos:
-    name: Test wheels on ${{ matrix.os }} / py${{ matrix.python-version }}
-    # Both Linux runners are excluded below: Linux wheels run the full pytest suite *inside*
-    # the manylinux_2_34 container via CIBW_TEST_COMMAND_LINUX (see
-    # build_macos_ubuntu_wheels).  This host-runner job therefore covers macOS only;
-    # Windows is covered by test_wheels_windows.
-    #
-    # Guard: when no macOS wheel was built (a non-develop base, or `-f os=linux`/`os=windows`)
-    # the matrix would expand to zero combinations and FAIL the run with no job to point at.
-    if: ${{ inputs.minimal != true && needs.set_matrix.outputs.macos_wheels != '[]' }}
-    needs: [set_matrix, build_macos_ubuntu_wheels]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25   # backstop against a hang; healthy test runs are well under a minute
-    strategy:
-      fail-fast: false
-      matrix:
-        # The macOS (os, python-version) pairs set_matrix built wheels for.
-        include: ${{ fromJson(needs.set_matrix.outputs.macos_wheels) }}
-
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-python@v6
-        with:
-          python-version: ${{ matrix.python-version }}
-
-      - name: Download wheels artifact
-        uses: actions/download-artifact@v7
-        with:
-          name: wheels-${{ matrix.os }}-${{ matrix.python-version }}
-          path: dist/
-
-      - name: Install wheel
-        run: |
-          # bertini2's own runtime dependencies, fetched from the index first: the wheel
-          # install below is --no-index and can resolve nothing on its own
-          pip install numpy tqdm
-          pip install --no-index --find-links dist/ bertini2
-
-      - name: Run Python tests
-        run: |
-          # open-mpi lets pip build mpi4py, which un-skips the MPI test modules; they run at 1 rank
-          # (their `Get_size() > 1` guards gate the distributed assertions) -- exactly as the Windows
-          # job, whose env already ships mpi4py, already runs them.  Goal: 0 skipped tests.
-          brew install open-mpi
-          pip install pytest pytest-timeout numpy sympy pandas networkx matplotlib mpi4py
-          python -m pytest python/test/ -rs -v
 
   test_wheels_windows:
     name: Test wheel on windows-${{ matrix.python-version }}
