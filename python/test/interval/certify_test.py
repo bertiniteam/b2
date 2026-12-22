@@ -150,11 +150,11 @@ def test_two_variables():
 def test_a_system_with_complex_coefficients():
     # (x - (1 + 2i)) (x - (3 - i))
     s = system_in('x', lambda x: [x**2 - complex_mp("4", "1") * x + complex_mp("5", "5")])
-    first, second = certify(s, [1.1 + 1.9j]), certify(s, [2.9 - 1.1j])
-    assert first.is_certified and second.is_certified
-    assert holds(first.enclosure[0], 1, 2) and holds(second.enclosure[0], 3, -1)
-    assert first.is_certified_not_real and second.is_certified_not_real
-    assert first.is_certified_distinct_from(second)
+    certificate_a, certificate_b = certify(s, [1.1 + 1.9j]), certify(s, [2.9 - 1.1j])
+    assert certificate_a.is_certified and certificate_b.is_certified
+    assert holds(certificate_a.enclosure[0], 1, 2) and holds(certificate_b.enclosure[0], 3, -1)
+    assert certificate_a.is_certified_not_real and certificate_b.is_certified_not_real
+    assert certificate_a.is_certified_distinct_from(certificate_b)
 
 
 def test_a_transcendental_system():
@@ -331,7 +331,7 @@ def test_two_points_that_lead_to_one_root_are_proved_the_same():
     result = certify_same_root(square_minus_three(), [1.7320508], [1.73205081])
     assert isinstance(result, SameRootCertificate)
     assert (result.is_certified_same, result.is_certified_distinct, result.is_undecided) == (True, False, False)
-    assert result.first.is_certified_same_root_as(result.second) and result.second.is_certified_same_root_as(result.first)
+    assert result.certificate_a.is_certified_same_root_as(result.certificate_b) and result.certificate_b.is_certified_same_root_as(result.certificate_a)
     assert repr(result) == "SameRootCertificate(is_certified_same=True, is_certified_distinct=False, is_undecided=False)"
 
 
@@ -358,7 +358,7 @@ def test_nothing_is_decided_about_a_point_that_does_not_certify():
     s = system_in('x', lambda x: [x**2 * (x - 3)])
     result = certify_same_root(s, [1e-3], [3.1])
     assert (result.is_certified_same, result.is_certified_distinct, result.is_undecided) == (False, False, True)
-    assert not result.first.is_certified and result.second.is_certified
+    assert not result.certificate_a.is_certified and result.certificate_b.is_certified
 
 
 def uncertified_copy(certificate):
@@ -465,6 +465,15 @@ def test_comparing_a_certificate_with_a_point_says_what_to_call_instead():
             certificate.is_certified_same_root_as(not_a_certificate)
         with pytest.raises(TypeError, match="compares two certificates.*use bertini.certify_same_root"):
             certificate.is_certified_distinct_from(not_a_certificate)
+
+
+def test_certify_same_root_names_its_points_and_its_certificates():
+    s = square_minus_three()
+    result = certify_same_root(s, point_a=[1.7320508], point_b=[-1.7320508])
+    assert result.is_certified_distinct
+    assert holds_sqrt_three(result.certificate_a.enclosure[0])
+    assert holds_sqrt_three(result.certificate_b.enclosure[0], sign=-1)
+    assert not hasattr(result, "first") and not hasattr(result, "second")
 
 
 def test_certify_same_root_takes_two_single_points():

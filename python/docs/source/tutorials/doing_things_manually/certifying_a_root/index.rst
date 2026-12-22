@@ -105,7 +105,21 @@ Here is a system whose two roots are :math:`2\times10^{-15}` apart, closer than 
     True
     True
 
-If you already hold two certificates, ask them directly: ``first.is_certified_same_root_as(second)`` and ``first.is_certified_distinct_from(second)``.  Both are ``False`` when the question was not settled.
+If you already hold two certificates, ask them directly, and nothing is certified twice:
+
+.. testcode::
+
+    certificate_a = bertini.certify(system, [1.7320508])
+    certificate_b = bertini.certify(system, [1.73205081])
+    print(certificate_a.is_certified_same_root_as(certificate_b))
+    print(certificate_a.is_certified_distinct_from(certificate_b))
+
+.. testoutput::
+
+    True
+    False
+
+Both are ``False`` when the question was not settled.  ``certify_same_root`` hands back the two certificates it made, as ``certificate_a`` and ``certificate_b``.
 
 How it is decided: each certified box holds one root, and that root lies in the box's ``enclosure``.  If the enclosure of one certificate lies inside the box of the other, the two roots are the same root.  If the two share no point, they are different.  That two boxes merely overlap proves neither.
 

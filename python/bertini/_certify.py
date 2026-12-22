@@ -43,10 +43,10 @@ from bertini._pybertini.system import System as _System
 __all__ = ['certify', 'certify_same_root', 'distinct_certified_roots', 'Certificate', 'SameRootCertificate']
 
 
-def _share_no_point(first_box, second_box):
+def _share_no_point(box_a, box_b):
     """Whether two boxes (arrays of intervals) have no point in common: some coordinate does not overlap."""
     from bertini import interval
-    return not bool(_np.all(interval.overlaps(first_box, second_box)))
+    return not bool(_np.all(interval.overlaps(box_a, box_b)))
 
 
 def _lies_in(inner_box, outer_box):
@@ -59,7 +59,7 @@ def _require_certificate(other, asked_by):
     """Raise a TypeError in a sentence unless ``other`` is a Certificate."""
     if not isinstance(other, Certificate):
         raise TypeError(f"{asked_by} compares two certificates, and was given a {type(other).__name__}.  "
-                        "For two points, use bertini.certify_same_root(system, first_point, second_point).")
+                        "For two points, use bertini.certify_same_root(system, point_a, point_b).")
 
 
 class Certificate:
@@ -109,7 +109,8 @@ class Certificate:
         self.contraction_bound = contraction_bound
 
     def is_certified_same_root_as(self, other):
-        """Whether it is proved that this certificate and ``other`` are of the same root.
+        """Whether it is proved that this certificate and ``other`` are of the same root:
+        ``certificate_a.is_certified_same_root_as(certificate_b)``.
 
         Both must be certified, for the same system.  The root of a certified box lies in its
         enclosure; if that enclosure lies in the other certificate's box, the root is in that box,
@@ -134,7 +135,8 @@ class Certificate:
         return _lies_in(self.enclosure, other.box) or _lies_in(other.enclosure, self.box)
 
     def is_certified_distinct_from(self, other):
-        """Whether it is proved that this certificate and ``other`` are of different roots.
+        """Whether it is proved that this certificate and ``other`` are of different roots:
+        ``certificate_a.is_certified_distinct_from(certificate_b)``.
 
         Both must be certified, for the same system.  Proved when the two boxes share no point, or
         when the enclosure of one (which holds its root) shares no point with the box of the other
@@ -174,17 +176,17 @@ class SameRootCertificate:
     is_undecided : bool
         ``True`` when neither was proved: one of the points could not be certified, or the two
         boxes overlap without settling it.
-    first : Certificate
-        The certificate of the first point.
-    second : Certificate
-        The certificate of the second point.
+    certificate_a : Certificate
+        The certificate of ``point_a``.
+    certificate_b : Certificate
+        The certificate of ``point_b``.
     """
 
-    def __init__(self, first, second):
-        self.first = first
-        self.second = second
-        self.is_certified_same = first.is_certified_same_root_as(second)
-        self.is_certified_distinct = first.is_certified_distinct_from(second)
+    def __init__(self, certificate_a, certificate_b):
+        self.certificate_a = certificate_a
+        self.certificate_b = certificate_b
+        self.is_certified_same = certificate_a.is_certified_same_root_as(certificate_b)
+        self.is_certified_distinct = certificate_a.is_certified_distinct_from(certificate_b)
         self.is_undecided = not (self.is_certified_same or self.is_certified_distinct)
 
     def __repr__(self):
@@ -377,7 +379,7 @@ def certify(system, point, *, max_precision=None, max_newton_iterations=30):
     return _certify_one(system, point, max_precision, max_newton_iterations)
 
 
-def certify_same_root(system, first_point, second_point, *, max_precision=None, max_newton_iterations=30):
+def certify_same_root(system, point_a, point_b, *, max_precision=None, max_newton_iterations=30):
     """Prove that two points lead to the same root of a system, or to two different roots.
 
     Each point is certified with :func:`certify`, and the two certificates are compared.  They are
@@ -388,9 +390,9 @@ def certify_same_root(system, first_point, second_point, *, max_precision=None, 
     ----------
     system : bertini.System
         The system both points are approximate solutions of.
-    first_point : array_like
+    point_a : array_like
         One approximate solution.
-    second_point : array_like
+    point_b : array_like
         The other.
     max_precision : int, optional
         As for :func:`certify`.
@@ -400,8 +402,8 @@ def certify_same_root(system, first_point, second_point, *, max_precision=None, 
     Returns
     -------
     SameRootCertificate
-        ``is_certified_same``, ``is_certified_distinct`` and ``is_undecided``, of which exactly one is ``True``, and
-        the two certificates.
+        ``is_certified_same``, ``is_certified_distinct`` and ``is_undecided``, of which exactly one
+        is ``True``, and the two certificates, ``certificate_a`` and ``certificate_b``.
 
     Notes
     -----
@@ -420,11 +422,11 @@ def certify_same_root(system, first_point, second_point, *, max_precision=None, 
     >>> bertini.certify_same_root(system, [1.7320508], [-1.7320508]).is_certified_distinct
     True
     """
-    first = certify(system, first_point, max_precision=max_precision, max_newton_iterations=max_newton_iterations)
-    second = certify(system, second_point, max_precision=max_precision, max_newton_iterations=max_newton_iterations)
-    if not (isinstance(first, Certificate) and isinstance(second, Certificate)):
+    certificate_a = certify(system, point_a, max_precision=max_precision, max_newton_iterations=max_newton_iterations)
+    certificate_b = certify(system, point_b, max_precision=max_precision, max_newton_iterations=max_newton_iterations)
+    if not (isinstance(certificate_a, Certificate) and isinstance(certificate_b, Certificate)):
         raise TypeError("certify_same_root compares two points, each one number per variable")
-    return SameRootCertificate(first, second)
+    return SameRootCertificate(certificate_a, certificate_b)
 
 
 def distinct_certified_roots(certificates):
