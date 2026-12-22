@@ -678,13 +678,18 @@ namespace bertini {
 
         // Read a slot's value as NumT (complex), pulling from the real or complex bank per its NumType
         // (ADR-0034).  Used to copy outputs out, since a function/derivative slot could be Real-typed.
-        /// \brief Read a slot's value as a complex NumT, pulling from its real or complex bank per its NumType.
+        /// \brief Assign a slot's value to a complex NumT, from its real or complex bank per its NumType.
+        /// Assigning into the destination, not returning a value, saves a multiprecision temporary per
+        /// output: its allocation, a move and its destruction, once per Jacobian entry per evaluation.
+        /// \param[out] out The complex number to assign to.
+        /// \param slot The slot to read.
         template<typename NumT>
-        NumT ReadSlotAsComplex(size_t slot) const {
+        void ReadSlotInto(NumT & out, size_t slot) const {
             using RealT = typename NumTraits<NumT>::Real;
             if (program_->slot_numtype_[slot] == NumType::Real)
-                return NumT(memory_.template Get<RealT>()[slot]);
-            return memory_.template Get<NumT>()[slot];
+                out = memory_.template Get<RealT>()[slot];
+            else
+                out = memory_.template Get<NumT>()[slot];
         }
 
         /// \brief Copy the computed function values into the provided vector (does not resize it).
@@ -697,7 +702,7 @@ namespace bertini {
 
             // copy content (an output slot may be Real-typed; read from the bank its NumType selects)
             for (size_t ii = 0; ii < program_->number_of_.Functions; ++ii) {
-                result(static_cast<Eigen::Index>(ii)) = ReadSlotAsComplex<NumT>(ii + program_->output_locations_.Functions);
+                ReadSlotInto<NumT>(result(static_cast<Eigen::Index>(ii)), ii + program_->output_locations_.Functions);
             }
         }
 
@@ -720,7 +725,7 @@ namespace bertini {
             // copy content (a derivative slot may be Real-typed; read from the bank its NumType selects)
             for (size_t jj =0; jj < program_->number_of_.Variables; ++jj) {
                 for (size_t ii = 0; ii < program_->number_of_.Functions; ++ii) {
-                    result(static_cast<Eigen::Index>(ii), static_cast<Eigen::Index>(jj)) = ReadSlotAsComplex<NumT>(ii+jj*program_->number_of_.Functions + program_->output_locations_.Jacobian);
+                    ReadSlotInto<NumT>(result(static_cast<Eigen::Index>(ii), static_cast<Eigen::Index>(jj)), ii+jj*program_->number_of_.Functions + program_->output_locations_.Jacobian);
                 }
             }
         }
@@ -743,7 +748,7 @@ namespace bertini {
 
             // copy content (a time-derivative slot may be Real-typed; read from the right bank)
             for (size_t ii = 0; ii < program_->number_of_.Functions; ++ii) {
-                result(static_cast<Eigen::Index>(ii)) = ReadSlotAsComplex<NumT>(ii + program_->output_locations_.TimeDeriv);
+                ReadSlotInto<NumT>(result(static_cast<Eigen::Index>(ii)), ii + program_->output_locations_.TimeDeriv);
             }
         }
 
