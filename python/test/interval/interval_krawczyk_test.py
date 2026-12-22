@@ -84,7 +84,7 @@ MINUS = [rect(-1.7421875, -1.7265625, -0.0078125, 0.0078125)]
 def test_the_two_roots_of_x_squared_minus_three_get_disjoint_certified_boxes():
     s = square_minus_three()
     at_plus, at_minus = krawczyk(s, PLUS), krawczyk(s, MINUS)
-    assert at_plus.is_unique_root and at_minus.is_unique_root
+    assert at_plus.is_certified_unique_root and at_minus.is_certified_unique_root
     assert disjoint(np.array(PLUS), np.array(MINUS))
     assert disjoint(at_plus.image, at_minus.image)
     assert interval.contains(np.array(PLUS), at_plus.image).all()
@@ -100,7 +100,7 @@ def test_the_result_and_its_types():
     assert isinstance(result.contraction_bound, real_mp)
     assert 0 < result.contraction_bound < 1
     assert result.code == SuccessCode.Success
-    assert (result.is_unique_root, result.is_no_root, result.is_undecided) == (True, False, False)
+    assert (result.is_certified_unique_root, result.is_certified_no_root, result.is_undecided) == (True, False, False)
     assert repr(result).startswith("KrawczykResult(verdict=UniqueRoot, contraction_bound=")
 
 
@@ -113,7 +113,7 @@ def test_a_box_far_from_every_root_is_certified_empty():
     s = square_minus_three()
     far = [rect(9.5, 10.5, -0.5, 0.5)]
     result = krawczyk(s, far)
-    assert result.is_no_root and not result.is_unique_root and not result.is_undecided
+    assert result.is_certified_no_root and not result.is_certified_unique_root and not result.is_undecided
     assert result.verdict == KrawczykVerdict.NoRoot
     assert disjoint(np.array(far), result.image)
 
@@ -139,7 +139,7 @@ def test_four_roots_of_two_equations():
         b = np.array([rect(root[0] - 0.0078125, root[0] + 0.01171875, -0.009765625, 0.005859375),
                       rect(root[1] - 0.01171875, root[1] + 0.00390625, -0.00390625, 0.0078125)])
         result = krawczyk(s, b)
-        assert result.is_unique_root
+        assert result.is_certified_unique_root
         assert result.image.shape == (2,)
         assert holds(result.image[0], root[0]) and holds(result.image[1], root[1])
         boxes.append(b)
@@ -171,14 +171,14 @@ def test_the_box_may_be_a_list_or_an_array():
     from_list = krawczyk(s, PLUS)
     from_array = krawczyk(s, np.array(PLUS))
     from_tuple = krawczyk(s, tuple(PLUS))
-    assert from_list.is_unique_root and from_array.is_unique_root and from_tuple.is_unique_root
+    assert from_list.is_certified_unique_root and from_array.is_certified_unique_root and from_tuple.is_certified_unique_root
     assert from_list.image[0].identical(from_array.image[0])
     assert from_list.image[0].identical(from_tuple.image[0])
 
 
 def test_the_box_from_interval_box():
     s = square_minus_three()
-    assert krawczyk(s, box([complex_mp("1.732", "0")], "1e-2")).is_unique_root
+    assert krawczyk(s, box([complex_mp("1.732", "0")], "1e-2")).is_certified_unique_root
     # one box, not in a list, for a system in one variable is not a box of the system
     with pytest.raises(TypeError, match="krawczyk tests a box"):
         krawczyk(s, box(complex_mp("1.732", "0"), "1e-2"))
@@ -190,7 +190,7 @@ def test_a_box_of_real_intervals_certifies_a_real_root_and_the_image_is_real():
                      np.array([real_iv_mp(real_mp("1.71875"), real_mp("1.75"))]),
                      [segment(1.71875, 1.75)]):
         result = krawczyk(s, real_box)
-        assert result.is_unique_root
+        assert result.is_certified_unique_root
         assert result.image[0].imag == 0
 
 
@@ -199,7 +199,7 @@ def test_a_box_of_two_variables_written_as_a_column_is_accepted():
     column = np.array([[rect(0.9921875, 1.01171875, -0.009765625, 0.005859375)],
                        [rect(1.98828125, 2.00390625, -0.00390625, 0.0078125)]])
     assert column.shape == (2, 1)
-    assert krawczyk(s, column).is_unique_root
+    assert krawczyk(s, column).is_certified_unique_root
 
 
 @pytest.mark.parametrize("not_a_box", [
@@ -226,7 +226,7 @@ def test_a_square_array_of_intervals_is_not_a_box():
 def test_a_test_worked_by_hand():
     # f = x^2 - 3 on [1.5, 2], c = 1.75, Y = 1/4:  1 - Y * 2X = [0, 0.25],  K = [1.671875, 1.796875]
     result = krawczyk(square_minus_three(), [segment(1.5, 2)], center=[1.75], Y=[[0.25]])
-    assert result.is_unique_root
+    assert result.is_certified_unique_root
     assert real_mp("0.35355339") < result.contraction_bound < real_mp("0.35355340")
     assert result.image[0].real.contains(rational_mp("1671875/1000000"))
     assert result.image[0].real.contains(rational_mp("1796875/1000000"))
@@ -257,7 +257,7 @@ def test_containment_alone_does_not_certify():
         "numpy scalars", "center as a row", "center as a 1 by 1 array"])
 def test_the_center_and_the_matrix_in_every_shape_a_caller_writes(center, Y):
     result = krawczyk(square_minus_three(), [segment(1.5, 2)], center=center, Y=Y)
-    assert result.is_unique_root
+    assert result.is_certified_unique_root
     assert real_mp("0.35355339") < result.contraction_bound < real_mp("0.35355340")
 
 
@@ -266,7 +266,7 @@ def test_an_integer_center_and_matrix_are_exact():
     s = system_in('xy', lambda x, y: [x + 2 * y - 5, 3 * x + 4 * y - 6])
     the_box = [rect(-4.5, -3.25, -0.5, 0.75), rect(4.25, 5, -0.25, 0.5)]
     result = krawczyk(s, the_box, center=[-4, 5], Y=[[-2, 1], [1.5, -0.5]])
-    assert result.is_unique_root
+    assert result.is_certified_unique_root
     assert result.contraction_bound == 0
     assert result.image[0] == -4
     assert result.image[1] == complex_mp("4.5", "0")
@@ -278,7 +278,7 @@ def test_integers_are_taken_exactly_whether_python_or_numpy():
     the_box = [rect(1.984375, 2.0234375, -0.01171875, 0.015625)]
     for two in (2, np.int64(2), np.int32(2)):
         result = krawczyk(s, the_box, center=[two], Y=[[0.25]])
-        assert result.is_unique_root
+        assert result.is_certified_unique_root
         assert holds(result.image[0], 2)
     # an integer past a machine word neither overflows nor wraps around: it is the number it is,
     # and as a center it is refused as outside the box
@@ -295,9 +295,9 @@ def test_a_float_center_does_not_lower_the_precision_of_the_test():
     the_box = interval.precision(box([complex_mp("2", "0")], "1e-50"), 80)
     assert the_box[0].precision == 80
     assert bertini.default_precision() < 80
-    assert krawczyk(s, the_box).is_unique_root
+    assert krawczyk(s, the_box).is_certified_unique_root
     result = krawczyk(s, the_box, center=[2.0], Y=[[0.75]])
-    assert result.is_unique_root
+    assert result.is_certified_unique_root
     assert result.image[0].real.rad < real_mp("1e-70")
 
 
@@ -379,7 +379,7 @@ def test_any_matrix_gives_a_sound_answer():
     for y in [0.25, -0.25, 1, 100, 0, 0.1875 + 0.3125j, -1j]:
         for c in [1, 2.25, 3.5, 2.25 - 0.75j, 1 + 0.5j]:
             result = krawczyk(s, the_box, center=[c], Y=[[y]])
-            assert not result.is_no_root
+            assert not result.is_certified_no_root
             assert holds(result.image[0], 2)
 
 
@@ -414,7 +414,7 @@ def test_a_randomized_system_certifies():
     squared = bertini.randomize(over)
     result = krawczyk(squared, [rect(0.998046875, 1.0029296875, -0.001953125, 0.0029296875),
                                 rect(1.9970703125, 2.001953125, -0.0029296875, 0.001953125)])
-    assert result.is_unique_root
+    assert result.is_certified_unique_root
     assert holds(result.image[0], 1) and holds(result.image[1], 2)
     with pytest.raises(RuntimeError, match="requires a SQUARE system"):
         krawczyk(over, [rect(0.9375, 1.0625, -0.0625, 0.0625), rect(1.9375, 2.0625, -0.0625, 0.0625)])
@@ -430,7 +430,7 @@ def test_a_singular_point_certifies_on_its_deflated_system():
     s = system_in('xyz', functions)
     around = box([complex_mp("1e-7", "2e-7"), complex_mp("-2e-7", "1e-7"), complex_mp("5e-8", "-3e-7")], "1e-6")
     result = krawczyk(s, around)
-    assert result.is_unique_root
+    assert result.is_certified_unique_root
     assert all(holds(z, 0) for z in result.image)
 
 
@@ -457,24 +457,24 @@ def test_a_fractional_power_is_refused_and_an_integer_power_is_not():
     with pytest.raises(RuntimeError, match="branch cut"):
         krawczyk(half, [rect(3.9375, 4.0625, -0.0625, 0.0625)])
     cube = system_in('x', lambda x: [x**3 - 8])
-    assert krawczyk(cube, [rect(1.9921875, 2.01171875, -0.009765625, 0.005859375)]).is_unique_root
+    assert krawczyk(cube, [rect(1.9921875, 2.01171875, -0.009765625, 0.005859375)]).is_certified_unique_root
 
 
 def test_exponential_and_quotient_systems_are_not_refused():
     exponential = system_in('x', lambda x: [bertini.symbolics.exp(x) - 2])
     result = krawczyk(exponential, [rect(0.6875, 0.703125, -0.0078125, 0.0078125)])
-    assert result.is_unique_root
+    assert result.is_certified_unique_root
     assert result.image[0].real.lower < real_mp("0.693147180559945309417232121458")
     assert result.image[0].real.upper > real_mp("0.693147180559945309417232121459")
     quotient = system_in('x', lambda x: [1 / x - 2])
-    assert krawczyk(quotient, [rect(0.4921875, 0.50390625, -0.00390625, 0.0078125)]).is_unique_root
+    assert krawczyk(quotient, [rect(0.4921875, 0.50390625, -0.00390625, 0.0078125)]).is_certified_unique_root
     assert krawczyk(quotient, [rect(-0.25, 0.75, -0.25, 0.25)]).is_undecided      # the pole is in the box
 
 
 def test_a_transcendental_system():
     s = system_in('x', lambda x: [bertini.symbolics.sin(x)])
     result = krawczyk(s, [rect(3.125, 3.15625, -0.015625, 0.015625)])
-    assert result.is_unique_root
+    assert result.is_certified_unique_root
     # pi lies between these two decimals, so an interval reaching below one and above the other holds it
     assert result.image[0].real.lower < real_mp("3.14159265358979323846264338327")
     assert result.image[0].real.upper > real_mp("3.14159265358979323846264338328")
@@ -488,7 +488,7 @@ def test_an_image_inside_another_certified_box_means_the_same_root():
     one = np.array([rect(1.7265625, 1.734375, -0.00390625, 0.00390625)])
     other = np.array([rect(1.73046875, 1.7421875, -0.0078125, 0.001953125)])
     at_one, at_other = krawczyk(s, one), krawczyk(s, other)
-    assert at_one.is_unique_root and at_other.is_unique_root
+    assert at_one.is_certified_unique_root and at_other.is_certified_unique_root
     assert interval.contains(other, at_one.image).all()
     assert interval.contains(one, at_other.image).all()
 
@@ -502,7 +502,7 @@ def test_the_test_runs_at_the_precision_of_the_box(precision):
     assert code == SuccessCode.Success
     radius = "1e-%d" % (precision - 12)
     result = krawczyk(s, box(root, radius))
-    assert result.is_unique_root
+    assert result.is_certified_unique_root
     assert result.image[0].precision == precision
     assert result.image[0].real.rad < real_mp("1e-%d" % (precision - 8))
 
@@ -513,7 +513,7 @@ def test_new_numbers_are_at_the_callers_precision_after_a_test_at_another_precis
     before = bertini.default_precision()
     high = interval.precision(np.array(PLUS), before + 40)
     result = krawczyk(s, high)
-    assert result.is_unique_root
+    assert result.is_certified_unique_root
     assert result.image[0].precision == before + 40
     assert complex_mp("1.5", "0").precision == before
     assert bertini.default_precision() == before
@@ -530,7 +530,7 @@ def test_a_system_first_compiled_by_the_test_leaves_the_default_precision_alone(
     assert bertini.default_precision() == before
 
     fresh = square_minus_three()
-    assert krawczyk(fresh, PLUS).is_unique_root
+    assert krawczyk(fresh, PLUS).is_certified_unique_root
     assert bertini.default_precision() == before
     assert complex_mp("1.5", "0").precision == before + 40      # as the caller had it
 

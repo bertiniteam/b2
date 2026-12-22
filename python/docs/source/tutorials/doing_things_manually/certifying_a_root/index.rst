@@ -37,7 +37,7 @@ Reading a certificate
 
 .. testoutput::
 
-    Certificate(is_certified=True, is_real=True, is_not_real=False, precision=20)
+    Certificate(is_certified=True, is_certified_real=True, is_certified_not_real=False, precision=20)
     True
     True
 
@@ -47,9 +47,9 @@ Reading a certificate
 * ``enclosure`` is a much smaller box that the test returns along the way.  The root is in it too, so it is the root to a proved accuracy: here, to better than fifteen digits.
 * ``precision`` is the number of digits the proof was carried out at.
 
-Every yes-or-no answer starts with ``is_``.
+Every yes-or-no answer starts with ``is_``.  An answer named ``is_certified_...`` means exactly that: ``True`` is a proof, and ``False`` is "not certified", never "certified false".
 
-``is_certified == False`` means the proof did not succeed.  It is never a statement that there is no root.
+In the same way, ``is_certified == False`` means the proof did not succeed.  It is never a statement that there is no root.
 
 Real, or not real
 ===================
@@ -58,19 +58,21 @@ Solvers work over the complex numbers, and whether a computed solution is real i
 
 .. testcode::
 
-    print(certificate.is_real)
+    print(certificate.is_certified_real)
 
     circle = bertini.System()
     circle.add_variable_group(bertini.VariableGroup([x]))
     circle.add_function(x**2 + 1)
-    print(bertini.certify(circle, [0.1 + 0.9j]).is_not_real)
+    print(bertini.certify(circle, [0.1 + 0.9j]).is_certified_not_real)
 
 .. testoutput::
 
     True
     True
 
-``is_real`` is ``True`` when it is proved that every coordinate of the root has zero imaginary part.  ``is_not_real`` is ``True`` when it is proved that some coordinate does not.  They are never both ``True``.  Both can be ``False``: that means neither was proved.
+``is_certified_real`` is ``True`` when it is proved that every coordinate of the root has zero imaginary part.  ``is_certified_not_real`` is ``True`` when it is proved that some coordinate does not.  They are never both ``True``.  Both can be ``False``: that means neither was proved.
+
+The ``is_real`` flag in a solve's metadata (:doc:`/tutorials/formulating_and_solving/real_points/index`) is the other kind of answer: a judgment that the imaginary parts fall under a tolerance.
 
 The same point, or two different ones?
 ========================================
@@ -84,8 +86,8 @@ Two numerical solutions that agree to eight digits may be one root computed twic
 
 .. testoutput::
 
-    SameRootCertificate(is_same=True, is_distinct=False, is_undecided=False)
-    SameRootCertificate(is_same=False, is_distinct=True, is_undecided=False)
+    SameRootCertificate(is_certified_same=True, is_certified_distinct=False, is_undecided=False)
+    SameRootCertificate(is_certified_same=False, is_certified_distinct=True, is_undecided=False)
 
 Here is a system whose two roots are :math:`2\times10^{-15}` apart, closer than any tolerance one would dare use.  They are proved to be two roots, and two approximations of one of them are proved to be one:
 
@@ -95,15 +97,15 @@ Here is a system whose two roots are :math:`2\times10^{-15}` apart, closer than 
     close.add_variable_group(bertini.VariableGroup([x]))
     close.add_function(x**2 - 2*x + 1 - bertini.symbolics.Rational('1/1000000000000000000000000000000'))
 
-    print(bertini.certify_same_root(close, [1 + 1.1e-15], [1 - 0.9e-15]).is_distinct)
-    print(bertini.certify_same_root(close, [1 + 1.1e-15], [1 + 0.9e-15]).is_same)
+    print(bertini.certify_same_root(close, [1 + 1.1e-15], [1 - 0.9e-15]).is_certified_distinct)
+    print(bertini.certify_same_root(close, [1 + 1.1e-15], [1 + 0.9e-15]).is_certified_same)
 
 .. testoutput::
 
     True
     True
 
-If you already hold two certificates, ask them directly: ``first.is_same_root_as(second)`` and ``first.is_distinct_from(second)``.  Both are ``False`` when the question was not settled.
+If you already hold two certificates, ask them directly: ``first.is_certified_same_root_as(second)`` and ``first.is_certified_distinct_from(second)``.  Both are ``False`` when the question was not settled.
 
 How it is decided: each certified box holds one root, and that root lies in the box's ``enclosure``.  If the enclosure of one certificate lies inside the box of the other, the two roots are the same root.  If the two share no point, they are different.  That two boxes merely overlap proves neither.
 
@@ -127,7 +129,7 @@ Hand :func:`bertini.certify` the solutions of a solve and it returns one certifi
 
     certificates = bertini.certify(curves, solver.all_solutions())
     print([c.is_certified for c in certificates])
-    print([c.is_real for c in certificates])
+    print([c.is_certified_real for c in certificates])
     print(len(bertini.distinct_certified_roots(certificates)))
 
 .. testoutput::
@@ -188,7 +190,7 @@ Under the hood: the Krawczyk test
 
     around_plus = box([bertini.complex_mp("1.732", "0")], "1e-2")
     result = krawczyk(system, around_plus)
-    print(result.verdict, result.is_unique_root)
+    print(result.verdict, result.is_certified_unique_root)
 
     print(krawczyk(system, box([bertini.complex_mp("10", "0")], "0.5")).verdict)
 
@@ -234,7 +236,7 @@ By default :math:`c` is the midpoint of the box and :math:`Y` is the inverse of 
 
 .. testcode::
 
-    print(krawczyk(system, around_plus, center=[1.73], Y=[[0.29]]).is_unique_root)
+    print(krawczyk(system, around_plus, center=[1.73], Y=[[0.29]]).is_certified_unique_root)
     print(krawczyk(system, around_plus, center=[1.73], Y=[[0]]).verdict)
 
 .. testoutput::
@@ -270,13 +272,13 @@ This is what :func:`bertini.certify` does for you: it refines the point first, s
 A box of real intervals
 -------------------------
 
-A box of real intervals is a segment of the real line.  A certificate for it certifies a root on the real line, and this is how ``is_real`` is proved:
+A box of real intervals is a segment of the real line.  A certificate for it certifies a root on the real line, and this is how ``is_certified_real`` is proved:
 
 .. testcode::
 
     segment = [interval.real_iv_mp(bertini.real_mp("1.7"), bertini.real_mp("1.8"))]
     on_the_line = krawczyk(system, segment)
-    print(on_the_line.is_unique_root, on_the_line.image[0].imag == 0)
+    print(on_the_line.is_certified_unique_root, on_the_line.image[0].imag == 0)
 
 .. testoutput::
 

@@ -87,14 +87,14 @@ def test_a_rough_float_is_enough_to_certify_a_root():
 def test_what_a_certificate_carries():
     certificate = certify(square_minus_three(), [1.7])
     assert isinstance(certificate.is_certified, bool)
-    assert isinstance(certificate.is_real, bool) and isinstance(certificate.is_not_real, bool)
+    assert isinstance(certificate.is_certified_real, bool) and isinstance(certificate.is_certified_not_real, bool)
     assert certificate.box.dtype == np.dtype(complex_iv_mp) and certificate.box.shape == (1,)
     assert certificate.enclosure.dtype == np.dtype(complex_iv_mp) and certificate.enclosure.shape == (1,)
     assert certificate.point.dtype == np.dtype(complex_mp) and certificate.point.shape == (1,)
     assert certificate.precision == bertini.default_precision()
     assert certificate.contraction_bound < 1
     assert interval.contains(certificate.box, certificate.point).all()
-    assert repr(certificate) == (f"Certificate(is_certified=True, is_real=True, is_not_real=False, "
+    assert repr(certificate) == (f"Certificate(is_certified=True, is_certified_real=True, is_certified_not_real=False, "
                                  f"precision={bertini.default_precision()})")
 
 
@@ -110,7 +110,7 @@ def test_the_enclosure_pins_the_root_far_more_tightly_than_the_point_was_given()
 ], ids=["list", "tuple", "float array", "complex_mp", "real_mp", "complex", "complex_mp array", "int", "numpy float"])
 def test_a_point_in_every_shape_a_caller_writes(start):
     certificate = certify(square_minus_three(), start)
-    assert certificate.is_certified and certificate.is_real
+    assert certificate.is_certified and certificate.is_certified_real
     assert holds_sqrt_three(certificate.enclosure[0])
 
 
@@ -129,8 +129,8 @@ def test_both_roots_and_they_are_proved_distinct():
     plus, minus = certify(s, [1.7]), certify(s, [-1.7])
     assert plus.is_certified and minus.is_certified
     assert holds_sqrt_three(minus.enclosure[0], sign=-1)
-    assert plus.is_distinct_from(minus) and minus.is_distinct_from(plus)
-    assert not plus.is_same_root_as(minus)
+    assert plus.is_certified_distinct_from(minus) and minus.is_certified_distinct_from(plus)
+    assert not plus.is_certified_same_root_as(minus)
 
 
 def test_a_poor_start_certifies_the_root_newton_reaches():
@@ -143,7 +143,7 @@ def test_a_poor_start_certifies_the_root_newton_reaches():
 def test_two_variables():
     s = circle_and_hyperbola()
     certificate = certify(s, [1.03, 1.96])
-    assert certificate.is_certified and certificate.is_real
+    assert certificate.is_certified and certificate.is_certified_real
     assert holds(certificate.enclosure[0], 1) and holds(certificate.enclosure[1], 2)
 
 
@@ -153,14 +153,14 @@ def test_a_system_with_complex_coefficients():
     first, second = certify(s, [1.1 + 1.9j]), certify(s, [2.9 - 1.1j])
     assert first.is_certified and second.is_certified
     assert holds(first.enclosure[0], 1, 2) and holds(second.enclosure[0], 3, -1)
-    assert first.is_not_real and second.is_not_real
-    assert first.is_distinct_from(second)
+    assert first.is_certified_not_real and second.is_certified_not_real
+    assert first.is_certified_distinct_from(second)
 
 
 def test_a_transcendental_system():
     s = system_in('x', lambda x: [bertini.symbolics.exp(x) - 2])
     certificate = certify(s, [0.7])
-    assert certificate.is_certified and certificate.is_real
+    assert certificate.is_certified and certificate.is_certified_real
     assert certificate.enclosure[0].real.contains(enclosed(interval.log, 2))
 
 
@@ -171,34 +171,34 @@ def test_the_roots_of_x_squared_plus_one_are_proved_not_real():
     up, down = certify(s, [0.1 + 0.9j]), certify(s, [-0.1 - 1.1j])
     for certificate, sign in ((up, 1), (down, -1)):
         assert certificate.is_certified
-        assert certificate.is_not_real is True and certificate.is_real is False
+        assert certificate.is_certified_not_real is True and certificate.is_certified_real is False
         assert holds(certificate.enclosure[0], 0, sign)
 
 
-def test_a_real_root_is_proved_real_from_a_start_off_the_real_axis():
+def test_a_real_root_is_certified_real_from_a_start_off_the_real_axis():
     certificate = certify(square_minus_three(), [1.7 + 0.2j])
     assert certificate.is_certified
-    assert certificate.is_real is True and certificate.is_not_real is False
+    assert certificate.is_certified_real is True and certificate.is_certified_not_real is False
 
 
-def test_a_root_a_hair_off_the_real_axis_is_proved_not_real():
+def test_a_root_a_hair_off_the_real_axis_is_certified_not_real():
     # (x - (2 + 1e-12 i)) (x - (2 - 1e-12 i)) = x^2 - 4x + 4 + 1e-24: two roots 2e-12 apart, neither real
     s = system_in('x', lambda x: [x**2 - 4 * x + 4 + Rational('1/1000000000000000000000000')])
     certificate = certify(s, [2 + 1.2e-12j])
     assert certificate.is_certified
-    assert certificate.is_not_real and not certificate.is_real
+    assert certificate.is_certified_not_real and not certificate.is_certified_real
     other = certify(s, [2 - 0.9e-12j])
-    assert other.is_certified and other.is_not_real
-    assert certificate.is_distinct_from(other)
+    assert other.is_certified and other.is_certified_not_real
+    assert certificate.is_certified_distinct_from(other)
 
 
 def test_real_and_not_real_are_never_both_claimed_and_neither_without_a_certificate():
     not_certified = certify(system_in('x', lambda x: [x**2]), [1e-3])
     assert not not_certified.is_certified
-    assert not_certified.is_real is False and not_certified.is_not_real is False
+    assert not_certified.is_certified_real is False and not_certified.is_certified_not_real is False
     for start in ([1.7], [-1.7 + 0.3j], [40.0]):
         certificate = certify(square_minus_three(), start)
-        assert not (certificate.is_real and certificate.is_not_real)
+        assert not (certificate.is_certified_real and certificate.is_certified_not_real)
 
 
 def test_a_real_root_of_a_system_that_is_not_real_is_not_claimed_real():
@@ -208,8 +208,8 @@ def test_a_real_root_of_a_system_that_is_not_real_is_not_claimed_real():
     certificate = certify(s, [2.01])
     assert certificate.is_certified
     assert holds(certificate.enclosure[0], 2)
-    assert certificate.is_not_real is False
-    assert certificate.is_real is False
+    assert certificate.is_certified_not_real is False
+    assert certificate.is_certified_real is False
 
 
 # ---- what is not certified ----
@@ -235,8 +235,8 @@ def test_an_ill_conditioned_root_makes_it_raise_the_precision():
     upper, lower = certify(s, [1 + 1.1e-15]), certify(s, [1 - 0.9e-15])
     assert upper.is_certified and lower.is_certified
     assert upper.precision > before
-    assert upper.is_distinct_from(lower)
-    assert upper.is_real and lower.is_real
+    assert upper.is_certified_distinct_from(lower)
+    assert upper.is_certified_real and lower.is_certified_real
     assert bertini.default_precision() == before
 
 
@@ -285,7 +285,7 @@ def test_a_list_of_points_gives_a_list_of_certificates_in_order():
     assert isinstance(certificates, list) and len(certificates) == 4
     roots = [(1, 2), (2, 1), (-1, -2), (-2, -1)]
     for certificate, root in zip(certificates, roots):
-        assert certificate.is_certified and certificate.is_real
+        assert certificate.is_certified and certificate.is_certified_real
         assert holds(certificate.enclosure[0], root[0]) and holds(certificate.enclosure[1], root[1])
     as_array = certify(s, np.array(starts))
     assert [c.is_certified for c in as_array] == [True] * 4
@@ -299,7 +299,7 @@ def test_every_solution_of_a_solve_certifies_and_the_count_is_proved():
     solver.solve()
     certificates = certify(s, solver.all_solutions())
     assert len(certificates) == 4
-    assert all(c.is_certified and c.is_real for c in certificates)
+    assert all(c.is_certified and c.is_certified_real for c in certificates)
     assert len(distinct_certified_roots(certificates)) == 4      # with Bezout's bound of 4: exactly four roots
 
 
@@ -312,7 +312,7 @@ def test_distinct_certified_roots_counts_each_root_once():
     assert distinct[0] is certificates[0]                         # the first of each root is the one kept
     for a in range(4):
         for b in range(a + 1, 4):
-            assert distinct[a].is_distinct_from(distinct[b])
+            assert distinct[a].is_certified_distinct_from(distinct[b])
 
 
 def test_distinct_certified_roots_leaves_out_what_is_not_certified():
@@ -330,34 +330,34 @@ def test_distinct_certified_roots_leaves_out_what_is_not_certified():
 def test_two_points_that_lead_to_one_root_are_proved_the_same():
     result = certify_same_root(square_minus_three(), [1.7320508], [1.73205081])
     assert isinstance(result, SameRootCertificate)
-    assert (result.is_same, result.is_distinct, result.is_undecided) == (True, False, False)
-    assert result.first.is_same_root_as(result.second) and result.second.is_same_root_as(result.first)
-    assert repr(result) == "SameRootCertificate(is_same=True, is_distinct=False, is_undecided=False)"
+    assert (result.is_certified_same, result.is_certified_distinct, result.is_undecided) == (True, False, False)
+    assert result.first.is_certified_same_root_as(result.second) and result.second.is_certified_same_root_as(result.first)
+    assert repr(result) == "SameRootCertificate(is_certified_same=True, is_certified_distinct=False, is_undecided=False)"
 
 
 def test_two_points_that_lead_to_two_roots_are_proved_distinct():
     result = certify_same_root(square_minus_three(), [1.7320508], [-1.7320508])
-    assert (result.is_same, result.is_distinct, result.is_undecided) == (False, True, False)
+    assert (result.is_certified_same, result.is_certified_distinct, result.is_undecided) == (False, True, False)
 
 
 def test_two_points_closer_than_any_tolerance_would_separate_are_still_told_apart():
     # the roots 1 +- 1e-15: 2e-15 apart
     s = system_in('x', lambda x: [x**2 - 2 * x + 1 - Rational('1/1000000000000000000000000000000')])
     apart = certify_same_root(s, [1 + 1.1e-15], [1 - 0.9e-15])
-    assert apart.is_distinct and not apart.is_same
+    assert apart.is_certified_distinct and not apart.is_certified_same
     together = certify_same_root(s, [1 + 1.1e-15], [1 + 0.9e-15])
-    assert together.is_same and not together.is_distinct
+    assert together.is_certified_same and not together.is_certified_distinct
 
 
 def test_points_far_apart_that_lead_to_the_same_root_are_the_same():
     result = certify_same_root(square_minus_three(), [1.2], [9.0])
-    assert result.is_same
+    assert result.is_certified_same
 
 
 def test_nothing_is_decided_about_a_point_that_does_not_certify():
     s = system_in('x', lambda x: [x**2 * (x - 3)])
     result = certify_same_root(s, [1e-3], [3.1])
-    assert (result.is_same, result.is_distinct, result.is_undecided) == (False, False, True)
+    assert (result.is_certified_same, result.is_certified_distinct, result.is_undecided) == (False, False, True)
     assert not result.first.is_certified and result.second.is_certified
 
 
@@ -372,9 +372,9 @@ def test_a_certificate_that_is_not_certified_proves_nothing_about_sameness():
     plus, minus = certify(s, [1.7]), certify(s, [-1.7])
     unproved = uncertified_copy(plus)
     # the boxes are those of the same root, and of a different root: without a proof, neither counts
-    assert not unproved.is_same_root_as(plus) and not plus.is_same_root_as(unproved)
-    assert not unproved.is_distinct_from(minus) and not minus.is_distinct_from(unproved)
-    assert not unproved.is_same_root_as(unproved)
+    assert not unproved.is_certified_same_root_as(plus) and not plus.is_certified_same_root_as(unproved)
+    assert not unproved.is_certified_distinct_from(minus) and not minus.is_certified_distinct_from(unproved)
+    assert not unproved.is_certified_same_root_as(unproved)
     assert distinct_certified_roots([unproved, minus]) == [minus]
     assert distinct_certified_roots([unproved, uncertified_copy(minus)]) == []
 
@@ -401,9 +401,9 @@ def test_exactly_one_of_same_distinct_undecided():
     for a in starts:
         for b in starts:
             result = certify_same_root(s, a, b)
-            assert [result.is_same, result.is_distinct, result.is_undecided].count(True) == 1
-    assert certify_same_root(s, starts[0], starts[2]).is_same
-    assert certify_same_root(s, starts[0], starts[1]).is_distinct
+            assert [result.is_certified_same, result.is_certified_distinct, result.is_undecided].count(True) == 1
+    assert certify_same_root(s, starts[0], starts[2]).is_certified_same
+    assert certify_same_root(s, starts[0], starts[1]).is_certified_distinct
 
 
 def test_certificates_at_different_precisions_compare():
@@ -411,8 +411,8 @@ def test_certificates_at_different_precisions_compare():
     low = certify(s, [1.7])
     high = certify(s, interval.mid(interval.precision(interval.box([complex_mp("1.7", "0")], "0"), 70)))
     assert high.precision > low.precision
-    assert low.is_same_root_as(high) and high.is_same_root_as(low)
-    assert not low.is_distinct_from(high)
+    assert low.is_certified_same_root_as(high) and high.is_certified_same_root_as(low)
+    assert not low.is_certified_distinct_from(high)
 
 
 # ---- refusals ----
@@ -473,5 +473,5 @@ def test_a_singular_point_certifies_on_its_deflated_system():
                 7 * f + 11 * fx + 13 * fy + 17 * fz,
                 19 * f + 23 * fx + 29 * fy + 31 * fz]
     certificate = certify(system_in('xyz', functions), [1e-3, -2e-3, 5e-4])
-    assert certificate.is_certified and certificate.is_real
+    assert certificate.is_certified and certificate.is_certified_real
     assert all(holds(z, 0) for z in certificate.enclosure)

@@ -106,12 +106,12 @@ Turning a numerical solution into a proof.
 
 ``certify(sys, point)`` / ``sys.certify(point)``
     Prove that there is exactly one root of ``sys`` next to ``point``.  Returns a certificate:
-    ``.is_certified``, ``.is_real``, ``.is_not_real``, the ``.box`` the proof is about and the
+    ``.is_certified``, ``.is_certified_real``, ``.is_certified_not_real``, the ``.box`` the proof is about and the
     much smaller ``.enclosure`` of the root.  Give it a solver's ``all_solutions()`` to get one
     certificate per solution.
 ``certify_same_root(sys, a, b)``
-    Prove that two points lead to the same root, or to two different roots: ``.is_same``,
-    ``.is_distinct``, ``.is_undecided``.
+    Prove that two points lead to the same root, or to two different roots: ``.is_certified_same``,
+    ``.is_certified_distinct``, ``.is_undecided``.
 ``distinct_certified_roots(certificates)``
     One certificate per root proved different from the others: a proved lower bound on the number
     of roots.

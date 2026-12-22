@@ -374,12 +374,12 @@ class KrawczykResult:
         self.code = code
 
     @property
-    def is_unique_root(self):
+    def is_certified_unique_root(self):
         """Whether the box is certified to hold exactly one root, a regular one."""
         return self.verdict == KrawczykVerdict.UniqueRoot
 
     @property
-    def is_no_root(self):
+    def is_certified_no_root(self):
         """Whether the box is certified to hold no root."""
         return self.verdict == KrawczykVerdict.NoRoot
 
@@ -503,9 +503,9 @@ def krawczyk(system, box, center=None, Y=None):
     >>> _ = system.add_variable_group(bertini.VariableGroup([x]))
     >>> _ = system.add_function(x**2 - 3)
     >>> result = krawczyk(system, box([bertini.complex_mp("1.732", "0")], "1e-2"))
-    >>> result.is_unique_root
+    >>> result.is_certified_unique_root
     True
-    >>> krawczyk(system, box([bertini.complex_mp("10", "0")], "0.5")).is_no_root
+    >>> krawczyk(system, box([bertini.complex_mp("10", "0")], "0.5")).is_certified_no_root
     True
     """
     from bertini._points import coerce_point_vector

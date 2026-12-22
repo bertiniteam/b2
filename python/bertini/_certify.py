@@ -64,12 +64,12 @@ class Certificate:
         ``True`` when it is proved that ``box`` contains exactly one root of the system, and that
         the root is a regular one.  ``False`` when that was not proved, which is not a statement
         about the roots: see ``verdict``.
-    is_real : bool
+    is_certified_real : bool
         ``True`` when it is also proved that the root is real: every coordinate has zero
         imaginary part.  ``False`` means not proved, not that the root is not real.
-    is_not_real : bool
+    is_certified_not_real : bool
         ``True`` when it is proved that the root is not real: some coordinate has a nonzero
-        imaginary part.  ``is_real`` and ``is_not_real`` are never both ``True``, and both are
+        imaginary part.  ``is_certified_real`` and ``is_certified_not_real`` are never both ``True``, and both are
         ``False`` when neither could be proved.
     box : numpy.ndarray
         The box that was tested, an array of ``complex_iv_mp``, one interval per variable.  When
@@ -90,10 +90,10 @@ class Certificate:
         The test's contraction bound for ``box`` (see :func:`bertini.interval.krawczyk`).
     """
 
-    def __init__(self, is_certified, is_real, is_not_real, box, enclosure, point, precision, verdict, contraction_bound):
+    def __init__(self, is_certified, is_certified_real, is_certified_not_real, box, enclosure, point, precision, verdict, contraction_bound):
         self.is_certified = is_certified
-        self.is_real = is_real
-        self.is_not_real = is_not_real
+        self.is_certified_real = is_certified_real
+        self.is_certified_not_real = is_certified_not_real
         self.box = box
         self.enclosure = enclosure
         self.point = point
@@ -101,14 +101,14 @@ class Certificate:
         self.verdict = verdict
         self.contraction_bound = contraction_bound
 
-    def is_same_root_as(self, other):
+    def is_certified_same_root_as(self, other):
         """Whether it is proved that this certificate and ``other`` are of the same root.
 
         Both must be certified, for the same system.  The root of a certified box lies in its
         enclosure; if that enclosure lies in the other certificate's box, the root is in that box,
         whose only root it then is.
 
-        ``False`` means not proved.  See :meth:`is_distinct_from` for the proof of the opposite;
+        ``False`` means not proved.  See :meth:`is_certified_distinct_from` for the proof of the opposite;
         both are ``False`` when the boxes overlap without one's enclosure lying in the other.
 
         Parameters
@@ -125,7 +125,7 @@ class Certificate:
             return False
         return _lies_in(self.enclosure, other.box) or _lies_in(other.enclosure, self.box)
 
-    def is_distinct_from(self, other):
+    def is_certified_distinct_from(self, other):
         """Whether it is proved that this certificate and ``other`` are of different roots.
 
         Both must be certified, for the same system.  Proved when the two boxes share no point, or
@@ -149,8 +149,8 @@ class Certificate:
                 or _share_no_point(other.enclosure, self.box))
 
     def __repr__(self):
-        return (f"Certificate(is_certified={self.is_certified}, is_real={self.is_real}, "
-                f"is_not_real={self.is_not_real}, precision={self.precision})")
+        return (f"Certificate(is_certified={self.is_certified}, is_certified_real={self.is_certified_real}, "
+                f"is_certified_not_real={self.is_certified_not_real}, precision={self.precision})")
 
 
 class SameRootCertificate:
@@ -158,9 +158,9 @@ class SameRootCertificate:
 
     Attributes
     ----------
-    is_same : bool
+    is_certified_same : bool
         ``True`` when it is proved that the two points lead to one and the same root.
-    is_distinct : bool
+    is_certified_distinct : bool
         ``True`` when it is proved that they lead to two different roots.
     is_undecided : bool
         ``True`` when neither was proved: one of the points could not be certified, or the two
@@ -174,12 +174,12 @@ class SameRootCertificate:
     def __init__(self, first, second):
         self.first = first
         self.second = second
-        self.is_same = first.is_same_root_as(second)
-        self.is_distinct = first.is_distinct_from(second)
-        self.is_undecided = not (self.is_same or self.is_distinct)
+        self.is_certified_same = first.is_certified_same_root_as(second)
+        self.is_certified_distinct = first.is_certified_distinct_from(second)
+        self.is_undecided = not (self.is_certified_same or self.is_certified_distinct)
 
     def __repr__(self):
-        return (f"SameRootCertificate(is_same={self.is_same}, is_distinct={self.is_distinct}, "
+        return (f"SameRootCertificate(is_certified_same={self.is_certified_same}, is_certified_distinct={self.is_certified_distinct}, "
                 f"is_undecided={self.is_undecided})")
 
 
@@ -228,7 +228,7 @@ def _box_radius_exponent(point, last_newton_step, digits):
 
 
 def _reality(system, box, enclosure):
-    """``(is_real, is_not_real)`` for a certified box and the enclosure of its root."""
+    """``(is_certified_real, is_certified_not_real)`` for a certified box and the enclosure of its root."""
     from bertini.interval import complex_iv_mp, krawczyk
 
     # The root is in the enclosure.  A coordinate of it that stays off the real axis proves the
@@ -241,7 +241,7 @@ def _reality(system, box, enclosure):
     # enclosure.  If the Krawczyk test certifies a unique root in THAT, the root is real, and it is
     # the root of the larger box, which has only one.  This asks nothing of the system's coefficients.
     real_part_of_box = _np.array([complex_iv_mp(coordinate.real) for coordinate in box])
-    return krawczyk(system, real_part_of_box).is_unique_root, False
+    return krawczyk(system, real_part_of_box).is_certified_unique_root, False
 
 
 def _certify_one(system, point, max_precision, max_newton_iterations):
@@ -276,13 +276,13 @@ def _certify_one(system, point, max_precision, max_newton_iterations):
             box = interval.box(refined, f"1e{exponent}")
             result = interval.krawczyk(system, box)
 
-            if result.is_unique_root or digits >= max_precision:
+            if result.is_certified_unique_root or digits >= max_precision:
                 break
             digits = min(2 * digits, max_precision)
             current = refined
 
-        is_real, is_not_real = _reality(system, box, result.image) if result.is_unique_root else (False, False)
-        return Certificate(result.is_unique_root, is_real, is_not_real, box, result.image, refined, digits,
+        is_certified_real, is_certified_not_real = _reality(system, box, result.image) if result.is_certified_unique_root else (False, False)
+        return Certificate(result.is_certified_unique_root, is_certified_real, is_certified_not_real, box, result.image, refined, digits,
                            result.verdict, result.contraction_bound)
     finally:
         bertini.default_precision(saved_precision)
@@ -357,7 +357,7 @@ def certify(system, point, *, max_precision=None, max_newton_iterations=30):
     >>> certificate = bertini.certify(system, [1.7])
     >>> certificate.is_certified
     True
-    >>> certificate.is_real
+    >>> certificate.is_certified_real
     True
     """
     if not isinstance(system, _System):
@@ -391,7 +391,7 @@ def certify_same_root(system, first_point, second_point, *, max_precision=None, 
     Returns
     -------
     SameRootCertificate
-        ``is_same``, ``is_distinct`` and ``is_undecided``, of which exactly one is ``True``, and
+        ``is_certified_same``, ``is_certified_distinct`` and ``is_undecided``, of which exactly one is ``True``, and
         the two certificates.
 
     Notes
@@ -406,9 +406,9 @@ def certify_same_root(system, first_point, second_point, *, max_precision=None, 
     >>> system = bertini.System()
     >>> _ = system.add_variable_group(bertini.VariableGroup([x]))
     >>> _ = system.add_function(x**2 - 3)
-    >>> bertini.certify_same_root(system, [1.7320508], [1.73205081]).is_same
+    >>> bertini.certify_same_root(system, [1.7320508], [1.73205081]).is_certified_same
     True
-    >>> bertini.certify_same_root(system, [1.7320508], [-1.7320508]).is_distinct
+    >>> bertini.certify_same_root(system, [1.7320508], [-1.7320508]).is_certified_distinct
     True
     """
     first = certify(system, first_point, max_precision=max_precision, max_newton_iterations=max_newton_iterations)
@@ -422,7 +422,7 @@ def distinct_certified_roots(certificates):
     """The certificates of a list that are proved to be of different roots, one per root.
 
     Goes through the list in order and keeps a certificate when it is certified and proved
-    distinct from every one kept so far (:meth:`Certificate.is_distinct_from`).  The certificates
+    distinct from every one kept so far (:meth:`Certificate.is_certified_distinct_from`).  The certificates
     returned are pairwise proved distinct, so their number is a proved lower bound on the number
     of roots of the system.
 
@@ -453,6 +453,6 @@ def distinct_certified_roots(certificates):
     """
     kept = []
     for certificate in certificates:
-        if certificate.is_certified and all(certificate.is_distinct_from(other) for other in kept):
+        if certificate.is_certified and all(certificate.is_certified_distinct_from(other) for other in kept):
             kept.append(certificate)
     return kept
