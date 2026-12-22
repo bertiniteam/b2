@@ -1077,9 +1077,9 @@ inline bool contains(complex_iv_mp const& outer, mpq_rational const& q)
     return acb_contains_fmpq(outer.acb(), f.value);
 }
 
-/// \brief Whether `inner` lies in the interior of `outer`, the test Krawczyk's method needs.
+/// \brief Whether `inner` lies in the interior of `outer`: contained, and touching no end.
 inline bool contains_interior(real_iv_mp const& outer, real_iv_mp const& inner) { return arb_contains_interior(outer.arb(), inner.arb()); }
-/// \brief Whether `inner` lies in the interior of `outer`, part by part, the test Krawczyk's method needs.
+/// \brief Whether `inner` lies in the interior of `outer`, part by part: contained, and touching no edge.
 inline bool contains_interior(complex_iv_mp const& outer, complex_iv_mp const& inner) { return acb_contains_interior(outer.acb(), inner.acb()); }
 
 /// \brief Whether the two intervals have a point in common.

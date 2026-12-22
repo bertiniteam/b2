@@ -504,6 +504,14 @@ namespace bertini {
         /// interval type) refuses a program for which this is true.
         bool HasTranscendentalOperation() const;
 
+        /// Whether an operation on the variables has a branch cut: a logarithm, a square root, a
+        /// power whose exponent is not a fixed integer, or an inverse trigonometric function.  Read
+        /// from the live segment of the tape, not stored; such an operation on constants alone (the
+        /// frozen prologue) does not count, a constant being one value.  When this is false the
+        /// program's functions are analytic wherever their interval enclosures are finite, which is
+        /// what an interval certificate of a root needs.
+        bool HasBranchCutOperation() const;
+
         /**
         \brief loops through the instructions in the tape and evaluates each operation against the
         given memory.

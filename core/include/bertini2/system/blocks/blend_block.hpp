@@ -240,6 +240,12 @@ public:
         for (auto const& op : operands_) if (!op->IsPolynomial()) return false;
         return true;
     }
+    /// \brief Query whether any operand has an operation with a branch cut.
+    bool HasBranchCutOperation() const
+    {
+        for (auto const& op : operands_) if (op->HasBranchCutOperation()) return true;
+        return false;
+    }
 
     /// \brief A blend always depends on the path variable (through its coefficients).
     bool DependsOnPathVariable() const { return true; }

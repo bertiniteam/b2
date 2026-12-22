@@ -3,7 +3,7 @@
 
 Evaluating a system at a point tells you about that point.  Evaluating it over a *box* tells you about every point of the box at once: the result is a set that is guaranteed to contain the system's value at each of them.  One evaluation, a statement about infinitely many points.
 
-That is what interval arithmetic is for, and it is the ingredient of proving things about solutions: that a region holds no solution, or (with more work than this page does) that it holds exactly one.
+That is what interval arithmetic is for, and it is the ingredient of proving things about solutions: that a region holds no solution, or that it holds exactly one.  The second is :doc:`the next page <../certifying_a_root/index>`.
 
 Intervals
 ==================

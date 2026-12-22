@@ -784,6 +784,15 @@ namespace bertini {
         */
         bool IsPolynomial() const;
 
+        /**
+        \brief Whether a function of the system applies an operation with a branch cut (a logarithm, a square root, a power whose exponent is not a fixed integer, an inverse trigonometric function) to something that depends on the variables.
+
+        When this is false, the system's functions are analytic wherever their interval enclosures are finite: a polynomial or rational system, or one using the exponential, sine, cosine and tangent.  When it is true, an enclosure over a box that crosses a cut is finite and the function is not continuous there, so an interval certificate (the Krawczyk test) refuses the system.  Compiles the system's programs if they are not compiled yet.
+
+        \return true if some block has such an operation.
+        */
+        bool HasBranchCutOperation() const;
+
 
         //////////////////
         //

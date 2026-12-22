@@ -37,6 +37,7 @@
 #include "records_export.hpp"        // ExportRecords()
 #include "stop_request_export.hpp"   // ExportStopRequest()
 #include "newton_refine_export.hpp"  // ExportNewtonRefine()
+#include "krawczyk_export.hpp"       // ExportKrawczyk()
 #include "bertini2/fast_allocator.hpp"  // InstallFastAllocator()
 
 namespace bertini { namespace python {
@@ -150,6 +151,7 @@ namespace bertini
             ExportRecords();
 
             ExportNewtonRefine();
+            ExportKrawczyk();
 
             ExportNID();
 

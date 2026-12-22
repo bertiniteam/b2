@@ -30,7 +30,8 @@ Every operation on intervals returns an interval that contains the exact result 
 of its operands, rounding outward.  Evaluating a system over a box of intervals
 (``System.eval``, ``System.eval_jacobian``) therefore returns intervals that contain the system's
 values, and its Jacobian, at every point of the box -- a statement about infinitely many points,
-proved by one evaluation.  That is the ingredient of certifying a solution.
+proved by one evaluation.  That is the ingredient of certifying a solution, and ``krawczyk``
+is the test that does it: it proves that a box holds exactly one root of a system, or none.
 
 The arithmetic is FLINT's Arb.  Both types are numpy dtypes, so a box is a plain numpy array:
 ``np.array([complex_iv_mp(...), ...])``.
@@ -44,11 +45,13 @@ import numpy as _np
 
 from bertini._pybertini import interval as _native
 from bertini._pybertini.interval import real_iv_mp, complex_iv_mp
+from bertini._pybertini.interval import KrawczykVerdict
 from bertini._pybertini.interval import abs, sqrt, exp, log, sin, cos, tan   # noqa: A004 (interval versions, on purpose)
 from bertini._pybertini.multiprec import real_mp as _real_mp, complex_mp as _complex_mp
 
 __all__ = ['real_iv_mp', 'complex_iv_mp',
            'precision', 'box', 'mid', 'rad', 'is_finite', 'contains', 'contains_interior', 'overlaps',
+           'krawczyk', 'KrawczykResult', 'KrawczykVerdict',
            'abs', 'sqrt', 'exp', 'log', 'sin', 'cos', 'tan']
 
 
@@ -257,8 +260,8 @@ def contains(outer, inner):
 def contains_interior(outer, inner):
     """Whether an interval contains another in its interior: contained, and touching no edge.
 
-    This is the containment a Krawczyk test asks for.  With arrays, entry by entry, as for
-    :func:`contains`.
+    With arrays, entry by entry, as for :func:`contains`.  (:func:`krawczyk` asks for plain
+    containment, edges allowed, together with a condition on a norm.)
 
     Parameters
     ----------
@@ -338,3 +341,197 @@ def precision(x, digits=None):
         # through Eigen; the reshape undoes eigenpy's habit of flattening a one-row matrix
         return _np.asarray(_native.precision(x, digits)).reshape(x.shape)
     return _elementwise(lambda e: precision(e, digits), x.dtype, x)
+
+
+class KrawczykResult:
+    """What one Krawczyk test found: returned by :func:`krawczyk`.
+
+    Attributes
+    ----------
+    verdict : KrawczykVerdict
+        ``UniqueRoot``: the box holds exactly one root of the system, and it is a regular root.
+        ``NoRoot``: the box holds no root.  ``Undecided``: nothing is proved; the box may hold no
+        root, one, or several.
+    image : numpy.ndarray
+        The box the Krawczyk operator returns, an array of ``complex_iv_mp``.  Every root of the
+        system in the box that was tested is in it, whatever the verdict.  Empty when the operator
+        was not evaluated: the box or the center is not finite, or the Jacobian at the midpoint
+        could not be inverted.
+    contraction_bound : real_mp
+        An upper bound for ``sqrt(2) * ||1 - Y JF(box)||``.  The second condition for a unique root
+        is that this is below 1, and then it is the factor by which each step of ``x - Y F(x)``
+        shrinks the distance to the root.  Infinite when it was not computed.
+    code : bertini.tracking.SuccessCode
+        ``MatrixSolveFailure`` when the Jacobian at the midpoint could not be inverted, ``Success``
+        otherwise.  ``Success`` says that nothing went wrong, not that the operator was evaluated:
+        for a box or a center that is not finite it was not, and ``image`` is empty.
+    """
+
+    def __init__(self, verdict, image, contraction_bound, code):
+        self.verdict = verdict
+        self.image = image
+        self.contraction_bound = contraction_bound
+        self.code = code
+
+    @property
+    def is_certified_unique_root(self):
+        """Whether the box is certified to hold exactly one root, a regular one."""
+        return self.verdict == KrawczykVerdict.UniqueRoot
+
+    @property
+    def is_certified_no_root(self):
+        """Whether the box is certified to hold no root."""
+        return self.verdict == KrawczykVerdict.NoRoot
+
+    @property
+    def is_undecided(self):
+        """Whether the test proved nothing about the box."""
+        return self.verdict == KrawczykVerdict.Undecided
+
+    def __repr__(self):
+        return f"KrawczykResult(verdict={self.verdict!s}, contraction_bound={float(self.contraction_bound):.3g})"
+
+
+def _point_as_complex_mp(value, what):
+    if isinstance(value, _complex_mp):
+        return value
+    if isinstance(value, (bool, _np.bool_)):
+        raise TypeError(f"{what} holds numbers, not a bool")
+    if isinstance(value, _real_mp):
+        return _complex_mp(value)
+    if isinstance(value, (int, _np.integer)):
+        value = int(value)
+        if -2**62 < value < 2**62:
+            return _complex_mp(value)
+        return _complex_mp(_real_mp(str(value)))      # past a machine word: by its digits, at the default precision
+    if isinstance(value, (float, complex, _np.floating, _np.complexfloating)):
+        return _complex_mp(complex(value))
+    raise TypeError(f"{what} holds points (complex_mp, real_mp, int, float or complex), not a {type(value).__name__}")
+
+
+def _points(values, what):
+    """``values`` as a numpy array of ``complex_mp`` of the same shape, each entry checked on its own.
+
+    A list goes into an object array first, so that numpy does not turn a ``True`` beside a float
+    into ``1.0`` or an ``int`` into a double before the entries are looked at.
+    """
+    given = values if isinstance(values, _np.ndarray) else _np.array(values, dtype=object)
+    converted = _np.empty(given.shape, dtype=_complex_mp)
+    for index in _np.ndindex(given.shape):
+        converted[index] = _point_as_complex_mp(given[index], what)
+    return converted
+
+
+def krawczyk(system, box, center=None, Y=None):
+    """Test whether a box holds exactly one root of a square system: the Krawczyk test.
+
+    One evaluation of the system's values at a point and of its Jacobian over the whole box, in
+    interval arithmetic, gives a second box, the *image*
+
+    .. math:: K = c - Y\\,F(c) + \\bigl(1 - Y\\,JF(X)\\bigr)(X - c),
+
+    and what is proved is read off it:
+
+    * if ``K`` lies in the box and ``sqrt(2) * ||1 - Y JF(X)|| < 1``, the box holds **exactly one
+      root**, and it is a regular root;
+    * if ``K`` and the box share no point, the box holds **no root**;
+    * otherwise nothing is proved.
+
+    Every root in the box is in ``K``, whatever the verdict (when it is finite).  That settles whether two certified
+    boxes ``A`` and ``B`` hold the same root: if the image of ``A`` lies in ``B`` they do, and if
+    the image of ``A`` and ``B`` share no point they do not.  Boxes that share no point hold
+    different roots; boxes that merely overlap prove neither.
+
+    The center ``c`` and the matrix ``Y`` steer the test and do not need to be exact: any point
+    of the box and any matrix give a rigorous verdict, and poor ones give ``Undecided``.  Left
+    out, they are the midpoint of the box and the inverse of the Jacobian there.
+
+    The statements are Theorem 3.6 and Lemma 6.1 of Breiding, Rose and Timme, "Certifying zeros
+    of polynomial systems using interval arithmetic", arXiv:2011.05000.
+
+    The test is of one box.  It does not look for a box that certifies: make the box with
+    :func:`box`, around a point refined to well within its radius.  :func:`bertini.certify` does
+    the refining and the choosing, and is the function to reach for first.
+
+    The test runs at one precision, the largest among the box and the center.  A certificate is
+    about the system as it is stored: an expression simplified when it was written (``x**2 / x``
+    is stored as ``x``) is certified as simplified.
+
+    Parameters
+    ----------
+    system : bertini.System
+        A square system (as many functions as variables) without a path variable.  For a system
+        squared by randomization the certificate is about the randomized system.  It may be
+        polynomial or rational, and may use ``exp``, ``sin``, ``cos`` and ``tan``; a system that
+        applies ``log``, ``sqrt``, an inverse trigonometric function, or a power whose exponent
+        is not written as an integer (``x**Rational('1/2')``, ``x**y``, ``2**x``) to its variables
+        is refused, because those are not analytic across their branch cuts.
+    box : array of complex_iv_mp
+        The box to test, one interval per variable.
+    center : array_like, one-dimensional, optional
+        A point of the box, one number per variable: ``complex_mp``, ``real_mp``, ``int``,
+        ``float`` or ``complex``.  Given together with ``Y``.  Any point of the box is admissible.
+        A ``float`` becomes a ``complex_mp`` at the default precision, which holds a double
+        exactly from 17 digits up.
+    Y : array_like, two-dimensional, optional
+        A matrix with as many rows and columns as the system has variables, of the same kinds of
+        number.  Given together with ``center``.
+
+    Returns
+    -------
+    KrawczykResult
+        The verdict, the image, the contraction bound and a success code.
+
+    Raises
+    ------
+    RuntimeError
+        The system is not square, has a path variable, applies a function with a branch cut to
+        its variables, or does not evaluate over intervals (a patched system); a size does not
+        match; or the center is not in the box.  (A box or a center that is not finite does not
+        raise: the verdict is ``Undecided``.)
+    TypeError
+        The first argument is not a system; the box is not made of intervals; the center is not
+        one-dimensional or ``Y`` not two-dimensional, or an entry of either is not a number; or
+        only one of ``center`` and ``Y`` was given.
+
+    Examples
+    --------
+    >>> import bertini
+    >>> from bertini.interval import box, krawczyk
+    >>> x = bertini.Variable('x')
+    >>> system = bertini.System()
+    >>> _ = system.add_variable_group(bertini.VariableGroup([x]))
+    >>> _ = system.add_function(x**2 - 3)
+    >>> result = krawczyk(system, box([bertini.complex_mp("1.732", "0")], "1e-2"))
+    >>> result.is_certified_unique_root
+    True
+    >>> krawczyk(system, box([bertini.complex_mp("10", "0")], "0.5")).is_certified_no_root
+    True
+    """
+    from bertini._points import coerce_point_vector
+    from bertini._pybertini.system import System as _System
+
+    if not isinstance(system, _System):
+        raise TypeError(f"krawczyk tests a bertini.System, not a {type(system).__name__}")
+
+    box = coerce_point_vector(_as_array(box))
+    if not (isinstance(box, _np.ndarray) and box.dtype == _np.dtype(complex_iv_mp) and box.ndim == 1):
+        raise TypeError("krawczyk tests a box: a one-dimensional array of complex_iv_mp, one interval per "
+                        "variable.  bertini.interval.box(point, radius) makes one around a point.")
+
+    if center is None and Y is None:
+        verdict, image, bound, code = _native.krawczyk(system, box)
+    elif center is None or Y is None:
+        raise TypeError("krawczyk takes the center and the matrix Y together, or neither")
+    else:
+        center_array = _points(center, "the center")
+        if center_array.ndim == 2 and 1 in center_array.shape:
+            center_array = center_array.reshape(-1)        # a point written as one row or one column
+        if center_array.ndim != 1:
+            raise TypeError("the center is one-dimensional: one number per variable")
+        Y_array = _points(Y, "the matrix Y")
+        if Y_array.ndim != 2:
+            raise TypeError("the matrix Y is two-dimensional: one row and one column per variable")
+        verdict, image, bound, code = _native.krawczyk(system, box, center_array, Y_array)
+
+    return KrawczykResult(verdict, _np.asarray(image).reshape(-1), bound, code)
