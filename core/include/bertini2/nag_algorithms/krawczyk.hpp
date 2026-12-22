@@ -21,9 +21,9 @@
 \brief The Krawczyk test: an interval certificate that a box holds exactly one root of a square system.
 
 The reference is P. Breiding, K. Rose and S. Timme, "Certifying zeros of polynomial systems using
-interval arithmetic", arXiv:2011.05000; the names below are that paper's.  The operator is
-Krawczyk's (Computing 4 (1969) 187-201), and its use as a test for existence and uniqueness is
-Moore's (SIAM J. Numer. Anal. 14 (1977) 611-615).
+interval arithmetic", arXiv:2011.05000 \cite breiding2020certifying; the names and the numbered
+statements below are that paper's.  The operator is Krawczyk's \cite krawczyk1969newton, and its
+use as a test for existence and uniqueness is Moore's \cite moore1977test.
 
 For a system \f$F:\mathbb{C}^n\to\mathbb{C}^n\f$, a box \f$X\f$ (a complex rectangle in each
 coordinate), a point \f$c\in X\f$ and a matrix \f$Y\f$, the Krawczyk operator (Definition 3.3) is the box

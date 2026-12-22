@@ -374,17 +374,17 @@ class KrawczykResult:
         self.code = code
 
     @property
-    def unique_root(self):
+    def is_unique_root(self):
         """Whether the box is certified to hold exactly one root, a regular one."""
         return self.verdict == KrawczykVerdict.UniqueRoot
 
     @property
-    def no_root(self):
+    def is_no_root(self):
         """Whether the box is certified to hold no root."""
         return self.verdict == KrawczykVerdict.NoRoot
 
     @property
-    def undecided(self):
+    def is_undecided(self):
         """Whether the test proved nothing about the box."""
         return self.verdict == KrawczykVerdict.Undecided
 
@@ -450,7 +450,8 @@ def krawczyk(system, box, center=None, Y=None):
     of polynomial systems using interval arithmetic", arXiv:2011.05000.
 
     The test is of one box.  It does not look for a box that certifies: make the box with
-    :func:`box`, around a point refined to well within its radius.
+    :func:`box`, around a point refined to well within its radius.  :func:`bertini.certify` does
+    the refining and the choosing, and is the function to reach for first.
 
     The test runs at one precision, the largest among the box and the center.  A certificate is
     about the system as it is stored: an expression simplified when it was written (``x**2 / x``
@@ -502,9 +503,9 @@ def krawczyk(system, box, center=None, Y=None):
     >>> _ = system.add_variable_group(bertini.VariableGroup([x]))
     >>> _ = system.add_function(x**2 - 3)
     >>> result = krawczyk(system, box([bertini.complex_mp("1.732", "0")], "1e-2"))
-    >>> result.unique_root
+    >>> result.is_unique_root
     True
-    >>> krawczyk(system, box([bertini.complex_mp("10", "0")], "0.5")).no_root
+    >>> krawczyk(system, box([bertini.complex_mp("10", "0")], "0.5")).is_no_root
     True
     """
     from bertini._points import coerce_point_vector

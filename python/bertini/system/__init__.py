@@ -132,6 +132,31 @@ def _system_eval_time_derivative(self, *args):
 _system_eval_jacobian.__doc__ = (_native_system_eval_jacobian.__doc__ or "").rstrip() + "\n\n" + _system_eval_jacobian.__doc__
 _system_eval_time_derivative.__doc__ = (_native_system_eval_time_derivative.__doc__ or "").rstrip() + "\n\n" + _system_eval_time_derivative.__doc__
 System.eval_jacobian = _system_eval_jacobian
+
+
+def _system_certify(self, point, **options):
+    """Prove that there is exactly one root of this system next to a point.
+
+    ``system.certify(point)`` is :func:`bertini.certify` ``(system, point)``: see it for what is
+    proved, what is returned and the options.
+
+    Parameters
+    ----------
+    point : array_like, or a sequence of them
+        An approximate solution, or several.
+    **options
+        ``max_precision`` and ``max_newton_iterations``, passed on.
+
+    Returns
+    -------
+    bertini.Certificate or list of bertini.Certificate
+        As :func:`bertini.certify` returns.
+    """
+    from bertini._certify import certify
+    return certify(self, point, **options)
+
+
+System.certify = _system_certify
 System.eval_time_derivative = _system_eval_time_derivative
 
 
