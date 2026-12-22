@@ -707,7 +707,9 @@ jobs:
           # fails, revert to the import smoke test per ADR-0003 (kept there as fallback).
           # mpi4py builds against the image's OpenMPI, so the MPI test modules run (at 1 rank)
           # instead of skipping -- 0 skiptests on Linux, matching Windows/macOS.
-          CIBW_TEST_REQUIRES_LINUX: "pytest pytest-timeout numpy tqdm sympy pandas networkx matplotlib mpi4py"
+          # sphinx (with its docutils) lets python/test/docs/test_config_reference.py import the docs'
+          # config_reference extension; without it the module is skipped.  Goal: 0 skipped tests.
+          CIBW_TEST_REQUIRES_LINUX: "pytest pytest-timeout numpy tqdm sympy pandas networkx matplotlib mpi4py sphinx"
           # The explicit `bertini2 --version` up front is a permanent smoke test of the
           # BUNDLED CLI BINARY: wheel repair rewrites its ELF metadata (patchelf via
           # auditwheel), and a bad rewrite segfaults in the dynamic loader before main()
@@ -730,7 +732,7 @@ jobs:
           # (for mpi4py, so the MPI test modules run at 1 rank) is installed before the tests,
           # after the wheel was built and repaired, so it cannot change what the wheel bundles.
           CIBW_BEFORE_TEST_MACOS: "brew install open-mpi"
-          CIBW_TEST_REQUIRES_MACOS: "macholib pytest pytest-timeout numpy tqdm sympy pandas networkx matplotlib mpi4py"
+          CIBW_TEST_REQUIRES_MACOS: "macholib pytest pytest-timeout numpy tqdm sympy pandas networkx matplotlib mpi4py sphinx"
           CIBW_TEST_COMMAND_MACOS: >-
             cd {project} &&
             python tools/check_macos_wheel_bundles.py &&
@@ -895,7 +897,7 @@ jobs:
           # runtime dependencies first: the wheel install is --no-index and resolves nothing
           & $py -m pip install numpy tqdm
           & $py -m pip install --no-index --find-links dist/ bertini2
-          & $py -m pip install pytest pytest-timeout numpy sympy pandas networkx matplotlib
+          & $py -m pip install pytest pytest-timeout numpy sympy pandas networkx matplotlib sphinx
           & $py -m pytest python/test/ -v
 
   # Build the documentation on every PR/push -- the SAME sphinx doctest + `-b html -W`
