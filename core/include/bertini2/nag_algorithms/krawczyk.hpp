@@ -145,28 +145,6 @@ struct KrawczykResult
 
 namespace krawczyk_detail {
 
-/// \brief Puts the default multiprecision precision and the thread's back when it goes out of scope.
-///
-/// A test of a box is a question, and leaves the precision the caller works at alone.  Two things
-/// move it.  Evaluating a system at the precision of a box moves the thread's precision to that of
-/// the box.  And a system that has not been evaluated before is compiled by its first use, which
-/// sets the default precision to the thread's: a caller whose thread precision differs from the
-/// default (after an evaluation at another precision, say) would find the default changed.
-///
-/// So this is the first object each entry point makes, before anything that can compile the
-/// system.  The default is written back only if it changed.
-struct RestorePrecision
-{
-    unsigned saved_default = DefaultPrecision();  ///< The default precision to restore.
-    unsigned saved_thread = ThreadPrecision();    ///< The thread's precision to restore.
-    ~RestorePrecision()
-    {
-        if (DefaultPrecision() != saved_default)
-            DefaultPrecision(saved_default);
-        SetThreadPrecision(saved_thread);
-    }
-};
-
 /// \brief Throw unless \p S is a system the test applies to: square, in as many variables as the
 /// box has coordinates, without a path variable, and without a branch cut on its variables.
 /// \param S the system.
@@ -264,6 +242,7 @@ KrawczykResult<IntervalT> Evaluate(System const& S,
     // takes its precision from the first coordinate of what it is handed, so both are handed over
     // with every coordinate at that precision.  Setting an interval's precision rounds nothing.
     const unsigned digits = std::max(LargestPrecision(box), LargestPrecision(center));
+    SetThreadPrecision(digits);     // for every number made below; the entry point puts the caller's back
 
     Vec<IntervalT> box_at_digits(n);
     Vec<IntervalT> center_box(n);     // the center as a box that is one point
@@ -402,7 +381,9 @@ KrawczykResult<IntervalT> Krawczyk(System const& S,
                                    Vec<KrawczykPointT<IntervalT>> const& center,
                                    Mat<KrawczykPointT<IntervalT>> const& Y)
 {
-    krawczyk_detail::RestorePrecision restore_precision_on_exit;   // first: see RestorePrecision
+    // A test of a box is a question, and leaves the thread's precision as it found it.  The test
+    // works at the precision of the box, and sets the thread's precision to it below.
+    const scoped_thread_precision restore_precision_on_exit(ThreadPrecision());
 
     krawczyk_detail::RequireCertifiableSystem(S, box.size());
     const Eigen::Index n = box.size();
@@ -466,7 +447,9 @@ KrawczykResult<IntervalT> Krawczyk(System const& S, Vec<IntervalT> const& box)
 {
     using PointT = KrawczykPointT<IntervalT>;
 
-    krawczyk_detail::RestorePrecision restore_precision_on_exit;   // first: see RestorePrecision
+    // A test of a box is a question, and leaves the thread's precision as it found it.  The test
+    // works at the precision of the box, and sets the thread's precision to it below.
+    const scoped_thread_precision restore_precision_on_exit(ThreadPrecision());
 
     krawczyk_detail::RequireCertifiableSystem(S, box.size());
     const Eigen::Index n = box.size();

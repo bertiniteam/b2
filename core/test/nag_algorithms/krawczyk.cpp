@@ -1000,8 +1000,8 @@ BOOST_AUTO_TEST_CASE(the_test_runs_at_the_largest_precision_among_the_box_and_th
 
 BOOST_AUTO_TEST_CASE(the_precision_is_as_it_was_after_a_test_at_another_precision)
 {
-    // Evaluating at the precision of the box moves the default precision and the thread's.  The
-    // test puts both back, on every way out.
+    // The test works at the precision of the box.  The default precision and the thread's are
+    // as they were, on every way out.
     const System sys = SquareMinusThree();
     auto box = Box({Rect(1.7265625, 1.7421875, -0.0078125, 0.0078125)});
     bertini::Precision(box(0), 70);
@@ -1041,9 +1041,9 @@ BOOST_AUTO_TEST_CASE(the_precision_is_as_it_was_after_a_test_at_another_precisio
 
 BOOST_AUTO_TEST_CASE(a_system_first_compiled_by_the_test_leaves_the_default_precision_alone)
 {
-    // A system is compiled by its first use, and compiling sets the default precision to the
-    // thread's.  A caller whose thread precision is not the default (as after any evaluation at
-    // another precision) must find both as they were, for each way into the test and each way out.
+    // A system is compiled by its first use.  A caller whose thread precision is not the default
+    // must find both as they were, for each way into the test and each way out.  The evaluator's
+    // own tests of this are in evaluation_precision_test.cpp (#572).
     const auto box = Box({Rect(1.7265625, 1.7421875, -0.0078125, 0.0078125)});
     const unsigned thread_digits = 70;
 

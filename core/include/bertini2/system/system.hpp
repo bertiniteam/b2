@@ -224,16 +224,18 @@ namespace bertini {
                 Differentiate();   // syncs + (for the polynomial block) compiles the SLP
 
             RequireStagedPoint<T>();
-            EvalBlocksInPlace<T>(function_values);
-            if (IsPatched())
-            {
-                if constexpr (IsInterval<T>::value)
-                    ThrowPatchNotOverIntervals();
-                else
-                    patch_.EvalInPlace(function_values,
-                                       std::get<Vec<T> >(current_variable_values_));
-            }
-            CoerceBlockOutputPrecision(function_values);
+            AtStagedPrecision<T>([&]{
+                EvalBlocksInPlace<T>(function_values);
+                if (IsPatched())
+                {
+                    if constexpr (IsInterval<T>::value)
+                        ThrowPatchNotOverIntervals();
+                    else
+                        patch_.EvalInPlace(function_values,
+                                           std::get<Vec<T> >(current_variable_values_));
+                }
+                CoerceBlockOutputPrecision(function_values);
+            });
         }
 
 
@@ -429,15 +431,17 @@ namespace bertini {
                 Differentiate();
 
             RequireStagedPoint<T>();
-            JacobianBlocksInPlace<T>(J);
-            if (IsPatched())
-            {
-                if constexpr (IsInterval<T>::value)
-                    ThrowPatchNotOverIntervals();
-                else
-                    patch_.JacobianInPlace(J, std::get<Vec<T> >(current_variable_values_));
-            }
-            CoerceBlockOutputPrecision(J);
+            AtStagedPrecision<T>([&]{
+                JacobianBlocksInPlace<T>(J);
+                if (IsPatched())
+                {
+                    if constexpr (IsInterval<T>::value)
+                        ThrowPatchNotOverIntervals();
+                    else
+                        patch_.JacobianInPlace(J, std::get<Vec<T> >(current_variable_values_));
+                }
+                CoerceBlockOutputPrecision(J);
+            });
         }
 
 
@@ -717,12 +721,14 @@ namespace bertini {
                 Differentiate();
 
             RequireStagedPoint<T>();
-            TimeDerivBlocksInPlace<T>(ds_dt);
-            // the patch doesn't move with time.  derivatives 0.
-            if (IsPatched())
-                for (size_t ii = 0; ii < NumTotalVariableGroups(); ++ii)
-                    ds_dt(static_cast<Eigen::Index>(ii + NumNaturalFunctions())) = T(0);
-            CoerceBlockOutputPrecision(ds_dt);
+            AtStagedPrecision<T>([&]{
+                TimeDerivBlocksInPlace<T>(ds_dt);
+                // the patch doesn't move with time.  derivatives 0.
+                if (IsPatched())
+                    for (size_t ii = 0; ii < NumTotalVariableGroups(); ++ii)
+                        ds_dt(static_cast<Eigen::Index>(ii + NumNaturalFunctions())) = T(0);
+                CoerceBlockOutputPrecision(ds_dt);
+            });
         }
 
 
@@ -2328,6 +2334,28 @@ namespace bertini {
                 // interval point (setting an interval's precision does not round it).
                 auto const& staged = std::get<Vec<Scalar> >(current_variable_values_);
                 Precision(result, staged.size() ? Precision(staged) : DefaultPrecision());
+            }
+        }
+
+        /// \brief Do \p work with the thread's precision at the staged point's, and put the thread's
+        /// precision back afterwards (#572).
+        ///
+        /// An evaluation runs at the precision of the point it is handed, and everything it makes
+        /// on the way (a block's temporaries, the patch's, the result's entries) is made at that
+        /// precision.  That is the evaluation's business and not the caller's: the precision new
+        /// numbers get on this thread is, after the evaluation, what it was before.  Nothing for
+        /// double, which has no precision.
+        template <typename T, typename Work>
+        void AtStagedPrecision(Work&& work) const
+        {
+            if constexpr (std::is_same<T, complex_dbl>::value)
+                work();
+            else
+            {
+                using bertini::Precision;
+                auto const& staged = std::get<Vec<T> >(current_variable_values_);
+                const scoped_thread_precision working_precision(staged.size() ? Precision(staged) : ThreadPrecision());
+                work();
             }
         }
 

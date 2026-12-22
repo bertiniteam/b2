@@ -231,12 +231,18 @@ namespace bertini{
 
     void StraightLineProgram::SetupMemory()
     {
-        // Re-seed the thread-local default precision from the program's own precision before
-        // growing the complex_mp memory block. resize() default-constructs each new element via
-        // mpfr_init2(x, thread_default_precision()); on Boost 1.87 that value can be 0 on fresh
-        // threads, which aborts. DefaultPrecision() sets both the static and thread-local defaults
-        // so the default-constructed slots are valid.
-        DefaultPrecision(memory_.precision_);
+        // The registers are grown at the program's own precision: resize() default-constructs each
+        // new element via mpfr_init2(x, thread_default_precision()), and on Boost 1.87 that value
+        // can be 0 on a fresh thread, which aborts.  Only this thread's precision is set, and it is
+        // put back on the way out (#572): compiling a system is not a request to change the
+        // precision new numbers are made at, least of all process-wide.
+        const scoped_thread_precision precision_while_sizing(memory_.precision_);
+#ifdef BMP_EXPRESSION_TEMPLATES
+        // The copy and construction semantics b2 relies on, on a thread that may not have them yet
+        // (see DefaultPrecision, which sets the same).
+        real_mp::thread_default_variable_precision_options(bmp::variable_precision_options::preserve_related_precision);
+        complex_mp::thread_default_variable_precision_options(bmp::variable_precision_options::preserve_related_precision);
+#endif
 
         // adjust the sizes of the memory blocks to match the number expected via compilation.
         // Every bank (real/complex x dbl/mp/interval) is sized to the slot count; a slot lives in
@@ -376,6 +382,23 @@ namespace bertini{
     }
 
 
+    namespace {
+        // The thread's precision for the length of an evaluation, for the number families that have
+        // one.  The double family has none, and its guard is empty: nothing on the hot double path.
+        template <bool has_precision>
+        struct ThreadPrecisionWhileEvaluating
+        {
+            explicit ThreadPrecisionWhileEvaluating(unsigned) {}
+        };
+
+        template <>
+        struct ThreadPrecisionWhileEvaluating<true> : scoped_thread_precision
+        {
+            using scoped_thread_precision::scoped_thread_precision;
+        };
+    }
+
+
     template<typename NumT>
     void SLPProgram::Eval(SLPMemory& mem) const{
 
@@ -408,8 +431,9 @@ namespace bertini{
         // aborts.  Pin the thread-local default to the working precision (thread-safe; no global write).
         // (The old eval never constructed mp temporaries, so it didn't need this.)  An interval
         // temporary takes the thread's precision too, and the interval constants are produced at it.
-        if constexpr (!is_dbl)
-            SetThreadPrecision(mem.precision_);
+        // The thread's precision is put back when the evaluation returns (#572): an evaluation at
+        // the precision of the point it is handed is not a request to change the caller's.
+        const ThreadPrecisionWhileEvaluating<!is_dbl> precision_while_evaluating(mem.precision_);
 
         // Re-tag a freshly written complex slot to the working precision.  Boost.Multiprecision has a
         // bug in mixed mpfr_float/mpc_complex expression templates: `real_mp / complex_mp` computes the
