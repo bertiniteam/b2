@@ -34,6 +34,7 @@ The bertini::NumTraits struct provides NumDigits and NumFuzzyDigits functions.
 #include "bertini2/records/draw_functions.hpp"
 #include <complex>
 #include <cmath>
+#include <type_traits>
 #include "bertini2/mpfr_complex.hpp"
 #include "bertini2/random.hpp"
 
@@ -54,6 +55,15 @@ namespace bertini
     /// \brief Numeric traits for a bertini number type: digit counts, conversions, and companion types.
     template<typename T>
     struct NumTraits
+    {};
+
+    /// \brief Whether T is an interval type: one whose values are sets enclosing a number, not a number.
+    ///
+    /// False here; an interval type's header specializes it to true.  Evaluation code branches on
+    /// it where an interval needs different handling (an exact enclosure of a constant, no
+    /// rounding of a stored value, blocks that do not evaluate over intervals yet).
+    template<typename T>
+    struct IsInterval : std::false_type
     {};
 
 

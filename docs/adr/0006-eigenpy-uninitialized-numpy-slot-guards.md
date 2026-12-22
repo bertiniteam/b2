@@ -122,3 +122,9 @@ Regression tests live in
   `__float__` on Complex, since the slot-less fallback is exactly the crashing path).
   Rule of thumb: numpy-registered scalar types must define every numeric-conversion
   dunder a Python consumer could trigger; absence means recursion, not a TypeError.
+
+## Amendment (2026-12-21): a refused assignment restores the slot
+
+`zeroinit_setitem` zeroed the slot and then delegated to eigenpy's setitem.  When the delegate refused the value (a string, a float offered to a dtype that takes none, `None`, an integer too big) it returned nonzero having written nothing, and the slot stayed zeroed: `a[0] = "oops"` raised a `TypeError` and also left `a[0]` equal to zero.  The guard now keeps the slot's bytes before zeroing and puts them back when the delegate fails.  Do not simplify it back to memset-then-delegate.  `test_a_refused_assignment_leaves_the_slot_as_it_was_for_every_multiprecision_dtype` (`python/test/interval/interval_edge_test.py`) holds it for `real_mp`, `complex_mp` and the interval dtypes.
+
+The rule of thumb above, that a numpy-registered scalar type defines every dunder a Python consumer could trigger, has grown by the ordering operators, the reflected power, the truth value and the hash: see ADR-0082, which lists them for the interval types.

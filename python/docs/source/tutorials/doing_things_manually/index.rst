@@ -8,6 +8,7 @@ Doing things manually
    :glob:
 
    evaluation_cyclic/index
+   evaluation_intervals/index
    manual_endgame_usage/index
    tracking_nonsingular/index
    tracking_analytic/index

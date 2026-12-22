@@ -23,6 +23,12 @@
 
 #include <flint/flint.h>
 
+// flint.h blanks __attribute__ on a compiler without __GNUC__ (clang-cl) and leaves it blank;
+// see interval_mp.hpp for what that breaks.  Take it back.
+#ifdef __attribute__
+# undef __attribute__
+#endif
+
 namespace bertini {
 
 std::string FlintVersion()
