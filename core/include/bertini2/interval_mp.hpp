@@ -70,6 +70,7 @@ certainly equal (both the same single point), and `!=` its negation, not certain
 #include <flint/arf.h>
 #include <flint/arb.h>
 #include <flint/acb.h>
+#include <flint/acb_mat.h>
 
 // flint.h, on a compiler that does not define __GNUC__, does `#define __attribute__(x)` with an
 // empty body, and leaves it defined.  clang-cl is such a compiler, and it does understand
@@ -1292,5 +1293,136 @@ template <> struct NumTraits<bertini::complex_iv_mp>
 };
 
 } // namespace Eigen
+
+
+// ---- matrices.  These come after Eigen's traits for the interval types, which a matrix of them needs. ----
+
+namespace bertini {
+
+namespace interval_detail {
+    /// \brief A FLINT matrix of complex boxes, initialized to zeros and cleared on scope exit.
+    struct ScopedAcbMat
+    {
+        acb_mat_t value;  ///< The FLINT matrix.
+        /// \brief A matrix of zeros.
+        /// \param rows the number of rows.
+        /// \param cols the number of columns.
+        ScopedAcbMat(slong rows, slong cols) { acb_mat_init(value, rows, cols); }
+        ~ScopedAcbMat() { acb_mat_clear(value); }
+        ScopedAcbMat(ScopedAcbMat const&) = delete;
+        ScopedAcbMat& operator=(ScopedAcbMat const&) = delete;
+    };
+} // namespace interval_detail
+
+/**
+\brief The product of two matrices of complex intervals.
+
+Each entry of the result encloses that entry of the product \f$PQ\f$ for every matrix of points
+\f$P\f$ whose entries lie in those of `A` and every matrix of points \f$Q\f$ whose entries lie in
+those of `B`.
+
+This is one FLINT call, `acb_mat_mul`, which carries that guarantee and chooses how to multiply by
+the size and the precision: a dot product per entry for small matrices, and for large ones a
+product of the midpoints with the radii bounded beside it.  It is several times faster than
+summing interval products entry by entry, and the enclosure it returns is a different one: neither
+contains the other in general.
+
+The result is at the largest precision among the entries of `A` and `B`.
+
+\param A the left factor.
+\param B the right factor, with as many rows as `A` has columns.
+\return the enclosure of the product, `A.rows()` by `B.cols()`.
+\throws std::invalid_argument if `A` has a different number of columns than `B` has rows.
+*/
+inline Mat<complex_iv_mp> MatrixProduct(Mat<complex_iv_mp> const& A, Mat<complex_iv_mp> const& B)
+{
+    if (A.cols() != B.rows())
+        throw std::invalid_argument("MatrixProduct: the left factor has " + std::to_string(A.cols())
+                                    + " columns and the right factor has " + std::to_string(B.rows()) + " rows.");
+
+    unsigned digits = 0;
+    interval_detail::ScopedAcbMat left(A.rows(), A.cols()), right(B.rows(), B.cols()), product(A.rows(), B.cols());
+    for (Eigen::Index ii = 0; ii < A.rows(); ++ii)
+        for (Eigen::Index jj = 0; jj < A.cols(); ++jj)
+        {
+            acb_set(acb_mat_entry(left.value, ii, jj), A(ii, jj).acb());
+            digits = std::max(digits, A(ii, jj).precision());
+        }
+    for (Eigen::Index ii = 0; ii < B.rows(); ++ii)
+        for (Eigen::Index jj = 0; jj < B.cols(); ++jj)
+        {
+            acb_set(acb_mat_entry(right.value, ii, jj), B(ii, jj).acb());
+            digits = std::max(digits, B(ii, jj).precision());
+        }
+    digits = interval_detail::ResolveDigits(digits);
+
+    acb_mat_mul(product.value, left.value, right.value, interval_detail::Bits(digits));
+
+    Mat<complex_iv_mp> result(A.rows(), B.cols());
+    for (Eigen::Index ii = 0; ii < result.rows(); ++ii)
+        for (Eigen::Index jj = 0; jj < result.cols(); ++jj)
+        {
+            acb_swap(result(ii, jj).acb(), acb_mat_entry(product.value, ii, jj));
+            result(ii, jj).precision(digits);
+        }
+    return result;
+}
+
+/**
+\brief An approximate inverse of a square matrix of multiprecision points.
+
+Floating point arithmetic, not interval arithmetic: the result is not an enclosure and comes with
+no bound on its error.  It is for a use that asks for an approximate inverse and nothing more,
+such as the matrix \f$Y\f$ of the Krawczyk test, which any matrix may be.
+
+This is one FLINT call, `acb_mat_approx_inv`: an LU factorization with partial pivoting and a
+solve, in Arb's floating point numbers at the bits of `digits`.
+
+\param A the matrix, square.
+\param inverse receives the approximate inverse, every entry at `digits`.  Left as it was when no
+    inverse is computed.
+\param digits the working precision, in digits.
+\return whether an inverse was computed.  It is not when an entry of `A` is not finite, or when
+    the elimination meets a column with no nonzero pivot: a matrix that is exactly singular.  A
+    matrix that is singular only up to rounding is inverted, into very large numbers.
+\throws std::invalid_argument if `A` is not square.
+*/
+inline bool ApproximateInverse(Mat<complex_mp> const& A, Mat<complex_mp>& inverse, unsigned digits)
+{
+    if (A.rows() != A.cols())
+        throw std::invalid_argument("ApproximateInverse: the matrix is " + std::to_string(A.rows())
+                                    + " by " + std::to_string(A.cols()) + ", not square.");
+    digits = interval_detail::ResolveDigits(digits);
+    const Eigen::Index n = A.rows();
+
+    interval_detail::ScopedAcbMat matrix(n, n), result(n, n);
+    for (Eigen::Index ii = 0; ii < n; ++ii)
+        for (Eigen::Index jj = 0; jj < n; ++jj)
+        {
+            mpc_srcptr entry = A(ii, jj).backend().data();
+            if (!mpfr_number_p(mpc_realref(entry)) || !mpfr_number_p(mpc_imagref(entry)))
+                return false;
+            arf_set_mpfr(arb_midref(acb_realref(acb_mat_entry(matrix.value, ii, jj))), mpc_realref(entry));
+            arf_set_mpfr(arb_midref(acb_imagref(acb_mat_entry(matrix.value, ii, jj))), mpc_imagref(entry));
+        }
+
+    if (!acb_mat_approx_inv(result.value, matrix.value, interval_detail::Bits(digits)))
+        return false;
+
+    Mat<complex_mp> computed(n, n);
+    for (Eigen::Index ii = 0; ii < n; ++ii)
+        for (Eigen::Index jj = 0; jj < n; ++jj)
+        {
+            // FLINT rounded each part to the bits of `digits`, so it is held exactly at `digits`.
+            computed(ii, jj).precision(digits);
+            mpc_ptr entry = computed(ii, jj).backend().data();
+            interval_detail::ArfToMpfr(mpc_realref(entry), arb_midref(acb_realref(acb_mat_entry(result.value, ii, jj))));
+            interval_detail::ArfToMpfr(mpc_imagref(entry), arb_midref(acb_imagref(acb_mat_entry(result.value, ii, jj))));
+        }
+    inverse.swap(computed);
+    return true;
+}
+
+} // namespace bertini
 
 #endif

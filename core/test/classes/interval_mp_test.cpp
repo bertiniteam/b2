@@ -1015,5 +1015,624 @@ BOOST_AUTO_TEST_CASE(eigen_at_mixed_precisions_takes_the_larger)
     BOOST_CHECK_EQUAL(Precision(sum(0)), 90u);
 }
 
+// ---- MatrixProduct: the interval matrix product, by one FLINT call ----
+
+namespace {
+
+using bertini::MatrixProduct;
+
+// Entry (i, j) of the exact product of the matrices that EnclosingMatrix(rows, inner) and
+// EnclosingMatrix(inner, cols) enclose.
+void ExactProductEntry(int i, int j, int inner, mpq_rational& re, mpq_rational& im)
+{
+    re = 0;
+    im = 0;
+    for (int k = 0; k < inner; ++k)
+    {
+        re += ExactRe(i, k) * ExactRe(k, j) - ExactIm(i, k) * ExactIm(k, j);
+        im += ExactRe(i, k) * ExactIm(k, j) + ExactIm(i, k) * ExactRe(k, j);
+    }
+}
+
+// The number of entries of MatrixProduct(EnclosingMatrix(rows, inner), EnclosingMatrix(inner, cols))
+// that fail to enclose the exact entry, with both factors enclosed at `digits`.
+int EntriesNotEnclosingTheExactProduct(int rows, int inner, int cols, unsigned digits)
+{
+    IvMat A(rows, inner), B(inner, cols);
+    for (int i = 0; i < rows; ++i)
+        for (int k = 0; k < inner; ++k)
+            A(i, k) = complex_iv_mp(real_iv_mp(ExactRe(i, k), digits), real_iv_mp(ExactIm(i, k), digits));
+    for (int k = 0; k < inner; ++k)
+        for (int j = 0; j < cols; ++j)
+            B(k, j) = complex_iv_mp(real_iv_mp(ExactRe(k, j), digits), real_iv_mp(ExactIm(k, j), digits));
+
+    const IvMat AB = MatrixProduct(A, B);
+    if (AB.rows() != rows || AB.cols() != cols)
+        return rows * cols;
+    int failures = 0;
+    for (int i = 0; i < rows; ++i)
+        for (int j = 0; j < cols; ++j)
+        {
+            mpq_rational re, im;
+            ExactProductEntry(i, j, inner, re, im);
+            if (!EnclosesComplex(AB(i, j), re, im) || !is_finite(AB(i, j)) || Precision(AB(i, j)) != digits)
+                ++failures;
+        }
+    return failures;
+}
+
+// A box whose corners are eighths, so that each corner is held exactly in binary and is known
+// here as a rational: real part [re_lo / 8, re_hi / 8], imaginary part [im_lo / 8, im_hi / 8].
+// The pattern has boxes across zero and boxes that are a segment or a single point.
+struct EighthsBox
+{
+    int re_lo, re_hi, im_lo, im_hi;
+};
+
+EighthsBox EighthsBoxAt(int i, int j, int pattern)
+{
+    EighthsBox box;
+    box.re_lo = ((5 * i + 3 * j + pattern) % 9) - 4;
+    box.re_hi = box.re_lo + ((i + 2 * j + pattern) % 3);
+    box.im_lo = ((2 * i + 7 * j + 3 * pattern) % 11) - 5;
+    box.im_hi = box.im_lo + ((i + j + pattern) % 4);
+    return box;
+}
+
+complex_iv_mp AsInterval(EighthsBox const& box)
+{
+    return complex_iv_mp(real_iv_mp(real_mp(box.re_lo) / 8, real_mp(box.re_hi) / 8),
+                         real_iv_mp(real_mp(box.im_lo) / 8, real_mp(box.im_hi) / 8));
+}
+
+IvMat EighthsMatrix(int rows, int cols, int pattern)
+{
+    IvMat m(rows, cols);
+    for (int i = 0; i < rows; ++i)
+        for (int j = 0; j < cols; ++j)
+            m(i, j) = AsInterval(EighthsBoxAt(i, j, pattern));
+    return m;
+}
+
+// One of the four corners of the box at (i, j), chosen by `choice` and the position, as eighths.
+void CornerAt(int i, int j, int pattern, int choice, int& re_eighths, int& im_eighths)
+{
+    const EighthsBox box = EighthsBoxAt(i, j, pattern);
+    const int pick = (choice * 7 + i * 3 + j * 5 + (choice * i * j) % 4) % 4;
+    re_eighths = (pick & 1) ? box.re_hi : box.re_lo;
+    im_eighths = (pick & 2) ? box.im_hi : box.im_lo;
+}
+
+// The larger of the two radii of a box.
+real_mp LargerRadius(complex_iv_mp const& z)
+{
+    const real_mp re = rad(z.real()), im = rad(z.imag());
+    return re > im ? re : im;
+}
+
+} // namespace
+
+
+BOOST_AUTO_TEST_CASE(matrix_product_encloses_the_exact_product_at_every_shape)
+{
+    // rows, inner, cols: a single entry, a row times a column, a column times a row, tall, wide, square
+    const int shapes[][3] = {{1, 1, 1}, {2, 3, 4}, {1, 5, 1}, {5, 1, 5}, {4, 4, 4}, {7, 2, 9}, {9, 6, 2}, {3, 11, 3}};
+    for (auto const& shape : shapes)
+        BOOST_CHECK_MESSAGE(EntriesNotEnclosingTheExactProduct(shape[0], shape[1], shape[2], working_digits) == 0,
+                            shape[0] << " x " << shape[1] << " times " << shape[1] << " x " << shape[2]);
+}
+
+BOOST_AUTO_TEST_CASE(matrix_product_encloses_the_exact_product_at_every_size_and_precision)
+{
+    // FLINT multiplies small and large matrices differently, and where it changes over depends on
+    // the precision.  Every size here, at a low, a middling and a high precision, is checked against
+    // the exact rational product.
+    const int sizes[] = {2, 3, 4, 5, 8, 13, 21, 34, 55};
+    const unsigned precisions[] = {16, 30, 100, 400};
+    for (int n : sizes)
+        for (unsigned digits : precisions)
+            BOOST_CHECK_MESSAGE(EntriesNotEnclosingTheExactProduct(n, n, n, digits) == 0, "n = " << n << " at " << digits << " digits");
+}
+
+BOOST_AUTO_TEST_CASE(matrix_product_of_large_rectangular_matrices_encloses_the_exact_product)
+{
+    BOOST_CHECK_EQUAL(EntriesNotEnclosingTheExactProduct(40, 70, 30, working_digits), 0);
+    BOOST_CHECK_EQUAL(EntriesNotEnclosingTheExactProduct(70, 25, 60, working_digits), 0);
+    BOOST_CHECK_EQUAL(EntriesNotEnclosingTheExactProduct(3, 90, 4, working_digits), 0);
+    BOOST_CHECK_EQUAL(EntriesNotEnclosingTheExactProduct(80, 2, 80, working_digits), 0);
+}
+
+BOOST_AUTO_TEST_CASE(matrix_product_of_wide_boxes_encloses_the_product_of_their_corners)
+{
+    // The extreme values of a product of boxes are taken at corners.  For several choices of one
+    // corner from every box of both factors, the exact product of the two corner matrices must
+    // lie in the result.
+    const int shapes[][3] = {{1, 1, 1}, {3, 3, 3}, {6, 4, 5}, {24, 24, 24}, {45, 45, 45}};
+    for (auto const& shape : shapes)
+    {
+        const int rows = shape[0], inner = shape[1], cols = shape[2];
+        const IvMat A = EighthsMatrix(rows, inner, 1), B = EighthsMatrix(inner, cols, 2);
+        const IvMat AB = MatrixProduct(A, B);
+        int failures = 0;
+        for (int choice = 0; choice < 6; ++choice)
+            for (int i = 0; i < rows; ++i)
+                for (int j = 0; j < cols; ++j)
+                {
+                    long re = 0, im = 0;        // in sixty-fourths
+                    for (int k = 0; k < inner; ++k)
+                    {
+                        int a_re, a_im, b_re, b_im;
+                        CornerAt(i, k, 1, choice, a_re, a_im);
+                        CornerAt(k, j, 2, choice + 11, b_re, b_im);
+                        re += a_re * b_re - a_im * b_im;
+                        im += a_re * b_im + a_im * b_re;
+                    }
+                    if (!EnclosesComplex(AB(i, j), Q(re, 64), Q(im, 64)))
+                        ++failures;
+                }
+        BOOST_CHECK_MESSAGE(failures == 0, failures << " corner products outside the result for " << rows << " x " << inner << " times " << inner << " x " << cols);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(matrix_product_of_points_with_wide_boxes_encloses_the_product_with_every_corner)
+{
+    // The use the Krawczyk test makes of it: the left factor is a matrix of points, the right one of boxes.
+    const int n = 12;
+    IvMat points(n, n);
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j)
+        {
+            int re, im;
+            CornerAt(i, j, 4, 0, re, im);
+            points(i, j) = complex_iv_mp(real_iv_mp(real_mp(re) / 8), real_iv_mp(real_mp(im) / 8));
+            BOOST_REQUIRE(is_exact(points(i, j)));
+        }
+    const IvMat boxes = EighthsMatrix(n, n, 5);
+    const IvMat product = MatrixProduct(points, boxes);
+    int failures = 0;
+    for (int choice = 0; choice < 8; ++choice)
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < n; ++j)
+            {
+                long re = 0, im = 0;
+                for (int k = 0; k < n; ++k)
+                {
+                    int a_re, a_im, b_re, b_im;
+                    CornerAt(i, k, 4, 0, a_re, a_im);
+                    CornerAt(k, j, 5, choice, b_re, b_im);
+                    re += a_re * b_re - a_im * b_im;
+                    im += a_re * b_im + a_im * b_re;
+                }
+                if (!EnclosesComplex(product(i, j), Q(re, 64), Q(im, 64)))
+                    ++failures;
+            }
+    BOOST_CHECK_EQUAL(failures, 0);
+}
+
+BOOST_AUTO_TEST_CASE(matrix_product_of_integer_matrices_is_exact)
+{
+    IvMat A(2, 3), B(3, 2);
+    A << complex_iv_mp(1), complex_iv_mp(-2), complex_iv_mp(3),
+         complex_iv_mp(4), complex_iv_mp(5), complex_iv_mp(-6);
+    B << complex_iv_mp(7), complex_iv_mp(-8),
+         complex_iv_mp(9), complex_iv_mp(10),
+         complex_iv_mp(-11), complex_iv_mp(12);
+    const IvMat AB = MatrixProduct(A, B);
+    BOOST_REQUIRE_EQUAL(AB.rows(), 2);
+    BOOST_REQUIRE_EQUAL(AB.cols(), 2);
+    BOOST_CHECK(AB(0, 0) == complex_iv_mp(7 - 18 - 33));
+    BOOST_CHECK(AB(0, 1) == complex_iv_mp(-8 - 20 + 36));
+    BOOST_CHECK(AB(1, 0) == complex_iv_mp(28 + 45 + 66));
+    BOOST_CHECK(AB(1, 1) == complex_iv_mp(-32 + 50 - 72));
+    for (int i = 0; i < 2; ++i)
+        for (int j = 0; j < 2; ++j)
+            BOOST_CHECK(is_exact(AB(i, j)));
+}
+
+BOOST_AUTO_TEST_CASE(matrix_product_does_not_commute)
+{
+    IvMat A(2, 2), B(2, 2);
+    A << complex_iv_mp(1), complex_iv_mp(2),
+         complex_iv_mp(3), complex_iv_mp(4);
+    B << complex_iv_mp(0), complex_iv_mp(1),
+         complex_iv_mp(5), complex_iv_mp(0);
+    const IvMat AB = MatrixProduct(A, B), BA = MatrixProduct(B, A);
+    BOOST_CHECK(AB(0, 0) == complex_iv_mp(10));
+    BOOST_CHECK(AB(0, 1) == complex_iv_mp(1));
+    BOOST_CHECK(AB(1, 0) == complex_iv_mp(20));
+    BOOST_CHECK(AB(1, 1) == complex_iv_mp(3));
+    BOOST_CHECK(BA(0, 0) == complex_iv_mp(3));
+    BOOST_CHECK(BA(0, 1) == complex_iv_mp(4));
+    BOOST_CHECK(BA(1, 0) == complex_iv_mp(5));
+    BOOST_CHECK(BA(1, 1) == complex_iv_mp(10));
+}
+
+BOOST_AUTO_TEST_CASE(matrix_product_multiplies_complex_entries_as_complex_numbers)
+{
+    // (1 + 2i)(3 - i) = 5 + 5i: neither part by part, nor with a conjugate
+    IvMat A(1, 1), B(1, 1);
+    A << complex_iv_mp(real_iv_mp(1), real_iv_mp(2));
+    B << complex_iv_mp(real_iv_mp(3), real_iv_mp(-1));
+    const IvMat AB = MatrixProduct(A, B);
+    BOOST_CHECK(AB(0, 0) == complex_iv_mp(real_iv_mp(5), real_iv_mp(5)));
+}
+
+BOOST_AUTO_TEST_CASE(matrix_product_refuses_factors_whose_sizes_do_not_fit)
+{
+    BOOST_CHECK_THROW(MatrixProduct(EnclosingMatrix(2, 3), EnclosingMatrix(2, 3)), std::invalid_argument);
+    BOOST_CHECK_THROW(MatrixProduct(EnclosingMatrix(3, 1), EnclosingMatrix(3, 1)), std::invalid_argument);
+    BOOST_CHECK_THROW(MatrixProduct(EnclosingMatrix(2, 2), IvMat(0, 2)), std::invalid_argument);
+    BOOST_CHECK_NO_THROW(MatrixProduct(EnclosingMatrix(2, 3), EnclosingMatrix(3, 2)));
+}
+
+BOOST_AUTO_TEST_CASE(matrix_product_with_an_empty_dimension)
+{
+    const IvMat nothing = MatrixProduct(IvMat(0, 0), IvMat(0, 0));
+    BOOST_CHECK_EQUAL(nothing.rows(), 0);
+    BOOST_CHECK_EQUAL(nothing.cols(), 0);
+
+    // 2 x 0 times 0 x 3: every entry is an empty sum, an exact zero
+    const IvMat zeros = MatrixProduct(IvMat(2, 0), IvMat(0, 3));
+    BOOST_REQUIRE_EQUAL(zeros.rows(), 2);
+    BOOST_REQUIRE_EQUAL(zeros.cols(), 3);
+    for (int i = 0; i < 2; ++i)
+        for (int j = 0; j < 3; ++j)
+        {
+            BOOST_CHECK(zeros(i, j) == complex_iv_mp(0));
+            BOOST_CHECK_EQUAL(Precision(zeros(i, j)), working_digits);
+        }
+
+    const IvMat no_rows = MatrixProduct(IvMat(0, 3), EnclosingMatrix(3, 2));
+    BOOST_CHECK_EQUAL(no_rows.rows(), 0);
+    BOOST_CHECK_EQUAL(no_rows.cols(), 2);
+}
+
+BOOST_AUTO_TEST_CASE(matrix_product_takes_the_largest_precision_among_all_entries)
+{
+    IvMat A = EnclosingMatrix(3, 3), B = EnclosingMatrix(3, 3);
+    IvMat AB = MatrixProduct(A, B);
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+            BOOST_CHECK_EQUAL(Precision(AB(i, j)), working_digits);
+
+    // one entry of the right factor at 90 digits: the whole product is computed at 90
+    Precision(B(2, 1), 90);
+    AB = MatrixProduct(A, B);
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+            BOOST_CHECK_EQUAL(Precision(AB(i, j)), 90u);
+
+    // and one of the left factor at 150
+    Precision(A(0, 0), 150);
+    AB = MatrixProduct(A, B);
+    BOOST_CHECK_EQUAL(Precision(AB(1, 2)), 150u);
+
+    BOOST_CHECK_EQUAL(bertini::ThreadPrecision(), working_digits);
+    BOOST_CHECK_EQUAL(bertini::DefaultPrecision(), working_digits);
+}
+
+BOOST_AUTO_TEST_CASE(matrix_product_at_a_higher_precision_is_tighter)
+{
+    for (int n : {3, 40})
+    {
+        IvMat low(n, n), high(n, n);
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < n; ++j)
+            {
+                low(i, j) = complex_iv_mp(real_iv_mp(ExactRe(i, j), 30), real_iv_mp(ExactIm(i, j), 30));
+                high(i, j) = complex_iv_mp(real_iv_mp(ExactRe(i, j), 120), real_iv_mp(ExactIm(i, j), 120));
+            }
+        const IvMat low_product = MatrixProduct(low, low), high_product = MatrixProduct(high, high);
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < n; ++j)
+            {
+                BOOST_CHECK(LargerRadius(low_product(i, j)) < real_mp("1e-20"));
+                BOOST_CHECK(LargerRadius(high_product(i, j)) < real_mp("1e-110"));
+                BOOST_CHECK(overlaps(low_product(i, j), high_product(i, j)));     // both hold the exact entry
+            }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(matrix_product_is_about_as_tight_as_summing_interval_products)
+{
+    // Not a requirement of an enclosure, and a guard all the same: a product that came back as
+    // wide as the plane would enclose, and certify nothing.  FLINT's bound for a large matrix is
+    // a little wider than the entry by entry sum, never by much.
+    for (int n : {2, 6, 24, 45})
+    {
+        const IvMat A = EighthsMatrix(n, n, 1), B = EighthsMatrix(n, n, 2);
+        const IvMat by_flint = MatrixProduct(A, B);
+        const IvMat by_sums = A * B;
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < n; ++j)
+            {
+                BOOST_CHECK(overlaps(by_flint(i, j), by_sums(i, j)));
+                BOOST_CHECK(LargerRadius(by_flint(i, j)) <= 2 * LargerRadius(by_sums(i, j)) + real_mp("1e-20"));
+            }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(matrix_product_carries_what_is_not_finite_to_the_entries_that_use_it)
+{
+    for (int n : {2, 30})
+    {
+        IvMat A = EnclosingMatrix(n, n);
+        const IvMat B = EnclosingMatrix(n, n);
+        A(0, 1) = complex_iv_mp(1) / complex_iv_mp(real_iv_mp(real_mp(-1), real_mp(1)));
+        BOOST_REQUIRE(!is_finite(A(0, 1)));
+
+        const IvMat AB = MatrixProduct(A, B);
+        for (int j = 0; j < n; ++j)
+            BOOST_CHECK(!is_finite(AB(0, j)));      // row 0 of the product uses the entry that has no bound
+
+        const IvMat BA = MatrixProduct(B, A);
+        for (int i = 0; i < n; ++i)
+            BOOST_CHECK(!is_finite(BA(i, 1)));      // and so does column 1 of the product the other way around
+    }
+}
+
+BOOST_AUTO_TEST_CASE(matrix_product_leaves_its_factors_as_they_were)
+{
+    const IvMat A = EighthsMatrix(4, 4, 1), B = EighthsMatrix(4, 4, 2);
+    const IvMat A_before = A, B_before = B;
+    MatrixProduct(A, B);
+    MatrixProduct(A, A);       // the same matrix as both factors
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 4; ++j)
+        {
+            BOOST_CHECK(identical(A(i, j), A_before(i, j)));
+            BOOST_CHECK(identical(B(i, j), B_before(i, j)));
+            BOOST_CHECK_EQUAL(Precision(A(i, j)), Precision(A_before(i, j)));
+        }
+}
+
+// ---- ApproximateInverse: a floating point inverse of a matrix of points, by one FLINT call ----
+
+namespace {
+
+using bertini::ApproximateInverse;
+using PointMat = Eigen::Matrix<complex_mp, Eigen::Dynamic, Eigen::Dynamic>;
+
+// The rational q as a multiprecision point at `digits`, correctly rounded.
+complex_mp PointAt(mpq_rational const& re, mpq_rational const& im, unsigned digits)
+{
+    return mid(complex_iv_mp(real_iv_mp(re, digits), real_iv_mp(im, digits)));
+}
+
+// A well conditioned n by n complex matrix at `digits`: the entries of EnclosingMatrix, with 10 n
+// added along the diagonal (the entries alone make a matrix of rank three).
+PointMat WellConditioned(int n, unsigned digits)
+{
+    PointMat m(n, n);
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j)
+            m(i, j) = PointAt(ExactRe(i, j) + (i == j ? 10 * n : 0), ExactIm(i, j), digits);
+    return m;
+}
+
+// An upper bound for the largest modulus among the entries of A X - 1, by interval arithmetic.
+real_mp ResidualOfInverse(PointMat const& A, PointMat const& X)
+{
+    const Eigen::Index n = A.rows();
+    IvMat a(n, n), x(n, n);
+    for (Eigen::Index i = 0; i < n; ++i)
+        for (Eigen::Index j = 0; j < n; ++j)
+        {
+            a(i, j) = complex_iv_mp(A(i, j));
+            x(i, j) = complex_iv_mp(X(i, j));
+        }
+    const IvMat ax = MatrixProduct(a, x);
+    real_mp worst(0);
+    for (Eigen::Index i = 0; i < n; ++i)
+        for (Eigen::Index j = 0; j < n; ++j)
+        {
+            const real_mp bound = upper(abs(ax(i, j) - complex_iv_mp(i == j ? 1 : 0)));
+            if (bound > worst)
+                worst = bound;
+        }
+    return worst;
+}
+
+} // namespace
+
+
+BOOST_AUTO_TEST_CASE(approximate_inverse_of_a_two_by_two_matrix)
+{
+    // [1 2; 3 4] has the inverse [-2 1; 3/2 -1/2], every entry of which is exact in binary
+    PointMat A(2, 2), X;
+    A << complex_mp(1), complex_mp(2), complex_mp(3), complex_mp(4);
+    BOOST_REQUIRE(ApproximateInverse(A, X, working_digits));
+    BOOST_REQUIRE_EQUAL(X.rows(), 2);
+    BOOST_REQUIRE_EQUAL(X.cols(), 2);
+    const real_mp tolerance("1e-27");
+    BOOST_CHECK(abs(X(0, 0) - complex_mp(-2)) < tolerance);
+    BOOST_CHECK(abs(X(0, 1) - complex_mp(1)) < tolerance);
+    BOOST_CHECK(abs(X(1, 0) - complex_mp(real_mp(3) / 2)) < tolerance);
+    BOOST_CHECK(abs(X(1, 1) - complex_mp(real_mp(-1) / 2)) < tolerance);
+}
+
+BOOST_AUTO_TEST_CASE(approximate_inverse_of_complex_entries)
+{
+    // 1 / i = -i, and [0 i; 1 0] has the inverse [0 1; -i 0]: a product by parts, or a conjugate, would differ
+    PointMat A(1, 1), X;
+    A << complex_mp(real_mp(0), real_mp(1));
+    BOOST_REQUIRE(ApproximateInverse(A, X, working_digits));
+    BOOST_CHECK(abs(X(0, 0) - complex_mp(real_mp(0), real_mp(-1))) < real_mp("1e-27"));
+
+    PointMat B(2, 2);
+    B << complex_mp(0), complex_mp(real_mp(0), real_mp(1)), complex_mp(1), complex_mp(0);
+    BOOST_REQUIRE(ApproximateInverse(B, X, working_digits));
+    BOOST_CHECK(abs(X(0, 0)) < real_mp("1e-27"));
+    BOOST_CHECK(abs(X(0, 1) - complex_mp(1)) < real_mp("1e-27"));
+    BOOST_CHECK(abs(X(1, 0) - complex_mp(real_mp(0), real_mp(-1))) < real_mp("1e-27"));
+    BOOST_CHECK(abs(X(1, 1)) < real_mp("1e-27"));
+}
+
+BOOST_AUTO_TEST_CASE(approximate_inverse_times_the_matrix_is_the_identity_to_working_accuracy)
+{
+    for (int n : {1, 2, 3, 7, 20, 45, 90})
+        for (unsigned digits : {16u, 30u, 100u, 300u})
+        {
+            const PointMat A = WellConditioned(n, digits);
+            PointMat X;
+            BOOST_REQUIRE_MESSAGE(ApproximateInverse(A, X, digits), "n = " << n << " at " << digits << " digits");
+            BOOST_REQUIRE_EQUAL(X.rows(), n);
+            BOOST_REQUIRE_EQUAL(X.cols(), n);
+            // five digits of slack for the size of the entries and the conditioning
+            const real_mp tolerance = pow(real_mp(10), -static_cast<int>(digits) + 5);
+            const real_mp residual = ResidualOfInverse(A, X);
+            BOOST_CHECK_MESSAGE(residual < tolerance, "n = " << n << " at " << digits << " digits: residual " << residual);
+        }
+}
+
+BOOST_AUTO_TEST_CASE(approximate_inverse_exchanges_rows_when_a_pivot_is_zero)
+{
+    // The leading entry is zero, and so is the next one after the first exchange.
+    PointMat A(3, 3), X;
+    A << complex_mp(0), complex_mp(0), complex_mp(2),
+         complex_mp(0), complex_mp(4), complex_mp(1),
+         complex_mp(8), complex_mp(1), complex_mp(3);
+    BOOST_REQUIRE(ApproximateInverse(A, X, working_digits));
+    BOOST_CHECK(ResidualOfInverse(A, X) < real_mp("1e-26"));
+    BOOST_CHECK(abs(X(2, 0) - complex_mp(real_mp(1) / 2)) < real_mp("1e-27"));     // the last row of the inverse is (1/2, 0, 0)
+    BOOST_CHECK(abs(X(2, 1)) < real_mp("1e-27"));
+}
+
+BOOST_AUTO_TEST_CASE(approximate_inverse_of_a_matrix_that_is_exactly_singular_is_not_computed)
+{
+    PointMat X(1, 1);
+    X << complex_mp(7);
+
+    PointMat dependent_rows(2, 2);
+    dependent_rows << complex_mp(1), complex_mp(2), complex_mp(2), complex_mp(4);
+    BOOST_CHECK(!ApproximateInverse(dependent_rows, X, working_digits));
+
+    BOOST_CHECK(!ApproximateInverse(PointMat::Zero(3, 3), X, working_digits));
+
+    PointMat zero_column(3, 3);
+    zero_column << complex_mp(1), complex_mp(0), complex_mp(2),
+                   complex_mp(3), complex_mp(0), complex_mp(4),
+                   complex_mp(5), complex_mp(0), complex_mp(7);
+    BOOST_CHECK(!ApproximateInverse(zero_column, X, working_digits));
+
+    PointMat one_zero(1, 1);
+    one_zero << complex_mp(0);
+    BOOST_CHECK(!ApproximateInverse(one_zero, X, working_digits));
+
+    // and what was handed in to receive the inverse is as it was
+    BOOST_REQUIRE_EQUAL(X.rows(), 1);
+    BOOST_CHECK(X(0, 0) == complex_mp(7));
+}
+
+BOOST_AUTO_TEST_CASE(approximate_inverse_of_a_matrix_with_an_entry_that_is_not_finite_is_not_computed)
+{
+    PointMat X;
+    for (double bad : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity()})
+    {
+        PointMat A = WellConditioned(3, working_digits);
+        A(1, 2) = complex_mp(real_mp(bad), real_mp(1));
+        BOOST_CHECK(!ApproximateInverse(A, X, working_digits));
+        A(1, 2) = complex_mp(real_mp(1), real_mp(bad));
+        BOOST_CHECK(!ApproximateInverse(A, X, working_digits));
+    }
+    BOOST_CHECK_EQUAL(X.size(), 0);
+}
+
+BOOST_AUTO_TEST_CASE(approximate_inverse_refuses_a_matrix_that_is_not_square)
+{
+    PointMat X;
+    BOOST_CHECK_THROW(ApproximateInverse(PointMat::Zero(2, 3), X, working_digits), std::invalid_argument);
+    BOOST_CHECK_THROW(ApproximateInverse(PointMat::Zero(3, 1), X, working_digits), std::invalid_argument);
+    BOOST_CHECK_THROW(ApproximateInverse(PointMat::Zero(0, 2), X, working_digits), std::invalid_argument);
+}
+
+BOOST_AUTO_TEST_CASE(approximate_inverse_of_a_matrix_without_entries_is_one_without_entries)
+{
+    PointMat X(2, 2);
+    BOOST_CHECK(ApproximateInverse(PointMat(0, 0), X, working_digits));
+    BOOST_CHECK_EQUAL(X.rows(), 0);
+    BOOST_CHECK_EQUAL(X.cols(), 0);
+}
+
+BOOST_AUTO_TEST_CASE(approximate_inverse_is_computed_at_the_digits_asked_for)
+{
+    // the matrix at 30 digits, the inverse asked for at 30, at 90, and at the thread's precision
+    const PointMat A = WellConditioned(4, 30);
+    PointMat at_30, at_90, at_thread;
+    BOOST_REQUIRE(ApproximateInverse(A, at_30, 30));
+    BOOST_REQUIRE(ApproximateInverse(A, at_90, 90));
+    BOOST_REQUIRE(ApproximateInverse(A, at_thread, 0));
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 4; ++j)
+        {
+            BOOST_CHECK_EQUAL(at_30(i, j).precision(), 30u);
+            BOOST_CHECK_EQUAL(at_90(i, j).precision(), 90u);
+            BOOST_CHECK_EQUAL(at_thread(i, j).precision(), working_digits);
+        }
+    // the matrix is what it is at any precision, and its inverse at 90 digits is good to 90
+    BOOST_CHECK(ResidualOfInverse(A, at_30) < real_mp("1e-26"));
+    BOOST_CHECK(ResidualOfInverse(A, at_90) < real_mp("1e-86"));
+    BOOST_CHECK(ResidualOfInverse(A, at_30) > real_mp("1e-40"));        // and at 30 digits it is not
+
+    // a matrix held at 90 digits, inverted at 30
+    const PointMat fine = WellConditioned(4, 90);
+    PointMat coarse_inverse;
+    BOOST_REQUIRE(ApproximateInverse(fine, coarse_inverse, 30));
+    BOOST_CHECK_EQUAL(coarse_inverse(2, 1).precision(), 30u);
+    BOOST_CHECK(ResidualOfInverse(fine, coarse_inverse) < real_mp("1e-26"));
+
+    BOOST_CHECK_EQUAL(bertini::ThreadPrecision(), working_digits);
+    BOOST_CHECK_EQUAL(bertini::DefaultPrecision(), working_digits);
+}
+
+BOOST_AUTO_TEST_CASE(approximate_inverse_of_an_ill_conditioned_matrix_gains_from_precision)
+{
+    // The 8 by 8 Hilbert matrix, 1 / (i + j + 1), has condition number about 1.5e10, and its
+    // inverse has integer entries: 64 in the corner and 176679360 as the largest but one... the
+    // corner is enough.  At 16 digits a few digits survive; at 100, about ninety.
+    for (unsigned digits : {16u, 100u})
+    {
+        PointMat H(8, 8), X;
+        for (int i = 0; i < 8; ++i)
+            for (int j = 0; j < 8; ++j)
+                H(i, j) = PointAt(Q(1, i + j + 1), 0, digits);
+        BOOST_REQUIRE(ApproximateInverse(H, X, digits));
+        const real_mp error = abs(X(0, 0) - complex_mp(64));
+        if (digits == 16)
+        {
+            BOOST_CHECK(error < real_mp("1e-2"));
+            BOOST_CHECK(error > real_mp("1e-14"));
+        }
+        else
+            BOOST_CHECK(error < real_mp("1e-80"));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(approximate_inverse_may_be_written_over_the_matrix_and_leaves_it_alone_otherwise)
+{
+    const PointMat original = WellConditioned(5, working_digits);
+    PointMat A = original, X;
+    BOOST_REQUIRE(ApproximateInverse(A, X, working_digits));
+    for (int i = 0; i < 5; ++i)
+        for (int j = 0; j < 5; ++j)
+            BOOST_CHECK(A(i, j) == original(i, j));
+
+    BOOST_REQUIRE(ApproximateInverse(A, A, working_digits));       // the inverse written over the matrix
+    for (int i = 0; i < 5; ++i)
+        for (int j = 0; j < 5; ++j)
+            BOOST_CHECK(A(i, j) == X(i, j));
+}
+
+BOOST_AUTO_TEST_CASE(approximate_inverse_twice_is_the_matrix_again)
+{
+    const PointMat A = WellConditioned(6, working_digits);
+    PointMat X, back;
+    BOOST_REQUIRE(ApproximateInverse(A, X, working_digits));
+    BOOST_REQUIRE(ApproximateInverse(X, back, working_digits));
+    for (int i = 0; i < 6; ++i)
+        for (int j = 0; j < 6; ++j)
+            BOOST_CHECK(abs(back(i, j) - A(i, j)) < real_mp("1e-24"));
+}
+
 
 BOOST_AUTO_TEST_SUITE_END()

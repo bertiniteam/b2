@@ -90,7 +90,6 @@ simplified.
 #include "bertini2/interval_mp.hpp"
 #include "bertini2/system/system.hpp"
 #include "bertini2/common/config.hpp"
-#include "bertini2/linalg/lu_solver.hpp"
 
 namespace bertini {
 namespace algorithm {
@@ -285,8 +284,17 @@ KrawczykResult<IntervalT> Evaluate(System const& S,
     S.template SetAndReset<IntervalT>(box_at_digits);
     S.JacobianInPlace(J_over_box);
 
-    // From here on the loops are written out, one interval operation after another, so that what
-    // is computed is the expression of Definition 3.3 and no library's rearrangement of it.
+    // Y * JF(X) is the one step that costs n^3 interval operations, and it is handed to the
+    // interval type's own matrix product, which encloses the product of every pair of point
+    // matrices in its factors.  Y enters as a matrix of boxes that are one point each.
+    Mat<IntervalT> Y_boxes(n, n);
+    for (Eigen::Index ii = 0; ii < n; ++ii)
+        for (Eigen::Index jj = 0; jj < n; ++jj)
+            Y_boxes(ii, jj) = IntervalT(Y(ii, jj));
+    const Mat<IntervalT> YJ = MatrixProduct(Y_boxes, J_over_box);
+
+    // The rest is written out as loops, one interval operation after another, so that what is
+    // computed can be read against the expression of Definition 3.3.
     IntervalT zero(0), one(1);
     Precision(zero, digits);
     Precision(one, digits);
@@ -295,12 +303,7 @@ KrawczykResult<IntervalT> Evaluate(System const& S,
     Mat<IntervalT> one_minus_YJ(n, n);
     for (Eigen::Index ii = 0; ii < n; ++ii)
         for (Eigen::Index jj = 0; jj < n; ++jj)
-        {
-            IntervalT entry = (ii == jj) ? one : zero;
-            for (Eigen::Index kk = 0; kk < n; ++kk)
-                entry -= IntervalT(Y(ii, kk)) * J_over_box(kk, jj);
-            one_minus_YJ(ii, jj) = entry;
-        }
+            one_minus_YJ(ii, jj) = ((ii == jj) ? one : zero) - YJ(ii, jj);
 
     // K = c - Y * F(c) + (1 - Y * JF(X)) * (X - c)
     result.image.resize(n);
@@ -442,8 +445,8 @@ KrawczykResult<IntervalT> Krawczyk(System const& S,
 \brief The Krawczyk test of a box, with the customary center and matrix.
 
 The center is the midpoint of the box, exactly.  The matrix is the inverse of the Jacobian at
-the midpoint, computed in point arithmetic at the precision of the box by a partial-pivoting LU
-factorization (Remark 3.5).  Neither needs to be exact for the verdict to be rigorous.
+the midpoint, computed in floating point arithmetic at the precision of the box (Remark 3.5;
+ApproximateInverse).  Neither needs to be exact for the verdict to be rigorous.
 
 \tparam IntervalT the complex interval type of the box (\c complex_iv_mp).
 
@@ -475,8 +478,8 @@ KrawczykResult<IntervalT> Krawczyk(System const& S, Vec<IntervalT> const& box)
     SetThreadPrecision(digits);
 
     // The exact midpoint is the center, and it is in the box.  The point the Jacobian is inverted
-    // at is the midpoint at the working precision: the LU wants one precision throughout, and Y
-    // need not be exact.
+    // at is the midpoint at the working precision: the system takes its precision from the point,
+    // and Y need not be exact.
     Vec<PointT> center(n), working_center(n);
     for (Eigen::Index ii = 0; ii < n; ++ii)
     {
@@ -489,26 +492,13 @@ KrawczykResult<IntervalT> Krawczyk(System const& S, Vec<IntervalT> const& box)
     S.template SetAndReset<PointT>(working_center);
     S.JacobianInPlace(J_at_center);
 
-    linalg::PartialPivLU<PointT> lu;
-    lu.ChangeSize(static_cast<unsigned>(n));
-    if (lu.Factor(J_at_center) != MatrixSuccessCode::Success)
+    // The point type's own approximate inverse, found by the type of the matrix.
+    Mat<PointT> Y;
+    if (!ApproximateInverse(J_at_center, Y, digits))
     {
         KrawczykResult<IntervalT> result = krawczyk_detail::NothingEvaluated<IntervalT>();
         result.code = SuccessCode::MatrixSolveFailure;
         return result;
-    }
-
-    Mat<PointT> Y(n, n);
-    Vec<PointT> unit(n), column(n);
-    for (Eigen::Index jj = 0; jj < n; ++jj)
-    {
-        for (Eigen::Index ii = 0; ii < n; ++ii)
-        {
-            unit(ii) = PointT(ii == jj ? 1 : 0);
-            Precision(unit(ii), digits);
-        }
-        lu.Solve(unit, column);
-        Y.col(jj) = column;
     }
 
     return krawczyk_detail::Evaluate(S, box, center, Y);

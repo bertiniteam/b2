@@ -622,7 +622,7 @@ namespace bertini{
     }
 
     // The live segment only: an operation in the frozen prologue acts on constants, and a constant
-    // is one value on whichever branch it is.  See ADR-0083 for why the certificate needs this.
+    // is one value on whichever branch it is.  See ADR-0084 for why the certificate needs this.
     bool SLPProgram::HasBranchCutOperation() const
     {
         return TapeHasOperationIn(instructions_, first_live_instruction_, Power | Log | Sqrt | Asin | Acos | Atan);

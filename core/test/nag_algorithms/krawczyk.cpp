@@ -603,6 +603,83 @@ BOOST_AUTO_TEST_CASE(a_linear_system_with_its_exact_inverse_returns_the_root_as_
     BOOST_CHECK(result.image(1) == complex_iv_mp(C(4.5)));
 }
 
+BOOST_AUTO_TEST_CASE(the_matrix_multiplies_the_jacobian_from_the_left)
+{
+    // A = [2 1; 0 3] and Y = [1 0; 1 1] do not commute, and Y is not symmetric:
+    //   Y A = [2 1; 2 4],   1 - Y A = [-1 -1; -2 -3],   largest row sum 5.
+    // On the box [-1/8, 1/8]^2 (both parts) with center 0, where F(c) = 0:
+    //   K_1 = -X_1 - X_2 has half-width 1/4,   K_2 = -2 X_1 - 3 X_2 has half-width 5/8.
+    // With A Y in place of Y A the first half-width would be 3/8; with Y transposed the two
+    // half-widths would be 5/8 and 1/4.
+    const System sys = Parse("function f1, f2; variable_group x, y; f1 = 2*x + y; f2 = 3*y;");
+    const auto box = Box({Rect(-0.125, 0.125, -0.125, 0.125), Rect(-0.125, 0.125, -0.125, 0.125)});
+    const auto result = Krawczyk(sys, box, Point({C(0), C(0)}), Matrix2(C(1), C(0), C(1), C(1)));
+
+    BOOST_CHECK(result.verdict == KrawczykVerdict::Undecided);
+    BOOST_CHECK(result.contraction_bound > real_mp("7.0710678"));      // 5 sqrt(2)
+    BOOST_CHECK(result.contraction_bound < real_mp("7.0710679"));
+    BOOST_REQUIRE_EQUAL(result.image.size(), 2);
+    for (auto const& part : {result.image(0).real(), result.image(0).imag()})
+    {
+        BOOST_CHECK(contains(part, mpq_rational(1, 4)));
+        BOOST_CHECK(contains(part, mpq_rational(-1, 4)));
+        BOOST_CHECK(rad(part) < real_mp("0.2500001"));
+    }
+    for (auto const& part : {result.image(1).real(), result.image(1).imag()})
+    {
+        BOOST_CHECK(contains(part, mpq_rational(5, 8)));
+        BOOST_CHECK(contains(part, mpq_rational(-5, 8)));
+        BOOST_CHECK(rad(part) < real_mp("0.6250001"));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(a_system_of_thirty_five_equations_certifies_its_root_and_an_empty_box)
+{
+    // f_i = x_i^2 + x_{i+1} - c_i, indices cyclic, with the root p_i = (2 i + 3) / (i + 2) and
+    // c_i = p_i^2 + p_{i+1} written as exact fractions.  The Jacobian at the root has 2 p_i >= 3 on
+    // its diagonal and a single 1 elsewhere in each row.  A product of matrices this size is one
+    // FLINT multiplies differently from a small one.
+    const int n = 35;
+    auto p = [n](int i) { i %= n; return mpq_rational(2 * i + 3, i + 2); };
+    // Two-digit names throughout: the classic parser does not accept x10 after x1.
+    auto name = [](char letter, int i) { return std::string(1, letter) + (i < 10 ? "0" : "") + std::to_string(i); };
+    std::stringstream text;
+    text << "function ";
+    for (int i = 0; i < n; ++i)
+        text << name('f', i) << (i + 1 < n ? ", " : "; ");
+    text << "variable_group ";
+    for (int i = 0; i < n; ++i)
+        text << name('x', i) << (i + 1 < n ? ", " : "; ");
+    for (int i = 0; i < n; ++i)
+    {
+        const mpq_rational c = p(i) * p(i) + p(i + 1);
+        text << name('f', i) << " = " << name('x', i) << "^2 + " << name('x', (i + 1) % n) << " - " << numerator(c) << "/" << denominator(c) << "; ";
+    }
+    const System sys = Parse(text.str());
+
+    std::vector<complex_iv_mp> around_the_root, beside_the_root;
+    for (int i = 0; i < n; ++i)
+    {
+        const real_mp root = real_mp(numerator(p(i))) / real_mp(denominator(p(i)));
+        around_the_root.push_back(Around(complex_mp(root + real_mp("3e-13")), real_mp("1e-12")));
+        beside_the_root.push_back(Around(complex_mp(root + real_mp("1e-3")), real_mp("1e-6")));
+    }
+
+    const auto certified = Krawczyk(sys, Box(around_the_root));
+    BOOST_CHECK(certified.code == SuccessCode::Success);
+    BOOST_CHECK(certified.verdict == KrawczykVerdict::UniqueRoot);
+    BOOST_CHECK(certified.contraction_bound < real_mp("1e-10"));
+    BOOST_REQUIRE_EQUAL(certified.image.size(), n);
+    for (int i = 0; i < n; ++i)
+    {
+        BOOST_CHECK(Holds(certified.image(i), p(i)));
+        BOOST_CHECK(rad(certified.image(i).real()) < real_mp("1e-20"));
+    }
+
+    const auto empty = Krawczyk(sys, Box(beside_the_root));
+    BOOST_CHECK(empty.verdict == KrawczykVerdict::NoRoot);
+}
+
 
 // ======== what the test must never do ========
 
