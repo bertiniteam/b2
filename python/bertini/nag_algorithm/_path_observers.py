@@ -226,10 +226,12 @@ class Path:
 
     @property
     def solution(self):
+        """The path's endpoint in your coordinates; empty if it reached none."""
         return self._solver._path_solution(self.index, True)
 
     @property
     def metadata(self):
+        """The path's metadata, as in ``solver.solution_metadata()``."""
         return self._solver.solution_metadata()[self.index]
 
     @property
@@ -240,6 +242,7 @@ class Path:
 
     @property
     def attempts(self):
+        """Every attempt at the path that has observers stored, oldest first."""
         return [Attempt(self._solver, self.index, k)
                 for k in range(self._solver._num_path_attempts(self.index))]
 
