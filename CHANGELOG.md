@@ -67,9 +67,9 @@ _______________________________________________________________________________
 
 _______________________________________________________________________________
 
-## [4.1.0] - unreleased
+## [5.0.0] - unreleased
 
-The arm64 macOS wheels move to macOS 15, and the fixes made since 4.0.0.
+A major version, because code written for 4.0 can behave differently: recording is off until you turn it on, so a killed run resumes only if it was being recorded; `newton_refine` measures its tolerance relative to the size of the point; and `final_tolerance` bounds the error of the solution you receive.  Also, the arm64 macOS wheels move to macOS 15.
 
 ### Added
 
@@ -99,11 +99,11 @@ The arm64 macOS wheels move to macOS 15, and the fixes made since 4.0.0.
 
 ### Deprecated
 
-- `DeriveSolveSeed()` is `AdvanceSolveSeed()`, and in Python `bertini.random.derive_solve_seed()` is `advance_solve_seed()` (#518).  "Derive" read as a derivative; the function advances the solve-seed chain one step and returns its new seed.  The old names still work, the C++ one marked `[[deprecated]]` and the Python one warning with a `DeprecationWarning`, and are removed in 5.0.
+- `DeriveSolveSeed()` is `AdvanceSolveSeed()`, and in Python `bertini.random.derive_solve_seed()` is `advance_solve_seed()` (#518).  "Derive" read as a derivative; the function advances the solve-seed chain one step and returns its new seed.  The old names still work, the C++ one marked `[[deprecated]]` and the Python one warning with a `DeprecationWarning`, and are removed in 6.0.
 
 ### Removed
 
-- Intel macOS wheels (ADR-0080).  b2 4.1 is not built or tested for Intel Macs; the 4.0.x Intel wheels stay on PyPI.  Homebrew, whose libraries the macOS wheels bundle, no longer provides prebuilt current versions for Intel Macs, so every Intel build compiled its dependencies from source, and the Intel wheels required macOS 15 regardless, which left out the older machines they were meant for.
+- Intel macOS wheels (ADR-0080).  b2 5.0 is not built or tested for Intel Macs; the 4.0.x Intel wheels stay on PyPI.  Homebrew, whose libraries the macOS wheels bundle, no longer provides prebuilt current versions for Intel Macs, so every Intel build compiled its dependencies from source, and the Intel wheels required macOS 15 regardless, which left out the older machines they were meant for.
 - The thread's `std::mt19937` engine and `ThreadEngine()` (ADR-0077).  Every draw comes from the `b2rand/1` draw stream (ADR-0044), and nothing in the library drew from the engine, so no result changes; a second piece of random state was a trap for anyone saving the state.
 
 ### Fixed

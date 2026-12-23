@@ -70,7 +70,7 @@ constexpr unsigned BehaviorNumber = 1;
 
 Recall promises what THIS build would have computed, so an answer from another version, or from
 before a change in behavior, is another ask's answer (#420).
-\return The text, e.g. "4.1.0/1".
+\return The text, e.g. "5.0.0/1".
 */
 std::string ComputedBy();
 
