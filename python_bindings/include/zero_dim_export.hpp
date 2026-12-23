@@ -709,6 +709,16 @@ MakeUserStartSystem(System const& target, boost::python::list const& start_point
     return std::make_shared<start_system::User>(target, solns);
 }
 
+// __init__ for a User start system: build it, and keep the Python target alive as long as it (#510).
+// By hand, because with_custodian_and_ward does not work with make_constructor, whose arguments are offset.
+inline void InitUserStartSystem(boost::python::object self, boost::python::object target,
+                                boost::python::list start_points)
+{
+    boost::python::make_constructor(&MakeUserStartSystem)(self, target, start_points);
+    if (!boost::python::objects::make_nurse_and_patient(self.ptr(), target.ptr()))
+        boost::python::throw_error_already_set();
+}
+
 // Register the User start system once (it is not tracker-specific).
 inline void ExportUserStartSystem(){
     class_<start_system::User, std::shared_ptr<start_system::User>, boost::noncopyable>(
@@ -717,7 +727,7 @@ inline void ExportUserStartSystem(){
         "from an earlier solve), to be tracked through a homotopy you constructed.  Built for you "
         "by nag_algorithm.user_homotopy(...).",
         no_init)
-        .def("__init__", make_constructor(&MakeUserStartSystem),
+        .def("__init__", &InitUserStartSystem, (arg("self"), arg("target_system"), arg("start_points")),
             "UserStartSystem(target_system, start_points): start_points is a list of vectors.")
         .def("num_start_points", &start_system::User::NumStartPoints)
         ;
