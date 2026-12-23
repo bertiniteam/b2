@@ -138,21 +138,7 @@ namespace bertini{
 
         private:
             // resolve overloads for refining a point.
-            template <typename T>
-            using Refine3_ptr = SuccessCode (TrackerT::*)(Vec<T>&, Vec<T> const&, T const&) const;
-            template <typename T>
-            static Refine3_ptr<T> return_Refine3_ptr()
-            {
-                return &TrackerT::template Refine<T>;
-            };
 
-            template <typename ComplexT>
-            using Refine4_ptr = SuccessCode (TrackerT::*)(Vec<ComplexT>&, Vec<ComplexT> const&, ComplexT const&, double const&, unsigned) const;
-            template <typename ComplexT>
-            static Refine4_ptr<ComplexT> return_Refine4_ptr()
-            {
-                return &TrackerT::template Refine<ComplexT>;
-            };
 
 
         };// AMPTrackerVisitor class
@@ -173,21 +159,7 @@ namespace bertini{
 
         private:
             // resolve overloads for refining a point.
-            template <typename T>
-            using Refine3_ptr = SuccessCode (TrackerT::*)(Vec<T>&, Vec<T> const&, T const&) const;
-            template <typename T>
-            static Refine3_ptr<T> return_Refine3_ptr()
-            {
-                return &TrackerT::template Refine<T>;
-            };
 
-            template <typename ComplexT>
-            using Refine4_ptr = SuccessCode (TrackerT::*)(Vec<ComplexT>&, Vec<ComplexT> const&, ComplexT const&, double const&, unsigned) const;
-            template <typename ComplexT>
-            static Refine4_ptr<ComplexT> return_Refine4_ptr()
-            {
-                return &TrackerT::template Refine<ComplexT>;
-            };
 
 
         };// FixedDoubleTrackerVisitor class
@@ -208,21 +180,7 @@ namespace bertini{
 
         private:
             // resolve overloads for refining a point.
-            template <typename T>
-            using Refine3_ptr = SuccessCode (TrackerT::*)(Vec<T>&, Vec<T> const&, T const&) const;
-            template <typename T>
-            static Refine3_ptr<T> return_Refine3_ptr()
-            {
-                return &TrackerT::template Refine<T>;
-            };
 
-            template <typename ComplexT>
-            using Refine4_ptr = SuccessCode (TrackerT::*)(Vec<ComplexT>&, Vec<ComplexT> const&, ComplexT const&, double const&, unsigned) const;
-            template <typename ComplexT>
-            static Refine4_ptr<ComplexT> return_Refine4_ptr()
-            {
-                return &TrackerT::template Refine<ComplexT>;
-            };
 
 
         };// FixedMultipleTrackerVisitor class
@@ -361,18 +319,6 @@ namespace bertini{
             .def("precision_setup", &TrackerT::PrecisionSetup)
             .def("precision_preservation", &TrackerT::PrecisionPreservation, "Turn on or off the preservation of precision.  That is, if this is on (true), then the precision of the final point will be the precision of the start point.  Generally, you want to let precision drift, methinks.")
 
-            .def("refine", return_Refine3_ptr<complex_dbl>(),
-                (arg("self"), arg("result"), arg("start_point"), arg("time")),
-                "refine a point using this tracker, from `start_point`, at fixed `time`.  returns a success code, computed refined point is in `result`.")
-            .def("refine", return_Refine3_ptr<complex_mp>(),
-                (arg("self"), arg("result"), arg("start_point"), arg("time")),
-                "refine a point using this tracker, from `start_point`, at fixed `time`.  returns a success code, computed refined point is in `result`.")
-            .def("refine", return_Refine4_ptr<complex_dbl>(),
-                (arg("self"), arg("result"), arg("start_point"), arg("time"), arg("tolerance"), arg("max_iterations")),
-                "refine a point using this tracker, from `start_point`, at fixed `time`.  returns a success code, computed refined point is in `result`.")
-            .def("refine", return_Refine4_ptr<complex_mp>(),
-                (arg("self"), arg("result"), arg("start_point"), arg("time"), arg("tolerance"), arg("max_iterations")),
-                "refine a point using this tracker, from `start_point`, at fixed `time`.  returns a success code, computed refined point is in `result`.")
             ;
         }
 
@@ -382,13 +328,7 @@ namespace bertini{
         void FixedDoubleTrackerVisitor<TrackerT>::visit(PyClass& cl) const
         {
             cl
-            .def("refine", return_Refine3_ptr<complex_dbl>(),
-                (arg("self"), arg("result"), arg("start_point"), arg("time")),
-                "refine a point using this tracker, from `start_point`, at fixed `time`.  returns a success code, computed refined point is in `result`.")
 
-            .def("refine", return_Refine4_ptr<complex_dbl>(),
-                (arg("self"), arg("result"), arg("start_point"), arg("time"), arg("tolerance"), arg("max_iterations")),
-                "refine a point using this tracker, from `start_point`, at fixed `time`.  returns a success code, computed refined point is in `result`.")
             ;
         }
 
@@ -398,13 +338,7 @@ namespace bertini{
         void FixedMultipleTrackerVisitor<TrackerT>::visit(PyClass& cl) const
         {
             cl
-            .def("refine", return_Refine3_ptr<complex_mp>(),
-                (arg("self"), arg("result"), arg("start_point"), arg("time")),
-                "refine a point using this tracker, from `start_point`, at fixed `time`.  returns a success code, computed refined point is in `result`.")
 
-            .def("refine", return_Refine4_ptr<complex_mp>(),
-                (arg("self"), arg("result"), arg("start_point"), arg("time"), arg("tolerance"), arg("max_iterations")),
-                "refine a point using this tracker, from `start_point`, at fixed `time`.  returns a success code, computed refined point is in `result`.")
             ;
         }
 

@@ -18,6 +18,7 @@
 #include "newton_refine_export.hpp"
 
 #include "bertini2/nag_algorithms/newton_refine.hpp"
+#include "bertini2/records/refinement_recording.hpp"
 #include "bertini2/system/system.hpp"
 
 namespace bertini {
@@ -25,28 +26,25 @@ namespace python {
 
 namespace {
 
-// ADR-0001: the scalar time is taken BY VALUE (never const& adjacent to an
-// eigenpy-converted vector), and the refined point is RETURNED rather than
-// written through a writable Ref.
-boost::python::tuple NewtonRefineAtTime(bertini::System const& sys,
-                                        Vec<complex_mp> const& start,
-                                        double tolerance,
-                                        unsigned max_iterations,
-                                        complex_mp time)
+// (point, code, achieved, iterations, step_norms, precision, function_residual, run id): the raw
+// material of bertini.NewtonRefineResult.  The time is taken by value (ADR-0001).
+template <typename ComplexT>
+boost::python::tuple Refine(bertini::System const& sys, Vec<ComplexT> const& start, double tolerance,
+                            unsigned max_iterations, ComplexT time, std::string const& directory,
+                            std::string const& start_ref)
 {
-    auto result = bertini::algorithm::NewtonRefine(sys, start, tolerance,
-                                                   max_iterations, time);
-    return boost::python::make_tuple(result.point, result.code,
-                                     result.achieved, result.iterations);
-}
-
-boost::python::tuple NewtonRefineAutonomous(bertini::System const& sys,
-                                            Vec<complex_mp> const& start,
-                                            double tolerance,
-                                            unsigned max_iterations)
-{
-    return NewtonRefineAtTime(sys, start, tolerance, max_iterations,
-                              complex_mp(0));
+    auto const result = bertini::algorithm::NewtonRefine(sys, start, tolerance, max_iterations, time);
+    std::string run;
+    if (!directory.empty())
+        run = records::RecordRefinement(*records::OutputDirectory::Shared(directory), sys, start, tolerance,
+                                        max_iterations, time, result,
+                                        start_ref.empty() ? boost::json::object{}
+                                                          : boost::json::parse(start_ref).as_object());
+    boost::python::list step_norms;
+    for (auto const s : result.step_norms)
+        step_norms.append(s);
+    return boost::python::make_tuple(result.point, result.code, result.achieved, result.iterations,
+                                     step_norms, result.precision, result.function_residual, run);
 }
 
 } // namespace
@@ -54,21 +52,17 @@ boost::python::tuple NewtonRefineAutonomous(bertini::System const& sys,
 
 void ExportNewtonRefine()
 {
-    boost::python::def(
-        "newton_refine", &NewtonRefineAutonomous,
-        "newton_refine(system, start, tolerance, max_iterations) -> (point, code, achieved, iterations)\n\n"
-        "Standalone Newton refinement of a point against a SQUARE system -- no tracker.\n"
-        "Iterates full Newton steps until consecutive approximations agree to `tolerance`\n"
-        "in the infinity norm, at the precision of the supplied system and point.\n\n"
-        "The intended customers are DEFLATED systems at singular points: deflation\n"
-        "restores quadratic convergence exactly where the plain system cannot converge.\n"
-        "Overdetermined systems raise with instructions to square by randomization.\n\n"
-        "Returns (refined point, SuccessCode, achieved step norm, iterations taken).");
-
-    boost::python::def(
-        "newton_refine", &NewtonRefineAtTime,
-        "newton_refine(system, start, tolerance, max_iterations, time) -> (point, code, achieved, iterations)\n\n"
-        "As newton_refine/4, for a system with a path variable, evaluated at `time`.");
+    using boost::python::arg;
+    char const* const doc =
+        "The native half of bertini.newton_refine and of a tracker's refine: refine `start` against "
+        "a square system, and record it in `directory` unless that is empty.  Returns (point, code, "
+        "achieved, iterations, step_norms, precision, function_residual, run id).";
+    boost::python::def("newton_refine", &Refine<complex_dbl>,
+        (arg("system"), arg("start"), arg("tolerance"), arg("max_iterations"), arg("time"),
+         arg("directory") = "", arg("start_ref") = ""), doc);
+    boost::python::def("newton_refine", &Refine<complex_mp>,
+        (arg("system"), arg("start"), arg("tolerance"), arg("max_iterations"), arg("time"),
+         arg("directory") = "", arg("start_ref") = ""), doc);
 }
 
 } // namespace python

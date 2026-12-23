@@ -190,6 +190,18 @@ reads honestly: what is here is done):
   path still reads `"status":"success"`, because it tracked without incident; what the
   solver cannot vouch for is that it ended on the branch it set out along.
 
+- **`refine`** — one refined point, the only payload of a run whose `op` is `refine`:
+  `{"kind":"refine", "run":<run id>, "index":0, "status":"success"|"failed",
+    "success_code":int, "success_code_name":<string>, "endpoint":[...], "endpoint_user":[...],
+    "step_norms":[<decimal string>,...], "accuracy_estimate_user_coords":<decimal string>,
+    "precision_digits":n, "function_residual":<decimal string>, "start":<provenance>}`
+  `step_norms` holds the size of every Newton step, in order; its decay is the order of
+  convergence.  Fields that also occur in a `path` record mean what they mean there, and a
+  refined point is cited like any other, as `{run, 0}`.  The run's ask is `{"op":"refine",
+  "method":"newton", "system":<digest>, "start":<digest of the start point>, "time":...,
+  "tolerance":..., "max_iterations":...}`, with no seed, because nothing is drawn.  `method`
+  leaves room for others (Gauss-Newton).
+
 - **`midpath`** — one run's endgame-boundary crossing check:
   `{"kind":"midpath", "run":<run id>, "passed":bool,
     "num_crossings_detected":n, "num_resolve_attempts":n,

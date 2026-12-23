@@ -898,3 +898,43 @@ def test_retrack_says_what_is_missing(tmp_path):
         journal.write_text(journal.read_text().replace('"start_points"', '"unknown"'))
     with pytest.raises(ValueError, match='before start points were kept'):
         pb.records.retrack(r)
+
+
+# --- refinements are recorded too (#503) --------------------------------------------------
+
+def test_a_refinement_is_recorded_and_belongs_to_the_chain(ambient_records):
+    sys = circle_line()
+    solved = pb.solve(sys, seed=42)
+    r = pb.newton_refine(sys, solved.solutions[0], tolerance=1e-25)
+    assert r.run_id and r.point.provenance == {'run': r.run_id, 'index': 0}
+
+    (rec,) = [x for x in pb.records._scan_results(run=r.run_id) if x['kind'] == 'refine']
+    assert [float(s) for s in rec['step_norms']] == r.step_norms
+    assert rec['success_code_name'] == 'Success' and rec['precision_digits'] == r.precision
+    header = next(x for x in pb.records._scan_history() if x.get('run') == r.run_id)
+    assert header['op'] == 'refine' and 'seed' not in header['ask']
+    assert pb.records.load_system(header['ask']['system']).is_same(sys)
+
+    # the walk back passes through the refinement to the solve, and to its start system
+    hops = pb.provenance(r.point)
+    assert [h.get('run') for h in hops[:2]] == [r.run_id, solved.run_id]
+    assert hops[-1]['kind'] == 'start_label'
+    (cold,) = pb.solutions_of(r.run_id)
+    assert (np.asarray(cold) == np.asarray(r.point)).all()
+
+    # the same question is one run, and says nothing twice
+    before = sum(1 for x in pb.records._scan_history())
+    assert pb.newton_refine(sys, solved.solutions[0], tolerance=1e-25).run_id == r.run_id
+    assert sum(1 for x in pb.records._scan_history()) == before
+    assert pb.newton_refine(sys, solved.solutions[0], tolerance=1e-24).run_id != r.run_id
+    with pytest.raises(ValueError, match='refinement'):
+        pb.records.retrack(r.run_id)
+
+
+def test_a_refinement_records_nothing_unless_asked(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    r = pb.newton_refine(circle_line(), [0.7, 0.7], tolerance=1e-25)
+    assert r.run_id == '' and r.point.provenance is None
+    assert list(tmp_path.iterdir()) == []
+    r = pb.newton_refine(circle_line(), [0.7, 0.7], tolerance=1e-25, directory=str(tmp_path / 'd'))
+    assert pb.provenance(r.point, directory=tmp_path / 'd')[-1]['kind'] == 'given_ref'

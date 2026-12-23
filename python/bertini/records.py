@@ -127,6 +127,19 @@ def refresh_index(directory=None):
     return str(_Path(out.root()) / 'INDEX.txt')
 
 
+def _where(directory=None):
+    """Where a computation records, given its ``directory=`` argument; None for nowhere."""
+    if _switched_off:
+        return None
+    if directory is not None:
+        return str(directory)
+    return records_dir() if recording() else None
+
+
+# the results records that hold a computed point: a tracked path, and a refined point
+_POINT_KINDS = ('path', 'refine')
+
+
 def _directory(path=None):
     """The bound OutputDirectory writer (the single C++ implementation) at `path`."""
     from bertini._pybertini.records import OutputDirectory
@@ -497,12 +510,7 @@ def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, 
     # precision model.  A string precision is the deprecated old model alias (warns).
     mptype = _nag._precision_model(mptype, precision)
 
-    if _switched_off:
-        where = None
-    elif directory is not None:
-        where = str(directory)
-    else:
-        where = records_dir() if recording() else None
+    where = _where(directory)
     if homotopy is not None:
         zd = _chained_solver(system, homotopy, start, where, mptype=mptype, endgame=endgame)
     else:
@@ -634,7 +642,7 @@ def solutions_of(run, directory=None, status='success'):
     from bertini.multiprec import complex_mp
     tracks = {}
     for rec in _scan_results(directory, run=run):
-        if rec.get('kind') == 'path' and 'index' in rec:
+        if rec.get('kind') in _POINT_KINDS and 'index' in rec:
             tracks[int(rec['index'])] = rec      # newest wins per index
     points = []
     for index in sorted(tracks):
@@ -663,7 +671,7 @@ def provenance(point, directory=None):
         raise ValueError("provenance needs a point with {'run', 'index'}")
     tracks = {}
     for rec in _scan_results(directory):
-        if rec.get('kind') == 'path' and 'run' in rec and 'index' in rec:
+        if rec.get('kind') in _POINT_KINDS and 'run' in rec and 'index' in rec:
             tracks[(str(rec['run']), int(rec['index']))] = rec
     hops = []
     current = {'run': str(ref['run']), 'index': int(ref['index'])}
@@ -826,7 +834,7 @@ def provenance_graph(directory=None, runs=None):
     wanted = set(runs) if runs is not None else None
     graph = nx.DiGraph()
     for rec in _scan_results(directory):
-        if rec.get('kind') != 'path' or 'run' not in rec or 'index' not in rec:
+        if rec.get('kind') not in _POINT_KINDS or 'run' not in rec or 'index' not in rec:
             continue
         run_id = str(rec['run'])
         if wanted is not None and run_id not in wanted:
@@ -1047,6 +1055,9 @@ def _solver_for_run(run, directory):
                    if rec.get('kind') == 'run' and rec.get('run') == run), None)
     if header is None:
         raise KeyError('no run %r is recorded in %s' % (run, root))
+    if header.get('op') == 'refine':
+        raise ValueError('run %s is a refinement, not a solve: load_system(ask["system"]) and '
+                         'newton_refine repeat it' % run)
     if not header.get('start_points'):
         raise ValueError('run %s was recorded before start points were kept, so it cannot be '
                          'tracked again from its records' % run)
@@ -1163,7 +1174,7 @@ def load(name=None, directory=None):
         if run_id not in loaded_runs:
             loaded_runs.add(run_id)
             for rec in _scan_results(directory, run=run_id):
-                if rec.get('kind') == 'path' and 'index' in rec:
+                if rec.get('kind') in _POINT_KINDS and 'index' in rec:
                     paths[(run_id, int(rec['index']))] = rec
         return paths.get((run_id, index))
 
@@ -1185,8 +1196,9 @@ def load(name=None, directory=None):
             # the recorded verdict, verbatim: success / diverged / failed -- a
             # diverged (truncated-near-infinity) path is an answer, not a failure
             point['status'] = payload.get('status', 'success')
-            if 'endgame_success_code_name' in payload:
-                point['outcome'] = payload['endgame_success_code_name']
+            outcome = payload.get('endgame_success_code_name') or payload.get('success_code_name')
+            if outcome:
+                point['outcome'] = outcome
             # prefer the endpoint in USER coordinates (with the user's variable
             # names, from the run header); fall back to the internal endpoint
             endpoint = payload.get('endpoint_user') or payload.get('endpoint') or []

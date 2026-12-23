@@ -32,39 +32,56 @@ autonomous System that no tracker is configured around.  Overdetermined systems 
 refused with an instructive message -- square them by randomization first, as the
 tracking layer does.
 
-Evaluation runs at the precision of the supplied system and point; lift both before
-calling to sharpen beyond their current precision.
+The iteration itself is the trackers' (trackers/newton_iteration.hpp).  It runs at the precision
+of the supplied point; lift the point before calling to sharpen beyond its current precision.
 */
 
 #pragma once
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <sstream>
+#include <stdexcept>
+#include <vector>
+
 #include "bertini2/system/system.hpp"
 #include "bertini2/common/config.hpp"
 #include "bertini2/linalg/lu_solver.hpp"
+#include "bertini2/trackers/newton_iteration.hpp"
 
 namespace bertini {
 namespace algorithm {
 
 /**
-\brief The outcome of a standalone Newton refinement.
+\brief The outcome of refining a point.
+
+Shaped for any iteration that refines a point by steps, Gauss-Newton included (#544): nothing in
+it says the system was square.
 
 \tparam ComplexT the complex number type the refinement ran in.
 */
 template <typename ComplexT>
 struct NewtonRefineResult
 {
-    SuccessCode code;  ///< Success when the step norm reached the tolerance; FailedToConverge or MatrixSolveFailure otherwise.
-    Vec<ComplexT> point;         ///< The refined point (the best iterate reached, even on failure).
-    NumErrorT achieved;          ///< Infinity norm of the last Newton step -- the consecutive-approximation agreement actually achieved.
-    unsigned iterations;         ///< Number of Newton iterations taken.
+    SuccessCode code = SuccessCode::NeverStarted;  ///< Success when a step came within the tolerance; FailedToConverge or MatrixSolveFailure otherwise.
+    Vec<ComplexT> point;                 ///< The refined point (the last iterate, even on failure).
+    NumErrorT achieved = -1;             ///< The size of the last step, but never less than the working precision can show; -1 when no step was taken.
+    unsigned iterations = 0;             ///< How many steps were taken.
+    std::vector<NumErrorT> step_norms;   ///< The size of every step, in order, as computed (0 when a step was exactly zero).  Their decay is the order of convergence.
+    unsigned precision = 0;              ///< The digits every step was computed at.
+    NumErrorT function_residual = -1;    ///< Infinity norm of the functions at `point`.  A small step says the iteration stopped moving, this says whether it stopped at a solution.
 };
 
 /**
 \brief Newton-refine a point against a square System, without a tracker.
 
-Iterates full Newton steps until the infinity norm of the step falls at or below
-\p tolerance, or \p max_iterations steps have been taken.  For a system with a path
-variable, evaluation is at time \p time; for an autonomous system \p time is ignored.
+Takes full Newton steps until one is no larger than \p tolerance, or \p max_iterations have been
+taken.  The precision is the point's, throughout.
+
+The size of a step is measured as every accuracy in b2 is: as a difference in the user's
+coordinates (dehomogenized, when the system is homogenized), relative to max(1, the size of the
+point).  So a tolerance of 1e-20 asks for 20 correct digits.
 
 \tparam ComplexT the complex number type to iterate in.
 
@@ -72,12 +89,11 @@ variable, evaluation is at time \p time; for an autonomous system \p time is ign
     (user functions plus patches) equal to \c NumVariables().  Deflated systems are
     the intended customers -- square them by randomization if overdetermined.
 \param start the approximate solution to refine.
-\param tolerance stop when the infinity norm of a Newton step is at or below this.
+\param tolerance stop when the size of a Newton step is at or below this.
 \param max_iterations refuse to iterate more than this many times.
 \param time the path-variable value for non-autonomous systems; ignored otherwise.
 
-\return a NewtonRefineResult carrying the refined point, the achieved step norm,
-    the iteration count, and the SuccessCode.
+\return a NewtonRefineResult carrying the refined point and how it was reached.
 
 \throws std::runtime_error if the system is not square, with a message saying how
     to square it.
@@ -108,8 +124,9 @@ NewtonRefineResult<ComplexT> NewtonRefine(System const& S,
         throw std::runtime_error(ss.str());
     }
 
-    NewtonRefineResult<ComplexT> result{SuccessCode::FailedToConverge,
-                                        start, static_cast<NumErrorT>(-1), 0};
+    NewtonRefineResult<ComplexT> result;
+    result.point = start;
+    result.precision = Precision(start);
 
     Vec<ComplexT> f(n_funcs);
     Mat<ComplexT> J(n_funcs, n_vars);
@@ -119,32 +136,53 @@ NewtonRefineResult<ComplexT> NewtonRefine(System const& S,
                                                     // without this, Factor/Solve run
                                                     // over a 0-dimensional system
 
-    for (unsigned it = 0; it < max_iterations; ++it)
+    auto const move_to = [&](Vec<ComplexT> const& x)
     {
         if (S.HavePathVariable())
-            S.SetAndReset(result.point, time);
+            S.SetAndReset(x, time);
         else
-            S.SetAndReset(result.point);
-        S.EvalInPlace(f);
-        S.JacobianInPlace(J);
+            S.SetAndReset(x);
+    };
 
-        if (lu.Factor(J) != MatrixSuccessCode::Success)
-        {
-            result.code = SuccessCode::MatrixSolveFailure;
-            return result;
-        }
-        lu.Solve(f, step);          // step = +J^{-1} f = -(Newton step)
-        result.point -= step;
-        result.iterations = it + 1;
-        result.achieved = static_cast<NumErrorT>(
-            step.template lpNorm<Eigen::Infinity>());
+    bool const projective = !S.HomogenizingVariables().empty();
+    auto const size_of = [](auto const& v) { return static_cast<NumErrorT>(v.template lpNorm<Eigen::Infinity>()); };
+    auto const step_size = [&](Vec<ComplexT> const& taken, Vec<ComplexT> const& x) -> NumErrorT
+    {
+        if (!projective)
+            return size_of(taken) / std::max(NumErrorT(1), size_of(x));
+        Vec<ComplexT> const before = S.DehomogenizePoint(Vec<ComplexT>(x + taken));
+        Vec<ComplexT> const now = S.DehomogenizePoint(x);
+        return size_of(Vec<ComplexT>(now - before)) / std::max(NumErrorT(1), size_of(now));
+    };
 
-        if (result.achieved <= tolerance)
+    result.code = tracking::correct::IterateNewton(result.point, step, max_iterations,
+        [&](Vec<ComplexT>& s, Vec<ComplexT> const& x)
         {
-            result.code = SuccessCode::Success;
-            return result;
-        }
+            move_to(x);
+            return tracking::correct::SquareNewtonStep(s, f, J, lu, S);
+        },
+        [&](unsigned, Vec<ComplexT> const& s, Vec<ComplexT> const& x) -> std::optional<SuccessCode>
+        {
+            result.step_norms.push_back(step_size(s, x));
+            if (result.step_norms.back() <= tolerance)
+                return SuccessCode::Success;
+            return std::nullopt;
+        });
+
+    result.iterations = static_cast<unsigned>(result.step_norms.size());
+    if (result.iterations > 0)
+    {
+        // A step of exactly zero says the working precision has no further step to show, not that
+        // the point is exact.
+        NumErrorT const resolution = std::is_same<ComplexT, complex_dbl>::value
+            ? std::numeric_limits<double>::epsilon()
+            : std::pow(10.0, -static_cast<double>(result.precision));
+        result.achieved = std::max(result.step_norms.back(), resolution);
     }
+
+    move_to(result.point);
+    S.EvalInPlace(f);
+    result.function_residual = size_of(f);
     return result;
 }
 
