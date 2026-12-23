@@ -99,7 +99,7 @@ boost::python::error_already_set carries nothing: the exception stays in the Pyt
 thread it was raised on.  A worker thread's state is gone once it lets go of the GIL, and on the
 calling thread, more Python would run with an exception already set.  So whoever calls Python from a
 solve takes the exception out, throws this, and the translator registered in ExportObserver puts
-it back, traceback included, on the thread that called into C++ (ADR-0088).
+it back, traceback included, on the thread that called into C++ (ADR-0092).
 */
 class PythonError : public std::exception
 {

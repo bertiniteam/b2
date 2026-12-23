@@ -1,4 +1,4 @@
-# ADR-0088: An error ends its path or the solve, never the process
+# ADR-0092: An error ends its path or the solve, never the process
 
 **Status:** Accepted
 **Date:** 2026-12-23

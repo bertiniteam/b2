@@ -26,7 +26,7 @@ int main(int argument_count, char** arguments)
     {
         std::cerr << "error: " << e.what() << std::endl;
 #ifdef BERTINI2_HAVE_MPI
-        // a solve's own errors reach every rank (ADR-0088); this one is on this rank alone, and the
+        // a solve's own errors reach every rank (ADR-0092); this one is on this rank alone, and the
         // others may be waiting for it
         if (parallel::Size() > 1)
             MPI_Abort(parallel::WorldComm(), 1);

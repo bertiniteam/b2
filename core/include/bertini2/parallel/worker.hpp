@@ -84,7 +84,7 @@ std::exception_ptr RunWorkerLoop(
         if (detail::is_sentinel(task))
             break;
 
-        // The manager waits for one outcome per task, so an error is one too (ADR-0088).
+        // The manager waits for one outcome per task, so an error is one too (ADR-0092).
         outcome.has_result = false;
         if (!error)
         {

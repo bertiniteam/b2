@@ -22,7 +22,7 @@
 /**
 \file bertini2/common/numerical_error.hpp
 
-\brief Tells an error in one path's arithmetic from every other error (ADR-0088).
+\brief Tells an error in one path's arithmetic from every other error (ADR-0092).
 */
 
 #ifndef BERTINI2_COMMON_NUMERICAL_ERROR_HPP

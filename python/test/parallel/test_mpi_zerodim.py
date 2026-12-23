@@ -243,7 +243,7 @@ class _RaisesOnPath(pb.nag_algorithm.observers.CustomObserver):
 @pytest.mark.parametrize('num_threads', [1, 3])
 def test_an_error_on_one_rank_is_raised_on_every_rank(num_threads, monkeypatch):
     """No rank is left waiting: the rank it happened on raises the error itself, the others say
-    what it was and where, and rank 0 keeps the paths that finished (ADR-0088)."""
+    what it was and where, and rank 0 keeps the paths that finished (ADR-0092)."""
     monkeypatch.delenv('BERTINI_NUM_THREADS', raising=False)
     solver = ZeroDimSolver(_cyclic_system(3))
     cfg = solver.get_config(pb.nag_algorithm.ZeroDimConfig)

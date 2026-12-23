@@ -790,7 +790,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             If an error that is not numerical happens on any rank, every rank throws: the rank it
             happened on throws the error itself, the others a std::runtime_error with its message, the
-            rank and the path.  Rank 0 keeps the paths that finished (ADR-0088).
+            rank and the path.  Rank 0 keeps the paths that finished (ADR-0092).
 
             All ranks must have already constructed an identical ZeroDim from the same input.
             Rank 0 acts as manager; ranks 1..P-1 are workers.
@@ -861,7 +861,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 {
                     // The workers are in a round from here on, waiting for this rank.  So an error
                     // here is noted, the round is still run (with nothing to do) to release them, and
-                    // every rank throws at the end (ADR-0088).
+                    // every rank throws at the end (ADR-0092).
                     parallel::RoundError error;
                     auto note_error_here = [&error]()
                     {
@@ -1361,7 +1361,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     parallel::EffectiveThreadCount(this->template Get<ZeroDimConf>().num_threads);
 
                 // An error that is not about one path's numbers ends the solve, but only after the
-                // finished paths are kept: it is held here and thrown at the end (ADR-0088).
+                // finished paths are kept: it is held here and thrown at the end (ADR-0092).
                 std::exception_ptr error;
                 try
                 {
@@ -2193,7 +2193,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             An overflow, say, is about this path's numbers, so it ends this path only, as
             SuccessCode::NumericalError with the error's message.  Any other error passes through and
-            ends the solve (ADR-0088).
+            ends the solve (ADR-0092).
 
             \return The code the path ended with: the endgame's, or the pre-endgame track's if that failed.
             */

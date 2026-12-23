@@ -78,7 +78,7 @@ struct RoundError
 \param store_fn Called on rank 0 with each received ResultT.
 \return The round's error, if it had one.
 
-An error on a worker rank, or from store_fn, ends the round early (ADR-0088): no further task is
+An error on a worker rank, or from store_fn, ends the round early (ADR-0092): no further task is
 sent, the tasks already sent are waited for and their results stored, and the workers are released.
 Of several errors, one from store_fn is returned first, then the one on the lowest path index.
 

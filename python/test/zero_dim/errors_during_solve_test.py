@@ -1,4 +1,4 @@
-"""An error during a solve (bertiniteam/b2#552, #553; ADR-0088).
+"""An error during a solve (bertiniteam/b2#552, #553; ADR-0092).
 
 A numerical error on one path ends that path.  Any other error, such as an observer's exception,
 stops the solve and is raised by solve() with its own type and message, and the paths that finished
