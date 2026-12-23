@@ -512,3 +512,17 @@ def test_double_precision_rejects_a_different_precision():
     solver.get_tracker().update(precision=50)
     with pytest.raises(RuntimeError):
         solver.solve()
+
+
+@pytest.mark.parametrize('precision', [20, 50], indirect=True)
+def test_an_exact_setting_is_the_number_it_says_at_any_precision(solver, precision):
+    # '0.1' went through a real_mp and was stored as one tenth to the session's precision, so the
+    # default written out was a different setting from the default; '1/10' was refused, although
+    # the message refusing a float recommends it.
+    from fractions import Fraction
+    default = solver.settings_digest()
+    for spelling in ('0.1', '1/10', Fraction(1, 10)):
+        solver.update(max_step_size=spelling, initial_step_size=spelling, endgame_boundary=spelling)
+        assert solver.settings_digest() == default
+    solver.update(max_step_size='1/9')
+    assert solver.settings_digest() != default

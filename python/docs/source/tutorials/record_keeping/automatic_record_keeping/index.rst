@@ -195,6 +195,28 @@ travel with the points:
 
    pb.annotate(sols2.solutions[0], 'note', 'the positive branch', directory=where)
 
+Tracking a recorded run again
+-----------------------------
+
+Solving again *recalls* the answers.  To really track the paths again -- to watch one with an
+observer, or to check an old answer -- use :func:`bertini.records.retrack`.  It needs only the
+directory, not the script that made the run: the homotopy, start points, settings and seed are
+all in the records.
+
+.. testcode::
+
+   again = pb.records.retrack(sols.run_id, directory=where)
+   print('recalled', again.num_recalled, 'of', len(again))
+   print(all((a == b).all() for a, b in zip(again, sols)))
+
+.. testoutput::
+
+   recalled 0 of 2
+   True
+
+``paths=[1]`` tracks only that path, and ``observers=[...]`` attaches observers first.  Nothing
+is recorded.
+
 A complete runnable chain lives in ``python/examples/chained_homotopies.py``.
 
 Records directory contents
@@ -214,8 +236,8 @@ Nothing here needs bertini to read — three stores, separated by concern::
    definitions/    WHAT THINGS ARE: the inputs, grouped by kind and named by their
                    digest -- systems/ (JSON embedding the exact canonical encoding,
                    whose sha256 IS the system's identity digest; targets and the
-                   homotopies actually tracked), configs/ (JSON), givens/ (your
-                   data, byte-exact)
+                   homotopies actually tracked), configs/ (JSON), start_points/ (where
+                   each run's paths start), givens/ (your data, byte-exact)
 
 The command line gets the same treatment: with ``BERTINI_RECORDS_DIR`` naming a directory —
 a project directory on a cluster, never scratch — running ``bertini2`` on an input file

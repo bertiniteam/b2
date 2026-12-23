@@ -339,6 +339,22 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
         (boost::python::arg("self")),
         "This solve's run id in the records (empty until a recording solve() runs).  "
         "Points are referenced as {run, index} pairs; this is the run half.")
+    .def("settings_digest",
+        +[](AlgoT const& self){ return self.SettingsDigestHex(); },
+        (boost::python::arg("self")),
+        "The digest of this solver's settings -- its own, its tracker's and its endgame's -- as "
+        "the ask of a recorded run carries it (``ask['config']``).")
+    .def("set_paths_to_track",
+        +[](AlgoT& self, boost::python::list const& indices){
+            std::vector<typename AlgoT::SolnIndT> which;
+            for (boost::python::ssize_t ii = 0; ii < boost::python::len(indices); ++ii)
+                which.push_back(boost::python::extract<typename AlgoT::SolnIndT>(indices[ii]));
+            self.SetPathsToTrack(std::move(which));
+        },
+        (boost::python::arg("self"), boost::python::arg("indices")),
+        "Track only these paths in the solves that follow; an empty list means all of them.  "
+        "Each is tracked as it would be in a full solve.  The crossing check, which compares "
+        "every path with every other, does not run, and the other paths read NeverStarted.")
     .def("num_paths",
         +[](AlgoT const& self){ return self.NumPaths(); },
         (boost::python::arg("self")),

@@ -317,8 +317,9 @@ def test_seeded_session_of_bare_solves_replays_exactly(ambient_records):
     script()
     systems = sorted(f.name for f in d.glob('definitions/systems/*/*.json'))
     results = sorted(f.name for f in d.glob('results/*/*.jsonl'))
-    # 2 distinct user targets + 3 homotopies (fresh gamma per seedless solve)
-    assert len(systems) == 5 and len(results) == 3
+    # 2 distinct user targets, and per solve (a fresh gamma and patch each) the prepared
+    # target and the homotopy
+    assert len(systems) == 8 and len(results) == 3
 
     script()                              # the rerun: nothing new but the narration
     assert sorted(f.name for f in d.glob('definitions/systems/*/*.json')) == systems
@@ -772,3 +773,128 @@ def test_archived_system_reloads_by_digest(tmp_path):
         pb.records.load_system('0' * 64, d)                  # nothing filed there
     with pytest.raises(RuntimeError):
         System.from_canonical(text.replace(text.split()[0], 'b2sysenc/999', 1))   # a version this build does not read
+
+
+# --- tracking a run again from its records alone (#385, #555) ----------------------------
+
+_RETRACK = '''
+import json, sys
+import bertini as pb
+pb.default_precision(47)                       # nothing may lean on this session's state
+r = pb.records.retrack(sys.argv[1], directory=sys.argv[2],
+                       paths=json.loads(sys.argv[3]))
+print(json.dumps([[[repr(c.real), repr(c.imag)] for c in p.tolist()] if len(p) else None
+                  for p in r.solver.all_solutions(user_coords=False)]))
+'''
+
+
+def _retrack_elsewhere(run, directory, paths=None):
+    """Retrack in a new process, given only the directory; internal endpoints as exact text."""
+    import subprocess
+    import sys
+    out = subprocess.run([sys.executable, '-c', _RETRACK, run, str(directory), json.dumps(paths)],
+                         capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout.splitlines()[-1])
+
+
+def _exact_endpoints(solver):
+    return [[[repr(c.real), repr(c.imag)] for c in p.tolist()]
+            for p in solver.all_solutions(user_coords=False)]
+
+
+def _overdetermined():
+    s = circle_line()
+    x, y = Variable('x'), Variable('y')
+    s.add_function((x - y) * (x + 3 * y - 1))      # squared by a random matrix
+    return s
+
+
+@pytest.mark.parametrize('build', [circle_line, _overdetermined])
+@pytest.mark.parametrize('mptype', ['adaptive', 'double', 'multiple'])
+@pytest.mark.parametrize('endgame', ['powerseries', 'cauchy'])
+def test_a_run_tracks_again_from_its_records_alone(tmp_path, build, mptype, endgame):
+    d = tmp_path / 'records'
+    solver = pb.ZeroDimSolver(build(), mptype=mptype, endgame=endgame,
+                              max_step_size='7/100', final_tolerance=1e-9)   # not the defaults
+    solver.record_to(str(d))
+    result = solver.solve()
+    expected = _exact_endpoints(solver)
+
+    assert _retrack_elsewhere(result.run_id, d) == expected
+    last = len(expected) - 1
+    only_last = _retrack_elsewhere(result.run_id, d, paths=[last])
+    assert only_last[last] == expected[last]
+    assert only_last[:last] == [None] * last
+
+
+def _homotopy_from_2(points):
+    """x^2 - 4 at t=1 to x^2 - 1 at t=0, from the given points."""
+    x, t = Variable('x'), Variable('t')
+    target = System(); target.add_variable_group([x]); target.add_function(x**2 - 1)
+    homotopy = System(); homotopy.add_variable_group([x]); homotopy.add_path_variable(t)
+    homotopy.add_function((x**2 - 1) * (1 - t) + (x**2 - 4) * t)
+    return pb.HomotopySolver(homotopy, points, target)
+
+
+def test_a_homotopy_solver_run_records_the_points_it_was_given(tmp_path):
+    from bertini.multiprec import complex_mp
+    d = tmp_path / 'records'
+    start = complex_mp('2.0000000000000000001', '1e-19')
+    solver = _homotopy_from_2([[start], [complex_mp(-2)]])
+    solver.record_to(str(d))
+    result = solver.solve()
+
+    header = next(r for r in pb.records._scan_history(d) if r['kind'] == 'run')
+    given = next(r for r in pb.records._scan_history(d) if r['kind'] == 'given')
+    assert given['source'] == header['start_points'] and given['run'] == result.run_id
+    paths = [r for r in pb.records._scan_results(d, run=result.run_id) if r['kind'] == 'path']
+    assert sorted((p['start']['kind'], p['start']['given'], p['start']['index']) for p in paths) \
+        == [('given_ref', given['source'], 0), ('given_ref', given['source'], 1)]
+    assert _retrack_elsewhere(result.run_id, d) == _exact_endpoints(solver)
+
+
+def test_the_start_points_are_filed_before_any_path_is_tracked(tmp_path):
+    """A run that dies while tracking can still be reproduced."""
+    d = tmp_path / 'records'
+    solver = _homotopy_from_2([[2], [-2]])
+    solver.record_to(str(d))
+    seen = []
+
+    class Look(pb.nag_algorithm.observers.CustomObserver):
+        def Observe(self, event):
+            if isinstance(event, pb.nag_algorithm.observers.PathStarted):
+                seen.append([r.get('start_points') for r in pb.records._scan_history(d)
+                             if r['kind'] == 'run'])
+    look = Look()
+    solver.add_observer(look)
+    solver.solve(show_progress=False)
+    assert len(seen) == 2
+    filed, = seen[0]
+    assert pb.records._directory(d).has_definition(filed)
+
+
+def test_retrack_leaves_the_session_and_the_directory_alone(ambient_records):
+    r = pb.solve(circle_line(), seed=42)
+    before = sorted((p, p.stat().st_size) for p in ambient_records.rglob('*') if p.is_file())
+    state = pb.random.get_random_state()
+    again = pb.records.retrack(r)
+    assert len(again) == 2 and again.num_recalled == 0 and not again.run_id
+    assert pb.random.get_random_state() == state
+    assert pb.recording() is True
+    assert sorted((p, p.stat().st_size) for p in ambient_records.rglob('*') if p.is_file()) == before
+
+
+def test_retrack_says_what_is_missing(tmp_path):
+    d = tmp_path / 'records'
+    r = pb.solve(circle_line(), seed=42, directory=str(d))
+    with pytest.raises(KeyError):
+        pb.records.retrack('0123456789abcdef', directory=d)
+    with pytest.raises(FileNotFoundError):
+        pb.records.retrack(r.run_id, directory=tmp_path / 'nowhere')
+    with pytest.raises((IndexError, RuntimeError)):
+        pb.records.retrack(r, paths=[99])
+    for journal in (d / 'history').glob('*.jsonl'):          # as an earlier version wrote it
+        journal.write_text(journal.read_text().replace('"start_points"', '"unknown"'))
+    with pytest.raises(ValueError, match='before start points were kept'):
+        pb.records.retrack(r)

@@ -127,6 +127,13 @@ void ExportRecords()
             "Whether a definition with the given id is stored.")
         ;
 
+    def("load_start_points",
+        &records::LoadStartPoints,
+        with_custodian_and_ward_postcall<0, 3>(),
+        (arg("directory"), arg("id"), arg("target")),
+        "A UserStartSystem serving the start points a run recorded, digit for digit: `id` is the "
+        "run header's `start_points` field.  Raises RuntimeError when there is no such definition.");
+
     def("load_system",
         +[](records::OutputDirectory const& directory, std::string const& digest_hex) {
             // the representative is sealed; a non-const handle is safe in the same sense the

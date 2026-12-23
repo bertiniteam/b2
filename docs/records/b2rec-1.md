@@ -39,7 +39,7 @@ the LAST `-` and the extension; the optional role label (givens carry `cli_input
 `start_points`) is presentation, never identity.
 
 - The **kind** folder is for the browsing human; bertini writes `systems/`, `configs/`,
-  and `givens/`, and the vocabulary is open (any lowercase name).  The kind is
+  `start_points/` and `givens/`, and the vocabulary is open (any lowercase name).  The kind is
   **presentation, not identity**: records reference bare ids, and an id resolves to the
   unique file whose name carries it, whatever kind it lives under.
 - The **filename carries the full digest** -- recovering a definition's id never
@@ -62,6 +62,11 @@ the LAST `-` and the extension; the optional role label (givens carry `cli_input
     on demand), not an output format -- and it cannot express the block structure.
   - **`configs/`** are JSON with the digest embedded; the digest contract is over the
     `b2cfgenc/<n>` canonical text the JSON is derived from.
+  - **`start_points/`** hold the points a run's paths start from, in path-index order and in
+    the solver's own coordinates: `{"number_type": "double"|"multiple", "points":
+    [[[re,im,digits],...],...]}`.  Every run files them, whether the start system made them or
+    the user gave them; the id is the SHA-256 of the bytes, so runs from the same points share
+    one file.
   - **`givens/`** are stored byte-exact (fidelity: a CLI input file is *your* file);
     the id is the SHA-256 of the bytes, so plain `sha256sum` reproduces it.
 
@@ -103,9 +108,12 @@ scoped by their run.
   only complete record of them.  The `seed` is the run's own EFFECTIVE seed: a solve
   given no explicit seed derives one at solve start (deterministically chained from
   the session master), so the recorded value reproduces the run standalone -- it is
-  never a session master that silently under-determines a mid-session run.  Op-specific fields
-  describe how start points arise: recorded values (`start_points`, exact coordinate
-  text), or a reference to an ancestor run (`start_run` + `start_indices`).
+  never a session master that silently under-determines a mid-session run.  `start_points` is
+  the id of the `start_points/` definition the paths start from, and `tracked_target` the
+  digest of the target as the solver used it (squared, homogenized, patched), which judges the
+  endpoints.  With the ask's `homotopy`, `config` and `seed` these are everything needed to
+  track the run again (`bertini.records.retrack`), and all of it is on disk before the first
+  path is tracked.
 - **`recall`** — a re-ask answered from the store (the narrative stays complete: a
   recalled ask WAS asked):
   `{"kind":"recall", "run":<run id>, "when":..., "num_recalled":k, "num_computed":m,
@@ -172,9 +180,10 @@ reads honestly: what is here is done):
   `endpoint` is the INTERNAL point (labels: the run header's `variables`);
   successful/diverged paths also carry `endpoint_user`, the dehomogenized point in the
   USER's coordinates (labels: `variables_user`) -- the ones audits should read.
-  `start` is either `{"kind":"start_label","index":i}` (a canonical start-system
-  label — provenance bottoms out) or `{"kind":"point_ref","run":<id>,"index":i}` (a
-  chain link into an ancestor run's endpoint).
+  `start` is `{"kind":"start_label","index":i}` (a canonical start-system
+  label — provenance bottoms out), `{"kind":"point_ref","run":<id>,"index":i}` (a
+  chain link into an ancestor run's endpoint), or `{"kind":"given_ref","given":<definition
+  id>,"index":i}` (a point the user supplied).
   A path the endgame-boundary crossing check could not vouch for carries
   `crossing_unresolved: true`; the field is written only when true, so its absence means
   what it meant before the field existed — nothing is known against this path.  Such a

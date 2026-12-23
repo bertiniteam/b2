@@ -50,6 +50,7 @@
 #include "bertini2/records/config_encoding.hpp"
 #include "bertini2/io/classic_writer.hpp"
 #include "bertini2/io/json_writer.hpp"
+#include <set>
 #include <algorithm>
 #include <chrono>
 
@@ -847,9 +848,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         indices_to_run.push_back(static_cast<SolnIndT>(ii));
                     if (records_)
                     {
-                        EnsureRunRecorded();
+                        EnsureRunRecorded(start_points);
                         indices_to_run = RecallRecordedPaths(indices_to_run);
                     }
+                    KeepOnlyRequestedPaths(indices_to_run);
 
                     std::queue<Task> queue;
                     for (auto idx : indices_to_run)
@@ -859,11 +861,14 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     // Midpath/crossing check on the collected boundary points, then bounded parallel
                     // resolve rounds.  A continue/stop flag is broadcast to the workers each round so
                     // they know whether to run again (and escalate their settings first).
-                    auto passed = midpath_.Check(solutions_at_endgame_boundary_, StartSystem());
+                    // the check compares paths with each other, so it needs all of them
+                    auto passed = !paths_to_track_.empty()
+                                  || midpath_.Check(solutions_at_endgame_boundary_, StartSystem());
                     midpath_report_ = MidpathCheckReport{};
                     midpath_report_.passed = passed;
-                    for (auto const& v : midpath_.GetCrossedPaths())
-                        midpath_report_.crossed_path_indices.push_back(v.index());
+                    if (paths_to_track_.empty())
+                        for (auto const& v : midpath_.GetCrossedPaths())
+                            midpath_report_.crossed_path_indices.push_back(v.index());
                     midpath_report_.num_crossings_detected =
                         static_cast<unsigned>(midpath_report_.crossed_path_indices.size());
 
@@ -890,8 +895,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     }
                     midpath_report_.num_resolve_attempts = num_resolve_attempts;
                     midpath_report_.passed = passed;
-                    FlagUnresolvedCrossings(passed);
-                    RecordMidpathOutcome();
+                    if (paths_to_track_.empty())
+                    {
+                        FlagUnresolvedCrossings(passed);
+                        RecordMidpathOutcome();
+                    }
                     if (!passed)
                         std::cerr << "warning: " << midpath_report_.num_crossings_detected
                                   << " path crossing(s) detected at the endgame boundary remained unresolved "
@@ -1254,10 +1262,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 std::vector<SolnIndT> indices_to_run = all_indices;
                 if (records_)
                 {
-                    EnsureRunRecorded();
+                    EnsureRunRecorded(start_points);
                     // which recorded outcomes are reused is RecallPolicy's business, applied inside
                     indices_to_run = RecallRecordedPaths(all_indices);
                 }
+                KeepOnlyRequestedPaths(indices_to_run);
 
                 // num_threads: 0 = auto (every CPU this process may run on), 1 = serial, N = N
                 // threads; BERTINI_NUM_THREADS overrides.  n_threads <= 1 takes the pool-free
@@ -1292,7 +1301,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // against each other at the endgame boundary, and a set where an arbitrary
                 // number of paths never ran has nothing meaningful to compare.  Re-tracking
                 // under a standing stop request would also just abandon each path again.
-                if (!stopped_early_)
+                // A solve asked for only some of its paths cannot compare them all either.
+                if (!stopped_early_ && paths_to_track_.empty())
                     RunMidpathResolution([this, &start_points](SolnIndT idx){
                         ExecuteOnePath(MemberDuringEGContext(), idx, start_points[idx]);
                         RecordCompletedPath(PackFullPathResult(idx));   // a re-track appends a fresh record (last wins)
@@ -2690,6 +2700,34 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             /// \brief How many paths the last Solve() never began, because it was stopped.
             unsigned long long NumPathsNeverStarted() const { return num_never_started_; }
 
+            /**
+            \brief Track only these paths in the solves that follow; an empty list means all.
+
+            A path tracked this way is the same computation as in a full solve, because a path
+            depends on the systems, settings, seed and its index, not on the paths before it
+            (ADR-0071).  What a full solve does to paths *together* is left out: the crossing
+            check at the endgame boundary, and so any re-track it would have asked for.  The
+            other paths read NeverStarted.
+
+            \param indices The path indices to track, each below the number of start points.
+            */
+            void SetPathsToTrack(std::vector<SolnIndT> indices)
+            {
+                for (auto const idx : indices)
+                    if (static_cast<unsigned long long>(idx) >= num_start_points_)
+                        throw std::out_of_range("SetPathsToTrack: there is no path "
+                            + std::to_string(static_cast<unsigned long long>(idx)) + "; this solve has "
+                            + std::to_string(num_start_points_));
+                paths_to_track_ = std::set<SolnIndT>(indices.begin(), indices.end());
+            }
+
+            /// \brief The digest of this solver's settings, as a records ask carries it: SHA-256
+            /// of CanonicalSettingsText().
+            std::string SettingsDigestHex() const
+            {
+                return detail::Sha256(CanonicalSettingsText()).Hex();
+            }
+
             /// \brief This solve's run id in the records (empty when not recording).
             std::string const& RecordsRunId() const { return records_run_id_; }
 
@@ -2785,7 +2823,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             boost::json::object RecordsAsk() const
             {
-                auto const settings = detail::Sha256(CanonicalSettingsText());
                 boost::json::object ask;
                 ask["op"] = "zerodim";
                 ask["tracker"] = tracking::TrackerTraits<TrackerType>::kRecordName;
@@ -2803,7 +2840,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     ? records_start_identity_ : StartSystem().GivenStartIdentity();
                 if (!start_identity.empty())
                     ask["start"] = start_identity;
-                ask["config"] = settings.Hex();
+                ask["config"] = SettingsDigestHex();
                 ask["seed"] = static_cast<std::int64_t>(GetGlobalSeed());
                 return ask;
             }
@@ -2826,8 +2863,13 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             /**
             \brief Ensure this solve's run header is on record (appending it if absent) and
             set the run id.  Requires an attached directory; call after PreSolveSetup.
+
+            Everything needed to track the run again is on disk when this returns, before any
+            path is tracked, so a run that throws or is killed can still be reproduced (#555).
+
+            \param start_points The points the paths start from, in path-index order.
             */
-            void EnsureRunRecorded()
+            void EnsureRunRecorded(std::vector<Vec<BaseComplexT>> const& start_points)
             {
                 auto const ask = RecordsAsk();
                 records_run_id_ = detail::Sha256(boost::json::serialize(ask)).Hex().substr(0, 16);
@@ -2847,6 +2889,18 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // The recall event narrating a re-ask lands after recall runs
                 // (RecallRecordedPaths knows the counts).
                 records_run_resumed_ = !never_asked && records_->HasRun(records_run_id_);
+
+                // points somebody gave us are cited by every path's record, so their id is
+                // wanted on a re-ask too; points the start system made are cited by label
+                bool const cites_start_points = records_start_refs_.empty()
+                                                && !StartSystem().GivenStartIdentity().empty();
+                records_given_id_.clear();
+                std::string start_points_id;
+                if (!records_run_resumed_ || cites_start_points)
+                    start_points_id = records_->PutDefinition(records::StartPointsAsJson(start_points),
+                                                              "start_points");
+                if (cites_start_points)
+                    records_given_id_ = start_points_id;
                 if (records_run_resumed_)
                     return;
 
@@ -2876,6 +2930,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // directly) the archived encoding is the ONLY complete record -- no
                 // seed can rebuild a homotopy constructed before this solve began.
                 archive_system(Homotopy(), std::string(ask.at("homotopy").as_string()));
+                // the target as the solver used it -- squared, homogenized, patched -- judges
+                // the endpoints (residual, finiteness), so a re-track needs that one.  For the
+                // bare engine it is the target already stored.
+                auto const tracked_target_digest_hex = TargetSystem().ContentDigest().Hex();
+                archive_system(TargetSystem(), tracked_target_digest_hex);
                 // the settings, reconstructible: the SAME canonical text the digest is over
                 std::string const config_digest_hex(ask.at("config").as_string());
                 if (!records_->HasDefinition(config_digest_hex, "configs"))
@@ -2916,10 +2975,29 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 }
                 // (the settings digest lives in ask.config; deref is the reader's job)
                 header["num_paths"] = static_cast<std::int64_t>(num_start_points_);
+                // what it takes to track this run again, beside the ask's homotopy, config, seed
+                header["tracked_target"] = tracked_target_digest_hex;
+                header["start_points"] = start_points_id;
                 // where this run's computed paths live: history refers, results/ holds
                 header["results_file"] = "results/" + records_run_id_.substr(0, 2)
                                          + "/" + records_run_id_ + ".jsonl";
                 records_->Append(header);
+                if (cites_start_points)
+                    records_->Append({{"kind", "given"},
+                                      {"source", start_points_id},
+                                      {"role", "start_points"},
+                                      {"run", records_run_id_},
+                                      {"when", records::TimeStampNow()}});
+            }
+
+            /// \brief Drop the paths SetPathsToTrack did not ask for (nothing, when it asked for all).
+            void KeepOnlyRequestedPaths(std::vector<SolnIndT>& indices) const
+            {
+                if (paths_to_track_.empty())
+                    return;
+                indices.erase(std::remove_if(indices.begin(), indices.end(),
+                                             [this](SolnIndT idx){ return paths_to_track_.count(idx) == 0; }),
+                              indices.end());
             }
 
             /**
@@ -3088,10 +3166,13 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         this->TargetSystem().DehomogenizePoint(r.solution));
                 // a chained/given start carries its true provenance; otherwise the
                 // canonical start-system label (provenance bottoms out here)
-                record["start"] = (r.path_index < records_start_refs_.size())
-                    ? records_start_refs_[r.path_index]
-                    : boost::json::object{{"kind", "start_label"},
-                                          {"index", static_cast<std::int64_t>(r.path_index)}};
+                auto const index = static_cast<std::int64_t>(r.path_index);
+                if (r.path_index < records_start_refs_.size())
+                    record["start"] = records_start_refs_[r.path_index];
+                else if (!records_given_id_.empty())
+                    record["start"] = {{"kind", "given_ref"}, {"given", records_given_id_}, {"index", index}};
+                else
+                    record["start"] = {{"kind", "start_label"}, {"index", index}};
                 records_->AppendResult(records_run_id_, record);
             }
 
@@ -3108,6 +3189,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             std::string records_run_id_;      ///< This solve's run id in the records (ask hash prefix).
             std::vector<boost::json::object> records_start_refs_;  ///< Per-path start provenance (point_ref/given_ref); empty = canonical start labels.
             std::string records_start_identity_;  ///< Identity of externally supplied start data (joins the ask); empty = starts derive from target+seed.
+            std::string records_given_id_;    ///< The definition holding this run's given start points; empty when the start system made them or the caller declared refs.
+            std::set<SolnIndT> paths_to_track_;  ///< The paths SetPathsToTrack asked for; empty = all.
             bool recalling_ = false;          ///< True while replaying recorded paths (suppresses re-emission).
             bool records_run_resumed_ = false; ///< True when this ask's run header pre-existed (a re-ask: emit a recall event).
             unsigned long long num_recalled_ = 0;  ///< Paths recalled from records in the last Solve().

@@ -27,6 +27,7 @@ System, with the content digest as the acceptance test.
 */
 
 #include "bertini2/records/load_system.hpp"
+#include "bertini2/records/solver_recording.hpp"
 
 #include <boost/json.hpp>
 
@@ -64,6 +65,37 @@ std::shared_ptr<const System> LoadSystem(OutputDirectory const& directory, std::
             + ": the rebuilt system's content digest is " + actual
             + "; the document was altered, or its encoding no longer means what it meant when written");
     return InternSystem(rebuilt);
+}
+
+namespace {
+
+    template <typename ComplexT>
+    std::shared_ptr<start_system::User> UserStartFrom(boost::json::array const& points, System const& target)
+    {
+        SampCont<ComplexT> decoded;
+        for (auto const& p : points)
+            decoded.push_back(DecodePoint<ComplexT>(p.as_array()));
+        return std::make_shared<start_system::User>(target, decoded);
+    }
+
+} // unnamed namespace
+
+std::shared_ptr<start_system::User> LoadStartPoints(OutputDirectory const& directory, std::string const& id,
+                                                    System const& target)
+{
+    auto const text = directory.GetDefinition(id);
+    try
+    {
+        auto const doc = boost::json::parse(text);
+        auto const& points = doc.at("points").as_array();
+        if (doc.at("number_type").as_string() == "double")
+            return UserStartFrom<complex_dbl>(points, target);
+        return UserStartFrom<complex_mp>(points, target);
+    }
+    catch (std::exception const& e)
+    {
+        throw std::runtime_error("definition " + id + " does not hold start points: " + e.what());
+    }
 }
 
 } // namespace records

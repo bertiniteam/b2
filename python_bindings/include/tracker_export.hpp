@@ -415,25 +415,25 @@ namespace bertini{
         {
             // initial_step_size, max_step_size, step_size_success_factor, step_size_fail_factor are
             // stored as mpq_rational (no MPFR precision state) but exposed to Python as real_mp
-            // so the existing string/Float setter API is unchanged.  The round-trip is exact:
-            // every real_mp has an exact rational representation, and converting back recovers it.
+            // to be read.  Setting takes the exact rational too (ExactRationalFrom): a real_mp has an
+            // exact rational value, but it is not the one tenth that '0.1' or '1/10' says.
             cl
             .add_property("initial_step_size",
                 +[](tracking::SteppingConfig const& c) -> real_mp { return real_mp(c.initial_step_size); },
-                +[](tracking::SteppingConfig& c, real_mp const& v) { c.initial_step_size = mpq_rational(v); },
+                +[](tracking::SteppingConfig& c, object const& v) { c.initial_step_size = ExactRationalFrom(v); },
                 "The initial stepsize when tracking is started.  See also tracking.AMPTracker.reinitialize_initial_step_size")
             .add_property("max_step_size",
                 +[](tracking::SteppingConfig const& c) -> real_mp { return real_mp(c.max_step_size); },
-                +[](tracking::SteppingConfig& c, real_mp const& v) { c.max_step_size = mpq_rational(v); },
+                +[](tracking::SteppingConfig& c, object const& v) { c.max_step_size = ExactRationalFrom(v); },
                 "The maximum allowed stepsize during tracking.  See also min_num_steps")
             .def_readwrite("min_step_size", &tracking::SteppingConfig::min_step_size,"The minimum stepsize the tracker is allowed to take.  See also max_step_size")
             .add_property("step_size_success_factor",
                 +[](tracking::SteppingConfig const& c) -> real_mp { return real_mp(c.step_size_success_factor); },
-                +[](tracking::SteppingConfig& c, real_mp const& v) { c.step_size_success_factor = mpq_rational(v); },
+                +[](tracking::SteppingConfig& c, object const& v) { c.step_size_success_factor = ExactRationalFrom(v); },
                 "The scale factor for stepsize, after some consecutive steps.  See also consecutive_successful_steps_before_stepsize_increase")
             .add_property("step_size_fail_factor",
                 +[](tracking::SteppingConfig const& c) -> real_mp { return real_mp(c.step_size_fail_factor); },
-                +[](tracking::SteppingConfig& c, real_mp const& v) { c.step_size_fail_factor = mpq_rational(v); },
+                +[](tracking::SteppingConfig& c, object const& v) { c.step_size_fail_factor = ExactRationalFrom(v); },
                 "The scale factor for stepsize, after a fail happens.  See also step_size_success_factor")
             .def_readwrite("consecutive_successful_steps_before_stepsize_increase", &tracking::SteppingConfig::consecutive_successful_steps_before_stepsize_increase,"This number of successful steps have to taken consecutively, and then the stepsize is permitted to increase")
             .def_readwrite("min_num_steps", &tracking::SteppingConfig::min_num_steps, "The minimum number of steps the tracker can take between now and then.  This is useful if you are tracking closely between times, and want to guarantee some number of steps are taken.  Then again, this could be wasteful, too.")

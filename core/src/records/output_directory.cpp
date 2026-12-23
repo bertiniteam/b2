@@ -106,8 +106,8 @@ RECORD FORMAT (schema b2rec/1) -- every history line is one JSON object:
   kind="run"        a solve: `ask` (what was requested: target system digest +
                     homotopy digest + config digest + seed), `run` (this run's id),
                     `when`, `num_paths`, `results_file` (where its computed paths
-                    live), and how start points arise (recorded values, or a
-                    reference to an ancestor run).  `target_digest` is the solved
+                    live), and `start_points` (the definition holding the points
+                    its paths start from).  `target_digest` is the solved
                     system's content digest; the definitions/systems/ file with that
                     id holds the system's parts and its canonical encoding
                     (dereferencing is the reader's job).
@@ -122,8 +122,9 @@ RECORD FORMAT (schema b2rec/1) -- every history line is one JSON object:
 And every results/ line: kind="results_header" (line 1), then kind="path" -- one
 continued path: `index`, `status` (success / diverged / failed), `endpoint` and
 `endpoint_user` (coordinates as [real, imaginary] decimal-string pairs, full
-precision), per-path metadata, and `start` (its provenance: a start_label, or a
-point_ref {run, index} into an ancestor run's endpoint).
+precision), per-path metadata, and `start` (its provenance: a start_label, a
+point_ref {run, index} into an ancestor run's endpoint, or a given_ref {given, index}
+into points the user supplied).
 Readers preserve records of kinds they do not recognize.  Chains of runs are walkable:
 follow path records' `start` references backward until a start_label or a given --
 that is the complete provenance of any point recorded here.

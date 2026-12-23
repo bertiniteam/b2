@@ -40,6 +40,8 @@ their precision.  Points are the treasure -- they stay readable.
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <type_traits>
+#include <vector>
 
 #include <boost/json.hpp>
 
@@ -122,6 +124,29 @@ Vec<ComplexT> DecodePoint(boost::json::array const& coords)
     for (std::size_t ii = 0; ii < coords.size(); ++ii)
         out(static_cast<Eigen::Index>(ii)) = DecodeComplexScalar<ComplexT>(coords[ii].as_array());
     return out;
+}
+
+/**
+\brief A run's start points as the text of a `start_points` definition.
+
+`{"number_type": "double"|"multiple", "points": [[[re, im, digits], ...], ...]}`, the points in
+path-index order and the coordinates the solver's own (homogenized where it homogenizes).
+Exact: DecodePoint gives back the same numbers, each at its own precision.
+
+\param points The start points.
+\return The JSON document, one point per line.
+*/
+template <typename ComplexT>
+std::string StartPointsAsJson(std::vector<Vec<ComplexT>> const& points)
+{
+    std::string out = std::string("{\"number_type\": \"")
+        + (std::is_same<ComplexT, complex_dbl>::value ? "double" : "multiple") + "\", \"points\": [";
+    for (std::size_t ii = 0; ii < points.size(); ++ii)
+    {
+        out += ii == 0 ? "\n" : ",\n";
+        out += boost::json::serialize(EncodePoint(points[ii]));
+    }
+    return out + "\n]}\n";
 }
 
 /**

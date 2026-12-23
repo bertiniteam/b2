@@ -38,7 +38,8 @@ from pathlib import Path as _Path
 
 import numpy as _np
 
-__all__ = ['solve', 'save', 'load', 'recording', 'records_dir', 'refresh_index', 'Solution', 'SolveResult']
+__all__ = ['solve', 'save', 'load', 'recording', 'records_dir', 'refresh_index', 'retrack',
+           'Solution', 'SolveResult']
 
 
 # --- the ambient directory -----------------------------------------------------------
@@ -1001,6 +1002,135 @@ def load_system(digest, directory=None):
     """
     from bertini._pybertini.records import load_system as _load_system
     return _load_system(_directory(directory), str(digest))
+
+
+# config names in the records -> config class names here, where adding "Config" is not enough
+_CONFIG_CLASSES = {'AdaptiveMultiplePrecision': 'AMPConfig'}
+
+# fields the records keep under an older spelling, because the spelling is part of a digest
+_CONFIG_FIELDS = {'epsilon': 'linear_solve_error_bound',
+                  'Phi': 'jacobian_eval_error_bound',
+                  'Psi': 'function_eval_error_bound'}
+
+
+def _apply_recorded_settings(solver, configs):
+    """Give ``solver`` the settings of a ``configs/`` definition (its ``configs`` object)."""
+    from bertini.tracking import Predictor
+
+    tracker = solver.get_tracker()
+    holders = {cls.__name__: (holder, cls)
+               for holder in (solver.get_endgame(), tracker, solver)
+               for cls in holder.config_types() if cls is not None}
+    for name, fields in configs.items():
+        if name == 'Predictor':
+            tracker.predictor(getattr(Predictor, fields['choice']))
+            continue
+        holder, cls = holders[_CONFIG_CLASSES.get(name, name + 'Config')]
+        config = holder.get_config(cls)
+        values = {_CONFIG_FIELDS.get(field, field): value for field, value in fields.items()}
+        for field, value in values.items():
+            if isinstance(getattr(config, field), bool):
+                values[field] = bool(value)          # recorded as 0 or 1
+        holder.set_config(config.update(**values))   # exact values are strings, and stay exact
+
+
+def _solver_for_run(run, directory):
+    """The solver that tracks a recorded run again, and the seed to do it under."""
+    from bertini._pybertini import nag_algorithms as _native
+    from bertini._pybertini.records import load_system as _load_system, load_start_points
+    from bertini import nag_algorithm as _nag
+
+    root = _Path(directory if directory is not None else records_dir())
+    if not root.is_dir():
+        raise FileNotFoundError('there is no records directory at %s' % root)
+    header = next((rec for rec in _scan_history(root)
+                   if rec.get('kind') == 'run' and rec.get('run') == run), None)
+    if header is None:
+        raise KeyError('no run %r is recorded in %s' % (run, root))
+    if not header.get('start_points'):
+        raise ValueError('run %s was recorded before start points were kept, so it cannot be '
+                         'tracked again from its records' % run)
+
+    ask, writer = header['ask'], _directory(root)
+    homotopy = _load_system(writer, ask['homotopy'])
+    target = _load_system(writer, header['tracked_target'])
+    start = load_start_points(writer, header['start_points'], target)
+    solver_class = getattr(_native, _nag._HOMOTOPY_SOLVER_CLASSES[(ask['tracker'], ask['endgame'])])
+    solver = _nag._HomotopySolverHolder(solver_class(target, start, homotopy), homotopy, target, start)
+
+    _apply_recorded_settings(solver, _json.loads(writer.get_definition(ask['config']))['configs'])
+    if solver.settings_digest() != ask['config']:
+        raise RuntimeError("run %s cannot be tracked again by this version of bertini: its recorded "
+                           "settings do not mean here what they meant when it was recorded" % run)
+    return solver, int(ask['seed'])
+
+
+def retrack(run, paths=None, directory=None, observers=(), show_progress=False):
+    """Track a recorded run again, from its records alone.
+
+    The homotopy, start points, settings and seed all come from the directory, so this works in
+    another session or on another machine, without the script that made the run.  Every path is
+    really tracked, never recalled, which makes this the way to watch one with an observer, or to
+    check an old answer.  Nothing is recorded.
+
+    A path does not depend on the others, so the version of bertini that recorded a run gets the
+    same numbers again, on the same kind of machine.
+
+    Parameters
+    ----------
+    run : str or SolveResult
+        The run id, or the result of the recorded solve.
+    paths : iterable of int, optional
+        Track only these path indices; the others read ``NeverStarted``.  Default: all of them.
+        With only some of the paths there is no crossing check, so a path the original solve
+        tracked a second time, because it had crossed another, is tracked here as it was the first.
+    directory : path-like, optional
+        The records directory; defaults to the ambient one (:func:`records_dir`).
+    observers : iterable, optional
+        Observers to attach to the solver before it runs.
+    show_progress : bool
+        Report how far the solve has got.
+
+    Returns
+    -------
+    SolveResult
+        The answer.  ``.solver`` gives the metadata of each path.
+
+    Raises
+    ------
+    KeyError
+        When the directory holds no such run.
+    ValueError
+        When the run was recorded before start points were kept.
+    RuntimeError
+        When this version of bertini cannot reproduce the run's settings or systems.
+    """
+    from bertini import random as _random
+
+    if directory is None:
+        directory = getattr(run, 'directory', None) or records_dir()
+    if paths is not None:
+        paths = [int(i) for i in paths]
+        if not paths:
+            raise ValueError('retrack: paths= names no path')
+
+    state = _random.get_random_state()               # building a solver draws, too
+    ambient = _os.environ.get('BERTINI_RECORDS_DIR')
+    _os.environ['BERTINI_RECORDS_DIR'] = 'none'      # the solver would attach the ambient directory
+    try:
+        solver, seed = _solver_for_run(str(getattr(run, 'run_id', run)), directory)
+        if paths is not None:
+            solver.set_paths_to_track(paths)
+        for observer in observers:
+            solver.add_observer(observer)
+        _random.set_random_seed(seed)
+        return solver.solve(show_progress=show_progress)
+    finally:
+        _random.set_random_state(state)
+        if ambient is None:
+            del _os.environ['BERTINI_RECORDS_DIR']
+        else:
+            _os.environ['BERTINI_RECORDS_DIR'] = ambient
 
 
 def load(name=None, directory=None):
