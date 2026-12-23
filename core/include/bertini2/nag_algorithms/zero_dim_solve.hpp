@@ -574,12 +574,19 @@ std::vector<std::size_t> GroupSamePoints(std::vector<Vec<ComplexT>> const& point
         return ii;
     };
 
+    // Most pairs are far apart, and in double that is cheap to see; only a pair that might be within the
+    // tolerance is measured at the points' precision, exactly as before (PointsInDouble).
+    const PointsInDouble in_double(points.size(), [&points, &eligible](std::size_t ii)
+        { return eligible[ii] ? &points[ii] : nullptr; });
+
     for (std::size_t ii = 0; ii < points.size(); ++ii)
     {
         if (!eligible[ii]) continue;
         for (std::size_t jj = ii+1; jj < points.size(); ++jj)
         {
             if (!eligible[jj]) continue;
+            if (in_double.CertainlyFartherThan(ii, jj, static_cast<double>(tol * std::max(scale[ii], scale[jj]))))
+                continue;
             if (static_cast<NumErrorT>((points[ii] - points[jj]).template lpNorm<Eigen::Infinity>())
                     < tol * std::max(scale[ii], scale[jj]))
             {
