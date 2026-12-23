@@ -43,6 +43,7 @@ homotopy identical, so recalled and computed results are directly comparable.
 #include "bertini2/system/start_systems.hpp"
 #include "bertini2/records/output_directory.hpp"
 #include "bertini2/records/load_system.hpp"
+#include "bertini2/records/producer.hpp"
 #include "bertini2/records/solver_recording.hpp"
 #include "bertini2/records/config_encoding.hpp"
 #include "bertini2/records/solution_metadata_json.hpp"
@@ -607,6 +608,7 @@ BOOST_AUTO_TEST_CASE(the_settings_text_lists_every_config_the_solve_reads)
         "cfg Endgame",
         "cfg Security",
         "cfg MidPath",
+        "cfg PathTruncation",
     };
 
     for (auto const& n : names)
@@ -634,6 +636,87 @@ BOOST_AUTO_TEST_CASE(the_settings_text_lists_every_config_the_solve_reads)
         << records::ConfigEncodingVersion << " (registered composition "
         << registry.back().hashes[1] << ", current " << composition_hash << ") -- "
         << testing::AdviceForMovedHash(registry, "b2cfgenc/", "composition hash", composition_hash));
+}
+
+namespace {
+
+// How a few solves went, in numbers that do not depend on how any one of them is rounded: per path,
+// the steps taken and rejected, the cycle number, and the outcome.  Fixed multiple precision,
+// because MPFR rounds alike on every platform and hardware double arithmetic does not.
+template <template <typename> class EndgameOf>
+void DescribeBehavior(std::ostream& out, std::string const& name, System const& sys)
+{
+    using MP = tracking::MultiplePrecisionTracker;
+    SetGlobalSeed(42);
+    algorithm::ZeroDimSolver<MP, EndgameOf<MP>, System> zd(sys);
+    zd.DefaultSetup();
+    zd.Solve();
+    out << name;
+    for (auto const& m : zd.SolutionMetadata())
+        out << " | " << m.num_successful_steps << ' ' << m.num_failed_steps << ' ' << m.cycle_num << ' '
+            << records::CanonicalName(m.endgame_success_code);
+    out << '\n';
+}
+
+template <typename T> using CauchyOf = typename endgame::EndgameSelector<T>::Cauchy;
+template <typename T> using PowerSeriesOf = typename endgame::EndgameSelector<T>::PSEG;
+
+} // unnamed namespace
+
+// #420: recall promises what this build would compute, so a change in what it computes must be a
+// change in the ask.  Forgetting to raise BehaviorNumber is the hazard; this is the reminder.
+BOOST_AUTO_TEST_CASE(the_behavior_number_moves_with_the_behavior)
+{
+    auto const precision_before = DefaultPrecision();
+    DefaultPrecision(30);
+    auto x = Variable::Make("x");
+    auto y = Variable::Make("y");
+    System singular;       // a double root at (1, 1), and roots at infinity
+    singular.AddFunction(pow(x - 1, 2) * (x + 2));
+    singular.AddFunction(x * y - 1);
+    singular.AddVariableGroup(VariableGroup{x, y});
+
+    std::ostringstream actual;
+    actual << "behavior " << records::BehaviorNumber << '\n';
+    DescribeBehavior<CauchyOf>(actual, "regular, cauchy", TwoQuadrics());
+    DescribeBehavior<PowerSeriesOf>(actual, "regular, power series", TwoQuadrics());
+    DescribeBehavior<CauchyOf>(actual, "singular, cauchy", singular);
+    DescribeBehavior<PowerSeriesOf>(actual, "singular, power series", singular);
+    DefaultPrecision(precision_before);
+
+    auto const path = std::filesystem::path(__FILE__).parent_path() / "data" / "behavior.txt";
+    std::ifstream in(path);
+    std::string const expected((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    BOOST_CHECK_MESSAGE(actual.str() == expected,
+        "Reference solves went differently from " << path << ".\n"
+        "If this commit was not meant to change any result, it has a bug.  If it was, raise "
+        "BehaviorNumber in core/include/bertini2/records/producer.hpp and replace the file with:\n"
+        << actual.str());
+}
+
+BOOST_AUTO_TEST_CASE(what_computed_an_answer_is_part_of_the_ask)
+{
+    SetGlobalSeed(42);
+    auto sys = TwoQuadrics();
+    ZD zd(sys);
+    zd.DefaultSetup();
+    BOOST_CHECK_EQUAL(std::string(zd.RecordsAsk().at("computed_by").as_string()),
+                      records::ProducerVersion() + "/" + std::to_string(records::BehaviorNumber));
+}
+
+BOOST_AUTO_TEST_CASE(the_path_truncation_threshold_is_part_of_the_ask)
+{
+    SetGlobalSeed(42);
+    auto sys = TwoQuadrics();
+    ZD zd(sys);
+    zd.DefaultSetup();
+    auto const before = zd.SettingsDigestHex();
+    zd.GetTracker().SetInfiniteTruncationTolerance(123.0);
+    BOOST_CHECK(zd.SettingsDigestHex() != before);
+    zd.GetTracker().SetInfiniteTruncationTolerance(1e5);
+    BOOST_CHECK_EQUAL(zd.SettingsDigestHex(), before);
+    zd.Solve();                        // solving is not a change of settings
+    BOOST_CHECK_EQUAL(zd.SettingsDigestHex(), before);
 }
 
 BOOST_AUTO_TEST_CASE(ambient_records_attach_from_the_environment)

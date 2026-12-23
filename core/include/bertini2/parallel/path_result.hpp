@@ -39,6 +39,7 @@ serialization for Eigen vectors and arbitrary-precision types.
 #include "bertini2/mpfr_extensions.hpp"    // Boost.Serialization for real_mp, mpc_complex
 #include "bertini2/common/config.hpp"      // SuccessCode (needs Vec<T> and <deque> first)
 
+#include <boost/serialization/deque.hpp>
 #include <boost/serialization/vector.hpp>
 
 namespace bertini {
@@ -136,6 +137,8 @@ struct FullPathResult
     unsigned      num_successful_steps           = 0;  ///< Successful predictor-corrector steps over the whole path.
     unsigned      num_failed_steps               = 0;  ///< Failed predictor-corrector steps over the whole path.
     Vec<ComplexT> latest_path_point;  ///< The last point the tracker reached on a path that did not succeed; empty otherwise.
+    SampCont<ComplexT> endgame_samples;       ///< The endgame's last samples of the approach, oldest first; empty when the path never reached the endgame.
+    TimeCont<ComplexT> endgame_sample_times;  ///< The time of each of endgame_samples.
     double        wall_clock_limit_seconds       = 0;  ///< The per-path wall-clock budget in force when the path ran, seconds; 0 = none.
 
     // the endgame-boundary crossing verdict.  Unlike everything above it, this is not known when
@@ -171,6 +174,8 @@ struct FullPathResult
         ar & num_successful_steps;
         ar & num_failed_steps;
         ar & latest_path_point;
+        ar & endgame_samples;
+        ar & endgame_sample_times;
         ar & wall_clock_limit_seconds;
         ar & crossing_unresolved;
     }

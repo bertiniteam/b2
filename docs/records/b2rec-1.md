@@ -98,8 +98,9 @@ scoped by their run.
     "producer":{"name","version","commit"}, "num_paths":N,
     "results_file":"results/<2 hex>/<run id>.jsonl", ...op-specific fields...}`
   `producer` says which software wrote the record (commit is `unknown` for builds
-  outside a git checkout); it is descriptive ONLY -- never part of the ask identity,
-  so a newer build answering the same ask recalls rather than recomputes.
+  outside a git checkout); it is descriptive only.  What decides recall is the ask's
+  `computed_by`, `<library version>/<behavior number>`: a build recalls only answers it would
+  have computed itself.
   The `ask` is what was requested (target digest + homotopy digest + config digest(s)
   + seed); the run id is a hash of the ask.  BOTH the target system and the homotopy
   actually tracked are archived in `definitions/systems/` under their digests -- the
@@ -167,7 +168,9 @@ reads honestly: what is here is done):
   its facts are one thing): the exact codes as
   `pre_endgame_success_code`/`endgame_success_code` (integers) and
   `*_success_code_name` (fixed canonical names — the durable rendering), cycle number,
-  precision, timings, and the step tally (`num_successful_steps`, `num_failed_steps`,
+  precision, timings, the endgame's last samples of the approach (`endgame_samples`, points in
+  internal coordinates, and `endgame_sample_times`, oldest first; for every path that reached
+  the endgame), and the step tally (`num_successful_steps`, `num_failed_steps`,
   over the whole path).  A path that did not succeed also says where it got to:
   `latest_path_point`, the tracker's last point, beside `final_time_used`, the matching time --
   an abandoned path is recorded with its reason and its position, never silently
@@ -198,7 +201,7 @@ reads honestly: what is here is done):
   `step_norms` holds the size of every Newton step, in order; its decay is the order of
   convergence.  Fields that also occur in a `path` record mean what they mean there, and a
   refined point is cited like any other, as `{run, 0}`.  The run's ask is `{"op":"refine",
-  "method":"newton", "system":<digest>, "start":<digest of the start point>, "time":...,
+  "method":"newton", "computed_by":..., "system":<digest>, "start":<digest of the start point>, "time":...,
   "tolerance":..., "max_iterations":...}`, with no seed, because nothing is drawn.  `method`
   leaves room for others (Gauss-Newton).
 

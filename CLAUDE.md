@@ -159,10 +159,13 @@ Systems and configurations have **stable cross-session identities**: SHA-256 dig
 versioned canonical text encodings (`b2sysenc/<n>` for Systems, ADR-0042; `b2cfgenc/<n>`
 for configs, ADR-0043; seeds are rooted per `b2rand/1`, ADR-0044).  Records reference
 objects by digest, so equal objects must digest equally across machines and compilers, and
-across every build that writes the same encoding version.  The cross-version promise
-("records read forever") is **withdrawn** until a record's ask carries the identity of the
-algorithm that answered it (#420): an encoding version bump (4.0.0 moved Systems to
-`b2sysenc/2`, ADR-0059) makes earlier records new asks rather than recalls, and that is the
+across every build that writes the same encoding version.  **Recall promises what
+this build would have computed** (ADR-0090): every ask carries `computed_by`, the library version
+and `BehaviorNumber` (`core/include/bertini2/records/producer.hpp`).  **A commit that changes any
+numerical result raises `BehaviorNumber`**, and regenerates
+`core/test/nag_algorithms/data/behavior.txt` if the reference solves moved; a bit-identical
+change does not.  Records of other versions stay readable but are not recalled.  Likewise an
+encoding version bump (4.0.0 moved Systems to `b2sysenc/2`, ADR-0059) makes earlier records new asks rather than recalls, and that is the
 honest outcome, because a newer algorithm may not compute what the old one did.  The
 discipline below stays exactly as strict; what it guarantees is stability *within* a version.
 Rules that follow:

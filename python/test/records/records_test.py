@@ -816,7 +816,7 @@ def _overdetermined():
 def test_a_run_tracks_again_from_its_records_alone(tmp_path, build, mptype, endgame):
     d = tmp_path / 'records'
     solver = pb.ZeroDimSolver(build(), mptype=mptype, endgame=endgame,
-                              max_step_size='7/100', final_tolerance=1e-9)   # not the defaults
+                              max_step_size='7/100', path_truncation_threshold=3e4, final_tolerance=1e-9)   # not the defaults
     solver.record_to(str(d))
     result = solver.solve()
     expected = _exact_endpoints(solver)
@@ -883,6 +883,17 @@ def test_retrack_leaves_the_session_and_the_directory_alone(ambient_records):
     assert pb.random.get_random_state() == state
     assert pb.recording() is True
     assert sorted((p, p.stat().st_size) for p in ambient_records.rglob('*') if p.is_file()) == before
+
+
+def test_the_endgames_samples_are_recorded_and_recalled(ambient_records):
+    first = pb.solve(circle_line(), seed=42).solver.solution_metadata()
+    again = pb.solve(circle_line(), seed=42)
+    assert again.num_recalled == 2
+    for a, b in zip(first, again.solver.solution_metadata()):
+        assert len(a.endgame_samples) >= 2
+        assert a.endgame_sample_times == b.endgame_sample_times
+        assert all((np.asarray(p) == np.asarray(q)).all()
+                   for p, q in zip(a.endgame_samples, b.endgame_samples))
 
 
 def test_retrack_says_what_is_missing(tmp_path):

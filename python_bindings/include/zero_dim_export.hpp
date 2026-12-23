@@ -112,6 +112,25 @@ void ExposeSolutionMetaData(std::string const& class_name){
         "Empty for a successful path (its endpoint is the solution itself) and for a path never "
         "started.  On a Cauchy endgame the point may lie on a sample circle rather than on the real "
         "segment to the target.")
+    .add_property("endgame_samples",
+        +[](MDT const& m){
+            boost::python::list out;
+            for (auto const& p : m.endgame_samples)
+                out.append(bertini::Vec<NumT>(p));
+            return out;
+        },
+        "The endgame's last samples of the path on its way to the target, oldest first, in the "
+        "solver's internal coordinates: a list of points, whose times are endgame_sample_times.  Every "
+        "path that reached the endgame has them, whether it converged or not, under any number of "
+        "threads.  For the Cauchy endgame they are the points its circles start from.")
+    .add_property("endgame_sample_times",
+        +[](MDT const& m){
+            boost::python::list out;
+            for (auto const& t : m.endgame_sample_times)
+                out.append(t);
+            return out;
+        },
+        "The time each of endgame_samples was taken at.")
     .def_readwrite("pre_endgame_success_code",&MDT::pre_endgame_success_code,
         "The SuccessCode from tracking this path up to the endgame boundary. 0 means Success.")
     .def_readwrite("condition_number",&MDT::condition_number,

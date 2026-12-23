@@ -1033,6 +1033,9 @@ def _apply_recorded_settings(solver, configs):
         if name == 'Predictor':
             tracker.predictor(getattr(Predictor, fields['choice']))
             continue
+        if name == 'PathTruncation':
+            tracker.set_config(tracker.get_config('tracker').update(**fields))
+            continue
         holder, cls = holders[_CONFIG_CLASSES.get(name, name + 'Config')]
         config = holder.get_config(cls)
         values = {_CONFIG_FIELDS.get(field, field): value for field, value in fields.items()}

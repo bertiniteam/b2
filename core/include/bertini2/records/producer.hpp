@@ -26,8 +26,8 @@
 `producer` field of run headers.
 
 An archive read in ten years should say which binary wrote it.  The producer is
-DESCRIPTIVE only -- it is never part of the ask identity, so a newer build answering
-the same ask still recalls the old answer rather than recomputing.
+DESCRIPTIVE only.  What a build COMPUTES is a separate question, and part of every ask:
+see ComputedBy.
 */
 
 #pragma once
@@ -52,6 +52,27 @@ std::string ProducerCommit();
 \return `{"name": "bertini2", "version": <version>, "commit": <sha or "unknown">}`.
 */
 boost::json::object ProducerInfo();
+
+/**
+\brief The number of the library's numerical behavior within one version.
+
+Raise it in any commit after which some solve gives a different answer from before: a tracker or
+endgame fix, a new default that is not a setting, a change in how a random direction is drawn.
+A change that leaves results bit-identical does not count.  `the_behavior_number_moves_with_the_
+behavior` fails when a set of reference solves changed and this did not; it cannot see every
+change, so when in doubt, raise it.  An unneeded raise costs a recomputation, a missed one
+returns an answer this build would not give (ADR-0090).
+*/
+constexpr unsigned BehaviorNumber = 1;
+
+/**
+\brief What computed an answer, as every ask carries it: `<version>/<BehaviorNumber>`.
+
+Recall promises what THIS build would have computed, so an answer from another version, or from
+before a change in behavior, is another ask's answer (#420).
+\return The text, e.g. "4.1.0/1".
+*/
+std::string ComputedBy();
 
 } // namespace records
 } // namespace bertini

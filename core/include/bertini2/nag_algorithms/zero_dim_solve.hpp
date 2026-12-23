@@ -201,6 +201,14 @@ struct SolutionMetaData
     /// real segment to the target.
     Vec<ComplexT> latest_path_point;
 
+    /// The endgame's last samples of the path on its way to the target, and the times they were
+    /// taken at, oldest first, for every path that reached the endgame, converged or not.  Each
+    /// is at the precision it was computed in, in the solver's internal coordinates.  They are the
+    /// approach itself -- the Cauchy endgame's are the points where its circles start, not the
+    /// circles -- and cannot be recomputed from the endpoint.
+    SampCont<ComplexT> endgame_samples;
+    TimeCont<ComplexT> endgame_sample_times;   ///< The time of each of endgame_samples.
+
     ///// things computed in pre-endgame only
     SuccessCode pre_endgame_success_code = SuccessCode::NeverStarted;     ///< Success code of the pre-endgame track.
 
@@ -289,6 +297,8 @@ struct SolutionMetaData
              && this->singular_values.size() == other.singular_values.size()
              && (this->singular_values.size() == 0
                  || (this->singular_values.array() == other.singular_values.array()).all())
+             && this->endgame_samples == other.endgame_samples
+             && this->endgame_sample_times == other.endgame_sample_times
              && this->latest_path_point.size() == other.latest_path_point.size()
              && (this->latest_path_point.size() == 0
                  || (this->latest_path_point.array() == other.latest_path_point.array()).all())
@@ -312,6 +322,9 @@ std::ostream& operator<<(std::ostream & out, const SolutionMetaData<NumT> & meta
     out << "num_failed_steps = " << meta.num_failed_steps << std::endl;
     out << "wall_clock_limit_seconds = " << meta.wall_clock_limit_seconds << std::endl;
     out << "latest_path_point = " << meta.latest_path_point.transpose() << std::endl;
+    for (std::size_t ii = 0; ii < meta.endgame_samples.size(); ++ii)
+        out << "endgame sample at " << meta.endgame_sample_times[ii] << " = "
+            << meta.endgame_samples[ii].transpose() << std::endl;
 
     out << "pre_endgame_success_code = " << meta.pre_endgame_success_code << std::endl;
 
@@ -1759,6 +1772,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 auto& smd = solution_final_metadata_[soln_ind];
                 smd.path_index    = soln_ind;
                 smd.solution_index = soln_ind;
+                smd.endgame_samples.clear();        // a re-tracked path may not reach the endgame
+                smd.endgame_sample_times.clear();
 
                 // The step tally spans the whole path -- this track and every sub-track the
                 // endgame will issue -- so it starts here and is read after each stage.
@@ -2222,6 +2237,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     solutions_post_endgame_[soln_ind].resize(0);
 
                 smd.endgame_success_code = eg_success;
+                // whatever the outcome: how a path that failed was approaching is the evidence
+                ctx.endgame.CopyLatestSamples(smd.endgame_samples, smd.endgame_sample_times);
                 StampWhereThePathGotTo(smd, ctx.tracker, eg_success,
                                        eg_success == SuccessCode::Success ? ctx.endgame.LatestTime()
                                                                           : ctx.tracker.CurrentTime());
@@ -2540,6 +2557,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 r.num_successful_steps = smd.num_successful_steps;
                 r.num_failed_steps     = smd.num_failed_steps;
                 r.latest_path_point           = smd.latest_path_point;
+                r.endgame_samples      = smd.endgame_samples;
+                r.endgame_sample_times = smd.endgame_sample_times;
                 r.wall_clock_limit_seconds = smd.wall_clock_limit_seconds;
                 // Always false while paths are being tracked -- FlagUnresolvedCrossings runs after
                 // the last resolve round -- so a re-track never carries an earlier round's verdict
@@ -2582,6 +2601,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 smd.num_successful_steps = r.num_successful_steps;
                 smd.num_failed_steps     = r.num_failed_steps;
                 smd.latest_path_point           = r.latest_path_point;
+                smd.endgame_samples      = r.endgame_samples;
+                smd.endgame_sample_times = r.endgame_sample_times;
                 smd.wall_clock_limit_seconds = r.wall_clock_limit_seconds;
                 // a recalled path brings its archived crossing verdict back with it; a freshly
                 // tracked one carries false, which is what a path mid-solve is
@@ -2781,7 +2802,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             The order is the contract (fixed per solver kind): version line; ZeroDimConf,
             Tolerances, AutoRetrack, PostProcessing; the tracker's Stepping, Newton,
             Predictor, and precision config (fixed or adaptive); then the endgame's configs
-            in its AlgoTraits::NeededConfigs declaration order; then MidPath.  One encoding
+            in its AlgoTraits::NeededConfigs declaration order; then MidPath; then the
+            tracker's path truncation threshold (missing until b2cfgenc/5).  One encoding
             per line, trailing newline.  The settings digest is SHA-256 over exactly this text.
 
             MidPath sits last because the order is extended by APPENDING, never by inserting
@@ -2807,13 +2829,15 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                      << records::CanonicalEncoding(GetTracker().template Get<PrecisionConfig>()) << "\n";
                 AppendEndgameConfigEncodings(text,
                     typename endgame::AlgoTraits<EndgameType>::NeededConfigs{});
-                text << records::CanonicalEncoding(this->template Get<MidPathConfig>()) << "\n";
+                text << records::CanonicalEncoding(this->template Get<MidPathConfig>()) << "\n"
+                     << records::CanonicalPathTruncation(GetTracker().InfiniteTruncationTolerance()) << "\n";
                 return text.str();
             }
 
             /**
-            \brief The ask identity of this solve: op + tracker/endgame kind (stable record
-            names, never typeid) + target digest + settings digest + seed.
+            \brief The ask identity of this solve: op + what computes it (records::ComputedBy) +
+            tracker/endgame kind (stable record names, never typeid) + target digest + settings
+            digest + seed.
 
             The settings digest is SHA-256 over CanonicalSettingsText() -- ALL the
             configs the solve reads, algorithm + tracker + endgame, in that method's
@@ -2825,6 +2849,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             {
                 boost::json::object ask;
                 ask["op"] = "zerodim";
+                // recall promises what THIS build would compute (#420)
+                ask["computed_by"] = records::ComputedBy();
                 ask["tracker"] = tracking::TrackerTraits<TrackerType>::kRecordName;
                 ask["endgame"] = endgame::AlgoTraits<EndgameType>::kRecordName;
                 ask["target"] = RecordsTargetSystem().ContentDigest().Hex();
@@ -2947,8 +2973,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 header["when"] = records::TimeStampNow();
                 header["run"] = records_run_id_;
                 header["op"] = "zerodim";
-                // which software wrote this -- descriptive only, NEVER part of the ask
-                // identity (a newer build answering the same ask must still recall)
+                // which software wrote this, commit included -- descriptive; what decides
+                // recall is the ask's computed_by
                 header["producer"] = records::ProducerInfo();
                 header["ask"] = ask;
                 // the field holds a DIGEST -- dereferencing it to the definitions/

@@ -72,6 +72,7 @@ std::string RecordRefinement(OutputDirectory& out, System const& S, Vec<ComplexT
     boost::json::object ask;
     ask["op"] = "refine";
     ask["method"] = "newton";
+    ask["computed_by"] = ComputedBy();
     ask["system"] = system_digest;
     ask["start"] = detail::Sha256(start_text).Hex();
     if (S.HavePathVariable())
