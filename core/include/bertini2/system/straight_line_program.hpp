@@ -374,7 +374,27 @@ namespace bertini {
                             std::vector<real_mp>,  std::vector<complex_mp> > registers_;
 
         mutable unsigned precision_ = 16; ///< The current working number of digits.
-        mutable bool is_evaluated_ = false;  ///< Whether the program has been evaluated against this memory.
+
+        // Whether the outputs in a number type's banks were computed from the inputs now in them.  Per
+        // number type, because the banks are separate: an evaluation in double says nothing about the
+        // multiprecision outputs.  The setters clear a type's flag only when an input actually changes,
+        // so asking for the Jacobian and then dH/dt at one point evaluates the program once, not twice.
+        mutable bool evaluated_dbl_ = false;  ///< Whether the double outputs are current for the double inputs.
+        mutable bool evaluated_mp_ = false;   ///< Whether the multiprecision outputs are current for the multiprecision inputs, at precision_.
+
+        /// How many times the program has run against this memory, in either number type: how the tests
+        /// prove that one point costs one evaluation.  Transient; not serialized.
+        mutable unsigned long long evaluations_ = 0;
+
+        /// \brief The evaluated flag of number type NumT's banks.
+        template<typename NumT>
+        bool& Evaluated() const
+        {
+            if constexpr (std::is_same<NumT, complex_dbl>::value)
+                return evaluated_dbl_;
+            else
+                return evaluated_mp_;
+        }
 
         // Whether the frozen prologue's results in memory are valid.  Tracked per number type: the
         // double constants never change once computed; the mpfr constants are valid only while the
@@ -392,7 +412,12 @@ namespace bertini {
             ar & std::get<std::vector<real_mp>>(registers_);
             ar & std::get<std::vector<complex_mp>>(registers_);
             ar & precision_;
-            ar & is_evaluated_;
+            // The archive keeps the one flag it always had, saved as false: a loaded memory evaluates
+            // afresh before its outputs are read, whatever was saved.
+            bool is_evaluated = false;
+            ar & is_evaluated;
+            evaluated_dbl_ = false;
+            evaluated_mp_ = false;
             // frozen_valid_* are transient (recomputed on first eval); not serialized.
         }
         /// \endcond
@@ -697,8 +722,7 @@ namespace bertini {
         /// \param[out] result The vector to write the function values into.
         template<typename NumT>
         void GetFuncValsInPlace(Eigen::Ref<Vec<NumT>> result) const{
-            if (!memory_.is_evaluated_)
-                program_->Eval<NumT>(memory_);
+            program_->Eval<NumT>(memory_);   // returns at once if the outputs are current
 
             // copy content (an output slot may be Real-typed; read from the bank its NumType selects)
             for (size_t ii = 0; ii < program_->number_of_.Functions; ++ii) {
@@ -719,8 +743,7 @@ namespace bertini {
 
         template<typename NumT>
         void GetJacobianInPlace(Eigen::Ref<Mat<NumT>> result) const{
-            if (!memory_.is_evaluated_)
-                program_->Eval<NumT>(memory_);
+            program_->Eval<NumT>(memory_);   // returns at once if the outputs are current
 
             // copy content (a derivative slot may be Real-typed; read from the bank its NumType selects)
             for (size_t jj =0; jj < program_->number_of_.Variables; ++jj) {
@@ -743,8 +766,7 @@ namespace bertini {
 
         template<typename NumT>
         void GetTimeDerivInPlace(Eigen::Ref<Vec<NumT>> result) const{
-            if (!memory_.is_evaluated_)
-                program_->Eval<NumT>(memory_);
+            program_->Eval<NumT>(memory_);   // returns at once if the outputs are current
 
             // copy content (a time-derivative slot may be Real-typed; read from the right bank)
             for (size_t ii = 0; ii < program_->number_of_.Functions; ++ii) {
@@ -805,6 +827,10 @@ namespace bertini {
         /// of the frozen, constants-only prologue).  Zero means the program has no frozen prologue.
         /// Exposed for testing the freeze-set tape partition (ADR-0027).
         inline size_t FirstLiveInstructionOffset() const { return program_->FirstLiveInstructionOffset(); }
+
+        /// \brief How many times the program has run against this facade's memory, in either number type.
+        /// \return The count; asking for outputs at a point already evaluated does not add to it.
+        unsigned long long NumEvaluations() const { return memory_.evaluations_; }
 
 
         /**
@@ -894,11 +920,55 @@ namespace bertini {
 
             auto& memory = memory_.Get<NumT>(); // unpack for local reference
 
+            // Write only what changed, and leave the outputs current when nothing did: the tracker hands
+            // the same point to the Jacobian and then to dH/dt, and those come from one evaluation.
+            bool changed = false;
             for (size_t ii = 0; ii < program_->number_of_.Variables; ++ii) {
-                //assign  to memory
-                memory[ii + program_->input_locations_.Variables] = variable_values(static_cast<Eigen::Index>(ii));
+                auto& slot = memory[ii + program_->input_locations_.Variables];
+                auto const& value = variable_values(static_cast<Eigen::Index>(ii));
+                if (!IdenticalInput(slot, value)) {
+                    slot = value;
+                    changed = true;
+                }
             }
-            memory_.is_evaluated_ = false;
+            if (changed)
+                memory_.Evaluated<NumT>() = false;
+        }
+
+        /**
+         \brief Whether an input slot already holds exactly the value about to be written there.
+
+         Exactly: the same bits, so evaluating again would compute the same outputs.  For double that is
+         the bit pattern (so -0 and +0 differ, as they must: a branch cut such as log's tells them apart).
+         For multiple precision it is the same precision, the same value and the same sign; a NaN is never
+         identical to anything, which only costs an evaluation.
+
+         \param slot The input slot in memory.
+         \param value The value about to be written into it.
+         \return Whether writing would leave the slot unchanged.
+         */
+        static bool IdenticalInput(complex_dbl const& slot, complex_dbl const& value)
+        {
+            return std::memcmp(&slot, &value, sizeof(complex_dbl)) == 0;
+        }
+
+        /// \copydoc IdenticalInput(complex_dbl const&, complex_dbl const&)
+        static bool IdenticalInput(complex_mp const& slot, complex_mp const& value)
+        {
+            auto const* s = slot.backend().data();
+            auto const* v = value.backend().data();
+            return mpc_get_prec(s) == mpc_get_prec(v)
+                && IdenticalReal(mpc_realref(s), mpc_realref(v))
+                && IdenticalReal(mpc_imagref(s), mpc_imagref(v));
+        }
+
+        /// \brief Whether two MPFR numbers have the same precision, value and sign, neither being NaN.
+        /// \param a One number.
+        /// \param b The other.
+        /// \return Whether they are identical.
+        static bool IdenticalReal(mpfr_srcptr a, mpfr_srcptr b)
+        {
+            return mpfr_get_prec(a) == mpfr_get_prec(b) && mpfr_equal_p(a, b) && mpfr_signbit(a) == mpfr_signbit(b);
         }
 
         /**
@@ -926,14 +996,33 @@ namespace bertini {
                 throw std::runtime_error("calling Eval with path variable, but this StraightLineProgram doesn't have one.");
             // then actually copy the path variable into where it goes in memory
 
-            auto& memory = memory_.Get<ComplexT>(); // unpack for local reference
+            auto& slot = memory_.Get<ComplexT>()[program_->input_locations_.Time];
 
-            memory[program_->input_locations_.Time] = time;
+            // Unchanged if the slot already holds what the write below would leave there: for
+            // multiple precision, the value and sign of `time` at the memory's precision (raising a
+            // precision is exact, and `time` never has more digits than the memory, by the raise above).
+            if constexpr (std::is_same<ComplexT,complex_dbl>::value)
+            {
+                if (IdenticalInput(slot, time))
+                    return;
+            }
+            else
+            {
+                auto const* s = slot.backend().data();
+                auto const* v = time.backend().data();
+                const auto memory_bits = static_cast<mpfr_prec_t>(boost::multiprecision::detail::digits10_2_2(memory_.precision_));
+                if (mpfr_get_prec(mpc_realref(s)) == memory_bits && mpfr_get_prec(mpc_imagref(s)) == memory_bits
+                    && mpfr_equal_p(mpc_realref(s), mpc_realref(v)) && mpfr_signbit(mpc_realref(s)) == mpfr_signbit(mpc_realref(v))
+                    && mpfr_equal_p(mpc_imagref(s), mpc_imagref(v)) && mpfr_signbit(mpc_imagref(s)) == mpfr_signbit(mpc_imagref(v)))
+                    return;
+            }
+
+            slot = time;
             // assigning an mp value adopts the SOURCE's precision, so a lower-precision time
             // would otherwise leave one slot out of step with the rest of memory
             if constexpr (!std::is_same<ComplexT,complex_dbl>::value)
-                Precision(memory[program_->input_locations_.Time], memory_.precision_);
-            memory_.is_evaluated_ = false;
+                Precision(slot, memory_.precision_);
+            memory_.Evaluated<ComplexT>() = false;
         }
 
 
