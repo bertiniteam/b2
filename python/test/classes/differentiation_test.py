@@ -178,3 +178,32 @@ def test_differentiate_overloads_evaluate(diffvars, tol_mp):
     pt = dict(x=mpfr_complex("3"), y=mpfr_complex("5"))
     assert mp.abs(eval_at(f.differentiate(x, 2), **pt) - mpfr_complex("10")) <= tol_mp
     assert mp.abs(eval_at(f.differentiate([x, x, y]), **pt) - mpfr_complex("2")) <= tol_mp
+
+
+@pytest.mark.parametrize("make, name", [
+    (lambda x, y: x**y, "x**y"),
+    (lambda x, y: (x + 2)**(x * y), "(x + 2)**(x*y)"),
+    (lambda x, y: x**(y**2), "x**(y**2)"),
+    (lambda x, y: (x * y)**Rational('1/3'), "(x*y)**(1/3)"),
+    (lambda x, y: x**3 * y**2, "x**3*y**2"),
+], ids=lambda value: value if isinstance(value, str) else "")
+def test_a_power_is_differentiated_in_its_exponent_as_well_as_its_base(make, name):
+    """d(u**v) = v u**(v-1) du + u**v log(u) dv.  The Jacobian a system evaluates is compared with
+    a central difference of the system's own values, at 60 digits with a step of 1e-20."""
+    import bertini
+    bertini.default_precision(60)
+    x, y = Variable('x'), Variable('y')
+    system = bertini.System()
+    system.add_variable_group(bertini.VariableGroup([x, y]))
+    system.add_function(make(x, y))
+    system.add_function(x + y)
+    point = np.array([bertini.complex_mp("0.4", "0.3"), bertini.complex_mp("0.7", "-0.2")])
+    jacobian = system.eval_jacobian(point)
+    h = bertini.complex_mp("1e-20", "0")
+    for k in range(2):
+        up, down = point.copy(), point.copy()
+        up[k] = up[k] + h
+        down[k] = down[k] - h
+        difference = (system.eval(up)[0] - system.eval(down)[0]) / (h + h)
+        assert abs(jacobian[0, k] - difference) < bertini.real_mp("1e-30"), name
+

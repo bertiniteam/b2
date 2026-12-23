@@ -227,13 +227,8 @@ namespace bertini {
             AtStagedPrecision<T>([&]{
                 EvalBlocksInPlace<T>(function_values);
                 if (IsPatched())
-                {
-                    if constexpr (IsInterval<T>::value)
-                        ThrowPatchNotOverIntervals();
-                    else
-                        patch_.EvalInPlace(function_values,
-                                           std::get<Vec<T> >(current_variable_values_));
-                }
+                    patch_.EvalInPlace(function_values,
+                                       std::get<Vec<T> >(current_variable_values_));
                 CoerceBlockOutputPrecision(function_values);
             });
         }
@@ -434,12 +429,7 @@ namespace bertini {
             AtStagedPrecision<T>([&]{
                 JacobianBlocksInPlace<T>(J);
                 if (IsPatched())
-                {
-                    if constexpr (IsInterval<T>::value)
-                        ThrowPatchNotOverIntervals();
-                    else
-                        patch_.JacobianInPlace(J, std::get<Vec<T> >(current_variable_values_));
-                }
+                    patch_.JacobianInPlace(J, std::get<Vec<T> >(current_variable_values_));
                 CoerceBlockOutputPrecision(J);
             });
         }
@@ -2387,12 +2377,6 @@ namespace bertini {
         {
             throw std::runtime_error(std::string("interval evaluation is not yet supported for a ")
                 + blocks::BlockName(b) + " block");
-        }
-
-        /// \brief Refuse to evaluate a patched system over an interval type.
-        [[noreturn]] static void ThrowPatchNotOverIntervals()
-        {
-            throw std::runtime_error("interval evaluation is not yet supported for a patched system");
         }
 
         /// \brief Whether evaluating block type B over number type T must be refused: T is an

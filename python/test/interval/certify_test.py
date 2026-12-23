@@ -420,8 +420,6 @@ def test_certificates_at_different_precisions_compare():
 def test_a_system_the_test_does_not_apply_to_is_refused_in_the_tests_words():
     with pytest.raises(RuntimeError, match="requires a SQUARE system"):
         certify(system_in('x', lambda x: [x**2 - 3, x**3 - 3 * x]), [1.7])
-    with pytest.raises(RuntimeError, match="branch cut"):
-        certify(system_in('x', lambda x: [bertini.symbolics.log(x) - 1]), [2.7])
     x, t = Variable('x'), Variable('t')
     homotopy = System()
     homotopy.add_variable_group(VariableGroup([x]))
@@ -429,11 +427,44 @@ def test_a_system_the_test_does_not_apply_to_is_refused_in_the_tests_words():
     homotopy.add_function(x**2 - 3 * t)
     with pytest.raises(RuntimeError, match="path variable"):
         certify(homotopy, [1.7])
+
+
+# ---- functions with branch cuts, and patched systems ----
+
+def test_a_root_of_a_system_with_a_logarithm_certifies():
+    certificate = certify(system_in('x', lambda x: [bertini.symbolics.log(x) - 1]), [2.7])
+    assert certificate.is_certified and not certificate.is_blocked_by_branch_cut
+    assert certificate.is_certified_real
+    e = real_mp("2.71828182845904523536028747135266249775724709369995")
+    assert certificate.enclosure[0].real.lower <= e <= certificate.enclosure[0].real.upper
+
+
+def test_a_root_on_a_branch_cut_is_not_certified_and_the_certificate_says_why():
+    # (x + 1) sqrt(x) has a regular root at -1, where sqrt(x) = i: on the cut of the square root
+    on_the_cut = system_in('x', lambda x: [(x + 1) * bertini.symbolics.sqrt(x)])
+    certificate = certify(on_the_cut, [-1.0001 + 0.0001j])
+    assert not certificate.is_certified
+    assert certificate.is_blocked_by_branch_cut
+    assert not certificate.is_certified_real and not certificate.is_certified_not_real
+    # the same function's value at a root off the cut: (x - 1) sqrt(x) at 1
+    off_the_cut = system_in('x', lambda x: [(x - 1) * bertini.symbolics.sqrt(x)])
+    certificate = certify(off_the_cut, [1.0001 + 0.0001j])
+    assert certificate.is_certified and not certificate.is_blocked_by_branch_cut
+
+
+def test_a_certificate_of_a_polynomial_root_is_never_blocked():
+    assert certify(square_minus_three(), [1.7]).is_blocked_by_branch_cut is False
+
+
+def test_a_homogenized_and_patched_system_certifies_in_its_homogeneous_coordinates():
     patched = square_minus_three()
     patched.homogenize()
     patched.auto_patch()
-    with pytest.raises(RuntimeError, match="not yet supported for a patched system"):
-        certify(patched, [1.0, 1.7])
+    certificate = certify(patched, [complex(0.6, 0.1), complex(0.9, -0.2)])
+    assert certificate.is_certified
+    a, b = certificate.enclosure
+    zero = a * a - 3 * b * b if (a * a - 3 * b * b).real.contains(0) else b * b - 3 * a * a
+    assert zero.real.contains(0) and zero.imag.contains(0)      # x^2 = 3 h^2, whichever coordinate is h
 
 
 def test_a_point_with_the_wrong_number_of_coordinates_is_refused():

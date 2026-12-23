@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "bertini2/interval_mp.hpp"
+#include "bertini2/system/straight_line_program.hpp"
 #include "bertini2/system/system.hpp"
 #include "bertini2/system/start/total_degree_linear_product.hpp"
 #include "bertini2/nag_algorithms/newton_refine.hpp"
@@ -165,6 +166,29 @@ BOOST_AUTO_TEST_CASE(function_values_at_a_higher_precision_point)
     sys.SetAndReset<complex_mp>(point);
     sys.EvalInPlace(values);
     CheckInForce(ambient_digits, ambient_digits, "a second evaluation");
+}
+
+BOOST_AUTO_TEST_CASE(a_straight_line_program_evaluated_on_its_own)
+{
+    // Without a System around it: the program's own evaluation, and its own first sizing of its
+    // registers, leave the precision alone.
+    const System sys = Parse(two_quadrics);
+    bertini::StraightLineProgram slp(sys);
+    CheckInForce(ambient_digits, ambient_digits, "compiling a program");
+
+    slp.Eval(PointAt(2, point_digits));
+    CheckInForce(ambient_digits, ambient_digits, "a program's evaluation at a point");
+    BOOST_CHECK_EQUAL(slp.GetFuncVals<complex_mp>()(0).precision(), point_digits);
+
+    slp.Eval(BoxAt(2, point_digits));
+    CheckInForce(ambient_digits, ambient_digits, "a program's evaluation over a box");
+
+    // and on a thread whose precision is not the default
+    bertini::SetThreadPrecision(50);
+    bertini::StraightLineProgram second(sys);
+    second.Eval(PointAt(2, point_digits));
+    CheckInForce(ambient_digits, 50, "compiling and evaluating a program on a thread at 50 digits");
+    bertini::DefaultPrecision(ambient_digits);
 }
 
 BOOST_AUTO_TEST_CASE(jacobian_at_a_higher_precision_point)

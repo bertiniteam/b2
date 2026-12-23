@@ -146,6 +146,18 @@ struct EvaluatesOverIntervals<PolynomialBlock> : std::true_type {};
 template <typename SystemT>
 struct EvaluatesOverIntervals<RandomizationBlock<SystemT>> : std::true_type {};
 
+/// \brief The linear-forms block evaluates over intervals, with an exact interval copy of its coefficients.
+template <>
+struct EvaluatesOverIntervals<LinearFormsBlock> : std::true_type {};
+
+/// \brief The products-of-linears block evaluates over intervals, with exact interval copies of its factors' coefficients.
+template <>
+struct EvaluatesOverIntervals<ProductsOfLinearsBlock> : std::true_type {};
+
+/// \brief The blend block evaluates over intervals: it has no coefficients of its own, and its operands and its coefficient system are Systems.
+template <typename SystemT>
+struct EvaluatesOverIntervals<BlendBlock<SystemT>> : std::true_type {};
+
 /// \brief What to call a polynomial block in a message.
 inline char const* BlockName(PolynomialBlock const&) { return "polynomial"; }
 /// \brief What to call a products-of-linears block in a message.

@@ -145,8 +145,8 @@ struct KrawczykResult
     /// for a box or a center that is not finite it was not (see \c image).
     SuccessCode code;
 
-    /// Whether the test stopped because the box meets a branch cut: over the box, the operand of
-    /// a logarithm, a square root, a power or an inverse trigonometric function in the system
+    /// Whether the box meets a branch cut of the system: over the box, the enclosure of the
+    /// operand of a logarithm, a square root, a power or an inverse trigonometric function
     /// reaches that function's cut, so the system is not known to be analytic on the box and
     /// neither statement of the test applies.  The verdict is then Undecided and the operator
     /// was not evaluated.  A smaller box, or one placed away from the cut, may not be blocked.
@@ -216,6 +216,31 @@ KrawczykResult<IntervalT> NothingEvaluated()
 {
     return {KrawczykVerdict::Undecided, Vec<IntervalT>(),
             std::numeric_limits<KrawczykRealT<IntervalT>>::infinity(), SuccessCode::Success, false};
+}
+
+/// \brief Whether the box meets a branch cut of the system, by evaluating the Jacobian over it.
+///
+/// For the way out of a test that never reaches its own evaluation over the box: a box whose
+/// midpoint is a branch point has no Jacobian there to invert.
+/// \param S the system.
+/// \param box the box, finite, with as many coordinates as the system has variables.
+/// \param digits the precision to evaluate at.
+template <typename IntervalT>
+bool MeetsBranchCut(System const& S, Vec<IntervalT> const& box, unsigned digits)
+{
+    if (!S.HasBranchCutOperation())
+        return false;
+    const Eigen::Index n = box.size();
+    Vec<IntervalT> box_at_digits(n);
+    for (Eigen::Index ii = 0; ii < n; ++ii)
+    {
+        box_at_digits(ii) = box(ii);
+        Precision(box_at_digits(ii), digits);
+    }
+    Mat<IntervalT> J_over_box(n, n);
+    S.template SetAndReset<IntervalT>(box_at_digits);
+    S.JacobianInPlace(J_over_box);
+    return S.IntervalEvaluationMetBranchCut();
 }
 
 /**
@@ -453,7 +478,8 @@ ApproximateInverse).  Neither needs to be exact for the verdict to be rigorous.
 
 \return the verdict, the box \f$K_{c,Y}(X)\f$, and the contraction bound.  When the Jacobian at
     the midpoint cannot be inverted the verdict is Undecided and the code is MatrixSolveFailure.
-    When the box is not finite the verdict is Undecided and nothing is evaluated.
+    When the box is not finite the verdict is Undecided and nothing is evaluated.  When the box
+    meets a branch cut of the system the verdict is Undecided and \c blocked_by_branch_cut is set.
 
 \throws std::runtime_error if the system is not square, or has a path variable or no variables;
     if the box has the wrong number of coordinates; or if the system does not evaluate over
@@ -498,6 +524,7 @@ KrawczykResult<IntervalT> Krawczyk(System const& S, Vec<IntervalT> const& box)
     {
         KrawczykResult<IntervalT> result = krawczyk_detail::NothingEvaluated<IntervalT>();
         result.code = SuccessCode::MatrixSolveFailure;
+        result.blocked_by_branch_cut = krawczyk_detail::MeetsBranchCut(S, box, digits);
         return result;
     }
 

@@ -49,6 +49,7 @@ recasting the mpfr copy.
 
 #include "bertini2/num_traits.hpp"
 #include "bertini2/eigen_extensions.hpp"
+#include "bertini2/interval_mp.hpp"
 #include "bertini2/system/blocks/describe.hpp"
 
 namespace bertini {
@@ -219,6 +220,12 @@ public:
                             wm[i](r, c) = factors_highest_precision_[i](r, c);
                     }
         }
+        // The interval copies stay the exact masters; only the precision their entries work at
+        // moves (setting an interval's precision does not round it).
+        for (auto& wi : std::get<std::vector<Mat<complex_iv_mp>>>(factors_working_))
+            for (Eigen::Index r = 0; r < wi.rows(); ++r)
+                for (Eigen::Index c = 0; c < wi.cols(); ++c)
+                    wi(r, c).precision(new_precision);
         precision_ = new_precision;
     }
 
@@ -377,11 +384,32 @@ private:
                     wm[i](r, c) = M(r, c);
                 }
         }
+        BuildIntervalWorking();
+    }
+
+    /// The interval copies of the master matrices: each entry the exact point the master holds,
+    /// working at the block's precision.  Derived from the masters, so they are rebuilt after a
+    /// load rather than archived.
+    void BuildIntervalWorking() const
+    {
+        auto& wi = std::get<std::vector<Mat<complex_iv_mp>>>(factors_working_);
+        wi.resize(factors_highest_precision_.size());
+        for (size_t i = 0; i < factors_highest_precision_.size(); ++i)
+        {
+            const auto& M = factors_highest_precision_[i];
+            wi[i].resize(M.rows(), M.cols());
+            for (Eigen::Index r = 0; r < M.rows(); ++r)
+                for (Eigen::Index c = 0; c < M.cols(); ++c)
+                {
+                    wi[i](r, c) = complex_iv_mp(M(r, c));
+                    wi[i](r, c).precision(precision_);
+                }
+        }
     }
 
     size_t num_vars_;
     std::vector<Mat<complex_mp>> factors_highest_precision_; ///< master coefficients, one matrix per function
-    mutable std::tuple<std::vector<Mat<complex_dbl>>, std::vector<Mat<complex_mp>>> factors_working_;
+    mutable std::tuple<std::vector<Mat<complex_dbl>>, std::vector<Mat<complex_mp>>, std::vector<Mat<complex_iv_mp>>> factors_working_;  ///< the working copies: double, multiprecision (the masters rounded to the working precision), interval (the masters exactly)
     mutable unsigned precision_;
 
     friend class boost::serialization::access;
@@ -394,6 +422,8 @@ private:
         ar & factors_highest_precision_;
         ar & std::get<0>(factors_working_);
         ar & std::get<1>(factors_working_);
+        if (Archive::is_loading::value)
+            BuildIntervalWorking();  // derived from the masters, not archived
     }
 };
 

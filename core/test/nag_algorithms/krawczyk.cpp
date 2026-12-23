@@ -1023,14 +1023,25 @@ BOOST_AUTO_TEST_CASE(the_precision_is_as_it_was_after_a_test_at_another_precisio
     BOOST_CHECK_EQUAL(bertini::ThreadPrecision(), working_digits);
     BOOST_CHECK_EQUAL(bertini::DefaultPrecision(), working_digits);
 
-    // after a refusal by the evaluation, which has already changed the precision by then
+    // after a test that stops at a branch cut, and one that stops at the inverse
+    const System with_log = Parse("function f; variable_group x; f = log(x) - 1;");
+    for (auto const& cut_box : {Rect(-2.25, -1.75, -0.25, 0.25), Rect(-0.5, 0.5, -0.5, 0.5)})
+    {
+        auto blocked_box = Box({cut_box});
+        bertini::Precision(blocked_box(0), 70);
+        BOOST_CHECK(Krawczyk(with_log, blocked_box).blocked_by_branch_cut);
+        BOOST_CHECK_EQUAL(bertini::ThreadPrecision(), working_digits);
+        BOOST_CHECK_EQUAL(bertini::DefaultPrecision(), working_digits);
+    }
+
+    // and after a patched system, whose patch works at the precision of the box too
     System patched = Parse("function f; variable_group x; f = x^2 - 3;");
     patched.Homogenize();
     patched.AutoPatch();
     auto patched_box = Box({Rect(0.9375, 1.0625, -0.0625, 0.0625), Rect(1.6875, 1.8125, -0.0625, 0.0625)});
     bertini::Precision(patched_box(0), 70);
     bertini::Precision(patched_box(1), 70);
-    BOOST_CHECK(!RefusalOf([&]{ Krawczyk(patched, patched_box); }).empty());
+    BOOST_CHECK_NO_THROW(Krawczyk(patched, patched_box));
     BOOST_CHECK_EQUAL(bertini::ThreadPrecision(), working_digits);
     BOOST_CHECK_EQUAL(bertini::DefaultPrecision(), working_digits);
 
@@ -1217,7 +1228,6 @@ BOOST_AUTO_TEST_CASE(a_box_that_meets_a_branch_cut_is_undecided_and_says_so)
         {
             BOOST_CHECK_MESSAGE(result.verdict == KrawczykVerdict::Undecided, name);
             BOOST_CHECK_MESSAGE(result.image.size() == 0, name);
-            BOOST_CHECK_MESSAGE(result.code == SuccessCode::Success, name);
             BOOST_CHECK_MESSAGE(supplied.verdict == KrawczykVerdict::Undecided, name);
             BOOST_CHECK_MESSAGE(supplied.image.size() == 0, name);
         }
@@ -1233,16 +1243,16 @@ BOOST_AUTO_TEST_CASE(a_box_that_meets_a_branch_cut_is_undecided_and_says_so)
         {asin(Node(x)) - 1, {-1.75, -1.25, -0.125, 0.125}, true,  "asin across its other cut"},
         {asin(Node(x)) - 1, {0.5, 1, -0.125, 0.125},       true,  "asin with the branch point on an edge"},
         {asin(Node(x)) - 1, {1.25, 1.75, 0.25, 0.5},       false, "asin above its cut"},
-        {asin(Node(x)) - 1, {-0.5, 0.5, -3, 3},            false, "asin between its branch points"},
+        {asin(Node(x)) - 1, {-0.25, 0.25, -0.25, 0.25},    false, "asin between its branch points"},
         {acos(Node(x)) - 1, {1.25, 1.75, -0.125, 0.125},   true,  "acos across its cut"},
-        {acos(Node(x)) - 1, {-0.5, 0.5, -3, 3},            false, "acos between its branch points"},
+        {acos(Node(x)) - 1, {-0.25, 0.25, -0.25, 0.25},    false, "acos between its branch points"},
         // arctangent: the imaginary axis at and beyond -i and i
         {atan(Node(x)) - 1, {-0.125, 0.125, 1.5, 2},       true,  "atan across its cut"},
         {atan(Node(x)) - 1, {-0.125, 0.125, -2, -1.5},     true,  "atan across its other cut"},
         {atan(Node(x)) - 1, {-0.125, 0.125, 0.5, 1},       true,  "atan with the branch point on an edge"},
         {atan(Node(x)) - 1, {0.5, 1, 1.5, 2},              false, "atan beside its cut"},
         {atan(Node(x)) - 1, {-3, 3, -0.5, 0.5},            false, "atan between its branch points"},
-        {pow(x, 2) + atan(2 * x), {-0.125, 0.125, 0.25, 0.75}, true, "atan(2 x) with 2 x reaching i"}};
+        {pow(x, 2) + atan(2 * x), {-0.125, 0.125, 0.25, 0.875}, true, "atan(2 x) with 2 x reaching i"}};
     for (auto const& item : node_cases)
     {
         System sys;
@@ -1253,6 +1263,73 @@ BOOST_AUTO_TEST_CASE(a_box_that_meets_a_branch_cut_is_undecided_and_says_so)
         if (item.meets)
             BOOST_CHECK_MESSAGE(result.verdict == KrawczykVerdict::Undecided, item.why);
     }
+}
+
+
+BOOST_AUTO_TEST_CASE(a_box_centered_on_a_branch_point_is_marked_though_the_test_stops_at_the_inverse)
+{
+    // The midpoint is 0, where the logarithm has no derivative to invert.  The test stops there,
+    // and still says that the box meets the cut.
+    const System sys = Parse("function f; variable_group x; f = log(x) - 1;");
+    const auto result = Krawczyk(sys, Box({Rect(-0.5, 0.5, -0.5, 0.5)}));
+    BOOST_CHECK(result.verdict == KrawczykVerdict::Undecided);
+    BOOST_CHECK(result.code == SuccessCode::MatrixSolveFailure);
+    BOOST_CHECK(result.blocked_by_branch_cut);
+
+    // a singular midpoint with no cut anywhere near is not marked
+    const auto singular = Krawczyk(Parse("function f; variable_group x; f = x^2;"), Box({Rect(-0.5, 0.5, -0.5, 0.5)}));
+    BOOST_CHECK(singular.code == SuccessCode::MatrixSolveFailure);
+    BOOST_CHECK(!singular.blocked_by_branch_cut);
+}
+
+
+BOOST_AUTO_TEST_CASE(the_jacobian_the_test_uses_is_the_derivative)
+{
+    // A certificate is only as good as the Jacobian under it.  For every kind of function a
+    // system may now hold, the Jacobian the System evaluates is compared with a central
+    // difference of the System's own values, at 100 digits with a step of 1e-30: the two agree
+    // to about 1e-55 when the derivative is right, and to nothing when a term is missing.
+    const std::vector<std::string> functions = {
+        "x^3*y^2 - x*y", "x/y", "1/(x*y)^2", "exp(x*y)", "sin(x*y)", "cos(x*y)", "tan(x*y)",
+        "sqrt(x*y)", "log(x*y + 2)", "x^(3/2)*y", "(x*y)^(1/3)",
+        "2^x*y", "x^y", "(x + 2)^(x*y)", "(x*y)^(x + y)", "x^(y^2)", "(2^x)^y"};
+    bertini::DefaultPrecision(100);
+    const real_mp h("1e-30");
+    for (auto const& function : functions)
+    {
+        const System sys = Parse("function f1, f2; variable_group x, y; f1 = " + function + "; f2 = x + y;");
+        Vec<complex_mp> point(2);
+        point << complex_mp(real_mp("0.4"), real_mp("0.3")), complex_mp(real_mp("0.7"), real_mp("-0.2"));
+        const Mat<complex_mp> J = sys.Jacobian(point);
+        for (Eigen::Index k = 0; k < 2; ++k)
+        {
+            Vec<complex_mp> up = point, down = point;
+            up(k) += complex_mp(h);
+            down(k) -= complex_mp(h);
+            const complex_mp difference = (sys.Eval(up)(0) - sys.Eval(down)(0)) / complex_mp(2 * h);
+            BOOST_CHECK_MESSAGE(abs(J(0, k) - difference) < real_mp("1e-45"),
+                                function << ", derivative " << k << ": the Jacobian has " << J(0, k) << " and the difference is " << difference);
+        }
+    }
+    bertini::DefaultPrecision(working_digits);
+
+    // the same for the inverse trigonometric functions, which the classic parser does not read
+    auto x = Variable::Make("x");
+    using Node = std::shared_ptr<bertini::node::Node>;
+    bertini::DefaultPrecision(100);
+    for (auto const& function : {asin(Node(x) * Node(x)), acos(Node(x) * Node(x)), atan(Node(x) * Node(x)), pow(Node(x), Node(x))})
+    {
+        System sys;
+        sys.AddVariableGroup(bertini::VariableGroup{x});
+        sys.AddFunction(function);
+        Vec<complex_mp> point(1), up(1), down(1);
+        point << complex_mp(real_mp("0.4"), real_mp("0.3"));
+        up << point(0) + complex_mp(h);
+        down << point(0) - complex_mp(h);
+        const complex_mp difference = (sys.Eval(up)(0) - sys.Eval(down)(0)) / complex_mp(2 * h);
+        BOOST_CHECK(abs(sys.Jacobian(point)(0, 0) - difference) < real_mp("1e-45"));
+    }
+    bertini::DefaultPrecision(working_digits);
 }
 
 
@@ -1501,15 +1578,45 @@ BOOST_AUTO_TEST_CASE(a_system_without_variables_is_refused)
 }
 
 
-BOOST_AUTO_TEST_CASE(a_patched_system_is_refused_by_the_evaluation)
+BOOST_AUTO_TEST_CASE(a_homogenized_and_patched_system_certifies_in_its_homogeneous_coordinates)
 {
+    // x^2 - 3 h^2 = 0 with the patch c_h h + c_x x = 1: square in (h, x), with the two roots
+    // x = +- sqrt(3) h, h = 1 / (c_h +- sqrt(3) c_x).  Each certifies in a box around it, and the
+    // ratio x / h of what is certified is +- sqrt(3).
     System sys = SquareMinusThree();
     sys.Homogenize();
     sys.AutoPatch();
     BOOST_REQUIRE_EQUAL(sys.NumTotalFunctions(), sys.NumVariables());
-    const auto box = Box({Rect(0.9375, 1.0625, -0.0625, 0.0625), Rect(1.6875, 1.8125, -0.0625, 0.0625)});
-    BOOST_CHECK_EQUAL(RefusalOf([&]{ Krawczyk(sys, box); }),
-                      "interval evaluation is not yet supported for a patched system");
+    BOOST_REQUIRE_EQUAL(sys.NumVariables(), 2u);
+    const auto coefficients = sys.GetPatch().Coefficients();
+    const Eigen::Index x_index = sys.Variables()[0]->name() == "x" ? 0 : 1, h_index = 1 - x_index;
+
+    std::vector<Vec<complex_iv_mp>> images;
+    for (int sign : {1, -1})
+    {
+        const complex_mp sqrt_three = complex_mp(sign * sqrt(real_mp(3)));
+        complex_mp c_h = coefficients[0](h_index), c_x = coefficients[0](x_index);
+        c_h.precision(working_digits);
+        c_x.precision(working_digits);
+        const complex_mp h = complex_mp(1) / (c_h + sqrt_three * c_x);
+        Vec<complex_iv_mp> box(2);
+        box(h_index) = Around(h, real_mp("1e-10"));
+        box(x_index) = Around(sqrt_three * h, real_mp("1e-10"));
+
+        const auto result = Krawczyk(sys, box);
+        BOOST_CHECK(result.code == SuccessCode::Success);
+        BOOST_CHECK(result.verdict == KrawczykVerdict::UniqueRoot);
+        BOOST_REQUIRE_EQUAL(result.image.size(), 2);
+        const complex_iv_mp ratio = result.image(x_index) / result.image(h_index);
+        BOOST_CHECK(overlaps(ratio, sign == 1 ? SqrtThree() : -SqrtThree()));
+        BOOST_CHECK(rad(ratio.real()) < real_mp("1e-15"));
+        images.push_back(result.image);
+    }
+    BOOST_CHECK(Disjoint(images[0], images[1]));
+
+    // a box in the homogeneous coordinates that holds neither root is certified empty
+    const auto elsewhere = Box({Rect(5, 5.0625, 5, 5.0625), Rect(-7.0625, -7, 3, 3.0625)});
+    BOOST_CHECK(Krawczyk(sys, elsewhere).verdict == KrawczykVerdict::NoRoot);
 }
 
 

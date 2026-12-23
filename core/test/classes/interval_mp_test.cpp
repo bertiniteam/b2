@@ -1663,11 +1663,14 @@ BOOST_AUTO_TEST_CASE(a_box_meets_the_non_positive_real_axis_when_it_has_a_point_
     BOOST_CHECK(!MeetsNonPositiveRealAxis(complex_iv_mp(3)));              // a positive point
     BOOST_CHECK(!MeetsNonPositiveRealAxis(complex_iv_mp(real_iv_mp(-3), real_iv_mp(1))));
 
-    // as close as the precision can say: 2^-90 is positive, and its neighbourhood down to zero is not
+    // as close as a ball can say: [2^-90, 2^-89] is positive, and [0, 2^-90] is not.  (A ball
+    // keeps its radius to 30 bits, rounded up, so a wide interval with a tiny bound, like
+    // [2^-90, 1], is stored reaching a hair past zero, and meets.)
     const real_mp tiny = pow(real_mp(2), -90);
-    BOOST_CHECK(!MeetsNonPositiveRealAxis(complex_iv_mp(real_iv_mp(tiny, real_mp(1)), real_iv_mp(real_mp(-1), real_mp(1)))));
+    BOOST_CHECK(!MeetsNonPositiveRealAxis(complex_iv_mp(real_iv_mp(tiny, 2 * tiny), real_iv_mp(real_mp(-1), real_mp(1)))));
     BOOST_CHECK(MeetsNonPositiveRealAxis(complex_iv_mp(real_iv_mp(real_mp(0), tiny), real_iv_mp(real_mp(-1), real_mp(1)))));
-    BOOST_CHECK(!MeetsNonPositiveRealAxis(complex_iv_mp(real_iv_mp(real_mp(-1), real_mp(1)), real_iv_mp(tiny, real_mp(1)))));
+    BOOST_CHECK(!MeetsNonPositiveRealAxis(complex_iv_mp(real_iv_mp(real_mp(-1), real_mp(1)), real_iv_mp(tiny, 2 * tiny))));
+    BOOST_CHECK(MeetsNonPositiveRealAxis(complex_iv_mp(real_iv_mp(tiny, real_mp(1)), real_iv_mp(real_mp(-1), real_mp(1)))));
 
     // a real interval is on the real axis: only its sign matters
     BOOST_CHECK(MeetsNonPositiveRealAxis(real_iv_mp(real_mp(-1), real_mp(1))));
@@ -1696,10 +1699,10 @@ BOOST_AUTO_TEST_CASE(a_box_meets_the_real_axis_outside_the_unit_interval_when_it
 
     // just inside 1, and just reaching it
     const real_mp tiny = pow(real_mp(2), -90);
-    BOOST_CHECK(!MeetsRealAxisOutsideUnitInterval(complex_iv_mp(real_iv_mp(real_mp(0), real_mp(1) - tiny))));
-    BOOST_CHECK(MeetsRealAxisOutsideUnitInterval(complex_iv_mp(real_iv_mp(real_mp(0), real_mp(1)))));
-    BOOST_CHECK(!MeetsRealAxisOutsideUnitInterval(complex_iv_mp(real_iv_mp(tiny - real_mp(1), real_mp(0)))));
-    BOOST_CHECK(MeetsRealAxisOutsideUnitInterval(complex_iv_mp(real_iv_mp(real_mp(-1), real_mp(0)))));
+    BOOST_CHECK(!MeetsRealAxisOutsideUnitInterval(complex_iv_mp(real_iv_mp(real_mp(1) - 2 * tiny, real_mp(1) - tiny))));
+    BOOST_CHECK(MeetsRealAxisOutsideUnitInterval(complex_iv_mp(real_iv_mp(real_mp(1) - tiny, real_mp(1)))));
+    BOOST_CHECK(!MeetsRealAxisOutsideUnitInterval(complex_iv_mp(real_iv_mp(tiny - real_mp(1), 2 * tiny - real_mp(1)))));
+    BOOST_CHECK(MeetsRealAxisOutsideUnitInterval(complex_iv_mp(real_iv_mp(real_mp(-1), tiny - real_mp(1)))));
 
     BOOST_CHECK(MeetsRealAxisOutsideUnitInterval(real_iv_mp(real_mp(0.5), real_mp(1.5))));
     BOOST_CHECK(MeetsRealAxisOutsideUnitInterval(real_iv_mp(1)));
@@ -1731,7 +1734,8 @@ BOOST_AUTO_TEST_CASE(a_box_that_is_not_finite_meets_every_cut)
     for (auto const& bad : {everything, not_a_number})
     {
         // not finite in the part that would have kept the box off the cut
-        BOOST_CHECK(bertini::MeetsNonPositiveRealAxis(complex_iv_mp(real_iv_mp(5), bad)));
+        BOOST_CHECK(bertini::MeetsNonPositiveRealAxis(complex_iv_mp(real_iv_mp(-5), bad)));
+        BOOST_CHECK(!bertini::MeetsNonPositiveRealAxis(complex_iv_mp(real_iv_mp(5), bad)));     // certainly to the right, whatever its height
         BOOST_CHECK(bertini::MeetsNonPositiveRealAxis(complex_iv_mp(bad, real_iv_mp(0))));
         BOOST_CHECK(bertini::MeetsNonPositiveRealAxis(bad));
         BOOST_CHECK(bertini::MeetsRealAxisOutsideUnitInterval(complex_iv_mp(bad, real_iv_mp(0))));

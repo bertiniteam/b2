@@ -33,6 +33,7 @@
 #include <boost/archive/text_oarchive.hpp>
 
 #include <chrono>
+#include <initializer_list>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -44,8 +45,11 @@
 #include "bertini2/interval_mp.hpp"
 #include "bertini2/system/straight_line_program.hpp"
 #include "bertini2/system/system.hpp"
+#include "bertini2/system/blocks/blend_block.hpp"
 #include "bertini2/system/blocks/linear_forms_block.hpp"
 #include "bertini2/system/blocks/products_of_linears_block.hpp"
+#include "bertini2/system/patch.hpp"
+#include "bertini2/system/start/total_degree_linear_product.hpp"
 #include "bertini2/io/parsing/system_parsers.hpp"
 
 
@@ -884,61 +888,433 @@ std::string RefusalOf(Evaluate&& evaluate)
 } // namespace
 
 
-BOOST_AUTO_TEST_CASE(a_patched_system_refuses)
+// ---- the patch and the structured blocks (#567) ----
+
+namespace patch_and_blocks {
+
+// A third box, for a homogenizing variable: near 3/4 - i/2.
+const DyadicBox h_box{0.75, 0.78125, -0.5, -0.46875};
+
+// The points of a DyadicBox on a (steps+1)^2 grid, corners included.
+std::vector<Qi> GridOf(DyadicBox const& box, int steps)
 {
-    System sys = PolynomialSystem();
-    sys.Homogenize();
-    sys.AutoPatch();
+    std::vector<Qi> points;
+    for (int a = 0; a <= steps; ++a)
+        for (int b = 0; b <= steps; ++b)
+            points.push_back(box.Point(a, b, steps));
+    return points;
+}
 
-    Vec<complex_iv_mp> box(static_cast<Eigen::Index>(sys.NumVariables()));
-    for (Eigen::Index k = 0; k < box.size(); ++k)
-        box(k) = x_box.Interval();
+// The homogenized, patched polynomial system, and the same system before the patch.
+struct PatchedPair
+{
+    System unpatched;
+    System patched;
+};
 
-    const std::string from_eval = RefusalOf([&]{ sys.Eval(box); });
-    const std::string from_jacobian = RefusalOf([&]{ sys.Jacobian(box); });
-    BOOST_CHECK_EQUAL(from_eval, "interval evaluation is not yet supported for a patched system");
-    BOOST_CHECK_EQUAL(from_jacobian, "interval evaluation is not yet supported for a patched system");
+PatchedPair MakePatchedPair()
+{
+    PatchedPair pair;
+    pair.unpatched = PolynomialSystem();
+    pair.unpatched.Homogenize();
+    pair.patched = pair.unpatched;
+    pair.patched.AutoPatch();
+    return pair;
+}
 
-    // the point types are unaffected
-    Vec<complex_mp> point(box.size());
-    for (Eigen::Index k = 0; k < point.size(); ++k)
-        point(k) = complex_mp(real_mp(1.25), real_mp(0.375));
-    BOOST_CHECK_NO_THROW(sys.Eval(point));
+Vec<complex_iv_mp> ThreeBoxes()
+{
+    Vec<complex_iv_mp> box(3);
+    box << h_box.Interval(), x_box.Interval(), y_box.Interval();
+    return box;
+}
+
+const DyadicBox three_boxes[3] = {h_box, x_box, y_box};
+
+} // namespace patch_and_blocks
+
+
+BOOST_AUTO_TEST_CASE(a_patched_system_encloses_its_patch_and_leaves_the_other_rows_as_they_were)
+{
+    using namespace patch_and_blocks;
+    const PatchedPair pair = MakePatchedPair();
+    BOOST_REQUIRE_EQUAL(pair.patched.NumVariables(), 3u);
+    BOOST_REQUIRE_EQUAL(pair.patched.NumTotalFunctions(), 3u);
+    const Vec<complex_iv_mp> box = ThreeBoxes();
+
+    const Vec<complex_iv_mp> F = pair.patched.Eval(box);
+    const Mat<complex_iv_mp> J = pair.patched.Jacobian(box);
+    const Vec<complex_iv_mp> F_unpatched = pair.unpatched.Eval(box);
+    const Mat<complex_iv_mp> J_unpatched = pair.unpatched.Jacobian(box);
+    BOOST_REQUIRE_EQUAL(F.size(), 3);
+    BOOST_REQUIRE_EQUAL(J.rows(), 3);
+    BOOST_REQUIRE_EQUAL(J.cols(), 3);
+
+    // the rows of the functions are the rows of the system without its patch
+    for (Eigen::Index i = 0; i < 2; ++i)
+    {
+        BOOST_CHECK(identical(F(i), F_unpatched(i)));
+        for (Eigen::Index j = 0; j < 3; ++j)
+            BOOST_CHECK(identical(J(i, j), J_unpatched(i, j)));
+    }
+
+    // the patch row: sum_j c_j x_j - 1, with the coefficients exactly as the patch stores them
+    const auto coefficients = pair.patched.GetPatch().Coefficients();
+    BOOST_REQUIRE_EQUAL(coefficients.size(), 1u);
+    BOOST_REQUIRE_EQUAL(coefficients[0].size(), 3);
+    std::vector<Qi> c;
+    for (Eigen::Index j = 0; j < 3; ++j)
+        c.push_back(Exact(coefficients[0](j)));
+
+    BOOST_CHECK(is_finite(F(2)));
+    BOOST_CHECK(NarrowerThan(F(2), 1.0));
+    size_t misses = 0;
+    for (auto const& h : GridOf(h_box, 2))
+        for (auto const& x : GridOf(x_box, 2))
+            for (auto const& y : GridOf(y_box, 2))
+                if (!Encloses(F(2), c[0] * h + c[1] * x + c[2] * y - Q(1)))
+                    ++misses;
+    BOOST_CHECK_EQUAL(misses, 0u);
+
+    // the Jacobian's patch row is the coefficients: the very numbers the patch stores, as points
+    for (Eigen::Index j = 0; j < 3; ++j)
+    {
+        BOOST_CHECK(is_exact(J(2, j)));
+        BOOST_CHECK(Encloses(J(2, j), c[static_cast<size_t>(j)]));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(the_interval_patch_coefficients_are_the_stored_ones_not_rounded_to_the_working_precision)
+{
+    using namespace patch_and_blocks;
+    const PatchedPair pair = MakePatchedPair();
+    const auto coefficients = pair.patched.GetPatch().Coefficients();
+    BOOST_REQUIRE(coefficients[0](0).precision() > 4 * working_digits);      // stored at far more than 30 digits
+
+    // rounded to 30 digits, a coefficient is another number; the Jacobian must hold the stored one
+    complex_mp rounded = coefficients[0](1);
+    rounded.precision(working_digits);
+    BOOST_REQUIRE(!(Exact(rounded).re == Exact(coefficients[0](1)).re));
+
+    for (unsigned digits : {working_digits, 70u, 16u, working_digits})
+    {
+        Vec<complex_iv_mp> box = ThreeBoxes();
+        for (Eigen::Index k = 0; k < 3; ++k)
+            Precision(box(k), digits);
+        const Mat<complex_iv_mp> J = pair.patched.Jacobian(box);
+        const Vec<complex_iv_mp> F = pair.patched.Eval(box);
+        for (Eigen::Index j = 0; j < 3; ++j)
+        {
+            BOOST_CHECK_MESSAGE(is_exact(J(2, j)), "at " << digits << " digits");
+            BOOST_CHECK_MESSAGE(Encloses(J(2, j), Exact(coefficients[0](j))), "at " << digits << " digits");
+            BOOST_CHECK_EQUAL(Precision(J(2, j)), digits);
+        }
+        BOOST_CHECK_EQUAL(Precision(F(2)), digits);
+        const Qi at_a_corner = Exact(coefficients[0](0)) * h_box.Point(0, 2, 2) + Exact(coefficients[0](1)) * x_box.Point(2, 0, 2)
+                               + Exact(coefficients[0](2)) * y_box.Point(2, 2, 2) - Q(1);
+        BOOST_CHECK_MESSAGE(Encloses(F(2), at_a_corner), "at " << digits << " digits");
+    }
+}
+
+BOOST_AUTO_TEST_CASE(a_patched_system_evaluates_points_and_boxes_in_turn)
+{
+    using namespace patch_and_blocks;
+    const PatchedPair pair = MakePatchedPair();
+    const Vec<complex_iv_mp> box = ThreeBoxes();
+    const Vec<complex_iv_mp> first = pair.patched.Eval(box);
+
+    Vec<complex_mp> point(3);
+    for (Eigen::Index k = 0; k < 3; ++k)
+        point(k) = three_boxes[k].InteriorPoint(1, 1, 3);
+    const Vec<complex_mp> at_point = pair.patched.Eval(point);
+    for (Eigen::Index i = 0; i < 3; ++i)
+        BOOST_CHECK(contains(first(i), at_point(i)));      // the point is in the box, so its values are in the enclosure
+
+    Vec<complex_dbl> double_point(3);
+    double_point << complex_dbl(0.76, -0.48), complex_dbl(1.25, 0.37), complex_dbl(-0.87, 2.25);
+    BOOST_CHECK_NO_THROW(pair.patched.Eval(double_point));
+
+    const Vec<complex_iv_mp> again = pair.patched.Eval(box);
+    for (Eigen::Index i = 0; i < 3; ++i)
+        BOOST_CHECK(identical(first(i), again(i)));
+}
+
+BOOST_AUTO_TEST_CASE(an_archived_patched_system_evaluates_the_same_after_loading_and_so_does_a_copy)
+{
+    using namespace patch_and_blocks;
+    const PatchedPair pair = MakePatchedPair();
+    const Vec<complex_iv_mp> box = ThreeBoxes();
+    const Vec<complex_iv_mp> before = pair.patched.Eval(box);
+    const Mat<complex_iv_mp> jacobian_before = pair.patched.Jacobian(box);
+
+    std::stringstream archive;
+    {
+        boost::archive::text_oarchive out(archive);
+        out << pair.patched;
+    }
+    System loaded;
+    {
+        boost::archive::text_iarchive in(archive);
+        in >> loaded;
+    }
+    const System copy = pair.patched;       // copied after its interval coefficients were made
+
+    for (System const* other : std::initializer_list<System const*>{&loaded, &copy})
+    {
+        const Vec<complex_iv_mp> after = other->Eval(box);
+        const Mat<complex_iv_mp> jacobian_after = other->Jacobian(box);
+        BOOST_REQUIRE_EQUAL(after.size(), before.size());
+        for (Eigen::Index i = 0; i < 3; ++i)
+        {
+            BOOST_CHECK(identical(before(i), after(i)));
+            for (Eigen::Index j = 0; j < 3; ++j)
+                BOOST_CHECK(identical(jacobian_before(i, j), jacobian_after(i, j)));
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(a_patch_on_its_own_encloses_over_two_variable_groups)
+{
+    // sizes 2 and 3: two patch equations, each on its own group's variables
+    const bertini::Patch patch(std::vector<unsigned>{2, 3});
+    const DyadicBox boxes[5] = {patch_and_blocks::h_box, x_box, y_box, DyadicBox{-3.03125, -3.0, 2.0, 2.03125}, DyadicBox{4.0, 4.03125, -1.03125, -1.0}};
+    Vec<complex_iv_mp> box(5);
+    for (Eigen::Index k = 0; k < 5; ++k)
+        box(k) = boxes[k].Interval();
+
+    const Vec<complex_iv_mp> values = patch.Eval(box);
+    const Mat<complex_iv_mp> J = patch.Jacobian(box);
+    BOOST_REQUIRE_EQUAL(values.size(), 2);
+    BOOST_REQUIRE_EQUAL(J.rows(), 2);
+    BOOST_REQUIRE_EQUAL(J.cols(), 5);
+
+    const auto c = patch.Coefficients();
+    for (int corner = 0; corner <= 2; corner += 2)
+    {
+        const Qi first = Exact(c[0](0)) * boxes[0].Point(corner, 2 - corner, 2) + Exact(c[0](1)) * boxes[1].Point(corner, corner, 2) - Q(1);
+        const Qi second = Exact(c[1](0)) * boxes[2].Point(corner, 2 - corner, 2) + Exact(c[1](1)) * boxes[3].Point(2 - corner, corner, 2)
+                          + Exact(c[1](2)) * boxes[4].Point(corner, corner, 2) - Q(1);
+        BOOST_CHECK(Encloses(values(0), first));
+        BOOST_CHECK(Encloses(values(1), second));
+    }
+    // each row has its own group's coefficients, and exact zeros in the other group's columns
+    for (Eigen::Index j = 0; j < 2; ++j)
+    {
+        BOOST_CHECK(Encloses(J(0, j), Exact(c[0](j))));
+        BOOST_CHECK(J(1, j) == complex_iv_mp(0));
+    }
+    for (Eigen::Index j = 0; j < 3; ++j)
+    {
+        BOOST_CHECK(Encloses(J(1, 2 + j), Exact(c[1](j))));
+        BOOST_CHECK(J(0, 2 + j) == complex_iv_mp(0));
+    }
 }
 
 
-BOOST_AUTO_TEST_CASE(a_products_of_linears_block_refuses)
+BOOST_AUTO_TEST_CASE(a_products_of_linears_block_encloses_values_and_jacobian)
 {
+    // f = (2 x + 3 y + 5)(7 x - 4 y + 6) and g = (x - y)(x + y + 1)(3 x + 2): two and three factors
     using bertini::node::Variable;
     System sys;
     sys.AddVariableGroup(VariableGroup{Variable::Make("x"), Variable::Make("y")});
-    Mat<complex_mp> factors(2, 3);
-    factors << complex_mp(2), complex_mp(3),  complex_mp(5),
-               complex_mp(7), complex_mp(-4), complex_mp(6);
-    sys.AddBlock(bertini::blocks::ProductsOfLinearsBlock(2, std::vector<Mat<complex_mp>>{factors}));
+    Mat<complex_mp> two_factors(2, 3), three_factors(3, 3);
+    two_factors << complex_mp(2), complex_mp(3),  complex_mp(5),
+                   complex_mp(7), complex_mp(-4), complex_mp(6);
+    three_factors << complex_mp(1), complex_mp(-1), complex_mp(0),
+                     complex_mp(1), complex_mp(1),  complex_mp(1),
+                     complex_mp(3), complex_mp(0),  complex_mp(2);
+    sys.AddBlock(bertini::blocks::ProductsOfLinearsBlock(2, std::vector<Mat<complex_mp>>{two_factors, three_factors}));
 
-    const Vec<complex_iv_mp> box = TheBox();
-    BOOST_CHECK_EQUAL(RefusalOf([&]{ sys.Eval(box); }),
-        "interval evaluation is not yet supported for a products-of-linears block");
-    BOOST_CHECK_EQUAL(RefusalOf([&]{ sys.Jacobian(box); }),
-        "interval evaluation is not yet supported for a products-of-linears block");
+    const Vec<complex_iv_mp> F = sys.Eval(TheBox());
+    const Mat<complex_iv_mp> J = sys.Jacobian(TheBox());
+    BOOST_REQUIRE_EQUAL(F.size(), 2);
+    BOOST_REQUIRE_EQUAL(J.rows(), 2);
+    BOOST_REQUIRE_EQUAL(J.cols(), 2);
+    for (Eigen::Index i = 0; i < 2; ++i)
+    {
+        BOOST_CHECK(is_finite(F(i)));
+        BOOST_CHECK(NarrowerThan(F(i), 8.0));
+    }
+
+    size_t misses = 0;
+    ForEachPointPair(3, [&](Qi const& x, Qi const& y)
+    {
+        const Qi L0 = Q(2) * x + Q(3) * y + Q(5), L1 = Q(7) * x - Q(4) * y + Q(6);
+        const Qi M0 = x - y, M1 = x + y + Q(1), M2 = Q(3) * x + Q(2);
+        if (!Encloses(F(0), L0 * L1)) ++misses;
+        if (!Encloses(F(1), M0 * M1 * M2)) ++misses;
+        if (!Encloses(J(0, 0), Q(2) * L1 + Q(7) * L0)) ++misses;
+        if (!Encloses(J(0, 1), Q(3) * L1 - Q(4) * L0)) ++misses;
+        if (!Encloses(J(1, 0), M1 * M2 + M0 * M2 + Q(3) * M0 * M1)) ++misses;
+        if (!Encloses(J(1, 1), Q(0) - M1 * M2 + M0 * M2)) ++misses;
+    });
+    BOOST_CHECK_EQUAL(misses, 0u);
+}
+
+BOOST_AUTO_TEST_CASE(a_total_degree_start_system_encloses_at_one_of_its_start_points)
+{
+    // A start system is products of linears with random coefficients.  Over a small box around
+    // one of its start points, the enclosure of each function holds zero to within the box's size,
+    // and the Jacobian's enclosure holds the Jacobian at the point.
+    using namespace patch_and_blocks;
+    const PatchedPair pair = MakePatchedPair();
+    const bertini::start_system::TotalDegreeLinearProduct start(pair.patched);
+    BOOST_REQUIRE(start.NumStartPoints() > 0);
+
+    const Vec<complex_mp> point = start.StartPoint<complex_mp>(0);
+    Vec<complex_iv_mp> box(point.size());
+    const real_mp r("1e-12");
+    for (Eigen::Index k = 0; k < point.size(); ++k)
+    {
+        const real_mp re = point(k).real(), im = point(k).imag();
+        box(k) = complex_iv_mp(real_iv_mp(re - r, re + r), real_iv_mp(im - r, im + r));
+    }
+
+    const Vec<complex_iv_mp> F = start.Eval(box);
+    const Mat<complex_iv_mp> J = start.Jacobian(box);
+    const Vec<complex_mp> F_at_point = start.Eval(point);
+    const Mat<complex_mp> J_at_point = start.Jacobian(point);
+    for (Eigen::Index i = 0; i < F.size(); ++i)
+    {
+        BOOST_CHECK(is_finite(F(i)));
+        BOOST_CHECK(contains(F(i), F_at_point(i)));
+        BOOST_CHECK(upper(abs(F(i))) < real_mp("1e-8"));
+        for (Eigen::Index j = 0; j < J.cols(); ++j)
+        {
+            // an entry that is a stored coefficient (the patch's row) is that coefficient exactly,
+            // of which the point evaluation holds a rounding
+            if (is_exact(J(i, j)))
+                BOOST_CHECK(abs(mid(J(i, j)) - J_at_point(i, j)) < real_mp("1e-25"));
+            else
+                BOOST_CHECK(contains(J(i, j), J_at_point(i, j)));
+        }
+    }
 }
 
 
-BOOST_AUTO_TEST_CASE(a_linear_forms_block_refuses)
+BOOST_AUTO_TEST_CASE(a_linear_forms_block_encloses_values_and_its_jacobian_is_its_coefficients)
 {
+    // f = (2 + i) x + 3 y + 5 and g = x - 4 y + (1 - 2 i)
     using bertini::node::Variable;
+    System sys;
+    sys.AddVariableGroup(VariableGroup{Variable::Make("x"), Variable::Make("y")});
+    Mat<complex_mp> forms(2, 3);
+    forms << complex_mp(real_mp(2), real_mp(1)), complex_mp(3),  complex_mp(5),
+             complex_mp(1),                      complex_mp(-4), complex_mp(real_mp(1), real_mp(-2));
+    sys.AddBlock(bertini::blocks::LinearFormsBlock(2, forms));
+
+    const Vec<complex_iv_mp> F = sys.Eval(TheBox());
+    const Mat<complex_iv_mp> J = sys.Jacobian(TheBox());
+    BOOST_REQUIRE_EQUAL(F.size(), 2);
+    BOOST_REQUIRE_EQUAL(J.rows(), 2);
+    BOOST_REQUIRE_EQUAL(J.cols(), 2);
+
+    size_t misses = 0;
+    ForEachPointPair(3, [&](Qi const& x, Qi const& y)
+    {
+        if (!Encloses(F(0), Qc(2, 1) * x + Q(3) * y + Q(5))) ++misses;
+        if (!Encloses(F(1), x - Q(4) * y + Qc(1, -2))) ++misses;
+    });
+    BOOST_CHECK_EQUAL(misses, 0u);
+    BOOST_CHECK(NarrowerThan(F(0), 1.0));
+
+    BOOST_CHECK(J(0, 0) == complex_iv_mp(real_iv_mp(2), real_iv_mp(1)));
+    BOOST_CHECK(J(0, 1) == complex_iv_mp(3));
+    BOOST_CHECK(J(1, 0) == complex_iv_mp(1));
+    BOOST_CHECK(J(1, 1) == complex_iv_mp(-4));
+}
+
+BOOST_AUTO_TEST_CASE(the_interval_linear_forms_are_the_stored_coefficients_and_homogenize_with_the_block)
+{
+    // 1/3 at 100 digits is not 1/3 at 30 digits; the block must enclose with the number it stores
+    using bertini::node::Variable;
+    bertini::DefaultPrecision(100);
+    const complex_mp third = complex_mp(real_mp(1) / real_mp(3));
+    bertini::DefaultPrecision(working_digits);
+    BOOST_REQUIRE_EQUAL(third.precision(), 100u);
+
     System sys;
     sys.AddVariableGroup(VariableGroup{Variable::Make("x"), Variable::Make("y")});
     Mat<complex_mp> forms(1, 3);
-    forms << complex_mp(2), complex_mp(3), complex_mp(5);
+    forms << third, complex_mp(3), complex_mp(5);
     sys.AddBlock(bertini::blocks::LinearFormsBlock(2, forms));
 
+    const Mat<complex_iv_mp> J = sys.Jacobian(TheBox());
+    BOOST_CHECK(is_exact(J(0, 0)));
+    BOOST_CHECK(Encloses(J(0, 0), Exact(third)));
+    BOOST_CHECK_EQUAL(Precision(J(0, 0)), working_digits);
+    const Vec<complex_iv_mp> F = sys.Eval(TheBox());
+    const Qi x = x_box.Point(0, 2, 2), y = y_box.Point(2, 0, 2);
+    BOOST_CHECK(Encloses(F(0), Exact(third) * x + Q(3) * y + Q(5)));
+
+    // homogenized: f = 5 h + (1/3) x + 3 y, the constant on the homogenizing variable, which comes first
+    sys.Homogenize();
+    BOOST_REQUIRE_EQUAL(sys.NumVariables(), 3u);
+    const Vec<complex_iv_mp> box = patch_and_blocks::ThreeBoxes();
+    const Vec<complex_iv_mp> F_homogenized = sys.Eval(box);
+    const Mat<complex_iv_mp> J_homogenized = sys.Jacobian(box);
+    const Qi h = patch_and_blocks::h_box.Point(2, 2, 2);
+    BOOST_CHECK(Encloses(F_homogenized(0), Q(5) * h + Exact(third) * x + Q(3) * y));
+    BOOST_CHECK(J_homogenized(0, 0) == complex_iv_mp(5));
+    BOOST_CHECK(Encloses(J_homogenized(0, 1), Exact(third)));
+    BOOST_CHECK(J_homogenized(0, 2) == complex_iv_mp(3));
+}
+
+
+BOOST_AUTO_TEST_CASE(a_blend_block_encloses_values_jacobian_and_time_derivative)
+{
+    // H = (1 - t)(x + 2 y) + t x y, over the two boxes and a box of times
+    using bertini::node::Variable;
+    using Blend = bertini::blocks::BlendBlock<System>;
+    auto x = Variable::Make("x");
+    auto y = Variable::Make("y");
+    auto t = Variable::Make("t");
+    auto A = std::make_shared<System>();
+    A->AddVariableGroup(VariableGroup{x, y});
+    A->AddFunction(x + 2 * y);
+    auto B = std::make_shared<System>();
+    B->AddVariableGroup(VariableGroup{x, y});
+    B->AddFunction(x * y);
+    const Blend blend(t, std::vector<std::shared_ptr<bertini::node::Node>>{bertini::node::Integer::Make(1) - t, t},
+                      std::vector<std::shared_ptr<const System>>{A, B});
+
+    const DyadicBox t_box{0.25, 0.5, -0.125, 0.125};
     const Vec<complex_iv_mp> box = TheBox();
-    BOOST_CHECK_EQUAL(RefusalOf([&]{ sys.Eval(box); }),
-        "interval evaluation is not yet supported for a linear-forms block");
-    BOOST_CHECK_EQUAL(RefusalOf([&]{ sys.Jacobian(box); }),
-        "interval evaluation is not yet supported for a linear-forms block");
+    Vec<complex_iv_mp> value(1), time_derivative(1);
+    Mat<complex_iv_mp> J(1, 2);
+    blend.EvalInPlace<complex_iv_mp>(value, box, t_box.Interval());
+    blend.JacobianInPlace<complex_iv_mp>(J, box, t_box.Interval());
+    blend.TimeDerivInPlace<complex_iv_mp>(time_derivative, box, t_box.Interval());
+
+    BOOST_CHECK(is_finite(value(0)));
+    BOOST_CHECK(NarrowerThan(value(0), 4.0));
+    size_t misses = 0;
+    for (auto const& time : patch_and_blocks::GridOf(t_box, 2))
+        ForEachPointPair(2, [&](Qi const& px, Qi const& py)
+        {
+            const Qi one_minus_t = Q(1) - time;
+            if (!Encloses(value(0), one_minus_t * (px + Q(2) * py) + time * px * py)) ++misses;
+            if (!Encloses(J(0, 0), one_minus_t + time * py)) ++misses;
+            if (!Encloses(J(0, 1), Q(2) * one_minus_t + time * px)) ++misses;
+            if (!Encloses(time_derivative(0), px * py - px - Q(2) * py)) ++misses;
+        });
+    BOOST_CHECK_EQUAL(misses, 0u);
+
+    // and as a block of a System, which is how a homotopy holds it
+    System homotopy;
+    homotopy.AddVariableGroup(VariableGroup{x, y});
+    homotopy.AddPathVariable(t);
+    homotopy.AddBlock(blend);
+    Vec<complex_iv_mp> system_value(1), system_time_derivative(1);
+    Mat<complex_iv_mp> system_J(1, 2);
+    homotopy.SetAndReset<complex_iv_mp>(box, t_box.Interval());
+    homotopy.EvalInPlace(system_value);
+    homotopy.JacobianInPlace(system_J);
+    homotopy.TimeDerivativeInPlace(system_time_derivative);
+    BOOST_CHECK(identical(system_value(0), value(0)));
+    BOOST_CHECK(identical(system_J(0, 0), J(0, 0)));
+    BOOST_CHECK(identical(system_J(0, 1), J(0, 1)));
+    BOOST_CHECK(identical(system_time_derivative(0), time_derivative(0)));
 }
 
 
