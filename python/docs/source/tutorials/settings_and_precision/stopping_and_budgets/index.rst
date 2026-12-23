@@ -118,6 +118,11 @@ have completed:
    never started: True
    every path accounted for: True
 
+An exception raised by an observer stops a solve in the same way.  ``solve()`` raises it, on any
+number of threads, and the finished paths are kept.  An error in one path's own arithmetic, an
+overflow for example, does not stop the solve: that path ends as ``NumericalError``, with the
+message in its ``error_message`` and in ``solver.report()``.
+
 How many paths were in flight when the stop landed, versus not yet begun, depends on how many
 threads were running, which is why the tutorial prints the invariants and not the counts.
 Being stopped is not sticky.  Take the observer off and solve again, and the same solver runs

@@ -44,6 +44,7 @@ namespace bertini{
                 .value("CycleNumTooHigh", SuccessCode::CycleNumTooHigh)
                 .value("FailedToSelectPrecisionAndStepsize", SuccessCode::FailedToSelectPrecisionAndStepsize)
                 .value("WallClockLimitReached", SuccessCode::WallClockLimitReached)
+                .value("NumericalError", SuccessCode::NumericalError)
                 ;
 
             // config classes live directly in the tracking module (the .config submodule was flattened away)

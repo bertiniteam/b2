@@ -177,7 +177,8 @@ reads honestly: what is here is done):
   missing.  A path that ran under a per-path wall-clock budget carries it as
   `wall_clock_limit_seconds`, so a later run can tell whether it is asking more patience
   of an abandoned path than the run that abandoned it (the budget is not part of the
-  ask; how such a record is reused is the reader's recall policy).  Coordinates are
+  ask; how such a record is reused is the reader's recall policy).  A path that an arithmetic
+  error ended (`NumericalError`) carries the error's text as `error_message`.  Coordinates are
   decimal strings at full computed precision
   (`[real, imaginary]` pairs, one per variable, in the target's variable order).
   `endpoint` is the INTERNAL point (labels: the run header's `variables`);

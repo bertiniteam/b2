@@ -134,6 +134,7 @@ set(basics_rootinclude_headers
 
 set(common_headers
     include/bertini2/common/config.hpp
+    include/bertini2/common/numerical_error.hpp
     include/bertini2/common/stream_enum.hpp
 )
 

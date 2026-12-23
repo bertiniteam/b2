@@ -52,13 +52,20 @@ struct ObserverWrapper : ObsT, wrapper<ObsT>
         // A threaded solve releases the GIL and fires events from C++ worker threads; re-acquire
         // the GIL before touching any Python object.  Safe on the main thread too (serial solve).
         ScopedGILAcquire acquire_gil;
-        object result = this->get_override("Observe")(boost::ref(const_cast<AnyEvent&>(e)));
-        if (result.is_none())
+        try
+        {
+            object result = this->get_override("Observe")(boost::ref(const_cast<AnyEvent&>(e)));
+            if (result.is_none())
+                return ObserveResult::KeepObserving;
+            extract<ObserveResult> as_result(result);
+            if (as_result.check())
+                return as_result();
             return ObserveResult::KeepObserving;
-        extract<ObserveResult> as_result(result);
-        if (as_result.check())
-            return as_result();
-        return ObserveResult::KeepObserving;
+        }
+        catch (error_already_set const&)
+        {
+            throw PythonError::Take();
+        }
     }
 
 }; // re: ObserverWrapper

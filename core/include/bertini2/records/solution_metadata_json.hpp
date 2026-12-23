@@ -66,7 +66,7 @@ inline SuccessCode SuccessCodeFromName(std::string const& name)
                       SuccessCode::SingularStartPoint, SuccessCode::ExternallyTerminated,
                       SuccessCode::MinTrackTimeReached, SuccessCode::SecurityMaxNormReached,
                       SuccessCode::CycleNumTooHigh, SuccessCode::FailedToSelectPrecisionAndStepsize,
-                      SuccessCode::WallClockLimitReached})
+                      SuccessCode::WallClockLimitReached, SuccessCode::NumericalError})
         if (CanonicalName(code) == name)
             return code;
     throw std::invalid_argument("no success code is named \"" + name + "\"");
@@ -132,6 +132,7 @@ boost::json::object EncodeSolutionMetaData(algorithm::SolutionMetaData<ComplexT>
     out["is_singular"] = m.is_singular;
     out["crossing_unresolved"] = m.crossing_unresolved;
     out["is_nonsolution"] = m.is_nonsolution;
+    out["error_message"] = m.error_message;
     return out;
 }
 
@@ -206,6 +207,7 @@ algorithm::SolutionMetaData<ComplexT> DecodeSolutionMetaData(boost::json::object
         m.is_singular = field("is_singular").as_bool();
         m.crossing_unresolved = field("crossing_unresolved").as_bool();
         m.is_nonsolution = field("is_nonsolution").as_bool();
+        m.error_message = text("error_message");
     }
     catch (std::invalid_argument const&)
     {

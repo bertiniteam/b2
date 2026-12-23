@@ -73,6 +73,7 @@ A major version, because code written for 4.0 can behave differently: recording 
 
 ### Added
 
+- `SuccessCode.NumericalError` and `error_message` in a solution's metadata, for a path that an error in its own arithmetic ended (#552).  The solve report counts the messages (`report().numerical_errors`) and prints them, and the path's record keeps its message.
 - A path's metadata carries the endgame's last samples of its approach, `endgame_samples` and `endgame_sample_times`, for every path that reached the endgame, converged or not (#504).  They are the same under any number of threads, and go into a solve's records.  Collecting them took an observer, which hears nothing in a threaded solve.
 - `newton_refine` returns a `NewtonRefineResult`, which keeps the size of every step, the precision, and the function residual at the refined point, and still unpacks as `(point, code, achieved, iterations)`.  With recording on, a refinement is recorded, and provenance passes through it (#503, ADR-0089).
 - `bertini.records.retrack(run)` tracks a recorded run again from its records alone, in any later session, digit for digit (#385, ADR-0088).  `paths=[...]` tracks only some of its paths and `observers=[...]` watches them.  To make this possible a run now files its start points, exactly and before the first path is tracked (#555), and its target as the solver prepared it.  In C++, `SetPathsToTrack` and `records::LoadStartPoints`.
@@ -111,6 +112,11 @@ A major version, because code written for 4.0 can behave differently: recording 
 
 ### Fixed
 
+- An error while a path is tracked no longer ends the process or loses the other paths (#552, #553, ADR-0092).  An exception on a worker thread, such as one raised by a Python observer, ended the process; on one thread it left `solve()` with every path lost; under MPI the other ranks waited for ever.  Now an arithmetic error, such as an overflow, fails only its path, and the solve goes on.  Any other error stops the solve: paths in flight finish, finished paths are kept as after Ctrl-C, and `solve()` raises the original exception, with its traceback, the same one on any number of threads.  Under MPI every rank raises.  The command-line program prints the error and returns 1.
+- An observer that raised left the object it watched broken: observers added or removed afterwards had no effect, and a removed one was still called.
+- `solve(communicator=...)` on a single rank solves.  It tracked no path and returned empty solutions, without an error.
+- A solver that solves again starts from nothing.  A path the second solve did not reach, because it was stopped, showed the first solve's result.  A path tracked again after a crossing no longer inherits the first try's highest precision.  So `BehaviorNumber` is now 2, and records made before are not recalled.
+- The solve report gives the reason a path failed before its endgame.  It counted every such path as `NeverStarted`.
 - Recall no longer returns answers this version of bertini would not compute (#420, ADR-0090).  A recorded solve now names the library version, and a number that is raised whenever numerical behavior changes within a version; records made before this are not recalled, though they can still be read.
 - Solves that differ only in `path_truncation_threshold` are recorded as different.  The setting was missing from a run's identity, so the second was answered with the first's results.
 - A tracker's `refine` can be called from Python (#511).  Every call raised `ArgumentError`.  It is now `tracker.refine(point, time, tolerance=None, max_iterations=None)`, with the tracker's settings as defaults, and returns what `newton_refine` does.

@@ -98,7 +98,7 @@ different budget is a different run by identity and the old abandonment is never
   reuse rule for abandonments: it is the user's choice.  Keep the bool spelling working
   (`True` = `Completed`, `False` = `Nothing`).
 - New `SuccessCode` values are appended at the END of the enum: the integers are part of the
-  `b2rec/1` record contract.  `WallClockLimitReached` is currently last.
+  `b2rec/1` record contract.  `NumericalError` (ADR-0092) is currently last.
 - A path whose endgame fails now has an EMPTY solution slot.  Before this the slot held the
   previous path's approximation, because the endgame writes its approximation only on
   convergence.  Do not "restore" the unconditional copy.

@@ -99,7 +99,17 @@ int RunZeroDim(std::string const& config_str, std::string const& input_str)
             std::cout << "bertini: not recording (set BERTINI_RECORDS_DIR=<directory> to record, and to resume a killed run)\n";
     }
 
-    alg->Run();
+    try
+    {
+        alg->Run();
+    }
+    catch (std::exception const& e)
+    {
+        if (parallel::IsManager())
+            std::cerr << "error: the solve was stopped: " << e.what() << "\n"
+                      << "the paths that finished are in the records, if they are on; running again continues from them\n";
+        return 1;
+    }
 
     if (parallel::IsManager())
     {
