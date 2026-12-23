@@ -84,10 +84,9 @@ int RunZeroDim(std::string const& config_str, std::string const& input_str)
         return 1;
     }
 
-    // The structured output directory is simply part of the program's output (like
-    // main_data): produced always, freely deletable, no flag.  BERTINI_RECORDS_DIR
-    // overrides the default location; `none` (or an empty value, POSIX only) is the
-    // off switch.  One resolution, shared with the library solvers' ambient attach
+    // Recording is opt-in (ADR-0091): BERTINI_RECORDS_DIR names the structured output
+    // directory to write, and a killed run is finished by running the same command again
+    // with the same directory.  One resolution, shared with the library solvers' ambient attach
     // (records::AmbientRecordsPath).  Manager rank only; workers never touch records.
     if (parallel::IsManager())
     {
@@ -97,7 +96,7 @@ int RunZeroDim(std::string const& config_str, std::string const& input_str)
             std::cout << "bertini: records at " << *records_dir << "\n";
         }
         else
-            std::cout << "bertini: records off (BERTINI_RECORDS_DIR)\n";
+            std::cout << "bertini: not recording (set BERTINI_RECORDS_DIR=<directory> to record, and to resume a killed run)\n";
     }
 
     try

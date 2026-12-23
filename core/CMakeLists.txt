@@ -154,6 +154,7 @@ set(detail_headers
     include/bertini2/records/derive.hpp
     include/bertini2/records/output_directory.hpp
     include/bertini2/records/load_system.hpp
+    include/bertini2/records/refinement_recording.hpp
     include/bertini2/records/draw_functions.hpp
     include/bertini2/records/solution_metadata_json.hpp
 )
@@ -249,6 +250,7 @@ set(nag_algorithms_headers
     include/bertini2/nag_algorithms/output.hpp
     include/bertini2/nag_algorithms/sharpen.hpp
     include/bertini2/nag_algorithms/trace.hpp
+    include/bertini2/nag_algorithms/zero_dim_parsed_configs.hpp
     include/bertini2/nag_algorithms/zero_dim_solve.hpp
 )
 
@@ -315,6 +317,7 @@ set(trackers_HEADERS
     include/bertini2/trackers/fixed_precision_tracker.hpp
     include/bertini2/trackers/fixed_precision_utilities.hpp
     include/bertini2/trackers/newton_corrector.hpp
+    include/bertini2/trackers/newton_iteration.hpp
     include/bertini2/trackers/observers.hpp
     include/bertini2/trackers/ode_predictors.hpp
     include/bertini2/trackers/tracker.hpp
@@ -957,6 +960,7 @@ if (ENABLE_UNIT_TESTING)
         test/nag_algorithms/numerical_irreducible_decomposition.cpp
         test/nag_algorithms/trace.cpp
         test/nag_algorithms/newton_refine.cpp
+        test/nag_algorithms/solver_header_and_parsed_configs.cpp
     )
 
     add_executable(test_nag_algorithms ${B2_NAG_ALGORITHMS_TEST})

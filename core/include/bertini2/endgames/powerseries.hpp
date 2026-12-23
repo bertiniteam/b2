@@ -317,6 +317,24 @@ public:
     }
 
     /**
+    \brief Copy out the samples of the approach the endgame ended with, oldest first.
+
+    \param[out] samples The points, each at the precision it was computed in.
+    \param[out] times The time of each point.
+    */
+    void CopyLatestSamples(SampCont<BCT>& samples, TimeCont<BCT>& times) const
+    {
+        // as in LatestTimeImpl: an adaptive run that stayed in double has the BCT slot empty
+        if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
+            if (this->template GetTimes<BCT>().empty())
+            {
+                this->CopySamplesAs(samples, times, this->template GetSamples<complex_dbl>(), this->template GetTimes<complex_dbl>());
+                return;
+            }
+        this->CopySamplesAs(samples, times, this->template GetSamples<BCT>(), this->template GetTimes<BCT>());
+    }
+
+    /**
     \brief Function to set the space values used for the Power Series endgame.
     */
     template<typename ComplexT>

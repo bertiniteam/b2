@@ -112,6 +112,25 @@ void ExposeSolutionMetaData(std::string const& class_name){
         "Empty for a successful path (its endpoint is the solution itself) and for a path never "
         "started.  On a Cauchy endgame the point may lie on a sample circle rather than on the real "
         "segment to the target.")
+    .add_property("endgame_samples",
+        +[](MDT const& m){
+            boost::python::list out;
+            for (auto const& p : m.endgame_samples)
+                out.append(bertini::Vec<NumT>(p));
+            return out;
+        },
+        "The endgame's last samples of the path on its way to the target, oldest first, in the "
+        "solver's internal coordinates: a list of points, whose times are endgame_sample_times.  Every "
+        "path that reached the endgame has them, whether it converged or not, under any number of "
+        "threads.  For the Cauchy endgame they are the points its circles start from.")
+    .add_property("endgame_sample_times",
+        +[](MDT const& m){
+            boost::python::list out;
+            for (auto const& t : m.endgame_sample_times)
+                out.append(t);
+            return out;
+        },
+        "The time each of endgame_samples was taken at.")
     .def_readwrite("pre_endgame_success_code",&MDT::pre_endgame_success_code,
         "The SuccessCode from tracking this path up to the endgame boundary. 0 means Success.")
     .def_readwrite("condition_number",&MDT::condition_number,
@@ -328,10 +347,10 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
         "path as it completes (durable, plain-text, see the directory's README.txt) and "
         "consults the records before computing -- an identical ask (same system, settings, "
         "seed) recalls from the records instead of re-tracking, so a crashed solve resumes "
-        "by simply calling solve() again.  Recording is ON BY DEFAULT with no code at all: "
-        "an unattached solver records to the ambient directory (BERTINI_RECORDS_DIR, else "
-        "./bertini_output; the value 'none' switches records off).  record_to chooses the "
-        "directory explicitly and always wins over the ambient resolution.")
+        "by simply calling solve() again.  Recording is opt-in: a solver nobody attached "
+        "records only when bertini.recording(True), bertini.records_dir(path) or the "
+        "BERTINI_RECORDS_DIR environment variable turned recording on for the process.  "
+        "record_to chooses the directory for this solver and always wins over those.")
     .def("records_path",
         +[](AlgoT const& self) -> boost::python::object {
             if (!self.Records())
@@ -345,6 +364,22 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
         (boost::python::arg("self")),
         "This solve's run id in the records (empty until a recording solve() runs).  "
         "Points are referenced as {run, index} pairs; this is the run half.")
+    .def("settings_digest",
+        +[](AlgoT const& self){ return self.SettingsDigestHex(); },
+        (boost::python::arg("self")),
+        "The digest of this solver's settings -- its own, its tracker's and its endgame's -- as "
+        "the ask of a recorded run carries it (``ask['config']``).")
+    .def("set_paths_to_track",
+        +[](AlgoT& self, boost::python::list const& indices){
+            std::vector<typename AlgoT::SolnIndT> which;
+            for (boost::python::ssize_t ii = 0; ii < boost::python::len(indices); ++ii)
+                which.push_back(boost::python::extract<typename AlgoT::SolnIndT>(indices[ii]));
+            self.SetPathsToTrack(std::move(which));
+        },
+        (boost::python::arg("self"), boost::python::arg("indices")),
+        "Track only these paths in the solves that follow; an empty list means all of them.  "
+        "Each is tracked as it would be in a full solve.  The crossing check, which compares "
+        "every path with every other, does not run, and the other paths read NeverStarted.")
     .def("num_paths",
         +[](AlgoT const& self){ return self.NumPaths(); },
         (boost::python::arg("self")),
@@ -363,7 +398,7 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
         "If so the results are a PARTIAL set: paths in flight were abandoned and read "
         "SuccessCode.ExternallyTerminated, paths not yet begun still read NeverStarted, and "
         "every count derived from them describes only what was tracked.  Re-running the same "
-        "solve recalls the finished paths from the records and tracks only the rest.")
+        "solve recalls the finished paths and tracks only the rest, if the solve was recorded.")
     .def("num_paths_never_started",
         +[](AlgoT const& self){ return self.NumPathsNeverStarted(); },
         (boost::python::arg("self")),

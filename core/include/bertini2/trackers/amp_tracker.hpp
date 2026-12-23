@@ -30,7 +30,9 @@
 #ifndef BERTINI_AMP_TRACKER_HPP
 #define BERTINI_AMP_TRACKER_HPP
 
+#include <algorithm>
 #include <assert.h>
+#include <cmath>
 #include <optional>
 
 #pragma once
@@ -145,6 +147,92 @@ namespace bertini{
 
 
         /**
+        \brief ceil(log10(x)), or ceil(-log10(x)) if negate, for positive x: the same integer MPFR's log10 at
+        x's precision gives, computed in double whenever that integer is certain.
+
+        A digit count is an integer, so the logarithm matters only through its ceiling.  The double
+        log10 of x rounded to double, and MPFR's log10 of x at x's precision (at least DoublePrecision()
+        digits), differ by less than 1e-12 for every normal double x (|log10 x| <= 308; rounding x to
+        double moves its log by 5e-17, a double log10 is within a few units of roundoff of the result,
+        and so is MPFR's at 53 bits or more).  So when the double value is
+        farther than 1e-9 from an integer, its ceiling is the one MPFR's would give, and that is almost
+        always.  Within 1e-9 of an integer -- x within about 2e-9 of a power of ten -- the ceiling can
+        turn on the last bits of the computation, and it is computed by MPFR, as before.  The values
+        that land there recur bit for bit: the default largest step, 1/10 at the working precision, is
+        one of the candidates on most steps (MPFR's log10 of it is exactly -1 at every precision, since
+        rounding 1/10 to p bits moves its logarithm by less than half a unit in the last place of 1).  So the last such value and its ceiling are remembered per thread, and
+        reused when the same value comes again at the same thread precision and precision options.
+
+        \param x The positive number.
+        \param negate Whether to take ceil(-log10(x)) rather than ceil(log10(x)).
+        \return The ceiling, or nothing if x is not positive or not a finite double (the caller then
+        computes the whole expression as before).
+        */
+        inline
+        std::optional<long> CeilOfLog10(real_mp const& x, bool negate)
+        {
+            const double x_double = static_cast<double>(x);
+            if (!(x_double > 0) || !std::isfinite(x_double) || !std::isnormal(x_double))
+                return std::nullopt;
+            const double log_double = negate ? -std::log10(x_double) : std::log10(x_double);
+            if (std::abs(log_double - std::nearbyint(log_double)) > 1e-9)
+                return static_cast<long>(std::ceil(log_double));
+
+            struct Remembered
+            {
+                real_mp x;                     ///< The last value computed by MPFR.
+                bool negate = false;           ///< Whether that was ceil(-log10) rather than ceil(log10).
+                unsigned thread_precision = 0; ///< The thread precision it was computed at (0: none yet).
+                boost::multiprecision::variable_precision_options options{}; ///< The thread's precision options then.
+                long ceiling = 0;              ///< Its ceiling.
+            };
+            thread_local Remembered last;
+            const unsigned thread_precision = real_mp::thread_default_precision();
+            const auto options = real_mp::thread_default_variable_precision_options();
+            auto const* a = last.x.backend().data();
+            auto const* b = x.backend().data();
+            if (last.thread_precision == thread_precision && last.options == options && last.negate == negate
+                && mpfr_get_prec(a) == mpfr_get_prec(b) && mpfr_equal_p(a, b))
+                return last.ceiling;
+
+            const long ceiling = negate ? ceil(-log10(x)).convert_to<long>() : ceil(log10(x)).convert_to<long>();
+            mpfr_set_prec(last.x.backend().data(), mpfr_get_prec(b));
+            mpfr_set(last.x.backend().data(), b, MPFR_RNDN);
+            last.negate = negate;
+            last.thread_precision = thread_precision;
+            last.options = options;
+            last.ceiling = ceiling;
+            return ceiling;
+        }
+
+        /**
+        \brief Rule B's precision floor credited with the smallest allowed step,
+        ceil(base - p_plus_1 * (-log10(min_stepsize)) / N): the same integer as with MPFR's log10, computed in
+        double whenever that integer is certain (as CeilOfLog10: the argument moves by less than
+        p_plus_1 / N times 1e-12 between the two, so a value farther than p_plus_1 / N times 1e-9 from an
+        integer has the same ceiling either way; otherwise the expression is computed as before).
+
+        \param base Rule B's requirement, before the credit.
+        \param p_plus_1 The predictor's order plus one.
+        \param N The maximum number of Newton iterations.
+        \param min_stepsize The smallest step allowed.
+        \return The floor, in digits.
+        */
+        inline
+        int StepCreditedDigitsB(double base, double p_plus_1, unsigned N, real_mp const& min_stepsize)
+        {
+            const double x = static_cast<double>(min_stepsize);
+            if (x > 0 && std::isnormal(x))
+            {
+                const double argument = base - p_plus_1 * (-std::log10(x)) / N;
+                if (std::isfinite(argument)
+                    && std::abs(argument - std::nearbyint(argument)) > 1e-9 * std::max(1.0, p_plus_1 / N))
+                    return static_cast<int>(std::ceil(argument));
+            }
+            return static_cast<int>(ceil( base - p_plus_1 * double(-log10(min_stepsize)) / N ));
+        }
+
+        /**
         \brief The minimum number of digits based on a log10 of a stepsize.
 
         \param log_of_stepsize log10 of a stepsize
@@ -172,6 +260,17 @@ namespace bertini{
         inline
         unsigned MinDigitsForStepsizeInterval(real_mp const& min_stepsize, real_mp const& max_stepsize, real_mp const& time_to_go)
         {
+            // The same integers as the MPFR expression below, found without MPFR's log10 almost always
+            // (it was 14% of tracking time in double precision; see CeilOfLog10).
+            const auto time_part = CeilOfLog10(time_to_go, false);   // log10(|t|) = log10(t) for t > 0; else the fallback
+            const auto min_part = CeilOfLog10(min_stepsize, true);
+            const auto max_part = CeilOfLog10(max_stepsize, true);
+            if (time_part && min_part && max_part)
+            {
+                const long digits = std::max(*min_part, *max_part) + *time_part + 3;
+                if (digits >= 0)
+                    return static_cast<unsigned>(digits);
+            }
             return max(MinDigitsForLogOfStepsize(-log10(min_stepsize),time_to_go),
                        MinDigitsForLogOfStepsize(-log10(max_stepsize),time_to_go));
         }
@@ -890,8 +989,7 @@ namespace bertini{
                 const unsigned extra = ExtraDigitsBeforePrecisionDecrease(curr_digits);
 
                 // rule B, step-credited (credit the smallest allowed step = the most credit)
-                int digits_B = static_cast<int>(ceil( double(B_RHS<ComplexT>())
-                                   - (predictor_order_ + 1.0) * double(-log10(min_stepsize)) / N ));
+                int digits_B = StepCreditedDigitsB(double(B_RHS<ComplexT>()), predictor_order_ + 1.0, N, min_stepsize);
                 int digits_C = static_cast<int>(DigitsC<ComplexT>());
                 int digits_stepsize = static_cast<int>(MinDigitsForStepsizeInterval(min_stepsize, max_stepsize, abs(current_time_ - endtime_)));
 
@@ -1032,8 +1130,7 @@ namespace bertini{
                     // This keeps a small step (large size_proportion in the roundoff regime) from forcing
                     // precision up by itself; genuine ill-conditioning still escalates via D / rules A,C.
                     const unsigned N = Get<NewtonConfig>().max_num_newton_iterations;
-                    int digits_B_credited = static_cast<int>(ceil( double(digits_B)
-                                                - (predictor_order_ + 1.0) * double(-log10(min_stepsize)) / N ));
+                    int digits_B_credited = StepCreditedDigitsB(double(digits_B), predictor_order_ + 1.0, N, min_stepsize);
                     if (digits_B_credited < 0)
                         digits_B_credited = 0;
 

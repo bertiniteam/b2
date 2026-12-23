@@ -13,14 +13,15 @@
 
 """The casual face of the structured output directory: ``solve``, ``save``, ``load``.
 
-Every solve writes durable, plain-text records of what was computed (the directory
-explains itself: see its README.txt), and consults them before computing -- so rerunning
-a script is always safe: instant if done, resuming if crashed, fresh if new.  The
-records directory is ambient (``BERTINI_RECORDS_DIR``, else ``./bertini_output``);
-nobody is required to name it.
+Recording is opt-in.  Once it is on, every solve writes durable, plain-text records of what
+was computed (the directory explains itself: see its README.txt), and consults them before
+computing -- so rerunning a script is instant if done, resuming if crashed, fresh if new.
+``recording(True)`` turns it on, into ``./bertini_output``; ``records_dir(path)`` and the
+``BERTINI_RECORDS_DIR`` environment variable turn it on and name the directory.
 
     import bertini as pb
-    sols = pb.solve(my_system, seed=42)   # records + resumes automatically
+    pb.recording(True)                    # from here on, solves record and resume
+    sols = pb.solve(my_system, seed=42)
     pb.save(sols)                         # or pb.save("my favorites", sols)
     pb.load("my favorites")               # back, in any later session
 
@@ -39,72 +40,106 @@ import numpy as _np
 
 from ._pybertini import NotSupported as _NotSupported, UnsuitableSystem as _UnsuitableSystem
 
-__all__ = ['solve', 'save', 'load', 'records_dir', 'Solution', 'SolveResult']
+__all__ = ['solve', 'save', 'load', 'recording', 'records_dir', 'refresh_index', 'retrack',
+           'Solution', 'SolveResult']
 
 
 # --- the ambient directory -----------------------------------------------------------
 
-_ambient = None
+_DEFAULT_DIRECTORY = 'bertini_output'
+
+_ambient = None             # the directory records_dir() was given, or None
+
+_switched_off = False       # recording(False) was called, and holds until recording(True)
 
 
-_recording_enabled = True
+def _directory_from_environment():
+    """The directory BERTINI_RECORDS_DIR names, or None when it is unset, empty or ``none``."""
+    env = _os.environ.get('BERTINI_RECORDS_DIR')
+    return env if env and env != 'none' else None
 
 
 def recording(on=None):
-    """The one-line on/off switch for the records: ``bertini.recording(False)``.
+    """The one-line switch for the records: ``bertini.recording(True)``.
 
-    Recording is ON BY DEFAULT for every solver in the process -- ``solve``,
-    ``ZeroDimSolver``, ``HomotopySolver`` -- into the ambient directory (see
-    ``records_dir``).  With recording off, solves run bare: no directory is written
-    or consulted (so no resuming either), and the ambient ``BERTINI_RECORDS_DIR``
-    attach is suppressed for this process.  ``recording(True)`` turns it back on.
+    Recording is opt-in, and off until something turns it on.  ``recording(True)`` turns it
+    on for every solver in the process -- ``solve``, ``ZeroDimSolver``, ``HomotopySolver`` --
+    into the ambient directory (see ``records_dir``).  Naming a directory with
+    ``records_dir(path)`` or the ``BERTINI_RECORDS_DIR`` environment variable turns it on too.
+
+    ``recording(False)`` turns it off and keeps it off, whatever names a directory
+    afterwards, ``solve(directory=...)`` included, until ``recording(True)``.  With recording
+    off, solves run bare: nothing is written or consulted, so nothing resumes either.
+
     Call with no argument to ask the current state.
 
-    For the command line, the same switch is the environment:
-    ``BERTINI_RECORDS_DIR=none`` runs ``bertini2`` without records (the empty string
-    also works on POSIX; Windows deletes empty-valued variables, so ``none`` is the
-    portable spelling).
+    For the command line, the switch is the environment:
+    ``BERTINI_RECORDS_DIR=bertini_output bertini2 input`` records.
     """
-    global _recording_enabled
+    global _switched_off
     if on is not None:
-        _recording_enabled = bool(on)
+        where = records_dir()    # read (and remembered) before the variable is overwritten
+        _switched_off = not on
         # the C++ side reads the environment for its ambient attach; keep it in step
-        # ('none' rather than '' -- Windows deletes empty-valued variables, and with
-        # records on by default a deleted variable would mean ON)
-        if not _recording_enabled:
-            _os.environ['BERTINI_RECORDS_DIR'] = 'none'
-        elif _ambient is not None:
-            _os.environ['BERTINI_RECORDS_DIR'] = _ambient
-        elif _os.environ.get('BERTINI_RECORDS_DIR') in ('', 'none'):
-            del _os.environ['BERTINI_RECORDS_DIR']
-    return _recording_enabled
+        _os.environ['BERTINI_RECORDS_DIR'] = where if on else 'none'
+    return not _switched_off and _directory_from_environment() is not None
 
 
 def records_dir(path=None):
     """Get (or set, by passing a path) the ambient records directory for this process.
 
-    Resolution when unset: the ``BERTINI_RECORDS_DIR`` environment variable, else
-    ``./bertini_output``.  Created on demand.  Returns the resolved path as a string.
+    Setting a path turns recording on, for every solver in the process, into that
+    directory -- unless ``recording(False)`` was called, which holds until
+    ``recording(True)``.
 
-    Ambient recording is ON BY DEFAULT for every solver in the process --
-    ``ZeroDimSolver`` and ``HomotopySolver`` record here just like ``solve``, with no
-    code at all.  Setting a path chooses WHERE: it is exported to
-    ``BERTINI_RECORDS_DIR``, which the solver classes read for their ambient attach.
-    ``recording(False)`` is the off switch: while recording is off, nothing is
-    exported and the off sentinel survives.
+    Without a path, returns where records go, or would go if recording were turned on: the
+    path set earlier, else ``BERTINI_RECORDS_DIR``, else ``bertini_output``.  Asking turns
+    nothing on; ``recording()`` says whether it is on.
     """
     global _ambient
     if path is not None:
         _ambient = str(path)
         # the solver classes' ambient attach reads the environment; keep it in step
-        # (unless recording is switched off, whose off sentinel must survive)
-        if _recording_enabled:
+        if not _switched_off:
             _os.environ['BERTINI_RECORDS_DIR'] = _ambient
     if _ambient is None:
-        env = _os.environ.get('BERTINI_RECORDS_DIR')
-        # '' / 'none' are the recording-off sentinels, not directory names
-        _ambient = env if env and env != 'none' else 'bertini_output'
-    return _ambient
+        _ambient = _directory_from_environment()
+    return _ambient if _ambient is not None else _DEFAULT_DIRECTORY
+
+
+def refresh_index(directory=None):
+    """Write ``INDEX.txt`` in a records directory: one readable line per run recorded there.
+
+    The index is written only when you ask.  It reads every run in the directory, which a
+    solve must not do, or each solve is slower than the one before.  :func:`runs` gives the
+    same information as a table.
+
+    Parameters
+    ----------
+    directory : path-like, optional
+        The records directory; defaults to the ambient one (:func:`records_dir`).
+
+    Returns
+    -------
+    str
+        The path of the file written.
+    """
+    out = _directory(directory)
+    out.refresh_index()
+    return str(_Path(out.root()) / 'INDEX.txt')
+
+
+def _where(directory=None):
+    """Where a computation records, given its ``directory=`` argument; None for nowhere."""
+    if _switched_off:
+        return None
+    if directory is not None:
+        return str(directory)
+    return records_dir() if recording() else None
+
+
+# the results records that hold a computed point: a tracked path, and a refined point
+_POINT_KINDS = ('path', 'refine')
 
 
 def _directory(path=None):
@@ -322,17 +357,24 @@ def _point_reference(point, position, pending_givens):
     return None    # patched once the given is archived
 
 
+def _exact_text(value):
+    """One coordinate as ``[real, imaginary, digits]``, exact: the text reads back as the same
+    number at that many digits.  ``repr`` and never ``str``, which shortens a multiprecision
+    number to the default precision."""
+    from bertini.multiprec import complex_mp
+    if isinstance(value, complex_mp):
+        return [repr(value.real), repr(value.imag), int(value.precision)]
+    c = complex(value)
+    return [repr(c.real), repr(c.imag), 16]
+
+
 def _archive_given_points(pending, directory_writer):
-    """Archive externally supplied start points as ONE given definition (coordinates as
-    full-precision strings, readable without bertini) plus its given record; returns the
-    definition id."""
-    rows = []
-    for _, point in pending:
-        coords = []
-        for v in _np.atleast_1d(_np.asarray(point, dtype=object)).ravel():
-            c = complex(v)
-            coords.append([repr(c.real), repr(c.imag)])
-        rows.append(coords)
+    """Archive externally supplied start points as ONE given definition (exact coordinate
+    text, readable without bertini) plus its given record; returns the definition id.  The
+    id is the points' identity in the ask, so the text must tell apart any two points that
+    differ."""
+    rows = [[_exact_text(v) for v in _np.atleast_1d(_np.asarray(point)).ravel()]
+            for _, point in pending]
     content = _json.dumps({'kind': 'start_points', 'points': rows}, indent=1)
     given_id = directory_writer.put_definition(content, 'givens', label='start_points')
     directory_writer.append(_json.dumps({
@@ -359,17 +401,24 @@ def _coerce_start_point(point, precision):
 
 
 def _chained_solver(system, homotopy, start, where, *, mptype, endgame):
-    """Build the HomotopySolver for a chained solve, plus the per-path provenance refs
-    and the start-data identity that joins the ask."""
+    """Build the HomotopySolver for a chained solve.  When recording (``where`` is not None),
+    also file raw start points in the records and tell the solver where its starts came from:
+    the per-path provenance refs, and the start-data identity that joins the ask."""
     import hashlib
     from bertini import nag_algorithm as _nag
 
     points = list(getattr(start, 'solutions', start))
     if not points:
         raise ValueError('solve: start= supplied no points')
+    # what the solver is given is what gets recorded
+    coerced = [_coerce_start_point(pt, mptype) for pt in points]
+    solver = _nag.HomotopySolver(homotopy, coerced, system, mptype=mptype, endgame=endgame)
+    if where is None:
+        return solver
 
     pending_givens = []
     refs = [_point_reference(pt, k, pending_givens) for k, pt in enumerate(points)]
+    pending_givens = [(position, coerced[position]) for position, _ in pending_givens]
     if pending_givens:
         given_id = _archive_given_points(pending_givens, _directory(where))
         for slot, (position, _) in enumerate(pending_givens):
@@ -380,22 +429,21 @@ def _chained_solver(system, homotopy, start, where, *, mptype, endgame):
     identity = hashlib.sha256(
         _json.dumps(refs, sort_keys=True).encode()).hexdigest()
 
-    solver = _nag.HomotopySolver(homotopy,
-                                 [_coerce_start_point(pt, mptype) for pt in points],
-                                 system, mptype=mptype, endgame=endgame)
-    return solver, refs, identity
+    solver.record_to(where)
+    solver.set_recorded_start_provenance(_json.dumps(refs), identity)
+    return solver
 
 
 # --- the three verbs ------------------------------------------------------------------
 
 def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, endgame='powerseries',
           homotopy=None, start=None, show_progress=True):
-    """Solve a polynomial system, recording and resuming automatically.
+    """Solve a polynomial system.
 
-    Ensure-answered semantics: the solve consults the ambient records directory first;
-    paths already recorded for this exact ask (system + settings + seed) are taken from
-    the records, and only the rest are computed.  Rerun a crashed script and it
-    finishes; rerun a finished one and it is instant.
+    With recording on (it is opt-in: pass ``directory=``, or see :func:`recording`), the solve
+    is ensure-answered: it consults the records first, takes the paths already recorded for
+    this exact ask (system + settings + seed), and computes only the rest.  Rerun a crashed
+    script and it finishes; rerun a finished one and it is instant.
 
     Parameters
     ----------
@@ -410,7 +458,9 @@ def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, 
         history.  (Consecutive seedless solves get distinct seeds, chained
         deterministically from ``set_random_seed``'s master when one was set.)
     directory : str, optional
-        Records directory override; default is ambient (see ``records_dir``).
+        Record this solve here, whether or not recording is on for the process
+        (``recording(False)`` still wins).  Default: the ambient directory if recording is
+        on, else nothing is recorded.
     homotopy : System or StraightLineHomotopy, optional
         A homotopy you built (e.g. :func:`bertini.nag_algorithm.straight_line_homotopy`), for a
         CHAINED solve: its paths run from your ``start`` points at t=1 to ``system``'s
@@ -437,7 +487,7 @@ def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, 
     -------
     SolveResult
         The finite solutions (as :class:`Solution` points that remember their run) plus
-        the run id -- a claim ticket, safe to drop.
+        the run id when recorded -- a claim ticket, safe to drop.
     """
     from bertini import nag_algorithm as _nag
     from bertini.random import set_random_seed as _set_seed, advance_solve_seed as _advance_seed
@@ -462,13 +512,9 @@ def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, 
     # precision model.  A string precision is the deprecated old model alias (warns).
     mptype = _nag._precision_model(mptype, precision)
 
-    where = str(directory if directory is not None else records_dir())
+    where = _where(directory)
     if homotopy is not None:
-        zd, refs, identity = _chained_solver(system, homotopy, start, where,
-                                             mptype=mptype, endgame=endgame)
-        if _recording_enabled:
-            zd.record_to(where)
-            zd.set_recorded_start_provenance(_json.dumps(refs), identity)
+        zd = _chained_solver(system, homotopy, start, where, mptype=mptype, endgame=endgame)
     else:
         try:
             zd = _nag.ZeroDimSolver(system, mptype=mptype, endgame=endgame)
@@ -488,7 +534,7 @@ def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, 
                     "slice in the meantime."
                 ) from e
             raise
-        if _recording_enabled:
+        if where is not None:
             zd.record_to(where)
     # A bare solve() already returns a SolveResult built from the solver's own records state
     # (the solver records itself); the free function differs only in the setup + recall
@@ -510,6 +556,10 @@ def save(*args, description='', directory=None):
     recorded inline.  The declaration lands in ``history/`` (the points themselves
     live in ``results/``, referred to by {run, index}).  A nameless ``save(thing)``
     is auto-named by timestamp; re-saving a name replaces it (newest wins).
+
+    Saving is itself a request to write, so it works with recording off.  A solve that was
+    not recorded has no run to refer to, so its solutions' coordinates are saved in the
+    declaration itself.
     """
     if len(args) == 1:
         name, thing = 'saved %s' % _time.strftime('%Y-%m-%d %H:%M:%S'), args[0]
@@ -520,7 +570,11 @@ def save(*args, description='', directory=None):
 
     record = {'kind': 'result', 'name': str(name), 'description': description,
               'when': _time.strftime('%Y-%m-%d %H:%M')}
-    if hasattr(thing, 'run_id') and hasattr(thing, 'solutions'):
+    if hasattr(thing, 'solutions') and not getattr(thing, 'run_id', None):
+        record['points'] = [{'status': 'success',
+                             'endpoint_user': [_exact_text(v) for v in _np.asarray(s).ravel()]}
+                            for s in thing.solutions]
+    elif hasattr(thing, 'run_id') and hasattr(thing, 'solutions'):
         record['points'] = [{'run': thing.run_id, 'index': (s.provenance or {}).get('index', i)}
                             for i, s in enumerate(thing.solutions)]
     else:
@@ -590,7 +644,7 @@ def solutions_of(run, directory=None, status='success'):
     from bertini.multiprec import complex_mp
     tracks = {}
     for rec in _scan_results(directory, run=run):
-        if rec.get('kind') == 'path' and 'index' in rec:
+        if rec.get('kind') in _POINT_KINDS and 'index' in rec:
             tracks[int(rec['index'])] = rec      # newest wins per index
     points = []
     for index in sorted(tracks):
@@ -619,7 +673,7 @@ def provenance(point, directory=None):
         raise ValueError("provenance needs a point with {'run', 'index'}")
     tracks = {}
     for rec in _scan_results(directory):
-        if rec.get('kind') == 'path' and 'run' in rec and 'index' in rec:
+        if rec.get('kind') in _POINT_KINDS and 'run' in rec and 'index' in rec:
             tracks[(str(rec['run']), int(rec['index']))] = rec
     hops = []
     current = {'run': str(ref['run']), 'index': int(ref['index'])}
@@ -782,7 +836,7 @@ def provenance_graph(directory=None, runs=None):
     wanted = set(runs) if runs is not None else None
     graph = nx.DiGraph()
     for rec in _scan_results(directory):
-        if rec.get('kind') != 'path' or 'run' not in rec or 'index' not in rec:
+        if rec.get('kind') not in _POINT_KINDS or 'run' not in rec or 'index' not in rec:
             continue
         run_id = str(rec['run'])
         if wanted is not None and run_id not in wanted:
@@ -960,6 +1014,141 @@ def load_system(digest, directory=None):
     return _load_system(_directory(directory), str(digest))
 
 
+# config names in the records -> config class names here, where adding "Config" is not enough
+_CONFIG_CLASSES = {'AdaptiveMultiplePrecision': 'AMPConfig'}
+
+# fields the records keep under an older spelling, because the spelling is part of a digest
+_CONFIG_FIELDS = {'epsilon': 'linear_solve_error_bound',
+                  'Phi': 'jacobian_eval_error_bound',
+                  'Psi': 'function_eval_error_bound'}
+
+
+def _apply_recorded_settings(solver, configs):
+    """Give ``solver`` the settings of a ``configs/`` definition (its ``configs`` object)."""
+    from bertini.tracking import Predictor
+
+    tracker = solver.get_tracker()
+    holders = {cls.__name__: (holder, cls)
+               for holder in (solver.get_endgame(), tracker, solver)
+               for cls in holder.config_types() if cls is not None}
+    for name, fields in configs.items():
+        if name == 'Predictor':
+            tracker.predictor(getattr(Predictor, fields['choice']))
+            continue
+        if name == 'PathTruncation':
+            tracker.set_config(tracker.get_config('tracker').update(**fields))
+            continue
+        holder, cls = holders[_CONFIG_CLASSES.get(name, name + 'Config')]
+        config = holder.get_config(cls)
+        values = {_CONFIG_FIELDS.get(field, field): value for field, value in fields.items()}
+        for field, value in values.items():
+            if isinstance(getattr(config, field), bool):
+                values[field] = bool(value)          # recorded as 0 or 1
+        holder.set_config(config.update(**values))   # exact values are strings, and stay exact
+
+
+def _solver_for_run(run, directory):
+    """The solver that tracks a recorded run again, and the seed to do it under."""
+    from bertini._pybertini import nag_algorithms as _native
+    from bertini._pybertini.records import load_system as _load_system, load_start_points
+    from bertini import nag_algorithm as _nag
+
+    root = _Path(directory if directory is not None else records_dir())
+    if not root.is_dir():
+        raise FileNotFoundError('there is no records directory at %s' % root)
+    header = next((rec for rec in _scan_history(root)
+                   if rec.get('kind') == 'run' and rec.get('run') == run), None)
+    if header is None:
+        raise KeyError('no run %r is recorded in %s' % (run, root))
+    if header.get('op') == 'refine':
+        raise ValueError('run %s is a refinement, not a solve: load_system(ask["system"]) and '
+                         'newton_refine repeat it' % run)
+    if not header.get('start_points'):
+        raise ValueError('run %s was recorded before start points were kept, so it cannot be '
+                         'tracked again from its records' % run)
+
+    ask, writer = header['ask'], _directory(root)
+    homotopy = _load_system(writer, ask['homotopy'])
+    target = _load_system(writer, header['tracked_target'])
+    start = load_start_points(writer, header['start_points'], target)
+    solver_class = getattr(_native, _nag._HOMOTOPY_SOLVER_CLASSES[(ask['tracker'], ask['endgame'])])
+    solver = _nag._HomotopySolverHolder(solver_class(target, start, homotopy), homotopy, target, start)
+
+    _apply_recorded_settings(solver, _json.loads(writer.get_definition(ask['config']))['configs'])
+    if solver.settings_digest() != ask['config']:
+        raise RuntimeError("run %s cannot be tracked again by this version of bertini: its recorded "
+                           "settings do not mean here what they meant when it was recorded" % run)
+    return solver, int(ask['seed'])
+
+
+def retrack(run, paths=None, directory=None, observers=(), show_progress=False):
+    """Track a recorded run again, from its records alone.
+
+    The homotopy, start points, settings and seed all come from the directory, so this works in
+    another session or on another machine, without the script that made the run.  Every path is
+    really tracked, never recalled, which makes this the way to watch one with an observer, or to
+    check an old answer.  Nothing is recorded.
+
+    A path does not depend on the others, so the version of bertini that recorded a run gets the
+    same numbers again, on the same kind of machine.
+
+    Parameters
+    ----------
+    run : str or SolveResult
+        The run id, or the result of the recorded solve.
+    paths : iterable of int, optional
+        Track only these path indices; the others read ``NeverStarted``.  Default: all of them.
+        With only some of the paths there is no crossing check, so a path the original solve
+        tracked a second time, because it had crossed another, is tracked here as it was the first.
+    directory : path-like, optional
+        The records directory; defaults to the ambient one (:func:`records_dir`).
+    observers : iterable, optional
+        Observers to attach to the solver before it runs.
+    show_progress : bool
+        Report how far the solve has got.
+
+    Returns
+    -------
+    SolveResult
+        The answer.  ``.solver`` gives the metadata of each path.
+
+    Raises
+    ------
+    KeyError
+        When the directory holds no such run.
+    ValueError
+        When the run was recorded before start points were kept.
+    RuntimeError
+        When this version of bertini cannot reproduce the run's settings or systems.
+    """
+    from bertini import random as _random
+
+    if directory is None:
+        directory = getattr(run, 'directory', None) or records_dir()
+    if paths is not None:
+        paths = [int(i) for i in paths]
+        if not paths:
+            raise ValueError('retrack: paths= names no path')
+
+    state = _random.get_random_state()               # building a solver draws, too
+    ambient = _os.environ.get('BERTINI_RECORDS_DIR')
+    _os.environ['BERTINI_RECORDS_DIR'] = 'none'      # the solver would attach the ambient directory
+    try:
+        solver, seed = _solver_for_run(str(getattr(run, 'run_id', run)), directory)
+        if paths is not None:
+            solver.set_paths_to_track(paths)
+        for observer in observers:
+            solver.add_observer(observer)
+        _random.set_random_seed(seed)
+        return solver.solve(show_progress=show_progress)
+    finally:
+        _random.set_random_state(state)
+        if ambient is None:
+            del _os.environ['BERTINI_RECORDS_DIR']
+        else:
+            _os.environ['BERTINI_RECORDS_DIR'] = ambient
+
+
 def load(name=None, directory=None):
     """Load saved results by name -- the other half of :func:`save`.
 
@@ -990,7 +1179,7 @@ def load(name=None, directory=None):
         if run_id not in loaded_runs:
             loaded_runs.add(run_id)
             for rec in _scan_results(directory, run=run_id):
-                if rec.get('kind') == 'path' and 'index' in rec:
+                if rec.get('kind') in _POINT_KINDS and 'index' in rec:
                     paths[(run_id, int(rec['index']))] = rec
         return paths.get((run_id, index))
 
@@ -1001,8 +1190,10 @@ def load(name=None, directory=None):
         points = []
         for ref in rec.get('points', []):
             run_id, index = str(ref.get('run')), int(ref.get('index', -1))
-            point = {'provenance': ref}
-            payload = _payload(run_id, index)
+            # a point saved from an unrecorded solve carries its own coordinates
+            own = 'endpoint_user' in ref
+            point = {'provenance': None if own else ref}
+            payload = ref if own else _payload(run_id, index)
             if payload is None:
                 point['status'] = 'missing'
                 points.append(point)
@@ -1010,8 +1201,9 @@ def load(name=None, directory=None):
             # the recorded verdict, verbatim: success / diverged / failed -- a
             # diverged (truncated-near-infinity) path is an answer, not a failure
             point['status'] = payload.get('status', 'success')
-            if 'endgame_success_code_name' in payload:
-                point['outcome'] = payload['endgame_success_code_name']
+            outcome = payload.get('endgame_success_code_name') or payload.get('success_code_name')
+            if outcome:
+                point['outcome'] = outcome
             # prefer the endpoint in USER coordinates (with the user's variable
             # names, from the run header); fall back to the internal endpoint
             endpoint = payload.get('endpoint_user') or payload.get('endpoint') or []

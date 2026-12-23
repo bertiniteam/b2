@@ -255,6 +255,7 @@ _SOLUTION_METADATA_FIELDS = (
     'precision_changed', 'max_precision_used', 'time_of_first_prec_increase',
     'path_time_seconds',
     'num_successful_steps', 'num_failed_steps', 'latest_path_point', 'wall_clock_limit_seconds',
+    'endgame_samples', 'endgame_sample_times',
     'error_message',
 )
 

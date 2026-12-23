@@ -6,14 +6,15 @@ skinparam defaultFontSize 12
 actor User
 participant "bertini.solve()\nsave / annotate" as PB
 participant "ZeroDimSolver /\nHomotopySolver\n(the emission seam)" as Solver
-database "output directory\n(ambient: ./bertini_output,\nor directory= / records_dir())" as Dir
+database "output directory\n(./bertini_output, or\ndirectory= / records_dir())" as Dir
 participant "navigation tools\n(read plain files;\nno solver objects)" as Nav
 
-User -> PB : r1 = solve(sys, seed=42)
+User -> PB : recording(True)\nr1 = solve(sys, seed=42)
 note right of PB
-  bertini.recording(False) is the
-  one-line OFF switch (solves run
-  bare; provenance honestly absent)
+  recording is OPT-IN.  Without
+  recording(True), records_dir(path)
+  or directory=, solves run bare:
+  nothing written, no provenance
 end note
 PB -> Solver : build + record_to(ambient)
 group ensure-answered
@@ -38,9 +39,9 @@ PB -> Solver : + set_recorded_start_provenance(refs)
 Solver -> Dir : run + tracks (start = point_ref)
 
 User -> PB : annotate(sol, 'projection', 1.5)\nsave('my favorites', r2)
-PB -> Dir : annotation + result records;\nrender results.json
+PB -> Dir : annotation + result records
 
 User -> Nav : runs() / tracks()  [pandas DataFrames]\nprovenance_graph()  [networkx DiGraph]\nplot_chain()  [left-to-right lineage view]\nsolutions_of(run) / provenance(point) / load(name)
-Nav -> Dir : read history/ + results.json\n(any run: this session, another machine,\nor CLI-written -- same files)
+Nav -> Dir : read history/ + results/\n(any run: this session, another machine,\nor CLI-written -- same files)
 Nav --> User : the audit:\nevery path's verdict, every point's lineage
 @enduml

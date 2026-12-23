@@ -38,6 +38,7 @@
 #include <iomanip>
 #include <map>
 #include <memory>
+#include <random>
 #include <set>
 #include <typeindex>
 
@@ -950,6 +951,171 @@ BOOST_AUTO_TEST_CASE(same_points_are_grouped_through_chains)
     std::vector<Vec<complex_dbl>> const small{Vec<complex_dbl>::Constant(1, complex_dbl(0.0)),
                                               Vec<complex_dbl>::Constant(1, complex_dbl(0.15))};
     BOOST_CHECK_EQUAL(algorithm::GroupSamePoints(small, {1, 1}, 0.2)[1], 0u);
+}
+
+// The double screen in front of every all-pairs comparison may rule a pair out only when its distance is
+// certainly beyond the threshold.  Measured at 50 digits: pairs within, at and just past the threshold, a
+// difference finer than double can hold, and values beyond double's range are all left to be measured.
+BOOST_AUTO_TEST_CASE(the_double_screen_rules_out_only_pairs_certainly_apart)
+{
+    using namespace bertini;
+    auto saved = DefaultPrecision();
+    DefaultPrecision(50);
+
+    const double threshold = 1e-7;
+    Vec<complex_mp> a(3);
+    a << complex_mp(123, -45), complex_mp(real_mp("0.1"), real_mp("7.5")), complex_mp(-999, 1);
+
+    std::vector<Vec<complex_mp>> points;
+    for (real_mp factor : {real_mp("0.5"), real_mp(1) - real_mp("1e-20"), real_mp(1) + real_mp("1e-20"),
+                              real_mp("1.9"), real_mp(3)})
+    {
+        Vec<complex_mp> b = a;
+        b(1) += complex_mp(real_mp(factor * threshold), real_mp(0));
+        points.push_back(b);
+    }
+    Vec<complex_mp> finer = a;                   // differs from a far below double's resolution
+    finer(0) += complex_mp(real_mp("1e-30"), real_mp(0));
+    points.push_back(finer);
+    Vec<complex_mp> huge = a;                    // beyond double's range
+    huge(2) = complex_mp(real_mp("1e400"), real_mp(0));
+    points.push_back(huge);
+    points.push_back(a);
+
+    const std::size_t a_index = points.size() - 1;
+    algorithm::PointsInDouble in_double(points.size(), [&points](std::size_t ii) { return &points[ii]; });
+    BOOST_CHECK(!in_double.CertainlyFartherThan(a_index, 0, threshold));   // 0.5 threshold apart
+    BOOST_CHECK(!in_double.CertainlyFartherThan(a_index, 1, threshold));   // just within
+    BOOST_CHECK(!in_double.CertainlyFartherThan(a_index, 2, threshold));   // just beyond: measure it
+    BOOST_CHECK(!in_double.CertainlyFartherThan(a_index, 3, threshold));   // within the factor-2 margin
+    BOOST_CHECK(in_double.CertainlyFartherThan(a_index, 4, threshold));    // 3 thresholds apart: ruled out
+    BOOST_CHECK(!in_double.CertainlyFartherThan(a_index, 5, 1e-25));       // 1e-30 apart, finer than double
+    BOOST_CHECK(!in_double.CertainlyFartherThan(a_index, 6, threshold));   // beyond double: never ruled out
+    BOOST_CHECK(!in_double.CertainlyFartherThan(6, 4, threshold));
+
+    algorithm::PointsInDouble none_taking_part(points.size(), [](std::size_t) { return static_cast<Vec<complex_mp> const*>(nullptr); });
+    BOOST_CHECK(!none_taking_part.CertainlyFartherThan(0, 4, threshold));
+
+    DefaultPrecision(saved);
+}
+
+// The screen's one promise, attacked at random: whenever it rules a pair out, their distance at 30 digits
+// exceeds the threshold.  20,000 pairs, points of sizes from 1e-200 to 1e200, distances log-uniform from
+// a tenth of the threshold to ten times it, in random directions, with thresholds tied to the points' size
+// (as both callers' are) or absolute.
+BOOST_AUTO_TEST_CASE(the_double_screen_never_rules_out_a_pair_within_the_threshold)
+{
+    using namespace bertini;
+    auto saved = DefaultPrecision();
+    DefaultPrecision(30);
+
+    std::mt19937 gen(20261223);
+    std::uniform_real_distribution<double> unit(-1.0, 1.0);
+    std::uniform_real_distribution<double> exponent(-200.0, 200.0);
+    std::uniform_real_distribution<double> log_factor(-1.0, 1.0);
+
+    unsigned ruled_out = 0, measured = 0;
+    for (unsigned trial = 0; trial < 20000; ++trial)
+    {
+        const unsigned n = 1 + trial % 6;
+        const real_mp size = pow(real_mp(10), real_mp(exponent(gen)));
+        Vec<complex_mp> a(n), b(n);
+        for (unsigned k = 0; k < n; ++k)
+            a(k) = complex_mp(real_mp(unit(gen)) * size, real_mp(unit(gen)) * size);
+        const real_mp norm_a = a.template lpNorm<Eigen::Infinity>();
+        const double relative = std::pow(10.0, -3.0 - 10.0 * (unit(gen) + 1.0) / 2.0);   // 1e-3 .. 1e-13
+        const double threshold = trial % 2 ? relative * std::max(1.0, static_cast<double>(norm_a)) : relative;
+        if (!std::isfinite(threshold))
+            continue;
+        const real_mp distance = real_mp(threshold) * pow(real_mp(10), real_mp(log_factor(gen)));
+        for (unsigned k = 0; k < n; ++k)
+            b(k) = a(k) + complex_mp(distance * real_mp(unit(gen)), distance * real_mp(unit(gen)));
+
+        std::vector<Vec<complex_mp>> pair{a, b};
+        algorithm::PointsInDouble in_double(2, [&pair](std::size_t ii) { return &pair[ii]; });
+        if (in_double.CertainlyFartherThan(0, 1, threshold))
+        {
+            ++ruled_out;
+            BOOST_CHECK_MESSAGE(static_cast<double>((a - b).template lpNorm<Eigen::Infinity>()) >= threshold,
+                                "ruled out a pair within the threshold: trial " << trial);
+        }
+        else
+            ++measured;
+    }
+    BOOST_TEST_MESSAGE("ruled out " << ruled_out << ", left to measure " << measured);
+    BOOST_CHECK_GT(ruled_out, 1000u);   // the screen does its job
+    BOOST_CHECK_GT(measured, 1000u);    // and declines when it should
+
+    DefaultPrecision(saved);
+}
+
+// Grouping same points gives the same groups with the double screen as without it: 60 points at 40 digits,
+// of sizes from 1e-3 to 1e4, with neighbours planted at 0.5 to 3 times the threshold, compared with the
+// grouping measured on every pair.
+BOOST_AUTO_TEST_CASE(grouping_same_points_is_unchanged_by_the_double_screen)
+{
+    using namespace bertini;
+    auto saved = DefaultPrecision();
+    DefaultPrecision(40);
+
+    const NumErrorT tol = 1e-9;
+    std::vector<Vec<complex_mp>> points;
+    const std::vector<double> sizes{1e-3, 0.7, 1.0, 42.0, 1e4};
+    const std::vector<double> factors{0.5, 0.999999, 1.000001, 1.5, 1.99, 2.01, 3.0};
+    for (std::size_t s = 0; s < sizes.size(); ++s)
+    {
+        Vec<complex_mp> base(2);
+        base << complex_mp(sizes[s], -0.3 * sizes[s]), complex_mp(0.25 * sizes[s], sizes[s] / 3);
+        points.push_back(base);
+        const double scale = std::max(1.0, static_cast<double>(base.template lpNorm<Eigen::Infinity>()));   // the threshold's scale for this base
+        for (double f : factors)
+        {
+            Vec<complex_mp> near = base;
+            near(1) += complex_mp(0, f * tol * scale);
+            points.push_back(near);
+        }
+        // and a few far away
+        for (int k = 1; k <= 4; ++k)
+        {
+            Vec<complex_mp> far = base;
+            far(0) += complex_mp(k * 0.01 * scale, 0);
+            points.push_back(far);
+        }
+    }
+    std::vector<char> eligible(points.size(), 1);
+    eligible[3] = 0;
+
+    // the grouping measured on every pair, as GroupSamePoints did before the screen
+    std::vector<std::size_t> parent(points.size());
+    for (std::size_t ii = 0; ii < parent.size(); ++ii)
+        parent[ii] = ii;
+    std::vector<NumErrorT> scale(points.size(), 1);
+    for (std::size_t ii = 0; ii < points.size(); ++ii)
+        if (eligible[ii])
+            scale[ii] = std::max(NumErrorT(1), static_cast<NumErrorT>(points[ii].template lpNorm<Eigen::Infinity>()));
+    auto root_of = [&parent](std::size_t ii) { while (parent[ii] != ii) ii = parent[ii] = parent[parent[ii]]; return ii; };
+    for (std::size_t ii = 0; ii < points.size(); ++ii)
+        for (std::size_t jj = ii + 1; jj < points.size(); ++jj)
+            if (eligible[ii] && eligible[jj]
+                && static_cast<NumErrorT>((points[ii] - points[jj]).template lpNorm<Eigen::Infinity>()) < tol * std::max(scale[ii], scale[jj]))
+            {
+                auto const r1 = root_of(ii), r2 = root_of(jj);
+                parent[std::max(r1, r2)] = std::min(r1, r2);
+            }
+    for (std::size_t ii = 0; ii < parent.size(); ++ii)
+        parent[ii] = root_of(ii);
+
+    auto const found = algorithm::GroupSamePoints(points, eligible, tol);
+    BOOST_CHECK_EQUAL_COLLECTIONS(found.begin(), found.end(), parent.begin(), parent.end());
+
+    // the test means something only if some pairs were joined and some planted ones were not
+    std::size_t joined = 0;
+    for (std::size_t ii = 0; ii < found.size(); ++ii)
+        joined += (found[ii] != ii);
+    BOOST_CHECK_GT(joined, 0u);
+    BOOST_CHECK_LT(joined, points.size() - sizes.size());
+
+    DefaultPrecision(saved);
 }
 
 // #541, through the solver: with a same-point tolerance of 0.2 the roots 10, 12 and 14 are one

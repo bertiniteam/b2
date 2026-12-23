@@ -107,6 +107,8 @@ boost::json::object EncodeSolutionMetaData(algorithm::SolutionMetaData<ComplexT>
     out["num_failed_steps"] = static_cast<std::uint64_t>(m.num_failed_steps);
     out["wall_clock_limit_seconds"] = ExactDoubleText(m.wall_clock_limit_seconds);
     out["latest_path_point"] = EncodePoint(m.latest_path_point);
+    out["endgame_samples"] = EncodePoints(m.endgame_samples);
+    out["endgame_sample_times"] = EncodeTimes(m.endgame_sample_times);
     out["pre_endgame_success_code"] = CanonicalName(m.pre_endgame_success_code);
     out["condition_number"] = ExactDoubleText(m.condition_number);
     {
@@ -181,6 +183,8 @@ algorithm::SolutionMetaData<ComplexT> DecodeSolutionMetaData(boost::json::object
         m.num_failed_steps = static_cast<unsigned>(number("num_failed_steps"));
         m.wall_clock_limit_seconds = real("wall_clock_limit_seconds");
         m.latest_path_point = DecodePoint<ComplexT>(field("latest_path_point").as_array());
+        m.endgame_samples = DecodePoints<ComplexT>(field("endgame_samples").as_array());
+        m.endgame_sample_times = DecodeTimes<ComplexT>(field("endgame_sample_times").as_array());
         m.pre_endgame_success_code = SuccessCodeFromName(text("pre_endgame_success_code"));
         m.condition_number = real("condition_number");
         auto const& values = field("singular_values").as_array();

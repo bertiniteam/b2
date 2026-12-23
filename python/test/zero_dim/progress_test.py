@@ -96,7 +96,6 @@ def test_forcing_it_draws(ordinary):
 
 def test_a_recalled_solve_reports_recall_instead_of_a_bar(ordinary, tmp_path):
     directory = str(tmp_path / 'records')
-    pb.recording(True)
 
     def one_solve(watched):
         pb.random.set_random_seed(7)

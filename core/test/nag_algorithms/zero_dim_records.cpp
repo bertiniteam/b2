@@ -43,6 +43,7 @@ homotopy identical, so recalled and computed results are directly comparable.
 #include "bertini2/system/start_systems.hpp"
 #include "bertini2/records/output_directory.hpp"
 #include "bertini2/records/load_system.hpp"
+#include "bertini2/records/producer.hpp"
 #include "bertini2/records/solver_recording.hpp"
 #include "bertini2/records/config_encoding.hpp"
 #include "bertini2/records/solution_metadata_json.hpp"
@@ -607,6 +608,7 @@ BOOST_AUTO_TEST_CASE(the_settings_text_lists_every_config_the_solve_reads)
         "cfg Endgame",
         "cfg Security",
         "cfg MidPath",
+        "cfg PathTruncation",
     };
 
     for (auto const& n : names)
@@ -636,6 +638,87 @@ BOOST_AUTO_TEST_CASE(the_settings_text_lists_every_config_the_solve_reads)
         << testing::AdviceForMovedHash(registry, "b2cfgenc/", "composition hash", composition_hash));
 }
 
+namespace {
+
+// How a few solves went, in numbers that do not depend on how any one of them is rounded: per path,
+// the steps taken and rejected, the cycle number, and the outcome.  Fixed multiple precision,
+// because MPFR rounds alike on every platform and hardware double arithmetic does not.
+template <template <typename> class EndgameOf>
+void DescribeBehavior(std::ostream& out, std::string const& name, System const& sys)
+{
+    using MP = tracking::MultiplePrecisionTracker;
+    SetGlobalSeed(42);
+    algorithm::ZeroDimSolver<MP, EndgameOf<MP>, System> zd(sys);
+    zd.DefaultSetup();
+    zd.Solve();
+    out << name;
+    for (auto const& m : zd.SolutionMetadata())
+        out << " | " << m.num_successful_steps << ' ' << m.num_failed_steps << ' ' << m.cycle_num << ' '
+            << records::CanonicalName(m.endgame_success_code);
+    out << '\n';
+}
+
+template <typename T> using CauchyOf = typename endgame::EndgameSelector<T>::Cauchy;
+template <typename T> using PowerSeriesOf = typename endgame::EndgameSelector<T>::PSEG;
+
+} // unnamed namespace
+
+// #420: recall promises what this build would compute, so a change in what it computes must be a
+// change in the ask.  Forgetting to raise BehaviorNumber is the hazard; this is the reminder.
+BOOST_AUTO_TEST_CASE(the_behavior_number_moves_with_the_behavior)
+{
+    auto const precision_before = DefaultPrecision();
+    DefaultPrecision(30);
+    auto x = Variable::Make("x");
+    auto y = Variable::Make("y");
+    System singular;       // a double root at (1, 1), and roots at infinity
+    singular.AddFunction(pow(x - 1, 2) * (x + 2));
+    singular.AddFunction(x * y - 1);
+    singular.AddVariableGroup(VariableGroup{x, y});
+
+    std::ostringstream actual;
+    actual << "behavior " << records::BehaviorNumber << '\n';
+    DescribeBehavior<CauchyOf>(actual, "regular, cauchy", TwoQuadrics());
+    DescribeBehavior<PowerSeriesOf>(actual, "regular, power series", TwoQuadrics());
+    DescribeBehavior<CauchyOf>(actual, "singular, cauchy", singular);
+    DescribeBehavior<PowerSeriesOf>(actual, "singular, power series", singular);
+    DefaultPrecision(precision_before);
+
+    auto const path = std::filesystem::path(__FILE__).parent_path() / "data" / "behavior.txt";
+    std::ifstream in(path);
+    std::string const expected((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    BOOST_CHECK_MESSAGE(actual.str() == expected,
+        "Reference solves went differently from " << path << ".\n"
+        "If this commit was not meant to change any result, it has a bug.  If it was, raise "
+        "BehaviorNumber in core/include/bertini2/records/producer.hpp and replace the file with:\n"
+        << actual.str());
+}
+
+BOOST_AUTO_TEST_CASE(what_computed_an_answer_is_part_of_the_ask)
+{
+    SetGlobalSeed(42);
+    auto sys = TwoQuadrics();
+    ZD zd(sys);
+    zd.DefaultSetup();
+    BOOST_CHECK_EQUAL(std::string(zd.RecordsAsk().at("computed_by").as_string()),
+                      records::ProducerVersion() + "/" + std::to_string(records::BehaviorNumber));
+}
+
+BOOST_AUTO_TEST_CASE(the_path_truncation_threshold_is_part_of_the_ask)
+{
+    SetGlobalSeed(42);
+    auto sys = TwoQuadrics();
+    ZD zd(sys);
+    zd.DefaultSetup();
+    auto const before = zd.SettingsDigestHex();
+    zd.GetTracker().SetInfiniteTruncationTolerance(123.0);
+    BOOST_CHECK(zd.SettingsDigestHex() != before);
+    zd.GetTracker().SetInfiniteTruncationTolerance(1e5);
+    BOOST_CHECK_EQUAL(zd.SettingsDigestHex(), before);
+    zd.Solve();                        // solving is not a change of settings
+    BOOST_CHECK_EQUAL(zd.SettingsDigestHex(), before);
+}
+
 BOOST_AUTO_TEST_CASE(ambient_records_attach_from_the_environment)
 {
     auto const dir = FreshDir("ambient");
@@ -651,8 +734,7 @@ BOOST_AUTO_TEST_CASE(ambient_records_attach_from_the_environment)
     zd.DefaultSetup();
     zd.Solve();   // no RecordTo: the environment supplies the directory
 
-    // restore the module's hermeticity sentinel (NOT unset: unset now means
-    // records-on-by-default, and later tests in this suite must stay recordless)
+    // restore the module's hermeticity sentinel: later tests must stay recordless
 #ifdef _WIN32
     _putenv_s("BERTINI_RECORDS_DIR", "none");
 #else
@@ -713,12 +795,10 @@ BOOST_AUTO_TEST_CASE(a_solve_leaves_the_session_as_it_found_it)
     BOOST_CHECK_EQUAL(RandomRat(), draw_without_solving);
 }
 
-// Records are ON BY DEFAULT: with BERTINI_RECORDS_DIR unset, a bare solver (no
-// RecordTo, no environment setup) records to ./bertini_output -- the library
-// behaves like the CLI and bertini.solve (ADR-0047).
-BOOST_AUTO_TEST_CASE(bare_solvers_record_by_default_when_env_unset)
+// Recording is OPT-IN: with BERTINI_RECORDS_DIR unset, a bare solver writes nothing (ADR-0091).
+BOOST_AUTO_TEST_CASE(bare_solvers_record_nothing_when_env_unset)
 {
-    auto const sandbox = FreshDir("default_on");
+    auto const sandbox = FreshDir("default_off");
     fs::create_directories(sandbox);
     auto const old_cwd = fs::current_path();
     fs::current_path(sandbox);
@@ -742,8 +822,58 @@ BOOST_AUTO_TEST_CASE(bare_solvers_record_by_default_when_env_unset)
 #endif
     fs::current_path(old_cwd);
 
-    BOOST_REQUIRE(zd.Records() != nullptr);
-    BOOST_CHECK(fs::exists(sandbox / "bertini_output" / "README.txt"));
+    BOOST_CHECK(zd.Records() == nullptr);
+    BOOST_CHECK(zd.RecordsRunId().empty());
+    BOOST_CHECK(fs::is_empty(sandbox));
+}
+
+// What a new solve costs must not depend on what the directory already holds.  Checked without a
+// clock: a history file nothing can read is planted, and a solve that read it would throw.
+BOOST_AUTO_TEST_CASE(a_new_solve_does_not_read_the_history_or_build_the_index)
+{
+    auto const dir = FreshDir("unread_history");
+    fs::create_directories(dir / "history");
+    std::ofstream(dir / "history" / "20200101_000000-pid1.jsonl") << "{\"run\": not json\n{\"run\": nor this\n";
+
+    auto solve = [&](int seed) {
+        SetGlobalSeed(seed);
+        auto sys = TwoQuadrics();
+        ZD zd(sys);
+        zd.DefaultSetup();
+        zd.RecordTo(records::OutputDirectory::Shared(dir));
+        zd.Solve();
+        return zd.NumPathsRecalled();
+    };
+    BOOST_CHECK_NO_THROW(solve(1));
+    BOOST_CHECK_NO_THROW(solve(2));
+    BOOST_CHECK(!fs::exists(dir / "INDEX.txt"));
+
+    // the plant works: asking the same thing again has to look in the history
+    BOOST_CHECK_THROW(solve(1), std::runtime_error);
+}
+
+// A kill between creating a run's results file and writing its run header leaves the file alone;
+// the rerun owes the header.
+BOOST_AUTO_TEST_CASE(a_run_killed_before_its_header_gets_one_on_rerun)
+{
+    auto const dir = FreshDir("owed_header");
+    auto solve = [&] {
+        SetGlobalSeed(5);
+        auto sys = TwoQuadrics();
+        ZD zd(sys);
+        zd.DefaultSetup();
+        zd.RecordTo(std::make_shared<records::OutputDirectory>(dir));
+        zd.Solve();
+        return zd.NumPathsRecalled();
+    };
+    solve();
+    for (auto const& entry : fs::directory_iterator(dir / "history"))
+        fs::remove(entry.path());
+    BOOST_CHECK_EQUAL(solve(), 4u);
+    unsigned headers = 0;
+    for (auto const& rec : records::OutputDirectory(dir).Scan())
+        headers += rec.at("kind").as_string() == "run";
+    BOOST_CHECK_EQUAL(headers, 1u);
 }
 
 // finds the run header in a directory's records

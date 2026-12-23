@@ -204,3 +204,34 @@ def test_metadata_for_representatives_only_false_escape_hatch():
     r0 = solver.real_solutions()[0]
     m = solver.metadata_for(r0, tol=1e-13, representatives_only=False)
     assert m.multiplicity == 2
+
+
+@pytest.mark.parametrize('endgame', ['powerseries', 'cauchy'])
+@pytest.mark.parametrize('mptype', ['adaptive', 'double', 'multiple'])
+def test_every_path_carries_the_endgames_last_samples(endgame, mptype):
+    """b2#504: under any number of threads, the same samples, approaching the endpoint."""
+    import numpy as np
+    x, y = pb.Variable('x'), pb.Variable('y')
+    s = pb.System()
+    s.add_variable_group([x, y])
+    s.add_function(x**2 - 1)
+    s.add_function(y**2 - x - 3)
+
+    def solve(threads):
+        pb.random.set_random_seed(11)
+        solver = pb.ZeroDimSolver(s, endgame=endgame, mptype=mptype, num_threads=threads)
+        solver.solve(show_progress=False)
+        return solver
+
+    serial, threaded = solve(1), solve(3)
+    ends = serial.all_solutions(user_coords=False)
+    for m, other, end in zip(serial.solution_metadata(), threaded.solution_metadata(), ends):
+        times = [abs(complex(t)) for t in m.endgame_sample_times]
+        assert len(times) == len(m.endgame_samples) >= 2
+        assert times == sorted(times, reverse=True) and times[-1] > 0
+        away = [max(abs(complex(a) - complex(b)) for a, b in zip(p, end)) for p in m.endgame_samples]
+        assert away[-1] < away[0]
+        assert all((np.asarray(a) == np.asarray(b)).all()
+                   for a, b in zip(m.endgame_samples, other.endgame_samples))
+        assert m.endgame_sample_times == other.endgame_sample_times
+        assert type(m).from_json(m.to_json()).endgame_sample_times == m.endgame_sample_times

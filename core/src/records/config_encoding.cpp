@@ -201,6 +201,11 @@ std::string CanonicalEncoding(tracking::TrackerConfig const& c)
 }
 
 
+std::string CanonicalPathTruncation(NumErrorT threshold)
+{
+    return "(cfg PathTruncation path_truncation_threshold=" + ExactDouble(threshold) + ")";
+}
+
 std::string CanonicalEncoding(endgame::SecurityConfig const& c)
 {
     std::ostringstream out;
