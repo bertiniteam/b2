@@ -198,25 +198,62 @@ def hand_built_collector():
     return A
 
 
-# --- Observers, threads, and MPI: forcing a serial solve ----------------------------------------
+# --- An observer on each path: observe_paths ----------------------------------------------------
 
-def serial_solve():
-    """Pin the solve to a single thread with num_threads = 1; SolutionPathCollector works the same."""
+def observe_each_path():
+    """Ask the solver for an observer on each path; the same serial, threaded and over MPI."""
+    bertini.random.set_random_seed(2)
     z = bertini.Variable('z')
     sys = bertini.System()
     sys.add_variable_group(bertini.VariableGroup([z]))
     sys.add_function(z**6 - 2*z**2 + 2)
 
     solver = ZeroDimSolver(sys, mptype='adaptive')
-    cfg = solver.get_config(bertini.nag_algorithm.ZeroDimConfig)
-    cfg.num_threads = 1                 # 0 = auto (all cores), 1 = serial, N = N threads
-    solver.set_config(cfg)
+    solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
 
-    A = SolutionPathCollector()         # works the same in serial and threaded
-    solver.add_observer(A)
+    # an observer of your own, written against this solver's observer and event types
+    events = solver.event_types
+
+    class CountSteps(solver.observer_types.tracker.CustomObserver):
+        def __init__(self):
+            super().__init__()
+            self.steps = 0
+
+        def Observe(self, event):
+            if isinstance(event, events.SuccessfulStep):
+                self.steps += 1
+
+    solver.observe_paths(CountSteps, name='count')
     solver.solve()
-    assert len(A.series) == 6
-    return A
+
+    assert len(solver.paths) == 6
+    for path in solver.paths:           # one index, then names
+        assert len(path.observers.steps.times()) > 0
+        assert path.observers.count.steps > 0
+    return solver
+
+
+def debug_one_path(which=4):
+    """Run one path alone and read everything it did: set_paths_to_track + observe_paths."""
+    bertini.random.set_random_seed(2)
+    z = bertini.Variable('z')
+    sys = bertini.System()
+    sys.add_variable_group(bertini.VariableGroup([z]))
+    sys.add_function(z**6 - 2*z**2 + 2)
+    solver = ZeroDimSolver(sys, mptype='adaptive')
+
+    class EventNames(solver.observer_types.tracker.CustomObserver):
+        def __init__(self):
+            super().__init__()
+            self.heard = []
+
+        def Observe(self, event):
+            self.heard.append(type(event).__name__)
+
+    solver.observe_paths(EventNames, name='log', paths=[which])
+    solver.set_paths_to_track([which])
+    solver.solve()
+    return solver.paths[which].observers.log.heard
 
 
 # --- A 3-D system, coloured by condition number -------------------------------------------------
@@ -334,9 +371,12 @@ def main():
     solver, A = solve_degree_six()
     plot_degree_six(solver, A)
 
-    # hand-built collector reconstructing SolutionPathCollector, and the serial-solve variant
+    # hand-built collector reconstructing SolutionPathCollector
     hand_built_collector()
-    serial_solve()
+
+    # the everyday way: an observer on each path, and one path run alone to debug it
+    observe_each_path()
+    assert 'TrackingStarted' in debug_one_path()
 
     # cyclic-3 in 3-D coloured by condition number (figure 2)
     c3_solver, c3_A, COND = solve_cyclic3()

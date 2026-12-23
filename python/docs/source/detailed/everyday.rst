@@ -89,6 +89,11 @@ The zero-dimensional solve and the homotopy building blocks.
     ``.all_solutions()``.  The big everyday entry point.
 ``HomotopySolver`` / ``SolutionPathCollector``
     Track a user-supplied homotopy, and collect solution paths.
+``solver.observe_paths(ObserverType, name='steps')`` / ``solver.paths[i]``
+    Ask for an observer on each path, and read it afterwards at ``solver.paths[i].observers.steps``,
+    beside the path's ``.solution`` and ``.metadata``.  The same in a serial, a threaded and an MPI
+    solve.  ``solver.observer_types`` and ``solver.event_types`` hold the observer and event classes
+    that go with the solver.  See :doc:`/tutorials/observing_metadata_more/observers_and_path_data/index`.
 ``Slice`` / ``Slice.from_coefficients(coeffs, vars)``
     A linear slice (the linear part of a witness set); build one from an exact coefficient matrix.
 ``StartSystemType``

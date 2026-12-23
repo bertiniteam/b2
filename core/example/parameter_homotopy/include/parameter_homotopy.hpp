@@ -36,8 +36,10 @@ auto StepOne(bertini::System const& sys)
     tracking::GoryDetailLogger<TrackerT> tr_logger;
     // tr.AddObserver(&tr_logger);
 
-    endgame::GoryDetailLogger<EndgameT> eg_logger;
-    zd.GetEndgame().AddObserver(&eg_logger);
+    // a logger for each path's endgame, on whatever endgame runs the path; it only logs, so it is not stored
+    typename std::decay_t<decltype(zd)>::PathObserverOptions log_only;
+    log_only.store = false;
+    zd.template ObservePaths<endgame::GoryDetailLogger<EndgameT>>("endgame log", log_only);
 
     auto eg = zd.GetFromEndgame<EndgameConfT>();
     eg.final_tolerance = 1e-11;

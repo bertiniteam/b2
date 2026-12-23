@@ -248,6 +248,7 @@ set(nag_algorithms_headers
     include/bertini2/nag_algorithms/newton_refine.hpp
     include/bertini2/nag_algorithms/numerical_irreducible_decomposition.hpp
     include/bertini2/nag_algorithms/output.hpp
+    include/bertini2/nag_algorithms/path_observers.hpp
     include/bertini2/nag_algorithms/sharpen.hpp
     include/bertini2/nag_algorithms/trace.hpp
     include/bertini2/nag_algorithms/zero_dim_parsed_configs.hpp
@@ -956,6 +957,7 @@ if (ENABLE_UNIT_TESTING)
         test/nag_algorithms/nag_algorithms_test.cpp
         test/nag_algorithms/zero_dim.cpp
         test/nag_algorithms/threaded_solve.cpp
+        test/nag_algorithms/path_observers.cpp
         test/nag_algorithms/zero_dim_records.cpp
         test/nag_algorithms/numerical_irreducible_decomposition.cpp
         test/nag_algorithms/trace.cpp
