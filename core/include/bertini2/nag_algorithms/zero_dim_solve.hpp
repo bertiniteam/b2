@@ -982,6 +982,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             void WriteNonsingularSolutions(std::ostream& out) const override;
             void WriteSingularSolutions(std::ostream& out)    const override;
             void WriteRawSolutions(std::ostream& out)         const override;
+            // defined in bertini2/nag_algorithms/zero_dim_parsed_configs.hpp, which brings the
+            // settings parsers with it; this header does not (ADR-0004)
             void ApplyParsedConfigs(std::string const& config_str) override;
 
             virtual ~HomotopySolver() = default;
@@ -3502,83 +3504,12 @@ HomotopySolver<TrackerType,EndgameType,SystemType>::WriteRawSolutions(std::ostre
 } // ns algorithm
 } // ns bertini
 
-// Include config parsers after ZeroDim is fully defined, then provide the
-// out-of-line definition of ApplyParsedConfigs.  Parsing headers do not include
-// zero_dim_solve.hpp, so there is no circular dependency here.
-#include "bertini2/io/parsing/settings_parsers.hpp"
-
-namespace bertini {
-namespace algorithm {
-
-/// \brief Inject every element of a tuple of config structs into a Configured-derived target via Set<T>.
-/// \tparam Target The Configured-derived target type.
-/// \tparam Ts The config struct types in the tuple.
-/// \param target The target to set the configs on.
-/// \param t The tuple of config structs to inject.
-// Injects every element of a std::tuple<Ts...> into `target` via Set<T>.
-// Works for any Configured<>-derived target whose typelist contains all Ts.
-template<typename Target, typename... Ts>
-void InjectParsedTuple(Target& target, std::tuple<Ts...> const& t) {
-    (target.template Set<Ts>(std::get<Ts>(t)), ...);
-}
-
-template<typename TrackerType, typename EndgameType, typename SystemType>
-void
-HomotopySolver<TrackerType,EndgameType,SystemType>
-    ::ApplyParsedConfigs(std::string const& config_str)
-{
-    using namespace parsing::classic;
-
-    // 1. solver-owned configs (Tolerances, PostProcessing, ZeroDimConf, AutoRetrack)
-    using ZDConfs = typename Config::UsedConfigs;
-    auto zd = ConfigParser<ZDConfs>::Parse(config_str);
-    InjectParsedTuple(*this, zd);
-    // The path variable name comes from ZeroDimConf, so the homotopy must be
-    // re-formed if the parsed name differs from the one used at construction.
-    // Only re-run setup in that case: re-running unconditionally re-randomizes
-    // gamma and the start system for no reason, and (before Homogenize() was made
-    // idempotent) re-corrupted the prepared target system.
-    // Compare against the collision-free name actually used at construction (the configured
-    // name is a base that UniquePathVariableName may have mangled), so an unchanged config
-    // does not spuriously look like a rename and force a rebuild.
-    auto const effective_path_variable_name =
-        UniquePathVariableName(this->TargetSystem(), this->template Get<ZeroDimConf>().path_variable_name);
-    if (!Homotopy().HavePathVariable()
-        || Homotopy().GetPathVariable()->name() != effective_path_variable_name)
-    {
-        DefaultSystemSetup();
-    }
-
-    // 2. Tracker — the classic file's own tracker settings, then the phase tolerance the solver
-    //    drives.  Setup() still takes stepping and Newton positionally.
-    using TkConfs = detail::TypeList<
-        tracking::SteppingConfig,
-        tracking::NewtonConfig,
-        tracking::TrackerConfig>;
-    auto tk = ConfigParser<TkConfs>::Parse(config_str);
-    tracker_.template Set<tracking::TrackerConfig>(std::get<tracking::TrackerConfig>(tk));
-    tracker_.Setup(
-        std::get<tracking::TrackerConfig>(tk).predictor,
-        this->template Get<Tolerances>().newton_before_endgame,
-        std::get<tracking::SteppingConfig>(tk),
-        std::get<tracking::NewtonConfig>(tk));
-    tracker_.PrecisionSetup(PrecisionConfig(Homotopy()));
-    endgame_.SetTracker(tracker_); // keep endgame's tracker ref consistent after reconfigure
-
-    // 3. Endgame-owned configs — endgame_ is the concrete EndgameType deriving from
-    //    Configured<its_configs>, so Set<T> is available directly.
-    //    AlgoTraits<EndgameType>::NeededConfigs is public (unlike EndgameType::Configs).
-    using EGConfs = typename endgame::AlgoTraits<EndgameType>::NeededConfigs;
-    auto eg = ConfigParser<EGConfs>::Parse(config_str);
-    InjectParsedTuple(endgame_, eg);
-
-    // 4. Midpath config
-    SetMidpath(ConfigParser<MidPathConfig>::Parse(config_str));
-}
-
-} // ns algorithm
-} // ns bertini
-
+// HomotopySolver::ApplyParsedConfigs is declared above and defined in
+// bertini2/nag_algorithms/zero_dim_parsed_configs.hpp, NOT here: its definition needs the classic
+// settings parsers (Boost.Spirit Qi), and including those here made every file that includes this
+// header pay for them, about 0.8 GB of compiler memory each (ADR-0004).  The library instantiates
+// the member for the production solver types (core/src/eti/); a file that instantiates a solver
+// over other types, or that must see the definition, includes that header.
 
 // Explicit instantiation declarations — suppress re-instantiation of the production solver types in
 // every including TU.  Six ZeroDimSolver combos (Tracker x Endgame) cover EVERY clone-owned start
