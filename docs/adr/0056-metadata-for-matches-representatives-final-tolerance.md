@@ -58,3 +58,11 @@ within `SamePointTolerance` of it) so the returned count is the multiplicity, in
 - The multiplicity classification itself is unchanged — this is purely how a point is *looked up*
   after the fact. A wrong multiplicity is a `ComputeMultiplicities` tolerance question (see ADR-0017),
   separate from this lookup fix.
+
+## Amendment (2026-12-23, #541)
+
+`ComputeMultiplicities` now forms true groups (`GroupSamePoints`): endpoints joined by a chain of
+pairs within `SamePointTolerance` are one solution.  `CoincidentMetadataForPoint` returns that group,
+not everything within `SamePointTolerance` of the representative, which could miss the far end of a
+chain.  The invariant above still holds: endpoints of different groups, representatives included, are
+at least `SamePointTolerance` apart.  Do not go back to counting each endpoint's own neighbours.

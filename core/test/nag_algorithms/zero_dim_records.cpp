@@ -594,7 +594,7 @@ BOOST_AUTO_TEST_CASE(the_settings_text_lists_every_config_the_solve_reads)
     }
 
     std::vector<std::string> const expected{
-        "b2cfgenc/4",
+        "b2cfgenc/5",
         "cfg ZeroDim",
         "cfg Tolerances",
         "cfg AutoRetrack",

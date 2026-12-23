@@ -325,7 +325,12 @@ namespace bertini{
     */
     inline void Precision(complex_mp & num, unsigned prec)
     {
-        num.precision(prec);
+        // Boost rounds both parts to the new precision even when it is already theirs: a rounding
+        // that changes nothing, and in a loop over a matrix a cost.  Compare in bits, not digits
+        // (two precisions in bits can have the same number of digits).  mpc_get_prec is 0 when the
+        // parts' precisions differ, and then both parts are rounded.
+        if (mpc_get_prec(num.backend().data()) != static_cast<mpfr_prec_t>(bmp::detail::digits10_2_2(prec)))
+            num.precision(prec);
     }
 
     /// \brief Query whether either component of a multiprecision complex number is NaN.

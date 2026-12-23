@@ -245,8 +245,20 @@ namespace bertini {
 
             using EmitterT = typename TrackerTraits<TrackerT>::EventEmitterType;
 
-            void Include(unsigned p)
+            // The path is now at precision p, seen while the given tracker is at its current time.
+            // An increase is judged against the last precision seen on the path, not only by a
+            // PrecisionChanged event: between two tracks the endgame may raise the precision
+            // itself, and the tracker then starts its next track there without announcing a
+            // change (#577).
+            void See(unsigned p, EmitterT const& tracker)
             {
+                if (last_precision_ != 0 && p > last_precision_ && !precision_increased_)
+                {
+                    precision_increased_ = true;
+                    time_of_first_increase_ = tracker.CurrentTime();
+                }
+                last_precision_ = p;
+
                 if (p < min_precision_)
                     min_precision_ = p;
                 if (p > max_precision_)
@@ -262,25 +274,22 @@ namespace bertini {
                 time_of_first_increase_ = typename TrackerTraits<TrackerT>::BaseComplexT{};
                 min_precision_ = std::numeric_limits<unsigned>::max();
                 max_precision_ = 0;
+                last_precision_ = 0;
             }
 
-            /// \brief A track of the path starts: include the precision it starts at.
+            /// \brief A track of the path starts: include the precision it starts at, which is an
+            /// increase if it is higher than the precision the path was last at.
             ObserveResult OnEvent(TrackingStarted<EmitterT> const& e)
             {
-                Include(e.Get().CurrentPrecision());
+                See(e.Get().CurrentPrecision(), e.Get());
                 return ObserveResult::KeepObserving;
             }
 
             /// \brief A change of precision: include both ends, and record the path's first increase.
             ObserveResult OnEvent(PrecisionChanged<EmitterT> const& e)
             {
-                Include(e.Previous());
-                Include(e.Next());
-                if (!precision_increased_ && e.Next() > e.Previous())
-                {
-                    precision_increased_ = true;
-                    time_of_first_increase_ = e.Get().CurrentTime();
-                }
+                See(e.Previous(), e.Get());
+                See(e.Next(), e.Get());
                 return ObserveResult::KeepObserving;
             }
 
@@ -304,6 +313,7 @@ namespace bertini {
             typename TrackerTraits<TrackerT>::BaseComplexT time_of_first_increase_{};  ///< The time of the path's first increase.
             unsigned min_precision_ = std::numeric_limits<unsigned>::max();  ///< The lowest precision seen.
             unsigned max_precision_ = 0;  ///< The highest precision seen.
+            unsigned last_precision_ = 0;  ///< The precision seen most recently; 0 if none yet.
         };
 
 

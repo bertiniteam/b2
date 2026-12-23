@@ -12,7 +12,8 @@ namespace bertini{
 
             class_<EGT>("FixedMultiplePowerSeriesEndgame",
                 "The fixed but arbitrary precision implementation of the power series endgame",
-                init<TrackerT const&>( (arg("self"),arg("tracker")), "Default construct with default settings"))
+                init<TrackerT const&>( (arg("self"),arg("tracker")), "Default construct with default settings")
+                [with_custodian_and_ward<1, 2>()])  // the endgame refers to the tracker (#510)
             .def(EndgameBaseVisitor<EGT>())
             .def(PowerSeriesVisitor<EGT>());
         }
@@ -24,7 +25,8 @@ namespace bertini{
 
             class_<EGT>("FixedMultipleCauchyEndgame",
                 "The fixed multiple precision implementation of the Cauchy endgame",
-                init<TrackerT const&>( (arg("self"),arg("tracker")), "Default construct with default settings"))
+                init<TrackerT const&>( (arg("self"),arg("tracker")), "Default construct with default settings")
+                [with_custodian_and_ward<1, 2>()])  // the endgame refers to the tracker (#510)
             .def(EndgameBaseVisitor<EGT>())
             .def(CauchyVisitor<EGT>())
             ;

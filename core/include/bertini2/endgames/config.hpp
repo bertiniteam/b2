@@ -110,7 +110,7 @@ namespace bertini{ namespace endgame{
 
         unsigned max_num_refinements = 4; ///< Maximum Newton refinements when sharpening endgame sample points.  A tracked sample is already on the path to tracking tolerance (~1e-6), and Newton doubles the correct digits per iteration, so 4 covers any realistic refinement target (6 -> 12 -> 24 -> 48 -> 96 digits); more is never legitimately needed.  (The old default of 15 was a remnant of poorly scaled random coefficient draws, since fixed by seed-rooted derivation.)
 
-        T final_tolerance = 1e-11;///< The tolerance to which to compute the endpoint using the endgame.
+        T final_tolerance = 1e-11;///< The accuracy asked of the endpoint, as a number of correct digits in the user's coordinates: the last two approximations, dehomogenized, differ by at most this times max(1, size of the endpoint).
 
         // When the adaptive-numeric-type (double-first) endgame crosses a sample set from double up into
         // mpfr, the retained samples are widened (zero-padded) -- they were already tracked/refined to
@@ -126,14 +126,20 @@ namespace bertini{ namespace endgame{
         // samples, which every endgame maintains.
         T minimum_for_c_over_k_stabilization = T(3)/T(4); ///< How closely successive c/k estimates must agree to count as settled, as a ratio of the smaller to the larger.
         unsigned int num_needed_for_stabilization = 3; ///< How many consecutive c/k estimates must agree before the path is called to be in the endgame operating zone.
+        T cycle_cutoff_time = T(1)/T(100000000); ///< Distance from the target time below which the operating-zone test is no longer consulted.  The way out for a path whose c/k estimates never settle, such as one that does not move.
     };
 
 
     /// \brief Power-series-endgame configuration.
     struct PowerSeriesConfig
     {
-        unsigned max_cycle_number = 6; ///< Largest cycle number to consider.
+        using T = NumErrorT;  ///< The numeric (error) type.
+
+        unsigned max_cycle_number = 20; ///< Largest cycle number to consider.  A firm limit: a path that needs a larger one ends as CycleNumTooHigh.  Bertini 1 uses 6 (ADR-0085).
         unsigned cycle_number_amplification = 5; ///< Multiplier bounding the search for the cycle number.
+        unsigned routine_max_cycle_number = 6; ///< Largest cycle number tried in every round.  Larger ones, up to max_cycle_number, are tried only when this one fits best, and once before accepting the endpoint.
+        T cycle_number_fit_factor = 100; ///< How many times better another cycle number must fit the samples to overrule the one in use when the endpoint is about to be accepted.  The right number typically fits hundreds of times better than any other, or more; the factor keeps roundoff from deciding.
+        unsigned max_rounds_past_max_cycle_number = 3; ///< How many times a path may converge while a cycle number past max_cycle_number fits better, before it ends as CycleNumTooHigh.
     };
 
 
@@ -142,7 +148,6 @@ namespace bertini{ namespace endgame{
     {
         using T = NumErrorT;  ///< The numeric (error) type.
 
-        T cycle_cutoff_time = T(1)/T(100000000); ///< Time below which the cycle-number heuristic stops.
         T ratio_cutoff_time = T(1)/T(100000000000000); ///< Time below which the c/k ratio test stops.
         // minimum_for_c_over_k_stabilization and num_needed_for_stabilization moved to
         // EndgameConfig when the operating-zone test became shared (b2#402).

@@ -162,6 +162,7 @@ namespace bertini {
                     std::string numpoints_name = "numsamplepoints";
                     std::string mintrack_name = "nbhdradius";
                     std::string final_tol_name = "finaltol";
+                    std::string cyclecutoff_name = "cycletimecutoff";
 
 
                     root_rule_.name("config::Endgame");
@@ -181,6 +182,10 @@ namespace bertini {
                                    ^ final_tol_[phx::bind( [](bertini::endgame::EndgameConfig & S, T num)
                                                           {
                                                               S.final_tolerance = num;
+                                                          }, _val, _1 )]
+                                   ^ cycle_cutoff_[phx::bind( [](bertini::endgame::EndgameConfig & S, T num)
+                                                          {
+                                                              S.cycle_cutoff_time = num;
                                                           }, _val, _1 )])
 
                                   >> -no_setting_)
@@ -188,7 +193,7 @@ namespace bertini {
 
 
                     all_names_ = (no_case[samplefactor_name] >> ':') | (no_case[numpoints_name] >> ':')| (no_case[mintrack_name] >> ':')
-                    | (no_case[final_tol_name] >> ':');
+                    | (no_case[final_tol_name] >> ':') | (no_case[cyclecutoff_name] >> ':');
 
                     sample_factor_.name("sample_factor_");
                     sample_factor_ = *(char_ - all_names_) >> (no_case[samplefactor_name] >> ':')
@@ -207,6 +212,13 @@ namespace bertini {
                     num_sample_.name("num_sample_");
                     num_sample_ = *(char_ - all_names_) >> (no_case[numpoints_name] >> ':')
                     >> qi::uint_[_val=_1] >> ';';
+
+                    cycle_cutoff_.name("cycle_cutoff_");
+                    cycle_cutoff_ = *(char_ - all_names_) >> (no_case[cyclecutoff_name] >> ':')
+                    >> mpfr_rules.number_string_[phx::bind( [](T & num, std::string str)
+                                                           {
+                                                               num = bertini::NumTraits<T>::FromString(str);
+                                                           }, _val, _1 )] >> ';';
 
                     final_tol_.name("final_tol_");
                     final_tol_ = *(char_ - all_names_) >> (no_case[final_tol_name] >> ':')
@@ -238,7 +250,7 @@ namespace bertini {
             private:
                 qi::rule<Iterator, bertini::endgame::EndgameConfig(), ascii::space_type > root_rule_;
                 qi::rule<Iterator, R(), ascii::space_type > sample_factor_;
-                qi::rule<Iterator, T(), ascii::space_type > min_track_, final_tol_;
+                qi::rule<Iterator, T(), ascii::space_type > min_track_, final_tol_, cycle_cutoff_;
                 qi::rule<Iterator, unsigned int(), ascii::space_type > num_sample_;
                 qi::rule<Iterator, ascii::space_type, std::string()> no_decl_, no_setting_, all_names_;
                 rules::LongNum<Iterator> mpfr_rules;
@@ -352,30 +364,18 @@ namespace bertini {
 
 
 
-                    std::string cyclecutoff_name = "cycletimecutoff";
                     std::string ratiocutoff_name = "ratiotimecutoff";
 
 
                     root_rule_.name("config::Cauchy");
 
-                    root_rule_ = ((cycle_cutoff_[phx::bind( [](bertini::endgame::CauchyConfig & S, T num)
-                                                           {
-                                                               S.cycle_cutoff_time = num;
-                                                           }, _val, _1 )]
-                                   ^ ratio_cutoff_[phx::bind( [](bertini::endgame::CauchyConfig & S, T num)
+                    root_rule_ = ((ratio_cutoff_[phx::bind( [](bertini::endgame::CauchyConfig & S, T num)
                                                              {
                                                                  S.ratio_cutoff_time = num;
                                                              }, _val, _1 )])
                                   >> -no_setting_) | no_setting_;
 
-                    all_names_ = (no_case[cyclecutoff_name] >> ':') | (no_case[ratiocutoff_name] >> ':');
-
-                    cycle_cutoff_.name("cycle_cutoff_");
-                    cycle_cutoff_ = *(char_ - all_names_) >> (no_case[cyclecutoff_name] >> ':')
-                    >> mpfr_rules.number_string_[phx::bind( [](T & num, std::string str)
-                                                           {
-                                                               num = bertini::NumTraits<T>::FromString(str);
-                                                           }, _val, _1 )] >> ';';
+                    all_names_ = qi::eps >> (no_case[ratiocutoff_name] >> ':');
 
                     ratio_cutoff_.name("ratio_cutoff_");
                     ratio_cutoff_ = *(char_ - all_names_) >> (no_case[ratiocutoff_name] >> ':')

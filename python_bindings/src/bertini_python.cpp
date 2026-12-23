@@ -32,6 +32,7 @@
 // The heavy tracker/endgame/NID headers are intentionally excluded:
 // the export functions they define are called here by name only (void, no args).
 #include "function_tree_export.hpp"  // SetupFunctionTree() + light function_tree headers
+#include "node_ownership.hpp"
 #include "eigenpy_interaction.hpp"   // EnableEigenPy()
 #include "parallel_export.hpp"       // ExportParallel()
 #include "records_export.hpp"        // ExportRecords()
@@ -121,6 +122,7 @@ namespace bertini
                 ExportSymbols();
                 ExportOperators();
                 ExportRoots();
+                OwnEveryNodeItself();
 
                 boost::python::def("gather_variables",
                     static_cast<bertini::VariableGroup(*)(std::vector<std::shared_ptr<bertini::node::Node>> const&)>(&bertini::node::GatherVariables),

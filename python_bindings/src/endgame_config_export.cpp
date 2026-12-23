@@ -24,6 +24,10 @@ namespace bertini{
                     "were computed at, which is the accuracy of the lower precision; on, they are refined "
                     "again at the new one, which costs Newton steps per retained sample and buys a sharper "
                     "sample window.  Part of the run's identity, so changing it is a different ask.")
+                .def_readwrite("cycle_cutoff_time", &endgame::EndgameConfig::cycle_cutoff_time,
+                    "Distance from the target time below which the operating-zone test is no longer consulted "
+                    "(default 1e-8).  The way out for a path whose c/k estimates never settle, such as one that "
+                    "does not move.")
                 .def_readwrite("minimum_for_c_over_k_stabilization", &endgame::EndgameConfig::minimum_for_c_over_k_stabilization,
                     "How closely successive c/k estimates must agree for the path to count as being in the "
                     "endgame operating zone, as a ratio of the smaller to the larger.  Their settling is what "
@@ -40,12 +44,14 @@ namespace bertini{
                 ;
 
             class_<endgame::PowerSeriesConfig>("PowerSeriesConfig","Settings specific to the power series endgame for computing singular endpoints",init<>())
-                .def_readwrite("max_cycle_number", &endgame::PowerSeriesConfig::max_cycle_number,"The maximum cycle number to consider, when calculating the cycle number which best fits the path being tracked.")
+                .def_readwrite("max_cycle_number", &endgame::PowerSeriesConfig::max_cycle_number,"The largest cycle number to consider.  A firm limit: a path that needs a larger one ends as SuccessCode.CycleNumTooHigh.")
+                .def_readwrite("routine_max_cycle_number", &endgame::PowerSeriesConfig::routine_max_cycle_number,"The largest cycle number tried in every round.  Larger ones, up to max_cycle_number, are tried only when this one fits best, and once before accepting the endpoint.")
+                .def_readwrite("cycle_number_fit_factor", &endgame::PowerSeriesConfig::cycle_number_fit_factor,"How many times better another cycle number must fit the samples to overrule the one in use when the endpoint is about to be accepted.")
+                .def_readwrite("max_rounds_past_max_cycle_number", &endgame::PowerSeriesConfig::max_rounds_past_max_cycle_number,"How many times a path may converge while a cycle number past max_cycle_number fits better, before it ends as SuccessCode.CycleNumTooHigh.")
                 .def_readwrite("cycle_number_amplification", &endgame::PowerSeriesConfig::cycle_number_amplification,"The maximum number allowable iterations during endgames, for points used to approximate the final solution.")
                 ;
 
             class_<endgame::CauchyConfig>("CauchyConfig","Settings specific to the Cauchy endgame for computing singular endpoints",init<>())
-                .def_readwrite("cycle_cutoff_time", &endgame::CauchyConfig::cycle_cutoff_time)
                 .def_readwrite("ratio_cutoff_time", &endgame::CauchyConfig::ratio_cutoff_time)
                 .def_readwrite("maximum_cauchy_ratio", &endgame::CauchyConfig::maximum_cauchy_ratio)
                 .def_readwrite("fail_safe_maximum_cycle_number", &endgame::CauchyConfig::fail_safe_maximum_cycle_number, "max number of loops before giving up." )

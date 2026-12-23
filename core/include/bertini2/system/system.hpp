@@ -790,12 +790,12 @@ namespace bertini {
         bool HasBranchCutOperation() const;
 
         /**
-        \brief Whether the system's last evaluation, one over intervals, found the operand box of an operation with a branch cut meeting that cut.
+        \brief Whether the system's evaluation over intervals, the one whose enclosures it holds, found the operand box of an operation with a branch cut meeting that cut.
 
         Over a box that meets the cut of a logarithm, a square root, a power with an exponent that is not a fixed integer, or an inverse trigonometric function, the enclosures are finite and correct, and the function is not analytic on the box.  When this is false, the functions and derivatives the system computed are analytic on the box wherever their enclosures are finite, which is what an interval certificate of a root needs (the Krawczyk test asks, after evaluating the Jacobian over its box).
 
         \return true if some block's evaluation met a cut.
-        \throws std::logic_error if the system's last evaluation was not over intervals, or it has not been evaluated: there is then nothing to report, and "no" would be a wrong answer to a question asked for safety.
+        \throws std::logic_error if the system holds no evaluation over intervals at the boxes and the precision now set (it was never evaluated over intervals, or the precision changed since): there is then nothing to report, and "no" would be a wrong answer to a question asked for safety.  An evaluation at a point, in double or at the same precision in multiple precision, leaves the interval enclosures and this report as they were.
         */
         bool IntervalEvaluationMetBranchCut() const;
 
@@ -2412,14 +2412,14 @@ namespace bertini {
             for (auto const& blk : blocks_)
                 std::visit([&](auto const& b){
                     const Eigen::Index n = static_cast<Eigen::Index>(b.NumFunctions());
+                    // Each block writes straight into its rows of J: a block's Eigen::Ref<Mat<T>>
+                    // binds to them through its outer stride (rows of a column-major matrix are not
+                    // contiguous), and every block writes all of its entries.  A temporary here
+                    // cost an allocation, a zero fill and a copy of every entry, per evaluation.
                     if constexpr (refuses_v<T, std::decay_t<decltype(b)>>)
                         ThrowBlockNotOverIntervals(b);
                     else
-                    {
-                        Mat<T> jb(n, J.cols());                 // blocks write into a contiguous target
-                        b.template JacobianInPlace<T>(jb, vars, t);
-                        J.block(row, 0, n, J.cols()) = jb;
-                    }
+                        b.template JacobianInPlace<T>(J.block(row, 0, n, J.cols()), vars, t);
                     row += n;
                 }, blk);
         }

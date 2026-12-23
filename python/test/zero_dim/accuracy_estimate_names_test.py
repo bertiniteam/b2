@@ -90,8 +90,10 @@ def test_the_internal_estimate_does_not_grow_with_the_solution(endgame):
     internal = {scale: max(float(m.accuracy_estimate_internal_coords)
                            for m in _solve(scale, endgame)[1])
                 for scale in (1.0, 1e2, 1e4)}
-    assert 0.1 < internal[1e4] / internal[1.0] < 10.0, internal
-    assert 0.1 < internal[1e4] / internal[1e2] < 10.0, internal
+    # it may shrink: convergence is judged in the user's coordinates (ADR-0084), and meeting the
+    # tolerance there for a larger solution takes closer agreement in the internal ones
+    assert internal[1e4] / internal[1.0] < 10.0, internal
+    assert internal[1e4] / internal[1e2] < 10.0, internal
 
 
 @pytest.mark.parametrize('endgame', ENDGAMES)

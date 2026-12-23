@@ -252,6 +252,7 @@ set(nag_algorithms_headers
     include/bertini2/nag_algorithms/output.hpp
     include/bertini2/nag_algorithms/sharpen.hpp
     include/bertini2/nag_algorithms/trace.hpp
+    include/bertini2/nag_algorithms/zero_dim_parsed_configs.hpp
     include/bertini2/nag_algorithms/zero_dim_solve.hpp
 )
 
@@ -873,6 +874,7 @@ if (ENABLE_UNIT_TESTING)
         test/classes/slp_test.cpp
         test/classes/slp_intern_test.cpp
         test/classes/lu_bench_test.cpp
+        test/classes/singular_values_test.cpp
         test/classes/frobenius_norm_test.cpp
         test/classes/eval_expression_test.cpp
         test/classes/named_expression_test.cpp
@@ -966,6 +968,7 @@ if (ENABLE_UNIT_TESTING)
         test/nag_algorithms/trace.cpp
         test/nag_algorithms/newton_refine.cpp
         test/nag_algorithms/krawczyk.cpp
+        test/nag_algorithms/solver_header_and_parsed_configs.cpp
     )
 
     add_executable(test_nag_algorithms ${B2_NAG_ALGORITHMS_TEST})

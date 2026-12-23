@@ -199,6 +199,12 @@ namespace bertini{
                 Precision(n, new_precision);
 
             memory_.precision_ = new_precision;
+            // Every multiprecision slot was just re-rounded, and the constants refilled: outputs
+            // computed at the old precision are not the outputs at this one, even where an input
+            // re-rounded to the same value.  The interval outputs were enclosures computed at the
+            // old precision too.
+            memory_.evaluated_mp_ = false;
+            memory_.evaluated_iv_mp_ = false;
         }
 
 
@@ -223,6 +229,7 @@ namespace bertini{
                     Precision(memory_.Get<NumT>()[c.slot], memory_.precision_);
             }
         }
+        memory_.Evaluated<NumT>() = false;   // the outputs were not computed from these constants
     }
 
     template void StraightLineProgram::CopyNumbersIntoMemory<complex_dbl>() const;
@@ -458,7 +465,7 @@ namespace bertini{
 
         // Evaluated in THIS number type, at the values now set: an evaluation in another type
         // filled other registers, and its outputs are not this type's.
-        if (mem.template IsEvaluatedAs<NumT>())
+        if (mem.template Evaluated<NumT>())
             return;
 
         // If the frozen prologue's results are already valid for this number type (double constants
@@ -489,7 +496,7 @@ namespace bertini{
 
         const size_t loop_start = frozen_valid ? first_live_instruction_ : 0;
 
-        // Branch cuts, for an evaluation over intervals (ADR-0084, #575).  Over a box that meets
+        // Branch cuts, for an evaluation over intervals (ADR-0088, #575).  Over a box that meets
         // the cut of a logarithm, a square root, a power or an inverse trigonometric function, the
         // enclosure is a finite box holding both sides of the cut, and the enclosure of the
         // derivative is that of the function continued across it: nothing in the numbers says the
@@ -672,8 +679,8 @@ namespace bertini{
                 mem.frozen_valid_iv_mp_precision_ = mem.precision_;
         }
 
-        mem.is_evaluated_ = true;
-        mem.evaluated_as_ = SLPMemory::FamilyOf<NumT>();
+        mem.template Evaluated<NumT>() = true;
+        ++mem.evaluations_;
     }
 
     template void SLPProgram::Eval<complex_dbl>(SLPMemory&) const;
@@ -702,7 +709,7 @@ namespace bertini{
     }
 
     // The live segment only: an operation in the frozen prologue acts on constants, and a constant
-    // is one value on whichever branch it is.  See ADR-0084 for why the certificate needs this.
+    // is one value on whichever branch it is.  See ADR-0088 for why the certificate needs this.
     bool SLPProgram::HasBranchCutOperation() const
     {
         return TapeHasOperationIn(instructions_, first_live_instruction_, Power | Log | Sqrt | Asin | Acos | Atan);
@@ -710,7 +717,7 @@ namespace bertini{
 
     bool SLPProgram::IntervalEvaluationMetBranchCut(SLPMemory const& mem) const
     {
-        if (!mem.IsEvaluatedAs<complex_iv_mp>())
+        if (!mem.Evaluated<complex_iv_mp>())
             throw std::logic_error("SLPProgram::IntervalEvaluationMetBranchCut asked of a program that has not been "
                                    "evaluated over intervals at the values now set");
         return mem.met_branch_cut_;

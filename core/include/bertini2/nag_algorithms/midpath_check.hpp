@@ -31,6 +31,7 @@ This essentially amounts to being certain that no two points are the same.
 #pragma once
 
 #include "bertini2/nag_algorithms/common/config.hpp"
+#include "bertini2/nag_algorithms/common/points_in_double.hpp"
 #include "bertini2/detail/configured.hpp"
 
 namespace bertini{
@@ -169,6 +170,12 @@ namespace bertini{
                 passed_ = true;
                 crossed_paths_.clear();
 
+                // Every pair is compared.  Most are far apart, and in double that is cheap to see; only a
+                // pair that might be within the tolerance is measured at the points' precision, exactly as
+                // before, so the verdicts are unchanged (PointsInDouble).
+                const PointsInDouble in_double(boundary_data.size(), [&boundary_data](std::size_t ii)
+                    { return boundary_data[ii].success_code == SuccessCode::Success ? &boundary_data[ii].path_point : nullptr; });
+
                 for (PathIndT ii = 0; ii < boundary_data.size(); ++ii)
                 {
                     if ( boundary_data[ii].success_code != SuccessCode::Success)
@@ -176,16 +183,20 @@ namespace bertini{
 
                     const Vec<ComplexT>& solution_ii = boundary_data[ii].path_point;
                     const auto start_ii = start_system.template StartPoint<ComplexT>(ii);
+                    const auto norm_ii = solution_ii.template lpNorm<Eigen::Infinity>();
+                    const double screen_threshold = static_cast<double>(SamePointTol()) * in_double.Norm(ii);
 
                     for (PathIndT jj = ii+1; jj < boundary_data.size(); ++jj)
                     {
                         if ( boundary_data[jj].success_code != SuccessCode::Success)
                             continue;
+                        if (in_double.CertainlyFartherThan(ii, jj, screen_threshold))
+                            continue;
 
                         const Vec<ComplexT>& solution_jj = boundary_data[jj].path_point;
                         const Vec<ComplexT> diff_sol = solution_ii - solution_jj;
 
-                        if ((diff_sol.template lpNorm<Eigen::Infinity>()/solution_ii.template lpNorm<Eigen::Infinity>()) < SamePointTol())
+                        if ((diff_sol.template lpNorm<Eigen::Infinity>()/norm_ii) < SamePointTol())
                         {
                             bool i_already_stored = false;
                             bool j_already_stored = false;

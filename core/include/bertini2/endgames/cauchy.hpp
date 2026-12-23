@@ -863,7 +863,7 @@ public:
 
 
         //have we stabilized yet?
-        while(!this->CheckForCOverKStabilization(c_over_k) && abs(ps_times.back()-target_time) > GetCauchySettings().cycle_cutoff_time)
+        while(!this->CheckForCOverKStabilization(c_over_k) && abs(ps_times.back()-target_time) > this->EndgameSettings().cycle_cutoff_time)
         {
             auto advance_success = AdvanceTime<ComplexT>(target_time);
             if (advance_success!=SuccessCode::Success)
@@ -922,7 +922,7 @@ public:
         // Fixed precision (and the AMP-PowerSeries path) keep ignoring the code, exactly as before.
         if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
             if (this->adaptive_numeric_type_active_ &&
-                (refine_code == SuccessCode::HigherPrecisionNecessary || refine_code == SuccessCode::FailedToConverge))
+                (this->MayNeedMorePrecision(refine_code)))
                 return refine_code;
 
         Precision(result, Precision(cau_samples.back()));
@@ -1210,7 +1210,6 @@ public:
 
         Vec<ComplexT>& latest_approx = this->final_approximation_;
         Vec<ComplexT>& prev_approx = this->previous_approximation_;
-        NumErrorT& approx_error = this->approximate_error_;
 
 
         ClearTimesAndSamples<ComplexT>(); //clear times and samples before we begin.
@@ -1265,7 +1264,7 @@ public:
                 same_cycle_count = 1;
             prev_cycle = cur_cycle;
 
-            approx_error = static_cast<NumErrorT>((latest_approx - prev_approx).template lpNorm<Eigen::Infinity>());
+            this->MeasureConvergence(latest_approx, prev_approx);
             NotifyObservers(ApproximatedRoot<EmitterType>(*this));
 
             // the operating-zone ACCEPTANCE GATE: negative-mode (pole) mass in the loop.
@@ -1302,7 +1301,7 @@ public:
             using std::abs;
             bool const below_cycle_cutoff =
                 static_cast<NumErrorT>(abs(this->LatestTime() - target_time))
-                    < GetCauchySettings().cycle_cutoff_time;
+                    < this->EndgameSettings().cycle_cutoff_time;
 
             // SECURITY BEFORE ACCEPTANCE, the order the power series endgame uses.  At
             // security level 0, two consecutive endpoint approximations whose dehomogenized
@@ -1355,7 +1354,7 @@ public:
 
             if (in_operating_zone
                 && !above_ceiling
-                && approx_error < this->FinalTolerance()
+                && this->convergence_error_ < this->FinalTolerance()
                 && same_cycle_count >= GetCauchySettings().num_consecutive_same_cycle_number)
             {
                 NotifyObservers(Converged<EmitterType>(*this));
@@ -1472,7 +1471,7 @@ public:
             prev_cycle = cur_cycle;
 
             Precision(this->previous_approximation_, Precision(this->final_approximation_));
-            this->approximate_error_ = static_cast<NumErrorT>((this->final_approximation_ - this->previous_approximation_).template lpNorm<Eigen::Infinity>());
+            this->MeasureConvergence(this->final_approximation_, this->previous_approximation_);
             NotifyObservers(ApproximatedRoot<EmitterType>(*this));
 
             // the operating-zone ACCEPTANCE GATE (see RunImpl for the full reasoning):
@@ -1498,7 +1497,7 @@ public:
             using std::abs;
             bool const below_cycle_cutoff =
                 static_cast<NumErrorT>(abs(this->LatestTime() - this->AtActivePrecisionScalar(target_time)))
-                    < GetCauchySettings().cycle_cutoff_time;
+                    < this->EndgameSettings().cycle_cutoff_time;
 
             // security BEFORE acceptance, as in the power series endgame; truncation ONLY in
             // the operating zone (a trustworthy mean); an out-of-zone round restarts the
@@ -1535,7 +1534,7 @@ public:
 
             if (in_operating_zone
                 && !above_ceiling
-                && this->approximate_error_ < this->FinalTolerance()
+                && this->convergence_error_ < this->FinalTolerance()
                 && same_cycle_count >= GetCauchySettings().num_consecutive_same_cycle_number)
             {
                 NotifyObservers(Converged<EmitterType>(*this));
@@ -1596,7 +1595,7 @@ public:
                 code = ComputeCauchyApproximationOfXAtT0<complex_mp>(this->final_approximation_);
             }
 
-            if (code == SuccessCode::HigherPrecisionNecessary || code == SuccessCode::FailedToConverge)
+            if (this->MayNeedMorePrecision(code))
             {
                 if (this->template EscalateAndMigrate<>(++guard) != SuccessCode::Success)
                     return SuccessCode::HigherPrecisionNecessary;

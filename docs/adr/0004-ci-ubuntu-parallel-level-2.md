@@ -118,3 +118,40 @@ Consequences, in addition to the ones above:
   passed cold at 4 on aarch64.
 - A cold aarch64 wheel build takes somewhat longer than it would at 4.  Only cold builds
   (dependency bumps, cache eviction) pay this.
+
+## Update (2026-12-23): where the memory goes, and two things taken out of it
+
+Single x86_64 Linux wheel jobs kept dying while compiling the bindings: exit 143 with "the runner has received a shutdown signal", or "the hosted runner lost communication with the server".  In the one whose log survived, the files still to compile were `zero_dim_amp_export.cpp`, `zero_dim_mp_export.cpp` and `zero_dim_double_export.cpp`.  The "~4 GB heaviest TU" this ADR was reasoning from was no longer true: each of those three needed about 5 GB, and three of them beside a fourth file at parallelism 4 is past 16 GB.
+
+Lowering x86_64 to 3 would have fixed it and cost every cold build its speed.  The memory was measured first: peak resident memory of one compile, GCC 15.3 on aarch64, through the build's own commands.  Before and after the two changes below:
+
+| file | before | after | time before | time after |
+|---|---|---|---|---|
+| `zero_dim_amp_export.cpp` | 5.16 GB | 3.24 GB | 45 s | 22 s |
+| `zero_dim_mp_export.cpp` | 4.88 GB | 3.11 GB | 39 s | 20 s |
+| `zero_dim_double_export.cpp` | 4.88 GB | 3.12 GB | 39 s | 21 s |
+| the three at once | 14.9 GB | 9.5 GB | | |
+
+The compilers and runners of the wheel builds are others (the manylinux image's GCC on x86_64), so the absolute figures there will differ; the proportions are what to expect.
+
+What the measurements said:
+
+- **The object for `zero_dim_amp_export.cpp` was 62 MB: 0.4 MB of code and 58 MB of debug sections.**  The bindings compiled with `-g` in Release (`python_bindings/CMakeLists.txt`), though `core/CMakeLists.txt` had left it out long before, and though a wheel's binaries are stripped (scikit-build-core strips Release builds by default, and `pyproject.toml` does not say otherwise).  Writing that debug information cost about 1.1 GB of compiler memory and a third of the compile time on each of the three heaviest files.
+- **An empty file that includes `zero_dim_solve.hpp` needed 3.1 GB**, before asking for anything.  About 0.8 GB of that was the classic settings parsers (Boost.Spirit Qi), which the header included at its end for one purpose: the out-of-line definition of `HomotopySolver::ApplyParsedConfigs`, which one file of the command-line program calls.
+- The solver's own code is not in those objects (the explicit instantiations of ADR-0014 work); what is compiled there is Boost.Python glue.  The first solver class registered in a file costs 1.6 GB and the other three 0.4 GB together, so **splitting an export file by endgame gives pieces as heavy as the whole**.
+- The optimization level hardly matters: 4.3 GB at `-O0` against 5.2 GB at `-O3`, because 3.5 GB is reading the headers and instantiating templates.
+
+So:
+
+- **The bindings' Release flags no longer have `-g`.**  A debuggable build of the bindings is `RelWithDebInfo` or `Debug`.
+- **`HomotopySolver::ApplyParsedConfigs` is defined in `nag_algorithms/zero_dim_parsed_configs.hpp`**, which includes the settings parsers; `zero_dim_solve.hpp` does not.  The two files that instantiate the production solver types for the library (`core/src/eti/`) include it, so the member exists for those types wherever it is called from.
+
+Consequences, in addition to the ones above:
+
+- **Do not add `-g` back to the bindings' Release flags** for the sake of a backtrace; it reaches no wheel and costs every build.  `-g1` was measured to cost the same as none, if line tables are ever wanted.
+- **Do not include `io/parsing/settings_parsers.hpp` from `zero_dim_solve.hpp`** or from a header it includes.  The parsers' header defines `BERTINI2_CLASSIC_SETTINGS_PARSERS_INCLUDED`, and `core/test/nag_algorithms/solver_header_and_parsed_configs.cpp` includes the solver header first and fails to compile if that mark is set.  The same goes for anything heavy that only one caller needs: put its definition in a header of its own, as here.
+- Boost.Spirit's own headers (Qi and Karma) still reach `zero_dim_solve.hpp`, through `io/generators.hpp`, which `nag_algorithms/output.hpp` uses to write the classic output files.  The seven `Write...` members of `HomotopySolver` are defined at the end of the solver header in the same way `ApplyParsedConfigs` was, and could move out the same way; `io/generators.hpp` alone costs about 0.5 GB to include.  Not done here.
+- A file that instantiates `HomotopySolver` or `ZeroDimSolver` over types the library does not instantiate must include `zero_dim_parsed_configs.hpp`: `ApplyParsedConfigs` is virtual, so such a file needs its definition whether or not it calls it, and the linker says so if it is missing.
+- **Do not split the `zero_dim_*_export.cpp` files to save memory**, and do not lower the bindings' optimization level for it; neither does.
+- What is left and not yet trimmed: the tracking headers cost about 1.4 GB to include, Boost.Log about a third of that.
+- The parallelism of this ADR is unchanged: 4 on x86_64, 3 on aarch64.  The aarch64 figure may now have room to go to 4; measure a cold build before trying.
