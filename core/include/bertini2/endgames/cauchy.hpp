@@ -863,7 +863,7 @@ public:
 
 
         //have we stabilized yet?
-        while(!this->CheckForCOverKStabilization(c_over_k) && abs(ps_times.back()-target_time) > GetCauchySettings().cycle_cutoff_time)
+        while(!this->CheckForCOverKStabilization(c_over_k) && abs(ps_times.back()-target_time) > this->EndgameSettings().cycle_cutoff_time)
         {
             auto advance_success = AdvanceTime<ComplexT>(target_time);
             if (advance_success!=SuccessCode::Success)
@@ -922,7 +922,7 @@ public:
         // Fixed precision (and the AMP-PowerSeries path) keep ignoring the code, exactly as before.
         if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
             if (this->adaptive_numeric_type_active_ &&
-                (refine_code == SuccessCode::HigherPrecisionNecessary || refine_code == SuccessCode::FailedToConverge))
+                (this->MayNeedMorePrecision(refine_code)))
                 return refine_code;
 
         Precision(result, Precision(cau_samples.back()));
@@ -1301,7 +1301,7 @@ public:
             using std::abs;
             bool const below_cycle_cutoff =
                 static_cast<NumErrorT>(abs(this->LatestTime() - target_time))
-                    < GetCauchySettings().cycle_cutoff_time;
+                    < this->EndgameSettings().cycle_cutoff_time;
 
             // SECURITY BEFORE ACCEPTANCE, the order the power series endgame uses.  At
             // security level 0, two consecutive endpoint approximations whose dehomogenized
@@ -1497,7 +1497,7 @@ public:
             using std::abs;
             bool const below_cycle_cutoff =
                 static_cast<NumErrorT>(abs(this->LatestTime() - this->AtActivePrecisionScalar(target_time)))
-                    < GetCauchySettings().cycle_cutoff_time;
+                    < this->EndgameSettings().cycle_cutoff_time;
 
             // security BEFORE acceptance, as in the power series endgame; truncation ONLY in
             // the operating zone (a trustworthy mean); an out-of-zone round restarts the
@@ -1595,7 +1595,7 @@ public:
                 code = ComputeCauchyApproximationOfXAtT0<complex_mp>(this->final_approximation_);
             }
 
-            if (code == SuccessCode::HigherPrecisionNecessary || code == SuccessCode::FailedToConverge)
+            if (this->MayNeedMorePrecision(code))
             {
                 if (this->template EscalateAndMigrate<>(++guard) != SuccessCode::Success)
                     return SuccessCode::HigherPrecisionNecessary;

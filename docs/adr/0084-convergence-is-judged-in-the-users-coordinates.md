@@ -51,5 +51,6 @@ does not deliver.
 - The test compares successive approximations.  It bounds the true error only if the
   approximations are converging at the expected rate; an extrapolation with a wrong cycle number
   can pass it (#539).
-- The ask that identifies a recorded solve does not name the algorithm (#420), so a solve recorded
-  before this change is recalled as it was.  Turn recall off to solve it again.
+- The ask that identifies a recorded solve does not name the algorithm (#420), so this change alone
+  would have let solves recorded before it be recalled.  It ships with `b2cfgenc/5` (ADR-0085), which
+  makes them new asks.

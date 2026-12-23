@@ -1016,6 +1016,146 @@ BOOST_AUTO_TEST_CASE(final_tolerance_bounds_the_error_in_user_coordinates)
     }
 }
 
+// Every path to the root of (x-root)^c has cycle number c.  The start points are the c-th roots of
+// unity, so with a root near 1 the first path starts beside it, and hardly moves until t is tiny
+// (#578).  The homotopy is fixed: nothing here depends on a random draw but the patch and the probes.
+struct CuspOutcome { unsigned right = 0; unsigned wrong_cycle = 0; unsigned too_high = 0; unsigned other = 0; double worst_error = 0; std::string misses; };
+
+template<typename EndgameT, typename ConfigureT>
+static CuspOutcome SolveCusp(int c, bertini::mpq_rational const& root, ConfigureT configure)
+{
+    using namespace bertini;
+    using AMPTracker = tracking::AMPTracker;
+
+    auto x = node::Variable::Make("x");
+    auto t = node::Variable::Make("t");
+    auto a = node::Rational::Make(root, mpq_rational(0));
+    auto gamma = node::Rational::Make(mpq_rational(3,5), mpq_rational(4,5));   // on the unit circle
+
+    System target;
+    target.AddFunction(pow(x-a, c));
+    target.AddVariableGroup(VariableGroup{x});
+
+    System homotopy;
+    homotopy.AddPathVariable(t);
+    homotopy.AddVariableGroup(VariableGroup{x});
+    homotopy.AddFunction((1-t)*pow(x-a, c) + gamma*t*(pow(x, c) - 1));
+
+    SampCont<complex_mp> starts;
+    for (int k = 0; k < c; ++k)
+    {
+        real_mp const angle = 2*acos(real_mp(-1))*k/c;
+        starts.push_back(Vec<complex_mp>::Constant(1, complex_mp(cos(angle), sin(angle))));
+    }
+
+    auto user_start = start_system::User(target, starts);
+    auto solver = algorithm::HomotopySolver<AMPTracker, EndgameT, System>(target, user_start, homotopy);
+    solver.DefaultSetup();
+    configure(solver);
+    solver.Solve();
+
+    CuspOutcome out;
+    double const exact = static_cast<double>(root);
+    auto const& points = solver.SolutionsUserCoords();
+    for (std::size_t ii = 0; ii < points.size(); ++ii)
+    {
+        auto const& m = solver.SolutionMetadata()[ii];
+        if (m.endgame_success_code != SuccessCode::Success || m.cycle_num != static_cast<unsigned>(c))
+        {
+            std::ostringstream miss;
+            miss << " [path " << ii << ": " << m.pre_endgame_success_code << "/" << m.endgame_success_code
+                 << ", cycle number " << m.cycle_num << ", t " << m.final_time_used
+                 << ", precision " << m.max_precision_used << "]";
+            out.misses += miss.str();
+        }
+        if (m.endgame_success_code == SuccessCode::CycleNumTooHigh)
+            ++out.too_high;
+        else if (m.endgame_success_code != SuccessCode::Success)
+            ++out.other;
+        else
+        {
+            ++(m.cycle_num == static_cast<unsigned>(c) ? out.right : out.wrong_cycle);
+            out.worst_error = std::max(out.worst_error, std::abs(complex_dbl(points[ii](0)) - exact));
+        }
+    }
+    return out;
+}
+using CuspEndgames = bertini::endgame::EndgameSelector<bertini::tracking::AMPTracker>;
+
+// #578: both endgames accepted the path that starts beside the root as converged, at t = 1e-2, with
+// cycle number 1 and an endpoint wrong by the distance it started at.  Its samples move apart, which
+// is a negative c/k; the sign was dropped.
+BOOST_AUTO_TEST_CASE(a_path_that_starts_beside_a_multiple_root_reaches_it)
+{
+    using bertini::mpq_rational;
+    auto as_is = [](auto&) {};
+    for (int c : {5, 7, 9})
+        for (auto const& root : {mpq_rational(103,100), mpq_rational(97,100), mpq_rational(11,10)})
+        {
+            BOOST_TEST_CONTEXT("cycle number " << c << ", root " << root)
+            {
+                auto check = [c](char const* endgame, CuspOutcome const& out)
+                {
+                    BOOST_CHECK_MESSAGE(out.right == static_cast<unsigned>(c),
+                                        endgame << ": " << out.right << " of " << c << " paths right;" << out.misses);
+                    BOOST_CHECK_LT(out.worst_error, 1e-10);
+                };
+                check("power series", SolveCusp<CuspEndgames::PSEG>(c, root, as_is));
+                check("Cauchy", SolveCusp<CuspEndgames::Cauchy>(c, root, as_is));
+            }
+        }
+}
+
+// A path that never moves has no c/k to settle, and must succeed all the same.  With the root on a
+// start point, the first path is that path.
+BOOST_AUTO_TEST_CASE(a_path_that_never_moves_succeeds)
+{
+    auto as_is = [](auto&) {};
+    for (auto const& out : {SolveCusp<CuspEndgames::PSEG>(3, 1, as_is), SolveCusp<CuspEndgames::Cauchy>(3, 1, as_is)})
+    {
+        BOOST_CHECK_EQUAL(out.right + out.wrong_cycle, 3u);   // the cycle number of a constant path is 1
+        BOOST_CHECK_EQUAL(out.other + out.too_high, 0u);
+        BOOST_CHECK_LT(out.worst_error, 1e-10);
+    }
+}
+
+// #539, ADR-0085: cycle numbers past the routine search are found, and the ones within it are not
+// disturbed.
+BOOST_AUTO_TEST_CASE(powerseries_finds_cycle_numbers_past_the_routine_search)
+{
+    for (int c : {2, 5, 6, 7, 9})
+    {
+        BOOST_TEST_CONTEXT("cycle number " << c)
+        {
+            auto const out = SolveCusp<CuspEndgames::PSEG>(c, bertini::mpq_rational(3,2), [](auto&) {});
+            BOOST_CHECK_EQUAL(out.right, static_cast<unsigned>(c));   // c paths, all of them right
+            BOOST_CHECK_LT(out.worst_error, 1e-10);
+        }
+    }
+}
+
+// The limit is firm, and never answered with a wrong number: a path whose cycle number is the limit
+// succeeds, and one that needs a larger number says so.
+BOOST_AUTO_TEST_CASE(powerseries_reports_a_cycle_number_past_the_limit)
+{
+    auto limit_to = [](unsigned limit)
+    {
+        return [limit](auto& solver)
+        {
+            auto ps = solver.template GetFromEndgame<bertini::endgame::PowerSeriesConfig>();
+            ps.max_cycle_number = limit;
+            solver.SetToEndgame(ps);
+        };
+    };
+
+    auto const at_limit = SolveCusp<CuspEndgames::PSEG>(9, bertini::mpq_rational(3,2), limit_to(9));
+    BOOST_CHECK_EQUAL(at_limit.right, 9u);
+
+    auto const past_limit = SolveCusp<CuspEndgames::PSEG>(9, bertini::mpq_rational(3,2), limit_to(8));
+    BOOST_CHECK_EQUAL(past_limit.wrong_cycle, 0u);
+    BOOST_CHECK_EQUAL(past_limit.too_high, 9u);
+}
+
 // Regression: a fixed-multiple (MultiplePrecisionTracker) zero-dim solve used to throw at the start
 // of tracking -- "start point ... differing precision from default (20!=16)" -- because the tracker
 // (built at DefaultPrecision) and the config-driven ambient/thread precision (DoublePrecision)

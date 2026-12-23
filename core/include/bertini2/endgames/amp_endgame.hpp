@@ -90,6 +90,21 @@ public:
 
 
 
+    /**
+    \brief Whether a refinement that ended this way may succeed with more digits.
+
+    Near a singular endpoint the Jacobian is almost singular, and a linear solve can fail at one
+    precision and work at the next, just as Newton's method can fail to converge.
+    */
+    // The one place that decides this.  Six call sites each had their own copy, and all six left out
+    // the failed solve, so such a path was given up on; the tracker has always retried it.
+    static bool MayNeedMorePrecision(SuccessCode code)
+    {
+        return code == SuccessCode::HigherPrecisionNecessary
+            || code == SuccessCode::FailedToConverge
+            || code == SuccessCode::MatrixSolveFailure;
+    }
+
     /// \brief Refine a single sample point, escalating precision if Newton refinement needs it.
     SuccessCode RefineSampleImpl(Vec<complex_mp> & result, Vec<complex_mp> const& current_sample, complex_mp const& current_time, NumErrorT tol, unsigned max_iterations) const
     {
@@ -106,8 +121,7 @@ public:
                                     max_iterations);
 
 
-        if (refinement_success==SuccessCode::HigherPrecisionNecessary ||
-            refinement_success==SuccessCode::FailedToConverge)
+        if (MayNeedMorePrecision(refinement_success))
         {
 
             using bertini::Precision;

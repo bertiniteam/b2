@@ -233,9 +233,13 @@ public:
     either flavor (b2#402).  Consult page 53 of \cite bertinibook for the heuristic.
 
     \tparam ComplexT The complex number type.
-    \param samples The geometric approach samples; the first three are used.
-    \return The estimate, never below 1.
+    \param samples The geometric approach samples; the last three are used.
+    \return The estimate, raised to 1 if it is between 0 and 1.  Negative if the samples are moving
+    apart, which no path in the operating zone does.  Zero if they moved by no more than the tolerance
+    they are refined to, so that nothing can be said.
     */
+    // Never take the absolute value: steps that double would read as steps that halve, c/k = 1, and a
+    // path that has yet to leave the neighborhood of its start point would read as settled (#578).
     template<typename ComplexT>
     auto ComputeCOverK(SampCont<ComplexT> const& samples) const -> typename Eigen::NumTraits<ComplexT>::Real
     {
@@ -244,21 +248,25 @@ public:
         using std::log;
 
         assert(samples.size()>=3);
-        const Vec<ComplexT> & sample0 = samples[0];
-        const Vec<ComplexT> & sample1 = samples[1];
-        const Vec<ComplexT> & sample2 = samples[2];
+        const Vec<ComplexT> & sample0 = samples[samples.size()-3];
+        const Vec<ComplexT> & sample1 = samples[samples.size()-2];
+        const Vec<ComplexT> & sample2 = samples[samples.size()-1];
+
+        auto const resolution = SampleRefinementTolerance(sample2);
+        if (!(static_cast<NumErrorT>((sample1 - sample0).template lpNorm<Eigen::Infinity>()) > resolution)
+         || !(static_cast<NumErrorT>((sample2 - sample1).template lpNorm<Eigen::Infinity>()) > resolution))
+            return RealT(0);
 
         const Vec<ComplexT> & rand_vector =
             GetCOverKProbe<ComplexT>(static_cast<unsigned>(sample0.size()), Precision(sample0));
 
         // //DO NOT USE Eigen .dot() it will do conjugate transpose which is not what we want.
         // //Also, the .transpose*rand_vector returns an expression template that we do .norm of since abs is not available for that expression type.
-        RealT estimate = abs(log(abs((((sample2 - sample1).transpose()*rand_vector).template lpNorm<Eigen::Infinity>())/(((sample1 - sample0).transpose()*rand_vector).template lpNorm<Eigen::Infinity>()))));
-        estimate = abs(log(RealT(this->EndgameSettings().sample_factor)))/estimate;
-        if (estimate < 1)
+        RealT const log_ratio = log(abs((((sample2 - sample1).transpose()*rand_vector).template lpNorm<Eigen::Infinity>())/(((sample1 - sample0).transpose()*rand_vector).template lpNorm<Eigen::Infinity>())));
+        RealT const estimate = log(RealT(this->EndgameSettings().sample_factor))/log_ratio;
+        if (estimate > 0 && estimate < 1)
             return RealT(1);
-        else
-            return estimate;
+        return estimate;
     }
 
 
@@ -267,11 +275,11 @@ public:
 
     The operating-zone test: consecutive estimates agreeing to within
     `minimum_for_c_over_k_stabilization`, for `num_needed_for_stabilization` of them, is taken as
-    the cycle-number estimate having settled.  Both endgames use this and mean the same thing by
+    the cycle-number estimate having settled.  An estimate that is not positive is no cycle number, so
+    a window that holds one has not settled.  Both endgames use this and mean the same thing by
     it (b2#402).
 
-    \tparam T The element type of the estimate window; real or complex, since only its magnitude
-            is read (the Cauchy endgame keeps reals, the power series endgame keeps its numeric type).
+    \tparam T The element type of the estimate window, a real type.
     \param c_over_k_array The estimates so far, oldest first.
     \return Whether they have settled.
     */
@@ -279,13 +287,14 @@ public:
     bool CheckForCOverKStabilization(std::deque<T> const& c_over_k_array) const
     {
         using RealT = typename Eigen::NumTraits<T>::Real;
-        using std::abs;
 
         assert(c_over_k_array.size()>=this->EndgameSettings().num_needed_for_stabilization);
         for(unsigned ii = 1; ii < this->EndgameSettings().num_needed_for_stabilization ; ++ii)
         {
-            RealT a = abs(c_over_k_array[ii-1]);
-            RealT b = abs(c_over_k_array[ii]);
+            RealT a = c_over_k_array[ii-1];
+            RealT b = c_over_k_array[ii];
+            if (!(a > 0) || !(b > 0))
+                return false;
 
             RealT divide = a;
             if(a < b)
@@ -346,6 +355,12 @@ public:
         // endgame concatenates every path into one undifferentiated heap.  Initializing was
         // declared, and handled by GoryDetailLogger, but emitted by nothing.
         NotifyObservers(Initializing<EmitterType>(this->AsFlavor()));
+        // A run that ends before its first approximation must not leave the previous path's behind:
+        // read after a failure, that is another path's answer.
+        final_approximation_.resize(0);
+        previous_approximation_.resize(0);
+        cycle_number_ = 0;
+        approximate_error_ = convergence_error_ = std::numeric_limits<NumErrorT>::infinity();
         // a run's c/k direction is drawn here, at its start, never inherited from an earlier run
         RefreshCOverKProbe(static_cast<unsigned>(start_point.size()));
         auto prec = Precision(start_point);
@@ -572,8 +587,10 @@ public:
     in.  An internal error is magnified by about (size of the user's point) / (size of the internal
     representative) on its way there, so the tolerance is divided by that ratio where it exceeds 1.
 
-    A fixed-precision tracker cannot add digits to reach a tolerance, so there the tightening stops at
-    what the working precision can resolve.  The convergence test does not relax with it.
+    A fixed-precision tracker cannot add digits to reach a tolerance.  There the tolerance is tightened
+    only if the working precision resolves it with the same factor to spare that
+    `sample_point_refinement_factor` keeps between the samples and the endpoint.  The convergence test
+    does not relax with it.
     */
     template<typename ComplexT>
     NumErrorT SampleRefinementTolerance(Vec<ComplexT> const& sample) const
@@ -595,9 +612,8 @@ public:
             return tightened;   // asks for more precision when it needs it
         else
         {
-            using std::min;
-            NumErrorT const resolvable = NumErrorT(1e3) * static_cast<NumErrorT>(Eigen::NumTraits<ComplexT>::epsilon());
-            return max(tightened, min(tol, resolvable));
+            auto const epsilon = static_cast<NumErrorT>(Eigen::NumTraits<ComplexT>::epsilon());
+            return tightened * this->EndgameSettings().sample_point_refinement_factor > epsilon ? tightened : tol;
         }
     }
 

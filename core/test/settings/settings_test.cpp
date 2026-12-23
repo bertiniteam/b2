@@ -541,7 +541,7 @@ BOOST_AUTO_TEST_CASE(read_powerseries)
 
 
     BOOST_CHECK(parsed && iter == end);
-    BOOST_CHECK(structure.max_cycle_number == 6);
+    BOOST_CHECK(structure.max_cycle_number == 20);
 
 }
 
@@ -571,8 +571,14 @@ BOOST_AUTO_TEST_CASE(read_cauchy)
 
 
     BOOST_CHECK(parsed && iter == end);
-    BOOST_CHECK(abs(structure.cycle_cutoff_time - 5.76e2) < tol);
     BOOST_CHECK(abs(structure.ratio_cutoff_time / 1e-12 - 1) < tol);
+
+    // CycleTimeCutoff governs both endgames, so it belongs to EndgameConfig (#578)
+    iter = configStr.begin();
+    bertini::endgame::EndgameConfig shared;
+    ConfigSettingParser<std::string::const_iterator,bertini::endgame::EndgameConfig> shared_parser;
+    BOOST_CHECK(phrase_parse(iter, end, shared_parser,boost::spirit::ascii::space, shared) && iter == end);
+    BOOST_CHECK(abs(shared.cycle_cutoff_time - 5.76e2) < tol);
 
 
 }
