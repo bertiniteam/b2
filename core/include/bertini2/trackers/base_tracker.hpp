@@ -548,6 +548,21 @@ namespace bertini{
             }
 
             /**
+            \brief Count another tracker's cumulative steps as this tracker's, and zero its counts.
+
+            The Cauchy endgame goes around its circles on a tracker of its own (ADR-0094); the
+            steps it takes there are steps of this tracker's path, and the solver reads a path's
+            work from this tracker.
+            \param other The tracker whose cumulative steps move to this one.
+            */
+            void AbsorbCumulativeStepCounts(Tracker const& other) const
+            {
+                num_successful_steps_cumulative_ += other.num_successful_steps_cumulative_;
+                num_failed_steps_cumulative_ += other.num_failed_steps_cumulative_;
+                other.ResetCumulativeStepCounts();
+            }
+
+            /**
             \brief Give the tracker a wall-clock deadline: a point in time after which any track
             in progress is abandoned between steps with SuccessCode::WallClockLimitReached.
 

@@ -455,6 +455,7 @@ public:
         log_polar_homotopy_ = std::make_shared<const System>(homotopy.SubstitutePathVariable(w, t_of_w));
         circle_tracker_.emplace(this->GetTracker());
         circle_tracker_->SetSystem(*log_polar_homotopy_);
+        circle_tracker_->ResetCumulativeStepCounts();   // the copy carries the path's steps so far; they are counted already
         log_polar_source_ = &homotopy;
         log_polar_center_ = center;
         return *circle_tracker_;
@@ -542,6 +543,7 @@ public:
 
             auto const& circle_tracker = CircleTracker(AsComplexMP(target_time));
             auto tracking_success = this->EndgameTrackPathOn(circle_tracker, next_sample, current_w, next_w, current_sample);
+            this->GetTracker().AbsorbCumulativeStepCounts(circle_tracker);   // the path's work, wherever it was done
             if (tracking_success != SuccessCode::Success)
             {
                 return tracking_success;
