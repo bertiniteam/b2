@@ -32,6 +32,8 @@ import weakref
 
 from bertini._pybertini.detail import AnyAbstractObserver as _AnyObserver
 
+from .._observer_types import ObserverTypes, EventTypes
+
 
 def _defined_in_cxx(cls):
     return '_pybertini' in (getattr(cls, '__module__', '') or '')
@@ -270,48 +272,3 @@ class Paths:
 
     def __repr__(self):
         return '<{} paths>'.format(len(self))
-
-
-class ObserverTypes:
-    """The observer classes that go with one solver, tracker or endgame.
-
-    Observers are written for a kind of tracker or endgame.  This gives the ones for this object,
-    so nobody picks ``observers.amp_cauchy`` by hand, and a name that does not exist is an error at
-    once::
-
-        solver.observer_types.SampleSequenceCollector
-        solver.observer_types.tracker.CustomObserver
-        solver.observer_types.endgame.CustomObserver
-
-    A name that a tracker and an endgame both have, such as ``CustomObserver``, is taken from
-    ``.tracker`` or ``.endgame``.
-    """
-
-    def __init__(self, tracker=None, endgame=None):
-        self.tracker = tracker
-        self.endgame = endgame
-
-    def _sources(self):
-        return [(kind, module) for kind, module in (('tracker', self.tracker), ('endgame', self.endgame))
-                if module is not None]
-
-    def __getattr__(self, name):
-        if name.startswith('_'):
-            raise AttributeError(name)
-        found = [(kind, getattr(module, name)) for kind, module in self._sources() if hasattr(module, name)]
-        if len(found) == 1:
-            return found[0][1]
-        if not found:
-            raise AttributeError('there is no observer type {!r} here; there are: {}'.format(
-                name, ', '.join(dir(self))))
-        raise AttributeError('{0!r} is an observer type of both the tracker and the endgame; say which: '
-                             'observer_types.tracker.{0} or observer_types.endgame.{0}'.format(name))
-
-    def __dir__(self):
-        names = set()
-        for _, module in self._sources():
-            names.update(n for n in dir(module) if n[0].isupper())
-        return sorted(names)
-
-    def __repr__(self):
-        return '<observer types: {}>'.format(', '.join(dir(self)))

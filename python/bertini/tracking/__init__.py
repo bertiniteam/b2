@@ -46,10 +46,20 @@ AMPTracker.observers = _obs_amp
 DoublePrecisionTracker.observers = _obs_dbl
 MultiplePrecisionTracker.observers = _obs_mul
 
-# observer_types is the name for it; `observers` is kept, since code written before 5.0 uses it
-AMPTracker.observer_types = _obs_amp
-DoublePrecisionTracker.observer_types = _obs_dbl
-MultiplePrecisionTracker.observer_types = _obs_mul
+# observer_types and event_types are the names for what goes with a tracker; `observers`, the
+# module holding both, is kept, since code written before 5.0 uses it
+def _attach_types(cls, module):
+    from .._observer_types import ObserverTypes, EventTypes
+    cls._observers_module = module
+    cls.observer_types = property(lambda self: ObserverTypes(tracker=module),
+                                  doc="The observer classes that go with this tracker.")
+    cls.event_types = property(lambda self: EventTypes(tracker=module),
+                               doc="The event classes this tracker emits.")
+
+
+_attach_types(AMPTracker, _obs_amp)
+_attach_types(DoublePrecisionTracker, _obs_dbl)
+_attach_types(MultiplePrecisionTracker, _obs_mul)
 
 
 def _make_callback_observer(obs_mod):

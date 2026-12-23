@@ -408,13 +408,19 @@ _attach_group_kwarg()
 
 # --- observers on each path: observe_paths, observer_types, paths ----------------------------
 from . import _path_observers
-from ._path_observers import Path, Paths, Attempt, ObserverTypes
+from ._path_observers import Path, Paths, Attempt, ObserverTypes, EventTypes
 
 
 def _solver_observer_types(self):
     """The observer classes that go with this solver's tracker and endgame, for ``observe_paths``."""
-    return ObserverTypes(tracker=type(self.get_tracker()).observer_types,
-                         endgame=type(self.get_endgame()).observer_types)
+    return ObserverTypes(tracker=type(self.get_tracker())._observers_module,
+                         endgame=type(self.get_endgame())._observers_module)
+
+
+def _solver_event_types(self):
+    """The event classes this solver's tracker and endgame emit, for telling events apart in an observer."""
+    return EventTypes(tracker=type(self.get_tracker())._observers_module,
+                      endgame=type(self.get_endgame())._observers_module)
 
 
 def _solver_paths(self):
@@ -424,7 +430,7 @@ def _solver_paths(self):
 
 
 def _attach_path_observers():
-    """Give every solver class observe_paths, stop_observing_paths, observer_types and paths (idempotent)."""
+    """Give every solver class observe_paths, stop_observing_paths, observer_types, event_types and paths (idempotent)."""
     for name in dir(_pybnalag):
         if not name.startswith(('ZeroDimSolver', 'HomotopySolver')):
             continue
@@ -436,6 +442,7 @@ def _attach_path_observers():
         cls.stop_observing_paths = _path_observers._stop_observing_paths
         cls.stop_observing_paths.__name__ = 'stop_observing_paths'
         cls.observer_types = property(_solver_observer_types)
+        cls.event_types = property(_solver_event_types)
         cls.paths = property(_solver_paths)
         cls._b2_has_path_observers = True
 
