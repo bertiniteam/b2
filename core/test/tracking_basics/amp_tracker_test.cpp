@@ -19,8 +19,10 @@
 // as well as COPYING.  Bertini2 is provided with permitted
 // additional terms in the b2/licenses/ directory.
 
+#include <algorithm>
 #include <chrono>
 #include <functional>
+#include <random>
 #include <set>
 #include <vector>
 
@@ -82,6 +84,116 @@ BOOST_AUTO_TEST_CASE(mindigits)
     auto digits = MinDigitsForStepsizeInterval(min_stepsize, max_stepsize, remaining_time);
 
     BOOST_CHECK_EQUAL(digits, 8);
+}
+
+namespace {
+    // The digit counts exactly as they were computed before CeilOfLog10 and StepCreditedDigitsB:
+    // every logarithm by MPFR at the value's precision.
+    unsigned MinDigitsForStepsizeIntervalByMpfr(real_mp const& min_stepsize, real_mp const& max_stepsize, real_mp const& time_to_go)
+    {
+        using namespace bertini::tracking;
+        return std::max(MinDigitsForLogOfStepsize(-log10(min_stepsize), time_to_go),
+                        MinDigitsForLogOfStepsize(-log10(max_stepsize), time_to_go));
+    }
+
+    int StepCreditedDigitsBByMpfr(double base, double p_plus_1, unsigned N, real_mp const& min_stepsize)
+    {
+        return static_cast<int>(ceil( base - p_plus_1 * double(-log10(min_stepsize)) / N ));
+    }
+
+    // Values where the ceiling of a logarithm is decided by rounding, and ordinary ones: powers of ten and
+    // their neighbours one unit in the last place away, one tenth as the tracker makes it from the
+    // stepping config's rational, the steps 0.1 * 2^k that the default factors produce, the times left
+    // 1 - k/10, and pseudo-random values over many decades.
+    std::vector<real_mp> HardValues(unsigned digits)
+    {
+        std::vector<real_mp> values;
+        for (int k = -30; k <= 5; ++k)
+        {
+            real_mp p = pow(real_mp(10), k);
+            values.push_back(p);
+            real_mp above = p, below = p;
+            mpfr_nextabove(above.backend().data());
+            mpfr_nextbelow(below.backend().data());
+            values.push_back(above);
+            values.push_back(below);
+        }
+        const real_mp tenth(bertini::mpq_rational(1, 10), digits);
+        values.push_back(tenth);
+        for (int k = 0; k <= 40; ++k)
+            values.push_back(tenth / pow(real_mp(2), k));
+        for (int k = 0; k < 10; ++k)
+            values.push_back(real_mp(1) - real_mp(k) * tenth);
+        std::mt19937 gen(42);
+        std::uniform_real_distribution<double> exponent(-40.0, 3.0);
+        for (int k = 0; k < 300; ++k)
+            values.push_back(pow(real_mp(10), real_mp(exponent(gen))));
+        return values;
+    }
+}
+
+// CeilOfLog10 gives the integer MPFR's log10 gives, at the value's precision, for values within an ulp
+// of a power of ten, where the double fast path declines and the remembered value is consulted.  The
+// precisions alternate, so a remembered answer cannot be reused at the wrong one.  One tenth, the default
+// largest step, has ceil(-log10) = 1 at every precision: rounding it to p bits moves its logarithm by less
+// than half a unit in the last place of 1, so MPFR's log10 of it is exactly -1.
+BOOST_AUTO_TEST_CASE(ceiling_of_log10_near_powers_of_ten_is_mpfrs)
+{
+    using namespace bertini::tracking;
+    for (unsigned digits : {16u, 25u, 16u, 20u, 50u, 20u})
+    {
+        DefaultPrecision(digits);
+        const real_mp tenth(bertini::mpq_rational(1, 10), digits);
+        auto const found = CeilOfLog10(tenth, true);
+        BOOST_REQUIRE(found);
+        BOOST_CHECK_EQUAL(*found, ceil(-log10(tenth)).convert_to<long>());
+        BOOST_CHECK_EQUAL(*found, 1);
+        BOOST_CHECK_EQUAL(*CeilOfLog10(tenth, true), *found);   // again, from the remembered value
+
+        for (int k = -20; k <= 3; ++k)
+        {
+            real_mp p = pow(real_mp(10), k), above, below;
+            above = p; below = p;
+            mpfr_nextabove(above.backend().data());
+            mpfr_nextbelow(below.backend().data());
+            for (real_mp const* x : {&p, &above, &below})
+                for (bool negate : {false, true})
+                {
+                    auto const c = CeilOfLog10(*x, negate);
+                    BOOST_REQUIRE(c);
+                    BOOST_CHECK_EQUAL(*c, negate ? ceil(-log10(*x)).convert_to<long>() : ceil(log10(*x)).convert_to<long>());
+                }
+        }
+    }
+}
+
+// The digit counts are the integers they were, over values chosen to be hard, at several precisions.
+BOOST_AUTO_TEST_CASE(digit_counts_from_stepsizes_are_unchanged)
+{
+    using namespace bertini::tracking;
+    for (unsigned digits : {16u, 20u, 25u, 30u, 50u})
+    {
+        DefaultPrecision(digits);
+        auto const values = HardValues(digits);
+        unsigned checked = 0;
+        for (std::size_t i = 0; i < values.size(); ++i)
+        {
+            // as the tracker forms them: min = step / 2, max = min(2 step, 1/10), time left = values[j]
+            const real_mp step = values[i];
+            const real_mp min_stepsize = step / 2;
+            const real_mp max_stepsize = std::min(real_mp(step * 2), real_mp(bertini::mpq_rational(1, 10), digits));
+            const real_mp time_to_go = values[(i * 7 + 3) % values.size()];
+            BOOST_CHECK_EQUAL(MinDigitsForStepsizeInterval(min_stepsize, max_stepsize, time_to_go),
+                              MinDigitsForStepsizeIntervalByMpfr(min_stepsize, max_stepsize, time_to_go));
+            BOOST_CHECK_EQUAL(MinDigitsForStepsizeInterval(step, step, time_to_go),
+                              MinDigitsForStepsizeIntervalByMpfr(step, step, time_to_go));
+            for (double base : {12.0, 16.0, 17.5, 23.25})
+                for (unsigned N : {1u, 2u, 3u})
+                    BOOST_CHECK_EQUAL(StepCreditedDigitsB(base, 5.0, N, step), StepCreditedDigitsBByMpfr(base, 5.0, N, step));
+            ++checked;
+        }
+        BOOST_CHECK_GT(checked, 400u);
+    }
 }
 
 BOOST_AUTO_TEST_CASE(AMP_tracker_track_linear)
