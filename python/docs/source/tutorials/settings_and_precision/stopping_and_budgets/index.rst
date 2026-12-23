@@ -54,6 +54,7 @@ as you would from any Python call, and the solver is left exactly as the stop fo
 
 .. code-block:: python
 
+    bertini.recording(True)             # so that what finishes is kept
     solver = bertini.ZeroDimSolver(sys)
     try:
         solver.solve()
@@ -66,9 +67,9 @@ as you would from any Python call, and the solver is left exactly as the stop fo
 
 Nothing is destroyed by the exception.  The paths that finished are readable, the paths that
 were in flight are marked ``ExternallyTerminated``, and the paths not yet begun stay
-``NeverStarted``.  Because every finished path is on record (see
-:doc:`../../record_keeping/automatic_record_keeping/index`), solving again picks up where you
-left off.
+``NeverStarted``.  With recording on, every finished path is on record (see
+:doc:`../../record_keeping/automatic_record_keeping/index`), so solving again picks up where
+you left off.  Recording is off unless you turn it on, and without it solving again starts over.
 
 The same stop can be requested from code.  :func:`bertini.request_stop` sets the flag that
 Ctrl-C sets, and the solve returns normally instead of raising.  A signal cannot be delivered

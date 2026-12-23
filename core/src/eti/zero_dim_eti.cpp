@@ -33,6 +33,7 @@ Adding a combo?  Add it here AND to the extern block.
 */
 
 #include "bertini2/nag_algorithms/zero_dim_solve.hpp"
+#include "bertini2/nag_algorithms/zero_dim_parsed_configs.hpp"   // ApplyParsedConfigs, instantiated here with the rest
 #include "bertini2/endgames.hpp"
 #include "bertini2/system/start_systems.hpp"
 

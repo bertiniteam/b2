@@ -10,7 +10,7 @@ no software required.  A copy of the essentials travels inside every directory a
 ```
 <output directory>/
   README.txt      what this is + this spec's essentials, self-contained
-  INDEX.txt       one line per run: when, what, how many paths done
+  INDEX.txt       one line per run: when, what, how many paths done (only on request)
   history/        WHAT WAS ASKED, WHEN: run headers, declared results,
                   annotations -- JSONL, one file per writing session, date-named;
                   every line small, referring into the other stores by id
@@ -23,8 +23,10 @@ no software required.  A copy of the essentials travels inside every directory a
 ```
 
 `history/`, `results/`, and `definitions/` are the **source of truth** -- three stores,
-separated by concern; `README.txt` and `INDEX.txt` are derived, rebuildable views.  The
-directory is fully self-contained: deleting it can never break anything anywhere; the
+separated by concern; `README.txt` and `INDEX.txt` are derived, rebuildable views.
+`INDEX.txt` is written only when somebody asks for it (`bertini.records.refresh_index()`, or
+`OutputDirectory::RefreshIndex()`), never by a solve, and may be absent or out of date; its
+first line says when it was written.  The directory is fully self-contained: deleting it can never break anything anywhere; the
 sole consequence is forgetting (worst case: recomputing).
 
 ## Definitions (`definitions/`)
@@ -37,7 +39,7 @@ the LAST `-` and the extension; the optional role label (givens carry `cli_input
 `start_points`) is presentation, never identity.
 
 - The **kind** folder is for the browsing human; bertini writes `systems/`, `configs/`,
-  and `givens/`, and the vocabulary is open (any lowercase name).  The kind is
+  `start_points/` and `givens/`, and the vocabulary is open (any lowercase name).  The kind is
   **presentation, not identity**: records reference bare ids, and an id resolves to the
   unique file whose name carries it, whatever kind it lives under.
 - The **filename carries the full digest** -- recovering a definition's id never
@@ -49,8 +51,8 @@ the LAST `-` and the extension; the optional role label (givens carry `cli_input
   - **`systems/`** are JSON documents `{"schema", "digest", "system", "encoding"}`
     -- one `json.load` away.  The `system` value is the structured parts view:
     fields for `variable_groups`, `hom_variable_groups`, `homogenizing_variables`,
-    `path_variable`, `named_subexpressions`, `functions` (expression strings), and
-    `is_patched`/`num_patches`.  The `encoding` is the system's canonical form
+    `path_variable`, `named_subexpressions`, `functions` (expression strings, cut off with
+    ` ...` past 2000 characters), and `is_patched`/`num_patches`.  The `encoding` is the system's canonical form
     (`b2sysenc/<n>`): exact and complete (every block -- slices, randomization,
     blends -- patch, and gamma survives), and it is the *preimage* of
     `System::ContentDigest()`, so the definition id **equals** the system's identity
@@ -60,6 +62,11 @@ the LAST `-` and the extension; the optional role label (givens carry `cli_input
     on demand), not an output format -- and it cannot express the block structure.
   - **`configs/`** are JSON with the digest embedded; the digest contract is over the
     `b2cfgenc/<n>` canonical text the JSON is derived from.
+  - **`start_points/`** hold the points a run's paths start from, in path-index order and in
+    the solver's own coordinates: `{"number_type": "double"|"multiple", "points":
+    [[[re,im,digits],...],...]}`.  Every run files them, whether the start system made them or
+    the user gave them; the id is the SHA-256 of the bytes, so runs from the same points share
+    one file.
   - **`givens/`** are stored byte-exact (fidelity: a CLI input file is *your* file);
     the id is the SHA-256 of the bytes, so plain `sha256sum` reproduces it.
 
@@ -91,8 +98,9 @@ scoped by their run.
     "producer":{"name","version","commit"}, "num_paths":N,
     "results_file":"results/<2 hex>/<run id>.jsonl", ...op-specific fields...}`
   `producer` says which software wrote the record (commit is `unknown` for builds
-  outside a git checkout); it is descriptive ONLY -- never part of the ask identity,
-  so a newer build answering the same ask recalls rather than recomputes.
+  outside a git checkout); it is descriptive only.  What decides recall is the ask's
+  `computed_by`, `<library version>/<behavior number>`: a build recalls only answers it would
+  have computed itself.
   The `ask` is what was requested (target digest + homotopy digest + config digest(s)
   + seed); the run id is a hash of the ask.  BOTH the target system and the homotopy
   actually tracked are archived in `definitions/systems/` under their digests -- the
@@ -101,9 +109,12 @@ scoped by their run.
   only complete record of them.  The `seed` is the run's own EFFECTIVE seed: a solve
   given no explicit seed derives one at solve start (deterministically chained from
   the session master), so the recorded value reproduces the run standalone -- it is
-  never a session master that silently under-determines a mid-session run.  Op-specific fields
-  describe how start points arise: recorded values (`start_points`, exact coordinate
-  text), or a reference to an ancestor run (`start_run` + `start_indices`).
+  never a session master that silently under-determines a mid-session run.  `start_points` is
+  the id of the `start_points/` definition the paths start from, and `tracked_target` the
+  digest of the target as the solver used it (squared, homogenized, patched), which judges the
+  endpoints.  With the ask's `homotopy`, `config` and `seed` these are everything needed to
+  track the run again (`bertini.records.retrack`), and all of it is on disk before the first
+  path is tracked.
 - **`recall`** — a re-ask answered from the store (the narrative stays complete: a
   recalled ask WAS asked):
   `{"kind":"recall", "run":<run id>, "when":..., "num_recalled":k, "num_computed":m,
@@ -118,12 +129,16 @@ scoped by their run.
 - **`result`** — a declared deliverable (the signal/noise line):
   `{"kind":"result", "name":<string>, "description":<string>, "when":...,
     "points":[{"run":..,"index":..},...], "value":<any JSON, optional>}`
+  A point saved from a solve that was not recorded has no run to refer to and carries its
+  coordinates instead: `{"status":.., "endpoint_user":[[re,im,digits],...]}`.
   Re-declaring a name replaces it (newest wins).  `history/` is everything; only
   declared results are "what I cared about".
 - **`annotation`** — metadata attached to a point:
   `{"kind":"annotation", "point":{"run":..,"index":..}, "key":<string>, "value":<JSON>}`
 - **`given`** — externally supplied data entering the provenance graph:
-  `{"kind":"given", "source":<definition id>, ...}`.  Provenance bottoms out honestly
+  `{"kind":"given", "source":<definition id>, ...}`.  Start points (`role: start_points`) are
+  filed as exact text, `[real, imaginary, digits]` per coordinate, and their definition id is
+  their identity in the ask.  Provenance bottoms out honestly
   at the boundary of what was computed here.
 
 ## Results (`results/`)
@@ -153,7 +168,9 @@ reads honestly: what is here is done):
   its facts are one thing): the exact codes as
   `pre_endgame_success_code`/`endgame_success_code` (integers) and
   `*_success_code_name` (fixed canonical names — the durable rendering), cycle number,
-  precision, timings, and the step tally (`num_successful_steps`, `num_failed_steps`,
+  precision, timings, the endgame's last samples of the approach (`endgame_samples`, points in
+  internal coordinates, and `endgame_sample_times`, oldest first; for every path that reached
+  the endgame), and the step tally (`num_successful_steps`, `num_failed_steps`,
   over the whole path).  A path that did not succeed also says where it got to:
   `latest_path_point`, the tracker's last point, beside `final_time_used`, the matching time --
   an abandoned path is recorded with its reason and its position, never silently
@@ -167,14 +184,27 @@ reads honestly: what is here is done):
   `endpoint` is the INTERNAL point (labels: the run header's `variables`);
   successful/diverged paths also carry `endpoint_user`, the dehomogenized point in the
   USER's coordinates (labels: `variables_user`) -- the ones audits should read.
-  `start` is either `{"kind":"start_label","index":i}` (a canonical start-system
-  label — provenance bottoms out) or `{"kind":"point_ref","run":<id>,"index":i}` (a
-  chain link into an ancestor run's endpoint).
+  `start` is `{"kind":"start_label","index":i}` (a canonical start-system
+  label — provenance bottoms out), `{"kind":"point_ref","run":<id>,"index":i}` (a
+  chain link into an ancestor run's endpoint), or `{"kind":"given_ref","given":<definition
+  id>,"index":i}` (a point the user supplied).
   A path the endgame-boundary crossing check could not vouch for carries
   `crossing_unresolved: true`; the field is written only when true, so its absence means
   what it meant before the field existed — nothing is known against this path.  Such a
   path still reads `"status":"success"`, because it tracked without incident; what the
   solver cannot vouch for is that it ended on the branch it set out along.
+
+- **`refine`** — one refined point, the only payload of a run whose `op` is `refine`:
+  `{"kind":"refine", "run":<run id>, "index":0, "status":"success"|"failed",
+    "success_code":int, "success_code_name":<string>, "endpoint":[...], "endpoint_user":[...],
+    "step_norms":[<decimal string>,...], "accuracy_estimate_user_coords":<decimal string>,
+    "precision_digits":n, "function_residual":<decimal string>, "start":<provenance>}`
+  `step_norms` holds the size of every Newton step, in order; its decay is the order of
+  convergence.  Fields that also occur in a `path` record mean what they mean there, and a
+  refined point is cited like any other, as `{run, 0}`.  The run's ask is `{"op":"refine",
+  "method":"newton", "computed_by":..., "system":<digest>, "start":<digest of the start point>, "time":...,
+  "tolerance":..., "max_iterations":...}`, with no seed, because nothing is drawn.  `method`
+  leaves room for others (Gauss-Newton).
 
 - **`midpath`** — one run's endgame-boundary crossing check:
   `{"kind":"midpath", "run":<run id>, "passed":bool,

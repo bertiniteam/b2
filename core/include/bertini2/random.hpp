@@ -119,10 +119,10 @@ namespace bertini
     unsigned long AdvanceSolveSeed();
 
     /**
-    The former name of AdvanceSolveSeed, which read as a derivative; removed in 5.0.
+    The former name of AdvanceSolveSeed, which read as a derivative; removed in 6.0.
     \return What AdvanceSolveSeed returns.
     */
-    [[deprecated("DeriveSolveSeed is AdvanceSolveSeed; the old name is removed in 5.0")]]
+    [[deprecated("DeriveSolveSeed is AdvanceSolveSeed; the old name is removed in 6.0")]]
     inline unsigned long DeriveSolveSeed() { return AdvanceSolveSeed(); }
 
     /**

@@ -334,6 +334,24 @@ public:
         return GetPSEGTimes<BCT>().back();
     }
 
+    /**
+    \brief Copy out the samples of the approach the endgame ended with, oldest first.
+
+    \param[out] samples The points, each at the precision it was computed in.
+    \param[out] times The time of each point.
+    */
+    void CopyLatestSamples(SampCont<BCT>& samples, TimeCont<BCT>& times) const
+    {
+        // as in LatestTimeImpl: an adaptive run that stayed in double has the BCT slot empty
+        if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
+            if (this->template GetPSEGTimes<BCT>().empty())
+            {
+                this->CopySamplesAs(samples, times, this->template GetPSEGSamples<complex_dbl>(), this->template GetPSEGTimes<complex_dbl>());
+                return;
+            }
+        this->CopySamplesAs(samples, times, this->template GetPSEGSamples<BCT>(), this->template GetPSEGTimes<BCT>());
+    }
+
 
     /**
     \brief Setter for the specific settings in tracking_conifg.hpp under Cauchy.

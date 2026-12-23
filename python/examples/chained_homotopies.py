@@ -3,7 +3,7 @@
 
 A *chain* is a sequence of solves where each solve's start points are the previous
 solve's solutions -- the workhorse pattern of parameter continuation.  With the
-structured output directory attached (which ``bertini.solve`` does by default), the
+recording turned on (``bertini.recording(True)``, the first line of ``main``), the
 chain is *recorded*: every tracked path remembers which point it started from, so any
 final solution can be walked back through every intermediate run to the very first
 start point.
@@ -59,6 +59,7 @@ def main():
     # the root: an ordinary solve (total-degree start; provenance bottoms out at
     # canonical start labels).  Four paths -- and only two finite roots, so two paths
     # head to infinity (each an answer: an infinite endpoint, or truncated as diverged).
+    pb.recording(True)      # opt in: from here on every solve writes records, and resumes
     results = [pb.solve(members[0], seed=42)]
 
     # each further member: continue the previous solutions through a blend homotopy.

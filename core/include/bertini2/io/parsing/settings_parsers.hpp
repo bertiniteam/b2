@@ -28,6 +28,13 @@
 
 #pragma once
 
+/// \brief A mark that the classic settings parsers are in the translation unit.
+///
+/// They are Boost.Spirit Qi grammars and costly to include, so headers that many files include
+/// must not bring them (ADR-0004); core/test/nag_algorithms/solver_header_and_parsed_configs.cpp
+/// tests for this mark after including the solver header alone.
+#define BERTINI2_CLASSIC_SETTINGS_PARSERS_INCLUDED 1
+
 
 
 #include "bertini2/detail/typelist.hpp"
