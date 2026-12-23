@@ -53,6 +53,7 @@ plus per-type working copies, with Precision() recasting the mpfr copy.  bertini
 
 #include "bertini2/num_traits.hpp"
 #include "bertini2/eigen_extensions.hpp"
+#include "bertini2/interval_mp.hpp"
 #include "bertini2/system/blocks/describe.hpp"
 
 namespace bertini {
@@ -120,6 +121,8 @@ public:
     bool IsPolynomial(VariableGroup const&) const { return true; }
     /// Linear forms have no branch cut.
     bool HasBranchCutOperation() const { return false; }
+    /// \brief Always false: a linear form has no branch cut to meet.
+    bool IntervalEvaluationMetBranchCut() const { return false; }
     /// An affine form a.x + b is inhomogeneous (it carries a constant); once homogenized the
     /// constant has become a homogenizing-variable coefficient, so it is degree-1 homogeneous.
     bool IsHomogeneous(VariableGroup const&) const { return homogeneous_; }
@@ -230,6 +233,12 @@ public:
                         wm(r, c) = coefficients_highest_precision_(r, c);
                 }
         }
+        // The interval copy stays the exact master; only the precision its entries work at moves
+        // (setting an interval's precision does not round it).
+        auto& wi = std::get<Mat<complex_iv_mp>>(coefficients_working_);
+        for (Eigen::Index r = 0; r < wi.rows(); ++r)
+            for (Eigen::Index c = 0; c < wi.cols(); ++c)
+                wi(r, c).precision(new_precision);
         precision_ = new_precision;
     }
 
@@ -337,12 +346,29 @@ private:
                 wd(r, c) = complex_dbl(M(r, c));
                 wm(r, c) = M(r, c);
             }
+        BuildIntervalWorking();
+    }
+
+    /// The interval copy of the master matrix: each entry the exact point the master holds,
+    /// working at the block's precision.  Derived from the master, so it is rebuilt after a load
+    /// rather than archived.
+    void BuildIntervalWorking() const
+    {
+        const auto& M = coefficients_highest_precision_;
+        auto& wi = std::get<Mat<complex_iv_mp>>(coefficients_working_);
+        wi.resize(M.rows(), M.cols());
+        for (Eigen::Index r = 0; r < M.rows(); ++r)
+            for (Eigen::Index c = 0; c < M.cols(); ++c)
+            {
+                wi(r, c) = complex_iv_mp(M(r, c));
+                wi(r, c).precision(precision_);
+            }
     }
 
     size_t num_vars_;
     bool homogeneous_ = false; ///< false: augmented affine (M*[x;1]); true: post-Homogenize (M*x)
     Mat<complex_mp> coefficients_highest_precision_; ///< master: rows = functions, cols = num_vars (homogeneous) or num_vars+1 (affine)
-    mutable std::tuple<Mat<complex_dbl>, Mat<complex_mp>> coefficients_working_;
+    mutable std::tuple<Mat<complex_dbl>, Mat<complex_mp>, Mat<complex_iv_mp>> coefficients_working_;  ///< the working copies: double, multiprecision (the master rounded to the working precision), interval (the master exactly)
     mutable unsigned precision_;
 
     friend class boost::serialization::access;
@@ -356,6 +382,8 @@ private:
         ar & coefficients_highest_precision_;
         ar & std::get<0>(coefficients_working_);
         ar & std::get<1>(coefficients_working_);
+        if (Archive::is_loading::value)
+            BuildIntervalWorking();  // derived from the master, not archived
     }
 };
 

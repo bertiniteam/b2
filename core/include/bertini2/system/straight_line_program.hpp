@@ -414,6 +414,7 @@ namespace bertini {
         mutable unsigned precision_ = 16; ///< The current working number of digits.
         mutable bool is_evaluated_ = false;  ///< Whether the program has been evaluated against this memory.
         mutable NumberFamily evaluated_as_ = NumberFamily::None;  ///< The family that evaluation was in.  Transient: a loaded memory evaluates again.
+        mutable bool met_branch_cut_ = false;  ///< Whether, in the evaluation over intervals whose outputs are in memory, the operand box of an operation with a branch cut met that cut (see SLPProgram::Eval).  Transient.
 
         // Whether the frozen prologue's results in memory are valid.  Tracked per number type, each
         // with its own flag: the double constants never change once computed; the mpfr constants
@@ -511,6 +512,22 @@ namespace bertini {
         /// program's functions are analytic wherever their interval enclosures are finite, which is
         /// what an interval certificate of a root needs.
         bool HasBranchCutOperation() const;
+
+        /// Whether the evaluation over intervals whose outputs are in \p mem found the operand box
+        /// of an operation with a branch cut meeting that cut.  Set by Eval for the interval
+        /// number family, and only by the live segment of the tape.
+        ///
+        /// When it is false, every function and derivative the program computes is analytic on
+        /// the box the program was evaluated over, wherever the enclosures are finite: each such
+        /// operation was applied to a box that stays clear of its cut, so to an operand whose
+        /// range stays clear of it.  When it is true the enclosures are still enclosures, of
+        /// functions that may jump inside the box.
+        ///
+        /// \param mem the memory the program was evaluated against.
+        /// \throws std::logic_error if the outputs in \p mem are not those of an evaluation over
+        ///     intervals: there is then nothing to report, and "no" would be a wrong answer to a
+        ///     question asked for safety.
+        bool IntervalEvaluationMetBranchCut(SLPMemory const& mem) const;
 
         /**
         \brief loops through the instructions in the tape and evaluates each operation against the
@@ -790,6 +807,12 @@ namespace bertini {
                 }
             }
         }
+
+        /// \brief Whether the program's last evaluation, one over intervals, met a branch cut
+        /// (SLPProgram::IntervalEvaluationMetBranchCut).
+        /// \throws std::logic_error if the outputs in memory are not those of an evaluation over
+        ///     intervals.
+        bool IntervalEvaluationMetBranchCut() const { return program_->IntervalEvaluationMetBranchCut(memory_); }
 
         /**
         \brief copies the values of the time derivatives into your given vector

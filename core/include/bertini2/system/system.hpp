@@ -224,16 +224,13 @@ namespace bertini {
                 Differentiate();   // syncs + (for the polynomial block) compiles the SLP
 
             RequireStagedPoint<T>();
-            EvalBlocksInPlace<T>(function_values);
-            if (IsPatched())
-            {
-                if constexpr (IsInterval<T>::value)
-                    ThrowPatchNotOverIntervals();
-                else
+            AtStagedPrecision<T>([&]{
+                EvalBlocksInPlace<T>(function_values);
+                if (IsPatched())
                     patch_.EvalInPlace(function_values,
                                        std::get<Vec<T> >(current_variable_values_));
-            }
-            CoerceBlockOutputPrecision(function_values);
+                CoerceBlockOutputPrecision(function_values);
+            });
         }
 
 
@@ -429,15 +426,12 @@ namespace bertini {
                 Differentiate();
 
             RequireStagedPoint<T>();
-            JacobianBlocksInPlace<T>(J);
-            if (IsPatched())
-            {
-                if constexpr (IsInterval<T>::value)
-                    ThrowPatchNotOverIntervals();
-                else
+            AtStagedPrecision<T>([&]{
+                JacobianBlocksInPlace<T>(J);
+                if (IsPatched())
                     patch_.JacobianInPlace(J, std::get<Vec<T> >(current_variable_values_));
-            }
-            CoerceBlockOutputPrecision(J);
+                CoerceBlockOutputPrecision(J);
+            });
         }
 
 
@@ -717,12 +711,14 @@ namespace bertini {
                 Differentiate();
 
             RequireStagedPoint<T>();
-            TimeDerivBlocksInPlace<T>(ds_dt);
-            // the patch doesn't move with time.  derivatives 0.
-            if (IsPatched())
-                for (size_t ii = 0; ii < NumTotalVariableGroups(); ++ii)
-                    ds_dt(static_cast<Eigen::Index>(ii + NumNaturalFunctions())) = T(0);
-            CoerceBlockOutputPrecision(ds_dt);
+            AtStagedPrecision<T>([&]{
+                TimeDerivBlocksInPlace<T>(ds_dt);
+                // the patch doesn't move with time.  derivatives 0.
+                if (IsPatched())
+                    for (size_t ii = 0; ii < NumTotalVariableGroups(); ++ii)
+                        ds_dt(static_cast<Eigen::Index>(ii + NumNaturalFunctions())) = T(0);
+                CoerceBlockOutputPrecision(ds_dt);
+            });
         }
 
 
@@ -792,6 +788,16 @@ namespace bertini {
         \return true if some block has such an operation.
         */
         bool HasBranchCutOperation() const;
+
+        /**
+        \brief Whether the system's last evaluation, one over intervals, found the operand box of an operation with a branch cut meeting that cut.
+
+        Over a box that meets the cut of a logarithm, a square root, a power with an exponent that is not a fixed integer, or an inverse trigonometric function, the enclosures are finite and correct, and the function is not analytic on the box.  When this is false, the functions and derivatives the system computed are analytic on the box wherever their enclosures are finite, which is what an interval certificate of a root needs (the Krawczyk test asks, after evaluating the Jacobian over its box).
+
+        \return true if some block's evaluation met a cut.
+        \throws std::logic_error if the system's last evaluation was not over intervals, or it has not been evaluated: there is then nothing to report, and "no" would be a wrong answer to a question asked for safety.
+        */
+        bool IntervalEvaluationMetBranchCut() const;
 
 
         //////////////////
@@ -2331,6 +2337,28 @@ namespace bertini {
             }
         }
 
+        /// \brief Do \p work with the thread's precision at the staged point's, and put the thread's
+        /// precision back afterwards (#572).
+        ///
+        /// An evaluation runs at the precision of the point it is handed, and everything it makes
+        /// on the way (a block's temporaries, the patch's, the result's entries) is made at that
+        /// precision.  That is the evaluation's business and not the caller's: the precision new
+        /// numbers get on this thread is, after the evaluation, what it was before.  Nothing for
+        /// double, which has no precision.
+        template <typename T, typename Work>
+        void AtStagedPrecision(Work&& work) const
+        {
+            if constexpr (std::is_same<T, complex_dbl>::value)
+                work();
+            else
+            {
+                using bertini::Precision;
+                auto const& staged = std::get<Vec<T> >(current_variable_values_);
+                const scoped_thread_precision working_precision(staged.size() ? Precision(staged) : ThreadPrecision());
+                work();
+            }
+        }
+
         /// \brief Refuse to evaluate at "the point already set" when none has been set in number type T.
         ///
         /// The evaluation forms that take no point use the one staged by SetVariables (or by an
@@ -2349,12 +2377,6 @@ namespace bertini {
         {
             throw std::runtime_error(std::string("interval evaluation is not yet supported for a ")
                 + blocks::BlockName(b) + " block");
-        }
-
-        /// \brief Refuse to evaluate a patched system over an interval type.
-        [[noreturn]] static void ThrowPatchNotOverIntervals()
-        {
-            throw std::runtime_error("interval evaluation is not yet supported for a patched system");
         }
 
         /// \brief Whether evaluating block type B over number type T must be refused: T is an

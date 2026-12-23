@@ -208,15 +208,31 @@ def test_a_randomized_system_evaluates_over_a_box():
     assert interval.contains(DG, squared.eval_jacobian(inside)).all()
 
 
-def test_a_patched_system_refuses():
+def test_a_patched_system_encloses():
     sys = polynomial_system()
     sys.homogenize()
     sys.auto_patch()
-    box = interval.box(np.array([complex_mp("1.25", "0.375")] * sys.num_variables()), "1e-3")
-    with pytest.raises(RuntimeError, match="not yet supported for a patched system"):
-        sys.eval(box)
-    with pytest.raises(RuntimeError, match="not yet supported for a patched system"):
-        sys.eval_jacobian(box)
+    n = sys.num_variables()
+    assert sys.num_functions() == n == 3
+    box = interval.box(np.array([complex_mp("1.25", "0.375")] * n), "1e-3")
+    F = sys.eval(box)
+    DF = sys.eval_jacobian(box)
+    assert F.dtype == np.dtype(complex_iv_mp) and F.shape == (3,) and DF.shape == (3, 3)
+    assert interval.is_finite(F).all() and interval.is_finite(DF).all()
+
+    # at points strictly inside the box, to far more digits than the box works at
+    bertini.default_precision(90)
+    for inside in (np.array([complex_mp("1.25", "0.375")] * n),
+                   np.array([complex_mp("1.2505", "0.3745"), complex_mp("1.2495", "0.3755"), complex_mp("1.2509", "0.3759")])):
+        assert interval.contains(F, sys.eval(inside)).all()
+        at_point = sys.eval_jacobian(inside)
+        assert interval.contains(DF[:n - 1], at_point[:n - 1]).all()
+        # The patch's row of the Jacobian is its coefficients exactly as stored, each a single
+        # point; the 90-digit evaluation holds them rounded to 90 digits.
+        for exact, rounded in zip(DF[n - 1], at_point[n - 1]):
+            assert exact.is_exact()
+            assert abs(interval.mid(exact) - rounded) < real_mp("1e-80")
+    bertini.default_precision(30)
 
 
 def test_a_quotient_by_a_box_containing_zero_comes_back_not_finite():

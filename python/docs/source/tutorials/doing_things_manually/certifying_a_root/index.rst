@@ -301,7 +301,7 @@ A box of real intervals is a segment of the real line.  A certificate for it cer
 What is refused
 =================
 
-A certificate is for a square system in its variables alone.  A system with more or fewer functions than variables, one with a path variable, and one that does not evaluate over intervals (a patched system, for now) are refused with an error that says which:
+A certificate is for a square system in its variables alone.  A system with more or fewer functions than variables, and one with a path variable, are refused with an error that says which:
 
 .. testcode::
 
@@ -322,20 +322,36 @@ Functions with branch cuts
 
 The theorem needs a system that is analytic on the whole box.  A polynomial is, everywhere.  A quotient, ``exp``, ``sin``, ``cos`` and ``tan`` are wherever they are finite, and over a box that holds a pole the test answers ``Undecided``.
 
-``log``, ``sqrt``, the inverse trigonometric functions, and a power whose exponent is not written as an integer (``x**Rational('1/2')``, ``x**y``, ``2**x``) are different.  Each has a branch cut, a curve it jumps across, and nothing in the enclosures reports the jump.  Over a box that crosses the cut, the enclosure of the function is a finite box holding both sides, and the enclosure of its derivative is that of the function continued smoothly across (for ``log`` the derivative is ``1/x``, which has no cut at all).  The test would then reason about the continued function, and could certify a root that the function as defined does not have: :math:`\log x = i(\pi + 0.001)` has no solution, and a box around :math:`-1` would be certified.  So a system that applies one of these to its variables is refused:
+``log``, ``sqrt``, the inverse trigonometric functions, and a power whose exponent is not written as an integer (``x**Rational('1/2')``, ``x**y``) are different.  Each has a branch cut, a curve it jumps across, and nothing in the enclosures reports the jump.  Over a box that crosses the cut, the enclosure of the function is a finite box holding both sides, and the enclosure of its derivative is that of the function continued smoothly across (for ``log`` the derivative is ``1/x``, which has no cut at all).  A test that used those enclosures would reason about the continued function, and could certify a root that the function as defined does not have: :math:`\log x = i(\pi + 0.001)` has no solution, and a box around :math:`-1` would be certified.
+
+So the test watches for it.  While it evaluates the system over the box, each of these functions looks at what it is being applied to, and if that reaches the function's cut the test stops without deciding.  Away from the cuts such a system is certified like any other:
 
 .. testcode::
 
     with_log = bertini.System()
     with_log.add_variable_group(bertini.VariableGroup([x]))
     with_log.add_function(bertini.symbolics.log(x) - 1)
-    try:
-        bertini.certify(with_log, [2.7])
-    except RuntimeError as error:
-        print("refused" if "branch cut" in str(error) else error)
+
+    certificate = bertini.certify(with_log, [2.7])
+    print(certificate.is_certified, certificate.is_undecided_due_to_branch_cut)
 
 .. testoutput::
 
-    refused
+    True False
 
-Applied to a constant they are fine: ``sqrt(2) * x**2 - 3`` is a polynomial in ``x``.
+A root that lies on a cut cannot be certified, because every box around it meets the cut, and the certificate says that this is why.  The square root of :math:`-1` is :math:`i`, so :math:`(x+1)\sqrt{x}` has a root at :math:`-1`, on the cut of the square root:
+
+.. testcode::
+
+    on_the_cut = bertini.System()
+    on_the_cut.add_variable_group(bertini.VariableGroup([x]))
+    on_the_cut.add_function((x + 1) * bertini.symbolics.sqrt(x))
+
+    certificate = bertini.certify(on_the_cut, [-1.0001 + 0.0001j])
+    print(certificate.is_certified, certificate.is_undecided_due_to_branch_cut)
+
+.. testoutput::
+
+    False True
+
+Applied to a constant these functions are numbers and are never watched: ``sqrt(2) * x**2 - 3`` is a polynomial in ``x``.  A power with a positive constant base, like ``2**x``, has no cut either.

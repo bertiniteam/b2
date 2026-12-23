@@ -192,6 +192,8 @@ public:
     bool IsPolynomial(VariableGroup const& /*vars*/) const { return operand_->IsPolynomial(); }
     /// \brief Query whether the operand has an operation with a branch cut; multiplying by R adds none.
     bool HasBranchCutOperation() const { return operand_->HasBranchCutOperation(); }
+    /// \brief Query whether the operand's evaluation over intervals met a branch cut; multiplying by R meets none.
+    bool IntervalEvaluationMetBranchCut() const { return operand_->IntervalEvaluationMetBranchCut(); }
     /// \brief Query whether the randomized system is homogeneous (iff homogenized and the operand is).
     bool IsHomogeneous(VariableGroup const& /*vars*/) const { return homogenized_ ? operand_->IsHomogeneous() : false; }
 

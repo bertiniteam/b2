@@ -304,7 +304,7 @@ Integers and multiprecision numbers convert to intervals without asking, because
 What evaluates over intervals
 ===============================
 
-Systems of functions you wrote, polynomial or not, homogenized or not, and systems squared up by :func:`bertini.randomize` evaluate over intervals; a randomized system uses its randomization matrix exactly as stored.  A system with a patch, and the structured start systems, do not yet, and say so:
+Every system evaluates over intervals: systems of functions you wrote, polynomial or not, homogenized or not; systems squared up by :func:`bertini.randomize`; systems with a patch; and the structured start systems and homotopies a solver builds.  Coefficients a system stores at high precision (a randomization matrix, a patch, the linear factors of a start system) are used exactly as stored, never rounded to the precision of the box.
 
 .. testcode::
 
@@ -313,13 +313,14 @@ Systems of functions you wrote, polynomial or not, homogenized or not, and syste
     patched.add_functions([xv**2 + yv**2 - 5, xv*yv - 2])
     patched.homogenize()
     patched.auto_patch()
-    try:
-        patched.eval(interval.box(np.array([1 + 0j, 1 + 0j, 2 + 0j]), "1e-6"))
-    except RuntimeError as error:
-        print(error)
+
+    values = patched.eval(interval.box(np.array([1 + 0j, 1 + 0j, 2 + 0j]), "1e-6"))
+    print(len(values), bool(interval.is_finite(values).all()))
 
 .. testoutput::
 
-    interval evaluation is not yet supported for a patched system
+    3 True
+
+The last of the three values is the patch equation.
 
 The arithmetic underneath is `FLINT <https://flintlib.org>`_'s Arb.

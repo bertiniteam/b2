@@ -401,12 +401,20 @@ def test_a_system_with_a_path_variable_is_refused():
         krawczyk(s, [rect(1.5, 2, -0.25, 0.25)])
 
 
-def test_a_patched_system_is_refused():
+def test_a_homogenized_and_patched_system_certifies_in_its_homogeneous_coordinates():
     s = square_minus_three()
     s.homogenize()
     s.auto_patch()
-    with pytest.raises(RuntimeError, match="not yet supported for a patched system"):
-        krawczyk(s, [rect(0.9375, 1.0625, -0.0625, 0.0625), rect(1.6875, 1.8125, -0.0625, 0.0625)])
+    # some root of the patched system: x = +-sqrt(3) h on the patch, found by Newton from a generic point
+    root, code, _, _ = bertini.newton_refine(s, [complex_mp("0.6", "0.1"), complex_mp("0.9", "-0.2")], tolerance=1e-25)
+    assert code == bertini.SuccessCode.Success
+    result = krawczyk(s, box(root, "1e-10"))
+    assert result.is_certified_unique_root
+    assert not result.is_undecided_due_to_branch_cut
+    # the two coordinates are h and x in some order, and x^2 = 3 h^2 for what is certified
+    a, b = result.image
+    assert holds(a * a - 3 * b * b, 0) or holds(b * b - 3 * a * a, 0)
+    assert a.real.rad < real_mp("1e-15") and b.real.rad < real_mp("1e-15")
 
 
 def test_a_randomized_system_certifies():
@@ -434,33 +442,84 @@ def test_a_singular_point_certifies_on_its_deflated_system():
     assert all(holds(z, 0) for z in result.image)
 
 
-@pytest.mark.parametrize("name", ["log", "sqrt", "asin", "acos", "atan"])
-def test_a_function_with_a_branch_cut_is_refused(name):
+# name of the function, a box around the root of f(x) = 1 that is clear of the function's cut, and
+# a box across the cut
+_cut_functions = [
+    ("log", (2.703125, 2.734375, -0.015625, 0.015625), (-2.25, -1.75, -0.25, 0.25)),        # root e
+    ("sqrt", (0.96875, 1.03125, -0.03125, 0.03125), (-2.25, -1.75, -0.25, 0.25)),           # root 1
+    ("asin", (0.8359375, 0.84765625, -0.0078125, 0.0078125), (1.75, 2.25, -0.25, 0.25)),    # root sin 1
+    ("acos", (0.53125, 0.546875, -0.0078125, 0.0078125), (1.75, 2.25, -0.25, 0.25)),        # root cos 1
+    ("atan", (1.546875, 1.5703125, -0.0078125, 0.0078125), (-0.25, 0.25, 1.75, 2.25)),      # root tan 1
+]
+
+
+@pytest.mark.parametrize("name, clear, across", _cut_functions)
+def test_a_function_with_a_branch_cut_certifies_its_root_away_from_the_cut(name, clear, across):
     function = getattr(bertini.symbolics, name)
     s = system_in('x', lambda x: [function(x) - 1])
-    with pytest.raises(RuntimeError, match="branch cut"):
-        krawczyk(s, [rect(3.9375, 4.0625, -0.0625, 0.0625)])
-    with pytest.raises(RuntimeError, match="branch cut"):
-        krawczyk(s, [rect(3.9375, 4.0625, -0.0625, 0.0625)], center=[4], Y=[[1]])
+    result = krawczyk(s, [rect(*clear)])
+    assert not result.is_undecided_due_to_branch_cut
+    assert result.is_certified_unique_root
+    assert result.image[0].real.rad < real_mp("1e-2")
 
 
-def test_the_refusal_says_what_kind_of_power():
+@pytest.mark.parametrize("name, clear, across", _cut_functions)
+def test_a_box_across_a_branch_cut_is_undecided_and_says_so(name, clear, across):
+    function = getattr(bertini.symbolics, name)
+    s = system_in('x', lambda x: [function(x) - 1])
+    result = krawczyk(s, [rect(*across)])
+    assert result.is_undecided_due_to_branch_cut
+    assert result.is_undecided and not result.is_certified_unique_root and not result.is_certified_no_root
+    assert len(result.image) == 0
+    assert result.code == bertini.SuccessCode.Success
+    center = [complex((across[0] + across[1]) / 2, (across[2] + across[3]) / 2)]
+    supplied = krawczyk(s, [rect(*across)], center=center, Y=[[1]])
+    assert supplied.is_undecided_due_to_branch_cut and supplied.is_undecided
+
+
+def test_a_box_that_touches_a_cut_at_an_edge_is_undecided_due_to_it_and_one_beside_it_is_not():
+    s = system_in('x', lambda x: [bertini.symbolics.log(x) - 1])
+    assert krawczyk(s, [rect(-2, -1, 0, 1)]).is_undecided_due_to_branch_cut          # the lower edge lies on the cut
+    assert krawczyk(s, [rect(0, 1, -0.125, 0.125)]).is_undecided_due_to_branch_cut   # the branch point on the left edge
+    assert not krawczyk(s, [rect(-2, -1, 0.5, 1)]).is_undecided_due_to_branch_cut
+    assert not krawczyk(s, [rect(0.0625, 1, -4, 4)]).is_undecided_due_to_branch_cut
+
+
+def test_polynomial_systems_are_never_undecided_due_to_a_branch_cut():
+    assert not krawczyk(square_minus_three(), [rect(1.5, 2, -0.25, 0.25)]).is_undecided_due_to_branch_cut
+    assert not krawczyk(square_minus_three(), [rect(-9, -8, -0.25, 0.25)]).is_undecided_due_to_branch_cut
+    assert not krawczyk(circle_and_hyperbola(), [rect(-1, 1, -1, 1), rect(-1, 1, -1, 1)]).is_undecided_due_to_branch_cut
+
+
+def test_the_false_certificate_the_cut_detection_prevents():
+    """log(x) = i (pi + 1/1000) has no solution; around -1 the conditions of the test would hold."""
+    s = system_in('x', lambda x: [bertini.symbolics.log(x) - complex_mp("0", "3.1425926535897932")])
+    result = krawczyk(s, [rect(-1.0625, -0.9375, -0.0625, 0.0625)], center=[-1], Y=[[-1]])
+    assert result.is_undecided_due_to_branch_cut and result.is_undecided
+    assert krawczyk(s, [rect(-1.0625, -0.9375, -0.0625, 0.0625)]).is_undecided_due_to_branch_cut
+
+
+def test_an_integer_power_written_as_a_rational_certifies_away_from_the_negative_reals():
     from bertini.symbolics import Rational
     s = system_in('x', lambda x: [x**Rational('2/1') - 4])       # an integer, written as a rational
-    with pytest.raises(RuntimeError, match="not written as an integer"):
-        krawczyk(s, [rect(1.984375, 2.0234375, -0.01171875, 0.015625)])
+    result = krawczyk(s, [rect(1.984375, 2.0234375, -0.01171875, 0.015625)])
+    assert result.is_certified_unique_root and holds(result.image[0], 2)
+    # the power is taken through the logarithm, so its other root, -2, sits on the cut
+    assert krawczyk(s, [rect(-2.0234375, -1.984375, -0.01171875, 0.015625)]).is_undecided_due_to_branch_cut
 
 
-def test_a_fractional_power_is_refused_and_an_integer_power_is_not():
+def test_a_fractional_power_certifies_away_from_its_cut_and_an_integer_power_has_none():
     from bertini.symbolics import Rational
     half = system_in('x', lambda x: [x**Rational('1/2') - 2])
-    with pytest.raises(RuntimeError, match="branch cut"):
-        krawczyk(half, [rect(3.9375, 4.0625, -0.0625, 0.0625)])
-    cube = system_in('x', lambda x: [x**3 - 8])
-    assert krawczyk(cube, [rect(1.9921875, 2.01171875, -0.009765625, 0.005859375)]).is_certified_unique_root
+    result = krawczyk(half, [rect(3.9375, 4.0625, -0.0625, 0.0625)])
+    assert result.is_certified_unique_root and holds(result.image[0], 4)
+    assert krawczyk(half, [rect(-4.0625, -3.9375, -0.0625, 0.0625)]).is_undecided_due_to_branch_cut
+    cube = system_in('x', lambda x: [x**3 + 8])
+    result = krawczyk(cube, [rect(-2.01171875, -1.9921875, -0.005859375, 0.009765625)])
+    assert result.is_certified_unique_root and not result.is_undecided_due_to_branch_cut
 
 
-def test_exponential_and_quotient_systems_are_not_refused():
+def test_exponential_and_quotient_systems_certify():
     exponential = system_in('x', lambda x: [bertini.symbolics.exp(x) - 2])
     result = krawczyk(exponential, [rect(0.6875, 0.703125, -0.0078125, 0.0078125)])
     assert result.is_certified_unique_root
@@ -508,7 +567,6 @@ def test_the_test_runs_at_the_precision_of_the_box(precision):
 
 
 def test_new_numbers_are_at_the_callers_precision_after_a_test_at_another_precision():
-    # the evaluation at the precision of the box moves the precision new numbers are made at
     s = square_minus_three()
     before = bertini.default_precision()
     high = interval.precision(np.array(PLUS), before + 40)
@@ -519,20 +577,17 @@ def test_new_numbers_are_at_the_callers_precision_after_a_test_at_another_precis
     assert bertini.default_precision() == before
 
 
-def test_a_system_first_compiled_by_the_test_leaves_the_default_precision_alone():
-    # A plain evaluation at 70 digits leaves new numbers at 70 and the default where it was (that
-    # is how System.eval behaves).  A system that has never been evaluated is compiled by its first
-    # use, and compiling sets the default to the precision in force: the test must put it back.
+def test_a_system_first_compiled_by_the_test_leaves_the_precision_alone():
+    # A system that has never been evaluated is compiled by its first use.  Whether that first use
+    # is a test at the precision in force or at another, with the matrix computed or supplied, the
+    # default precision and the precision of new numbers are as they were.
     before = bertini.default_precision()
     high = interval.precision(np.array(PLUS), before + 40)
-    square_minus_three().eval(high)
-    assert complex_mp("1.5", "0").precision == before + 40      # the state the test is entered in
-    assert bertini.default_precision() == before
-
-    fresh = square_minus_three()
-    assert krawczyk(fresh, PLUS).is_certified_unique_root
-    assert bertini.default_precision() == before
-    assert complex_mp("1.5", "0").precision == before + 40      # as the caller had it
+    for the_box in (PLUS, high):
+        assert krawczyk(square_minus_three(), the_box).is_certified_unique_root
+        assert (bertini.default_precision(), complex_mp("1.5", "0").precision) == (before, before)
+        krawczyk(square_minus_three(), the_box, center=[1.734375], Y=[[0.2890625]])
+        assert (bertini.default_precision(), complex_mp("1.5", "0").precision) == (before, before)
 
 
 def test_the_same_test_twice_gives_the_same_box_bit_for_bit():

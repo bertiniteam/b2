@@ -48,6 +48,7 @@ homogenization), so a block can be homogenized and degree-counted uniformly:
     bool IsHomogeneous(VariableGroup const&) const;
     bool IsPolynomial(VariableGroup const&) const;
     bool HasBranchCutOperation() const;
+    bool IntervalEvaluationMetBranchCut() const;
     void Homogenize(VariableGroup const&, std::shared_ptr<node::Variable> const&); // non-const
 
 `seg`/`blk` are caller-provided sub-ranges of the system's storage (the block writes its
@@ -103,6 +104,7 @@ struct is_block<B, std::void_t<
     decltype(std::declval<const B&>().IsHomogeneous(std::declval<VariableGroup const&>())),
     decltype(std::declval<const B&>().IsPolynomial(std::declval<VariableGroup const&>())),
     decltype(std::declval<const B&>().HasBranchCutOperation()),
+    decltype(std::declval<const B&>().IntervalEvaluationMetBranchCut()),
     // Homogenize mutates (e.g. LinearFormsBlock folds its constant column onto the hom var), so
     // it is detected on a non-const B&.
     decltype(std::declval<B&>().Homogenize(
@@ -143,6 +145,18 @@ struct EvaluatesOverIntervals<PolynomialBlock> : std::true_type {};
 /// \brief The randomization block evaluates over intervals, with an exact interval copy of its matrix.
 template <typename SystemT>
 struct EvaluatesOverIntervals<RandomizationBlock<SystemT>> : std::true_type {};
+
+/// \brief The linear-forms block evaluates over intervals, with an exact interval copy of its coefficients.
+template <>
+struct EvaluatesOverIntervals<LinearFormsBlock> : std::true_type {};
+
+/// \brief The products-of-linears block evaluates over intervals, with exact interval copies of its factors' coefficients.
+template <>
+struct EvaluatesOverIntervals<ProductsOfLinearsBlock> : std::true_type {};
+
+/// \brief The blend block evaluates over intervals: it has no coefficients of its own, and its operands and its coefficient system are Systems.
+template <typename SystemT>
+struct EvaluatesOverIntervals<BlendBlock<SystemT>> : std::true_type {};
 
 /// \brief What to call a polynomial block in a message.
 inline char const* BlockName(PolynomialBlock const&) { return "polynomial"; }

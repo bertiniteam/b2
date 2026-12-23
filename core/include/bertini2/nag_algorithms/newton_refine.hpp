@@ -38,6 +38,9 @@ calling to sharpen beyond their current precision.
 
 #pragma once
 
+#include <optional>
+#include <type_traits>
+
 #include "bertini2/system/system.hpp"
 #include "bertini2/common/config.hpp"
 #include "bertini2/linalg/lu_solver.hpp"
@@ -107,6 +110,13 @@ NewtonRefineResult<ComplexT> NewtonRefine(System const& S,
            << " coordinates but the system has " << n_vars << " variables.";
         throw std::runtime_error(ss.str());
     }
+
+    // The refinement works at the precision of the point, and leaves the caller's precision as it
+    // found it.  (Nothing for double.)
+    std::optional<scoped_thread_precision> working_precision;
+    if constexpr (!std::is_same<ComplexT, complex_dbl>::value)
+        if (start.size() > 0)
+            working_precision.emplace(Precision(start(0)));
 
     NewtonRefineResult<ComplexT> result{SuccessCode::FailedToConverge,
                                         start, static_cast<NumErrorT>(-1), 0};
