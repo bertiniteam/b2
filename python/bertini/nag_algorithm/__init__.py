@@ -406,6 +406,43 @@ def _attach_group_kwarg():
 _attach_group_kwarg()
 
 
+# --- observers on each path: observe_paths, observer_types, paths ----------------------------
+from . import _path_observers
+from ._path_observers import Path, Paths, Attempt, ObserverTypes
+
+
+def _solver_observer_types(self):
+    """The observer classes that go with this solver's tracker and endgame, for ``observe_paths``."""
+    return ObserverTypes(tracker=type(self.get_tracker()).observer_types,
+                         endgame=type(self.get_endgame()).observer_types)
+
+
+def _solver_paths(self):
+    """The paths of the last solve: ``solver.paths[i]`` has ``.solution``, ``.metadata``,
+    ``.observers`` and ``.attempts``."""
+    return Paths(self)
+
+
+def _attach_path_observers():
+    """Give every solver class observe_paths, stop_observing_paths, observer_types and paths (idempotent)."""
+    for name in dir(_pybnalag):
+        if not name.startswith(('ZeroDimSolver', 'HomotopySolver')):
+            continue
+        cls = getattr(_pybnalag, name)
+        if not isinstance(cls, type) or getattr(cls, '_b2_has_path_observers', False):
+            continue
+        cls.observe_paths = _path_observers._observe_paths
+        cls.observe_paths.__name__ = 'observe_paths'
+        cls.stop_observing_paths = _path_observers._stop_observing_paths
+        cls.stop_observing_paths.__name__ = 'stop_observing_paths'
+        cls.observer_types = property(_solver_observer_types)
+        cls.paths = property(_solver_paths)
+        cls._b2_has_path_observers = True
+
+
+_attach_path_observers()
+
+
 # --- solve() returns a SolveResult; result() re-derives it -----------------------------------
 #
 # The solver records ITSELF (record_to / the ambient directory), so it can hand back the same

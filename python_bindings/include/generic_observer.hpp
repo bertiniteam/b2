@@ -70,6 +70,71 @@ struct ObserverWrapper : ObsT, wrapper<ObsT>
 
 }; // re: ObserverWrapper
 
+/**
+The deleter of a shared pointer to an observer that a Python object owns.  The pointer keeps the
+Python object alive, and lets it go with the GIL held, since the last holder may be a solve that
+has released it (#584).
+*/
+struct OwnedByPythonObject
+{
+    PyObject* python_object;  ///< The Python object, which this holds a reference to.
+
+    /// Let go of the Python object; the observer is part of it and goes with it.
+    void operator()(AnyObserver*) const
+    {
+        if (!Py_IsInitialized())
+            return;   // the interpreter has gone, and the object with it
+        ScopedGILAcquire acquire_gil;
+        Py_DECREF(python_object);
+    }
+};
+
+/// A shared pointer to the observer in a Python object, which keeps that Python object alive.  Call with the GIL held.
+inline std::shared_ptr<AnyObserver> ObserverOwnedByPython(object const& python_observer)
+{
+    AnyObserver& observer = extract<AnyObserver&>(python_observer)();
+    return std::shared_ptr<AnyObserver>(&observer, OwnedByPythonObject{ boost::python::incref(python_observer.ptr()) });
+}
+
+/// The Python object of an observer: the very object it was made as, if Python made it.  Call with the GIL held.
+inline object PythonObjectOfObserver(std::shared_ptr<AnyObserver> const& observer)
+{
+    if (auto const* owner = std::get_deleter<OwnedByPythonObject>(observer))
+        return object(handle<>(borrowed(owner->python_object)));
+    return object(observer);
+}
+
+/**
+Hold a Python object where C++ may copy and destroy the holder without the GIL, as a std::function
+kept by a solver is: the count that copies touch is the shared pointer's, and the Python object is
+let go with the GIL held.  Call with the GIL held.
+*/
+inline std::shared_ptr<object> HeldPythonObject(object const& python_object)
+{
+    return std::shared_ptr<object>(new object(python_object), [](object* held)
+    {
+        if (!Py_IsInitialized())
+            return;
+        ScopedGILAcquire acquire_gil;
+        delete held;
+    });
+}
+
+/// Run something that touches Python, from any thread: with the GIL, and with a Python error turned into a PythonError.
+template<typename F>
+auto WithPython(F&& f) -> decltype(f())
+{
+    ScopedGILAcquire acquire_gil;
+    try
+    {
+        return f();
+    }
+    catch (error_already_set const&)
+    {
+        throw PythonError::Take();
+    }
+}
+
 void ExportObserver();
 
 }} // namespaces

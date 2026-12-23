@@ -46,6 +46,11 @@ AMPTracker.observers = _obs_amp
 DoublePrecisionTracker.observers = _obs_dbl
 MultiplePrecisionTracker.observers = _obs_mul
 
+# observer_types is the name for it; `observers` is kept, since code written before 5.0 uses it
+AMPTracker.observer_types = _obs_amp
+DoublePrecisionTracker.observer_types = _obs_dbl
+MultiplePrecisionTracker.observer_types = _obs_mul
+
 
 def _make_callback_observer(obs_mod):
     class CallbackObserver(obs_mod.CustomObserver):

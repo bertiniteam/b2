@@ -65,6 +65,8 @@
 #include <map>
 #include <optional>
 
+#include <boost/serialization/utility.hpp>
+
 
 namespace bertini {
 
@@ -835,8 +837,12 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     return;
                 }
 
-                using Result = parallel::FullPathResult<BaseComplexT>;
+                using Result = SentPathResult;
                 using Task   = parallel::StartPointTask<BaseComplexT>;
+
+                // before anything is sent: an observer that is stored with its path has to be able
+                // to travel from the rank that runs the path, and every rank must ask for the same
+                CheckPathObserversCanCrossRanks(comm);
 
                 ScopedSessionState const session_state_guard{};   // a solve leaves the session as it found it
 
@@ -898,7 +904,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     auto run_round = [&](std::queue<Task>& q)
                     {
                         auto const round_error = parallel::RunManagerLoop<Task, Result>(comm, q,
-                            [this](Result const& r){ StoreFullPathResult(r); });
+                            [this](Result const& r){ StoreSentPathResult(r); });
                         if (!error.happened)
                             error = round_error;
                     };
@@ -912,6 +918,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         // worker that tracks it.  Cached so re-track rounds reuse the identical points.
                         for (decltype(num_start_points_) ii{0}; ii < num_start_points_; ++ii)
                             start_points[ii] = ComputeStartPoint(static_cast<SolnIndT>(ii));
+
+                        // This rank's observers hear the solve begin and end, and each path complete
+                        // as its result arrives.  The paths themselves begin on other ranks.
+                        this->NotifyObservers(AlgorithmStarted<AnyZeroDim>(*this));
 
                         // the records seam (ADR-0046): the manager is the sole writer; recall what
                         // is already recorded and dispatch only the rest
@@ -995,6 +1005,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                               + ", tracked by rank " + std::to_string(error.rank) + ": " + error.message;
                         parallel::mpi_broadcast_string(comm, message, 0);
                         KeepFinishedPaths();
+                        try { this->NotifyObservers(AlgorithmComplete<AnyZeroDim>(*this)); } catch (...) {}
                         if (error.local)
                             std::rethrow_exception(error.local);
                         throw Error(message);
@@ -1017,6 +1028,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     PostEGAction();
 
                     DeclareFiniteSolutionsResult();
+
+                    this->NotifyObservers(AlgorithmComplete<AnyZeroDim>(*this));
                 }
                 else // worker
                 {
@@ -1026,9 +1039,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         {
                             // Single-threaded worker: execute whole paths on the rank's member
                             // tracker/endgame directly, from rank 0's authoritative start point.
+                            std::optional<PathObserverSet> made;    // the path's observers, between tracking it and packing it
                             return parallel::RunWorkerLoop<Task, Result>(comm,
-                                [this](Task const& task){ ExecuteOnePath(MemberDuringEGContext(), static_cast<SolnIndT>(task.path_index), task.start_point); },
-                                [this](Task const& task) -> Result { return PackFullPathResult(static_cast<SolnIndT>(task.path_index)); });
+                                [this, &made](Task const& task){ made = ExecuteOnePath(MemberDuringEGContext(), static_cast<SolnIndT>(task.path_index), task.start_point); },
+                                [this, &made](Task const& task) -> Result { return PackToSend(static_cast<SolnIndT>(task.path_index), made); });
                         }
                         else
                         {
@@ -1053,8 +1067,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                             auto track_fn = [this](std::unique_ptr<PathThreadState>& state, Task const& task) -> Result
                             {
                                 auto idx = static_cast<SolnIndT>(task.path_index);
-                                ExecuteOnePath(state->Context(), idx, task.start_point);
-                                return PackFullPathResult(idx);
+                                auto const made = ExecuteOnePath(state->Context(), idx, task.start_point);
+                                return PackToSend(idx, made);
                             };
 
                             return parallel::RunWorkerLoopThreaded<Task, Result>(
@@ -2027,6 +2041,102 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 parallel::FullPathResult<BaseComplexT> result;   ///< The path's result.
                 std::optional<PathObserverSet> observers;        ///< The observers made for this attempt; none if the path was not begun.
             };
+
+            /**
+            What a worker rank sends back for one path: the result, and the path's stored observers
+            as bytes, each with the id of its request.
+            */
+            struct SentPathResult
+            {
+                parallel::FullPathResult<BaseComplexT> result;  ///< The path's result.
+                bool begun = false;                             ///< Whether the path was begun; if not, it has no observers and completes nothing.
+                std::vector<std::pair<std::size_t, std::string>> observers;  ///< Each stored observer of this attempt: its request's id, and the observer written out.
+
+                /// \cond PATH_RESULT_SERIALIZATION
+                template<class Archive>
+                void serialize(Archive& ar, unsigned const)
+                {
+                    ar & result;
+                    ar & begun;
+                    ar & observers;
+                }
+                /// \endcond
+            };
+
+            /// \brief On a worker rank: a path's result with its stored observers written out, to send.
+            SentPathResult PackToSend(SolnIndT idx, std::optional<PathObserverSet> const& made) const
+            {
+                SentPathResult sent;
+                sent.result = PackFullPathResult(idx);
+                sent.begun = bool(made);
+                if (made)
+                    for (auto const& slot : *made)
+                        sent.observers.emplace_back(slot.request_id, PathObserverRequestWithId(slot.request_id).write(slot.observer));
+                return sent;
+            }
+
+            /**
+            \brief On the manager rank: install a path's result as it arrives from a worker, tell
+            this rank's observers the path is complete, and store its observers, each made fresh
+            here and read from the bytes the worker sent.
+            */
+            void StoreSentPathResult(SentPathResult const& sent)
+            {
+                StoreFullPathResult(sent.result);
+                if (!sent.begun)
+                    return;
+                auto const idx = static_cast<SolnIndT>(sent.result.path_index);
+                auto const code = sent.result.pre_endgame_success_code == SuccessCode::Success
+                                    ? sent.result.endgame_success_code : sent.result.pre_endgame_success_code;
+                this->NotifyObservers(PathComplete<AnyZeroDim>(*this, static_cast<std::size_t>(idx), nullptr, code));
+
+                PathObserverSet made;
+                for (auto const& [request_id, written] : sent.observers)
+                {
+                    auto const& request = PathObserverRequestWithId(request_id);
+                    auto observer = request.make();
+                    request.read(observer, written);
+                    made.push_back(PathObserverSlot{ request_id, std::move(observer), false });
+                }
+                StorePathObservers(idx, std::move(made));
+            }
+
+#ifdef BERTINI2_HAVE_MPI
+            /**
+            \brief Before an MPI solve: every rank must have the same requests for observers on
+            each path, and every one that stores must be sendable.
+
+            Collective: every rank calls it, and either all return or all throw, so no rank is left
+            waiting for another.
+
+            \throws InvalidOperation on every rank, if any rank finds a fault.
+            */
+            void CheckPathObserversCanCrossRanks(MPI_Comm comm) const
+            {
+                std::string mine;
+                std::string fault;
+                for (auto const& request : path_observer_requests_)
+                {
+                    mine += request.name + '\x1f' + request.type.name() + '\x1f' + (request.store ? '1' : '0') + '\x1e';
+                    if (request.store && !request.CanBeSent() && fault.empty())
+                        fault = "observer '" + request.name + "' is stored with its path, and this is an MPI solve, but it cannot be "
+                                "sent from the rank that runs the path: give its type a serialize member, or ask for it with "
+                                "store = false if it need not be read afterwards";
+                }
+                std::string managers = mine;
+                parallel::mpi_broadcast_string(comm, managers, 0);
+                if (fault.empty() && managers != mine)
+                    fault = "this rank was asked for different observers on each path than rank 0: every rank of an MPI solve "
+                            "must make the same requests, in the same order";
+
+                int ok_here = fault.empty() ? 1 : 0, ok_everywhere = 0;
+                MPI_Allreduce(&ok_here, &ok_everywhere, 1, MPI_INT, MPI_LAND, comm);
+                if (!ok_everywhere)
+                    throw InvalidOperation(fault.empty()
+                        ? "another rank cannot run this MPI solve with the observers asked for on each path; see its error"
+                        : fault);
+            }
+#endif // BERTINI2_HAVE_MPI
 
             struct PathThreadState
             {
@@ -3197,6 +3307,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             {
                 auto const id = AddPathObserverRequest(std::move(name), typeid(ObserverT),
                     [make]() mutable -> std::shared_ptr<AnyObserver> { return make(); }, std::move(options));
+                SetHowToSend<ObserverT>(path_observer_requests_.back());
                 return PathObserverKey<ObserverT>{ id };
             }
 
@@ -3257,6 +3368,29 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 on_path_complete_.erase(id);
                 path_observer_requests_.erase(std::remove_if(path_observer_requests_.begin(), path_observer_requests_.end(),
                     [id](PathObserverRequest const& request){ return request.id == id; }), path_observer_requests_.end());
+            }
+
+            /**
+            \brief Say how the observers of a request are sent from the rank that ran their path.
+
+            ObservePaths does this itself for a type with a serialize member.  The Python bindings
+            call it for an observer written in Python, which is sent by pickling.
+
+            \param name The request.
+            \param write Writes an observer into bytes.
+            \param read Reads those bytes into a fresh observer.
+            */
+            void SetHowToSendPathObservers(std::string const& name,
+                                           std::function<std::string(std::shared_ptr<AnyObserver> const&)> write,
+                                           std::function<void(std::shared_ptr<AnyObserver> const&, std::string const&)> read)
+            {
+                auto const id = PathObserverRequestNamed(name).id;
+                for (auto& request : path_observer_requests_)
+                    if (request.id == id)
+                    {
+                        request.write = std::move(write);
+                        request.read = std::move(read);
+                    }
             }
 
             /// \brief The observers asked for on each path, in the order they were asked for.

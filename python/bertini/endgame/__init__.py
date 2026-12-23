@@ -78,6 +78,14 @@ from ..config import _enhance_owners, _enhance_all
 _enhance_owners(_pybe)
 _enhance_all(_pybe)
 
+# Each endgame class says which observer classes go with it, so nobody picks amp_cauchy by hand.
+for _endgame_name, _observers_name in (
+        ('AMPCauchyEndgame', 'amp_cauchy'), ('AMPPowerSeriesEndgame', 'amp_pseg'),
+        ('FixedDoubleCauchyEndgame', 'double_cauchy'), ('FixedDoublePowerSeriesEndgame', 'double_pseg'),
+        ('FixedMultipleCauchyEndgame', 'multiple_cauchy'), ('FixedMultiplePowerSeriesEndgame', 'multiple_pseg')):
+    getattr(_pybe, _endgame_name).observer_types = getattr(observers, _observers_name)
+del _endgame_name, _observers_name
+
 
 class _EndgameBase:
     """Thin wrapper that stores the endgame boundary time at construction.

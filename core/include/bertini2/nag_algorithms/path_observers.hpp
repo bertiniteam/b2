@@ -36,10 +36,15 @@ name it is stored under, or the solve.  Those belong to the solver, which does t
 #include "bertini2/detail/observable.hpp"
 #include "bertini2/common/error.hpp"
 
+#include <boost/archive/binary_iarchive.hpp>
+#include <boost/archive/binary_oarchive.hpp>
+
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <sstream>
 #include <string>
+#include <type_traits>
 #include <typeindex>
 #include <utility>
 #include <vector>
@@ -89,6 +94,11 @@ namespace bertini {
             std::function<std::shared_ptr<AnyObserver>()> make;  ///< Makes a fresh observer.
             std::function<bool(std::size_t)> selects;  ///< Whether a path gets an observer; empty means every path.
             bool store = true;        ///< Whether the observer is stored with its path when the path ends.
+            std::function<std::string(std::shared_ptr<AnyObserver> const&)> write;       ///< Writes an observer of this request into bytes, to send it to another rank; empty if it cannot be sent.
+            std::function<void(std::shared_ptr<AnyObserver> const&, std::string const&)> read; ///< Reads those bytes into a fresh observer of this request; empty if it cannot be sent.
+
+            /// \brief Whether an observer of this request can be sent from the rank that ran its path.
+            bool CanBeSent() const { return write && read; }
 
             /// \brief Whether the path with this index gets an observer from this request.
             bool Selects(std::size_t path_index) const
@@ -96,6 +106,45 @@ namespace bertini {
                 return !selects || selects(path_index);
             }
         };
+
+        /**
+        \brief Whether an observer type can be sent between ranks: whether it has the
+        `serialize(Archive&, unsigned)` member that everything else b2 sends has.
+
+        The member has to be public.  Only an MPI solve asks, and only for an observer it stores.
+        */
+        template<class ObserverT, class = void>
+        struct IsSendableObserver : std::false_type {};
+
+        /// \cond
+        template<class ObserverT>
+        struct IsSendableObserver<ObserverT, std::void_t<decltype(
+            std::declval<ObserverT&>().serialize(std::declval<boost::archive::binary_oarchive&>(), 0u))>> : std::true_type {};
+        /// \endcond
+
+        /// \brief Give a request the functions that write and read its observers, if ObserverT can be sent.
+        template<class ObserverT>
+        void SetHowToSend(PathObserverRequest& request)
+        {
+            if constexpr (IsSendableObserver<ObserverT>::value)
+            {
+                request.write = [](std::shared_ptr<AnyObserver> const& observer)
+                {
+                    std::ostringstream bytes(std::ios::binary);
+                    {
+                        boost::archive::binary_oarchive archive(bytes);
+                        archive << static_cast<ObserverT const&>(*observer);
+                    }
+                    return bytes.str();
+                };
+                request.read = [](std::shared_ptr<AnyObserver> const& observer, std::string const& written)
+                {
+                    std::istringstream bytes(written, std::ios::binary);
+                    boost::archive::binary_iarchive archive(bytes);
+                    archive >> static_cast<ObserverT&>(*observer);
+                };
+            }
+        }
 
         /**
         \brief Attach an observer to each of the given observables that can be observed as its kind.
