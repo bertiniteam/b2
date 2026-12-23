@@ -126,6 +126,7 @@ set(basics_rootinclude_headers
     include/bertini2/double_extensions.hpp
     include/bertini2/random.hpp
     include/bertini2/flint_version.hpp
+    include/bertini2/interval_dbl.hpp
     include/bertini2/interval_mp.hpp
     include/bertini2/num_traits.hpp
     include/bertini2/classic.hpp
@@ -860,6 +861,7 @@ if (ENABLE_UNIT_TESTING)
         test/classes/eigen_test.cpp
         test/classes/complex_test.cpp
         test/classes/evaluation_precision_test.cpp
+        test/classes/interval_dbl_test.cpp
         test/classes/interval_evaluation_test.cpp
         test/classes/interval_mp_test.cpp
         test/classes/function_tree_transform.cpp
