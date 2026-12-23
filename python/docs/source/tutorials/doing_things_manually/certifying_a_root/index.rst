@@ -33,19 +33,19 @@ Reading a certificate
 
     print(certificate)
     print(certificate.box[0].real.rad < bertini.real_mp("1e-10"))
-    print(certificate.enclosure[0].real.rad < bertini.real_mp("1e-15"))
+    print(certificate.enclosure[0].real.rad < bertini.real_mp("1e-14"))
 
 .. testoutput::
 
-    Certificate(is_certified=True, is_certified_real=True, is_certified_not_real=False, precision=20)
+    Certificate(is_certified=True, is_certified_real=True, is_certified_not_real=False, precision=16)
     True
     True
 
 * ``is_certified`` is the theorem: ``True`` means ``box`` contains exactly one root, and the root is a regular one.
 * ``point`` is the refined point, the center of the box.
 * ``box`` is the box the theorem is about: an array with one complex interval per variable.
-* ``enclosure`` is a much smaller box that the test returns along the way.  The root is in it too, so it is the root to a proved accuracy: here, to better than fifteen digits.
-* ``precision`` is the number of digits the proof was carried out at.
+* ``enclosure`` is a much smaller box that the test returns along the way.  The root is in it too, so it is the root to a proved accuracy: here, to better than fourteen digits.
+* ``precision`` is the number of digits the proof was carried out at.  Here it is 16: the proof was carried out in double precision arithmetic, as it is for most roots of polynomial and rational systems (see `Precision takes care of itself`_).
 
 Every yes-or-no answer starts with ``is_``.  An answer named ``is_certified_...`` means exactly that: ``True`` is a proof, and ``False`` is "not certified", never "certified false".
 
@@ -170,11 +170,31 @@ When it does not certify
 
     False Undecided 80
 
-A root where the Jacobian is singular can never be certified, because part of what a certificate proves is that the root is regular.  ``certify`` tried at 20, 40 and 80 digits and stopped; ``max_precision`` sets how far it goes.
+A root where the Jacobian is singular can never be certified, because part of what a certificate proves is that the root is regular.  ``certify`` tried in double precision, then at 20, 40 and 80 digits, and stopped; ``max_precision`` sets how far it goes.
 
 The way to certify a singular root is as a regular root of a *deflated* system, one with equations added that the singular root also satisfies.  A deflated system has more equations than unknowns, and a certificate needs as many as unknowns, so it is squared up with :func:`bertini.randomize` first.  Be clear about what is then proved: the certificate is about the randomized system, and a root of the randomized system is not necessarily a root of the original.
 
-Precision takes care of itself.  The system with the two close roots above needs more than the 20 digits these pages run at, and ``certify`` raised the precision until the proof went through:
+Precision takes care of itself
+================================
+
+``certify`` tries double precision first.  Newton's method, the box and the Krawczyk test are all carried out in double precision arithmetic, with the rounding of every interval operation accounted for, and that is enough for most roots of polynomial and rational systems.  When it is not, ``certify`` goes on in multiple precision, starting from your default precision and doubling it.  Double precision is not enough for roots close together or nearly singular, for points with coordinates too large or too small for a double, and for systems with ``exp``, ``log``, ``sqrt``, a trigonometric function or a power whose exponent is not an integer, which double precision interval arithmetic does not have.
+
+The certificate is the same object whichever arithmetic decided: its ``box`` and ``enclosure`` are arrays of ``complex_iv_mp``, and a certificate from double precision compares with one from multiple precision.  The difference is in ``precision``, and in the size of ``enclosure``, which is about as small as the precision allows.
+
+To start higher, say where, as a solve's ``initial_ambient_precision`` does.  This skips double precision, and gives an enclosure tight to as many digits:
+
+.. testcode::
+
+    tight = bertini.certify(system, [1.7], initial_precision=60)
+    print(tight.precision, tight.enclosure[0].real.rad < bertini.real_mp("1e-50"))
+
+.. testoutput::
+
+    60 True
+
+Starting higher is slower, and it is never needed for the proof itself: ``certify`` raises the precision on its own when a proof needs it.
+
+The system with the two close roots above needs more than double precision, and more than the 20 digits these pages run at, and ``certify`` raised the precision until the proof went through:
 
 .. testcode::
 
