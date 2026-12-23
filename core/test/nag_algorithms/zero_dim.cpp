@@ -897,6 +897,35 @@ BOOST_AUTO_TEST_CASE(merge_multiplicities_and_metadata_for_point)
     BOOST_CHECK_THROW(zd.MetadataForPoint(far, 1e-5), std::runtime_error);
 }
 
+// #535: a path that goes to infinity leaves no endpoint, and looking a solution up among the endpoints
+// must pass over it.  {x*y - 1, x - 1} has two paths and one solution, (1,1).
+BOOST_AUTO_TEST_CASE(metadata_lookup_passes_over_paths_without_an_endpoint)
+{
+    using namespace bertini;
+    using AMPTracker = tracking::AMPTracker;
+
+    auto x = node::Variable::Make("x");
+    auto y = node::Variable::Make("y");
+    System sys;
+    sys.AddFunction(x*y - 1);
+    sys.AddFunction(x - 1);
+    sys.AddVariableGroup(VariableGroup{x, y});
+
+    auto zd = algorithm::ZeroDimSolver<AMPTracker, endgame::EndgameSelector<AMPTracker>::PSEG, System>(sys);
+    zd.DefaultSetup();
+    zd.Solve();
+
+    auto const finite = zd.FiniteSolutions(true, /*merge_multiplicities=*/true);
+    BOOST_REQUIRE_EQUAL(finite.size(), 1u);
+    bool some_path_has_no_endpoint = false;
+    for (auto const& pt : zd.SolutionsUserCoords())
+        some_path_has_no_endpoint = some_path_has_no_endpoint || pt.size() == 0;
+    BOOST_REQUIRE(some_path_has_no_endpoint);   // otherwise this test exercises nothing
+
+    BOOST_CHECK_EQUAL(zd.CoincidentMetadataForPoint(finite[0], 1e-5).size(), 1u);
+    BOOST_CHECK_EQUAL(zd.MetadataForPoint(finite[0], 1e-5).multiplicity, 1);
+}
+
 // #541: being the same point is transitive.  Points 10, 12 and 14 are a chain (10 and 14 are farther apart
 // than the tolerance), listed out of order; 100 stands alone, and the last point does not take part.
 BOOST_AUTO_TEST_CASE(same_points_are_grouped_through_chains)

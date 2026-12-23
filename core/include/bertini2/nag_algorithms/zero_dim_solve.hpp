@@ -1569,7 +1569,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 NumErrorT best = std::numeric_limits<NumErrorT>::infinity();
                 for (size_t i = 0; i < md.size() && i < sols.size(); ++i)
                 {
-                    if (!md[i].multiplicity_representative)
+                    // a path that did not succeed has no endpoint to compare with (#535)
+                    if (!md[i].multiplicity_representative || sols[i].size() != point.size())
                         continue;
                     NumErrorT d = static_cast<NumErrorT>((sols[i] - point).template lpNorm<Eigen::Infinity>());
                     if (d <= tol && d < best) { best = d; rep = i; }
