@@ -578,6 +578,139 @@ BOOST_AUTO_TEST_CASE(point_and_interval_evaluations_interleave_on_one_memory)
 }
 
 
+// Each number family has its own registers and its own record of whether its outputs are those
+// of the inputs now set, so one box costs one evaluation however many outputs are asked for.
+
+BOOST_AUTO_TEST_CASE(a_box_already_evaluated_is_not_evaluated_again)
+{
+    const System sys = PolynomialSystem();
+    SLP slp(sys);
+
+    slp.Eval(TheBox());
+    const auto after_first = slp.NumEvaluations();
+    const Vec<complex_iv_mp> first = slp.GetFuncVals<complex_iv_mp>();
+    const Mat<complex_iv_mp> first_jacobian = slp.GetJacobian<complex_iv_mp>();
+    BOOST_CHECK_EQUAL(slp.NumEvaluations(), after_first);
+
+    slp.Eval(TheBox());                                       // the same boxes again
+    BOOST_CHECK_EQUAL(slp.NumEvaluations(), after_first);
+    CheckPolynomialEnclosure(slp.GetFuncVals<complex_iv_mp>(), slp.GetJacobian<complex_iv_mp>());
+    BOOST_CHECK_EQUAL(slp.NumEvaluations(), after_first);
+}
+
+
+BOOST_AUTO_TEST_CASE(a_box_that_differs_in_one_radius_only_is_evaluated)
+{
+    const System sys = PolynomialSystem();
+    SLP slp(sys);
+
+    slp.Eval(TheBox());
+    const auto after_first = slp.NumEvaluations();
+    const Vec<complex_iv_mp> first = slp.GetFuncVals<complex_iv_mp>();
+
+    // the same midpoints; y's imaginary part is half as wide
+    Vec<complex_iv_mp> narrower = TheBox();
+    narrower(1) = DyadicBox{-0.890625, -0.859375, 2.2421875, 2.2578125}.Interval();
+    BOOST_REQUIRE(contains(TheBox()(1), narrower(1)));
+    BOOST_REQUIRE(!identical(TheBox()(1), narrower(1)));
+
+    slp.Eval(narrower);
+    BOOST_CHECK_EQUAL(slp.NumEvaluations(), after_first + 1);
+    const Vec<complex_iv_mp> second = slp.GetFuncVals<complex_iv_mp>();
+    for (Eigen::Index i = 0; i < 2; ++i)
+    {
+        BOOST_CHECK(!identical(first(i), second(i)));
+        BOOST_CHECK(overlaps(first(i), second(i)));           // both hold the values over the narrower box
+    }
+
+    slp.Eval(TheBox());                                       // and back
+    BOOST_CHECK_EQUAL(slp.NumEvaluations(), after_first + 2);
+    for (Eigen::Index i = 0; i < 2; ++i)
+        BOOST_CHECK(identical(first(i), slp.GetFuncVals<complex_iv_mp>()(i)));
+}
+
+
+BOOST_AUTO_TEST_CASE(the_same_box_at_another_precision_is_evaluated)
+{
+    const System sys = PolynomialSystem();
+    SLP slp(sys);
+
+    slp.Eval(TheBox());
+    const auto after_first = slp.NumEvaluations();
+
+    Vec<complex_iv_mp> retagged = TheBox();
+    for (Eigen::Index i = 0; i < 2; ++i)
+        retagged(i).precision(2 * working_digits);
+    BOOST_REQUIRE(identical(retagged(0), TheBox()(0)));       // the same boxes, another precision
+
+    slp.Eval(retagged);
+    BOOST_CHECK_EQUAL(slp.NumEvaluations(), after_first + 1);
+    BOOST_CHECK_EQUAL(slp.GetFuncVals<complex_iv_mp>()(0).precision(), 2 * working_digits);
+    CheckPolynomialEnclosure(slp.GetFuncVals<complex_iv_mp>(), slp.GetJacobian<complex_iv_mp>());
+}
+
+
+BOOST_AUTO_TEST_CASE(evaluations_at_points_leave_the_enclosures_over_the_box_current)
+{
+    const System sys = PolynomialSystem();
+    SLP slp(sys);
+
+    Vec<complex_dbl> point_dbl(2);
+    point_dbl << complex_dbl(1.25, 0.375), complex_dbl(-0.875, 2.25);
+    Vec<complex_mp> point_mp(2);
+    point_mp << complex_mp(real_mp(1.25), real_mp(0.375)), complex_mp(real_mp(-0.875), real_mp(2.25));
+
+    slp.Eval(TheBox());
+    const Vec<complex_iv_mp> first = slp.GetFuncVals<complex_iv_mp>();
+    const auto after_box = slp.NumEvaluations();
+
+    slp.Eval(point_dbl);
+    slp.Eval(point_mp);                                       // at the precision the box was evaluated at
+    BOOST_CHECK_EQUAL(slp.NumEvaluations(), after_box + 2);
+
+    const Vec<complex_iv_mp> second = slp.GetFuncVals<complex_iv_mp>();
+    BOOST_CHECK_EQUAL(slp.NumEvaluations(), after_box + 2);   // read, not computed again
+    for (Eigen::Index i = 0; i < 2; ++i)
+        BOOST_CHECK(identical(first(i), second(i)));
+
+    // and the box evaluation left the point outputs current in their own registers
+    slp.Eval(TheBox());
+    const Vec<complex_mp> value_mp = slp.GetFuncVals<complex_mp>();
+    const Vec<complex_dbl> value_dbl = slp.GetFuncVals<complex_dbl>();
+    BOOST_CHECK_EQUAL(slp.NumEvaluations(), after_box + 2);
+    for (Eigen::Index i = 0; i < 2; ++i)
+    {
+        BOOST_CHECK(contains(first(i), value_mp(i)));
+        BOOST_CHECK(std::abs(value_dbl(i) - complex_dbl(value_mp(i))) < 1e-12);
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE(a_point_at_another_precision_makes_the_box_be_evaluated_again)
+{
+    const System sys = PolynomialSystem();
+    SLP slp(sys);
+
+    slp.Eval(TheBox());
+    const Vec<complex_iv_mp> first = slp.GetFuncVals<complex_iv_mp>();
+    const auto after_box = slp.NumEvaluations();
+
+    // a point at twice the digits moves the memory's precision; the enclosures in memory were
+    // computed at the old one
+    bertini::DefaultPrecision(2 * working_digits);
+    Vec<complex_mp> point_mp(2);
+    point_mp << complex_mp(real_mp(1.25), real_mp(0.375)), complex_mp(real_mp(-0.875), real_mp(2.25));
+    slp.Eval(point_mp);
+    bertini::DefaultPrecision(working_digits);
+    BOOST_CHECK_EQUAL(slp.NumEvaluations(), after_box + 1);
+
+    slp.Eval(TheBox());
+    BOOST_CHECK_EQUAL(slp.NumEvaluations(), after_box + 2);
+    for (Eigen::Index i = 0; i < 2; ++i)
+        BOOST_CHECK(identical(first(i), slp.GetFuncVals<complex_iv_mp>()(i)));
+}
+
+
 BOOST_AUTO_TEST_CASE(a_loaded_program_evaluates_over_intervals)
 {
     // the interval registers are not archived; a loaded memory sizes them and the first interval
@@ -1907,7 +2040,7 @@ BOOST_AUTO_TEST_CASE(a_cut_function_of_a_constant_meets_no_cut_whatever_the_box)
     BOOST_CHECK(is_finite(sys.Eval(box)(0)));
 }
 
-BOOST_AUTO_TEST_CASE(the_report_of_a_branch_cut_is_refused_when_the_last_evaluation_was_not_over_intervals)
+BOOST_AUTO_TEST_CASE(the_report_of_a_branch_cut_is_refused_until_there_is_an_evaluation_over_intervals)
 {
     const System sys = Parse("function f; variable_group x; f = log(x) - 1;");
     BOOST_CHECK_THROW(sys.IntervalEvaluationMetBranchCut(), std::logic_error);       // never evaluated
@@ -1917,19 +2050,63 @@ BOOST_AUTO_TEST_CASE(the_report_of_a_branch_cut_is_refused_when_the_last_evaluat
     sys.Eval(point);
     BOOST_CHECK_THROW(sys.IntervalEvaluationMetBranchCut(), std::logic_error);       // a point is no box
 
-    Vec<complex_iv_mp> box(1);
-    box << DyadicBox{-2.25, -1.75, -0.25, 0.25}.Interval();
-    sys.Eval(box);
-    BOOST_CHECK(sys.IntervalEvaluationMetBranchCut());
-
-    sys.Eval(point);                                                                 // and a point after a box
-    BOOST_CHECK_THROW(sys.IntervalEvaluationMetBranchCut(), std::logic_error);
-
     Vec<bertini::complex_dbl> double_point(1);
     double_point << bertini::complex_dbl(-2, 0);
-    sys.Eval(box);
     sys.Eval(double_point);
     BOOST_CHECK_THROW(sys.IntervalEvaluationMetBranchCut(), std::logic_error);
+}
+
+BOOST_AUTO_TEST_CASE(the_report_of_a_branch_cut_is_that_of_the_enclosures_the_system_holds)
+{
+    // each number family has its own registers: a point evaluated after a box leaves the
+    // enclosures over the box, and the report that goes with them, as they were
+    const System sys = Parse("function f; variable_group x; f = log(x) - 1;");
+
+    Vec<complex_iv_mp> across(1), clear(1);
+    across << DyadicBox{-2.25, -1.75, -0.25, 0.25}.Interval();
+    clear << DyadicBox{1.75, 2.25, -0.25, 0.25}.Interval();
+    Vec<complex_mp> point(1);
+    point << complex_mp(real_mp(2), real_mp(0));
+    Vec<bertini::complex_dbl> double_point(1);
+    double_point << bertini::complex_dbl(2, 0);
+
+    sys.Eval(across);
+    BOOST_CHECK(sys.IntervalEvaluationMetBranchCut());
+    sys.Eval(point);
+    sys.Eval(double_point);
+    BOOST_CHECK(sys.IntervalEvaluationMetBranchCut());                               // still the box across the cut
+
+    sys.Eval(clear);
+    BOOST_CHECK(!sys.IntervalEvaluationMetBranchCut());
+    sys.Eval(point);
+    sys.Eval(double_point);
+    BOOST_CHECK(!sys.IntervalEvaluationMetBranchCut());
+
+    sys.Eval(across);                                                                // a new box, a new report
+    BOOST_CHECK(sys.IntervalEvaluationMetBranchCut());
+}
+
+BOOST_AUTO_TEST_CASE(the_report_of_a_branch_cut_is_refused_after_the_precision_moves)
+{
+    // a point at another precision moves the precision of the system's memory, and the
+    // enclosures it held were computed at the old one: there is nothing to report until a box
+    // is evaluated again
+    const System sys = Parse("function f; variable_group x; f = log(x) - 1;");
+
+    Vec<complex_iv_mp> across(1);
+    across << DyadicBox{-2.25, -1.75, -0.25, 0.25}.Interval();
+    sys.Eval(across);
+    BOOST_CHECK(sys.IntervalEvaluationMetBranchCut());
+
+    bertini::DefaultPrecision(2 * working_digits);
+    Vec<complex_mp> point(1);
+    point << complex_mp(real_mp(2), real_mp(0));
+    sys.Eval(point);
+    bertini::DefaultPrecision(working_digits);
+    BOOST_CHECK_THROW(sys.IntervalEvaluationMetBranchCut(), std::logic_error);
+
+    sys.Eval(across);
+    BOOST_CHECK(sys.IntervalEvaluationMetBranchCut());
 }
 
 BOOST_AUTO_TEST_CASE(a_polynomial_system_meets_no_branch_cut_and_copies_report_for_themselves)

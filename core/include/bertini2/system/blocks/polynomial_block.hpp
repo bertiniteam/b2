@@ -149,11 +149,11 @@ public:
                                    "compiled; ask the System, which differentiates first");
         return slp_.Program()->HasBranchCutOperation();
     }
-    /// \brief Query whether the block's last evaluation, one over intervals, met a branch cut
-    /// (SLPProgram::IntervalEvaluationMetBranchCut).  A block without functions has nothing
-    /// that could.
-    /// \throws std::logic_error if the block has functions and its last evaluation was not over
-    ///     intervals, or it has not been evaluated.
+    /// \brief Query whether the block's evaluation over intervals, the one whose enclosures it
+    /// holds, met a branch cut (SLPProgram::IntervalEvaluationMetBranchCut).  A block without
+    /// functions has nothing that could.
+    /// \throws std::logic_error if the block has functions and holds no evaluation over
+    ///     intervals at the boxes and the precision now set.
     bool IntervalEvaluationMetBranchCut() const
     {
         if (functions_.empty())

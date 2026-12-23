@@ -130,6 +130,30 @@ BOOST_AUTO_TEST_CASE(the_cauchy_endgame_announces_the_zone_once)
 }
 
 
+// The estimate keeps its sign: samples that halve their steps give c/k = 1, samples that double them -1,
+// and samples that do not move give no estimate (#578).
+BOOST_AUTO_TEST_CASE(the_c_over_k_estimate_says_when_samples_move_apart)
+{
+    DefaultPrecision(16);
+    auto sys = TripleRoot();
+    TrackerType tracker(sys);
+    using EGT = endgame::EndgameSelector<TrackerType>::PSEG;
+    EGT endgame(tracker, endgame::EndgameConfig(), endgame::SecurityConfig());
+
+    using NumberT = tracking::TrackerTraits<TrackerType>::BaseComplexT;
+    auto samples = [&](double a, double b, double c)
+    {
+        SampCont<NumberT> s;
+        for (double v : {a, b, c})
+            s.push_back(Vec<NumberT>::Constant(static_cast<Eigen::Index>(sys.NumVariables()), NumberT(v)));
+        return s;
+    };
+    BOOST_CHECK_CLOSE(static_cast<double>(endgame.ComputeCOverK(samples(1.0, 1.5, 1.75))),  1.0, 1e-8);
+    BOOST_CHECK_CLOSE(static_cast<double>(endgame.ComputeCOverK(samples(1.0, 1.25, 1.75))), -1.0, 1e-8);
+    BOOST_CHECK_EQUAL(static_cast<double>(endgame.ComputeCOverK(samples(1.0, 1.0, 1.0))), 0.0);
+}
+
+
 // The criterion, on its own: estimates that agree are in the zone, estimates that do not are not.
 // Both flavors reach this through the base, so neither can drift to a private notion of the zone.
 BOOST_AUTO_TEST_CASE(the_criterion_is_the_settling_of_the_c_over_k_estimates)
@@ -149,6 +173,10 @@ BOOST_AUTO_TEST_CASE(the_criterion_is_the_settling_of_the_c_over_k_estimates)
     // the default asks for three estimates agreeing to within 3/4
     std::deque<double> settled{2.0, 2.0, 2.0, 2.0};
     BOOST_CHECK(endgame.CheckForCOverKStabilization(settled));
+
+    // an estimate that is not positive is no cycle number, however steady (#578)
+    std::deque<double> moving_apart{-1.0, -1.0, -1.0, -1.0};
+    BOOST_CHECK(!endgame.CheckForCOverKStabilization(moving_apart));
 
     std::deque<double> wandering{1.0, 4.0, 1.0, 4.0};
     BOOST_CHECK(!endgame.CheckForCOverKStabilization(wandering));

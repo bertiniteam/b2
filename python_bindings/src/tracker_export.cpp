@@ -56,7 +56,7 @@ namespace bertini{
 
         void ExportAMPTracker()
         {
-            class_<AMPTracker, std::shared_ptr<AMPTracker>, bases<bertini::Observable> >("AMPTracker", "The adaptive multiple precision (AMP) tracker.  Ambient numeric type is multiple-precision (complex_mp).  Contruct one by feeding it a system -- cannot be constructed without feeding it a system.  Adjust its settings via configs and the `setup` function.  Then, call method `track_path`.", init<const System&>())
+            class_<AMPTracker, std::shared_ptr<AMPTracker>, bases<bertini::Observable> >("AMPTracker", "The adaptive multiple precision (AMP) tracker.  Ambient numeric type is multiple-precision (complex_mp).  Contruct one by feeding it a system -- cannot be constructed without feeding it a system.  Adjust its settings via configs and the `setup` function.  Then, call method `track_path`.", init<const System&>()[with_custodian_and_ward<1, 2>()])  // the tracker refers to the system (#510)
             .def(TrackerVisitor<AMPTracker>())
             .def(AMPTrackerVisitor<AMPTracker>())
             ;
@@ -70,7 +70,7 @@ namespace bertini{
 
         void ExportFixedDoubleTracker()
         {
-            class_<DoublePrecisionTracker, std::shared_ptr<DoublePrecisionTracker>, bases<bertini::Observable> >("DoublePrecisionTracker", "The double precision tracker.  Tracks using only complex doubles.  Ambient numeric type is double.  Contruct one by feeding it a system -- cannot be constructed without feeding it a system.  Adjust its settings via configs and the `setup` function.  Then, call method `track_path`.", init<const System&>())
+            class_<DoublePrecisionTracker, std::shared_ptr<DoublePrecisionTracker>, bases<bertini::Observable> >("DoublePrecisionTracker", "The double precision tracker.  Tracks using only complex doubles.  Ambient numeric type is double.  Contruct one by feeding it a system -- cannot be constructed without feeding it a system.  Adjust its settings via configs and the `setup` function.  Then, call method `track_path`.", init<const System&>()[with_custodian_and_ward<1, 2>()])  // the tracker refers to the system (#510)
             .def(TrackerVisitor<DoublePrecisionTracker>())
             .def(FixedDoubleTrackerVisitor<DoublePrecisionTracker>())
             ;
@@ -78,7 +78,7 @@ namespace bertini{
 
         void ExportFixedMultipleTracker()
         {
-            class_<MultiplePrecisionTracker, std::shared_ptr<MultiplePrecisionTracker>, bases<bertini::Observable> >("MultiplePrecisionTracker", "The fixed multiple precision tracker.  Ambient numeric type is multiple-precision (complex_mp).  Precision is the value of bertini.default_precision() at contruction.  Errors if you try to feed it things not at that precision.  Contruct one by feeding it a system -- cannot be constructed without feeding it a system.  Adjust its settings via configs and the `setup` function.  Then, call method `track_path`.", init<const System&>())
+            class_<MultiplePrecisionTracker, std::shared_ptr<MultiplePrecisionTracker>, bases<bertini::Observable> >("MultiplePrecisionTracker", "The fixed multiple precision tracker.  Ambient numeric type is multiple-precision (complex_mp).  Precision is the value of bertini.default_precision() at contruction.  Errors if you try to feed it things not at that precision.  Contruct one by feeding it a system -- cannot be constructed without feeding it a system.  Adjust its settings via configs and the `setup` function.  Then, call method `track_path`.", init<const System&>()[with_custodian_and_ward<1, 2>()])  // the tracker refers to the system (#510)
             .def(TrackerVisitor<MultiplePrecisionTracker>())
             .def(FixedMultipleTrackerVisitor<MultiplePrecisionTracker>())
             ;
