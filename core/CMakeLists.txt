@@ -861,6 +861,7 @@ if (ENABLE_UNIT_TESTING)
         test/classes/eigen_test.cpp
         test/classes/complex_test.cpp
         test/classes/evaluation_precision_test.cpp
+        test/classes/interval_dbl_evaluation_test.cpp
         test/classes/interval_dbl_test.cpp
         test/classes/interval_evaluation_test.cpp
         test/classes/interval_mp_test.cpp
@@ -970,6 +971,7 @@ if (ENABLE_UNIT_TESTING)
         test/nag_algorithms/trace.cpp
         test/nag_algorithms/newton_refine.cpp
         test/nag_algorithms/krawczyk.cpp
+        test/nag_algorithms/krawczyk_in_double.cpp
         test/nag_algorithms/solver_header_and_parsed_configs.cpp
     )
 

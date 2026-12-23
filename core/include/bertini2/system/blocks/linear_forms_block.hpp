@@ -54,6 +54,7 @@ plus per-type working copies, with Precision() recasting the mpfr copy.  bertini
 #include "bertini2/num_traits.hpp"
 #include "bertini2/eigen_extensions.hpp"
 #include "bertini2/interval_mp.hpp"
+#include "bertini2/interval_dbl.hpp"
 #include "bertini2/system/blocks/describe.hpp"
 
 namespace bertini {
@@ -119,8 +120,16 @@ public:
 
     /// Linear forms are polynomial.
     bool IsPolynomial(VariableGroup const&) const { return true; }
+    /// \brief Whether the block holds a copy of its coefficients for interval type T.  It holds
+    /// one from its first evaluation over T until its coefficients change.
+    /// \return Whether there is such a copy.
+    template <typename T>
+    bool HoldsIntervalCopy() const { return std::get<Mat<T>>(coefficients_working_).size() != 0; }
+
     /// Linear forms have no branch cut.
     bool HasBranchCutOperation() const { return false; }
+    /// \brief Always false: a linear form is sums and products.
+    bool HasTranscendentalOperation() const { return false; }
     /// \brief Always false: a linear form has no branch cut to meet.
     bool IntervalEvaluationMetBranchCut() const { return false; }
     /// An affine form a.x + b is inhomogeneous (it carries a constant); once homogenized the
@@ -304,7 +313,7 @@ private:
     template <typename T>
     void SyncPrecision(Vec<T> const& vars) const
     {
-        if constexpr (!std::is_same<T, complex_dbl>::value)
+        if constexpr (CarriesPrecision<T>::value)
         {
             if (vars.size() > 0)
             {
@@ -313,6 +322,8 @@ private:
                     Precision(p);
             }
         }
+        if constexpr (IsInterval<T>::value)
+            EnsureIntervalWorking<T>();
     }
 
     template <typename T>
@@ -327,7 +338,7 @@ private:
         Vec<T> aug(static_cast<Eigen::Index>(num_vars_ + 1));
         aug.head(static_cast<Eigen::Index>(num_vars_)) = vars;
         T one(1);
-        if constexpr (!std::is_same<T, complex_dbl>::value)
+        if constexpr (CarriesPrecision<T>::value)
             one.precision(precision_);
         aug(static_cast<Eigen::Index>(num_vars_)) = one;
         return aug;
@@ -346,29 +357,44 @@ private:
                 wd(r, c) = complex_dbl(M(r, c));
                 wm(r, c) = M(r, c);
             }
-        BuildIntervalWorking();
+        ForgetIntervalWorking();     // the master changed: copies made from the old one are not its
     }
 
-    /// The interval copy of the master matrix: each entry the exact point the master holds,
-    /// working at the block's precision.  Derived from the master, so it is rebuilt after a load
-    /// rather than archived.
-    void BuildIntervalWorking() const
+    /// Make the copy of the master matrix for interval type T, if there is none.
+    ///
+    /// The copies for the interval types are made by the first evaluation over that type, so a
+    /// block never evaluated over intervals holds none.  A multiprecision interval entry is the
+    /// exact point the master holds, working at the block's precision.  A double interval entry
+    /// encloses the master's: its ends are the master's parts rounded outward to doubles.  Both
+    /// are derived from the master and are not archived.
+    template <typename T>
+    void EnsureIntervalWorking() const
     {
         const auto& M = coefficients_highest_precision_;
-        auto& wi = std::get<Mat<complex_iv_mp>>(coefficients_working_);
-        wi.resize(M.rows(), M.cols());
+        auto& w = std::get<Mat<T>>(coefficients_working_);
+        if (w.rows() == M.rows() && w.cols() == M.cols())
+            return;
+        w.resize(M.rows(), M.cols());
         for (Eigen::Index r = 0; r < M.rows(); ++r)
             for (Eigen::Index c = 0; c < M.cols(); ++c)
             {
-                wi(r, c) = complex_iv_mp(M(r, c));
-                wi(r, c).precision(precision_);
+                w(r, c) = T(M(r, c));
+                if constexpr (CarriesPrecision<T>::value)
+                    w(r, c).precision(precision_);
             }
+    }
+
+    /// Drop the interval copies: the master they were made from is no longer the master.
+    void ForgetIntervalWorking() const
+    {
+        std::get<Mat<complex_iv_mp>>(coefficients_working_).resize(0, 0);
+        std::get<Mat<complex_iv_dbl>>(coefficients_working_).resize(0, 0);
     }
 
     size_t num_vars_;
     bool homogeneous_ = false; ///< false: augmented affine (M*[x;1]); true: post-Homogenize (M*x)
     Mat<complex_mp> coefficients_highest_precision_; ///< master: rows = functions, cols = num_vars (homogeneous) or num_vars+1 (affine)
-    mutable std::tuple<Mat<complex_dbl>, Mat<complex_mp>, Mat<complex_iv_mp>> coefficients_working_;  ///< the working copies: double, multiprecision (the master rounded to the working precision), interval (the master exactly)
+    mutable std::tuple<Mat<complex_dbl>, Mat<complex_mp>, Mat<complex_iv_mp>, Mat<complex_iv_dbl>> coefficients_working_;  ///< the working copies: double, multiprecision (the master rounded to the working precision), multiprecision interval (the master exactly), double interval (the master enclosed, rounded outward)
     mutable unsigned precision_;
 
     friend class boost::serialization::access;
@@ -383,7 +409,7 @@ private:
         ar & std::get<0>(coefficients_working_);
         ar & std::get<1>(coefficients_working_);
         if (Archive::is_loading::value)
-            BuildIntervalWorking();  // derived from the master, not archived
+            ForgetIntervalWorking();  // derived from the master, not archived: made again by the first evaluation over intervals
     }
 };
 

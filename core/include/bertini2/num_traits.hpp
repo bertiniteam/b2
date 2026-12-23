@@ -66,6 +66,23 @@ namespace bertini
     struct IsInterval : std::false_type
     {};
 
+    /// \brief Whether a number of type T carries a working precision that can change.
+    ///
+    /// True unless specialized: the multiprecision points and the multiprecision intervals carry
+    /// one.  False for the types whose precision is a double's and fixed: `double`,
+    /// `std::complex<double>`, and the double interval types.  Code that sets, reads or follows a
+    /// precision asks this, and not whether the type is `complex_dbl`: there is more than one
+    /// family of numbers with a double's precision.
+    template<typename T>
+    struct CarriesPrecision : std::true_type
+    {};
+
+    /// \brief A double has a double's precision, fixed.
+    template<> struct CarriesPrecision<double> : std::false_type {};
+
+    /// \brief A complex double has a double's precision, fixed.
+    template<> struct CarriesPrecision<std::complex<double>> : std::false_type {};
+
 
 
     /// \brief Numeric traits for the built-in double type.

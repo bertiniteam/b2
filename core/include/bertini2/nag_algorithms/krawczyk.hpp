@@ -92,6 +92,7 @@ simplified.
 #include <utility>
 
 #include "bertini2/interval_mp.hpp"
+#include "bertini2/interval_dbl.hpp"
 #include "bertini2/system/system.hpp"
 #include "bertini2/common/config.hpp"
 
@@ -190,6 +191,33 @@ inline void RequireCertifiableSystem(System const& S, Eigen::Index box_size)
 
 /// \brief Whether every coordinate of \p box is finite.
 /// \param box the box.
+/// \brief Whether the interval family of \p IntervalT has operations with a branch cut at all.
+///
+/// The double intervals have none: no logarithm, root, general power or inverse trigonometric
+/// function, so a system they evaluate is analytic wherever its enclosures are finite, and there
+/// is no report of a cut to ask for.
+template <typename IntervalT>
+constexpr bool family_has_branch_cut_operations = !std::is_same<IntervalT, complex_iv_dbl>::value;
+
+/// \brief Refuse a system the interval family of \p IntervalT cannot evaluate.
+///
+/// The double intervals do polynomial and rational arithmetic only.
+/// \param S the system.
+/// \throws std::runtime_error if \p IntervalT is the double interval type and \p S has an operation it lacks.
+template <typename IntervalT>
+void RequireEvaluableSystem(System const& S)
+{
+    if constexpr (std::is_same<IntervalT, complex_iv_dbl>::value)
+    {
+        if (S.HasTranscendentalOperation())
+            throw std::runtime_error("Krawczyk: the system uses an exponential, a logarithm, a root, a trigonometric function "
+                                     "or a power whose exponent is not an integer, which the double interval types do not have.  "
+                                     "Test it over the multiprecision intervals (complex_iv_mp).");
+    }
+    else
+        (void)S;
+}
+
 template <typename IntervalT>
 bool AllFinite(Vec<IntervalT> const& box)
 {
@@ -228,6 +256,8 @@ KrawczykResult<IntervalT> NothingEvaluated()
 template <typename IntervalT>
 bool MeetsBranchCut(System const& S, Vec<IntervalT> const& box, unsigned digits)
 {
+    if (!family_has_branch_cut_operations<IntervalT>)
+        return false;
     if (!S.HasBranchCutOperation())
         return false;
     const Eigen::Index n = box.size();
@@ -271,7 +301,8 @@ KrawczykResult<IntervalT> Evaluate(System const& S,
     // takes its precision from the first coordinate of what it is handed, so both are handed over
     // with every coordinate at that precision.  Setting an interval's precision rounds nothing.
     const unsigned digits = std::max(LargestPrecision(box), LargestPrecision(center));
-    SetThreadPrecision(digits);     // for every number made below; the entry point puts the caller's back
+    if constexpr (CarriesPrecision<IntervalT>::value)
+        SetThreadPrecision(digits);     // for every number made below; the entry point puts the caller's back
 
     Vec<IntervalT> box_at_digits(n);
     Vec<IntervalT> center_box(n);     // the center as a box that is one point
@@ -299,10 +330,13 @@ KrawczykResult<IntervalT> Evaluate(System const& S,
     // enclosures are still enclosures, of a function that may jump inside the box, and nothing
     // is concluded from them.  (The center is in the box, so its evaluation meets no cut the
     // box's does not.)
-    if (S.IntervalEvaluationMetBranchCut())
+    if constexpr (family_has_branch_cut_operations<IntervalT>)
     {
-        result.undecided_due_to_branch_cut = true;
-        return result;
+        if (S.IntervalEvaluationMetBranchCut())
+        {
+            result.undecided_due_to_branch_cut = true;
+            return result;
+        }
     }
 
     // Y * JF(X) is the one step that costs n^3 interval operations, and it is handed to the
@@ -428,6 +462,7 @@ KrawczykResult<IntervalT> Krawczyk(System const& S,
     const scoped_thread_precision restore_precision_on_exit(ThreadPrecision());
 
     krawczyk_detail::RequireCertifiableSystem(S, box.size());
+    krawczyk_detail::RequireEvaluableSystem<IntervalT>(S);
     const Eigen::Index n = box.size();
     if (center.size() != n)
     {
@@ -495,13 +530,15 @@ KrawczykResult<IntervalT> Krawczyk(System const& S, Vec<IntervalT> const& box)
     const scoped_thread_precision restore_precision_on_exit(ThreadPrecision());
 
     krawczyk_detail::RequireCertifiableSystem(S, box.size());
+    krawczyk_detail::RequireEvaluableSystem<IntervalT>(S);
     const Eigen::Index n = box.size();
 
     if (!krawczyk_detail::AllFinite(box))
         return krawczyk_detail::NothingEvaluated<IntervalT>();
 
     const unsigned digits = krawczyk_detail::LargestPrecision(box);
-    SetThreadPrecision(digits);
+    if constexpr (CarriesPrecision<IntervalT>::value)
+        SetThreadPrecision(digits);
 
     // The exact midpoint is the center, and it is in the box.  The point the Jacobian is inverted
     // at is the midpoint at the working precision: the system takes its precision from the point,
@@ -529,6 +566,76 @@ KrawczykResult<IntervalT> Krawczyk(System const& S, Vec<IntervalT> const& box)
     }
 
     return krawczyk_detail::Evaluate(S, box, center, Y);
+}
+
+
+/**
+\brief The Krawczyk test of a multiprecision box, carried out in double interval arithmetic.
+
+The box is rounded outward to a box \f$X'\f$ of double intervals, which contains it, and the test
+of \f$X'\f$ is run over the double intervals (`complex_iv_dbl`), with the customary center and
+matrix.  What that proves about the box \f$X\f$ that was handed in:
+
+- <b>NoRoot</b> for \f$X'\f$ is NoRoot for \f$X\f$, a part of it.
+- <b>UniqueRoot</b> for \f$X'\f$ says \f$X'\f$ holds exactly one root, and that root is in the
+  image \f$K(X')\f$.  If the image, enclosed in multiprecision, lies in \f$X\f$, the root is in
+  \f$X\f$, and \f$X\f$ holds no other because \f$X'\f$ does not: UniqueRoot for \f$X\f$.  If the image
+  does not lie in \f$X\f$ the root may be in \f$X'\f$ outside \f$X\f$, and the verdict is Undecided.
+- Anything else is Undecided.
+
+Nothing here needs a double box to be exactly the multiprecision one.  A verdict of Undecided
+says only that double precision did not decide: the multiprecision test of the same box may.
+
+\param S the system.  Square, without a path variable.
+\param box the box \f$X\f$, one multiprecision complex interval per variable.
+\return the verdict about \p box; the image \f$K(X')\f$ enclosed in multiprecision intervals at the
+    largest precision among the coordinates of \p box, which holds every root of \p box; and the
+    contraction bound of the double test.  Undecided, with nothing evaluated, when the box is not
+    finite, when a coordinate is too large for a double, and when the system has an operation the
+    double intervals lack (System::HasTranscendentalOperation).  \c undecided_due_to_branch_cut is
+    never set.
+\throws std::runtime_error if the system is not square, or has a path variable or no variables,
+    or if the box has the wrong number of coordinates.
+*/
+inline KrawczykResult<complex_iv_mp> KrawczykInDouble(System const& S, Vec<complex_iv_mp> const& box)
+{
+    const scoped_thread_precision restore_precision_on_exit(ThreadPrecision());
+
+    krawczyk_detail::RequireCertifiableSystem(S, box.size());
+    KrawczykResult<complex_iv_mp> result = krawczyk_detail::NothingEvaluated<complex_iv_mp>();
+    const Eigen::Index n = box.size();
+    if (!krawczyk_detail::AllFinite(box) || S.HasTranscendentalOperation())
+        return result;
+
+    const unsigned digits = krawczyk_detail::LargestPrecision(box);
+    SetThreadPrecision(digits);
+
+    Vec<complex_iv_dbl> box_in_double(n);
+    for (Eigen::Index ii = 0; ii < n; ++ii)
+        box_in_double(ii) = complex_iv_dbl(box(ii));        // outward: contains box(ii)
+    if (!krawczyk_detail::AllFinite(box_in_double))
+        return result;
+
+    const KrawczykResult<complex_iv_dbl> in_double = Krawczyk(S, box_in_double);
+
+    result.code = in_double.code;
+    result.contraction_bound = real_mp(in_double.contraction_bound);
+    result.image.resize(in_double.image.size());
+    for (Eigen::Index ii = 0; ii < in_double.image.size(); ++ii)
+        result.image(ii) = EncloseInMultiprecision(in_double.image(ii), digits);    // contains the double image
+
+    if (in_double.verdict == KrawczykVerdict::NoRoot)
+        result.verdict = KrawczykVerdict::NoRoot;
+    else if (in_double.verdict == KrawczykVerdict::UniqueRoot)
+    {
+        bool image_in_box = true;
+        for (Eigen::Index ii = 0; ii < n; ++ii)
+            if (!contains(box(ii), result.image(ii)))
+                image_in_box = false;
+        if (image_in_box)
+            result.verdict = KrawczykVerdict::UniqueRoot;
+    }
+    return result;
 }
 
 } // namespace algorithm

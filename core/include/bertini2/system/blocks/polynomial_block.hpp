@@ -149,6 +149,19 @@ public:
                                    "compiled; ask the System, which differentiates first");
         return slp_.Program()->HasBranchCutOperation();
     }
+    /// \brief Query whether the block's program has an operation outside the field operations: a
+    /// general power, an exponential, a logarithm, a square root or a trigonometric function,
+    /// among its constants included (SLPProgram::HasTranscendentalOperation).  The double interval
+    /// types evaluate a block only when this is false.  Reads the compiled program, as
+    /// HasBranchCutOperation does.
+    /// \throws std::logic_error if the block has not been differentiated.
+    bool HasTranscendentalOperation() const
+    {
+        if (!is_differentiated_)
+            throw std::logic_error("PolynomialBlock::HasTranscendentalOperation asked of a block whose program is not "
+                                   "compiled; ask the System, which differentiates first");
+        return slp_.Program()->HasTranscendentalOperation();
+    }
     /// \brief Query whether the block's evaluation over intervals, the one whose enclosures it
     /// holds, met a branch cut (SLPProgram::IntervalEvaluationMetBranchCut).  A block without
     /// functions has nothing that could.

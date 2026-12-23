@@ -717,6 +717,12 @@ template <> struct IsInterval<real_iv_dbl> : std::true_type {};
 /// \brief `complex_iv_dbl` is an interval type.
 template <> struct IsInterval<complex_iv_dbl> : std::true_type {};
 
+/// \brief A double interval has a double's precision, fixed.
+template <> struct CarriesPrecision<real_iv_dbl> : std::false_type {};
+
+/// \brief A double rectangle has a double's precision, fixed.
+template <> struct CarriesPrecision<complex_iv_dbl> : std::false_type {};
+
 /// \brief Numeric traits for the real double interval type.
 template <> struct NumTraits<real_iv_dbl>
 {
