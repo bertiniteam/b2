@@ -206,4 +206,3 @@ def test_a_power_is_differentiated_in_its_exponent_as_well_as_its_base(make, nam
         down[k] = down[k] - h
         difference = (system.eval(up)[0] - system.eval(down)[0]) / (h + h)
         assert abs(jacobian[0, k] - difference) < bertini.real_mp("1e-30"), name
-

@@ -366,11 +366,11 @@ class KrawczykResult:
         otherwise.  ``Success`` says that nothing went wrong, not that the operator was evaluated:
         for a box or a center that is not finite it was not, and ``image`` is empty.
     is_blocked_by_branch_cut : bool
-        Whether the test stopped because the box meets a branch cut of the system: somewhere over
-        the box, what a ``log``, a ``sqrt``, a power or an inverse trigonometric function is
-        applied to reaches that function's cut.  The system is then not known to be analytic on
-        the box, the verdict is ``Undecided`` and ``image`` is empty.  A smaller box, or one away
-        from the cut, may not be blocked.
+        Whether the box meets a branch cut of the system: somewhere over the box, what a ``log``,
+        a ``sqrt``, a power or an inverse trigonometric function is applied to reaches that
+        function's cut, as far as its enclosure can tell.  The system is then not known to be
+        analytic on the box, the verdict is ``Undecided`` and ``image`` is empty.  A smaller box,
+        or one away from the cut, may not be blocked.
     """
 
     def __init__(self, verdict, image, contraction_bound, code, is_blocked_by_branch_cut=False):

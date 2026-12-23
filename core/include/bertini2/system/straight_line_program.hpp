@@ -808,6 +808,12 @@ namespace bertini {
             }
         }
 
+        /// \brief Whether the program's last evaluation, one over intervals, met a branch cut
+        /// (SLPProgram::IntervalEvaluationMetBranchCut).
+        /// \throws std::logic_error if the outputs in memory are not those of an evaluation over
+        ///     intervals.
+        bool IntervalEvaluationMetBranchCut() const { return program_->IntervalEvaluationMetBranchCut(memory_); }
+
         /**
         \brief copies the values of the time derivatives into your given vector
 
@@ -818,12 +824,6 @@ namespace bertini {
         the function will automatically resize your vector for you to be the correct size
 
          */
-
-        /// \brief Whether the program's last evaluation, one over intervals, met a branch cut
-        /// (SLPProgram::IntervalEvaluationMetBranchCut).
-        /// \throws std::logic_error if the outputs in memory are not those of an evaluation over
-        ///     intervals.
-        bool IntervalEvaluationMetBranchCut() const { return program_->IntervalEvaluationMetBranchCut(memory_); }
 
         template<typename NumT>
         void GetTimeDerivInPlace(Eigen::Ref<Vec<NumT>> result) const{

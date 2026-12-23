@@ -567,7 +567,6 @@ def test_the_test_runs_at_the_precision_of_the_box(precision):
 
 
 def test_new_numbers_are_at_the_callers_precision_after_a_test_at_another_precision():
-    # the evaluation at the precision of the box moves the precision new numbers are made at
     s = square_minus_three()
     before = bertini.default_precision()
     high = interval.precision(np.array(PLUS), before + 40)
@@ -578,20 +577,17 @@ def test_new_numbers_are_at_the_callers_precision_after_a_test_at_another_precis
     assert bertini.default_precision() == before
 
 
-def test_a_system_first_compiled_by_the_test_leaves_the_default_precision_alone():
-    # A plain evaluation at 70 digits leaves new numbers at 70 and the default where it was (that
-    # is how System.eval behaves).  A system that has never been evaluated is compiled by its first
-    # use, and compiling sets the default to the precision in force: the test must put it back.
+def test_a_system_first_compiled_by_the_test_leaves_the_precision_alone():
+    # A system that has never been evaluated is compiled by its first use.  Whether that first use
+    # is a test at the precision in force or at another, with the matrix computed or supplied, the
+    # default precision and the precision of new numbers are as they were.
     before = bertini.default_precision()
     high = interval.precision(np.array(PLUS), before + 40)
-    square_minus_three().eval(high)
-    assert complex_mp("1.5", "0").precision == before + 40      # the state the test is entered in
-    assert bertini.default_precision() == before
-
-    fresh = square_minus_three()
-    assert krawczyk(fresh, PLUS).is_certified_unique_root
-    assert bertini.default_precision() == before
-    assert complex_mp("1.5", "0").precision == before + 40      # as the caller had it
+    for the_box in (PLUS, high):
+        assert krawczyk(square_minus_three(), the_box).is_certified_unique_root
+        assert (bertini.default_precision(), complex_mp("1.5", "0").precision) == (before, before)
+        krawczyk(square_minus_three(), the_box, center=[1.734375], Y=[[0.2890625]])
+        assert (bertini.default_precision(), complex_mp("1.5", "0").precision) == (before, before)
 
 
 def test_the_same_test_twice_gives_the_same_box_bit_for_bit():

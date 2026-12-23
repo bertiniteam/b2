@@ -225,12 +225,14 @@ def test_a_patched_system_encloses():
     for inside in (np.array([complex_mp("1.25", "0.375")] * n),
                    np.array([complex_mp("1.2505", "0.3745"), complex_mp("1.2495", "0.3755"), complex_mp("1.2509", "0.3759")])):
         assert interval.contains(F, sys.eval(inside)).all()
-        assert interval.contains(DF, sys.eval_jacobian(inside)).all()
-
-    # the patch's row of the Jacobian is its coefficients: single points, the same at any precision
+        at_point = sys.eval_jacobian(inside)
+        assert interval.contains(DF[:n - 1], at_point[:n - 1]).all()
+        # The patch's row of the Jacobian is its coefficients exactly as stored, each a single
+        # point; the 90-digit evaluation holds them rounded to 90 digits.
+        for exact, rounded in zip(DF[n - 1], at_point[n - 1]):
+            assert exact.is_exact()
+            assert abs(interval.mid(exact) - rounded) < real_mp("1e-80")
     bertini.default_precision(30)
-    patch_row = DF[n - 1]
-    assert all(entry.is_exact() for entry in patch_row)
 
 
 def test_a_quotient_by_a_box_containing_zero_comes_back_not_finite():
