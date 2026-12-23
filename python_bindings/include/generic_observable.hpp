@@ -33,6 +33,21 @@ class ObservableVisitor : public def_visitor<ObservableVisitor<ObsT>>
 {
     friend class ::boost::python::def_visitor_access;
 
+    // An owning pointer to a Python observer.  It has to own the Python object, whose Observe() is
+    // what runs.  The pointer Boost.Python makes does that too, but lets go without the GIL, and
+    // an observer that unsubscribes lets go during a solve, when the GIL is released (#584).
+    static std::shared_ptr<AnyObserver> OwnedWithTheGIL(object const& obs, AnyObserver* observer)
+    {
+        PyObject* const python_object = boost::python::incref(obs.ptr());
+        return std::shared_ptr<AnyObserver>(observer, [python_object](AnyObserver*)
+        {
+            if (!Py_IsInitialized())
+                return;   // the interpreter has gone, and the object with it
+            ScopedGILAcquire acquire_gil;
+            Py_DECREF(python_object);
+        });
+    }
+
     static void AddObserver(object& obj, object& obs)
     {
         ObsT& self=extract<ObsT&>(obj)();
@@ -43,7 +58,7 @@ class ObservableVisitor : public def_visitor<ObservableVisitor<ObsT>>
         // that isn't held by a shared_ptr.
         extract<std::shared_ptr<AnyObserver>> as_shared(obs);
         if (as_shared.check())
-            self.AddObserver(as_shared());
+            self.AddObserver(OwnedWithTheGIL(obs, as_shared().get()));
         else
         {
             AnyObserver& observer=extract<AnyObserver&>(obs)();
