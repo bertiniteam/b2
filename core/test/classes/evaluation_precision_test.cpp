@@ -351,6 +351,27 @@ BOOST_AUTO_TEST_CASE(newton_refinement_works_at_the_precision_of_its_point_and_l
     bertini::DefaultPrecision(ambient_digits);
 }
 
+BOOST_AUTO_TEST_CASE(newton_refinement_returns_the_same_point_whatever_the_precision_in_force)
+{
+    // The same system and the same 70-digit start under 20, 30, 70 and 200 digits in force: the
+    // refined point is the same number, bit for bit.
+    std::vector<Vec<complex_mp>> points;
+    for (unsigned in_force : {20u, 30u, 70u, 200u})
+    {
+        bertini::DefaultPrecision(in_force);
+        const System sys = Parse("function f1, f2; variable_group x, y; f1 = x^2 + 3*y^2 - 47/10; f2 = x*y - 1/3;");
+        Vec<complex_mp> start(2);
+        start(0) = mid(complex_iv_mp(real_iv_mp(bertini::mpq_rational(21, 10), point_digits)));
+        start(1) = mid(complex_iv_mp(real_iv_mp(bertini::mpq_rational(1, 6), point_digits)));
+        const auto refined = bertini::algorithm::NewtonRefine(sys, start, bertini::NumErrorT(1e-60), 20u);
+        BOOST_CHECK(refined.code == bertini::SuccessCode::Success);
+        points.push_back(refined.point);
+    }
+    bertini::DefaultPrecision(ambient_digits);
+    for (size_t k = 1; k < points.size(); ++k)
+        BOOST_CHECK_MESSAGE(SameBits(points[0], points[k]), "the refined point differs under precision " << k);
+}
+
 BOOST_AUTO_TEST_CASE(a_system_first_used_on_another_thread)
 {
     // A worker thread compiles and evaluates a system the main thread built.  The main thread's

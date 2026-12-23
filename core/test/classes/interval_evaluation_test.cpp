@@ -1151,6 +1151,46 @@ BOOST_AUTO_TEST_CASE(a_products_of_linears_block_encloses_values_and_jacobian)
     BOOST_CHECK_EQUAL(misses, 0u);
 }
 
+BOOST_AUTO_TEST_CASE(the_interval_factors_of_a_product_are_the_stored_coefficients_not_rounded)
+{
+    // f = ((1/3) x + y + 1)(x - (1/7) y + 2), with 1/3 and 1/7 held at 100 digits: neither is the
+    // number its rounding to the working precision is, and the enclosure must be of the product
+    // as stored.
+    using bertini::node::Variable;
+    bertini::DefaultPrecision(100);
+    const complex_mp third = complex_mp(real_mp(1) / real_mp(3)), seventh = complex_mp(real_mp(1) / real_mp(7));
+    bertini::DefaultPrecision(working_digits);
+    BOOST_REQUIRE_EQUAL(third.precision(), 100u);
+
+    System sys;
+    sys.AddVariableGroup(VariableGroup{Variable::Make("x"), Variable::Make("y")});
+    Mat<complex_mp> factors(2, 3);
+    factors << third,         complex_mp(1), complex_mp(1),
+               complex_mp(1), -seventh,      complex_mp(2);
+    sys.AddBlock(bertini::blocks::ProductsOfLinearsBlock(2, std::vector<Mat<complex_mp>>{factors}));
+
+    // a box that is one point: the enclosure is then narrow enough to tell the stored
+    // coefficients from their rounding, which differ in the thirtieth digit
+    const Qi x = x_box.Point(1, 1, 2), y = y_box.Point(1, 1, 2);
+    Vec<complex_iv_mp> point_box(2);
+    point_box << x_box.Interval(), y_box.Interval();
+    point_box(0) = complex_iv_mp(mid(point_box(0)));
+    point_box(1) = complex_iv_mp(mid(point_box(1)));
+    for (unsigned digits : {working_digits, 80u})
+    {
+        Vec<complex_iv_mp> box = point_box;
+        Precision(box(0), digits);
+        Precision(box(1), digits);
+        const Vec<complex_iv_mp> F = sys.Eval(box);
+        const Mat<complex_iv_mp> J = sys.Jacobian(box);
+        const Qi L0 = Exact(third) * x + y + Q(1), L1 = x - Exact(seventh) * y + Q(2);
+        BOOST_CHECK_MESSAGE(Encloses(F(0), L0 * L1), "at " << digits << " digits");
+        BOOST_CHECK_MESSAGE(Encloses(J(0, 0), Exact(third) * L1 + L0), "at " << digits << " digits");
+        BOOST_CHECK_MESSAGE(Encloses(J(0, 1), L1 - Exact(seventh) * L0), "at " << digits << " digits");
+        BOOST_CHECK(NarrowerThan(F(0), 1e-25));
+    }
+}
+
 BOOST_AUTO_TEST_CASE(a_total_degree_start_system_encloses_at_one_of_its_start_points)
 {
     // A start system is products of linears with random coefficients.  Over a small box around
