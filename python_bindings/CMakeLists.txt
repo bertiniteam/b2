@@ -143,6 +143,7 @@ set(PYBERTINI_HEADERS
     include/tracker_export.hpp
     include/endgame_export.hpp
     include/parser_export.hpp
+    include/error_export.hpp
     include/generic_observer.hpp
     include/generic_observable.hpp
     include/tracker_observers.hpp
@@ -179,6 +180,7 @@ set(PYBERTINI_SOURCES
     src/system_export.cpp
     src/parser_export.cpp
     src/generic_observable.cpp
+    src/error_export.cpp
     src/generic_observer.cpp
     src/tracker_observers.cpp
     src/endgame_observers.cpp

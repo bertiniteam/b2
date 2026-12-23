@@ -66,6 +66,7 @@ block operand is a shared follow-up with BlendBlock).
 #include <boost/serialization/split_member.hpp>
 
 #include "bertini2/num_traits.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/eigen_extensions.hpp"
 #include "bertini2/function_tree.hpp"
 #include "bertini2/function_tree/reintern.hpp"
@@ -226,7 +227,7 @@ public:
     void RestoreHomogenization(std::vector<Var> hom_vars)
     {
         if (hom_vars.size() != num_groups_)
-            throw std::invalid_argument("RandomizationBlock: " + std::to_string(hom_vars.size())
+            throw InvalidArgument("RandomizationBlock: " + std::to_string(hom_vars.size())
                 + " homogenizing variables for " + std::to_string(num_groups_) + " variable groups");
         hom_vars_ = std::move(hom_vars);
         homogenized_ = true;

@@ -30,6 +30,7 @@
 
 
 #include "bertini2/num_traits.hpp"
+#include "bertini2/common/error.hpp"
 
 #include <boost/serialization/complex.hpp>
 #include <boost/serialization/array.hpp>
@@ -339,7 +340,7 @@ namespace bertini {
     unsigned Precision(Eigen::MatrixBase<Derived> const & v)
     {
         if (IsEmpty(v))
-            throw std::runtime_error("getting precision of empty object");
+            throw InvalidArgument("getting precision of empty object");
 
         return Precision(v(0,0));
     }
@@ -362,7 +363,7 @@ namespace bertini {
                 {
                     std::stringstream ss;
                     ss << "non-uniform precision in object! (" << a << "!=" << Precision(v(jj,ii)) <<   ") at position " << jj << "," << ii;
-                    throw std::runtime_error(ss.str());
+                    throw InvalidArgument(ss.str());
                 }
             }
         return a;

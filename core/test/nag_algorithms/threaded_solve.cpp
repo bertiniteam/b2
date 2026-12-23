@@ -258,6 +258,14 @@ BOOST_AUTO_TEST_CASE(which_errors_are_numerical)
     BOOST_CHECK(IsNumericalError(std::underflow_error("")));
     BOOST_CHECK(IsNumericalError(std::range_error("")));
     BOOST_CHECK(IsNumericalError(std::domain_error("")));
+    BOOST_CHECK(IsNumericalError(bertini::NumericalError("")));
+    BOOST_CHECK(!IsNumericalError(bertini::Error("")));
+    BOOST_CHECK(!IsNumericalError(bertini::InvalidArgument("")));
+    BOOST_CHECK(!IsNumericalError(bertini::InvalidOperation("")));
+    BOOST_CHECK(!IsNumericalError(bertini::UnsuitableSystem("")));
+    BOOST_CHECK(!IsNumericalError(bertini::ParseError("")));
+    BOOST_CHECK(!IsNumericalError(bertini::NotSupported("")));
+    BOOST_CHECK(!IsNumericalError(bertini::InternalError("")));
     BOOST_CHECK(!IsNumericalError(std::runtime_error("")));
     BOOST_CHECK(!IsNumericalError(std::logic_error("")));
     BOOST_CHECK(!IsNumericalError(std::invalid_argument("")));

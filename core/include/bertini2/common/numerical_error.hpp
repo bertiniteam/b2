@@ -36,6 +36,8 @@
 
 #include <boost/math/policies/error_handling.hpp>
 
+#include "bertini2/common/error.hpp"
+
 namespace bertini {
 
 /**
@@ -43,15 +45,15 @@ namespace bertini {
 by zero, an argument outside a function's domain, or a result that could not be evaluated or rounded.
 
 Such an error belongs to the numbers it happened to, so in a solve it fails one path.  Every other
-exception is about the program, and ends the solve.  A plain std::runtime_error is not numerical:
-b2 throws those for misuse and broken invariants.
+exception is about the program, and ends the solve; so do the other types in common/error.hpp.
 
 \param e The exception.
-\return True for the arithmetic exceptions of the standard library, Boost.Math and Boost.Multiprecision.
+\return True for bertini::NumericalError and for the arithmetic exceptions of the standard library, Boost.Math and Boost.Multiprecision.
 */
 inline bool IsNumericalError(std::exception const& e)
 {
-    return dynamic_cast<std::overflow_error const*>(&e)
+    return dynamic_cast<NumericalError const*>(&e)
+        || dynamic_cast<std::overflow_error const*>(&e)
         || dynamic_cast<std::underflow_error const*>(&e)
         || dynamic_cast<std::range_error const*>(&e)
         || dynamic_cast<std::domain_error const*>(&e)

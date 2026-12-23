@@ -78,6 +78,10 @@ is_distinct_up_to = multiprec.is_distinct_up_to   # tolerance point-inequality, 
 # stopping a solve: Ctrl-C does this and raises KeyboardInterrupt; these do it programmatically
 from ._pybertini import request_stop, clear_stop_request, stop_requested
 
+# what bertini raises, one class for each thing you can do about it
+from ._pybertini import (Error, InvalidArgument, InvalidOperation, UnsuitableSystem, ParseError,
+                         NotSupported, InternalError, NumericalError, IncompatibleObserver)
+
 # the multiprecision number types, hoisted to the top level (they also live in bertini.multiprec)
 from .multiprec import complex_mp, real_mp, int_mp, rational_mp
 
@@ -195,6 +199,8 @@ __all__ = ['solve','save','load','annotate','solutions_of','provenance','recordi
            'complex_mp','real_mp','int_mp','rational_mp',
            'nag_algorithm','default_precision','max_precision','precision','is_distinct_up_to',
            'request_stop','clear_stop_request','stop_requested','ProgressReport',
+           'Error','InvalidArgument','InvalidOperation','UnsuitableSystem','ParseError',
+           'NotSupported','InternalError','NumericalError','IncompatibleObserver',
            'real','imag','conj','arg','norm','is_real',
            'tracking','endgame','logging','symbolics','parse','multiprec','random','parallel',
            'operators',

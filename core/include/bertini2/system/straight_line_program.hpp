@@ -49,6 +49,7 @@ the historical API unchanged.
 #include <tuple>
 
 #include "bertini2/mpfr_complex.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/mpfr_extensions.hpp"
 #include "bertini2/eigen_extensions.hpp"
 #include "bertini2/function_tree/forward_declares.hpp"
@@ -993,7 +994,7 @@ namespace bertini {
             }
 
             if (!this->HavePathVariable())
-                throw std::runtime_error("calling Eval with path variable, but this StraightLineProgram doesn't have one.");
+                throw InvalidOperation("calling Eval with path variable, but this StraightLineProgram doesn't have one.");
             // then actually copy the path variable into where it goes in memory
 
             auto& slot = memory_.Get<ComplexT>()[program_->input_locations_.Time];

@@ -29,6 +29,7 @@ commit, or the round trip (digest equality) breaks loudly.
 */
 
 #include "bertini2/system/system.hpp"
+#include "bertini2/common/error.hpp"
 
 #include "bertini2/function_tree/canonical.hpp"
 #include "bertini2/function_tree/canonical_decoding.hpp"
@@ -54,7 +55,7 @@ namespace {
             case node::MonomialOrder::RevLex: return "RevLex";
             case node::MonomialOrder::GrevLex: return "GrevLex";
         }
-        throw std::runtime_error("unencodable MonomialOrder");
+        throw InternalError("unencodable MonomialOrder");
     }
 
     VariableGroupType GroupTypeOf(std::string const& tag, DecodingCursor const& cur)
@@ -174,7 +175,7 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
     auto const version = cur.ReadUnsigned();
     std::string const version_token = "b2sysenc/" + std::to_string(version);
     if (version_token != SystemEncodingVersion)
-        throw std::runtime_error("canonical encoding: version " + version_token
+        throw ParseError("canonical encoding: version " + version_token
             + " is not readable by this build, which reads " + SystemEncodingVersion);
     cur.Expect(" order=");
     auto const order = cur.ReadWord();
@@ -188,7 +189,7 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
         auto const session_canon = node::CanonicalizeByDefault() ? 1u : 0u;
         auto const session_fold = node::PowerFoldByDefault() ? 1u : 0u;
         if (order != session_order || canon != session_canon || powerfold != session_fold)
-            throw std::runtime_error("canonical encoding: written under canonicalization settings order="
+            throw InvalidOperation("canonical encoding: written under canonicalization settings order="
                 + order + " canon=" + std::to_string(canon) + " powerfold=" + std::to_string(powerfold)
                 + ", but this session uses order=" + session_order + " canon=" + std::to_string(session_canon)
                 + " powerfold=" + std::to_string(session_fold)
@@ -340,7 +341,10 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
                 factors.push_back(ReadComplexMatrix(cur));
             }
             cur.Expect(")\n");
-            blocks_.emplace_back(blocks::ProductsOfLinearsBlock(static_cast<size_t>(num_vars), std::move(factors)));
+            // the encoding does not say whether the block was homogenized; its width does
+            bool const homogenized = !factors.empty()
+                && static_cast<unsigned long long>(factors.front().cols()) == num_vars;
+            blocks_.emplace_back(blocks::ProductsOfLinearsBlock(static_cast<size_t>(num_vars), std::move(factors), homogenized));
         }
         else if (kind == "randomization")
         {

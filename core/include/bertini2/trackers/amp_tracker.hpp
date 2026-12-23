@@ -36,6 +36,7 @@
 #pragma once
 
 #include "bertini2/trackers/base_tracker.hpp"
+#include "bertini2/common/numerical_error.hpp"
 
 
 namespace bertini{
@@ -287,7 +288,7 @@ namespace bertini{
                 minimizer_routine(p);
 
             if (minimizing_precision==0){
-                throw std::runtime_error("MinimizeTrackingCost failed to find a suitable stepsize and precision");
+                throw NumericalError("MinimizeTrackingCost failed to find a suitable stepsize and precision");
             }
 
             new_precision = minimizing_precision; // copy the computed value
@@ -923,7 +924,9 @@ namespace bertini{
                                 DigitsB<ComplexT>(), // RAW digits_B (=P0) for the stepsize relation, per B1 minimize_cost
                                 N,
                                 predictor_order_);
-                } catch (std::runtime_error const&) {
+                } catch (std::exception const& e) {
+                    if (!IsNumericalError(e))
+                        throw;
                     return SuccessCode::FailedToSelectPrecisionAndStepsize;
                 }
 
@@ -1048,7 +1051,9 @@ namespace bertini{
                                 digits_B,
                                 N,
                                 predictor_order_);
-                    } catch (std::runtime_error const&) {
+                    } catch (std::exception const& e) {
+                        if (!IsNumericalError(e))
+                            throw;
                         return SuccessCode::FailedToSelectPrecisionAndStepsize;
                     }
 

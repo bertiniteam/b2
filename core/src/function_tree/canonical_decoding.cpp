@@ -28,6 +28,7 @@ new kind, this reader must learn it in the same commit.
 */
 
 #include "bertini2/function_tree/canonical_decoding.hpp"
+#include "bertini2/common/error.hpp"
 
 #include "bertini2/function_tree.hpp"
 
@@ -132,7 +133,7 @@ void DecodingCursor::Fail(std::string const& what) const
     std::ostringstream msg;
     msg << "canonical encoding: " << what << " at byte " << pos_
         << " (near \"" << snippet << "\")";
-    throw std::runtime_error(msg.str());
+    throw ParseError(msg.str());
 }
 
 

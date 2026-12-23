@@ -34,6 +34,7 @@
 #include <map>
 
 #include "bertini2/io/parsing/qi_files.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/system/system.hpp"
 #include "bertini2/io/parsing/function_rules.hpp"
 
@@ -411,7 +412,7 @@ namespace bertini {
                 void AddPathVariableChecked(System& s, Var const& v)
                 {
                     if (have_path_variable_declaration_)
-                        throw std::runtime_error(
+                        throw ParseError(
                             "[SystemParser] more than one `pathvariable` declared: a system has "
                             "exactly one path variable.  Declare only the one you mean.");
                     have_path_variable_declaration_ = true;
@@ -445,7 +446,7 @@ namespace bertini {
                 {
                     auto const found = definitions_.find(name);
                     if (found == definitions_.end())
-                        throw std::runtime_error(
+                        throw ParseError(
                             "[SystemParser] " + kind + " `" + name + "` was declared but never defined.  "
                             "Every declared name needs a defining line, as in `" + name + " = ...;`.");
                     return found->second;

@@ -111,7 +111,7 @@ returning garbage:
     try:
         ZeroDimSolver(sys, mptype='adaptive')
         raise AssertionError("expected ZeroDimSolver to refuse an under-determined system")
-    except RuntimeError as e:
+    except bertini.UnsuitableSystem as e:
         assert 'under-determined' in str(e)
 
 The same refusal protects you from a subtler case: a system that is square *by equation count* but

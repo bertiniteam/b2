@@ -29,6 +29,7 @@
 #define BERTINI_DETAIL_VISITABLE_HPP
 
 #include "bertini2/detail/visitor.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/detail/events.hpp"
 
 namespace bertini{
@@ -62,7 +63,7 @@ namespace bertini{
             {
                 std::stringstream err_msg;
                 err_msg << "unknown visitor: " << a << " of type " << typeid(VisitedT).name() << ".  Make sure you've added it in all three places!  two in the class definition (type inheritance listing as visiting, and virtual function declaration), and one in cpp source (function definition)." << std::endl;
-                throw std::runtime_error(err_msg.str());
+                throw InternalError(err_msg.str());
             }
         };
         /**

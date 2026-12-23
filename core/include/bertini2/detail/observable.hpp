@@ -45,6 +45,8 @@
 
 #include <boost/core/demangle.hpp>
 
+#include "bertini2/common/error.hpp"
+
 namespace bertini{
 
     /**
@@ -52,9 +54,9 @@ namespace bertini{
 
     The Python bindings translate this to a TypeError.
     */
-    struct IncompatibleObserver : public std::runtime_error
+    struct IncompatibleObserver : public Error
     {
-        using std::runtime_error::runtime_error;
+        using Error::Error;
     };
 
     /**

@@ -23,6 +23,7 @@
 #include <type_traits>
 
 #include "bertini2/system/system.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/system/slice.hpp"   // for System::Slices() (needs the full Slice type)
 #include "bertini2/function_tree/find.hpp"
 #include "bertini2/function_tree/canonical_encoding.hpp"  // exact-value identity (issue #391)
@@ -191,7 +192,7 @@ namespace bertini
     void RefuseIfNothingWouldRemain(size_t num_auxiliary, size_t num_coordinates)
     {
         if (num_coordinates > 0 && num_auxiliary >= num_coordinates)
-            throw std::runtime_error("refusing to make every coordinate auxiliary: a point with "
+            throw InvalidArgument("refusing to make every coordinate auxiliary: a point with "
                                      "nothing to judge would be unconditionally finite and real, "
                                      "which is not a verdict this library should render");
     }
@@ -430,10 +431,10 @@ namespace bertini
         for (const auto& curr_var_gp : hom_variable_groups_)
             for (auto const& b : blocks_)
                 if (!std::visit([&](auto const& blk){ return blk.IsHomogeneous(curr_var_gp); }, b))
-                    throw std::runtime_error("inhomogeneous function, with homogeneous variable group");
+                    throw UnsuitableSystem("inhomogeneous function, with homogeneous variable group");
 
         if (!IsPolynomial())
-            throw std::runtime_error("trying to homogenize a non-polynomial system.");
+            throw UnsuitableSystem("trying to homogenize a non-polynomial system.");
 
         // A blend's operands are shared_ptr<const System>: fixed at construction and not ours to
         // homogenize (ADR-0020, ADR-0026).  BlendBlock::Homogenize is therefore a no-op -- which
@@ -444,7 +445,7 @@ namespace bertini
         // and say where homogenizing actually belongs.
         for (auto const& b : blocks_)
             if (std::holds_alternative<blocks::BlendBlock<System>>(b))
-                throw std::runtime_error("trying to homogenize a system that contains a blend "
+                throw InvalidOperation("trying to homogenize a system that contains a blend "
                     "block (a homotopy).  A blend's operand systems are fixed when it is built and "
                     "cannot be homogenized afterwards, so homogenizing this system would convert "
                     "its other blocks and leave the blend describing different variables.  "
@@ -455,7 +456,7 @@ namespace bertini
         bool already_had_homvars = NumHomVariables()!=0;
 
         if (already_had_homvars && NumHomVariables()!=NumVariableGroups())
-            throw std::runtime_error("size mismatch on number of homogenizing variables and number of variable groups");
+            throw InvalidOperation("size mismatch on number of homogenizing variables and number of variable groups");
 
         // idempotency: homogenizing an already-homogenized system must be a no-op.
         // without this, a second call re-homogenizes each function with respect to
@@ -533,16 +534,16 @@ namespace bertini
         for (const auto& curr_var_gp : hom_variable_groups_)
             for (auto const& b : blocks_)
                 if (!std::visit([&](auto const& blk){ return blk.IsHomogeneous(curr_var_gp); }, b))
-                    throw std::runtime_error("inhomogeneous function, with homogeneous variable group");
+                    throw UnsuitableSystem("inhomogeneous function, with homogeneous variable group");
 
         if (!IsPolynomial())
-            throw std::runtime_error("trying to homogenize a non-polynomial system.");
+            throw UnsuitableSystem("trying to homogenize a non-polynomial system.");
 
         if (NumHomVariables()!=0)
-            throw std::runtime_error("Homogenize(provided homogenizing variables): system is already homogenized.");
+            throw InvalidOperation("Homogenize(provided homogenizing variables): system is already homogenized.");
 
         if (provided_hom_vars.size()!=NumVariableGroups())
-            throw std::runtime_error("Homogenize(provided homogenizing variables): need exactly one homogenizing variable per affine variable group.");
+            throw InvalidArgument("Homogenize(provided homogenizing variables): need exactly one homogenizing variable per affine variable group.");
 
         // snapshot the natural (affine) functions before homogenizing (see Homogenize()); must
         // precede the resize so the ordering does not yet include an empty homogenizing slot.
@@ -622,7 +623,7 @@ namespace bertini
 
         bool have_homvars = NumHomVariables()!=0;
         if (have_homvars && NumHomVariables()!=NumVariableGroups())
-            throw std::runtime_error("trying to check polynomiality on a partially-formed system.  mismatch between number of homogenizing variables, and number of variable groups");
+            throw InvalidOperation("trying to check polynomiality on a partially-formed system.  mismatch between number of homogenizing variables, and number of variable groups");
 
         auto all_blocks_polynomial = [&](VariableGroup const& tempvars) -> bool {
             for (auto const& b : blocks_)
@@ -853,7 +854,7 @@ namespace bertini
         // Auto-constructed homotopies avoid this via UniquePathVariableName; this is
         // the backstop for any caller (all homotopy builders funnel through here).
         if (v && VariableNameSet().count(v->name()))
-            throw std::runtime_error("System::AddPathVariable: path-variable name \"" + v->name()
+            throw InvalidArgument("System::AddPathVariable: path-variable name \"" + v->name()
                 + "\" collides with an existing system variable.  Choose a different name "
                   "(see UniquePathVariableName).");
         path_variable_ = v;
@@ -889,7 +890,7 @@ namespace bertini
     {
         bool have_homvars = NumHomVariables()>0;
         if (have_homvars && NumHomVariables() != NumVariableGroups())
-            throw std::runtime_error("mismatch between number of homogenizing variables, and number of affine variables groups.  unable to form variable vector in FIFO ordering.  you probably need to homogenize the system.");
+            throw InvalidOperation("mismatch between number of homogenizing variables, and number of affine variables groups.  unable to form variable vector in FIFO ordering.  you probably need to homogenize the system.");
 
 
 
@@ -926,7 +927,7 @@ namespace bertini
                 }
                 default:
                 {
-                    throw std::runtime_error("unacceptable VariableGroupType in FIFOVariableOrdering");
+                    throw InternalError("unacceptable VariableGroupType in FIFOVariableOrdering");
                 }
             }
         }
@@ -935,7 +936,7 @@ namespace bertini
         if (constructed_ordering.size()!=NumVariables()){
             std::stringstream err_msg;
             err_msg << "resulting constructed ordering has differing size (" << constructed_ordering.size() << ") from the number of variables in the problem (" << NumVariables() << ").";
-            throw std::runtime_error(err_msg.str());
+            throw InternalError(err_msg.str());
         }
 
         #endif
@@ -992,7 +993,7 @@ namespace bertini
     {
         bool have_homvars = NumHomVariables()>0;
         if (have_homvars && NumHomVariables() != NumVariableGroups())
-            throw std::runtime_error("mismatch between number of homogenizing variables, and number of affine variables groups.  unable to form variable vector in FIFO ordering.  you probably need to homogenize the system.");
+            throw InvalidOperation("mismatch between number of homogenizing variables, and number of affine variables groups.  unable to form variable vector in FIFO ordering.  you probably need to homogenize the system.");
 
         std::vector<unsigned> s;
 
@@ -1020,7 +1021,7 @@ namespace bertini
     {
         ThrowIfSealed("AutoPatch");
         if (!IsHomogeneous())
-            throw std::runtime_error("requesting to AutoPatch a system which is not homogenized.  Homogenize it first.");
+            throw InvalidOperation("requesting to AutoPatch a system which is not homogenized.  Homogenize it first.");
 
         patch_ = Patch(VariableGroupSizesFIFO());
 
@@ -1033,7 +1034,7 @@ namespace bertini
     {
         ThrowIfSealed("CopyPatches");
         if (!other.IsPatched())
-            throw std::runtime_error("trying to copy patch from unpatched other system.  may only copy patch from a system which is already patched.");
+            throw InvalidArgument("trying to copy patch from unpatched other system.  may only copy patch from a system which is already patched.");
 
         this->patch_ = other.patch_;
         is_patched_ = true;
@@ -1104,7 +1105,7 @@ namespace bertini
         // refusing clearly.  A degree bound exists in order to be multiplied, so a system that
         // has none must not be handed a number.  See issue #439.
         if (std::any_of(degs.begin(), degs.end(), [](int d){ return d < 0; }))
-            throw std::runtime_error("DegreeBound: this system has at least one function that is "
+            throw UnsuitableSystem("DegreeBound: this system has at least one function that is "
                 "not a polynomial, so it has no degree bound.  Adaptive precision is the usual "
                 "caller; track at fixed precision instead, or set the AMP bounds Phi and Psi "
                 "yourself.");
@@ -1192,7 +1193,7 @@ namespace bertini
                     // block is homogenized (the constant column has become a variable column)
                     const size_t n = b.NumVariables();
                     if (static_cast<size_t>(vars.size()) != n)
-                        throw std::runtime_error("ExpandToFunctionTree: products-of-linears variable count mismatch");
+                        throw InternalError("ExpandToFunctionTree: products-of-linears variable count mismatch");
                     const bool augmented = !b.IsHomogenized();
                     for (auto const& M : b.Factors())
                     {
@@ -1216,7 +1217,7 @@ namespace bertini
                     {
                         std::vector<Nd> fi = operands[i]->NaturalFunctionsAsNodes();
                         if (fi.size() < k)
-                            throw std::runtime_error("ExpandToFunctionTree: blend operand has too few functions");
+                            throw InternalError("ExpandToFunctionTree: blend operand has too few functions");
                         for (size_t j = 0; j < k; ++j)
                         {
                             Nd term = coeffs[i] * fi[j];
@@ -1268,7 +1269,7 @@ namespace bertini
                     auto const& M = b.Coefficients();
                     const size_t n = b.NumVariables();
                     if (static_cast<size_t>(vars.size()) != n)
-                        throw std::runtime_error("ExpandToFunctionTree: linear-forms variable count mismatch");
+                        throw InternalError("ExpandToFunctionTree: linear-forms variable count mismatch");
                     for (Eigen::Index r = 0; r < M.rows(); ++r)
                     {
                         if (b.IsHomogenized())
@@ -1292,7 +1293,7 @@ namespace bertini
                 }
                 else // any future block
                 {
-                    throw std::runtime_error("ExpandToFunctionTree: block type not yet supported");
+                    throw NotSupported("ExpandToFunctionTree: block type not yet supported");
                 }
             }, blk);
         }
@@ -1384,7 +1385,7 @@ namespace bertini
         const size_t n = static_cast<size_t>(coefficients.rows());
 
         if (static_cast<size_t>(coefficients.cols()) != N)
-            throw std::runtime_error("Randomize: coefficient matrix column count must equal the number of natural functions.");
+            throw InternalError("Randomize: coefficient matrix column count must equal the number of natural functions.");
 
         // Squaring up compensates degree differences by multiplying each combined function by a
         // power of the homogenizing variable, and that power is a difference of degrees.  A
@@ -1395,7 +1396,7 @@ namespace bertini
         // anything at all for an analytic system is an open question (issue #440); until it is
         // answered, refuse rather than compute something indefensible.
         if (!operand->IsPolynomial())
-            throw std::runtime_error("Randomize: this system has at least one function that is not "
+            throw UnsuitableSystem("Randomize: this system has at least one function that is not "
                 "a polynomial.  Squaring up combines functions and compensates their differing "
                 "degrees, and a function without a degree has nothing to compensate, so the result "
                 "would not mean what randomization is supposed to mean.");
@@ -1473,7 +1474,7 @@ namespace bertini
         const size_t n = NumVariables() - NumHomVariableGroups();
 
         if (N < n)
-            throw std::runtime_error("Randomize: system is underdetermined (fewer functions than variables), so it has no isolated solutions to capture.");
+            throw UnsuitableSystem("Randomize: system is underdetermined (fewer functions than variables), so it has no isolated solutions to capture.");
 
         auto operand = std::make_shared<System>(*this);
         Mat<complex_mp> R = BuildRandomizationMatrix(operand, n);
@@ -1486,9 +1487,9 @@ namespace bertini
         const size_t N = NumNaturalFunctions();
 
         if (codimension < 1)
-            throw std::runtime_error("Randomize: codimension must be a positive number of functions.");
+            throw InvalidArgument("Randomize: codimension must be a positive number of functions.");
         if (static_cast<size_t>(codimension) >= N)
-            throw std::runtime_error("Randomize: cannot randomize to the same or more functions than the system has; codimension must be less than the number of natural functions.");
+            throw InvalidArgument("Randomize: cannot randomize to the same or more functions than the system has; codimension must be less than the number of natural functions.");
 
         auto operand = std::make_shared<System>(*this);
         Mat<complex_mp> R = BuildRandomizationMatrix(operand, static_cast<size_t>(codimension));
@@ -1499,7 +1500,7 @@ namespace bertini
     System System::Randomize(Mat<complex_mp> const& R) const
     {
         if (static_cast<size_t>(R.cols()) != NumNaturalFunctions())
-            throw std::runtime_error("Randomize: supplied matrix must have one column per natural function of the system.");
+            throw InvalidArgument("Randomize: supplied matrix must have one column per natural function of the system.");
         auto operand = std::make_shared<System>(*this);  // functions kept in their current order
         return AssembleRandomized(operand, R);
     }
@@ -1510,7 +1511,7 @@ namespace bertini
         for (auto const& b : blocks_)
             if (auto const* rb = std::get_if<blocks::RandomizationBlock<System>>(&b))
                 return rb->RandomizationMatrix();
-        throw std::runtime_error("RandomizationMatrix: this system has no randomization block (it was not produced by Randomize()).");
+        throw InvalidOperation("RandomizationMatrix: this system has no randomization block (it was not produced by Randomize()).");
     }
 
 
@@ -1804,7 +1805,7 @@ namespace bertini
                 ss << "  One of them is projective and the other is affine, so they describe"
                       " points differently and nothing later would notice; homogenize and patch"
                       " them together before combining them.";
-            throw std::runtime_error(ss.str());
+            throw InvalidArgument(ss.str());
         };
 
         // homogenizing variables FIRST: a projective/affine mix also shows up as a difference in
@@ -1878,14 +1879,14 @@ namespace bertini
                       " different things to the two systems.";
             else
                 ss << "  They are over different variables.";
-            throw std::runtime_error(ss.str());
+            throw InvalidArgument(ss.str());
         }
 
         // A patch chooses which representative of a projective point is meant, so two patched
         // systems carrying different patches are not describing the same points.  An unpatched
         // one adopts the other's, which is what operator+= has always done.
         if (a.IsPatched() && b.IsPatched() && a.GetPatch() != b.GetPatch())
-            throw std::runtime_error(operation + " cannot combine two patched systems whose "
+            throw InvalidArgument(operation + " cannot combine two patched systems whose "
                 "patches differ: a patch chooses which representative of a projective point is "
                 "meant, so these are not describing the same points.  Give them a common patch "
                 "(System::CopyPatches) before combining them.");
@@ -1895,7 +1896,7 @@ namespace bertini
     void AdoptVariableStructure(System& into, System const& from)
     {
         if (into.NumVariables() != 0)
-            throw std::runtime_error("AdoptVariableStructure: the receiving system already declares"
+            throw InvalidOperation("AdoptVariableStructure: the receiving system already declares"
                 " variables, so there is a structure to compare and nothing to adopt.");
 
         // CopyVariableStructure brings the other's path variable along; a path variable the
@@ -1927,7 +1928,7 @@ namespace bertini
     {
         ThrowIfSealed("operator+= (append functions)");
         if (this->NumTotalFunctions()!=rhs.NumTotalFunctions())
-            throw std::runtime_error("cannot add two Systems with differing numbers of functions");
+            throw InvalidArgument("cannot add two Systems with differing numbers of functions");
 
         // a side that declares no variables takes the other's; two that do must agree
         if (DeclaresNoVariables(*this) && !DeclaresNoVariables(rhs))
@@ -1970,7 +1971,7 @@ namespace bertini
             auto lhsf = this->NaturalFunctionsAsNodes();
             auto rhsf = rhs.NaturalFunctionsAsNodes();
             if (lhsf.size() != rhsf.size())
-                throw std::runtime_error("System+=System: natural function counts differ after expanding structured blocks");
+                throw InvalidArgument("System+=System: natural function counts differ after expanding structured blocks");
             for (size_t ii = 0; ii < lhsf.size(); ++ii)
                 lhsf[ii] = rhsf[ii] + lhsf[ii];
             blocks_.clear();
@@ -2147,7 +2148,7 @@ namespace bertini
                               std::shared_ptr<node::Node> const& gamma)
     {
         if (start_moving.NumNaturalFunctions() != end_moving.NumNaturalFunctions())
-            throw std::runtime_error("MakeMovingHomotopy: start_moving and end_moving must have the same number of functions (they are the two endpoints of the moving rows).");
+            throw InvalidArgument("MakeMovingHomotopy: start_moving and end_moving must have the same number of functions (they are the two endpoints of the moving rows).");
 
         // an operand that declares no variables is over the variables of the first one that does
         {
@@ -2177,7 +2178,7 @@ namespace bertini
         CheckVariableStructuresMatch(fixed, end_moving, "MakeMovingHomotopy",
                                      "the fixed system", "the end moving system");
         if (start_moving.HavePathVariable() || end_moving.HavePathVariable() || fixed.HavePathVariable())
-            throw std::runtime_error("MakeMovingHomotopy: the fixed and moving systems must not already have a path variable.");
+            throw InvalidArgument("MakeMovingHomotopy: the fixed and moving systems must not already have a path variable.");
 
         // Catch the equations being placed in the wrong block.  Compare top-level functions
         // structurally, expanding any structured block via NaturalFunctionsAsNodes so polynomial
@@ -2217,7 +2218,7 @@ namespace bertini
         for (size_t i = 0; i < fixed_funcs.size(); ++i)
             if (std::find(start_funcs.begin(), start_funcs.end(), fixed_funcs[i]) != start_funcs.end()
              || std::find(end_funcs.begin(),   end_funcs.end(),   fixed_funcs[i]) != end_funcs.end())
-                throw std::runtime_error(
+                throw InvalidArgument(
                     "MakeMovingHomotopy: the function `" + readable(fixed_nodes[i]) + "` appears in both "
                     "the fixed system and the moving rows.  start_moving/end_moving must contain ONLY "
                     "the rows that move (e.g. the sliding slice), not the fixed system as well -- did "
@@ -2225,7 +2226,7 @@ namespace bertini
 
         for (size_t i = 0; i < start_funcs.size(); ++i)   // start/end agree in count (checked above)
             if (start_funcs[i] == end_funcs[i])
-                throw std::runtime_error(
+                throw InvalidArgument(
                     "MakeMovingHomotopy: moving row " + std::to_string(i) + " (`" + readable(start_nodes[i])
                     + "`) is identical in start_moving and end_moving, so it does not move; put "
                     "non-moving equations in `fixed` instead.");
@@ -2283,7 +2284,7 @@ namespace bertini
     {
         if (this->HavePathVariable())
             return this->path_variable_;
-        throw std::runtime_error("trying to get path variable for a system which doesn't have a path variable defined");
+        throw InvalidOperation("trying to get path variable for a system which doesn't have a path variable defined");
     }
 
 

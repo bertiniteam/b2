@@ -33,6 +33,7 @@
 #define BERTINI_EXPLICIT_PREDICTORS_HPP
 
 #include "bertini2/trackers/amp_criteria.hpp"
+#include "bertini2/common/error.hpp"
 
 #include "bertini2/system/system.hpp"
 #include "bertini2/mpfr_extensions.hpp"
@@ -109,7 +110,7 @@ namespace bertini{
                         return 6;
                     default:
                     {
-                        throw std::runtime_error("incompatible predictor choice in Order");
+                        throw InternalError("incompatible predictor choice in Order");
                     }
                 }
             }
@@ -146,7 +147,7 @@ namespace bertini{
                         return true;
                     default:
                     {
-                        throw std::runtime_error("incompatible predictor choice in HasErrorEstimate");
+                        throw InternalError("incompatible predictor choice in HasErrorEstimate");
                     }
                 }
             }
@@ -314,7 +315,7 @@ namespace bertini{
 
                         default:
                         {
-                            throw std::runtime_error("incompatible predictor choice in ExplicitPredict");
+                            throw InternalError("incompatible predictor choice in ExplicitPredict");
                         }
                     }
                     ResizeK();

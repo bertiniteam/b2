@@ -66,7 +66,7 @@ namespace bertini{
             if (!bertini::parsing::classic::parse(str.begin(), str.end(), res))
             {
                 std::string shown = str.size() > 80 ? str.substr(0, 80) + "..." : str;
-                throw std::runtime_error(
+                throw ParseError(
                     "[SystemParser] could not parse a system from the input.  Expected classic "
                     "declarations (variable_group / function / definitions), optionally wrapped "
                     "in a Bertini 1 `INPUT ... END;` section with an optional leading "
@@ -81,7 +81,7 @@ namespace bertini{
             if constexpr (std::is_same<ResultT, System>::value)
             {
                 if (res.NumVariables()==0 && res.NumTotalFunctions()==0)
-                    throw std::runtime_error(
+                    throw ParseError(
                         "[SystemParser] the input declared no variables and no functions, so "
                         "there is no system to return.  Expected classic declarations "
                         "(variable_group / function / definitions), optionally wrapped in a "

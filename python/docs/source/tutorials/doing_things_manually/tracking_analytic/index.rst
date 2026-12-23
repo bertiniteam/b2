@@ -51,7 +51,7 @@ finite number of paths can reach them all.  The refusal to make a start system s
 
     try:
         bertini.system.start_system.TotalDegreeLinearProduct(sys)
-    except RuntimeError as refused:
+    except bertini.UnsuitableSystem as refused:
         print('refused')
 
 .. testoutput::

@@ -29,6 +29,7 @@ tables.
 */
 
 #include "bertini2/function_tree/reintern.hpp"
+#include "bertini2/common/error.hpp"
 
 #include "bertini2/function_tree.hpp"
 #include "bertini2/detail/visitor.hpp"
@@ -189,7 +190,7 @@ namespace {
 std::shared_ptr<Node> Reintern(std::shared_ptr<Node> const& root, ReinternMemo& memo)
 {
     if (!root)
-        throw std::invalid_argument("Reintern: null root");
+        throw InvalidArgument("Reintern: null root");
     ReinternVisitor visitor(memo);
     return visitor.Rebuild(root);
 }

@@ -62,6 +62,7 @@
 #include <string>
 
 #include "bertini2/io/parsing/unicode_ident.hpp"
+#include "bertini2/common/error.hpp"
 
 namespace bertini {
 namespace parsing {
@@ -205,7 +206,7 @@ inline void ReportParseError(
 {
     auto msg = FormatParseError(begin, end, err_pos, what, parser_name);
     std::cerr << msg;
-    throw std::runtime_error(msg);
+    throw ParseError(msg);
 }
 
 } // namespace classic

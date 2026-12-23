@@ -22,6 +22,7 @@
 #pragma once
 
 #include "bertini2/endgames/base_endgame.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/linalg/lu_solver.hpp"
 
 
@@ -652,7 +653,7 @@ public:
     std::tuple<TimeCont<ComplexT>, SampCont<ComplexT>> TransformToSPlane(int cycle_num, ComplexT const& t0, unsigned num_pts, ContStart shift_from)
     {
         if (cycle_num==0)
-            throw std::runtime_error("cannot transform to s plane with cycle number 0");
+            throw InternalError("cannot transform to s plane with cycle number 0");
         AssertSizesTimeSpaceDeriv<ComplexT>();
 
 
@@ -917,7 +918,7 @@ public:
         {
             std::stringstream err_msg;
             err_msg << "number of variables in start point for PSEG, " << start_point.size() << ", must match the number of variables in the system, " << this->GetSystem().NumVariables();
-            throw std::runtime_error(err_msg.str());
+            throw InvalidArgument(err_msg.str());
         }
 
         // thread-local only: the endgame may run on a std::thread worker.
@@ -1054,7 +1055,7 @@ public:
         {
             std::stringstream err_msg;
             err_msg << "number of variables in start point for PSEG, " << start_point.size() << ", must match the number of variables in the system, " << this->GetSystem().NumVariables();
-            throw std::runtime_error(err_msg.str());
+            throw InvalidArgument(err_msg.str());
         }
 
         this->adaptive_numeric_type_active_ = true;

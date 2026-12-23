@@ -28,6 +28,7 @@
 #define BERTINI_FIXED_PRECISION_TRACKER_HPP
 
 #include "bertini2/trackers/base_tracker.hpp"
+#include "bertini2/common/error.hpp"
 
 
 namespace bertini{
@@ -459,7 +460,7 @@ namespace bertini{
             void PrecisionSetup(FixedPrecisionConfig const& c)
             {
                 if (c.precision != 0 && c.precision != DoublePrecision())
-                    throw std::runtime_error("double-precision tracking is fixed at "
+                    throw InvalidArgument("double-precision tracking is fixed at "
                         + std::to_string(DoublePrecision())
                         + " digits; cannot set precision to " + std::to_string(c.precision)
                         + " (use mptype 'multiple' or 'adaptive')");
@@ -576,21 +577,21 @@ namespace bertini{
                 {
                     std::stringstream err_msg;
                     err_msg << "start point for fixed multiple precision tracker has differing precision from default (" << start_point(0).precision() << "!=" << ThreadPrecision() << "), tracking cannot start";
-                    throw std::runtime_error(err_msg.str());
+                    throw InvalidArgument(err_msg.str());
                 }
 
                 if (start_point(0).precision()!=this->CurrentPrecision())
                 {
                     std::stringstream err_msg;
                     err_msg << "start point for fixed multiple precision tracker has differing precision from tracker's precision (" << start_point(0).precision() << "!=" << this->CurrentPrecision() << "), tracking cannot start";
-                    throw std::runtime_error(err_msg.str());
+                    throw InvalidArgument(err_msg.str());
                 }
 
                 if (ThreadPrecision()!=this->CurrentPrecision())
                 {
                     std::stringstream err_msg;
                     err_msg << "current default precision differs from tracker's precision (" << ThreadPrecision() << "!=" << this->CurrentPrecision() << "), tracking cannot start";
-                    throw std::runtime_error(err_msg.str());
+                    throw InvalidOperation(err_msg.str());
                 }
 
 

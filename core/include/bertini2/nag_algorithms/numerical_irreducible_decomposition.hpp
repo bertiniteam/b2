@@ -31,6 +31,7 @@
 #pragma once
 
 #include "bertini2/num_traits.hpp"
+#include "bertini2/common/error.hpp"
 
 #include "bertini2/detail/visitable.hpp"
 #include "bertini2/tracking.hpp"
@@ -175,7 +176,7 @@ struct NumericalIrreducibleDecomposition :
     */
     void Solve()
     {
-        throw std::runtime_error("NumericalIrreducibleDecomposition is not yet implemented");
+        throw NotSupported("NumericalIrreducibleDecomposition is not yet implemented");
     }
 
     /**
@@ -185,7 +186,7 @@ struct NumericalIrreducibleDecomposition :
     */
     ResultT RegenerativeCascade()
     {
-        throw std::runtime_error("NumericalIrreducibleDecomposition::RegenerativeCascade is not yet implemented");
+        throw NotSupported("NumericalIrreducibleDecomposition::RegenerativeCascade is not yet implemented");
     }
 
     /**

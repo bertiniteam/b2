@@ -33,6 +33,7 @@
 #include <optional>
 //#include "bertini2/tracking/step.hpp"
 #include "bertini2/trackers/ode_predictors.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/trackers/newton_corrector.hpp"
 #include "bertini2/logging.hpp"
 
@@ -251,7 +252,7 @@ namespace bertini{
             void SetTrackingTolerance(NumErrorT const& tracking_tolerance)
             {
                 if (tracking_tolerance <= 0)
-                    throw std::runtime_error("tracking tolerance must be strictly positive");
+                    throw InvalidArgument("tracking tolerance must be strictly positive");
 
                 auto settings = this->template Get<TrackerConfig>();
                 settings.tracking_tolerance = tracking_tolerance;
@@ -264,7 +265,7 @@ namespace bertini{
             void SetInfiniteTruncationTolerance(NumErrorT const& tol)
             {
                 if (tol <= 0)
-                    throw std::runtime_error("truncation threshold must be strictly positive");
+                    throw InvalidArgument("truncation threshold must be strictly positive");
 
                 auto settings = this->template Get<TrackerConfig>();
                 settings.path_truncation_threshold = tol;
@@ -307,7 +308,7 @@ namespace bertini{
                                     ) const
             {
                 if (start_point.size()!=static_cast<Eigen::Index>(GetSystem().NumVariables()))
-                    throw std::runtime_error("start point size must match the number of variables in the system to be tracked");
+                    throw InvalidArgument("start point size must match the number of variables in the system to be tracked");
 
                 // whatever route the settings were set by, they take effect here
                 SyncSettings();

@@ -28,6 +28,7 @@
 \brief Configs and settings for tracking.
 */
 #include "bertini2/mpfr_extensions.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/eigen_extensions.hpp"
 #include "bertini2/system/system.hpp"
 #include "bertini2/detail/typelist.hpp"
@@ -271,7 +272,7 @@ namespace tracking{
             // merely the recipe for them that holds for polynomials.  There is no accepted
             // recipe for an analytic system -- see issue #439 -- so we do not invent one.
             if (!sys.IsPolynomial())
-                throw std::runtime_error("adaptive precision derives its error bounds from the "
+                throw UnsuitableSystem("adaptive precision derives its error bounds from the "
                     "degree of the system, and this system is not a polynomial one, so it has no "
                     "degree.  Two ways on: track with a fixed-precision tracker, at double or at "
                     "multiple precision, which needs no such bound; or set this config's "
