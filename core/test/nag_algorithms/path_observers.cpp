@@ -1,0 +1,480 @@
+//This file is part of Bertini 2.
+//
+//test/nag_algorithms/path_observers.cpp is free software: you can redistribute it and/or modify
+//it under the terms of the GNU General Public License as published by
+//the Free Software Foundation, either version 3 of the License, or
+//(at your option) any later version.
+//
+//test/nag_algorithms/path_observers.cpp is distributed in the hope that it will be useful,
+//but WITHOUT ANY WARRANTY; without even the implied warranty of
+//MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//GNU General Public License for more details.
+//
+//You should have received a copy of the GNU General Public License
+//along with test/nag_algorithms/path_observers.cpp.  If not, see <http://www.gnu.org/licenses/>.
+//
+// Copyright(C) Bertini2 Development Team
+//
+// See <http://www.gnu.org/licenses/> for a copy of the license,
+// as well as COPYING.  Bertini2 is provided with permitted
+// additional terms in the b2/licenses/ directory.
+
+/**
+\file test/nag_algorithms/path_observers.cpp
+
+\brief An observer asked for on each path hears its path, and only its path, however the solve
+is run (ADR-0094, #530, #507).
+*/
+
+#include <atomic>
+#include <cstdlib>
+#include <map>
+#include <memory>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include <boost/test/unit_test.hpp>
+
+#include "bertini2/random.hpp"
+#include "bertini2/nag_algorithms/zero_dim_solve.hpp"
+#include "bertini2/endgames.hpp"
+#include "bertini2/system/start_systems.hpp"
+
+BOOST_AUTO_TEST_SUITE(path_observers)
+
+namespace {
+
+using namespace bertini;
+using Amp = tracking::AMPTracker;
+using Cauchy = endgame::EndgameSelector<Amp>::Cauchy;
+using PowerSeries = endgame::EndgameSelector<Amp>::PSEG;
+template<typename EndgameT>
+using ZD = algorithm::ZeroDimSolver<Amp, EndgameT, System>;
+
+// cyclic-4: 24 paths, a positive-dimensional solution set, so the endgames work and precision moves.
+System Cyclic4()
+{
+    std::vector<std::shared_ptr<node::Variable>> z;
+    for (int i = 0; i < 4; ++i)
+        z.push_back(node::Variable::Make("pz" + std::to_string(i)));
+    System sys;
+    using Nd = std::shared_ptr<node::Node>;
+    for (int k = 1; k < 4; ++k)
+    {
+        Nd total;
+        for (int i = 0; i < 4; ++i)
+        {
+            Nd term = z[i];
+            for (int j = 1; j < k; ++j)
+                term = term * z[(i + j) % 4];
+            total = total ? total + term : term;
+        }
+        sys.AddFunction(total);
+    }
+    sys.AddFunction(z[0] * z[1] * z[2] * z[3] - 1);
+    sys.AddVariableGroup(VariableGroup(z.begin(), z.end()));
+    return sys;
+}
+
+template<typename EndgameT>
+void SetUp(ZD<EndgameT>& zd, unsigned num_threads)
+{
+    zd.DefaultSetup();
+    auto cfg = zd.template Get<algorithm::ZeroDimConfig>();
+    cfg.num_threads = num_threads;
+    zd.Set(cfg);
+}
+
+// The environment variable would override num_threads, so a test that chooses its thread count
+// runs without it.
+struct WithoutThreadsVariable
+{
+    std::string old;
+    bool had = false;
+    WithoutThreadsVariable()
+    {
+        if (char const* v = std::getenv("BERTINI_NUM_THREADS")) { had = true; old = v; }
+#ifdef _WIN32
+        _putenv_s("BERTINI_NUM_THREADS", "");
+#else
+        unsetenv("BERTINI_NUM_THREADS");
+#endif
+    }
+    ~WithoutThreadsVariable()
+    {
+#ifdef _WIN32
+        _putenv_s("BERTINI_NUM_THREADS", had ? old.c_str() : "");
+#else
+        if (had) setenv("BERTINI_NUM_THREADS", old.c_str(), 1);
+#endif
+    }
+};
+
+// A tracker observer, written as any other: the time and precision of every successful step, and
+// the highest precision it saw.
+struct Steps : public Observer<Amp>
+{
+    std::vector<std::string> record;
+    unsigned highest_precision = 0;
+
+    ObserveResult Observe(AnyEvent const& e) override
+    {
+        using namespace tracking;
+        if (auto s = dynamic_cast<SuccessfulStep<Amp> const*>(&e))
+        {
+            std::ostringstream line;
+            line.precision(40);
+            line << s->Get().CurrentTime() << " @" << s->Get().CurrentPrecision();
+            record.push_back(line.str());
+        }
+        else if (auto t = dynamic_cast<TrackingStarted<Amp> const*>(&e))
+            highest_precision = std::max(highest_precision, t->Get().CurrentPrecision());
+        else if (auto c = dynamic_cast<PrecisionChanged<Amp> const*>(&e))
+            highest_precision = std::max({highest_precision, c->Previous(), c->Next()});
+        return ObserveResult::KeepObserving;
+    }
+};
+
+// An endgame observer: how many times the endgame ran, and how many of its events were heard.
+template<typename EndgameT>
+struct EndgameRuns : public Observer<EndgameT>
+{
+    unsigned runs = 0;
+    unsigned events = 0;
+
+    ObserveResult Observe(AnyEvent const& e) override
+    {
+        ++events;
+        if (dynamic_cast<endgame::Initializing<EndgameT> const*>(&e))
+            ++runs;
+        return ObserveResult::KeepObserving;
+    }
+};
+
+// An observer of anything: which of the tracker and the endgame it heard, in the order heard.
+template<typename EndgameT>
+struct Both : public AnyObserver
+{
+    std::string order;      // 't' for a tracker's start of a track, 'e' for an endgame's start of a run
+
+    ObserveResult Observe(AnyEvent const& e) override
+    {
+        if (dynamic_cast<tracking::TrackingStarted<Amp> const*>(&e))
+            order += 't';
+        else if (dynamic_cast<endgame::Initializing<EndgameT> const*>(&e))
+            order += 'e';
+        return ObserveResult::KeepObserving;
+    }
+};
+
+// What the three observers held for every path of one solve.
+struct Seen
+{
+    std::vector<std::vector<std::string>> steps;
+    std::vector<unsigned> highest_precision, max_precision_used, endgame_runs, endgame_events;
+    std::vector<std::string> order;
+    std::vector<SuccessCode> pre_endgame_code;
+};
+
+template<typename EndgameT>
+Seen SolveAndSee(unsigned num_threads)
+{
+    WithoutThreadsVariable const no_variable;
+    SetGlobalSeed(20261223);
+    auto sys = Cyclic4();
+    ZD<EndgameT> zd(sys);
+    SetUp(zd, num_threads);
+
+    auto steps = zd.template ObservePaths<Steps>("steps");
+    auto runs = zd.template ObservePaths<EndgameRuns<EndgameT>>("runs");
+    auto both = zd.template ObservePaths<Both<EndgameT>>("both");
+    zd.Solve();
+
+    Seen seen;
+    auto const& md = zd.SolutionMetadata();
+    for (std::size_t i = 0; i < md.size(); ++i)
+    {
+        auto const path = zd.Path(i);
+        BOOST_CHECK_EQUAL(path.Index(), i);
+        BOOST_CHECK_GE(path.NumAttempts(), 1u);
+        seen.steps.push_back(path.Get(steps).record);
+        seen.highest_precision.push_back(path.Get(steps).highest_precision);
+        seen.max_precision_used.push_back(md[i].max_precision_used);
+        seen.endgame_runs.push_back(path.Get(runs).runs);
+        seen.endgame_events.push_back(path.Get(runs).events);
+        seen.order.push_back(path.Get(both).order);
+        seen.pre_endgame_code.push_back(md[i].pre_endgame_success_code);
+    }
+    return seen;
+}
+
+template<typename EndgameT>
+void CheckSameWhateverTheThreads()
+{
+    auto const serial = SolveAndSee<EndgameT>(1);
+    BOOST_REQUIRE_EQUAL(serial.steps.size(), 24u);
+
+    unsigned paths_with_an_endgame = 0;
+    for (std::size_t i = 0; i < serial.steps.size(); ++i)
+    {
+        BOOST_TEST_CONTEXT("path " << i)
+        {
+            BOOST_CHECK(!serial.steps[i].empty());
+            // the observer heard every track of its path, and of no other: what it saw is what
+            // the solver's own per-path recorder put in the metadata
+            BOOST_CHECK_EQUAL(serial.highest_precision[i], serial.max_precision_used[i]);
+            // the endgame runs once for a path that reached it, and not at all otherwise
+            bool const reached = serial.pre_endgame_code[i] == SuccessCode::Success;
+            BOOST_CHECK_EQUAL(serial.endgame_runs[i], reached ? 1u : 0u);
+            // one observer on both: the track to the boundary, then the endgame, then its tracks
+            BOOST_REQUIRE(!serial.order[i].empty());
+            BOOST_CHECK_EQUAL(serial.order[i][0], 't');
+            if (reached)
+            {
+                BOOST_REQUIRE_GE(serial.order[i].size(), 3u);
+                BOOST_CHECK_EQUAL(serial.order[i][1], 'e');
+                BOOST_CHECK_EQUAL(serial.order[i][2], 't');
+                ++paths_with_an_endgame;
+            }
+        }
+    }
+    BOOST_CHECK_GT(paths_with_an_endgame, 0u);
+
+    for (unsigned num_threads : {2u, 4u})
+    {
+        auto const threaded = SolveAndSee<EndgameT>(num_threads);
+        BOOST_REQUIRE_EQUAL(threaded.steps.size(), serial.steps.size());
+        for (std::size_t i = 0; i < serial.steps.size(); ++i)
+        {
+            BOOST_TEST_CONTEXT(num_threads << " threads, path " << i)
+            {
+                BOOST_CHECK(threaded.steps[i] == serial.steps[i]);
+                BOOST_CHECK_EQUAL(threaded.highest_precision[i], serial.highest_precision[i]);
+                BOOST_CHECK_EQUAL(threaded.endgame_runs[i], serial.endgame_runs[i]);
+                BOOST_CHECK_EQUAL(threaded.endgame_events[i], serial.endgame_events[i]);
+                BOOST_CHECK_EQUAL(threaded.order[i], serial.order[i]);
+            }
+        }
+    }
+}
+
+} // namespace
+
+
+// The heart of it: a tracker observer, an endgame observer and an observer of both, asked for on
+// each path, hold the same for every path on 1, 2 and 4 threads.
+BOOST_AUTO_TEST_CASE(each_path_is_heard_the_same_on_any_number_of_threads_cauchy)
+{
+    CheckSameWhateverTheThreads<Cauchy>();
+}
+
+BOOST_AUTO_TEST_CASE(each_path_is_heard_the_same_on_any_number_of_threads_power_series)
+{
+    CheckSameWhateverTheThreads<PowerSeries>();
+}
+
+
+// A second solve starts from nothing: what is stored is about the last solve only, and the
+// tracker carries no observer over from the first.
+BOOST_AUTO_TEST_CASE(a_second_solve_stores_the_same_again)
+{
+    for (unsigned num_threads : {1u, 3u})
+    {
+        WithoutThreadsVariable const no_variable;
+        SetGlobalSeed(7);
+        auto sys = Cyclic4();
+        ZD<Cauchy> zd(sys);
+        SetUp(zd, num_threads);
+        auto steps = zd.ObservePaths<Steps>("steps");
+
+        zd.Solve();
+        std::vector<std::vector<std::string>> first;
+        for (std::size_t i = 0; i < 24; ++i)
+            first.push_back(zd.Path(i).Get(steps).record);
+
+        zd.Solve();
+        for (std::size_t i = 0; i < 24; ++i)
+            BOOST_TEST_CONTEXT(num_threads << " threads, path " << i)
+            {
+                BOOST_CHECK_EQUAL(zd.Path(i).NumAttempts(), 1u);
+                BOOST_CHECK(zd.Path(i).Get(steps).record == first[i]);
+            }
+    }
+}
+
+
+// Which paths, whether to store, and what is said when there is nothing to give.
+BOOST_AUTO_TEST_CASE(selection_and_storing_are_the_solvers_and_a_missing_observer_says_why)
+{
+    for (unsigned num_threads : {1u, 4u})
+    {
+        WithoutThreadsVariable const no_variable;
+        SetGlobalSeed(7);
+        auto sys = Cyclic4();
+        ZD<Cauchy> zd(sys);
+        SetUp(zd, num_threads);
+
+        ZD<Cauchy>::PathObserverOptions two_paths;
+        two_paths.paths = [](std::size_t i){ return i == 3 || i == 17; };
+        auto some = zd.ObservePaths<Steps>("some", two_paths);
+
+        // not stored: it still hears its path, which the count it shares shows
+        auto heard = std::make_shared<std::atomic<unsigned>>(0);
+        struct Counts : public Observer<Amp>
+        {
+            std::shared_ptr<std::atomic<unsigned>> heard;
+            ObserveResult Observe(AnyEvent const&) override { ++*heard; return ObserveResult::KeepObserving; }
+        };
+        ZD<Cauchy>::PathObserverOptions not_stored;
+        not_stored.store = false;
+        auto unstored = zd.ObservePaths<Counts>("unstored",
+            [heard](){ auto c = std::make_shared<Counts>(); c->heard = heard; return c; }, not_stored);
+
+        zd.Solve();
+
+        BOOST_CHECK(!zd.Path(3).Get(some).record.empty());
+        BOOST_CHECK(!zd.Path(17).Get(some).record.empty());
+        BOOST_CHECK(zd.Path(3).Get("some") != nullptr);     // by name, whatever its type
+        BOOST_CHECK_EXCEPTION(zd.Path(5).Get(some), InvalidOperation,
+            [](InvalidOperation const& e){ return std::string(e.what()).find("path 5 was not selected for observer 'some'") != std::string::npos; });
+
+        BOOST_CHECK_GT(heard->load(), 24u);
+        BOOST_CHECK_EXCEPTION(zd.Path(3).Get(unstored), InvalidOperation,
+            [](InvalidOperation const& e){ return std::string(e.what()).find("store = false") != std::string::npos; });
+
+        BOOST_CHECK_THROW(zd.Path(24), InvalidArgument);
+        BOOST_CHECK_THROW(zd.Path(3).Get("nobody"), InvalidArgument);
+
+        // asked for after the solve: it watched nothing, and says so
+        auto late = zd.ObservePaths<Steps>("late");
+        BOOST_CHECK_EXCEPTION(zd.Path(3).Get(late), InvalidOperation,
+            [](InvalidOperation const& e){ return std::string(e.what()).find("asked for after") != std::string::npos; });
+
+        // a path the solve was told not to track was not watched
+        zd.SetPathsToTrack({3});
+        zd.Solve();
+        BOOST_CHECK(!zd.Path(3).Get(late).record.empty());
+        BOOST_CHECK_EXCEPTION(zd.Path(17).Get(late), InvalidOperation,
+            [](InvalidOperation const& e){ return std::string(e.what()).find("path 17 was not tracked") != std::string::npos; });
+
+        zd.StopObservingPaths("late");
+        BOOST_CHECK_THROW(zd.Path(3).Get(late), InvalidArgument);
+        BOOST_CHECK_EQUAL(zd.PathObserverRequests().size(), 2u);
+    }
+}
+
+
+// on_path_complete is called once for each path, one call at a time on the thread that runs
+// Solve(), with the path and its observer; then the observer is let go.
+BOOST_AUTO_TEST_CASE(on_path_complete_gets_each_path_and_then_the_observer_is_released)
+{
+    for (unsigned num_threads : {1u, 4u})
+    {
+        WithoutThreadsVariable const no_variable;
+        SetGlobalSeed(7);
+        auto sys = Cyclic4();
+        ZD<Cauchy> zd(sys);
+        SetUp(zd, num_threads);
+
+        auto const solving_thread = std::this_thread::get_id();
+        std::map<std::size_t, std::size_t> num_steps_by_path;
+        std::vector<std::weak_ptr<AnyObserver>> given;
+        bool on_another_thread = false;
+
+        ZD<Cauchy>::PathObserverOptions options;
+        options.on_path_complete = [&](ZD<Cauchy>::PathView const& path)
+        {
+            on_another_thread = on_another_thread || std::this_thread::get_id() != solving_thread;
+            auto const observer = path.Get("steps");
+            given.push_back(observer);
+            num_steps_by_path[path.Index()] = static_cast<Steps const&>(*observer).record.size();
+            BOOST_CHECK(path.Metadata().path_index == path.Index());
+        };
+        auto steps = zd.ObservePaths<Steps>("steps", options);
+        auto kept = zd.ObservePaths<Steps>("kept");     // another request on the same paths is not released
+        zd.Solve();
+
+        BOOST_CHECK(!on_another_thread);
+        BOOST_CHECK_EQUAL(num_steps_by_path.size(), 24u);
+        for (std::size_t i = 0; i < 24; ++i)
+            BOOST_TEST_CONTEXT(num_threads << " threads, path " << i)
+            {
+                BOOST_CHECK_EQUAL(num_steps_by_path.at(i), zd.Path(i).Get(kept).record.size());
+                BOOST_CHECK_EXCEPTION(zd.Path(i).Get(steps), InvalidOperation,
+                    [](InvalidOperation const& e){ return std::string(e.what()).find("released") != std::string::npos; });
+            }
+        for (auto const& observer : given)
+            BOOST_CHECK(observer.expired());    // nothing holds it once the function has returned
+    }
+}
+
+
+// An error in on_path_complete is not about one path's numbers, so it ends the solve and reaches
+// the caller; the paths finished by then are kept (ADR-0092).
+BOOST_AUTO_TEST_CASE(an_error_in_on_path_complete_ends_the_solve)
+{
+    for (unsigned num_threads : {1u, 4u})
+    {
+        WithoutThreadsVariable const no_variable;
+        SetGlobalSeed(7);
+        auto sys = Cyclic4();
+        ZD<Cauchy> zd(sys);
+        SetUp(zd, num_threads);
+
+        unsigned calls = 0;
+        ZD<Cauchy>::PathObserverOptions options;
+        options.on_path_complete = [&](ZD<Cauchy>::PathView const&)
+        {
+            if (++calls == 5)
+                throw std::logic_error("from on_path_complete");
+        };
+        zd.ObservePaths<Steps>("steps", options);
+        BOOST_CHECK_EXCEPTION(zd.Solve(), std::logic_error,
+            [](std::logic_error const& e){ return std::string(e.what()) == "from on_path_complete"; });
+        BOOST_CHECK(zd.WasStoppedEarly());
+        BOOST_CHECK_GE(calls, 5u);
+
+        // and the solver is fit for another solve
+        zd.StopObservingPaths("steps");
+        auto again = zd.ObservePaths<Steps>("again");
+        zd.Solve();
+        BOOST_CHECK(!zd.WasStoppedEarly());
+        for (std::size_t i = 0; i < 24; ++i)
+            BOOST_CHECK(!zd.Path(i).Get(again).record.empty());
+    }
+}
+
+
+// A request that cannot work is refused when it is made, not on the first path.
+BOOST_AUTO_TEST_CASE(a_request_that_cannot_work_is_refused_when_made)
+{
+    SetGlobalSeed(7);
+    auto sys = Cyclic4();
+    ZD<Cauchy> zd(sys);
+    zd.DefaultSetup();
+
+    zd.ObservePaths<Steps>("steps");
+    BOOST_CHECK_THROW(zd.ObservePaths<Steps>("steps"), InvalidArgument);      // the name is taken
+    BOOST_CHECK_THROW(zd.ObservePaths<Steps>(""), InvalidArgument);
+
+    ZD<Cauchy>::PathObserverOptions contradictory;
+    contradictory.store = false;
+    contradictory.on_path_complete = [](ZD<Cauchy>::PathView const&){};
+    BOOST_CHECK_THROW(zd.ObservePaths<Steps>("contradictory", contradictory), InvalidArgument);
+
+    BOOST_CHECK_THROW(zd.ObservePaths<Steps>("null", [](){ return std::shared_ptr<Steps>(); }), InvalidArgument);
+
+    // an observer of the other endgame, or of another tracker, observes nothing in this solver
+    BOOST_CHECK_THROW(zd.ObservePaths<EndgameRuns<PowerSeries>>("other endgame"), IncompatibleObserver);
+    struct OfDouble : public Observer<tracking::DoublePrecisionTracker>
+    {
+        ObserveResult Observe(AnyEvent const&) override { return ObserveResult::KeepObserving; }
+    };
+    BOOST_CHECK_THROW(zd.ObservePaths<OfDouble>("other tracker"), IncompatibleObserver);
+
+    BOOST_CHECK_EQUAL(zd.PathObserverRequests().size(), 1u);
+}
+
+BOOST_AUTO_TEST_SUITE_END()

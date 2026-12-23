@@ -43,6 +43,7 @@
 #include "bertini2/nag_algorithms/common/algorithm_base.hpp"
 #include "bertini2/nag_algorithms/common/config.hpp"
 #include "bertini2/nag_algorithms/events.hpp"
+#include "bertini2/nag_algorithms/path_observers.hpp"
 #include "bertini2/system/start_base.hpp"   // start_system::StartSystem + StartSystemFactory / MakeStartFactory
 #include "bertini2/parallel.hpp"
 #include "bertini2/records/output_directory.hpp"
@@ -62,6 +63,7 @@
 #include <mutex>
 #include <iostream>
 #include <map>
+#include <optional>
 
 
 namespace bertini {
@@ -1401,10 +1403,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         {
                             if (StopRequested() || SolveDeadlinePassed())
                                 break;          // ExecuteOnePath would no-op; this just stops asking
-                            ExecuteOnePath(MemberDuringEGContext(), idx, start_points[idx]);
+                            auto observers = ExecuteOnePath(MemberDuringEGContext(), idx, start_points[idx]);
                             // the serial path installs results directly (no StoreFullPathResult),
                             // so emit its record here
                             RecordCompletedPath(PackFullPathResult(idx));
+                            StorePathObservers(idx, std::move(observers));
                         }
                     }
                     else
@@ -1430,8 +1433,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     try
                     {
                         RunMidpathResolution([this, &start_points](SolnIndT idx){
-                            ExecuteOnePath(MemberDuringEGContext(), idx, start_points[idx]);
+                            auto observers = ExecuteOnePath(MemberDuringEGContext(), idx, start_points[idx]);
                             RecordCompletedPath(PackFullPathResult(idx));   // a re-track appends a fresh record (last wins)
+                            StorePathObservers(idx, std::move(observers));
                         });
                     }
                     catch (...)
@@ -1814,6 +1818,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 solution_final_metadata_.assign(num_as_size_t, SolutionMetaDataT{});
                 solutions_at_endgame_boundary_.assign(num_as_size_t, EGBoundaryMetaDataT{});
                 solutions_post_endgame_.assign(num_as_size_t, Vec<BaseComplexT>{});
+                path_observers_.assign(num_as_size_t, {});
 
                 SetMidpathRetrackTol(this->template Get<Tolerances>().newton_before_endgame);
 
@@ -2015,6 +2020,14 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             precision recorder so observer-derived metadata matches serial runs.  Build a
             DuringEGContext from it to drive ExecuteOnePath.
             */
+            /// What a thread hands back for one path: the result, and the observers made for it.  The
+            /// observers stay in this process, so they are not part of the result that MPI sends.
+            struct ThreadedPathResult
+            {
+                parallel::FullPathResult<BaseComplexT> result;   ///< The path's result.
+                std::optional<PathObserverSet> observers;        ///< The observers made for this attempt; none if the path was not begun.
+            };
+
             struct PathThreadState
             {
                 System          sys;         // homotopy, tracked by `tracker`
@@ -2068,11 +2081,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             {
                 return [this](std::unique_ptr<PathThreadState>& state,
                               parallel::StartPointTask<BaseComplexT> const& task)
-                           -> parallel::FullPathResult<BaseComplexT>
+                           -> ThreadedPathResult
                 {
                     auto idx = static_cast<SolnIndT>(task.path_index);
-                    ExecuteOnePath(state->Context(), idx, task.start_point);
-                    return PackFullPathResult(idx);
+                    auto observers = ExecuteOnePath(state->Context(), idx, task.start_point);
+                    return ThreadedPathResult{ PackFullPathResult(idx), std::move(observers) };
                 };
             }
 
@@ -2090,7 +2103,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                                   unsigned n_threads)
             {
                 using Task   = parallel::StartPointTask<BaseComplexT>;
-                using Result = parallel::FullPathResult<BaseComplexT>;
+                using Result = ThreadedPathResult;
 
                 auto state_factory = MakeThreadStateFactory();
                 auto track_fn      = MakeThreadTrackFn();
@@ -2104,10 +2117,14 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 std::exception_ptr store_error;
                 for (std::size_t k = 0; k < indices.size(); ++k)
                 {
-                    auto const result = pool.collect();
+                    auto result = pool.collect();
                     if (!result)
                         continue;   // this path threw, or was not begun because another did
-                    try { StoreFullPathResult(*result); }
+                    try
+                    {
+                        StoreFullPathResult(result->result);
+                        StorePathObservers(static_cast<SolnIndT>(result->result.path_index), std::move(result->observers));
+                    }
                     catch (...)
                     {
                         // it installs before it records, so what failed is the record; keep the rest
@@ -2163,10 +2180,14 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             on the first pass, tightened on re-track passes by EscalateRetrackSettings); the endgame
             uses newton_during_endgame.
 
+            \return The observers made for this attempt at the path that are to be stored (see
+            ObservePaths), for the caller to hand to StorePathObservers on the main thread; nothing if
+            the path was not begun.
+
             \throws Any error that is not numerical.  The path is then marked ExternallyTerminated,
             and the tracker is as fit for the next path as after any other.
             */
-            void ExecuteOnePath(DuringEGContext ctx, SolnIndT soln_ind, Vec<BaseComplexT> const& start_point)
+            std::optional<PathObserverSet> ExecuteOnePath(DuringEGContext ctx, SolnIndT soln_ind, Vec<BaseComplexT> const& start_point)
             {
                 // Carry the executing tracker on the path events: &ctx.tracker is the member tracker
                 // in a serial solve and the thread-local clone in a threaded one, so a meta-observer
@@ -2179,7 +2200,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // here rather than only in the dispatch loops so the threaded pool, which has
                 // every task submitted up front, drains without doing work.
                 if (StopRequested() || SolveDeadlinePassed())
-                    return;
+                    return std::nullopt;
 
                 // Start from empty slots: what a path reports is about this run of it, never about an
                 // earlier solve or an earlier try (ADR-0071).
@@ -2191,6 +2212,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 solutions_at_endgame_boundary_[soln_ind] = EGBoundaryMetaDataT{};
                 solutions_post_endgame_[soln_ind].resize(0);
 
+                // The observers asked for on each path (ObservePaths).  This thread makes this path's,
+                // and nothing else touches them until the path is done.
+                std::vector<std::shared_ptr<AnyObserver>> watching;
+                PathObserverSet to_store;
+
                 bool finished = false;
                 try
                 {
@@ -2200,8 +2226,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                     this->NotifyObservers(PathStarted<AnyZeroDim>(*this, static_cast<std::size_t>(soln_ind), exec_tracker));
 
+                    AttachPathObservers(ctx, soln_ind, watching, to_store);
                     auto const code = TrackOnePath(ctx, soln_ind, start_point, path_start_clock);
                     LeaveTrackerAsFound(ctx);
+                    DetachPathObservers(ctx, watching);
                     smd.path_time_seconds =
                         std::chrono::duration<double>(std::chrono::steady_clock::now() - path_start_clock).count();
                     finished = true;
@@ -2213,9 +2241,63 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     // Not this path's fault, so not its failure: it reads as interrupted, which a
                     // later solve of the same ask tracks again.
                     LeaveTrackerAsFound(ctx);
+                    DetachPathObservers(ctx, watching);
                     if (!finished)
                         EndPathWithCode(soln_ind, SuccessCode::ExternallyTerminated);
                     throw;
+                }
+                return to_store;
+            }
+
+            /**
+            \brief Make this path's observers from the requests that select it, and attach each to
+            the path's tracker, its endgame, or both, by the kind of thing it observes.
+
+            \param[out] watching Every observer attached, so that all of them can be taken off again.
+            \param[out] to_store Those that are to be stored with the path.
+            */
+            void AttachPathObservers(DuringEGContext ctx, SolnIndT soln_ind,
+                                     std::vector<std::shared_ptr<AnyObserver>>& watching, PathObserverSet& to_store) const
+            {
+                for (auto const& request : path_observer_requests_)
+                {
+                    if (!request.Selects(static_cast<std::size_t>(soln_ind)))
+                        continue;
+                    watching.push_back(request.make());     // listed before it is attached, so an error still detaches it
+                    AttachWhereItObserves(watching.back(), ctx.tracker, ctx.endgame);
+                    if (request.store)
+                        to_store.push_back(PathObserverSlot{ request.id, watching.back(), false });
+                }
+            }
+
+            /// \brief Take this path's observers off its tracker and endgame, however the path ended (ADR-0071).
+            void DetachPathObservers(DuringEGContext ctx, std::vector<std::shared_ptr<AnyObserver>> const& watching) const
+            {
+                for (auto const& observer : watching)
+                    if (observer)
+                        DetachEverywhere(*observer, ctx.tracker, ctx.endgame);
+            }
+
+            /**
+            \brief Store the observers made for one attempt at a path, as that path's latest attempt.
+
+            Called on the thread that runs Solve(), as results are installed, so nothing stored is
+            written from two threads.  A request's on_path_complete function is called here, with the
+            path, and that request's observer for the path is then released.
+            */
+            void StorePathObservers(SolnIndT idx, std::optional<PathObserverSet>&& made)
+            {
+                if (!made)
+                    return;     // the path was not begun
+                path_observers_[idx].push_back(std::move(*made));
+                for (auto& slot : path_observers_[idx].back())
+                {
+                    auto const found = on_path_complete_.find(slot.request_id);
+                    if (found == on_path_complete_.end())
+                        continue;
+                    found->second(Path(idx));
+                    slot.observer.reset();
+                    slot.released = true;
                 }
             }
 
@@ -2937,6 +3019,270 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             unsigned long long NumPathsNeverStarted() const { return num_never_started_; }
 
             /**
+            \brief One path of the last solve: its index, its result, and the observers that watched it.
+
+            A view, not a copy: it reads the solver it came from, and is good for as long as that
+            solver is.  An observer taken from it is held by shared_ptr and outlives the solver.
+
+            An observer that is not there is never given as an empty one: Get throws InvalidOperation
+            and says why (the path was not selected, the observer was not stored, the path was not
+            tracked, or the observer was released).
+            */
+            struct PathView
+            {
+                /// \brief The view of the path with the given index, as its last attempt left it.
+                PathView(HomotopySolver const& solver, SolnIndT index) : solver_(&solver), index_(index)
+                {}
+
+                /// \brief The path's index: the position of its start point.
+                SolnIndT Index() const { return index_; }
+
+                /// \brief The path's metadata.  Only the last attempt's is kept.
+                /// \throws InvalidOperation for an earlier attempt.
+                SolutionMetaDataT const& Metadata() const
+                {
+                    RequireLastAttempt("metadata");
+                    return solver_->solution_final_metadata_[index_];
+                }
+
+                /// \brief The path's endpoint in the solver's internal coordinates; empty if it reached none.
+                /// \throws InvalidOperation for an earlier attempt.
+                Vec<BaseComplexT> const& SolutionInternalCoords() const
+                {
+                    RequireLastAttempt("solution");
+                    return solver_->solutions_post_endgame_[index_];
+                }
+
+                /// \brief The path's endpoint in the user's coordinates; empty if it reached none.
+                /// \throws InvalidOperation for an earlier attempt.
+                Vec<BaseComplexT> SolutionUserCoords() const
+                {
+                    auto const& internal = SolutionInternalCoords();
+                    if (internal.size() == 0)
+                        return {};
+                    return solver_->TargetSystem().DehomogenizePoint(internal);
+                }
+
+                /// \brief How many attempts at this path have observers stored: more than one if it was tracked again after a crossing.
+                std::size_t NumAttempts() const { return solver_->path_observers_[index_].size(); }
+
+                /// \brief The view of one attempt at this path, 0 being the first.
+                PathView Attempt(std::size_t which) const
+                {
+                    if (which >= NumAttempts())
+                        throw InvalidArgument("path " + std::to_string(index_) + " has " + std::to_string(NumAttempts())
+                                              + " attempt(s) with observers stored; there is no attempt " + std::to_string(which));
+                    PathView view(*solver_, index_);
+                    view.attempt_ = which;
+                    return view;
+                }
+
+                /**
+                \brief The observer that a request made for this path.
+
+                \param key What ObservePaths returned for the request.
+                \throws InvalidOperation with the reason, when there is no such observer to give.
+                */
+                template<class ObserverT>
+                ObserverT const& Get(PathObserverKey<ObserverT> key) const
+                {
+                    return static_cast<ObserverT const&>(*Stored(solver_->PathObserverRequestWithId(key.request_id)));
+                }
+
+                /// \brief The observer that the request with this name made for this path, whatever its type.
+                /// \throws InvalidOperation with the reason, when there is no such observer to give.
+                std::shared_ptr<AnyObserver> Get(std::string const& name) const
+                {
+                    return Stored(solver_->PathObserverRequestNamed(name));
+                }
+
+            private:
+                void RequireLastAttempt(std::string const& what) const
+                {
+                    if (attempt_ && *attempt_ + 1 != NumAttempts())
+                        throw InvalidOperation("only the last attempt's " + what + " is kept; this is attempt "
+                                               + std::to_string(*attempt_) + " of " + std::to_string(NumAttempts())
+                                               + " at path " + std::to_string(index_));
+                }
+
+                std::shared_ptr<AnyObserver> const& Stored(PathObserverRequest const& request) const
+                {
+                    auto const path = "path " + std::to_string(index_);
+                    auto const observer = "observer '" + request.name + "'";
+                    if (!request.store)
+                        throw InvalidOperation(observer + " is not stored (it was asked for with store = false), so " + path + " has none to give");
+                    if (!request.Selects(static_cast<std::size_t>(index_)))
+                        throw InvalidOperation(path + " was not selected for " + observer);
+                    auto const& attempts = solver_->path_observers_[index_];
+                    if (attempts.empty())
+                        throw InvalidOperation(path + " was not tracked in the last solve, so " + observer
+                                               + " did not watch it: the path was recalled from records, never started, or stopped by an error");
+                    for (auto const& slot : attempts[attempt_ ? *attempt_ : attempts.size() - 1])
+                    {
+                        if (slot.request_id != request.id)
+                            continue;
+                        if (slot.released)
+                            throw InvalidOperation(observer + " for " + path + " was given to its on_path_complete function and released");
+                        return slot.observer;
+                    }
+                    throw InvalidOperation(observer + " was asked for after " + path + " was tracked; solve again to have it watch");
+                }
+
+                HomotopySolver const* solver_;        ///< The solver this views.
+                SolnIndT index_;                      ///< The path.
+                std::optional<std::size_t> attempt_;  ///< Which attempt; none means the last.
+            };
+
+            /// \brief The view of one path of the last solve.
+            /// \throws InvalidArgument if there is no path with that index.
+            PathView Path(SolnIndT index) const
+            {
+                if (static_cast<std::size_t>(index) >= path_observers_.size())
+                    throw InvalidArgument("there is no path " + std::to_string(index) + ": the last solve had "
+                                          + std::to_string(path_observers_.size()));
+                return PathView(*this, index);
+            }
+
+            /**
+            \brief What may be said when asking for an observer on each path, besides its type and name.
+            */
+            struct PathObserverOptions
+            {
+                std::function<bool(std::size_t)> paths;  ///< Whether the path with this index gets an observer; empty means every path.
+                bool store = true;  ///< Whether the observer is stored with its path when the path ends.  If not, it hears its path and is let go.
+                std::function<void(PathView const&)> on_path_complete;  ///< Called with each finished path, on the thread running Solve(), one call at a time; the observer is then released.  Requires store.
+            };
+
+            /**
+            \brief Ask for an observer on each path of the solves that follow (ADR-0094).
+
+            For each path the solver runs, it makes a fresh ObserverT, attaches it to the tracker
+            that runs the path, to its endgame, or to both, by the kind of thing ObserverT observes,
+            and takes it off when the path ends.  This is the same in a serial, a threaded and an MPI
+            solve, and no observer is touched by two threads.
+
+            \code
+            auto steps = solver.template ObservePaths<StepCounter<TrackerType>>("steps");
+            solver.Solve();
+            auto const& counter = solver.Path(17).Get(steps);
+            \endcode
+
+            Do not call it while a solve is running.
+
+            \tparam ObserverT The observer type.  This overload default-constructs it.
+            \param name The name of the request, used by Path(i).Get(name) and in error messages.
+            \param options Which paths, whether to store, and a function to call with each finished path.
+            \return The key that gets this request's observer from a path.
+            \throws InvalidArgument if the name is empty or taken, or the options contradict each other.
+            \throws IncompatibleObserver if ObserverT observes neither this solver's tracker nor its endgame.
+            */
+            template<class ObserverT>
+            PathObserverKey<ObserverT> ObservePaths(std::string name, PathObserverOptions options = {})
+            {
+                return ObservePaths<ObserverT>(std::move(name), [](){ return std::make_shared<ObserverT>(); }, std::move(options));
+            }
+
+            /**
+            \brief Ask for an observer on each path, made by the given function.
+
+            \tparam ObserverT The observer type.
+            \param name The name of the request.
+            \param make Called with no arguments, on the thread that runs a path, to make that path's observer: returns std::shared_ptr<ObserverT>.
+            \param options Which paths, whether to store, and a function to call with each finished path.
+            \return The key that gets this request's observer from a path.
+            \see ObservePaths(std::string, PathObserverOptions)
+            */
+            template<class ObserverT, class MakeT, typename = std::enable_if_t<std::is_invocable_r_v<std::shared_ptr<ObserverT>, MakeT&>>>
+            PathObserverKey<ObserverT> ObservePaths(std::string name, MakeT make, PathObserverOptions options = {})
+            {
+                auto const id = AddPathObserverRequest(std::move(name), typeid(ObserverT),
+                    [make]() mutable -> std::shared_ptr<AnyObserver> { return make(); }, std::move(options));
+                return PathObserverKey<ObserverT>{ id };
+            }
+
+            /**
+            \brief Ask for an observer on each path, of a type known only when the program runs.
+
+            What ObservePaths is built on, and what the Python bindings call.
+
+            \param name The name of the request.
+            \param type The type of observer `make` returns.
+            \param make Makes a fresh observer.
+            \param options Which paths, whether to store, and a function to call with each finished path.
+            \return The id of the request.
+            */
+            std::size_t AddPathObserverRequest(std::string name, std::type_index type,
+                                               std::function<std::shared_ptr<AnyObserver>()> make, PathObserverOptions options = {})
+            {
+                if (name.empty())
+                    throw InvalidArgument("an observer asked for on each path needs a name");
+                for (auto const& request : path_observer_requests_)
+                    if (request.name == name)
+                        throw InvalidArgument("there is already an observer named '" + name + "' on each path; stop observing with it first, or choose another name");
+                if (options.on_path_complete && !options.store)
+                    throw InvalidArgument("observer '" + name + "': on_path_complete is given the stored observer, so it cannot be combined with store = false");
+
+                // Make one now, so that a request that cannot work fails here and not on the first path.
+                auto const probe = make();
+                if (!probe)
+                    throw InvalidArgument("observer '" + name + "': the function that makes it returned no observer");
+                auto const kind = probe->ObservedKind();
+                if (!GetTracker().ObservableIsA(kind) && !GetEndgame().ObservableIsA(kind))
+                    throw IncompatibleObserver("observer '" + name + "' observes " + boost::core::demangle(kind.name())
+                                               + ", which is neither this solver's tracker nor its endgame");
+
+                PathObserverRequest request;
+                request.id = next_path_observer_request_id_++;
+                request.name = std::move(name);
+                request.type = type;
+                request.make = std::move(make);
+                request.selects = std::move(options.paths);
+                request.store = options.store;
+                if (options.on_path_complete)
+                    on_path_complete_[request.id] = std::move(options.on_path_complete);
+                path_observer_requests_.push_back(std::move(request));
+                return path_observer_requests_.back().id;
+            }
+
+            /**
+            \brief Stop making the observer with this name on each path.
+
+            Observers it made in the last solve are no longer reachable through Path(i).
+
+            \throws InvalidArgument if there is no request with that name.
+            */
+            void StopObservingPaths(std::string const& name)
+            {
+                auto const id = PathObserverRequestNamed(name).id;
+                on_path_complete_.erase(id);
+                path_observer_requests_.erase(std::remove_if(path_observer_requests_.begin(), path_observer_requests_.end(),
+                    [id](PathObserverRequest const& request){ return request.id == id; }), path_observer_requests_.end());
+            }
+
+            /// \brief The observers asked for on each path, in the order they were asked for.
+            std::vector<PathObserverRequest> const& PathObserverRequests() const { return path_observer_requests_; }
+
+            /// \brief The request with this name.
+            /// \throws InvalidArgument if there is none.
+            PathObserverRequest const& PathObserverRequestNamed(std::string const& name) const
+            {
+                for (auto const& request : path_observer_requests_)
+                    if (request.name == name)
+                        return request;
+                throw InvalidArgument("no observer named '" + name + "' was asked for on each path");
+            }
+
+            /// \brief The request with this id.
+            /// \throws InvalidArgument if there is none, which means observing with it was stopped.
+            PathObserverRequest const& PathObserverRequestWithId(std::size_t id) const
+            {
+                for (auto const& request : path_observer_requests_)
+                    if (request.id == id)
+                        return request;
+                throw InvalidArgument("this key's observer is no longer asked for on each path");
+            }
+
+            /**
             \brief Track only these paths in the solves that follow; an empty list means all.
 
             A path tracked this way is the same computation as in a full solve, because a path
@@ -3502,6 +3848,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             /// observers used during tracking
             // i feel like these should be factored out into some policy class which prescribes how they are used, so that the actions taken are customizable.
             tracking::PathPrecisionRecorder<TrackerType> path_prec_;   ///< Records the precision each path used, across all its tracks.
+
+            std::vector<PathObserverRequest> path_observer_requests_;  ///< The observers asked for on each path (ObservePaths), in the order asked.
+            std::map<std::size_t, std::function<void(PathView const&)>> on_path_complete_;  ///< For a request, by id, the function to call with each finished path.
+            std::size_t next_path_observer_request_id_ = 1;            ///< The id the next request gets.
+            std::vector<std::vector<PathObserverSet>> path_observers_; ///< For each path, the observers stored for each attempt at it in the last solve, oldest first.
 
 
             /// function objects used during the algorithm
