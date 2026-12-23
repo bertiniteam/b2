@@ -728,6 +728,42 @@ public:
 
 
     /**
+    \brief Copy samples and their times into the base number type, keeping each one's precision.
+
+    \param[out] samples The points.
+    \param[out] times The times.
+    \param from_samples The points as the endgame holds them.
+    \param from_times The times as the endgame holds them.  A run cut off while adding a sample
+           may hold one time more than points; only complete pairs are copied.
+    */
+    template<typename ComplexT>
+    static void CopySamplesAs(SampCont<BCT>& samples, TimeCont<BCT>& times,
+                              SampCont<ComplexT> const& from_samples, TimeCont<ComplexT> const& from_times)
+    {
+        samples.clear();
+        times.clear();
+        for (std::size_t ii = 0; ii < std::min(from_samples.size(), from_times.size()); ++ii)
+        {
+            if constexpr (std::is_same<ComplexT, BCT>::value)
+            {
+                samples.push_back(from_samples[ii]);
+                times.push_back(from_times[ii]);
+            }
+            else
+            {
+                Vec<BCT> point(from_samples[ii].size());
+                for (Eigen::Index jj = 0; jj < point.size(); ++jj)
+                    point(jj) = BCT(from_samples[ii](jj));
+                BCT time(from_times[ii]);
+                Precision(point, DoublePrecision());
+                Precision(time, DoublePrecision());
+                samples.push_back(std::move(point));
+                times.push_back(std::move(time));
+            }
+        }
+    }
+
+    /**
     \brief Populates time and space samples so that we are ready to start the endgame.
 
     ## Input

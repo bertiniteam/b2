@@ -1,6 +1,6 @@
 # ADR-0045: The structured output directory — record schema b2rec/1 and the C++ OutputDirectory
 
-**Status:** Accepted
+**Status:** Accepted; superseded in part by ADR-0091 (`INDEX.txt` refreshed by solves)
 **Date:** 2026-07-03
 
 > **Update (2026-07-06, rung-7 shakedown):** the layout evolved from *two* truth stores

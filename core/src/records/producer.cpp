@@ -54,5 +54,10 @@ boost::json::object ProducerInfo()
     return {{"name", "bertini2"}, {"version", ProducerVersion()}, {"commit", ProducerCommit()}};
 }
 
+std::string ComputedBy()
+{
+    return ProducerVersion() + "/" + std::to_string(BehaviorNumber);
+}
+
 } // namespace records
 } // namespace bertini

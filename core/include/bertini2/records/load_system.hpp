@@ -39,6 +39,7 @@ system is the archived one, byte for byte in its identity, or the load fails.
 
 #include "bertini2/records/output_directory.hpp"
 #include "bertini2/system/system.hpp"
+#include "bertini2/system/start/user.hpp"
 
 namespace bertini {
 namespace records {
@@ -69,6 +70,20 @@ rebuilt system's digest differs from `digest_hex` -- the document was altered, o
 encoding no longer means what it meant when it was written.
 */
 std::shared_ptr<const System> LoadSystem(OutputDirectory const& directory, std::string const& digest_hex);
+
+/**
+\brief A start system serving the start points a run recorded.
+
+\param directory The records directory holding the `start_points/` definition.
+\param id The definition's id, as the run header's `start_points` field carries it.
+\param target The system the start system reports as its own.  Held by reference, so it must
+       outlive the returned object.
+\return A start system whose i-th point is the one path i started from, digit for digit.
+
+Throws std::runtime_error if there is no such definition or it is not a list of points.
+*/
+std::shared_ptr<start_system::User> LoadStartPoints(OutputDirectory const& directory, std::string const& id,
+                                                    System const& target);
 
 } // namespace records
 } // namespace bertini

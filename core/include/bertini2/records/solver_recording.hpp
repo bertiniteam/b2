@@ -40,6 +40,8 @@ their precision.  Points are the treasure -- they stay readable.
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <type_traits>
+#include <vector>
 
 #include <boost/json.hpp>
 
@@ -122,6 +124,69 @@ Vec<ComplexT> DecodePoint(boost::json::array const& coords)
     for (std::size_t ii = 0; ii < coords.size(); ++ii)
         out(static_cast<Eigen::Index>(ii)) = DecodeComplexScalar<ComplexT>(coords[ii].as_array());
     return out;
+}
+
+/// \brief Encode a list of points, each as EncodePoint does.
+template <typename ComplexT>
+boost::json::array EncodePoints(SampCont<ComplexT> const& points)
+{
+    boost::json::array out;
+    for (auto const& p : points)
+        out.push_back(EncodePoint(p));
+    return out;
+}
+
+/// \brief Decode a list of points written by EncodePoints.
+template <typename ComplexT>
+SampCont<ComplexT> DecodePoints(boost::json::array const& points)
+{
+    SampCont<ComplexT> out;
+    for (auto const& p : points)
+        out.push_back(DecodePoint<ComplexT>(p.as_array()));
+    return out;
+}
+
+/// \brief Encode a list of times, each as EncodeComplexScalar does.
+template <typename ComplexT>
+boost::json::array EncodeTimes(TimeCont<ComplexT> const& times)
+{
+    boost::json::array out;
+    for (auto const& t : times)
+        out.push_back(EncodeComplexScalar(t));
+    return out;
+}
+
+/// \brief Decode a list of times written by EncodeTimes.
+template <typename ComplexT>
+TimeCont<ComplexT> DecodeTimes(boost::json::array const& times)
+{
+    TimeCont<ComplexT> out;
+    for (auto const& t : times)
+        out.push_back(DecodeComplexScalar<ComplexT>(t.as_array()));
+    return out;
+}
+
+/**
+\brief A run's start points as the text of a `start_points` definition.
+
+`{"number_type": "double"|"multiple", "points": [[[re, im, digits], ...], ...]}`, the points in
+path-index order and the coordinates the solver's own (homogenized where it homogenizes).
+Exact: DecodePoint gives back the same numbers, each at its own precision.
+
+\param points The start points.
+\return The JSON document, one point per line.
+*/
+template <typename ComplexT>
+std::string StartPointsAsJson(std::vector<Vec<ComplexT>> const& points)
+{
+    std::string out = std::string("{\"number_type\": \"")
+        + (std::is_same<ComplexT, complex_dbl>::value ? "double" : "multiple") + "\", \"points\": [";
+    for (std::size_t ii = 0; ii < points.size(); ++ii)
+    {
+        out += ii == 0 ? "\n" : ",\n";
+        out += boost::json::serialize(EncodePoint(points[ii]));
+    }
+    return out + "\n]}\n";
 }
 
 /**
@@ -225,6 +290,12 @@ boost::json::object EncodeFullPathResult(parallel::FullPathResult<ComplexT> cons
     out["num_failed_steps"] = static_cast<std::int64_t>(r.num_failed_steps);
     if (r.latest_path_point.size() > 0)
         out["latest_path_point"] = EncodePoint(r.latest_path_point);
+    // the approach to the endpoint, for a path that reached the endgame
+    if (!r.endgame_samples.empty())
+    {
+        out["endgame_samples"] = EncodePoints(r.endgame_samples);
+        out["endgame_sample_times"] = EncodeTimes(r.endgame_sample_times);
+    }
     // the wall-clock budget the path ran under, when there was one: what a later run compares
     // its own patience against before reusing an abandonment
     if (r.wall_clock_limit_seconds > 0)
@@ -291,6 +362,11 @@ parallel::FullPathResult<ComplexT> DecodeFullPathResult(boost::json::object cons
         r.num_failed_steps = static_cast<unsigned>(v->as_int64());
     if (auto const* v = rec.if_contains("latest_path_point"))
         r.latest_path_point = DecodePoint<ComplexT>(v->as_array());
+    if (auto const* v = rec.if_contains("endgame_samples"))
+    {
+        r.endgame_samples = DecodePoints<ComplexT>(v->as_array());
+        r.endgame_sample_times = DecodeTimes<ComplexT>(rec.at("endgame_sample_times").as_array());
+    }
     if (auto const* v = rec.if_contains("wall_clock_limit_seconds"))
         r.wall_clock_limit_seconds = DoubleFromText(std::string(v->as_string()));
     if (auto const* v = rec.if_contains("crossing_unresolved"))

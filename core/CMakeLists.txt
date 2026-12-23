@@ -152,6 +152,7 @@ set(detail_headers
     include/bertini2/records/derive.hpp
     include/bertini2/records/output_directory.hpp
     include/bertini2/records/load_system.hpp
+    include/bertini2/records/refinement_recording.hpp
     include/bertini2/records/draw_functions.hpp
     include/bertini2/records/solution_metadata_json.hpp
 )
@@ -314,6 +315,7 @@ set(trackers_HEADERS
     include/bertini2/trackers/fixed_precision_tracker.hpp
     include/bertini2/trackers/fixed_precision_utilities.hpp
     include/bertini2/trackers/newton_corrector.hpp
+    include/bertini2/trackers/newton_iteration.hpp
     include/bertini2/trackers/observers.hpp
     include/bertini2/trackers/ode_predictors.hpp
     include/bertini2/trackers/tracker.hpp
