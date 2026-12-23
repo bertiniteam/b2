@@ -29,6 +29,8 @@ prototype's cross-impl test reads, and READS one the prototype writes when prese
 #include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
+#include <string>
 #include <cstdio>
 #include <cstdlib>
 #include <thread>
@@ -627,29 +629,44 @@ BOOST_AUTO_TEST_CASE(has_run_follows_the_history_as_it_changes)
 
 // Two writers of one definition shared a temporary file, and the one that renamed second found
 // it gone and threw.  Separate instances, because one instance per process never races itself.
+// On Windows one pair in a few hundred still failed (#596), so the race runs long enough to
+// show a rare failure, and the first one says where it happened.
 BOOST_AUTO_TEST_CASE(writers_of_the_same_definition_do_not_collide)
 {
     auto const dir = FreshDir("same_definition");
     OutputDirectory(dir).Describe();                     // the skeleton exists before the race
     std::atomic<int> failures{0};
-    for (int round = 0; round < 50; ++round)
+    std::mutex first_mutex;
+    std::string first;                                   // where the first failure happened
+    auto const fail = [&](std::string const& what) {
+        ++failures;
+        std::lock_guard<std::mutex> lock(first_mutex);
+        if (first.empty())
+            first = what;
+    };
+    for (int round = 0; round < 250; ++round)
     {
         auto const content = "definition " + std::to_string(round) + std::string(20000, 'x');
         std::vector<std::thread> writers;
         for (int w = 0; w < 4; ++w)
             writers.emplace_back([&]{
+                char const* stage = "opening the directory";
                 try
                 {
                     OutputDirectory out(dir);
-                    if (out.GetDefinition(out.PutDefinition(content, "givens")) != content)
-                        ++failures;
+                    stage = "storing";
+                    auto const id = out.PutDefinition(content, "givens");
+                    stage = "reading back";
+                    if (out.GetDefinition(id) != content)
+                        fail("reading back: the content differs");
                 }
-                catch (std::exception const&) { ++failures; }
+                catch (std::exception const& e) { fail(std::string(stage) + ": " + e.what()); }
             });
         for (auto& w : writers)
             w.join();
     }
-    BOOST_CHECK_EQUAL(failures.load(), 0);
+    BOOST_CHECK_MESSAGE(failures.load() == 0,
+                        failures.load() << " of 1000 failed; the first, " << first);
     for (auto const& entry : fs::recursive_directory_iterator(dir))
         BOOST_CHECK_MESSAGE(entry.path().filename().string().find(".tmp") == std::string::npos,
                             "left behind: " << entry.path());
