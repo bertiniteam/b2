@@ -43,7 +43,11 @@ else ()
 
         # and things for release here
         $<$<CONFIG:Release>:-O3>
-        $<$<CONFIG:Release>:-g>
+        # (debug info intentionally omitted from Release, as in core/CMakeLists.txt: a wheel's
+        # binaries are stripped (scikit-build-core strips Release builds), so -g bought nothing
+        # there, and it cost about 1.1 GB of compiler memory and a third of the compile time on
+        # each of the heaviest binding files, which is what ran the 16 GB Linux wheel runners out
+        # of memory.  ADR-0004.  For a debuggable build of the bindings use RelWithDebInfo or Debug.)
         # using O2 or O3 cuts runtime by over half.
     )
 endif ()
