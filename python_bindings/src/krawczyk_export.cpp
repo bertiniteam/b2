@@ -27,7 +27,7 @@ namespace {
 
 boost::python::tuple AsTuple(bertini::algorithm::KrawczykResult<complex_iv_mp> const& result)
 {
-    return boost::python::make_tuple(result.verdict, result.image, result.contraction_bound, result.code, result.blocked_by_branch_cut);
+    return boost::python::make_tuple(result.verdict, result.image, result.contraction_bound, result.code, result.undecided_due_to_branch_cut);
 }
 
 // Every argument is read-only and none is a scalar, so ADR-0001's hazard (a writable Ref beside a
@@ -65,7 +65,7 @@ void ExportKrawczyk()
 
     def("krawczyk", &KrawczykCustomary,
         (arg("system"), arg("box")),
-        "krawczyk(system, box) -> (verdict, image, contraction_bound, code, blocked_by_branch_cut)\n\n"
+        "krawczyk(system, box) -> (verdict, image, contraction_bound, code, undecided_due_to_branch_cut)\n\n"
         "The Krawczyk test of a box, with the midpoint of the box as the center and the inverse of\n"
         "the Jacobian there, computed in point arithmetic, as the matrix.\n\n"
         "Returns (KrawczykVerdict, the Krawczyk operator's box as an array of complex_iv_mp, an upper\n"
@@ -74,7 +74,7 @@ void ExportKrawczyk()
 
     def("krawczyk", &KrawczykSupplied,
         (arg("system"), arg("box"), arg("center"), arg("Y")),
-        "krawczyk(system, box, center, Y) -> (verdict, image, contraction_bound, code, blocked_by_branch_cut)\n\n"
+        "krawczyk(system, box, center, Y) -> (verdict, image, contraction_bound, code, undecided_due_to_branch_cut)\n\n"
         "As the two-argument form, with the center (a point of the box) and the matrix Y supplied.");
 }
 

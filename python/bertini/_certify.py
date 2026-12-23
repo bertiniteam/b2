@@ -95,7 +95,7 @@ class Certificate:
         ``box`` has no root: the point did not lead to one), or ``Undecided``.
     contraction_bound : real_mp
         The test's contraction bound for ``box`` (see :func:`bertini.interval.krawczyk`).
-    is_blocked_by_branch_cut : bool
+    is_undecided_due_to_branch_cut : bool
         ``True`` when ``box`` was not tested because it meets a branch cut of the system: a
         ``log``, a ``sqrt``, a power or an inverse trigonometric function in the system is applied,
         somewhere over the box, to something that reaches its cut.  ``is_certified`` is then
@@ -103,7 +103,7 @@ class Certificate:
     """
 
     def __init__(self, is_certified, is_certified_real, is_certified_not_real, box, enclosure, point, precision, verdict, contraction_bound,
-                 is_blocked_by_branch_cut=False):
+                 is_undecided_due_to_branch_cut=False):
         self.is_certified = is_certified
         self.is_certified_real = is_certified_real
         self.is_certified_not_real = is_certified_not_real
@@ -113,7 +113,7 @@ class Certificate:
         self.precision = precision
         self.verdict = verdict
         self.contraction_bound = contraction_bound
-        self.is_blocked_by_branch_cut = is_blocked_by_branch_cut
+        self.is_undecided_due_to_branch_cut = is_undecided_due_to_branch_cut
 
     def is_certified_same_root_as(self, other):
         """Whether it is proved that this certificate and ``other`` are of the same root:
@@ -301,7 +301,7 @@ def _certify_one(system, point, max_precision, max_newton_iterations):
 
         is_certified_real, is_certified_not_real = _reality(system, box, result.image) if result.is_certified_unique_root else (False, False)
         return Certificate(result.is_certified_unique_root, is_certified_real, is_certified_not_real, box, result.image, refined, digits,
-                           result.verdict, result.contraction_bound, result.is_blocked_by_branch_cut)
+                           result.verdict, result.contraction_bound, result.is_undecided_due_to_branch_cut)
     finally:
         bertini.default_precision(saved_precision)
 
@@ -324,7 +324,7 @@ def certify(system, point, *, max_precision=None, max_newton_iterations=30):
         polynomial or rational and may use ``exp``, ``sin``, ``cos`` and ``tan``.  It may also use
         ``log``, ``sqrt``, the inverse trigonometric functions and powers whose exponent is not
         written as an integer; a root on a branch cut of one of those is not certified, and the
-        certificate's ``is_blocked_by_branch_cut`` says so (see :func:`bertini.interval.krawczyk`).
+        certificate's ``is_undecided_due_to_branch_cut`` says so (see :func:`bertini.interval.krawczyk`).
         A homogenized system with its patch is square in its homogeneous coordinates and is
         certified in them.
     point : array_like, or a sequence of them

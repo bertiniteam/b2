@@ -410,7 +410,7 @@ def test_a_homogenized_and_patched_system_certifies_in_its_homogeneous_coordinat
     assert code == bertini.SuccessCode.Success
     result = krawczyk(s, box(root, "1e-10"))
     assert result.is_certified_unique_root
-    assert not result.is_blocked_by_branch_cut
+    assert not result.is_undecided_due_to_branch_cut
     # the two coordinates are h and x in some order, and x^2 = 3 h^2 for what is certified
     a, b = result.image
     assert holds(a * a - 3 * b * b, 0) or holds(b * b - 3 * a * a, 0)
@@ -458,7 +458,7 @@ def test_a_function_with_a_branch_cut_certifies_its_root_away_from_the_cut(name,
     function = getattr(bertini.symbolics, name)
     s = system_in('x', lambda x: [function(x) - 1])
     result = krawczyk(s, [rect(*clear)])
-    assert not result.is_blocked_by_branch_cut
+    assert not result.is_undecided_due_to_branch_cut
     assert result.is_certified_unique_root
     assert result.image[0].real.rad < real_mp("1e-2")
 
@@ -468,35 +468,35 @@ def test_a_box_across_a_branch_cut_is_undecided_and_says_so(name, clear, across)
     function = getattr(bertini.symbolics, name)
     s = system_in('x', lambda x: [function(x) - 1])
     result = krawczyk(s, [rect(*across)])
-    assert result.is_blocked_by_branch_cut
+    assert result.is_undecided_due_to_branch_cut
     assert result.is_undecided and not result.is_certified_unique_root and not result.is_certified_no_root
     assert len(result.image) == 0
     assert result.code == bertini.SuccessCode.Success
     center = [complex((across[0] + across[1]) / 2, (across[2] + across[3]) / 2)]
     supplied = krawczyk(s, [rect(*across)], center=center, Y=[[1]])
-    assert supplied.is_blocked_by_branch_cut and supplied.is_undecided
+    assert supplied.is_undecided_due_to_branch_cut and supplied.is_undecided
 
 
-def test_a_box_that_touches_a_cut_at_an_edge_is_blocked_and_one_beside_it_is_not():
+def test_a_box_that_touches_a_cut_at_an_edge_is_undecided_due_to_it_and_one_beside_it_is_not():
     s = system_in('x', lambda x: [bertini.symbolics.log(x) - 1])
-    assert krawczyk(s, [rect(-2, -1, 0, 1)]).is_blocked_by_branch_cut          # the lower edge lies on the cut
-    assert krawczyk(s, [rect(0, 1, -0.125, 0.125)]).is_blocked_by_branch_cut   # the branch point on the left edge
-    assert not krawczyk(s, [rect(-2, -1, 0.5, 1)]).is_blocked_by_branch_cut
-    assert not krawczyk(s, [rect(0.0625, 1, -4, 4)]).is_blocked_by_branch_cut
+    assert krawczyk(s, [rect(-2, -1, 0, 1)]).is_undecided_due_to_branch_cut          # the lower edge lies on the cut
+    assert krawczyk(s, [rect(0, 1, -0.125, 0.125)]).is_undecided_due_to_branch_cut   # the branch point on the left edge
+    assert not krawczyk(s, [rect(-2, -1, 0.5, 1)]).is_undecided_due_to_branch_cut
+    assert not krawczyk(s, [rect(0.0625, 1, -4, 4)]).is_undecided_due_to_branch_cut
 
 
-def test_polynomial_systems_are_never_blocked():
-    assert not krawczyk(square_minus_three(), [rect(1.5, 2, -0.25, 0.25)]).is_blocked_by_branch_cut
-    assert not krawczyk(square_minus_three(), [rect(-9, -8, -0.25, 0.25)]).is_blocked_by_branch_cut
-    assert not krawczyk(circle_and_hyperbola(), [rect(-1, 1, -1, 1), rect(-1, 1, -1, 1)]).is_blocked_by_branch_cut
+def test_polynomial_systems_are_never_undecided_due_to_a_branch_cut():
+    assert not krawczyk(square_minus_three(), [rect(1.5, 2, -0.25, 0.25)]).is_undecided_due_to_branch_cut
+    assert not krawczyk(square_minus_three(), [rect(-9, -8, -0.25, 0.25)]).is_undecided_due_to_branch_cut
+    assert not krawczyk(circle_and_hyperbola(), [rect(-1, 1, -1, 1), rect(-1, 1, -1, 1)]).is_undecided_due_to_branch_cut
 
 
 def test_the_false_certificate_the_cut_detection_prevents():
     """log(x) = i (pi + 1/1000) has no solution; around -1 the conditions of the test would hold."""
     s = system_in('x', lambda x: [bertini.symbolics.log(x) - complex_mp("0", "3.1425926535897932")])
     result = krawczyk(s, [rect(-1.0625, -0.9375, -0.0625, 0.0625)], center=[-1], Y=[[-1]])
-    assert result.is_blocked_by_branch_cut and result.is_undecided
-    assert krawczyk(s, [rect(-1.0625, -0.9375, -0.0625, 0.0625)]).is_blocked_by_branch_cut
+    assert result.is_undecided_due_to_branch_cut and result.is_undecided
+    assert krawczyk(s, [rect(-1.0625, -0.9375, -0.0625, 0.0625)]).is_undecided_due_to_branch_cut
 
 
 def test_an_integer_power_written_as_a_rational_certifies_away_from_the_negative_reals():
@@ -505,7 +505,7 @@ def test_an_integer_power_written_as_a_rational_certifies_away_from_the_negative
     result = krawczyk(s, [rect(1.984375, 2.0234375, -0.01171875, 0.015625)])
     assert result.is_certified_unique_root and holds(result.image[0], 2)
     # the power is taken through the logarithm, so its other root, -2, sits on the cut
-    assert krawczyk(s, [rect(-2.0234375, -1.984375, -0.01171875, 0.015625)]).is_blocked_by_branch_cut
+    assert krawczyk(s, [rect(-2.0234375, -1.984375, -0.01171875, 0.015625)]).is_undecided_due_to_branch_cut
 
 
 def test_a_fractional_power_certifies_away_from_its_cut_and_an_integer_power_has_none():
@@ -513,10 +513,10 @@ def test_a_fractional_power_certifies_away_from_its_cut_and_an_integer_power_has
     half = system_in('x', lambda x: [x**Rational('1/2') - 2])
     result = krawczyk(half, [rect(3.9375, 4.0625, -0.0625, 0.0625)])
     assert result.is_certified_unique_root and holds(result.image[0], 4)
-    assert krawczyk(half, [rect(-4.0625, -3.9375, -0.0625, 0.0625)]).is_blocked_by_branch_cut
+    assert krawczyk(half, [rect(-4.0625, -3.9375, -0.0625, 0.0625)]).is_undecided_due_to_branch_cut
     cube = system_in('x', lambda x: [x**3 + 8])
     result = krawczyk(cube, [rect(-2.01171875, -1.9921875, -0.005859375, 0.009765625)])
-    assert result.is_certified_unique_root and not result.is_blocked_by_branch_cut
+    assert result.is_certified_unique_root and not result.is_undecided_due_to_branch_cut
 
 
 def test_exponential_and_quotient_systems_certify():

@@ -66,7 +66,7 @@ value on one branch: it would certify a root of \f$\log x = i(\pi + 0.001)\f$ in
 \f$-1\f$, where the principal logarithm has none.  So the interval evaluation watches for it:
 each such operation looks at the enclosure of its operand over the box, and if that enclosure
 reaches the function's cut (branch points included) the test stops, Undecided, with
-\c blocked_by_branch_cut set (System::IntervalEvaluationMetBranchCut).  When no operand does,
+\c undecided_due_to_branch_cut set (System::IntervalEvaluationMetBranchCut).  When no operand does,
 every operand's range over the box stays clear of its cut and the system is analytic there.  An
 operation on constants alone is never watched: a constant is one value.
 
@@ -149,8 +149,8 @@ struct KrawczykResult
     /// operand of a logarithm, a square root, a power or an inverse trigonometric function
     /// reaches that function's cut, so the system is not known to be analytic on the box and
     /// neither statement of the test applies.  The verdict is then Undecided and the operator
-    /// was not evaluated.  A smaller box, or one placed away from the cut, may not be blocked.
-    bool blocked_by_branch_cut;
+    /// was not evaluated.  A smaller box, or one placed away from the cut, may not meet it.
+    bool undecided_due_to_branch_cut;
 };
 
 
@@ -301,7 +301,7 @@ KrawczykResult<IntervalT> Evaluate(System const& S,
     // box's does not.)
     if (S.IntervalEvaluationMetBranchCut())
     {
-        result.blocked_by_branch_cut = true;
+        result.undecided_due_to_branch_cut = true;
         return result;
     }
 
@@ -411,7 +411,7 @@ entries of \p center and \p Y are used as the exact numbers they hold.
 \return the verdict, the box \f$K_{c,Y}(X)\f$, and the contraction bound.  When the box or the
     center is not finite the verdict is Undecided and nothing is evaluated; that is decided
     before the center is looked for in the box.  When the box meets a branch cut of the system
-    the verdict is Undecided and \c blocked_by_branch_cut is set.
+    the verdict is Undecided and \c undecided_due_to_branch_cut is set.
 
 \throws std::runtime_error if the system is not square, or has a path variable or no variables;
     if a size does not match; if the box and the center are finite and the center is not in the
@@ -479,7 +479,7 @@ ApproximateInverse).  Neither needs to be exact for the verdict to be rigorous.
 \return the verdict, the box \f$K_{c,Y}(X)\f$, and the contraction bound.  When the Jacobian at
     the midpoint cannot be inverted the verdict is Undecided and the code is MatrixSolveFailure.
     When the box is not finite the verdict is Undecided and nothing is evaluated.  When the box
-    meets a branch cut of the system the verdict is Undecided and \c blocked_by_branch_cut is set.
+    meets a branch cut of the system the verdict is Undecided and \c undecided_due_to_branch_cut is set.
 
 \throws std::runtime_error if the system is not square, or has a path variable or no variables;
     if the box has the wrong number of coordinates; or if the system does not evaluate over
@@ -524,7 +524,7 @@ KrawczykResult<IntervalT> Krawczyk(System const& S, Vec<IntervalT> const& box)
     {
         KrawczykResult<IntervalT> result = krawczyk_detail::NothingEvaluated<IntervalT>();
         result.code = SuccessCode::MatrixSolveFailure;
-        result.blocked_by_branch_cut = krawczyk_detail::MeetsBranchCut(S, box, digits);
+        result.undecided_due_to_branch_cut = krawczyk_detail::MeetsBranchCut(S, box, digits);
         return result;
     }
 

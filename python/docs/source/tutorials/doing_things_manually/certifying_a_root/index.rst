@@ -333,7 +333,7 @@ So the test watches for it.  While it evaluates the system over the box, each of
     with_log.add_function(bertini.symbolics.log(x) - 1)
 
     certificate = bertini.certify(with_log, [2.7])
-    print(certificate.is_certified, certificate.is_blocked_by_branch_cut)
+    print(certificate.is_certified, certificate.is_undecided_due_to_branch_cut)
 
 .. testoutput::
 
@@ -348,7 +348,7 @@ A root that lies on a cut cannot be certified, because every box around it meets
     on_the_cut.add_function((x + 1) * bertini.symbolics.sqrt(x))
 
     certificate = bertini.certify(on_the_cut, [-1.0001 + 0.0001j])
-    print(certificate.is_certified, certificate.is_blocked_by_branch_cut)
+    print(certificate.is_certified, certificate.is_undecided_due_to_branch_cut)
 
 .. testoutput::
 

@@ -1027,9 +1027,9 @@ BOOST_AUTO_TEST_CASE(the_precision_is_as_it_was_after_a_test_at_another_precisio
     const System with_log = Parse("function f; variable_group x; f = log(x) - 1;");
     for (auto const& cut_box : {Rect(-2.25, -1.75, -0.25, 0.25), Rect(-0.5, 0.5, -0.5, 0.5)})
     {
-        auto blocked_box = Box({cut_box});
-        bertini::Precision(blocked_box(0), 70);
-        BOOST_CHECK(Krawczyk(with_log, blocked_box).blocked_by_branch_cut);
+        auto box_on_the_cut = Box({cut_box});
+        bertini::Precision(box_on_the_cut(0), 70);
+        BOOST_CHECK(Krawczyk(with_log, box_on_the_cut).undecided_due_to_branch_cut);
         BOOST_CHECK_EQUAL(bertini::ThreadPrecision(), working_digits);
         BOOST_CHECK_EQUAL(bertini::DefaultPrecision(), working_digits);
     }
@@ -1156,7 +1156,7 @@ BOOST_AUTO_TEST_CASE(systems_with_branch_cut_functions_certify_their_roots_away_
         BOOST_CHECK_MESSAGE(sys.HasBranchCutOperation(), item.function);
         const auto box = Box({Rect(item.box[0], item.box[1], item.box[2], item.box[3])});
         const auto result = Krawczyk(sys, box);
-        BOOST_CHECK_MESSAGE(!result.blocked_by_branch_cut, item.function);
+        BOOST_CHECK_MESSAGE(!result.undecided_due_to_branch_cut, item.function);
         BOOST_CHECK_MESSAGE(result.verdict == KrawczykVerdict::UniqueRoot, item.function);
         BOOST_REQUIRE_MESSAGE(result.image.size() == 1, item.function);
         BOOST_CHECK_MESSAGE(overlaps(result.image(0), complex_iv_mp(real_iv_mp(item.root))), item.function);
@@ -1179,7 +1179,7 @@ BOOST_AUTO_TEST_CASE(systems_with_branch_cut_functions_certify_their_roots_away_
         sys.AddFunction(item.function);
         BOOST_CHECK(sys.HasBranchCutOperation());
         const auto result = Krawczyk(sys, Box({Rect(item.box[0], item.box[1], item.box[2], item.box[3])}));
-        BOOST_CHECK_MESSAGE(!result.blocked_by_branch_cut, "root " << item.root);
+        BOOST_CHECK_MESSAGE(!result.undecided_due_to_branch_cut, "root " << item.root);
         BOOST_CHECK_MESSAGE(result.verdict == KrawczykVerdict::UniqueRoot, "root " << item.root);
         BOOST_REQUIRE(result.image.size() == 1);
         BOOST_CHECK_MESSAGE(overlaps(result.image(0), complex_iv_mp(real_iv_mp(item.root))), "root " << item.root);
@@ -1221,9 +1221,9 @@ BOOST_AUTO_TEST_CASE(a_box_that_meets_a_branch_cut_is_undecided_and_says_so)
         const std::string name = item.function + " over a box " + item.why;
 
         const auto result = Krawczyk(sys, Box({X}));
-        BOOST_CHECK_MESSAGE(result.blocked_by_branch_cut == item.meets, name);
+        BOOST_CHECK_MESSAGE(result.undecided_due_to_branch_cut == item.meets, name);
         const auto supplied = Krawczyk(sys, Box({X}), Point({mid(X)}), Matrix1(C(1)));
-        BOOST_CHECK_MESSAGE(supplied.blocked_by_branch_cut == item.meets, name << " (center and matrix supplied)");
+        BOOST_CHECK_MESSAGE(supplied.undecided_due_to_branch_cut == item.meets, name << " (center and matrix supplied)");
         if (item.meets)
         {
             BOOST_CHECK_MESSAGE(result.verdict == KrawczykVerdict::Undecided, name);
@@ -1259,7 +1259,7 @@ BOOST_AUTO_TEST_CASE(a_box_that_meets_a_branch_cut_is_undecided_and_says_so)
         sys.AddVariableGroup(bertini::VariableGroup{x});
         sys.AddFunction(item.function);
         const auto result = Krawczyk(sys, Box({Rect(item.box[0], item.box[1], item.box[2], item.box[3])}));
-        BOOST_CHECK_MESSAGE(result.blocked_by_branch_cut == item.meets, item.why);
+        BOOST_CHECK_MESSAGE(result.undecided_due_to_branch_cut == item.meets, item.why);
         if (item.meets)
             BOOST_CHECK_MESSAGE(result.verdict == KrawczykVerdict::Undecided, item.why);
     }
@@ -1274,12 +1274,12 @@ BOOST_AUTO_TEST_CASE(a_box_centered_on_a_branch_point_is_marked_though_the_test_
     const auto result = Krawczyk(sys, Box({Rect(-0.5, 0.5, -0.5, 0.5)}));
     BOOST_CHECK(result.verdict == KrawczykVerdict::Undecided);
     BOOST_CHECK(result.code == SuccessCode::MatrixSolveFailure);
-    BOOST_CHECK(result.blocked_by_branch_cut);
+    BOOST_CHECK(result.undecided_due_to_branch_cut);
 
     // a singular midpoint with no cut anywhere near is not marked
     const auto singular = Krawczyk(Parse("function f; variable_group x; f = x^2;"), Box({Rect(-0.5, 0.5, -0.5, 0.5)}));
     BOOST_CHECK(singular.code == SuccessCode::MatrixSolveFailure);
-    BOOST_CHECK(!singular.blocked_by_branch_cut);
+    BOOST_CHECK(!singular.undecided_due_to_branch_cut);
 }
 
 
@@ -1341,46 +1341,46 @@ BOOST_AUTO_TEST_CASE(a_power_with_a_variable_base_and_a_variable_exponent)
     BOOST_CHECK(sys.HasBranchCutOperation());
 
     const auto away = Krawczyk(sys, Box({Rect(1.96875, 2.03125, -0.03125, 0.03125), Rect(1.96875, 2.03125, -0.03125, 0.03125)}));
-    BOOST_CHECK(!away.blocked_by_branch_cut);
+    BOOST_CHECK(!away.undecided_due_to_branch_cut);
     BOOST_CHECK(away.verdict == KrawczykVerdict::UniqueRoot);
     BOOST_REQUIRE_EQUAL(away.image.size(), 2);
     BOOST_CHECK(Holds(away.image(0), mpq_rational(2)));
     BOOST_CHECK(Holds(away.image(1), mpq_rational(2)));
 
     const auto on_the_cut = Krawczyk(sys, Box({Rect(-2.03125, -1.96875, -0.03125, 0.03125), Rect(1.96875, 2.03125, -0.03125, 0.03125)}));
-    BOOST_CHECK(on_the_cut.blocked_by_branch_cut);
+    BOOST_CHECK(on_the_cut.undecided_due_to_branch_cut);
     BOOST_CHECK(on_the_cut.verdict == KrawczykVerdict::Undecided);
 }
 
 
-BOOST_AUTO_TEST_CASE(a_box_is_blocked_by_the_cut_of_any_one_function_of_the_system)
+BOOST_AUTO_TEST_CASE(a_box_is_undecided_due_to_the_cut_of_any_one_function_of_the_system)
 {
     // Two equations; only the second has a cut, and only the second coordinate decides.
     const System sys = Parse("function f1, f2; variable_group x, y; f1 = x^2 - 3; f2 = sqrt(y) - x;");
     const complex_iv_mp around_sqrt_three = Rect(1.71875, 1.75, -0.015625, 0.015625);
 
     const auto clear = Krawczyk(sys, Box({around_sqrt_three, Rect(2.9375, 3.0625, -0.0625, 0.0625)}));       // y = 3
-    BOOST_CHECK(!clear.blocked_by_branch_cut);
+    BOOST_CHECK(!clear.undecided_due_to_branch_cut);
     BOOST_CHECK(clear.verdict == KrawczykVerdict::UniqueRoot);
 
-    const auto blocked = Krawczyk(sys, Box({around_sqrt_three, Rect(-3.0625, -2.9375, -0.0625, 0.0625)}));
-    BOOST_CHECK(blocked.blocked_by_branch_cut);
-    BOOST_CHECK(blocked.verdict == KrawczykVerdict::Undecided);
+    const auto on_the_cut = Krawczyk(sys, Box({around_sqrt_three, Rect(-3.0625, -2.9375, -0.0625, 0.0625)}));
+    BOOST_CHECK(on_the_cut.undecided_due_to_branch_cut);
+    BOOST_CHECK(on_the_cut.verdict == KrawczykVerdict::Undecided);
 }
 
 
-BOOST_AUTO_TEST_CASE(polynomial_systems_and_boxes_that_are_not_finite_are_never_marked_as_blocked)
+BOOST_AUTO_TEST_CASE(polynomial_systems_and_boxes_that_are_not_finite_are_never_undecided_due_to_a_branch_cut)
 {
-    BOOST_CHECK(!Krawczyk(SquareMinusThree(), Box({Rect(1.5, 2, -0.25, 0.25)})).blocked_by_branch_cut);
-    BOOST_CHECK(!Krawczyk(SquareMinusThree(), Box({Rect(10, 11, -0.25, 0.25)})).blocked_by_branch_cut);
-    BOOST_CHECK(!Krawczyk(Parse("function f; variable_group x; f = exp(x) - 2;"), Box({Rect(-1, 1, -1, 1)})).blocked_by_branch_cut);
+    BOOST_CHECK(!Krawczyk(SquareMinusThree(), Box({Rect(1.5, 2, -0.25, 0.25)})).undecided_due_to_branch_cut);
+    BOOST_CHECK(!Krawczyk(SquareMinusThree(), Box({Rect(10, 11, -0.25, 0.25)})).undecided_due_to_branch_cut);
+    BOOST_CHECK(!Krawczyk(Parse("function f; variable_group x; f = exp(x) - 2;"), Box({Rect(-1, 1, -1, 1)})).undecided_due_to_branch_cut);
 
     // a box that is not finite is Undecided before anything is evaluated, cut or no cut
     const System with_log = Parse("function f; variable_group x; f = log(x) - 1;");
     const complex_iv_mp everything = complex_iv_mp(1) / complex_iv_mp(real_iv_mp(real_mp(-1), real_mp(1)));
     const auto result = Krawczyk(with_log, Box({everything}));
     BOOST_CHECK(result.verdict == KrawczykVerdict::Undecided);
-    BOOST_CHECK(!result.blocked_by_branch_cut);
+    BOOST_CHECK(!result.undecided_due_to_branch_cut);
 }
 
 
@@ -1411,7 +1411,7 @@ BOOST_AUTO_TEST_CASE(the_false_certificate_the_cut_detection_prevents)
     for (auto const& result : {Krawczyk(sys, box), Krawczyk(sys, box, Point({C(-1)}), Matrix1(C(-1)))})
     {
         BOOST_CHECK(result.verdict == KrawczykVerdict::Undecided);
-        BOOST_CHECK(result.blocked_by_branch_cut);
+        BOOST_CHECK(result.undecided_due_to_branch_cut);
         BOOST_CHECK_EQUAL(result.image.size(), 0);
     }
 
@@ -1420,10 +1420,10 @@ BOOST_AUTO_TEST_CASE(the_false_certificate_the_cut_detection_prevents)
     // certifies it; a box around it that reaches down to the cut does not.
     const System reachable = Parse("function f; variable_group x; f = log(x) - I*3.1405926535897932;");
     const auto above = Krawczyk(reachable, Box({Rect(-1.0009765625, -0.9990234375, 0.00048828125, 0.00146484375)}));
-    BOOST_CHECK(!above.blocked_by_branch_cut);
+    BOOST_CHECK(!above.undecided_due_to_branch_cut);
     BOOST_CHECK(above.verdict == KrawczykVerdict::UniqueRoot);
     const auto reaching_down = Krawczyk(reachable, Box({Rect(-1.0009765625, -0.9990234375, -0.00048828125, 0.00146484375)}));
-    BOOST_CHECK(reaching_down.blocked_by_branch_cut);
+    BOOST_CHECK(reaching_down.undecided_due_to_branch_cut);
     BOOST_CHECK(reaching_down.verdict == KrawczykVerdict::Undecided);
 }
 
@@ -1486,7 +1486,7 @@ BOOST_AUTO_TEST_CASE(a_branch_cut_function_of_a_constant_never_blocks)
         const System on_the_cut = Parse("function f; variable_group x; f = x^2 - sqrt(-2);");
         BOOST_CHECK(!on_the_cut.HasBranchCutOperation());
         const auto result = Krawczyk(on_the_cut, Box({Rect(0.828125, 0.859375, 0.828125, 0.859375)}));
-        BOOST_CHECK(!result.blocked_by_branch_cut);
+        BOOST_CHECK(!result.undecided_due_to_branch_cut);
         BOOST_CHECK(result.verdict == KrawczykVerdict::UniqueRoot);
     }
 
