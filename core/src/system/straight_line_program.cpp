@@ -152,6 +152,10 @@ namespace bertini{
                 Precision(n, new_precision);
 
             memory_.precision_ = new_precision;
+            // Every multiprecision slot was just re-rounded, and the constants refilled: outputs
+            // computed at the old precision are not the outputs at this one, even where an input
+            // re-rounded to the same value.
+            memory_.evaluated_mp_ = false;
         }
 
 
@@ -176,6 +180,7 @@ namespace bertini{
                     Precision(memory_.Get<NumT>()[c.slot], memory_.precision_);
             }
         }
+        memory_.Evaluated<NumT>() = false;   // the outputs were not computed from these constants
     }
 
     template void StraightLineProgram::CopyNumbersIntoMemory<complex_dbl>() const;
@@ -370,7 +375,7 @@ namespace bertini{
 #endif
 
 
-        if (mem.is_evaluated_)
+        if (mem.Evaluated<NumT>())
             return;
 
         // If the frozen prologue's results are already valid for this number type (double constants
@@ -486,7 +491,8 @@ namespace bertini{
                 mem.frozen_valid_mp_precision_ = mem.precision_;
         }
 
-        mem.is_evaluated_ = true;
+        mem.Evaluated<NumT>() = true;
+        ++mem.evaluations_;
     }
 
     template void SLPProgram::Eval<complex_dbl>(SLPMemory&) const;
