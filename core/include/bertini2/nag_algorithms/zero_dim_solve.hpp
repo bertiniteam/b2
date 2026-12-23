@@ -28,6 +28,7 @@
 #pragma once
 
 #include "bertini2/num_traits.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/eigen_extensions.hpp"   // bertini::IsDistinct (issues #302, #304)
 #include "bertini2/linalg/singular_values.hpp"
 
@@ -810,7 +811,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \brief Manager-worker parallel solve using plain C MPI.
 
             If an error that is not numerical happens on any rank, every rank throws: the rank it
-            happened on throws the error itself, the others a std::runtime_error with its message, the
+            happened on throws the error itself, the others a bertini::Error with its message, the
             rank and the path.  Rank 0 keeps the paths that finished (ADR-0092).
 
             All ranks must have already constructed an identical ZeroDim from the same input.
@@ -994,7 +995,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         KeepFinishedPaths();
                         if (error.local)
                             std::rethrow_exception(error.local);
-                        throw std::runtime_error(message);
+                        throw Error(message);
                     }
 
                     midpath_report_.num_resolve_attempts = num_resolve_attempts;
@@ -1072,7 +1073,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                             parallel::mpi_broadcast_string(comm, message, 0);
                             if (error_here)
                                 std::rethrow_exception(error_here);
-                            throw std::runtime_error(message);
+                            throw Error(message);
                         }
                         if (what_next == static_cast<int>(AfterRound::Done))
                             break;
@@ -1672,7 +1673,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 }
 
                 if (matches.empty())
-                    throw std::runtime_error("metadata_for: no solution matches the given point within tol");
+                    throw InvalidArgument("metadata_for: no solution matches the given point within tol");
 
                 // More than one representative among the matches => tol grouped two distinct clusters.
                 // With representatives_only (the default) and the default tol this cannot happen -- distinct
@@ -1683,7 +1684,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     if (md[i].multiplicity_representative)
                         reps.push_back(i);
                 if (reps.size() > 1)
-                    throw std::runtime_error("metadata_for: the point matches more than one distinct solution cluster; reduce tol");
+                    throw InvalidArgument("metadata_for: the point matches more than one distinct solution cluster; reduce tol");
                 if (reps.size() == 1)
                     return md[reps.front()];
                 // No representative matched (only reachable with representatives_only=false, when the point
@@ -1726,7 +1727,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     if (d <= tol && d < best) { best = d; rep = i; }
                 }
                 if (rep == md.size())
-                    throw std::runtime_error("metadata_for: no solution matches the given point within tol");
+                    throw InvalidArgument("metadata_for: no solution matches the given point within tol");
 
                 // Gather the whole cluster, as ComputeMultiplicities formed it.
                 std::vector<SolutionMetaDataT> out;
@@ -1775,7 +1776,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             void PreSolveChecks() const
             {
                 if (num_start_points_ > solutions_at_endgame_boundary_.max_size())
-                    throw std::runtime_error("start system has more solutions than container for results.  I refuse to continue until this has been addressed.");
+                    throw NotSupported("start system has more solutions than container for results.  I refuse to continue until this has been addressed.");
             }
 
 
@@ -3590,7 +3591,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             void ConsistencyCheck() const
             {
                 if (owned_target_.HavePathVariable())
-                    throw std::runtime_error("unable to perform zero dim solve on target system -- has path variable, use a HomotopySolver instead.");
+                    throw UnsuitableSystem("unable to perform zero dim solve on target system -- has path variable, use a HomotopySolver instead.");
 
                 // A square zero-dim system needs one equation per dimension.  Each projective
                 // (homogeneous) variable group of size k spans P^{k-1}: its k coordinates carry only
@@ -3599,10 +3600,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // UNDER-determined system has a positive-dimensional solution set, so no isolated
                 // solutions to compute -- raise a helpful error rather than tracking garbage.
                 if (owned_target_.NumVariables() - owned_target_.NumHomVariableGroups() > owned_target_.NumTotalFunctions())
-                    throw std::runtime_error("unable to perform zero dim solve on target system -- it is under-determined (fewer equations than variables), so its solution set is positive-dimensional, not zero-dimensional.  ZeroDimSolver computes isolated solutions only; add equations, or use a positive-dimensional method.");
+                    throw UnsuitableSystem("unable to perform zero dim solve on target system -- it is under-determined (fewer equations than variables), so its solution set is positive-dimensional, not zero-dimensional.  ZeroDimSolver computes isolated solutions only; add equations, or use a positive-dimensional method.");
 
                 if (!owned_target_.IsPolynomial())
-                    throw std::runtime_error("unable to perform zero dim solve on target system -- system is non-polynomial, use a HomotopySolver instead.");
+                    throw UnsuitableSystem("unable to perform zero dim solve on target system -- system is non-polynomial, use a HomotopySolver instead.");
             }
 
             /**
@@ -3647,7 +3648,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 Eigen::FullPivLU<Mat<complex_dbl>> lu(J);
                 lu.setThreshold(1e-10);
                 if (lu.rank() < n)
-                    throw std::runtime_error("unable to perform zero dim solve on target system -- the Jacobian is rank-deficient at a generic point, so the solution set is positive-dimensional, not zero-dimensional.  ZeroDimSolver computes isolated solutions only.");
+                    throw UnsuitableSystem("unable to perform zero dim solve on target system -- the Jacobian is rank-deficient at a generic point, so the solution set is positive-dimensional, not zero-dimensional.  ZeroDimSolver computes isolated solutions only.");
             }
 
             /// \brief Homogenize and auto-patch the (already square) target system in place.

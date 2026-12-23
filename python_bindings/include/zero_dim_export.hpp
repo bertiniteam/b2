@@ -626,7 +626,7 @@ inline start_system::StartSystemFactory<System> StartFactoryFor(blackbox::type::
         case blackbox::type::Start::TotalDegreeBinomial:
             return start_system::MakeStartFactory<start_system::TotalDegreeBinomial>();
         case blackbox::type::Start::User:
-            throw std::runtime_error("the User start system is not a clone-owned start; build the "
+            throw InvalidArgument("the User start system is not a clone-owned start; build the "
                                      "homotopy with nag_algorithm.user_homotopy(...) instead");
         case blackbox::type::Start::TotalDegreeLinearProduct:
         default:

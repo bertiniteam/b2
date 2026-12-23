@@ -247,7 +247,7 @@ namespace bertini{
             extract<long> as_long(o);
             if (as_long.check()) return complex_mp(static_cast<double>(as_long()));
 
-            throw std::runtime_error("could not interpret a supplied value as a number in eval");
+            throw InvalidArgument("could not interpret a supplied value as a number in eval");
         }
 
         // Resolve a Python object naming a variable -- a Variable node or a name string -- to its name.
@@ -259,7 +259,7 @@ namespace bertini{
             extract<std::shared_ptr<node::Variable>> as_var(key);
             if (as_var.check())
                 return as_var()->name();
-            throw std::runtime_error("eval: dictionary keys must be Variables or variable-name strings");
+            throw InvalidArgument("eval: dictionary keys must be Variables or variable-name strings");
         }
 
         // Parse a Python object naming a variable ordering -- a VariableGroup or a sequence of
@@ -290,7 +290,7 @@ namespace bertini{
         {
             long const nargs = len(args);
             if (nargs < 1)
-                throw std::runtime_error("eval: missing self");
+                throw InvalidArgument("eval: missing self");
             std::shared_ptr<Node> self = extract<std::shared_ptr<Node>>(args[0]);
 
             bool strict = false;   // default: ignore variables the expression does not depend on
@@ -315,7 +315,7 @@ namespace bertini{
             }
 
             if (nargs > 3)
-                throw std::runtime_error("eval: pass a point (a dict, or a 1-D array/list) and at most "
+                throw InvalidArgument("eval: pass a point (a dict, or a 1-D array/list) and at most "
                                          "an ordering; got too many positional arguments");
 
             object point = args[1];
@@ -325,7 +325,7 @@ namespace bertini{
             if (as_dict.check())
             {
                 if (nargs > 2)
-                    throw std::runtime_error("eval: a variable ordering is meaningful only for a 1-D "
+                    throw InvalidArgument("eval: a variable ordering is meaningful only for a 1-D "
                                              "array/list point, not a dict");
                 dict d = as_dict();
                 list items = d.items();
@@ -350,7 +350,7 @@ namespace bertini{
 
             long const n = len(point);
             if (static_cast<size_t>(n) != vars.size())
-                throw std::runtime_error("eval: the point has " + std::to_string(n) + " entries but the "
+                throw InvalidArgument("eval: the point has " + std::to_string(n) + " entries but the "
                                          "ordering has " + std::to_string(vars.size()) + " variables; "
                                          "pass a matching ordering if they differ");
             for (long i = 0; i < n; ++i)
@@ -410,7 +410,7 @@ namespace bertini{
         {
             long const nargs = len(args);
             if (nargs < 1)
-                throw std::runtime_error("subs: missing self");
+                throw InvalidArgument("subs: missing self");
             std::shared_ptr<Node> self = extract<std::shared_ptr<Node>>(args[0]);
 
             SubstitutionMap subs;
@@ -428,7 +428,7 @@ namespace bertini{
             {
                 extract<dict> as_dict(args[1]);
                 if (!as_dict.check())
-                    throw std::runtime_error("subs: a single positional argument must be a dict "
+                    throw InvalidArgument("subs: a single positional argument must be a dict "
                                              "{variable: value}; for one substitution use subs(var, value)");
                 dict d = as_dict();
                 list items = d.items();
@@ -443,7 +443,7 @@ namespace bertini{
                 subs[VariableNameOf(args[1])] = CoerceSubValueToNode(object(args[2]));
             }
             else
-                throw std::runtime_error("subs: pass keyword arguments, a dict {variable: value}, "
+                throw InvalidArgument("subs: pass keyword arguments, a dict {variable: value}, "
                                          "or a variable and its value");
 
             return object(self->Subs(subs));

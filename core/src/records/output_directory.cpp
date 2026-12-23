@@ -30,6 +30,7 @@ no new link component is required on any platform.
 #include <boost/json/src.hpp>   // header-only Boost.JSON: this TU provides the impl
 
 #include "bertini2/records/output_directory.hpp"
+#include "bertini2/common/error.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -498,13 +499,13 @@ std::string OutputDirectory::PutDefinition(std::string const& content, std::stri
                                            std::string const& label)
 {
     if (!ValidPathWord(kind, false))
-        throw std::invalid_argument("OutputDirectory: definition kind must be a lowercase "
+        throw InvalidArgument("OutputDirectory: definition kind must be a lowercase "
                                     "word ([a-z0-9_]+), got '" + kind + "'");
     if (!ValidPathWord(label, true))
-        throw std::invalid_argument("OutputDirectory: definition label must be a lowercase "
+        throw InvalidArgument("OutputDirectory: definition label must be a lowercase "
                                     "word ([a-z0-9_]*), got '" + label + "'");
     if (external_id && !ValidDefinitionId(*external_id))
-        throw std::invalid_argument("OutputDirectory: external definition id must be 64 "
+        throw InvalidArgument("OutputDirectory: external definition id must be 64 "
                                     "lowercase hex characters, got '" + *external_id + "'");
     std::string const id = external_id ? *external_id : detail::Sha256(content).Hex();
     // idempotent: content-addressed writes never conflict.  An unlabelled definition is looked
@@ -549,10 +550,10 @@ std::string OutputDirectory::GetDefinition(std::string const& id) const
 {
     auto const path = FindDefinition(id);
     if (!path)
-        throw std::runtime_error("OutputDirectory: no definition with id " + id);
+        throw InvalidArgument("OutputDirectory: no definition with id " + id);
     std::ifstream in(*path, std::ios::binary);
     if (!in)
-        throw std::runtime_error("OutputDirectory: cannot read the definition at " + path->string());
+        throw Error("OutputDirectory: cannot read the definition at " + path->string());
     std::ostringstream contents;
     contents << in.rdbuf();
     return contents.str();
@@ -613,7 +614,7 @@ void OutputDirectory::EnsureSessionFile()
         }
         suffix = std::string(1, c);
     }
-    throw std::runtime_error("OutputDirectory: could not claim a session history file");
+    throw Error("OutputDirectory: could not claim a session history file");
 }
 
 void OutputDirectory::Annotate(std::string const& run_id, std::int64_t index,
@@ -655,7 +656,7 @@ namespace {
             {
                 if (ii + 1 == lines.size())
                     continue;   // torn tail: the write died mid-line; replay ignores it
-                throw std::runtime_error("corrupt records file " + path.string()
+                throw ParseError("corrupt records file " + path.string()
                     + " at line " + std::to_string(ii + 1));
             }
             records.push_back(parsed.as_object());
@@ -718,7 +719,7 @@ bool OutputDirectory::HasRun(std::string const& run_id)
             boost::system::error_code ec;
             auto const parsed = json::parse(line, ec);
             if (ec || !parsed.is_object())
-                throw std::runtime_error("corrupt records file " + entry.path().string()
+                throw ParseError("corrupt records file " + entry.path().string()
                     + " just before byte " + std::to_string(consumed));
             if (GetString(parsed.get_object(), "kind") == "run")
                 runs_seen_.insert(GetString(parsed.get_object(), "run"));
@@ -755,7 +756,7 @@ std::filesystem::path OutputDirectory::ResultsPath(std::string const& run_id) co
 bool OutputDirectory::EnsureResultsFile(std::string const& run_id, json::object const& header)
 {
     if (!ValidRunId(run_id))
-        throw std::invalid_argument("OutputDirectory: invalid run id '" + run_id + "'");
+        throw InvalidArgument("OutputDirectory: invalid run id '" + run_id + "'");
     std::lock_guard<std::mutex> lock(append_mutex_);
     auto const path = ResultsPath(run_id);
     std::filesystem::create_directories(path.parent_path());
@@ -774,7 +775,7 @@ bool OutputDirectory::EnsureResultsFile(std::string const& run_id, json::object 
 void OutputDirectory::AppendResult(std::string const& run_id, json::object const& record)
 {
     if (!ValidRunId(run_id))
-        throw std::invalid_argument("OutputDirectory: invalid run id '" + run_id + "'");
+        throw InvalidArgument("OutputDirectory: invalid run id '" + run_id + "'");
     std::lock_guard<std::mutex> lock(append_mutex_);
     auto const path = ResultsPath(run_id);
     auto open = results_streams_.find(run_id);

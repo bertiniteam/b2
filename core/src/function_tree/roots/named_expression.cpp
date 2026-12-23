@@ -18,6 +18,7 @@
 // additional terms in the b2/licenses/ directory.
 
 #include "bertini2/function_tree.hpp"
+#include "bertini2/common/error.hpp"
 
 namespace bertini{
 namespace node{
@@ -43,7 +44,7 @@ void NamedExpression::EnsureNotEmpty() const
 {
     if (entry_node_==nullptr)
     {
-        throw std::runtime_error("NamedExpression node type has empty entry node");
+        throw InternalError("NamedExpression node type has empty entry node");
     }
 }
 

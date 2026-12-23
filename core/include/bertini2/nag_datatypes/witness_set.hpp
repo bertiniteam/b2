@@ -162,11 +162,11 @@ public:
             */
             const Vec<NumT>& GetPoint(IndexT ind) const
             {
-                if (ind > Degree())
+                if (ind >= Degree())
                 {
                     std::stringstream ss;
-                    ss << "asking for point of index " << ind << ", outside range [0,"<<Degree()-1 << "].";
-                    throw std::runtime_error(ss.str());
+                    ss << "asking for point of index " << ind << " of a witness set of " << Degree() << " points";
+                    throw std::out_of_range(ss.str());
                 }
 
                 return PointP::AtGet(points_[ind]);

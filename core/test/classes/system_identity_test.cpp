@@ -267,30 +267,30 @@ BOOST_AUTO_TEST_CASE(every_structural_mutator_throws_when_sealed)
     auto w = bertini::node::Variable::Make("w");
     auto other = Parse(kCircleLine);
 
-    BOOST_CHECK_THROW(sys.AddFunction(x + 1), std::logic_error);
-    BOOST_CHECK_THROW(sys.AddFunctions({x + 1}), std::logic_error);
-    BOOST_CHECK_THROW(sys.AddVariableGroup({w}), std::logic_error);
-    BOOST_CHECK_THROW(sys.AddHomVariableGroup({w}), std::logic_error);
-    BOOST_CHECK_THROW(sys.AddUngroupedVariable(w), std::logic_error);
-    BOOST_CHECK_THROW(sys.AddUngroupedVariables({w}), std::logic_error);
-    BOOST_CHECK_THROW(sys.AddImplicitParameter(w), std::logic_error);
-    BOOST_CHECK_THROW(sys.AddImplicitParameters({w}), std::logic_error);
-    BOOST_CHECK_THROW(sys.AddPathVariable(w), std::logic_error);
-    BOOST_CHECK_THROW(sys.Homogenize(), std::logic_error);
-    BOOST_CHECK_THROW(sys.AutoPatch(), std::logic_error);
-    BOOST_CHECK_THROW(sys.CopyPatches(other), std::logic_error);
-    BOOST_CHECK_THROW(sys.CopyVariableStructure(other), std::logic_error);
-    BOOST_CHECK_THROW(sys.ClearFunctions(), std::logic_error);
-    BOOST_CHECK_THROW(sys.ClearBlocks(), std::logic_error);
-    BOOST_CHECK_THROW(sys.ClearVariables(), std::logic_error);
-    BOOST_CHECK_THROW(sys.SimplifyFunctions(), std::logic_error);
-    BOOST_CHECK_THROW(sys.Simplify(), std::logic_error);
-    BOOST_CHECK_THROW(sys.ReorderFunctionsByDegreeDecreasing(), std::logic_error);
-    BOOST_CHECK_THROW(sys.ReorderFunctionsByDegreeIncreasing(), std::logic_error);
-    BOOST_CHECK_THROW(sys += other, std::logic_error);
-    BOOST_CHECK_THROW(sys *= (x + 1), std::logic_error);
-    BOOST_CHECK_THROW(sys.SetVariableGroups({{w}}), std::logic_error);
-    BOOST_CHECK_THROW(sys.AddBlock(bertini::blocks::PolynomialBlock{}), std::logic_error);
+    BOOST_CHECK_THROW(sys.AddFunction(x + 1), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys.AddFunctions({x + 1}), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys.AddVariableGroup({w}), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys.AddHomVariableGroup({w}), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys.AddUngroupedVariable(w), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys.AddUngroupedVariables({w}), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys.AddImplicitParameter(w), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys.AddImplicitParameters({w}), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys.AddPathVariable(w), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys.Homogenize(), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys.AutoPatch(), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys.CopyPatches(other), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys.CopyVariableStructure(other), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys.ClearFunctions(), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys.ClearBlocks(), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys.ClearVariables(), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys.SimplifyFunctions(), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys.Simplify(), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys.ReorderFunctionsByDegreeDecreasing(), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys.ReorderFunctionsByDegreeIncreasing(), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys += other, bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys *= (x + 1), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys.SetVariableGroups({{w}}), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys.AddBlock(bertini::blocks::PolynomialBlock{}), bertini::InvalidOperation);
 }
 
 BOOST_AUTO_TEST_CASE(transient_operations_work_on_a_sealed_system)
@@ -347,7 +347,7 @@ BOOST_AUTO_TEST_CASE(seal_flag_round_trips_serialization_and_digest_rememoizes)
     BOOST_CHECK(loaded.IsSealed());
     BOOST_CHECK(loaded.IsSame(original));   // digest recomputed on demand, then memoized
     auto w = bertini::node::Variable::Make("w");
-    BOOST_CHECK_THROW(loaded.AddUngroupedVariable(w), std::logic_error);
+    BOOST_CHECK_THROW(loaded.AddUngroupedVariable(w), bertini::InvalidOperation);
 }
 
 // ---- InternSystem: the weak intern table ----

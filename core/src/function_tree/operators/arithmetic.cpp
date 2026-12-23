@@ -20,6 +20,7 @@
 // additional terms in the b2/licenses/ directory.
 
 #include "bertini2/function_tree/operators/arithmetic.hpp"
+#include "bertini2/common/error.hpp"
 
 #include <map>
 #include <vector>
@@ -619,7 +620,7 @@ std::shared_ptr<Node> SumOperator::Homogenized(VariableGroup const& vars, std::s
     {
         auto local_degree = op->Degree(vars);
         if (local_degree < 0)
-            throw std::runtime_error("asking for homogenization on non-polynomial node");
+            throw UnsuitableSystem("asking for homogenization on non-polynomial node");
         term_degrees.push_back(local_degree);
         maxdegree = std::max(maxdegree, local_degree);
     }
@@ -1113,7 +1114,7 @@ std::shared_ptr<Node> PowerOperator::Homogenized(VariableGroup const& vars, std:
     if (exponent_->Degree(vars) == 0)
         return PowerOperator::Make(base_->Homogenized(vars, homvar), exponent_);
     // non-constant exponent -> non-polynomial; throw before building anything.
-    throw std::runtime_error("asking for homogenization on non-polynomial node");
+    throw UnsuitableSystem("asking for homogenization on non-polynomial node");
 }
 
 // ---- unary operators: rebuild the same op type from the homogenized operand ----

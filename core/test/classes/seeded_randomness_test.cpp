@@ -399,7 +399,7 @@ BOOST_AUTO_TEST_CASE(a_text_that_is_not_a_state_is_refused)
 
     for (auto const& bad : {std::string(), std::string("global_seed 9"), other_version, short_key,
                             no_stream, text + "more\n"})
-        BOOST_CHECK_THROW(RandomState::FromText(bad), std::invalid_argument);
+        BOOST_CHECK_THROW(RandomState::FromText(bad), bertini::ParseError);
 }
 
 BOOST_AUTO_TEST_CASE(a_state_goes_through_text_and_binary_archives)

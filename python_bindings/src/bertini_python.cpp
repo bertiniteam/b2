@@ -59,6 +59,7 @@ void ExportLogging();
 void ExportZeroDim();
 void ExportNID();
 void ExportInfo();
+void ExportErrors();
 
 } } // namespace bertini::python
 
@@ -82,6 +83,8 @@ namespace bertini
 
             object package = scope();
             package.attr("__path__") = "_pybertini";
+
+            ExportErrors();
 
             // do this one first, so that the later calls into EigenPy work :)
             EnableEigenPy();

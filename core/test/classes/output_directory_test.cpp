@@ -37,6 +37,7 @@ prototype's cross-impl test reads, and READS one the prototype writes when prese
 #include <boost/test/unit_test.hpp>
 #include <boost/json.hpp>
 
+#include "bertini2/common/error.hpp"
 #include "bertini2/records/output_directory.hpp"
 #include "bertini2/detail/sha256.hpp"
 #include "bertini2/io/json_writer.hpp"
@@ -199,8 +200,8 @@ BOOST_AUTO_TEST_CASE(results_files_are_per_run_self_describing_and_torn_tolerant
     BOOST_CHECK(out.ResultsOf("beef00").empty());
 
     // hostile run ids are refused outright: they become filesystem paths
-    BOOST_CHECK_THROW(out.AppendResult("../../evil", {{"kind", "path"}}), std::invalid_argument);
-    BOOST_CHECK_THROW(out.EnsureResultsFile("ABC123", {}), std::invalid_argument);  // not lowercase hex
+    BOOST_CHECK_THROW(out.AppendResult("../../evil", {{"kind", "path"}}), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(out.EnsureResultsFile("ABC123", {}), bertini::InvalidArgument);  // not lowercase hex
     BOOST_CHECK(out.ResultsOf("../../../etc/passwd").empty());
 }
 
@@ -466,11 +467,11 @@ BOOST_AUTO_TEST_CASE(hostile_ids_kinds_and_labels_are_refused)
     // able to write outside definitions/ or smuggle separators into filenames
     auto const dir = FreshDir("hostile");
     OutputDirectory out(dir);
-    BOOST_CHECK_THROW(out.PutDefinition("x", "systems", "../../evil"), std::invalid_argument);
-    BOOST_CHECK_THROW(out.PutDefinition("x", "systems", std::string(64, 'Z')), std::invalid_argument);
-    BOOST_CHECK_THROW(out.PutDefinition("x", "../escape"), std::invalid_argument);
-    BOOST_CHECK_THROW(out.PutDefinition("x", "systems", std::nullopt, "a/b"), std::invalid_argument);
-    BOOST_CHECK_THROW(out.PutDefinition("x", ""), std::invalid_argument);
+    BOOST_CHECK_THROW(out.PutDefinition("x", "systems", "../../evil"), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(out.PutDefinition("x", "systems", std::string(64, 'Z')), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(out.PutDefinition("x", "../escape"), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(out.PutDefinition("x", "systems", std::nullopt, "a/b"), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(out.PutDefinition("x", ""), bertini::InvalidArgument);
     // and a hostile directory's RECORDS cannot point resolution outside definitions/
     BOOST_CHECK(!out.HasDefinition("../../../etc/passwd"));
     BOOST_CHECK(!out.HasDefinition(".."));

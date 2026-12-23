@@ -27,6 +27,7 @@ System, with the content digest as the acceptance test.
 */
 
 #include "bertini2/records/load_system.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/records/solver_recording.hpp"
 
 #include <boost/json.hpp>
@@ -45,13 +46,13 @@ std::string EncodingOfSystemDefinition(std::string const& definition_json)
     }
     catch (std::exception const& e)
     {
-        throw std::runtime_error(std::string("system definition: not JSON (") + e.what() + ")");
+        throw ParseError(std::string("system definition: not JSON (") + e.what() + ")");
     }
     if (!doc.is_object())
-        throw std::runtime_error("system definition: not a JSON object");
+        throw ParseError("system definition: not a JSON object");
     auto const* encoding = doc.get_object().if_contains("encoding");
     if (!encoding || !encoding->is_string())
-        throw std::runtime_error("system definition: no \"encoding\" string in the document");
+        throw ParseError("system definition: no \"encoding\" string in the document");
     return std::string(encoding->get_string());
 }
 
@@ -61,7 +62,7 @@ std::shared_ptr<const System> LoadSystem(OutputDirectory const& directory, std::
     auto rebuilt = std::make_shared<System>(System::FromCanonicalEncoding(EncodingOfSystemDefinition(document)));
     auto const actual = rebuilt->ContentDigest().Hex();
     if (actual != digest_hex)
-        throw std::runtime_error("system definition " + digest_hex
+        throw ParseError("system definition " + digest_hex
             + ": the rebuilt system's content digest is " + actual
             + "; the document was altered, or its encoding no longer means what it meant when written");
     return InternSystem(rebuilt);
@@ -94,7 +95,7 @@ std::shared_ptr<start_system::User> LoadStartPoints(OutputDirectory const& direc
     }
     catch (std::exception const& e)
     {
-        throw std::runtime_error("definition " + id + " does not hold start points: " + e.what());
+        throw ParseError("definition " + id + " does not hold start points: " + e.what());
     }
 }
 

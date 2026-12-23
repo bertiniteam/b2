@@ -72,10 +72,6 @@ void ExportObserver()
     // An exception raised in a Python observer comes back out of whatever call ran the observer.
     register_exception_translator<PythonError>([](PythonError const& e){ e.Restore(); });
 
-    // Attaching an observer to an observable it cannot observe raises TypeError.
-    register_exception_translator<bertini::IncompatibleObserver>(
-        [](bertini::IncompatibleObserver const& e){ PyErr_SetString(PyExc_TypeError, e.what()); });
-
     class_<AnyEvent, boost::noncopyable>("AnyEvent", no_init);
 
     enum_<ObserveResult>("ObserveResult",

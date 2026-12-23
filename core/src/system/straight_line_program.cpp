@@ -20,6 +20,7 @@
 // additional terms in the b2/licenses/ directory.
 
 #include "bertini2/system/straight_line_program.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/system/system.hpp"
 #include "bertini2/system/blocks/polynomial_block.hpp"
 
@@ -59,7 +60,7 @@ namespace bertini{
         case Assign: return "Assign";
         case IntPower: return "IntPower";
         }
-        throw std::runtime_error("unrecognized operation in OpcodeToString");
+        throw InternalError("unrecognized operation in OpcodeToString");
     }
 
 
@@ -77,7 +78,7 @@ namespace bertini{
             case Kind::Pi:       return complex_dbl(boost::math::constants::pi<double>(), 0);
             case Kind::E:        return complex_dbl(exp(1.0), 0.0);
         }
-        throw std::runtime_error("unrecognized ConstantRecipe kind in Produce<complex_dbl>");
+        throw InternalError("unrecognized ConstantRecipe kind in Produce<complex_dbl>");
     }
 
     template<>
@@ -90,7 +91,7 @@ namespace bertini{
             case Kind::Pi:       return complex_mp(boost::math::constants::pi<real_mp>());
             case Kind::E:        return complex_mp(real_mp(exp(real_mp(1))));
         }
-        throw std::runtime_error("unrecognized ConstantRecipe kind in Produce<complex_mp>");
+        throw InternalError("unrecognized ConstantRecipe kind in Produce<complex_mp>");
     }
 
     // Real companion of Produce (ADR-0034): the real value of a constant whose slot was inferred
@@ -105,7 +106,7 @@ namespace bertini{
             case Kind::Pi:       return boost::math::constants::pi<double>();
             case Kind::E:        return exp(1.0);
         }
-        throw std::runtime_error("unrecognized ConstantRecipe kind in ProduceReal<real_dbl>");
+        throw InternalError("unrecognized ConstantRecipe kind in ProduceReal<real_dbl>");
     }
 
     template<>
@@ -117,7 +118,7 @@ namespace bertini{
             case Kind::Pi:       return boost::math::constants::pi<real_mp>();
             case Kind::E:        return real_mp(exp(real_mp(1)));
         }
-        throw std::runtime_error("unrecognized ConstantRecipe kind in ProduceReal<real_mp>");
+        throw InternalError("unrecognized ConstantRecipe kind in ProduceReal<real_mp>");
     }
 
 
@@ -370,7 +371,7 @@ namespace bertini{
 
 #ifndef BERTINI_DISABLE_PRECISION_CHECKS
         if (! std::is_same<NumT,complex_dbl>::value && Precision(cplx[0])!=mem.precision_){
-            throw std::runtime_error("memory and SLP are out-of-sync WRT precision");
+            throw InternalError("memory and SLP are out-of-sync WRT precision");
         }
 #endif
 
@@ -887,7 +888,7 @@ namespace bertini{
         // reaching this Visit means a function references a variable that is not in the system's
         // variable ordering.  That is unsupported: to bake a constant into a function, build it with
         // a literal (Complex / Integer / Rational), not a variable removed from the ordering.
-        throw std::runtime_error("SLP compile: a function references the variable '" + n.name() +
+        throw InvalidOperation("SLP compile: a function references the variable '" + n.name() +
             "', which is not in the system's variable ordering");
     }
 
@@ -924,7 +925,7 @@ namespace bertini{
 
 
     void SLPCompiler::Visit(node::Differential const& /*n*/){
-        throw std::runtime_error("unimplemented visit to node of type Differential");
+        throw NotSupported("unimplemented visit to node of type Differential");
     }
 
 

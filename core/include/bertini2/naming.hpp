@@ -49,6 +49,8 @@
 
 #pragma once
 
+#include "bertini2/common/error.hpp"
+
 #include <string>
 #include <stdexcept>
 
@@ -129,7 +131,7 @@ inline bool IsValidVariableName(std::string const& s)
 inline void ThrowIfInvalidVariableName(std::string const& s)
 {
     if (!IsValidVariableName(s))
-        throw std::runtime_error(
+        throw InvalidArgument(
             "invalid variable name \"" + s + "\": a name must be a nonempty identifier -- "
             "it starts with a letter (ASCII or Unicode, e.g. x or \xCE\xA9) and continues with "
             "letters, digits, or [ ] _ .  Expressions, operators, whitespace, and leading "

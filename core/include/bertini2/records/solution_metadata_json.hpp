@@ -40,6 +40,7 @@ format, `b2meta/1`, and its numeric type, and a reader refuses any other.
 #include <boost/json.hpp>
 
 #include "bertini2/nag_algorithms/zero_dim_solve.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/records/solver_recording.hpp"
 
 namespace bertini {
@@ -69,7 +70,7 @@ inline SuccessCode SuccessCodeFromName(std::string const& name)
                       SuccessCode::WallClockLimitReached, SuccessCode::NumericalError})
         if (CanonicalName(code) == name)
             return code;
-    throw std::invalid_argument("no success code is named \"" + name + "\"");
+    throw ParseError("no success code is named \"" + name + "\"");
 }
 
 /// \brief The name of a solution's numeric type in its metadata's text.
@@ -148,17 +149,17 @@ algorithm::SolutionMetaData<ComplexT> DecodeSolutionMetaData(boost::json::object
 {
     auto const* format = in.if_contains("format");
     if (!format || !format->is_string() || format->as_string() != SolutionMetaDataFormat)
-        throw std::invalid_argument(std::string("not a ") + SolutionMetaDataFormat
+        throw ParseError(std::string("not a ") + SolutionMetaDataFormat
                                     + " solution metadata object");
     auto const* numeric = in.if_contains("numeric_type");
     if (!numeric || !numeric->is_string() || numeric->as_string() != NumericTypeName<ComplexT>())
-        throw std::invalid_argument(std::string("solution metadata of another numeric type; this "
+        throw ParseError(std::string("solution metadata of another numeric type; this "
                                                 "reader reads ") + NumericTypeName<ComplexT>());
 
     auto field = [&in](char const* name) -> boost::json::value const& {
         auto const* v = in.if_contains(name);
         if (!v)
-            throw std::invalid_argument(std::string(SolutionMetaDataFormat)
+            throw ParseError(std::string(SolutionMetaDataFormat)
                                         + " solution metadata lacks the field " + name);
         return *v;
     };
@@ -209,14 +210,14 @@ algorithm::SolutionMetaData<ComplexT> DecodeSolutionMetaData(boost::json::object
         m.is_nonsolution = field("is_nonsolution").as_bool();
         m.error_message = text("error_message");
     }
-    catch (std::invalid_argument const&)
+    catch (ParseError const&)
     {
         throw;
     }
     catch (std::exception const& e)
     {
         // boost::json's accessors throw system_error for a value of the wrong kind
-        throw std::invalid_argument(std::string(SolutionMetaDataFormat)
+        throw ParseError(std::string(SolutionMetaDataFormat)
                                     + " solution metadata has a field of the wrong kind: " + e.what());
     }
     return m;
@@ -246,7 +247,7 @@ algorithm::SolutionMetaData<ComplexT> SolutionMetaDataFromJson(std::string const
     boost::system::error_code error;
     auto const value = boost::json::parse(text, error);
     if (error || !value.is_object())
-        throw std::invalid_argument(std::string("not a ") + SolutionMetaDataFormat
+        throw ParseError(std::string("not a ") + SolutionMetaDataFormat
                                     + " solution metadata text: not a JSON object");
     return DecodeSolutionMetaData<ComplexT>(value.as_object());
 }

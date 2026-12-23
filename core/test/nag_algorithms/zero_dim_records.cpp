@@ -1203,18 +1203,18 @@ BOOST_AUTO_TEST_CASE(text_that_is_not_such_metadata_is_refused)
         return boost::json::serialize(changed);
     };
 
-    BOOST_CHECK_THROW(records::SolutionMetaDataFromJson<complex_dbl>("not json"), std::invalid_argument);
+    BOOST_CHECK_THROW(records::SolutionMetaDataFromJson<complex_dbl>("not json"), bertini::ParseError);
     BOOST_CHECK_THROW(records::SolutionMetaDataFromJson<complex_dbl>(with("format", "b2meta/2")),
-                      std::invalid_argument);
+                      bertini::ParseError);
     BOOST_CHECK_THROW(records::SolutionMetaDataFromJson<complex_mp>(boost::json::serialize(object)),
-                      std::invalid_argument);
+                      bertini::ParseError);
     BOOST_CHECK_THROW(records::SolutionMetaDataFromJson<complex_dbl>(without("cycle_num")),
-                      std::invalid_argument);
+                      bertini::ParseError);
     BOOST_CHECK_THROW(records::SolutionMetaDataFromJson<complex_dbl>(with("is_real", "yes")),
-                      std::invalid_argument);
+                      bertini::ParseError);
     BOOST_CHECK_THROW(records::SolutionMetaDataFromJson<complex_dbl>(
                           with("endgame_success_code", "Succeeded")),
-                      std::invalid_argument);
+                      bertini::ParseError);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -1,6 +1,7 @@
 #include <sstream>
 
 #include "bertini2/system/slice.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/system/system.hpp"
 
 namespace bertini {
@@ -23,7 +24,7 @@ namespace bertini {
                 std::stringstream ss;
                 ss << "cannot add a slice on " << NumVariables() << " variables to a system on "
                    << s.NumVariables() << " variables; build the slice over the system's variables";
-                throw std::runtime_error(ss.str());
+                throw InvalidArgument(ss.str());
             }
             s.AddBlock(block_);
             return;
@@ -32,7 +33,7 @@ namespace bertini {
         // Homogenized system: fold the slice's constant onto the homogenizing variable, then add.
         // LinearFormsBlock::Homogenize supports a single affine variable group, so mirror that limit.
         if (s.NumVariableGroups() != 1)
-            throw std::runtime_error("adding a slice to a homogenized system with multiple affine "
+            throw NotSupported("adding a slice to a homogenized system with multiple affine "
                                      "variable groups is not yet supported");
         if (NumVariables() != s.NumNaturalVariables())
         {
@@ -40,7 +41,7 @@ namespace bertini {
             ss << "cannot add a slice on " << NumVariables() << " variables to a homogenized system on "
                << s.NumNaturalVariables() << " natural variables; build the slice over the system's "
                << "(affine) variables before it was homogenized";
-            throw std::runtime_error(ss.str());
+            throw InvalidArgument(ss.str());
         }
 
         blocks::LinearFormsBlock homogenized_block = block_;

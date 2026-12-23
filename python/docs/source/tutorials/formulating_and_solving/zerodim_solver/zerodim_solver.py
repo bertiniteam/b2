@@ -61,7 +61,7 @@ def under_determined_system():
     try:
         ZeroDimSolver(sys, mptype='adaptive')
         raise AssertionError("expected ZeroDimSolver to refuse an under-determined system")
-    except RuntimeError as e:
+    except bertini.UnsuitableSystem as e:
         assert 'under-determined' in str(e)
 
 

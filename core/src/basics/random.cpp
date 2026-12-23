@@ -26,6 +26,7 @@
 */
 
 #include "bertini2/random.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/records/derive.hpp"
 
 #include <random>
@@ -183,7 +184,7 @@ std::string RandomState::ToText() const
 RandomState RandomState::FromText(std::string const& text)
 {
     auto refuse = [](std::string const& why) {
-        throw std::invalid_argument(std::string("not a ") + RandomStateVersion
+        throw ParseError(std::string("not a ") + RandomStateVersion
                                     + " random state: " + why);
     };
     std::istringstream in(text);
@@ -210,7 +211,7 @@ RandomState RandomState::FromText(std::string const& text)
     {
         state.draw_stream = records::DrawStream::FromText(rest);
     }
-    catch (std::invalid_argument const& e)
+    catch (ParseError const& e)
     {
         refuse(e.what());
     }
@@ -291,7 +292,7 @@ void SetRandomState(RandomState const& state)
         else if (num_digits<=40000)
             a = RandomMp<40000>();
         else
-            throw std::out_of_range("requesting random long number of digits -- higher than 40000.  this throw can be remedied by adding more cases to the generating function RandomMp in random.cpp.  If you have a better solution to this problem, please write the authors of this software.");
+            throw NotSupported("requesting random long number of digits -- higher than 40000.  this throw can be remedied by adding more cases to the generating function RandomMp in random.cpp.  If you have a better solution to this problem, please write the authors of this software.");
         a.precision(num_digits);
         return a;
     }
@@ -352,7 +353,7 @@ void SetRandomState(RandomState const& state)
         else if (num_digits<=40000)
             result = RandomMp<40000>(a,b);
         else
-            throw std::out_of_range("requesting random long number of digits -- higher than 40000.  this throw can be remedied by adding more cases to the generating function RandomMp in random.cpp.  If you have a better solution to this problem, please write the authors of this software.");
+            throw NotSupported("requesting random long number of digits -- higher than 40000.  this throw can be remedied by adding more cases to the generating function RandomMp in random.cpp.  If you have a better solution to this problem, please write the authors of this software.");
         result.precision(num_digits);
         return result;
     }

@@ -38,6 +38,8 @@ from pathlib import Path as _Path
 
 import numpy as _np
 
+from ._pybertini import NotSupported as _NotSupported, UnsuitableSystem as _UnsuitableSystem
+
 __all__ = ['solve', 'save', 'load', 'recording', 'records_dir', 'refresh_index', 'retrack',
            'Solution', 'SolveResult']
 
@@ -516,14 +518,14 @@ def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, 
     else:
         try:
             zd = _nag.ZeroDimSolver(system, mptype=mptype, endgame=endgame)
-        except RuntimeError as e:
+        except _UnsuitableSystem as e:
             # An under-determined system (more variables than equations) has a
             # positive-dimensional solution set, not a finite set of points -- a zero-dim solve
             # does not apply.  That needs numerical irreducible decomposition, which returns an
             # NIDResult of witness sets (the other member of the result taxonomy).  NID is not
             # implemented yet, so say so clearly rather than surface the raw solver error.
-            if 'under-determined' in str(e):
-                raise NotImplementedError(
+            if system.num_variables() - system.num_hom_variable_groups() > system.num_functions():
+                raise _NotSupported(
                     "bertini.solve: this system looks positive-dimensional (under-determined -- "
                     "more variables than equations), so its solutions form a positive-dimensional "
                     "variety, not isolated points.  That needs numerical irreducible decomposition "

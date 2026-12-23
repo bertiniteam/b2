@@ -28,6 +28,7 @@
 */
 
 #include "bertini2/trackers/fixed_precision_tracker.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/trackers/fixed_precision_utilities.hpp"
 
 #include "bertini2/endgames/config.hpp"
@@ -66,7 +67,7 @@ public:
         {
             std::stringstream err_msg;
             err_msg << "ensuring precision of object failed; precision is " << Precision(obj) << " and required precision is " << prec;
-            throw std::runtime_error(err_msg.str());
+            throw InternalError(err_msg.str());
         }
     }
 

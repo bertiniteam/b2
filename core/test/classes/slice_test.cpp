@@ -67,7 +67,7 @@ BOOST_AUTO_TEST_CASE(slice_basic_crazy_overslice)
 
     VariableGroup vars{x,y,z};
 
-    BOOST_CHECK_THROW(Slice::RandomComplex(vars,6), std::invalid_argument);
+    BOOST_CHECK_THROW(Slice::RandomComplex(vars,6), bertini::InvalidArgument);
     BOOST_CHECK_EQUAL(Slice::RandomComplex(vars,3).Dimension(),3);   // as many forms as variables is the most
 }
 
@@ -513,15 +513,15 @@ BOOST_AUTO_TEST_CASE(more_forms_than_variables_is_refused)
     Var x = Variable::Make("x"), y = Variable::Make("y");
     VariableGroup vars{x,y};
 
-    BOOST_CHECK_THROW(Slice::RandomComplex(vars, 3), std::invalid_argument);
-    BOOST_CHECK_THROW(Slice::RandomReal(vars, 3), std::invalid_argument);
-    BOOST_CHECK_THROW(Slice::RandomComplex(vars, 3, true), std::invalid_argument);            // homogeneous
-    BOOST_CHECK_THROW(Slice::RandomComplex(vars, 3, false, false), std::invalid_argument);    // non-orthogonal too
+    BOOST_CHECK_THROW(Slice::RandomComplex(vars, 3), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(Slice::RandomReal(vars, 3), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(Slice::RandomComplex(vars, 3, true), bertini::InvalidArgument);            // homogeneous
+    BOOST_CHECK_THROW(Slice::RandomComplex(vars, 3, false, false), bertini::InvalidArgument);    // non-orthogonal too
 
     Vec<complex_mp> p(2); p << complex_mp(2), complex_mp(-3);
-    BOOST_CHECK_THROW(Slice::RandomComplex(vars, 3, false, true, &p), std::invalid_argument);
+    BOOST_CHECK_THROW(Slice::RandomComplex(vars, 3, false, true, &p), bertini::InvalidArgument);
     // homogeneous through a point: the forms live in the point's complement, one dimension fewer
-    BOOST_CHECK_THROW(Slice::RandomComplex(vars, 2, true, true, &p), std::invalid_argument);
+    BOOST_CHECK_THROW(Slice::RandomComplex(vars, 2, true, true, &p), bertini::InvalidArgument);
 
     // the boundary cases still work
     BOOST_CHECK_EQUAL(Slice::RandomComplex(vars, 2).Dimension(), 2u);

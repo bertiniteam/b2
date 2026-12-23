@@ -73,6 +73,7 @@ A major version, because code written for 4.0 can behave differently: recording 
 
 ### Added
 
+- Exception types of b2's own (#591, ADR-0093): `InvalidArgument`, `InvalidOperation`, `UnsuitableSystem`, `ParseError`, `NotSupported`, `InternalError` and `NumericalError`, all derived from `Error`, so a caller can tell a wrong argument from a system that does not fit the method and from a bug in b2.  In Python they are `bertini.Error` and so on; each is still a `RuntimeError`, and also the builtin exception one would expect, such as `ValueError` for `InvalidArgument`.  **C++ code that catches `std::invalid_argument` or `std::logic_error` from b2 has to catch the new type;** `std::runtime_error` still catches everything but an index outside its range.
 - `SuccessCode.NumericalError` and `error_message` in a solution's metadata, for a path that an error in its own arithmetic ended (#552).  The solve report counts the messages (`report().numerical_errors`) and prints them, and the path's record keeps its message.
 - A path's metadata carries the endgame's last samples of its approach, `endgame_samples` and `endgame_sample_times`, for every path that reached the endgame, converged or not (#504).  They are the same under any number of threads, and go into a solve's records.  Collecting them took an observer, which hears nothing in a threaded solve.
 - `newton_refine` returns a `NewtonRefineResult`, which keeps the size of every step, the precision, and the function residual at the refined point, and still unpacks as `(point, code, achieved, iterations)`.  With recording on, a refinement is recorded, and provenance passes through it (#503, ADR-0089).
@@ -112,6 +113,8 @@ A major version, because code written for 4.0 can behave differently: recording 
 
 ### Fixed
 
+- `WitnessSet.get_point(i)` one past the last point raises `IndexError`; it read past the end and crashed (#592).
+- `System.add_linear_forms_block` and `add_products_of_linears_block` refuse a coefficient matrix with the wrong number of columns (#593).  A release build accepted it and evaluated it to a wrong value.  A block for another number of variables than the system has is refused when it is evaluated; it read past the end of the point.
 - An error while a path is tracked no longer ends the process or loses the other paths (#552, #553, ADR-0092).  An exception on a worker thread, such as one raised by a Python observer, ended the process; on one thread it left `solve()` with every path lost; under MPI the other ranks waited for ever.  Now an arithmetic error, such as an overflow, fails only its path, and the solve goes on.  Any other error stops the solve: paths in flight finish, finished paths are kept as after Ctrl-C, and `solve()` raises the original exception, with its traceback, the same one on any number of threads.  Under MPI every rank raises.  The command-line program prints the error and returns 1.
 - An observer that raised left the object it watched broken: observers added or removed afterwards had no effect, and a removed one was still called.
 - `solve(communicator=...)` on a single rank solves.  It tracked no path and returned empty solutions, without an error.

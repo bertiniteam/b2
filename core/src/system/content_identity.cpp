@@ -39,6 +39,7 @@ derivable variable-ordering cache.
 */
 
 #include "bertini2/system/system.hpp"
+#include "bertini2/common/error.hpp"
 
 #include "bertini2/function_tree/canonical.hpp"
 #include "bertini2/function_tree/canonical_encoding.hpp"
@@ -101,7 +102,7 @@ namespace {
             case VariableGroupType::Homogeneous: return 'H';
             case VariableGroupType::Ungrouped: return 'U';
         }
-        throw std::runtime_error("unencodable VariableGroupType");
+        throw InternalError("unencodable VariableGroupType");
     }
 
     char const* OrderName(node::MonomialOrder o)
@@ -112,7 +113,7 @@ namespace {
             case node::MonomialOrder::RevLex: return "RevLex";
             case node::MonomialOrder::GrevLex: return "GrevLex";
         }
-        throw std::runtime_error("unencodable MonomialOrder");
+        throw InternalError("unencodable MonomialOrder");
     }
 
     // Per-row multidegree tables (randomization bookkeeping).
@@ -358,7 +359,7 @@ bool System::IsSealed() const
 void System::ThrowIfSealed(char const* operation) const
 {
     if (is_sealed_)
-        throw std::logic_error(std::string("cannot ") + operation
+        throw InvalidOperation(std::string("cannot ") + operation
             + " on a sealed System (ADR-0042); copy it to get an unsealed, structurally mutable one");
 }
 
@@ -386,7 +387,7 @@ namespace {
 std::shared_ptr<const System> InternSystem(std::shared_ptr<System> const& candidate)
 {
     if (!candidate)
-        throw std::invalid_argument("InternSystem: null candidate");
+        throw InvalidArgument("InternSystem: null candidate");
 
     candidate->Seal();  // identity attaches at the freeze moment; also memoizes the digest
     auto const digest = candidate->ContentDigest();

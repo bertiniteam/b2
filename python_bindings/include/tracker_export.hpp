@@ -97,14 +97,14 @@ namespace bertini{
                     auto require_precision = [](char const* what, ComplexT const& z)
                     {
                         if (bertini::Precision(z) == 0)
-                            throw std::runtime_error(std::string("track_path: ") + what +
+                            throw InvalidArgument(std::string("track_path: ") + what +
                                 " arrived with precision 0 (invalid/uninitialized); refusing to track from an invalid value");
                     };
                     require_precision("start_time", start_time);
                     require_precision("end_time", end_time);
                     for (Eigen::Index i = 0; i < start_point.size(); ++i)
                         if (bertini::Precision(start_point(i)) == 0)
-                            throw std::runtime_error("track_path: start point coordinate "
+                            throw InvalidArgument("track_path: start point coordinate "
                                 + std::to_string(i) + " arrived with precision 0 (invalid/uninitialized)");
                 }
 

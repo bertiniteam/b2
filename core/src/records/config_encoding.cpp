@@ -28,6 +28,7 @@ version bump plus a golden-fixture update in the same commit.
 */
 
 #include "bertini2/records/config_encoding.hpp"
+#include "bertini2/common/error.hpp"
 
 #include <charconv>
 #include <cmath>
@@ -90,7 +91,7 @@ std::string CanonicalName(tracking::Predictor p)
         case Predictor::RKDormandPrince56: return "RKDormandPrince56";
         case Predictor::RKVerner67: return "RKVerner67";
     }
-    throw std::runtime_error("unencodable Predictor");
+    throw InternalError("unencodable Predictor");
 }
 
 std::string CanonicalName(algorithm::classic::AlgoChoice a)
@@ -110,7 +111,7 @@ std::string CanonicalName(algorithm::classic::AlgoChoice a)
         case AlgoChoice::WitnessSetProjection: return "WitnessSetProjection";
         case AlgoChoice::IsosingularStab: return "IsosingularStab";
     }
-    throw std::runtime_error("unencodable AlgoChoice");
+    throw InternalError("unencodable AlgoChoice");
 }
 
 std::string CanonicalName(algorithm::classic::EndgameChoice e)
@@ -121,7 +122,7 @@ std::string CanonicalName(algorithm::classic::EndgameChoice e)
         case EndgameChoice::PowerSeries: return "PowerSeries";
         case EndgameChoice::Cauchy: return "Cauchy";
     }
-    throw std::runtime_error("unencodable EndgameChoice");
+    throw InternalError("unencodable EndgameChoice");
 }
 
 

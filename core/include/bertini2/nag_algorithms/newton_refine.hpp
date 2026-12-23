@@ -46,6 +46,7 @@ of the supplied point; lift the point before calling to sharpen beyond its curre
 #include <vector>
 
 #include "bertini2/system/system.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/common/config.hpp"
 #include "bertini2/linalg/lu_solver.hpp"
 #include "bertini2/trackers/newton_iteration.hpp"
@@ -114,14 +115,14 @@ NewtonRefineResult<ComplexT> NewtonRefine(System const& S,
            << n_funcs << " total functions (user functions plus patches) over "
            << n_vars << " variables.  Square an overdetermined system by "
            << "randomization (multiply by a generic full-rank matrix) before refining.";
-        throw std::runtime_error(ss.str());
+        throw UnsuitableSystem(ss.str());
     }
     if (start.size() != static_cast<Eigen::Index>(n_vars))
     {
         std::stringstream ss;
         ss << "NewtonRefine: start point has " << start.size()
            << " coordinates but the system has " << n_vars << " variables.";
-        throw std::runtime_error(ss.str());
+        throw InvalidArgument(ss.str());
     }
 
     NewtonRefineResult<ComplexT> result;

@@ -28,6 +28,7 @@ seed means.
 */
 
 #include "bertini2/records/derive.hpp"
+#include "bertini2/common/error.hpp"
 
 #include <boost/algorithm/hex.hpp>
 
@@ -137,7 +138,7 @@ DrawStream DrawStream::FromText(std::string const& text)
     if (!(in >> seeded >> key_hex >> stream.counter_ >> block_hex >> offset) || (in >> rest)
         || (seeded != 0 && seeded != 1) || offset > 32
         || !ReadHex(key_hex, stream.key_.bytes.data()) || !ReadHex(block_hex, stream.block_))
-        throw std::invalid_argument("not a b2rand/1 draw stream: \"" + text + "\"");
+        throw ParseError("not a b2rand/1 draw stream: \"" + text + "\"");
     stream.seeded_ = (seeded == 1);
     stream.offset_ = offset;
     return stream;

@@ -32,6 +32,7 @@ The bertini::NumTraits struct provides NumDigits and NumFuzzyDigits functions.
 
 #include <random>
 #include "bertini2/records/draw_functions.hpp"
+#include "bertini2/common/error.hpp"
 #include <complex>
 #include <cmath>
 #include "bertini2/mpfr_complex.hpp"
@@ -189,7 +190,7 @@ namespace bertini
         {
             std::stringstream err_msg;
             err_msg << "trying to change precision of a double to " << prec;
-            throw std::runtime_error(err_msg.str());
+            throw InvalidArgument(err_msg.str());
         }
     }
 
@@ -214,7 +215,7 @@ namespace bertini
         {
             std::stringstream err_msg;
             err_msg << "trying to change precision of a double to " << prec;
-            throw std::runtime_error(err_msg.str());
+            throw InvalidArgument(err_msg.str());
         }
     }
 
