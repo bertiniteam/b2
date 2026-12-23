@@ -1355,9 +1355,20 @@ def parameter_sweep(make_system, generic_parameters, target_parameters,
 # collector captures the *whole* journey to t -> 0 -- one clean series per solution path,
 # endgame included (no start-time filtering needed).
 class SolutionPathCollector(_pybnalag.observers.CustomObserver):
-    """Collects each solution path of a ZeroDim solve into its own time series.
+    """Deprecated: collects each solution path of a ZeroDim solve into its own time series.
 
-    Usage::
+    Use ``observe_paths`` instead; this is removed in 6.0::
+
+        solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
+        solver.solve()
+        for path in solver.paths:
+            t, z = path.observers.steps.times(), path.observers.steps.points()
+
+    This collector does the per-path work by hand, from the solver's events, and so collects
+    nothing on rank 0 of an MPI solve, where the paths run in other processes.  ``observe_paths``
+    gives the same in a serial, a threaded and an MPI solve, keyed by path (ADR-0094).
+
+    Old usage::
 
         a = SolutionPathCollector()
         solver.add_observer(a)
@@ -1368,6 +1379,10 @@ class SolutionPathCollector(_pybnalag.observers.CustomObserver):
     """
 
     def __init__(self):
+        import warnings
+        warnings.warn("SolutionPathCollector is deprecated and removed in 6.0: it collects nothing on rank 0 "
+                      "of an MPI solve.  Use solver.observe_paths(solver.observer_types.PathDataCollector, "
+                      "name='steps') and read solver.paths[i].observers.steps", DeprecationWarning, stacklevel=2)
         super().__init__()
         self.series = []        # finished PathDataCollector per solution path, in completion order
         self._active = {}       # path_index -> (tracker, collector)

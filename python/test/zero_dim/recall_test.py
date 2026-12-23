@@ -1,13 +1,13 @@
 """RecordsConfig.recall (default RecallPolicy.Completed): an identical ask already in the records
 directory is recalled rather than re-tracked.  recall=False (RecallPolicy.Nothing) forces a fresh
 track even when recorded -- the escape hatch for path observers / benchmarking / re-verification.
-(Bug context: a SolutionPathCollector silently collected nothing on a re-solve, because the paths
-were recalled, not tracked.)
+(Bug context: a path collector silently collected nothing on a re-solve, because the paths
+were recalled, not tracked.  Now a recalled path says so: see path_observers_test.py.)
 """
 
 import bertini as pb
 from bertini import ZeroDimSolver
-from bertini.nag_algorithm import RecordsConfig, RecallPolicy, observers as nobs
+from bertini.nag_algorithm import RecordsConfig, RecallPolicy
 
 
 def _two_quadrics():
@@ -25,10 +25,9 @@ def _paths_collected(rec_dir, recall):
     cfg = solver.get_config(RecordsConfig)
     cfg.recall = recall
     solver.set_config(cfg)
-    collector = nobs.SolutionPathCollector()
-    solver.add_observer(collector)
+    solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
     solver.solve()
-    return len(collector.series)
+    return sum(path.was_tracked for path in solver.paths)
 
 
 def test_recall_default_true_then_false(tmp_path):

@@ -16,7 +16,7 @@ matplotlib.use('Agg')                 # headless: no display needed
 import matplotlib.pyplot as plt
 
 import bertini
-from bertini import ZeroDimSolver, SolutionPathCollector
+from bertini import ZeroDimSolver
 
 # with ambient recording on, a repeated identical solve recalls its answers and tracks
 # nothing, so the path collector would see no paths at all
@@ -34,14 +34,13 @@ def build():
 
 
 def solve_and_collect(system):
-    """Solve, keeping every path.  Returns the solver and the collector."""
+    """Solve, keeping every path.  Returns the solver and each path's steps, in path order."""
     bertini.random.set_random_seed(2)     # so you get exactly this picture
 
     solver = ZeroDimSolver(system, mptype='adaptive')
-    paths = SolutionPathCollector()
-    solver.add_observer(paths)
+    solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
     solver.solve()
-    return solver, paths
+    return solver, [path.observers.steps for path in solver.paths]
 
 
 def plot_solutions(solver):
@@ -100,10 +99,10 @@ def plot_paths(solver, paths):
     figure, axis = plt.subplots(figsize=(6, 6))
     colours = plt.get_cmap('turbo')
 
-    for index, path in enumerate(paths.series):
+    for index, path in enumerate(paths):
         points = path.points()                    # float64 already, one row per step
         x_affine = points[:, 1] / points[:, 0]    # dehomogenize the first coordinate
-        colour = colours(index / max(len(paths.series) - 1, 1))
+        colour = colours(index / max(len(paths) - 1, 1))
         axis.plot(x_affine.real, x_affine.imag, '-', color=colour, lw=1.3)
         axis.plot(x_affine.real[0], x_affine.imag[0], 'o',
                   color=colour, ms=6, mfc='white')

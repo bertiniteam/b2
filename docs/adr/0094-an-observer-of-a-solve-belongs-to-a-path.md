@@ -106,9 +106,11 @@ solver.paths[17].observers.steps
 - A Python observer on each path is called with the GIL held for every event: about twice the solve
   time on 8 threads for an observer of every tracker step (cyclic-5: 0.71 s to 1.53 s), almost
   nothing on one.  Observers b2 ships for this are to be written in C++.
-- `SolutionPathCollector`, which attaches to `event.tracker()` for the length of a path, stays
-  legal and unchanged; it now takes its collectors off the solver's tracker when a solve ends with
-  a path unfinished.
+- `SolutionPathCollector`, which attaches to `event.tracker()` for the length of a path, is
+  deprecated and removed in 6.0: it collects nothing on rank 0 of an MPI solve, and two ways that
+  differ only there are the kind of difference this decision removes.  Until then it works as
+  before, and takes its collectors off the solver's tracker when a solve ends with a path
+  unfinished.  Attaching to `event.tracker()` from a solver observer stays legal.
 - Left out on purpose: observers that act on the tracker (a changed setting must not reach the next
   path, and a solve an observer changed must not be recalled as one it did not); an ambient request
   for solves the caller does not construct (an algorithm may use processes); recording observer

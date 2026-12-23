@@ -87,8 +87,8 @@ The zero-dimensional solve and the homotopy building blocks.
 ``ZeroDimSolver(sys, ...)``
     Solve a square system for its isolated solutions; ``.solve()`` then ``.solutions()`` /
     ``.all_solutions()``.  The big everyday entry point.
-``HomotopySolver`` / ``SolutionPathCollector``
-    Track a user-supplied homotopy, and collect solution paths.
+``HomotopySolver``
+    Track a user-supplied homotopy.
 ``solver.observe_paths(ObserverType, name='steps')`` / ``solver.paths[i]``
     Ask for an observer on each path, and read it afterwards at ``solver.paths[i].observers.steps``,
     beside the path's ``.solution`` and ``.metadata``.  The same in a serial, a threaded and an MPI

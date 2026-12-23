@@ -154,25 +154,18 @@ plenty for a picture).  The result is offered as several typed arrays:
 If you have pandas installed, ``b.as_dataframe()`` returns the whole path as a labelled
 DataFrame (a ``t`` column, one ``z0``, ``z1``, ... per variable, then the diagnostic columns).
 
-The meta-observer: every path of a whole solve
-==============================================
+Every path of a whole solve
+===========================
 
-A zero-dimensional solve tracks *many* paths, reusing **one** tracker for all of them if using
-onely one thread for tracking.  We want
-one ``PathDataCollector`` per solution path -- but a collector watches a tracker, while "which
-path are we on" is known only to the *solver*.  The elegant fix is an observer that, in response
-to the solver's events, attaches and detaches *other* observers: a meta-observer.
+A zero-dimensional solve tracks *many* paths, and we want one ``PathDataCollector`` per path.  But
+a collector watches a tracker, while "which path are we on" is known only to the *solver* -- and
+in a threaded or MPI solve, each path runs on a tracker of its own thread or process.  So ask the
+**solver** for one: it makes a fresh collector for every path, attaches it to whatever tracker
+runs that path, takes it off when the path ends, and keeps it with the path.
 
-That is exactly :class:`bertini.SolutionPathCollector`.  You attach it to the
-**solver**.  The solver emits ``PathStarted``/``PathComplete`` around each path; on
-``PathStarted`` the meta-observer spins up a fresh ``PathDataCollector`` and attaches it to the
-solver's tracker, and on ``PathComplete`` it harvests that collector into ``.series`` and detaches
-it.  Each path gets its own collector with its own empty buffer -- per-path isolation for free.
-
-Because the solver reuses its one tracker for a path's main homotopy track **and** that path's
-endgame sub-tracks, the collector that is attached for the whole ``PathStarted``-to-
-``PathComplete`` window captures the *entire* journey to :math:`t \to 0`, endgame included --
-without any filtering.  (The attach and detach happen *from inside* ``Observe``; the observable
+The tracker that runs a path runs both its main homotopy track **and** its endgame sub-tracks, so
+each collector captures the *entire* journey to :math:`t \to 0`, endgame included -- without any
+filtering.  (The attach and detach happen *from inside* ``Observe``; the observable
 defers those changes until the current notification finishes, which is what makes it safe.)
 
 We will solve a degree-six univariate polynomial -- a total-degree homotopy with six paths:
@@ -182,7 +175,7 @@ We will solve a degree-six univariate polynomial -- a total-degree homotopy with
     import numpy as np
     import matplotlib.pyplot as plt
     import bertini
-    from bertini import ZeroDimSolver, SolutionPathCollector
+    from bertini import ZeroDimSolver
 
     bertini.random.set_random_seed(2)   # so you get exactly this picture
     bertini.recording(False)            # we are here to WATCH tracking -- see the note below
@@ -194,11 +187,11 @@ We will solve a degree-six univariate polynomial -- a total-degree homotopy with
 
     solver = ZeroDimSolver(sys, mptype='adaptive')
 
-    A = SolutionPathCollector()
-    solver.add_observer(A)
+    solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
     solver.solve()
 
-    assert len(A.series) == 6          # one PathDataCollector per solution path
+    A = [path.observers.steps for path in solver.paths]
+    assert len(A) == 6                 # one PathDataCollector per solution path, in path order
 
 .. note::
 
@@ -220,10 +213,10 @@ path in the complex plane:
 
     fig, ax = plt.subplots(figsize=(6, 6))
     cmap = plt.get_cmap('turbo')
-    for i, path in enumerate(A.series):
+    for i, path in enumerate(A):
         pts  = path.points()
         zaff = pts[:, 1] / pts[:, 0]                 # dehomogenize to affine z
-        color = cmap(i / max(len(A.series) - 1, 1))
+        color = cmap(i / max(len(A) - 1, 1))
         ax.plot(zaff.real, zaff.imag, '-', color=color, lw=1.3)
         ax.plot(zaff.real[0], zaff.imag[0], 'o', color=color, ms=6, mfc='white')  # start, t near 1
 
@@ -253,7 +246,7 @@ with its ``start_time``.  ``observe_paths`` is described below.
 Build it yourself: one observer that attaches another
 =====================================================
 
-``SolutionPathCollector`` is handy to have ready-made, but the pattern behind it -- a parent
+``observe_paths`` does this for you, but the pattern behind it -- a parent
 observer **A** that, in response to events, attaches a worker observer **B** and has **B report
 its findings back to A** -- is worth being able to build yourself.  It is one of
 the main points of the dynamic observer system in Bertini 2:
@@ -333,7 +326,7 @@ Attach **A** to the solver and run -- one entry in ``A.paths`` per solution path
     solver.add_observer(A)
     solver.solve()
 
-    assert len(A.paths) == 6                  # same six paths SolutionPathCollector would give you
+    assert len(A.paths) == 6                  # the same six paths observe_paths gives you
     assert all(len(times) > 0 for times, _ in A.paths.values())   # each path actually captured steps
 
 The subtle part is that A's ``add_observer``/``remove_observer`` calls happen *from inside* B's
@@ -342,9 +335,11 @@ That is exactly the case the observer subsystem is built to handle: an observabl
 attach/detach requested during a notification until the current one finishes, so neither call
 disturbs the dispatch in flight.  Attach-and-forget, compose freely.
 
-This hand-built ``MyPathCollector`` is essentially ``SolutionPathCollector`` -- the real one just
-reuses the ready-made ``PathDataCollector`` for B (so you get diagnostics and ``as_dataframe()``
-too) and harvests the collector object itself instead of a plain tuple.
+This hand-built ``MyPathCollector`` does by hand what ``observe_paths`` does for you, with one
+difference to know about: it lives in your process, so in an MPI solve -- where paths run in other
+processes -- it collects nothing on rank 0.  ``observe_paths`` sends each path's observer back.
+(``bertini.SolutionPathCollector`` is a ready-made meta-observer of this kind; it is deprecated
+for that reason, and removed in 6.0.)
 
 An observer on each path: ``observe_paths``
 ===========================================
@@ -533,7 +528,7 @@ b2's own observers in ``solver.observer_types`` that are written in C++ do not p
 Python observer is all that will do, ``paths=`` keeps the cost to the paths you care about.
 
 An observer of the solve *as a whole* -- attached with ``solver.add_observer``, like
-``SolutionPathCollector`` and the progress display -- hears ``PathStarted`` and ``PathComplete``
+the progress display -- hears ``PathStarted`` and ``PathComplete``
 live, one call at a time.  Under threads the paths complete out of order, so key any bookkeeping
 by ``event.path_index()``.
 
@@ -577,7 +572,7 @@ got hard:
     import matplotlib.colors as mcolors
     from mpl_toolkits.mplot3d.art3d import Line3DCollection
     import bertini
-    from bertini import ZeroDimSolver, SolutionPathCollector
+    from bertini import ZeroDimSolver
 
     bertini.random.set_random_seed(3)
 
@@ -589,11 +584,11 @@ got hard:
     sys.add_function(x*y*z - 1)
 
     solver = ZeroDimSolver(sys, mptype='adaptive')
-    A = SolutionPathCollector()
-    solver.add_observer(A)
+    solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
     solver.solve()
 
-    COND = A.series[0].DIAGNOSTIC_COLUMNS.index("condition_number")
+    A = [path.observers.steps for path in solver.paths]
+    COND = A[0].DIAGNOSTIC_COLUMNS.index("condition_number")
 
 Each ``path.diagnostics()`` is a float array whose columns are named by
 ``PathDataCollector.DIAGNOSTIC_COLUMNS`` (``abs_t``, ``condition_number``, ``precision``,
@@ -603,7 +598,7 @@ whose colour varies along it (a ``Line3DCollection`` with a shared log-scaled co
 .. testcode::
 
     tracks, all_cond = [], []
-    for path in A.series:
+    for path in A:
         aff  = path.points()[:, 1:] / path.points()[:, 0:1]   # dehomogenize -> 3 affine coords
         real = aff.real                                        # (n, 3): Re(x), Re(y), Re(z)
         cond = path.diagnostics()[:, COND]
@@ -657,7 +652,7 @@ whose only solution is a triple point at the origin:
     import matplotlib.colors as mcolors
     from matplotlib.collections import LineCollection
     import bertini
-    from bertini import ZeroDimSolver, SolutionPathCollector
+    from bertini import ZeroDimSolver
 
     bertini.random.set_random_seed(1)
 
@@ -668,15 +663,13 @@ whose only solution is a triple point at the origin:
     sys.add_function(y - x**2)
 
     solver = ZeroDimSolver(sys, mptype='adaptive', endgame='cauchy')
-    A = SolutionPathCollector()
-    solver.add_observer(A)
+    solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
     solver.solve()
 
     # let the solver classify which paths ended at the finite singular solution; paths that
     # diverge to infinity are singular too, and would draw no loop around the origin
-    singular_idx = {int(m.path_index) for m in solver.solution_metadata()
-                    if m.is_singular and m.is_finite}
-    singular = [p for p in A.series if p.path_index in singular_idx]
+    singular = [path.observers.steps for path in solver.paths
+                if path.metadata.is_singular and path.metadata.is_finite]
 
 The catch the plot has to deal with: each Cauchy loop is **geometrically smaller** than the last
 (its radius :math:`\sim |t|^{1/c}`), so on a linear zoom they collapse onto the solution and you

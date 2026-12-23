@@ -17,8 +17,8 @@ goes:
     * the **step size** sawtoothing -- grown when the going is easy, cut hard (a rejected step)
       when it is not.
 
-All of it is real, captured by a ``PathDataCollector`` on the path's own tracker (via a
-``SolutionPathCollector`` over the whole solve), then laid out as a cockpit.  The point of the
+All of it is real, captured by a ``PathDataCollector`` on the path's own tracker (asked for on
+every path with ``observe_paths``), then laid out as a cockpit.  The point of the
 family is that it is *crankable*: raise (m, n) or tighten the tolerance and the singular point --
 and the tracker's struggle -- gets arbitrarily worse.
 
@@ -38,7 +38,7 @@ import matplotlib.colors as mcolors
 from matplotlib.collections import LineCollection
 
 import bertini
-from bertini import ZeroDimSolver, SolutionPathCollector
+from bertini import ZeroDimSolver
 from bertini.sympy_bridge import from_sympy
 
 _BG = '#070a10'
@@ -95,29 +95,30 @@ def _solve(m, n, seed, endgame, final_tolerance=None):
     cfg = solver.get_config(bertini.nag_algorithm.ZeroDimConfig)
     cfg.num_threads = 1                              # serial -> deterministic path ordering / picture
     solver.set_config(cfg)
-    collector = SolutionPathCollector()
-    solver.add_observer(collector)
+    solver.observe_paths(solver.observer_types.PathDataCollector, name='telemetry')
     solver.solve()
     meta = {int(md.path_index): md for md in solver.solution_metadata()}
-    return collector, meta, rotation
+    # each path's telemetry, with the index of the path it watched
+    telemetry = [(path.index, path.observers.telemetry) for path in solver.paths if path.was_tracked]
+    return telemetry, meta, rotation
 
 def record_hard_path(m=7, n=5, final_tolerance=1e-24, seed=2):
     """The per-path cockpit: a tight-tolerance CAUCHY solve (its spiral IS the point), returning the
     richest singular path's telemetry (the one that escalates precision the most) plus its metadata."""
-    collector, meta, _ = _solve(m, n, seed, 'cauchy', final_tolerance)
-    P = collector.series[0].DIAGNOSTIC_COLUMNS.index('precision')
+    telemetry, meta, _ = _solve(m, n, seed, 'cauchy', final_tolerance)
+    P = telemetry[0][1].DIAGNOSTIC_COLUMNS.index('precision')
     best = None
-    for path in collector.series:
-        md = meta.get(path.path_index)
+    for index, path in telemetry:
+        md = meta.get(index)
         if not (md and md.is_singular):
             continue
         dgn = path.diagnostics()
         key = (int(dgn[:, P].max()), len(dgn))       # most precision, then most steps
         if best is None or key > best[0]:
-            best = (key, path, md)
-    _, path, md = best
+            best = (key, index, path, md)
+    _, index, path, md = best
     dgn = path.diagnostics()
-    return dict(m=m, n=n, final_tolerance=final_tolerance, path_index=int(path.path_index),
+    return dict(m=m, n=n, final_tolerance=final_tolerance, path_index=int(index),
                 affine=path.points()[:, 1:] / path.points()[:, 0:1],
                 abs_t=dgn[:, 0], condition=dgn[:, 1], precision=dgn[:, 2], stepsize=dgn[:, 3],
                 cycle=int(md.cycle_num), multiplicity=int(md.multiplicity),
@@ -127,10 +128,10 @@ def record_convergence(m=7, n=5, seed=2):
     """The system-level companion: a POWER-SERIES solve, whose endgame tracks radially toward t=0
     (no Cauchy loops), so every singular path is an honest single-valued real-time descent onto the
     singular point.  Returns the rotation and each path's (abs_t, affine) trajectory."""
-    collector, meta, rotation = _solve(m, n, seed, 'powerseries')
+    telemetry, meta, rotation = _solve(m, n, seed, 'powerseries')
     trajectories, multiplicity = [], 1
-    for path in collector.series:
-        md = meta.get(path.path_index)
+    for index, path in telemetry:
+        md = meta.get(index)
         if md and md.is_singular:
             trajectories.append((np.abs(path.times()), path.points()[:, 1:] / path.points()[:, 0:1]))
             multiplicity = int(md.multiplicity)

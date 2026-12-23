@@ -51,19 +51,17 @@ def cyclic_system(n):
 def collect_paths():
     """Solve cyclic-5 with AMP+Cauchy, capturing every solution path via an observer.
 
-    Uses the purpose-built SolutionPathCollector: attached to the SOLVER, it grabs the tracker that
-    actually runs each path (clone-safe under threading) and collects the whole journey to t -> 0,
-    endgame included -- one PathDataCollector per solution path.  Returns a list of per-path
-    DataFrames.
+    Asks the solver for a PathDataCollector on each path: it watches the tracker that actually runs
+    the path, however the solve is run, and collects the whole journey to t -> 0, endgame
+    included.  Returns a list of per-path DataFrames.
     """
     pb.random.set_random_seed(1)   # deterministic homotopy
     solver = pb.ZeroDimSolver(cyclic_system(N), endgame='cauchy', mptype='adaptive', startsystem='binomial')
 
-    collector = pb.SolutionPathCollector()
-    solver.add_observer(collector)
+    solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
     solver.solve()
 
-    return [s.as_dataframe() for s in collector.series if len(s) > 0]
+    return [p.observers.steps.as_dataframe() for p in solver.paths if len(p.observers.steps) > 0]
 
 
 def make_plot(paths, out_stem):
