@@ -2333,6 +2333,66 @@ namespace bertini
     }
 
 
+    System System::SubstitutePathVariable(Var const& new_path_variable, Nd const& path_variable_as) const
+    {
+        if (!HavePathVariable())
+            throw InvalidOperation("SubstitutePathVariable: this system has no path variable to substitute.");
+        if (!new_path_variable || !path_variable_as)
+            throw InvalidArgument("SubstitutePathVariable: the new path variable and its expression must be given.");
+        if (new_path_variable->name() == path_variable_->name())
+            throw InvalidArgument("SubstitutePathVariable: the new path variable must have another name than the "
+                                  "current one, \"" + path_variable_->name() + "\".");
+        // t(w) may use w and nothing else: a system variable in it would change the functions of
+        // the space variables, not only how time is measured
+        for (auto const& v : node::GatherVariables(std::static_pointer_cast<const node::Node>(path_variable_as)))
+            if (v->name() != new_path_variable->name())
+                throw InvalidArgument("SubstitutePathVariable: the expression for the path variable may use only the "
+                                      "new path variable \"" + new_path_variable->name() + "\", and it uses \""
+                                      + v->name() + "\".");
+
+        SubstitutionMap const substitution{{path_variable_->name(), path_variable_as}};
+
+        System result(*this);   // an unsealed copy
+        for (auto& block : result.blocks_)
+            std::visit([&](auto& b)
+            {
+                using B = std::decay_t<decltype(b)>;
+                if constexpr (std::is_same_v<B, blocks::PolynomialBlock>)
+                {
+                    for (auto& f : b.Functions())
+                        f = f->Subs(substitution);
+                    b.Invalidate();
+                }
+                else if constexpr (std::is_same_v<B, blocks::BlendBlock<System>>)
+                    b = b.WithPathVariableSubstituted(new_path_variable, substitution);
+                else if constexpr (std::is_same_v<B, blocks::RandomizationBlock<System>>)
+                {
+                    // a randomization evaluates its operand with no time, so one whose operand has
+                    // a path variable cannot be evaluated, and substituting it would hide that
+                    if (b.Operand()->HavePathVariable())
+                        throw InvalidOperation("SubstitutePathVariable: this system randomizes a homotopy, "
+                                               "and a randomization does not evaluate the path variable of what "
+                                               "it randomizes.  Randomize the target before making the homotopy.");
+                }
+                // linear-forms and products-of-linears blocks have no path variable
+            }, block);
+
+        // explicit parameters are functions of the path variable; substitution un-names an
+        // expression it changes, so the name is given back
+        for (auto& p : result.explicit_parameters_)
+        {
+            auto const substituted = p->Subs(substitution);
+            if (substituted != p)
+                p = node::NamedExpression::Make(substituted, p->name());
+        }
+
+        result.path_variable_.reset();
+        result.have_path_variable_ = false;
+        result.AddPathVariable(new_path_variable);   // refuses a name a system variable has
+        return result;
+    }
+
+
     // Explicit instantiation definitions — paired with extern template declarations in system.hpp.
 
     template void System::EvalInPlace<complex_dbl>(Vec<complex_dbl>&) const;
