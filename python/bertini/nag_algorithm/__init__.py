@@ -1420,6 +1420,7 @@ __all__.append('straight_line_homotopy')
 __all__.append('parameter_sweep')
 __all__.append('moving_homotopy')
 __all__.append('SolutionPathCollector')
+__all__ += ['Path', 'Paths', 'Attempt', 'ObserverTypes', 'EventTypes']
 
 
 # DoublePrecisionTotalDegree = bertini._pybertini.nag_algorithms.ZeroDimCauchyDoublePrecisionTotalDegree

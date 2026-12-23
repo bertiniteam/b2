@@ -36,6 +36,8 @@ is run (ADR-0094, #530, #507).
 #include <vector>
 
 #include <boost/test/unit_test.hpp>
+#include <boost/serialization/string.hpp>
+#include <boost/serialization/vector.hpp>
 
 #include "bertini2/random.hpp"
 #include "bertini2/nag_algorithms/zero_dim_solve.hpp"
@@ -166,6 +168,21 @@ struct Both : public AnyObserver
         else if (dynamic_cast<endgame::Initializing<EndgameT> const*>(&e))
             order += 'e';
         return ObserveResult::KeepObserving;
+    }
+};
+
+// A tracker observer that says how to send it between ranks, as everything else b2 sends does.
+struct Sendable : public Observer<Amp>
+{
+    std::vector<std::string> record;
+    unsigned count = 0;
+    ObserveResult Observe(AnyEvent const&) override { ++count; return ObserveResult::KeepObserving; }
+
+    template<class Archive>
+    void serialize(Archive& ar, unsigned const)
+    {
+        ar & record;
+        ar & count;
     }
 };
 
@@ -475,6 +492,38 @@ BOOST_AUTO_TEST_CASE(a_request_that_cannot_work_is_refused_when_made)
     BOOST_CHECK_THROW(zd.ObservePaths<OfDouble>("other tracker"), IncompatibleObserver);
 
     BOOST_CHECK_EQUAL(zd.PathObserverRequests().size(), 1u);
+}
+
+
+// An observer type with a serialize member can be sent between the ranks of an MPI solve: the
+// request writes one into bytes, and reads the bytes into a fresh one.  A type without the member
+// cannot, and the request says so; only an MPI solve that stores the observer minds.
+BOOST_AUTO_TEST_CASE(an_observer_with_a_serialize_member_can_be_written_and_read_back)
+{
+    BOOST_CHECK(algorithm::IsSendableObserver<Sendable>::value);
+    BOOST_CHECK(!algorithm::IsSendableObserver<Steps>::value);
+
+    SetGlobalSeed(7);
+    auto sys = Cyclic4();
+    ZD<Cauchy> zd(sys);
+    zd.DefaultSetup();
+    zd.ObservePaths<Sendable>("sendable");
+    zd.ObservePaths<Steps>("not sendable");
+
+    auto const& request = zd.PathObserverRequestNamed("sendable");
+    BOOST_REQUIRE(request.CanBeSent());
+    BOOST_CHECK(!zd.PathObserverRequestNamed("not sendable").CanBeSent());
+
+    auto const original = std::make_shared<Sendable>();
+    original->record = {"a", "", "a longer one"};
+    original->count = 17;
+    auto const written = request.write(original);
+
+    auto const fresh = request.make();
+    request.read(fresh, written);
+    auto const& read_back = static_cast<Sendable const&>(*fresh);
+    BOOST_CHECK(read_back.record == original->record);
+    BOOST_CHECK_EQUAL(read_back.count, 17u);
 }
 
 

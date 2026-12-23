@@ -210,18 +210,13 @@ class Path:
     ----------
     index : int
         The path's index: the position of its start point.
-    solution
-        The path's endpoint in your coordinates; empty if it reached none.
-    metadata
-        The path's metadata, as in ``solver.solution_metadata()``.
     observers
         The observers that watched the path, by the names given to ``observe_paths``:
         ``path.observers.steps``.  One that is not there is never given as an empty one; asking
         for it raises :class:`bertini.InvalidOperation`, which says why: the path was not selected,
         the observer was not stored, the path was not tracked, or the observer was released.
-    attempts
-        Every attempt at the path that has observers stored, oldest first.  ``observers`` is the
-        last one's.
+
+    Its ``solution``, ``metadata``, ``attempts`` and ``was_tracked`` are described below.
     """
 
     def __init__(self, solver, path_index):
