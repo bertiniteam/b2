@@ -218,6 +218,44 @@ BOOST_AUTO_TEST_CASE(agrees_with_eigen_on_a_mostly_zero_matrix)
     bertini::DefaultPrecision(saved);
 }
 
+// A right-hand side at another precision than the factors is solved by Solve's general path, and a
+// right-hand side at the factors' precision by its substitution on scratch.  The same values (thirds,
+// rounded to 30 digits, then raised exactly to 40) solved both ways agree, on a matrix that is
+// mostly zeros, so both skip and do not skip products.
+BOOST_AUTO_TEST_CASE(a_right_hand_side_at_another_precision_solves_the_same)
+{
+    auto saved = bertini::DefaultPrecision();
+    for (unsigned n : {5u, 20u, 60u})
+    {
+        bertini::DefaultPrecision(30);
+        Vec<complex_mp> b30(n);
+        for (unsigned i = 0; i < n; ++i)
+            b30(i) = complex_mp(i + 1, 2 * i + 1) / 3;
+        BOOST_REQUIRE_EQUAL(bertini::Precision(b30(0)), 30u);
+
+        bertini::DefaultPrecision(40);
+        Vec<complex_mp> b40(n);
+        for (unsigned i = 0; i < n; ++i)
+        {
+            b40(i) = b30(i);
+            bertini::Precision(b40(i), 40);   // raising a precision is exact
+        }
+        auto A = MakeMostlyZeroMatrix<complex_mp>(n);
+        bertini::linalg::PartialPivLU<complex_mp> blu;
+        blu.ChangeSize(n);
+        blu.ChangePrecision(40);
+        BOOST_REQUIRE(blu.Factor(A) == bertini::MatrixSuccessCode::Success);
+
+        Vec<complex_mp> x_general(n), x_scratch(n);
+        blu.Solve(b30, x_general);
+        blu.Solve(b40, x_scratch);
+        BOOST_CHECK_EQUAL(bertini::Precision(x_scratch(0)), 40u);
+        BOOST_CHECK_SMALL(static_cast<double>((x_general - x_scratch).norm()), 1e-35);
+        BOOST_CHECK_SMALL(static_cast<double>((A * x_scratch - b40).norm()), 1e-35);
+    }
+    bertini::DefaultPrecision(saved);
+}
+
 namespace {
     // A counting GMP allocator: delegates to std malloc/realloc/free (so blocks stay interchangeable
     // with the default GMP allocator) while tallying allocations, as in slp_test.cpp's churn probes.
