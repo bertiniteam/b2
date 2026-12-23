@@ -207,3 +207,18 @@ def test_an_observer_whose_state_does_not_pickle_stops_the_solve_on_every_rank()
     solver.solve(communicator=WORLD)
     if pb.parallel.is_manager():
         assert all(times for _, times, _ in _seen(solver))
+
+
+def test_observers_on_the_solvers_own_tracker_are_refused_on_every_rank():
+    solver = _solver(1)
+    tracker = solver.get_tracker()
+    observer = tracker.observer_types.CustomObserver()
+    tracker.add_observer(observer)
+    with pytest.raises(pb.InvalidOperation, match="this solver's tracker has observers attached"):
+        solver.solve(communicator=WORLD)
+
+    tracker.remove_observer(observer)
+    _watch(solver)
+    solver.solve(communicator=WORLD)
+    if pb.parallel.is_manager():
+        assert all(times for _, times, _ in _seen(solver))

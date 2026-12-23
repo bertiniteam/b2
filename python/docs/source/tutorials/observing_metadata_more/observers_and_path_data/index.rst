@@ -244,12 +244,11 @@ path in the complex plane:
    (:math:`t \to 0`).  Each path runs all the way to its solution -- the endgame sub-tracks,
    captured alongside the main track, carry it the last of the way in.
 
-If instead you want the bare tracker-level building block (one series per *track*, with endgame
-sub-tracks kept separate), attach a ``bertini.tracking.observers.<precision>.PathCollectionObserver``
-to ``solver.get_tracker()`` directly; each of its series is tagged with a ``start_time`` so you can
-tell main tracks from endgame loops.  (Attaching to ``solver.get_tracker()`` like this only collects
-in a **serial** solve -- set ``num_threads = 1`` first; see *Observers, threads, and MPI* below for
-why, and use ``SolutionPathCollector`` if you want it to work threaded.)
+If instead you want one series per *track*, with the endgame's sub-tracks kept apart from the
+track to the endgame boundary, ask for a ``PathCollectionObserver`` on each path:
+``solver.observe_paths(solver.observer_types.PathCollectionObserver, name='tracks')``.  After the
+solve, ``solver.paths[i].observers.tracks.series`` holds path ``i``'s tracks in order, each tagged
+with its ``start_time``.  ``observe_paths`` is described below.
 
 Build it yourself: one observer that attaches another
 =====================================================
@@ -347,45 +346,21 @@ This hand-built ``MyPathCollector`` is essentially ``SolutionPathCollector`` -- 
 reuses the ready-made ``PathDataCollector`` for B (so you get diagnostics and ``as_dataframe()``
 too) and harvests the collector object itself instead of a plain tuple.
 
-Observers, threads, and MPI
-===========================
+An observer on each path: ``observe_paths``
+===========================================
 
-A zero-dimensional solve is **multi-threaded by default** -- it uses all your cores, tracking many
-paths at once.  That has one consequence you must know when writing observers, and it is the whole
-reason the examples above call ``event.tracker()``.
-
-Under threading, **each path runs on its own thread-local *clone* of the tracker**, not on the
-solver's one member tracker.  (A fresh tracker copy starts with an empty observer list -- which is
-exactly what makes it safe to hand to another thread.)  So:
-
-.. note::
-
-   ⚠️ Attaching a per-path observer to ``solver.get_tracker()`` collects **nothing** during a threaded
-   solve: the member tracker runs no paths.  Always attach to **event.tracker()** -- the tracker
-   that actually runs *this* path -- as the meta-observers above do.  ``event.tracker()`` is the
-   member tracker in a serial solve and the running clone in a threaded one, so the same code is
-   correct either way.
-
-Everything else the framework handles for you.  Your Python ``Observe`` is called safely from the
-worker threads: notifications are serialized and the GIL is re-acquired around each call, so you
-never see two ``Observe`` calls at once and never corrupt your own Python state.  The flip side is
-that a *heavy* ``Observe`` serializes the threads against each other -- keep it to copying values
-out (as ``PathRecorder`` does); do the plotting and analysis afterwards.  Silviana is really
-curious about ways other people might use this system, so if you find yourself using observers
-as part of a workflow, please let her know!!!
-
-Two more things to expect under threads:
-
-* **Paths complete out of order.**  ``PathComplete`` arrives in finish order, not ``path_index``
-  order.  Key your bookkeeping by ``event.path_index()`` (the collectors above do) and sort at the
-  end if you need a stable order.
-* **Force serial when you must.**  To pin a solve to one thread -- e.g. to attach directly to the
-  member tracker, or for a fully reproducible event order -- set ``num_threads = 1``:
+The meta-observers above are worth building once, to see how observers compose.  For everyday work
+there is a shorter way, and it is the one to reach for: **ask the solver for an observer on each
+path.**  The solver makes a fresh observer for every path, attaches it to whatever runs that path,
+takes it off when the path ends, and stores it with the path.
 
 .. testcode::
 
-    from bertini import ZeroDimSolver, SolutionPathCollector
     import bertini
+    from bertini import ZeroDimSolver
+
+    bertini.random.set_random_seed(2)
+    bertini.recording(False)
 
     z = bertini.Variable('z')
     sys = bertini.System()
@@ -393,24 +368,197 @@ Two more things to expect under threads:
     sys.add_function(z**6 - 2*z**2 + 2)
 
     solver = ZeroDimSolver(sys, mptype='adaptive')
-    cfg = solver.get_config(bertini.nag_algorithm.ZeroDimConfig)
-    cfg.num_threads = 1                 # 0 = auto (all cores), 1 = serial, N = N threads
-    solver.set_config(cfg)
-
-    A = SolutionPathCollector()         # works the same in serial and threaded
-    solver.add_observer(A)
+    solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
     solver.solve()
-    assert len(A.series) == 6
 
-Under **MPI** the picture is different yet again, and observers do **not** span ranks.  In a distributed
-solve the manager rank coordinates while the *worker* ranks track the paths, so the per-path events
-(``PathStarted``/``PathComplete`` and every tracker step) fire **inside the worker processes** --
-not on the manager where you launched the solve.  An observer is a per-process object: it only sees
-the events emitted in *its* process.  To collect path data across an MPI run you attach observers on
-the workers and gather their results yourself with MPI (e.g. ``comm.gather``); a single observer on
-rank 0 will not see the paths.  For shared-memory threading there is nothing to gather -- the worker
-threads share the one process, which is why ``SolutionPathCollector`` "just works" with threads but
-needs help under MPI.
+    path = solver.paths[4]
+    print(path.index, len(path.solution), path.metadata.path_index)
+    print(len(path.observers.steps.times()) > 0)
+
+.. testoutput::
+
+    4 1 4
+    True
+
+Three things happened there.
+
+* ``solver.observer_types`` holds the observer classes that go with *this* solver's tracker and
+  endgame, so you never pick ``observers.amp`` or ``observers.amp_cauchy`` by hand, and a misspelled
+  name is an error on that line.  The events an observer hears are next door, in
+  ``solver.event_types``.  A name that the tracker and the endgame both have, such as
+  ``CustomObserver``, is reached through ``.tracker`` or ``.endgame``.
+* ``observe_paths`` takes the **class**, not an observer you have made: it needs a fresh one for
+  every path.  When your observer takes arguments, pass a function that makes one --
+  ``lambda: MyObserver(every=10)``.  The ``name`` is yours to choose; it is where the result
+  appears.
+* ``solver.paths[i]`` is one path: its ``.solution``, its ``.metadata``, and under ``.observers``
+  whatever you asked for, by name.  One index, then names.
+
+You do not have to know how the solve is run.  **A serial solve, a threaded one and an MPI solve
+give the same observers holding the same data**, path by path.  A tracker observer goes on the
+path's tracker, an endgame observer on its endgame, and an observer of anything on both -- by the
+kind of thing the observer observes.
+
+Your own observer works the same way:
+
+.. testcode::
+
+    events = solver.event_types
+
+    class CountSteps(solver.observer_types.tracker.CustomObserver):
+        def __init__(self):
+            super().__init__()
+            self.steps = 0
+
+        def Observe(self, event):
+            if isinstance(event, events.SuccessfulStep):
+                self.steps += 1
+
+    solver.observe_paths(CountSteps, name='count')
+    solver.solve()
+    print(all(path.observers.count.steps > 0 for path in solver.paths))
+
+.. testoutput::
+
+    True
+
+Some paths, and observers you do not keep
+-----------------------------------------
+
+``paths=`` chooses which paths get an observer: a list of indices, or a function of the index.
+A step-by-step collector on two paths of a million costs almost nothing.
+
+.. testcode::
+
+    solver.observe_paths(solver.observer_types.PathDataCollector, name='two', paths=[1, 4])
+    solver.solve()
+    print(len(solver.paths[4].observers.two.times()) > 0)
+    try:
+        solver.paths[2].observers.two
+    except bertini.InvalidOperation as error:
+        print(error)
+
+.. testoutput::
+
+    True
+    path 2 was not selected for observer 'two'
+
+That error is the rule everywhere here: **an observer that is not there is never handed to you as
+an empty one.**  You are told why -- the path was not selected, the observer was not stored, the
+path was not tracked (it was recalled from records, or never started), or the observer was released.
+
+``store=False`` is for an observer you want for what it *does* while the path runs -- writing a log
+line, raising an alarm -- and never read afterwards.  It hears its path and is let go.
+
+``on_path_complete=`` is for a big solve, where you do not want every path's data in memory until
+the end.  Give it a function; it is called with each finished path, one call at a time, and the
+observer is then released:
+
+.. testcode::
+
+    lengths = {}
+
+    def note_the_length(path):
+        lengths[path.index] = len(path.observers.streamed.times())
+
+    solver.observe_paths(solver.observer_types.PathDataCollector, name='streamed',
+                         on_path_complete=note_the_length)
+    solver.solve()
+    print(sorted(lengths) == [0, 1, 2, 3, 4, 5])
+
+.. testoutput::
+
+    True
+
+Debugging one path
+------------------
+
+Two things combine into the tool you want when one path misbehaves.  ``set_paths_to_track`` makes
+a solve run only the paths you name -- and a path tracked alone is the *same computation* as in
+the full solve, because a path depends on the systems, the settings, the seed and its index, never
+on the paths before it.  ``observe_paths`` then puts whatever you like on it.  So: run path 4
+alone, and read everything it did.
+
+.. testcode::
+
+    class EventNames(solver.observer_types.tracker.CustomObserver):
+        def __init__(self):
+            super().__init__()
+            self.heard = []
+
+        def Observe(self, event):
+            self.heard.append(type(event).__name__)
+
+    solver.observe_paths(EventNames, name='log', paths=[4])
+    solver.set_paths_to_track([4])
+    solver.solve()
+
+    log = solver.paths[4].observers.log.heard
+    print('TrackingStarted' in log, 'SuccessfulStep' in log, len(log) > 10)
+    solver.set_paths_to_track([])       # back to every path
+
+.. testoutput::
+
+    True True True
+
+What a solve refuses
+--------------------
+
+.. warning::
+
+   Do **not** attach an observer to ``solver.get_tracker()`` or ``solver.get_endgame()`` and then
+   solve.  ``solve()`` refuses, with :class:`bertini.InvalidOperation`.
+
+   Only a serial solve runs its paths on the solver's own tracker and endgame; a threaded or MPI
+   solve runs each path on a copy, and a copy carries no observers.  Such an observer would hear a
+   solve on one thread and nothing on four -- and the number of threads is read when the solve
+   starts, so the same script would work on one machine and silently collect nothing on another.
+   So it is refused in every case, serial included.  Use ``observe_paths``.
+
+   A tracker or an endgame that you run *yourself* -- ``tracker.track_path(...)``,
+   ``endgame.run(...)`` -- hears its observers as always.  That is what the first half of this
+   tutorial does.
+
+Threads
+-------
+
+A zero-dimensional solve is **multi-threaded by default**.  With ``observe_paths`` there is
+nothing to do about it: each path's observer is made, used and put away by the one thread that
+runs the path, and no two threads ever touch it.
+
+There is a cost to know about.  An observer **written in Python** is called with the GIL held,
+once for every event it hears, so the threads queue up behind it.  On one thread that costs almost
+nothing; on eight threads, an observer of every tracker step roughly doubles the solve's time.
+b2's own observers in ``solver.observer_types`` that are written in C++ do not pay it.  If a
+Python observer is all that will do, ``paths=`` keeps the cost to the paths you care about.
+
+An observer of the solve *as a whole* -- attached with ``solver.add_observer``, like
+``SolutionPathCollector`` and the progress display -- hears ``PathStarted`` and ``PathComplete``
+live, one call at a time.  Under threads the paths complete out of order, so key any bookkeeping
+by ``event.path_index()``.
+
+MPI
+---
+
+In an MPI solve the manager rank hands paths to worker ranks, and each path's observers are made
+and used *in the worker's process*.  When the path ends, a stored observer travels back to the
+manager with the path's result, so after ``solver.solve(communicator=comm)`` rank 0 has
+``solver.paths[i].observers`` exactly as a local solve would.
+
+What that asks of an observer is that it can be sent.
+
+* An observer written in Python is sent by pickling what it holds (its ``__dict__``, or what its
+  ``__getstate__`` gives), and reading that into a fresh one on the manager.  Keep what it gathers
+  in plain attributes.
+* If a stored observer cannot be sent, ``solve`` says so at its start, on every rank, before any
+  path runs.  ``store=False`` observers are never sent and have no such requirement.
+* Every rank must ask for the same observers, in the same order -- which is what happens when
+  every rank runs the same script.
+
+No event crosses ranks *while* a path runs.  An observer that acts during a path -- logging,
+say -- does so in the worker's process.  On the manager, an observer attached with
+``solver.add_observer`` hears the solve begin and end, and ``PathComplete`` for each path as its
+result arrives; ``PathStarted`` is heard where the path starts, on the worker.
 
 A 3-D system, coloured by condition number
 ==========================================

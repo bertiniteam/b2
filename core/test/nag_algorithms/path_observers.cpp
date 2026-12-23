@@ -477,4 +477,39 @@ BOOST_AUTO_TEST_CASE(a_request_that_cannot_work_is_refused_when_made)
     BOOST_CHECK_EQUAL(zd.PathObserverRequests().size(), 1u);
 }
 
+
+// A solve does not run with observers on its own tracker or endgame.  Only a serial solve would
+// let them hear anything, and the number of threads is read when the solve starts, so it refuses
+// on any number of threads.  And it leaves none behind.
+BOOST_AUTO_TEST_CASE(a_solve_refuses_observers_on_its_own_tracker_and_endgame)
+{
+    for (unsigned num_threads : {1u, 4u})
+    {
+        WithoutThreadsVariable const no_variable;
+        SetGlobalSeed(7);
+        auto sys = Cyclic4();
+        ZD<Cauchy> zd(sys);
+        SetUp(zd, num_threads);
+        auto steps = zd.ObservePaths<Steps>("steps");
+
+        Steps on_the_tracker;
+        zd.GetTracker().AddObserver(on_the_tracker);
+        BOOST_CHECK_EXCEPTION(zd.Solve(), InvalidOperation,
+            [](InvalidOperation const& e){ return std::string(e.what()).find("this solver's tracker has observers attached") != std::string::npos; });
+        BOOST_CHECK(on_the_tracker.record.empty());     // no path ran
+        zd.GetTracker().RemoveObserver(on_the_tracker);
+
+        EndgameRuns<Cauchy> on_the_endgame;
+        zd.GetEndgame().AddObserver(on_the_endgame);
+        BOOST_CHECK_EXCEPTION(zd.Solve(), InvalidOperation,
+            [](InvalidOperation const& e){ return std::string(e.what()).find("this solver's endgame has observers attached") != std::string::npos; });
+        zd.GetEndgame().RemoveObserver(on_the_endgame);
+
+        zd.Solve();
+        BOOST_CHECK(!zd.Path(0).Get(steps).record.empty());
+        BOOST_CHECK(!zd.GetTracker().HasObservers());   // what a solve puts on, it takes off
+        BOOST_CHECK(!zd.GetEndgame().HasObservers());
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()

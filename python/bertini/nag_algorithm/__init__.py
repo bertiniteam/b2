@@ -1392,6 +1392,16 @@ class SolutionPathCollector(_pybnalag.observers.CustomObserver):
                 tracker, collector = entry
                 tracker.remove_observer(collector)
                 self.series.append(collector)
+        elif isinstance(event, obs.AlgorithmComplete):
+            # A path that an error cut short never completed, and its collector is still attached.
+            # In a serial solve that is to the solver's own tracker, and the next solve would
+            # refuse to run with an observer left on it, so take it off.  Ask the solver's tracker,
+            # not the one kept from the event: in a threaded solve that was a copy, which is gone,
+            # and taking off an observer that is not on is harmless.
+            members_tracker = event.solver().get_tracker()
+            for _, collector in self._active.values():
+                members_tracker.remove_observer(collector)
+            self._active.clear()
 
 
 _pybnalag.observers.SolutionPathCollector = SolutionPathCollector

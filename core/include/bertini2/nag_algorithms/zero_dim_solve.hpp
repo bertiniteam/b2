@@ -1791,8 +1791,33 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             /**
             \brief Check that the solver functor is ready to go.
             */
+            /**
+            \brief Why this solve will not run with the observers attached to its own tracker and
+            endgame, or nothing if there are none.
+
+            A solve does not hear them reliably: each path is run by whatever tracker and endgame its
+            thread or rank has, and only a serial solve uses the solver's own.  The number of
+            threads is read when the solve starts, so a solve that let them be would be heard on
+            one machine and not on another.  It refuses in every case (ADR-0094).
+            */
+            std::string WhyNotWithMemberObservers() const
+            {
+                bool const on_tracker = GetTracker().HasObservers(), on_endgame = GetEndgame().HasObservers();
+                if (!on_tracker && !on_endgame)
+                    return {};
+                return std::string("this solver's ") + (on_tracker ? "tracker" : "endgame")
+                    + " has observers attached, and a solve does not use them: each path is run by the tracker and endgame of "
+                      "its own thread or rank, which are copies in a threaded or MPI solve.  Remove them, and ask for an observer on "
+                      "each path instead: solver.observe_paths(ObserverType, name='...') in Python, solver.ObservePaths<ObserverType>(\"...\") "
+                      "in C++; the observers are then at solver.paths[i].observers / solver.Path(i).Get(key), however the solve is run.  "
+                      "Tracking or running an endgame yourself, outside a solve, still uses the attached observers.";
+            }
+
             void PreSolveChecks() const
             {
+                if (auto const why_not = WhyNotWithMemberObservers(); !why_not.empty())
+                    throw InvalidOperation(why_not);
+
                 if (num_start_points_ > solutions_at_endgame_boundary_.max_size())
                     throw NotSupported("start system has more solutions than container for results.  I refuse to continue until this has been addressed.");
             }
@@ -2103,8 +2128,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
 #ifdef BERTINI2_HAVE_MPI
             /**
-            \brief Before an MPI solve: every rank must have the same requests for observers on
-            each path, and every one that stores must be sendable.
+            \brief Before an MPI solve: no rank may have observers on its own tracker or endgame,
+            every rank must have the same requests for observers on each path, and every one that
+            stores must be sendable.
 
             Collective: every rank calls it, and either all return or all throw, so no rank is left
             waiting for another.
@@ -2114,7 +2140,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             void CheckPathObserversCanCrossRanks(MPI_Comm comm) const
             {
                 std::string mine;
-                std::string fault;
+                std::string fault = WhyNotWithMemberObservers();
                 for (auto const& request : path_observer_requests_)
                 {
                     mine += request.name + '\x1f' + request.type.name() + '\x1f' + (request.store ? '1' : '0') + '\x1e';

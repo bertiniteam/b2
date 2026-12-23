@@ -700,55 +700,35 @@ struct TrackerPrecisionWatch : public bertini::Observer<bertini::tracking::AMPTr
     }
 };
 
-// Starts the watch afresh at each path, and keeps its reading when the path completes.
-struct PerPathPrecision : public bertini::Observer<bertini::algorithm::AnyZeroDim>
-{
-    TrackerPrecisionWatch& watch;
-    std::map<std::size_t, unsigned> highest_by_path;
-
-    explicit PerPathPrecision(TrackerPrecisionWatch& w) : watch(w) {}
-
-    bertini::ObserveResult Observe(bertini::AnyEvent const& e) override
-    {
-        using namespace bertini::algorithm;
-        if (dynamic_cast<PathStarted<AnyZeroDim> const*>(&e))
-            watch.highest = 0;
-        else if (auto c = dynamic_cast<PathComplete<AnyZeroDim> const*>(&e))
-            highest_by_path[c->PathIndex()] = watch.highest;
-        return bertini::ObserveResult::KeepObserving;
-    }
-};
-
 template<typename EndgameT>
 void CheckMaxPrecisionUsedCoversEveryTrack()
 {
     using namespace bertini;
-    // serial, so every path runs on the solver's own tracker, where the watch is attached
-    thread_pool::ScopedEnv serial("BERTINI_NUM_THREADS", "1");
-
-    SetGlobalSeed(20261005);
-    auto sys = Cyclic5();
-    algorithm::ZeroDimSolver<tracking::AMPTracker, EndgameT, System> zd(sys);
-    zd.DefaultSetup();
-
-    TrackerPrecisionWatch watch;
-    PerPathPrecision per_path(watch);
-    zd.GetTracker().AddObserver(watch);
-    zd.AddObserver(per_path);
-    zd.Solve();
-
-    auto const& md = zd.SolutionMetadata();
-    BOOST_REQUIRE_EQUAL(per_path.highest_by_path.size(), md.size());
-    bool some_path_raised_precision = false;
-    for (std::size_t i = 0; i < md.size(); ++i)
+    for (char const* num_threads : {"1", "4"})
     {
-        BOOST_TEST_CONTEXT("path " << i)
+        thread_pool::ScopedEnv threads("BERTINI_NUM_THREADS", num_threads);
+
+        SetGlobalSeed(20261005);
+        auto sys = Cyclic5();
+        algorithm::ZeroDimSolver<tracking::AMPTracker, EndgameT, System> zd(sys);
+        zd.DefaultSetup();
+
+        // a watch of its own for each path, on whatever tracker runs the path
+        auto watch = zd.template ObservePaths<TrackerPrecisionWatch>("watch");
+        zd.Solve();
+
+        auto const& md = zd.SolutionMetadata();
+        bool some_path_raised_precision = false;
+        for (std::size_t i = 0; i < md.size(); ++i)
         {
-            BOOST_CHECK_EQUAL(md[i].max_precision_used, per_path.highest_by_path.at(i));
-            some_path_raised_precision = some_path_raised_precision || md[i].max_precision_used > 16;
+            BOOST_TEST_CONTEXT(num_threads << " thread(s), path " << i)
+            {
+                BOOST_CHECK_EQUAL(md[i].max_precision_used, zd.Path(i).Get(watch).highest);
+                some_path_raised_precision = some_path_raised_precision || md[i].max_precision_used > 16;
+            }
         }
+        BOOST_CHECK(some_path_raised_precision);   // the premise: the check is not about doubles alone
     }
-    BOOST_CHECK(some_path_raised_precision);   // the premise: the check is not about doubles alone
 }
 
 } // namespace
@@ -810,22 +790,17 @@ struct ThrowsOnStep : public bertini::Observer<Amp>
     }
 };
 
-// Has `error` thrown in the middle of tracking one path, on whichever tracker runs it.
+// Has `error` thrown in the middle of tracking one path, on whichever tracker runs it: an observer
+// asked for on that path alone, under the name "trouble".
 template<typename ErrorT>
-struct FailsPath : public bertini::Observer<bertini::algorithm::AnyZeroDim>
+void FailPath(AmpZD& zd, std::size_t path, ErrorT error)
 {
-    std::size_t path;
-    ErrorT      error;
-    FailsPath(std::size_t p, ErrorT e) : path(p), error(e) {}
-    bertini::ObserveResult Observe(bertini::AnyEvent const& e) override
-    {
-        using namespace bertini::algorithm;
-        if (auto p = dynamic_cast<PathStarted<AnyZeroDim> const*>(&e))
-            if (p->PathIndex() == path)
-                p->Tracker()->AddObserver(std::make_shared<ThrowsOnStep<ErrorT>>(error));
-        return bertini::ObserveResult::KeepObserving;
-    }
-};
+    AmpZD::PathObserverOptions options;
+    options.paths = [path](std::size_t index){ return index == path; };
+    options.store = false;
+    zd.ObservePaths<ThrowsOnStep<ErrorT>>("trouble",
+        [error](){ return std::make_shared<ThrowsOnStep<ErrorT>>(error); }, options);
+}
 
 void SetUp(AmpZD& zd, unsigned num_threads)
 {
@@ -852,8 +827,7 @@ BOOST_AUTO_TEST_CASE(a_numerical_error_fails_its_path_alone)
         auto const undisturbed = zd.SolutionMetadata();
         auto const undisturbed_points = zd.SolutionsInternalCoords();
 
-        FailsPath<std::overflow_error> trouble(3, std::overflow_error("too big"));
-        zd.AddObserver(trouble);
+        FailPath(zd, 3, std::overflow_error("too big"));
         BOOST_CHECK_NO_THROW(zd.Solve());
         BOOST_CHECK(!zd.WasStoppedEarly());
 
@@ -892,8 +866,7 @@ BOOST_AUTO_TEST_CASE(any_other_error_reaches_the_caller_and_finished_paths_are_k
         auto sys = threaded_solve::TwoCubics();
         AmpZD zd(sys);
         SetUp(zd, num_threads);
-        FailsPath<NotNumerical> trouble(3, NotNumerical{3});
-        zd.AddObserver(trouble);
+        FailPath(zd, 3, NotNumerical{3});
 
         int caught = -1;
         try { zd.Solve(); }
@@ -911,7 +884,7 @@ BOOST_AUTO_TEST_CASE(any_other_error_reaches_the_caller_and_finished_paths_are_k
         BOOST_CHECK_GE(zd.FiniteSolutions().size(), 3u);
 
         // the solver works again, observers and all
-        zd.RemoveObserver(trouble);
+        zd.StopObservingPaths("trouble");
         BOOST_CHECK_NO_THROW(zd.Solve());
         BOOST_CHECK(!zd.WasStoppedEarly());
         BOOST_CHECK_EQUAL(zd.FiniteSolutions().size(), 9u);

@@ -228,10 +228,9 @@ def _make_path_observers(obs_mod):
             return pd.DataFrame(data)
 
     class PathCollectionObserver(obs_mod.CustomObserver):
-        """A meta-observer: collects *every* path of a multi-path run.
+        """A meta-observer: collects *every* track a tracker makes, each as its own series.
 
-        Attach one of these to a tracker (e.g. ``zd.get_tracker()``) before a
-        solve.  Each time the tracker starts a path it spins up a fresh
+        Attach one of these to a tracker you run yourself.  Each time the tracker starts a path it spins up a fresh
         :class:`PathDataCollector`, attaches it, and -- when the path ends --
         harvests it into :attr:`series` and detaches it.  Attaching/detaching
         happens from inside ``Observe`` and relies on the observable deferring
@@ -241,11 +240,21 @@ def _make_path_observers(obs_mod):
         objects, one per path, in the order the tracker ran them::
 
             a = PathCollectionObserver()
-            zd.get_tracker().add_observer(a)
-            zd.solve()
+            tracker.add_observer(a)
+            tracker.track_path(...)
+            tracker.track_path(...)
             for path in a.series:
                 t, z = path.times(), path.points()
                 ...
+
+        A solve refuses observers attached to its own tracker (``solver.get_tracker()``), because
+        only a serial solve runs its paths on that tracker.  In a solve, ask for one on each path,
+        and it collects the tracks of that path -- the track to the endgame boundary, then the
+        endgame's::
+
+            solver.observe_paths(solver.observer_types.PathCollectionObserver, name='tracks')
+            solver.solve()
+            solver.paths[3].observers.tracks.series
         """
 
         def __init__(self):
