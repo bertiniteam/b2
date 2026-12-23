@@ -1048,3 +1048,225 @@ BOOST_AUTO_TEST_CASE(power_method_crossover)
 }
 
 BOOST_AUTO_TEST_SUITE_END() // SLP_tiered_numtype
+
+
+
+
+// The program computes the functions, the Jacobian and dH/dt in one pass, so asking for any of them
+// at a point already evaluated must not run it again -- and anything that could change an output
+// (a changed input, its sign of zero, its precision) must.
+BOOST_AUTO_TEST_SUITE(SLP_evaluates_once_per_point)
+
+using complex_mp = bertini::complex_mp;
+using bertini::node::Integer;
+
+namespace {
+    // f = x^2 t + 3x, g = x - t: functions, Jacobian and dH/dt all nonzero.
+    bertini::System PathSystem()
+    {
+        auto x = Variable::Make("x");
+        auto t = Variable::Make("t");
+        bertini::System sys;
+        sys.AddVariableGroup(bertini::VariableGroup{x});
+        sys.AddPathVariable(t);
+        sys.AddFunction(pow(x, 2) * t + Integer::Make(3) * x);
+        sys.AddFunction(x - t);
+        return sys;
+    }
+
+    // f = log(x): its branch cut is the negative real axis, where the sign of a zero imaginary part
+    // decides the answer, +pi i or -pi i.
+    bertini::System LogSystem()
+    {
+        auto x = Variable::Make("x");
+        bertini::System sys;
+        sys.AddVariableGroup(bertini::VariableGroup{x});
+        sys.AddFunction(log(x));
+        return sys;
+    }
+
+    // f = x / 3: a value that needs every digit of the working precision.
+    bertini::System ThirdSystem()
+    {
+        auto x = Variable::Make("x");
+        bertini::System sys;
+        sys.AddVariableGroup(bertini::VariableGroup{x});
+        sys.AddFunction(x / Integer::Make(3));
+        return sys;
+    }
+}
+
+BOOST_AUTO_TEST_CASE(the_jacobian_and_dh_dt_at_one_point_cost_one_evaluation)
+{
+    auto slp = SLP(PathSystem());
+    Vec<complex_dbl> x(1);
+    x(0) = complex_dbl(2, 1);
+    const complex_dbl t(0.5, -0.25);
+
+    slp.SetVariableValues(x);
+    slp.SetPathVariable(t);
+    auto J = slp.GetJacobian<complex_dbl>();
+    const auto after_first = slp.NumEvaluations();
+    auto dt = slp.GetTimeDeriv<complex_dbl>();
+    auto f = slp.GetFuncVals<complex_dbl>();
+    BOOST_CHECK_EQUAL(slp.NumEvaluations(), after_first);
+
+    // handing it the same point again, as the tracker's next call does, is not a new point
+    slp.SetVariableValues(x);
+    slp.SetPathVariable(t);
+    (void)slp.GetJacobian<complex_dbl>();
+    BOOST_CHECK_EQUAL(slp.NumEvaluations(), after_first);
+
+    // and the outputs are the right ones
+    BOOST_CHECK_SMALL(std::abs(f(0) - (x(0) * x(0) * t + 3.0 * x(0))), 1e-14);
+    BOOST_CHECK_SMALL(std::abs(J(0, 0) - (2.0 * x(0) * t + 3.0)), 1e-14);
+    BOOST_CHECK_SMALL(std::abs(dt(0) - x(0) * x(0)), 1e-14);
+    BOOST_CHECK_SMALL(std::abs(dt(1) - complex_dbl(-1)), 1e-14);
+
+    // a new point, or a new time, is evaluated afresh
+    x(0) = complex_dbl(-1, 3);
+    slp.SetVariableValues(x);
+    BOOST_CHECK_SMALL(std::abs(slp.GetFuncVals<complex_dbl>()(0) - (x(0) * x(0) * t + 3.0 * x(0))), 1e-14);
+    BOOST_CHECK_EQUAL(slp.NumEvaluations(), after_first + 1);
+
+    const complex_dbl t2(0.125, 0);
+    slp.SetPathVariable(t2);
+    BOOST_CHECK_SMALL(std::abs(slp.GetFuncVals<complex_dbl>()(0) - (x(0) * x(0) * t2 + 3.0 * x(0))), 1e-14);
+    BOOST_CHECK_EQUAL(slp.NumEvaluations(), after_first + 2);
+}
+
+BOOST_AUTO_TEST_CASE(the_jacobian_and_dh_dt_at_one_point_cost_one_evaluation_mp)
+{
+    bertini::DefaultPrecision(30);
+    auto slp = SLP(PathSystem());
+    Vec<complex_mp> x(1);
+    x(0) = complex_mp(2, 1);
+    const complex_mp t(complex_mp(1) / 3);
+
+    slp.SetVariableValues(x);
+    slp.SetPathVariable(t);
+    auto J = slp.GetJacobian<complex_mp>();
+    const auto after_first = slp.NumEvaluations();
+    auto dt = slp.GetTimeDeriv<complex_mp>();
+    BOOST_CHECK_EQUAL(slp.NumEvaluations(), after_first);
+
+    slp.SetVariableValues(x);
+    slp.SetPathVariable(t);
+    (void)slp.GetFuncVals<complex_mp>();
+    BOOST_CHECK_EQUAL(slp.NumEvaluations(), after_first);
+
+    BOOST_CHECK(abs(J(0, 0) - (2 * x(0) * t + 3)) < 1e-27);
+    BOOST_CHECK(abs(dt(0) - x(0) * x(0)) < 1e-27);
+
+    x(0) = complex_mp(2, -1);
+    slp.SetVariableValues(x);
+    BOOST_CHECK(abs(slp.GetJacobian<complex_mp>()(0, 0) - (2 * x(0) * t + 3)) < 1e-27);
+    BOOST_CHECK_EQUAL(slp.NumEvaluations(), after_first + 1);
+}
+
+// -0 and +0 compare equal, but log tells them apart: a point that differs only in the sign of a zero
+// is a different point.
+BOOST_AUTO_TEST_CASE(a_zero_of_the_other_sign_is_a_new_point)
+{
+    const double pi = std::acos(-1.0);
+    auto slp = SLP(LogSystem());
+    Vec<complex_dbl> x(1);
+
+    x(0) = complex_dbl(-1.0, 0.0);
+    slp.SetVariableValues(x);
+    BOOST_CHECK_CLOSE(slp.GetFuncVals<complex_dbl>()(0).imag(), pi, 1e-12);
+
+    x(0) = complex_dbl(-1.0, -0.0);
+    slp.SetVariableValues(x);
+    BOOST_CHECK_CLOSE(slp.GetFuncVals<complex_dbl>()(0).imag(), -pi, 1e-12);
+}
+
+BOOST_AUTO_TEST_CASE(a_zero_of_the_other_sign_is_a_new_point_mp)
+{
+    bertini::DefaultPrecision(30);
+    const double pi = std::acos(-1.0);
+    auto slp = SLP(LogSystem());
+    Vec<complex_mp> x(1);
+
+    x(0) = complex_mp(-1, 0);
+    slp.SetVariableValues(x);
+    BOOST_CHECK_CLOSE(static_cast<double>(slp.GetFuncVals<complex_mp>()(0).imag()), pi, 1e-12);
+
+    x(0) = complex_mp(-1, 0);
+    mpfr_neg(mpc_imagref(x(0).backend().data()), mpc_imagref(x(0).backend().data()), MPFR_RNDN);   // -0
+    BOOST_REQUIRE(mpfr_signbit(mpc_imagref(x(0).backend().data())));
+    slp.SetVariableValues(x);
+    BOOST_CHECK_CLOSE(static_cast<double>(slp.GetFuncVals<complex_mp>()(0).imag()), -pi, 1e-12);
+}
+
+// The same value at a higher precision is a new point: the outputs computed at the lower precision,
+// padded, are not the outputs at the higher one.  The tolerance is far below the first precision.
+BOOST_AUTO_TEST_CASE(a_change_of_precision_is_evaluated_afresh)
+{
+    auto slp = SLP(ThirdSystem());
+
+    bertini::DefaultPrecision(20);
+    Vec<complex_mp> x20(1);
+    x20(0) = complex_mp(1);
+    slp.SetVariableValues(x20);
+    (void)slp.GetFuncVals<complex_mp>();
+    const auto after_first = slp.NumEvaluations();
+
+    bertini::DefaultPrecision(60);
+    Vec<complex_mp> x60(1);
+    x60(0) = complex_mp(1);
+    slp.SetVariableValues(x60);
+    auto f = slp.GetFuncVals<complex_mp>();
+    BOOST_CHECK_EQUAL(slp.NumEvaluations(), after_first + 1);
+    BOOST_CHECK(abs(f(0) - complex_mp(1) / 3) < 1e-55);
+}
+
+// The double and the multiprecision banks are separate, so are their outputs' freshness: evaluating in
+// one number type says nothing about the other.
+BOOST_AUTO_TEST_CASE(double_and_multiple_precision_are_current_separately)
+{
+    bertini::DefaultPrecision(30);
+    auto slp = SLP(ThirdSystem());
+
+    Vec<complex_mp> x_mp(1);
+    x_mp(0) = complex_mp(2);
+    slp.SetVariableValues(x_mp);
+    (void)slp.GetFuncVals<complex_mp>();
+
+    Vec<complex_dbl> x_dbl(1);
+    x_dbl(0) = complex_dbl(5);
+    slp.SetVariableValues(x_dbl);
+    BOOST_CHECK_CLOSE(slp.GetFuncVals<complex_dbl>()(0).real(), 5.0 / 3, 1e-12);
+    const auto after_double = slp.NumEvaluations();
+
+    // back to the multiprecision point: its outputs are still the ones for 2
+    slp.SetVariableValues(x_mp);
+    BOOST_CHECK(abs(slp.GetFuncVals<complex_mp>()(0) - complex_mp(2) / 3) < 1e-27);
+    BOOST_CHECK_EQUAL(slp.NumEvaluations(), after_double);
+
+    // and a new multiprecision point is evaluated
+    x_mp(0) = complex_mp(5);
+    slp.SetVariableValues(x_mp);
+    BOOST_CHECK(abs(slp.GetFuncVals<complex_mp>()(0) - complex_mp(5) / 3) < 1e-27);
+    BOOST_CHECK_EQUAL(slp.NumEvaluations(), after_double + 1);
+}
+
+// A NaN is never identical to anything, so a point holding one is always evaluated.
+BOOST_AUTO_TEST_CASE(a_nan_input_is_always_evaluated)
+{
+    bertini::DefaultPrecision(30);
+    auto slp = SLP(ThirdSystem());
+    Vec<complex_mp> x(1);
+    x(0) = complex_mp(1);
+    mpfr_set_nan(mpc_realref(x(0).backend().data()));
+
+    slp.SetVariableValues(x);
+    (void)slp.GetFuncVals<complex_mp>();
+    const auto after_first = slp.NumEvaluations();
+
+    slp.SetVariableValues(x);
+    (void)slp.GetFuncVals<complex_mp>();
+    BOOST_CHECK_EQUAL(slp.NumEvaluations(), after_first + 1);
+}
+
+BOOST_AUTO_TEST_SUITE_END() // SLP_evaluates_once_per_point
