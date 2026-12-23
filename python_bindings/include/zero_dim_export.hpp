@@ -207,6 +207,9 @@ void ExposeSolutionMetaData(std::string const& class_name){
         "was NOT resolved by re-tracking.  Its success codes may still read Success, but the solver "
         "has warned that this endpoint may be wrong; check this before building on the endpoint.  "
         "See endgame_boundary_metadata() for the whole-solve report.")
+    .def_readwrite("error_message",&MDT::error_message,
+        "The message of the numerical error (an overflow, say) that ended this path.  Empty unless "
+        "one of its success codes is NumericalError.")
     .def("to_json", +[](MDT const& m){ return records::SolutionMetaDataToJson(m); },
         "The metadata as exact JSON text, format b2meta/1: every field, doubles as exact decimals, "
         "multiprecision values at their own precision, success codes by name.  from_json reads it "
@@ -312,7 +315,10 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
 #endif
         },
         (boost::python::arg("communicator") = boost::python::object()),
-        "Run the zero-dim algorithm. Pass an mpi4py communicator for parallel execution.")
+        "Run the zero-dim algorithm. Pass an mpi4py communicator for parallel execution.  A numerical "
+        "error on one path ends that path, as SuccessCode.NumericalError; any other error, such as an "
+        "exception raised by an observer, stops the solve and is raised from here on any number of "
+        "threads, with the paths that finished kept in the solver.")
     .def("record_to",
         +[](AlgoT& self, std::string const& directory){
             self.RecordTo(bertini::records::OutputDirectory::Shared(directory));

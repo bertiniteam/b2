@@ -30,8 +30,48 @@ namespace bertini{
     namespace python{
 
 
+PythonError PythonError::Take()
+{
+    PyObject *type = nullptr, *value = nullptr, *traceback = nullptr;
+    PyErr_Fetch(&type, &value, &traceback);
+    PyErr_NormalizeException(&type, &value, &traceback);
+    if (value && traceback)
+        PyException_SetTraceback(value, traceback);
+    Py_XDECREF(type);
+    Py_XDECREF(traceback);
+
+    PythonError error;
+    error.exception_ = std::shared_ptr<PyObject>(value, [](PyObject* exception)
+    {
+        if (!exception || !Py_IsInitialized())
+            return;
+        ScopedGILAcquire acquire_gil;
+        Py_DECREF(exception);
+    });
+
+    error.message_ = value ? Py_TYPE(value)->tp_name : "unknown Python error";
+    if (PyObject* const text = value ? PyObject_Str(value) : nullptr)
+    {
+        if (char const* const utf8 = PyUnicode_AsUTF8(text); utf8 && *utf8)
+            error.message_ += std::string(": ") + utf8;
+        Py_DECREF(text);
+    }
+    PyErr_Clear();      // from an exception that cannot be printed
+    return error;
+}
+
+void PythonError::Restore() const
+{
+    PyObject* const value = exception_.get();
+    PyErr_SetObject(value ? reinterpret_cast<PyObject*>(Py_TYPE(value)) : PyExc_RuntimeError, value);
+}
+
+
 void ExportObserver()
 {
+    // An exception raised in a Python observer comes back out of whatever call ran the observer.
+    register_exception_translator<PythonError>([](PythonError const& e){ e.Restore(); });
+
     // Attaching an observer to an observable it cannot observe raises TypeError.
     register_exception_translator<bertini::IncompatibleObserver>(
         [](bertini::IncompatibleObserver const& e){ PyErr_SetString(PyExc_TypeError, e.what()); });

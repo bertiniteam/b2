@@ -30,18 +30,25 @@ on every platform (no MPI required), which is what gives us cross-OS threading c
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <map>
+#include <limits>
 #include <memory>
+#include <new>
 #include <numeric>
 #include <set>
+#include <sstream>
+#include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #include <boost/test/unit_test.hpp>
 
+#include "bertini2/common/numerical_error.hpp"
 #include "bertini2/parallel/thread_pool.hpp"
 #include "bertini2/random.hpp"
 #include "bertini2/nag_algorithms/zero_dim_solve.hpp"
@@ -78,7 +85,7 @@ BOOST_AUTO_TEST_CASE(thread_pool_runs_every_task_once)
 
     long long got = 0;
     for (int k = 0; k < N; ++k)
-        got += pool.collect();
+        got += pool.collect().value();
 
     pool.shutdown();   // joins all worker threads; must not hang or throw
 
@@ -113,7 +120,7 @@ BOOST_AUTO_TEST_CASE(thread_pool_workers_that_filled_mpfr_caches_exit_cleanly)
 
     double total = 0;
     for (int k = 0; k < num_tasks; ++k)
-        total += pool.collect();
+        total += pool.collect().value();
 
     pool.shutdown();   // the workers exit here: the crash this test guards against was at thread exit
 
@@ -147,7 +154,7 @@ BOOST_AUTO_TEST_CASE(thread_pool_state_is_per_thread)
 
     long total = 0;
     for (int k = 0; k < N; ++k)
-        total += pool.collect();
+        total += pool.collect().value();
     pool.shutdown();
 
     // The factory runs exactly once per thread (per-thread state, not per-task).
@@ -157,6 +164,114 @@ BOOST_AUTO_TEST_CASE(thread_pool_state_is_per_thread)
     // The weakest invariant that always holds regardless of scheduling: at least N (each task
     // returned >= 1) and the counters together saw exactly N increments.
     BOOST_CHECK_GE(total, static_cast<long>(N));
+}
+
+// ---- errors on a worker thread (ADR-0088) ----
+
+namespace {
+// Track tasks that throw their own number, for the numbers in `bad`.
+template<typename MakeTrack>
+void CheckPoolReports(int n_threads, int n_tasks, int expected_error, MakeTrack track)
+{
+    auto factory = []() { return 0; };
+    bertini::parallel::WorkerThreadPool<int, int, decltype(factory), decltype(track)> pool(n_threads, factory, track);
+    for (int i = 0; i < n_tasks; ++i)
+        pool.submit(i);
+
+    std::set<int> finished;
+    for (int k = 0; k < n_tasks; ++k)
+        if (auto const r = pool.collect())
+            finished.insert(*r);
+    pool.shutdown();
+
+    auto const failure = pool.FirstError();
+    BOOST_REQUIRE(failure.error);
+    BOOST_CHECK_EQUAL(failure.task_number, static_cast<std::size_t>(expected_error));
+    try { std::rethrow_exception(failure.error); }
+    catch (int which) { BOOST_CHECK_EQUAL(which, expected_error); }   // the original object, of its original type
+
+    // what a serial loop would have finished before the error is always there
+    for (int i = 0; i < expected_error; ++i)
+        BOOST_CHECK(finished.count(i));
+}
+} // namespace
+
+// Tasks 5 and 9 fail, and 5 takes much longer, so 9 is the first to fail in time.  A serial loop
+// would meet 5, so that is the error to report, on any number of threads.
+BOOST_AUTO_TEST_CASE(thread_pool_reports_the_error_a_serial_loop_would_meet)
+{
+    for (int n_threads : {1, 2, 4, 8})
+        CheckPoolReports(n_threads, 40, 5, [](int&, int const& task) -> int {
+            if (task == 5) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            if (task == 5 || task == 9) throw task;
+            return task;
+        });
+}
+
+BOOST_AUTO_TEST_CASE(thread_pool_stops_beginning_tasks_after_an_error)
+{
+    std::atomic<int> begun{0};
+    CheckPoolReports(2, 1000, 0, [&begun](int&, int const& task) -> int {
+        ++begun;
+        if (task == 0) throw task;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return task;
+    });
+    BOOST_CHECK_LT(begun.load(), 1000);
+}
+
+BOOST_AUTO_TEST_CASE(thread_pool_reports_a_state_that_could_not_be_built)
+{
+    auto factory = []() -> int { throw std::runtime_error("no state"); };
+    auto track   = [](int&, int const& task) { return task; };
+    bertini::parallel::WorkerThreadPool<int, int, decltype(factory), decltype(track)> pool(3, factory, track);
+    for (int i = 0; i < 20; ++i)
+        pool.submit(i);
+    for (int k = 0; k < 20; ++k)
+        pool.collect();        // one outcome per task still, so this does not wait for ever
+    BOOST_REQUIRE(pool.FirstError().error);
+    BOOST_CHECK_EQUAL(bertini::ErrorMessage(pool.FirstError().error), "no state");
+}
+
+// The thread that owns the pool may itself throw, and then nobody calls shutdown().
+BOOST_AUTO_TEST_CASE(thread_pool_can_be_abandoned)
+{
+    std::atomic<int> begun{0};
+    auto factory = []() { return 0; };
+    auto track   = [&begun](int&, int const& task) {
+        ++begun;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return task;
+    };
+    {
+        bertini::parallel::WorkerThreadPool<int, int, decltype(factory), decltype(track)> pool(2, factory, track);
+        for (int i = 0; i < 1000; ++i)
+            pool.submit(i);
+    }
+    BOOST_CHECK_LT(begun.load(), 1000);
+}
+
+BOOST_AUTO_TEST_CASE(which_errors_are_numerical)
+{
+    using bertini::IsNumericalError;
+    BOOST_CHECK(IsNumericalError(std::overflow_error("")));
+    BOOST_CHECK(IsNumericalError(std::underflow_error("")));
+    BOOST_CHECK(IsNumericalError(std::range_error("")));
+    BOOST_CHECK(IsNumericalError(std::domain_error("")));
+    BOOST_CHECK(!IsNumericalError(std::runtime_error("")));
+    BOOST_CHECK(!IsNumericalError(std::logic_error("")));
+    BOOST_CHECK(!IsNumericalError(std::invalid_argument("")));
+    BOOST_CHECK(!IsNumericalError(std::out_of_range("")));
+    BOOST_CHECK(!IsNumericalError(std::bad_alloc()));
+
+    // what multiprecision raises for the size of an infinite number, the error of #552
+    bertini::real_mp const infinity = std::numeric_limits<bertini::real_mp>::infinity();
+    try
+    {
+        abs(bertini::complex_mp(infinity, bertini::real_mp(0)));
+        BOOST_ERROR("the size of an infinite number no longer raises; #552 is moot");
+    }
+    catch (std::exception const& e) { BOOST_CHECK(IsNumericalError(e)); }
 }
 
 namespace {
@@ -652,3 +767,172 @@ BOOST_AUTO_TEST_CASE(max_precision_used_covers_every_track_of_a_path_cauchy)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+
+// ---------------------------------------------------------------------------
+// Errors during a solve (ADR-0088): the same on one thread and on several
+// ---------------------------------------------------------------------------
+
+BOOST_AUTO_TEST_SUITE(errors_during_a_solve)
+
+namespace {
+
+using Amp   = bertini::tracking::AMPTracker;
+using AmpZD = bertini::algorithm::ZeroDimSolver<Amp, bertini::endgame::EndgameSelector<Amp>::PSEG, bertini::System>;
+
+struct NotNumerical { int path; };      // deliberately not a std::exception
+
+// Throws `error` the first time the tracker it watches takes a step.
+template<typename ErrorT>
+struct ThrowsOnStep : public bertini::Observer<Amp>
+{
+    ErrorT error;
+    bool   thrown = false;
+    explicit ThrowsOnStep(ErrorT e) : error(e) {}
+    bertini::ObserveResult Observe(bertini::AnyEvent const& e) override
+    {
+        if (thrown)
+            return bertini::ObserveResult::Unsubscribe;
+        if (dynamic_cast<bertini::tracking::SuccessfulStep<Amp> const*>(&e))
+        {
+            thrown = true;
+            throw error;
+        }
+        return bertini::ObserveResult::KeepObserving;
+    }
+};
+
+// Has `error` thrown in the middle of tracking one path, on whichever tracker runs it.
+template<typename ErrorT>
+struct FailsPath : public bertini::Observer<bertini::algorithm::AnyZeroDim>
+{
+    std::size_t path;
+    ErrorT      error;
+    FailsPath(std::size_t p, ErrorT e) : path(p), error(e) {}
+    bertini::ObserveResult Observe(bertini::AnyEvent const& e) override
+    {
+        using namespace bertini::algorithm;
+        if (auto p = dynamic_cast<PathStarted<AnyZeroDim> const*>(&e))
+            if (p->PathIndex() == path)
+                p->Tracker()->AddObserver(std::make_shared<ThrowsOnStep<ErrorT>>(error));
+        return bertini::ObserveResult::KeepObserving;
+    }
+};
+
+void SetUp(AmpZD& zd, unsigned num_threads)
+{
+    zd.DefaultSetup();
+    auto cfg = zd.Get<bertini::algorithm::ZeroDimConfig>();
+    cfg.num_threads = num_threads;
+    zd.Set(cfg);
+}
+
+} // namespace
+
+// Path 3 fails; every other path gives, to the last bit, what it gives when nothing fails.  With one
+// thread the same tracker runs the paths after 3, so this also says the error left it clean.
+BOOST_AUTO_TEST_CASE(a_numerical_error_fails_its_path_alone)
+{
+    using namespace bertini;
+    for (unsigned num_threads : {1u, 4u})
+    {
+        auto sys = threaded_solve::TwoCubics();
+        AmpZD zd(sys);
+        SetUp(zd, num_threads);
+        SetGlobalSeed(7);
+        zd.Solve();
+        auto const undisturbed = zd.SolutionMetadata();
+        auto const undisturbed_points = zd.SolutionsInternalCoords();
+
+        FailsPath<std::overflow_error> trouble(3, std::overflow_error("too big"));
+        zd.AddObserver(trouble);
+        BOOST_CHECK_NO_THROW(zd.Solve());
+        BOOST_CHECK(!zd.WasStoppedEarly());
+
+        auto const& md = zd.SolutionMetadata();
+        BOOST_REQUIRE_EQUAL(md.size(), 9u);
+        for (std::size_t i = 0; i < md.size(); ++i)
+        {
+            if (i == 3)
+                continue;
+            BOOST_CHECK(md[i].endgame_success_code == SuccessCode::Success);
+            BOOST_CHECK(md[i].error_message.empty());
+            BOOST_CHECK_EQUAL(md[i].num_successful_steps, undisturbed[i].num_successful_steps);
+            BOOST_CHECK(zd.SolutionsInternalCoords()[i] == undisturbed_points[i]);
+        }
+        BOOST_CHECK(md[3].pre_endgame_success_code == SuccessCode::NumericalError);
+        BOOST_CHECK(md[3].endgame_success_code == SuccessCode::NeverStarted);
+        BOOST_CHECK_EQUAL(md[3].error_message, "too big");
+        BOOST_CHECK_EQUAL(md[3].latest_path_point.size(), 3);    // it says where it got to
+        BOOST_CHECK_EQUAL(zd.SolutionsInternalCoords()[3].size(), 0);
+
+        auto const report = zd.Report();
+        BOOST_CHECK_EQUAL(report.num_failed, 1u);
+        BOOST_CHECK_EQUAL(report.failures_by_reason.at(SuccessCode::NumericalError), 1u);
+        BOOST_CHECK_EQUAL(report.numerical_errors.at("too big"), 1u);
+        std::ostringstream printed;
+        printed << report;
+        BOOST_CHECK(printed.str().find("1 x too big") != std::string::npos);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(any_other_error_reaches_the_caller_and_finished_paths_are_kept)
+{
+    using namespace bertini;
+    for (unsigned num_threads : {1u, 4u})
+    {
+        auto sys = threaded_solve::TwoCubics();
+        AmpZD zd(sys);
+        SetUp(zd, num_threads);
+        FailsPath<NotNumerical> trouble(3, NotNumerical{3});
+        zd.AddObserver(trouble);
+
+        int caught = -1;
+        try { zd.Solve(); }
+        catch (NotNumerical const& e) { caught = e.path; }
+        BOOST_CHECK_EQUAL(caught, 3);
+        BOOST_CHECK(zd.WasStoppedEarly());
+
+        auto const& md = zd.SolutionMetadata();
+        for (std::size_t i = 0; i < 3; ++i)
+        {
+            BOOST_CHECK(md[i].endgame_success_code == SuccessCode::Success);
+            BOOST_CHECK(md[i].is_finite);       // classified, so the solution accessors give it
+        }
+        BOOST_CHECK(md[3].pre_endgame_success_code == SuccessCode::ExternallyTerminated);
+        BOOST_CHECK_GE(zd.FiniteSolutions().size(), 3u);
+
+        // the solver works again, observers and all
+        zd.RemoveObserver(trouble);
+        BOOST_CHECK_NO_THROW(zd.Solve());
+        BOOST_CHECK(!zd.WasStoppedEarly());
+        BOOST_CHECK_EQUAL(zd.FiniteSolutions().size(), 9u);
+    }
+}
+
+// An observer that threw used to leave its observable believing it was still dispatching, so
+// everything added or removed later waited for ever, and a removed observer was still called.
+BOOST_AUTO_TEST_CASE(an_observable_works_after_an_observer_threw)
+{
+    using namespace bertini;
+    struct Emitter : public Observable
+    {
+        bool ObservableIsA(std::type_index) const override { return true; }
+        void Emit() const { NotifyObservers(algorithm::AlgorithmStarted<Emitter>(*this)); }
+    };
+    struct Thrower : public Observer<Emitter>
+    {
+        int calls = 0;
+        ObserveResult Observe(AnyEvent const&) override { ++calls; throw 1; }
+    };
+
+    Emitter emitter;
+    Thrower thrower;
+    emitter.AddObserver(thrower);
+    BOOST_CHECK_THROW(emitter.Emit(), int);
+    emitter.RemoveObserver(thrower);
+    BOOST_CHECK_NO_THROW(emitter.Emit());
+    BOOST_CHECK_EQUAL(thrower.calls, 1);
+}
+
+BOOST_AUTO_TEST_SUITE_END()  // errors_during_a_solve

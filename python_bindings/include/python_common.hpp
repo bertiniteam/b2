@@ -93,6 +93,29 @@ struct ScopedGILAcquire
 };
 
 /**
+\brief A Python exception, carried as a C++ one that any thread may hold, throw and destroy.
+
+boost::python::error_already_set carries nothing: the exception stays in the Python state of the
+thread it was raised on.  A worker thread's state is gone once it lets go of the GIL, and on the
+calling thread, more Python would run with an exception already set.  So whoever calls Python from a
+solve takes the exception out, throws this, and the translator registered in ExportObserver puts
+it back, traceback included, on the thread that called into C++ (ADR-0088).
+*/
+class PythonError : public std::exception
+{
+    std::shared_ptr<PyObject> exception_;   // released with the GIL
+    std::string message_;                   // "ValueError: ...", for whoever has no Python
+
+public:
+    /// \brief Take the exception that is set in this thread's Python state, and clear it.  The GIL must be held.
+    static PythonError Take();
+    /// \brief Set the exception in this thread's Python state again.  The GIL must be held.
+    void Restore() const;
+    /// \brief The exception's type and message.
+    char const* what() const noexcept override { return message_.c_str(); }
+};
+
+/**
 \brief RAII: for the duration of a long C++ call, make Ctrl-C stop it instead of being ignored.
 
 Why this exists.  A solve releases the GIL and runs on the calling thread.  When the user

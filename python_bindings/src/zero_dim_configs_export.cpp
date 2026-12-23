@@ -240,6 +240,13 @@ namespace bertini{
                     return out;
                 },
                 "Dict {SuccessCode: count} of how the failed paths ended.")
+            .add_property("numerical_errors",
+                +[](SolveReport const& r){
+                    boost::python::dict out;
+                    for (auto const& kv : r.numerical_errors) out[kv.first] = kv.second;
+                    return out;
+                },
+                "Dict {message: count} of the numerical errors that ended paths.")
             .def("__str__",  +[](SolveReport const& r){ std::ostringstream s; s << r; return s.str(); })
             .def("__repr__", +[](SolveReport const& r){ std::ostringstream s; s << r; return s.str(); })
             ;

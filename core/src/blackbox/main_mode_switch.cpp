@@ -100,7 +100,17 @@ int RunZeroDim(std::string const& config_str, std::string const& input_str)
             std::cout << "bertini: records off (BERTINI_RECORDS_DIR)\n";
     }
 
-    alg->Run();
+    try
+    {
+        alg->Run();
+    }
+    catch (std::exception const& e)
+    {
+        if (parallel::IsManager())
+            std::cerr << "error: the solve was stopped: " << e.what() << "\n"
+                      << "the paths that finished are in the records, if they are on; running again continues from them\n";
+        return 1;
+    }
 
     if (parallel::IsManager())
     {

@@ -156,6 +156,7 @@ inline std::string CanonicalName(SuccessCode code)
         case SuccessCode::CycleNumTooHigh: return "CycleNumTooHigh";
         case SuccessCode::FailedToSelectPrecisionAndStepsize: return "FailedToSelectPrecisionAndStepsize";
         case SuccessCode::WallClockLimitReached: return "WallClockLimitReached";
+        case SuccessCode::NumericalError: return "NumericalError";
     }
     return "UnknownSuccessCode";
 }
@@ -234,6 +235,9 @@ boost::json::object EncodeFullPathResult(parallel::FullPathResult<ComplexT> cons
     // meant, since a store from then has no way to say otherwise.
     if (r.crossing_unresolved)
         out["crossing_unresolved"] = true;
+    // what went wrong, on a path that ended as NumericalError
+    if (!r.error_message.empty())
+        out["error_message"] = r.error_message;
     return out;
 }
 
@@ -295,6 +299,8 @@ parallel::FullPathResult<ComplexT> DecodeFullPathResult(boost::json::object cons
         r.wall_clock_limit_seconds = DoubleFromText(std::string(v->as_string()));
     if (auto const* v = rec.if_contains("crossing_unresolved"))
         r.crossing_unresolved = v->as_bool();
+    if (auto const* v = rec.if_contains("error_message"))
+        r.error_message = std::string(v->as_string());
     return r;
 }
 
