@@ -23,7 +23,7 @@
 /**
 \file bertini2/common/error.hpp
 
-\brief The exceptions b2 throws, one type for each thing the person who sees it can do about it (ADR-0089).
+\brief The exceptions b2 throws, one type for each thing the person who sees it can do about it (ADR-0093).
 */
 
 #ifndef BERTINI2_COMMON_ERROR_HPP
@@ -85,7 +85,7 @@ struct InternalError : public Error
     using Error::Error;
 };
 
-/// \brief The computation failed on these numbers.  In a solve it fails its path only (ADR-0088).
+/// \brief The computation failed on these numbers.  In a solve it fails its path only (ADR-0092).
 struct NumericalError : public Error
 {
     using Error::Error;

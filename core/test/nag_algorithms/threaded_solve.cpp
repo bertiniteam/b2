@@ -166,7 +166,7 @@ BOOST_AUTO_TEST_CASE(thread_pool_state_is_per_thread)
     BOOST_CHECK_GE(total, static_cast<long>(N));
 }
 
-// ---- errors on a worker thread (ADR-0088) ----
+// ---- errors on a worker thread (ADR-0092) ----
 
 namespace {
 // Track tasks that throw their own number, for the numbers in `bad`.
@@ -778,7 +778,7 @@ BOOST_AUTO_TEST_SUITE_END()
 
 
 // ---------------------------------------------------------------------------
-// Errors during a solve (ADR-0088): the same on one thread and on several
+// Errors during a solve (ADR-0092): the same on one thread and on several
 // ---------------------------------------------------------------------------
 
 BOOST_AUTO_TEST_SUITE(errors_during_a_solve)

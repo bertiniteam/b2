@@ -19,7 +19,7 @@
 // as well as COPYING.  Bertini2 is provided with permitted
 // additional terms in the b2/licenses/ directory.
 
-//  python/error_export.cpp:  b2's exception types as Python exception classes (ADR-0089).
+//  python/error_export.cpp:  b2's exception types as Python exception classes (ADR-0093).
 
 #include "error_export.hpp"
 

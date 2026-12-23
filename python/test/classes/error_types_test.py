@@ -1,4 +1,4 @@
-"""b2's exception types reach Python as classes of their own (bertiniteam/b2#591, ADR-0089)."""
+"""b2's exception types reach Python as classes of their own (bertiniteam/b2#591, ADR-0093)."""
 import pickle
 
 import numpy as np

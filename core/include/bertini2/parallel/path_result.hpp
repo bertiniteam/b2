@@ -185,7 +185,7 @@ struct FullPathResult
 /**
 \brief What a worker rank sends back for one task: the result, or why there is none.
 
-A task has no result when an error that is not numerical stopped the rank's work (ADR-0088).
+A task has no result when an error that is not numerical stopped the rank's work (ADR-0092).
 \tparam ResultT The result type.
 */
 template<typename ResultT>

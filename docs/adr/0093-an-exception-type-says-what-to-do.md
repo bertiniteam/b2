@@ -1,4 +1,4 @@
-# ADR-0089: An exception's type says what to do about it
+# ADR-0093: An exception's type says what to do about it
 
 **Status:** Accepted
 **Date:** 2026-12-23
@@ -46,6 +46,6 @@ do about it:
   linear forms of the wrong width gave wrong values that way (#593).
 - Do not decide anything by an error's message.  If a caller needs to know more than the type says,
   ask the object, as `bertini.solve` does.
-- `NumericalError` fails one path of a solve (ADR-0088); no other type here may be added to
+- `NumericalError` fails one path of a solve (ADR-0092); no other type here may be added to
   `IsNumericalError`.
 - C++ code that caught `std::invalid_argument` or `std::logic_error` from b2 has to catch the new type.

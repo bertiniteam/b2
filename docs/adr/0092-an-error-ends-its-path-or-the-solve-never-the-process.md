@@ -1,4 +1,4 @@
-# ADR-0088: An error ends its path or the solve, never the process
+# ADR-0092: An error ends its path or the solve, never the process
 
 **Status:** Accepted
 **Date:** 2026-12-23
@@ -40,7 +40,7 @@ calling thread, traceback included.
 
 - Do not catch `std::runtime_error` or `std::exception` as numerical.  Most errors are misuse or bugs,
   and calling those a failed path hides them.  Code that detects a numerical problem returns a success
-  code, or throws `bertini::NumericalError` (ADR-0089).
+  code, or throws `bertini::NumericalError` (ADR-0093).
 - A C++ observer of a tracker or endgame that throws one of the listed types is taken for the path's
   own arithmetic; they cannot be told apart.  Python observers have no such exception: a Python
   `OverflowError` stops the solve.

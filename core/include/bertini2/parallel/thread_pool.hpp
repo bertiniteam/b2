@@ -206,7 +206,7 @@ struct PoolError
 The StateFactory approach sidesteps the "tracker holds a reference to an external System"
 issue: each thread owns its state struct, so System and Tracker lifetimes are co-managed.
 
-**Errors** (ADR-0088).  An exception never leaves a worker thread, where it would end the process.
+**Errors** (ADR-0092).  An exception never leaves a worker thread, where it would end the process.
 When a task throws, tasks submitted after it that have not begun are skipped, tasks already begun
 are finished, and FirstError() gives the exception to the thread that owns the pool.  Every task
 still produces exactly one outcome, a result or nothing, so a caller that collects one per task
