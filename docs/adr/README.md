@@ -21,7 +21,7 @@ Each ADR follows the template:
 | [0001](0001-eigenpy-writable-ref-scalar-by-value.md) | Pass scalar mpc_complex args by value when adjacent to writable Eigen::Ref _(superseded by 0008)_ | Python bindings |
 | [0002](0002-endgame-run-single-arg-api.md) | Endgame run() takes only the start point; boundary times set at construction | Python bindings / API |
 | [0003](0003-manylinux-no-full-pytest.md) | Linux wheel CI uses import smoke test only; full pytest runs on macOS/Windows | CI |
-| [0004](0004-ci-ubuntu-parallel-level-2.md) | Linux wheel build parallelism is bounded by runner memory (4 on x86_64, 3 on aarch64) | CI |
+| [0004](0004-ci-ubuntu-parallel-level-2.md) | Linux wheel build parallelism is bounded by runner memory (4 on x86_64, 3 on aarch64); the bindings compile without `-g` in Release and `zero_dim_solve.hpp` does not include the settings parsers, each of which cost the heaviest binding files about a gigabyte of compiler memory; don't add either back, don't split the export files or lower optimization to save memory | CI |
 | [0005](0005-github-actions-matrix-exclude-not-if.md) | Use matrix exclude to filter CI jobs, not matrix.os in job-level if | CI |
 | [0006](0006-eigenpy-uninitialized-numpy-slot-guards.md) | Guard numpy mpfr/mpc dtypes against uninitialized slots | Python bindings / numerics |
 | [0007](0007-rational-config-constants-default-construct-precision-trap.md) | Rational config constants, and the DefaultConstruct static-precision trap | Numerics / config |
