@@ -225,9 +225,9 @@ namespace bertini{
             using TrackerT = typename EndgameT::TrackerType;
 
             cl
-            .def(init<TrackerT const&, endgame::CauchyConfig const&>((arg("self"),arg("tracker"),arg("cauchyconfig"))))
-            .def(init<TrackerT const&, endgame::EndgameConfig const&>((arg("self"),arg("tracker"),arg("endgameconfig"))))
-            .def(init<TrackerT const&, endgame::SecurityConfig const&>((arg("self"),arg("tracker"),arg("securityconfig"))))
+            .def(init<TrackerT const&, endgame::CauchyConfig const&>((arg("self"),arg("tracker"),arg("cauchyconfig")))[with_custodian_and_ward<1, 2>()])
+            .def(init<TrackerT const&, endgame::EndgameConfig const&>((arg("self"),arg("tracker"),arg("endgameconfig")))[with_custodian_and_ward<1, 2>()])
+            .def(init<TrackerT const&, endgame::SecurityConfig const&>((arg("self"),arg("tracker"),arg("securityconfig")))[with_custodian_and_ward<1, 2>()])
 
             // flavor-config accessors, mirroring the generic get/set_endgame_settings on EndgameBaseVisitor.
             // Without these the CauchyConfig (maximum_cauchy_ratio, ...) is constructor-only -- unreachable
@@ -249,9 +249,9 @@ namespace bertini{
             using TrackerT = typename EndgameT::TrackerType;
 
             cl
-            .def(init<TrackerT const&, endgame::PowerSeriesConfig const&>((arg("self"),arg("tracker"),arg("powerseriesconfig"))))
-            .def(init<TrackerT const&, endgame::EndgameConfig const&>((arg("self"),arg("tracker"),arg("endgameconfig"))))
-            .def(init<TrackerT const&, endgame::SecurityConfig const&>((arg("self"),arg("tracker"),arg("securityconfig"))))
+            .def(init<TrackerT const&, endgame::PowerSeriesConfig const&>((arg("self"),arg("tracker"),arg("powerseriesconfig")))[with_custodian_and_ward<1, 2>()])
+            .def(init<TrackerT const&, endgame::EndgameConfig const&>((arg("self"),arg("tracker"),arg("endgameconfig")))[with_custodian_and_ward<1, 2>()])
+            .def(init<TrackerT const&, endgame::SecurityConfig const&>((arg("self"),arg("tracker"),arg("securityconfig")))[with_custodian_and_ward<1, 2>()])
 
             // flavor-config accessors, mirroring the generic get/set_endgame_settings on EndgameBaseVisitor.
             // Without these the PowerSeriesConfig (max_cycle_number, ...) is constructor-only -- unreachable

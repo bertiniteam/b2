@@ -133,6 +133,7 @@ set(PYBERTINI_HEADERS
     include/function_tree_export.hpp
     include/mpfr_export.hpp
     include/newton_refine_export.hpp
+    include/node_ownership.hpp
     include/random_export.hpp
     include/node_export.hpp
     include/symbol_export.hpp
