@@ -457,7 +457,10 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
                 [makes]() { return WithPython([&]() { return ObserverOwnedByPython((*makes)()); }); },
                 std::move(options));
 
-            // between ranks, an observer made in Python travels as bytes that Python makes of it
+            // between ranks, an observer made in Python travels as bytes that Python makes of it;
+            // without the two functions it cannot be sent, and an MPI solve that stores it says so
+            if (write.is_none() || read.is_none())
+                return;
             auto const writes = HeldPythonObject(write);
             auto const reads = HeldPythonObject(read);
             self.SetHowToSendPathObservers(name,

@@ -130,10 +130,14 @@ def _observe_paths(self, what, *, name, paths=None, store=True, on_path_complete
         raise TypeError("observe_paths({!r}): what it makes is not an observer, but {!r}".format(name, probe))
     sendable = _why_not_sendable(probe) is None
 
-    # the solver checks a request by making one observer; give it the one made here
+    # The solver checks a request by making one observer: give it the one made here.  That one
+    # then watches the first path, so that checking makes nothing that is thrown away.
     first = [probe]
     def make():
-        return first.pop() if first else what()
+        try:
+            return first.pop()      # atomic, so two threads cannot both get it
+        except IndexError:
+            return what()
 
     call = None
     if on_path_complete is not None:
@@ -146,6 +150,7 @@ def _observe_paths(self, what, *, name, paths=None, store=True, on_path_complete
 
     self._observe_paths(make, name, paths, bool(store), call,
                         _write if sendable else None, _read if sendable else None)
+    first.append(probe)
 
 
 def _stop_observing_paths(self, name):
