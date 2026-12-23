@@ -971,14 +971,14 @@ BOOST_AUTO_TEST_CASE(the_double_screen_rules_out_only_pairs_certainly_apart)
                               real_mp("1.9"), real_mp(3)})
     {
         Vec<complex_mp> b = a;
-        b(1) += complex_mp(factor * threshold, 0);
+        b(1) += complex_mp(real_mp(factor * threshold), real_mp(0));
         points.push_back(b);
     }
     Vec<complex_mp> finer = a;                   // differs from a far below double's resolution
-    finer(0) += complex_mp(real_mp("1e-30"), 0);
+    finer(0) += complex_mp(real_mp("1e-30"), real_mp(0));
     points.push_back(finer);
     Vec<complex_mp> huge = a;                    // beyond double's range
-    huge(2) = complex_mp(real_mp("1e400"), 0);
+    huge(2) = complex_mp(real_mp("1e400"), real_mp(0));
     points.push_back(huge);
     points.push_back(a);
 
