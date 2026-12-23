@@ -498,13 +498,8 @@ BOOST_AUTO_TEST_CASE(solve_report_from_a_real_solve)
     BOOST_CHECK(!oss.str().empty());
 }
 
-// ADR-0038 regression: AMP Criterion B in the tracker cost model must use the latest Newton residual
-// (norm_delta_z), NOT size_proportion.  size_proportion = err_est/|dt|^(p+1) blows up to ~1e51 in the
-// endgame roundoff regime; passed raw into Criterion B it added ~25 spurious digits and forced ~39 of
-// cyclic5's 70 finite paths into multiprecision even though all 70 converge in pure double.  After the
-// fix only a couple paths need MP.  Guard: solve cyclic5 with AMP and assert almost every path stays
-// in double.
-BOOST_AUTO_TEST_CASE(cyclic5_amp_does_not_overescalate_precision)
+// The cyclic-5 roots system: 120 total-degree paths, 70 of them to finite solutions.
+static bertini::System Cyclic5()
 {
     using namespace bertini;
     const int N = 5;
@@ -533,8 +528,22 @@ BOOST_AUTO_TEST_CASE(cyclic5_amp_does_not_overescalate_precision)
         prod = prod * x[i];
     sys.AddFunction(prod - 1);
     sys.AddVariableGroup(x);
+    return sys;
+}
 
-    auto zd = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, System>(sys);
+// ADR-0038 regression: AMP Criterion B in the tracker cost model must use the latest Newton residual
+// (norm_delta_z), NOT size_proportion.  size_proportion = err_est/|dt|^(p+1) blows up to ~1e51 in the
+// endgame roundoff regime; passed raw into Criterion B it added ~25 spurious digits and forced ~39 of
+// cyclic5's 70 finite paths into multiprecision even though all 70 converge in pure double.  After the
+// fix only a couple paths need MP.  Guard: solve cyclic5 with AMP and assert almost every path stays
+// in double.
+BOOST_AUTO_TEST_CASE(cyclic5_amp_does_not_overescalate_precision)
+{
+    using namespace bertini;
+    using AMPTracker = tracking::AMPTracker;   // not this file's TrackerT, which is fixed double
+    auto sys = Cyclic5();
+
+    auto zd = algorithm::ZeroDimSolver<AMPTracker, endgame::EndgameSelector<AMPTracker>::Cauchy, System>(sys);
     zd.DefaultSetup();
     zd.Solve();
 
@@ -542,10 +551,34 @@ BOOST_AUTO_TEST_CASE(cyclic5_amp_does_not_overescalate_precision)
 
     unsigned escalated = 0;
     for (auto const& m : zd.SolutionMetadata())
-        if (m.precision_changed)
+        if (m.endgame_success_code == SuccessCode::Success && m.max_precision_used > DoublePrecision())
             ++escalated;
     BOOST_TEST_MESSAGE("cyclic5 AMP finite paths that escalated to multiprecision: " << escalated << " / 70");
     BOOST_CHECK_LT(escalated, 10u);   // ~39 before the ADR-0038 fix; ~2 after
+}
+
+// #577: the power series endgame raises the precision between two tracks, and the tracker starts the
+// next one there without a PrecisionChanged event.  The path's metadata must still say it changed, and
+// when.  Every path here is started in double, so using more than double means precision increased.
+BOOST_AUTO_TEST_CASE(precision_metadata_sees_increases_made_between_endgame_tracks)
+{
+    using namespace bertini;
+
+    using AMPTracker = tracking::AMPTracker;   // not this file's TrackerT, which is fixed double
+    auto sys = Cyclic5();
+    auto zd = algorithm::ZeroDimSolver<AMPTracker, endgame::EndgameSelector<AMPTracker>::PSEG, System>(sys);
+    zd.DefaultSetup();
+    zd.Solve();
+
+    unsigned above_double = 0;
+    for (auto const& m : zd.SolutionMetadata())
+    {
+        bool const used_more_than_double = m.max_precision_used > DoublePrecision();
+        above_double += used_more_than_double;
+        BOOST_CHECK_EQUAL(m.precision_changed, used_more_than_double);
+        BOOST_CHECK_EQUAL(m.time_of_first_prec_increase != complex_mp(0), used_more_than_double);
+    }
+    BOOST_CHECK_GT(above_double, 0u);   // otherwise this test exercises nothing
 }
 
 // The filtered-solution convenience accessors, on the same x^2-1, y^2-1 solve: all four roots
@@ -862,6 +895,294 @@ BOOST_AUTO_TEST_CASE(merge_multiplicities_and_metadata_for_point)
     for (int i = 0; i < far.size(); ++i)
         far(i) = far(i) + 1000.0;
     BOOST_CHECK_THROW(zd.MetadataForPoint(far, 1e-5), std::runtime_error);
+}
+
+// #535: a path that goes to infinity leaves no endpoint, and looking a solution up among the endpoints
+// must pass over it.  {x*y - 1, x - 1} has two paths and one solution, (1,1).
+BOOST_AUTO_TEST_CASE(metadata_lookup_passes_over_paths_without_an_endpoint)
+{
+    using namespace bertini;
+    using AMPTracker = tracking::AMPTracker;
+
+    auto x = node::Variable::Make("x");
+    auto y = node::Variable::Make("y");
+    System sys;
+    sys.AddFunction(x*y - 1);
+    sys.AddFunction(x - 1);
+    sys.AddVariableGroup(VariableGroup{x, y});
+
+    auto zd = algorithm::ZeroDimSolver<AMPTracker, endgame::EndgameSelector<AMPTracker>::PSEG, System>(sys);
+    zd.DefaultSetup();
+    zd.Solve();
+
+    auto const finite = zd.FiniteSolutions(true, /*merge_multiplicities=*/true);
+    BOOST_REQUIRE_EQUAL(finite.size(), 1u);
+    bool some_path_has_no_endpoint = false;
+    for (auto const& pt : zd.SolutionsUserCoords())
+        some_path_has_no_endpoint = some_path_has_no_endpoint || pt.size() == 0;
+    BOOST_REQUIRE(some_path_has_no_endpoint);   // otherwise this test exercises nothing
+
+    BOOST_CHECK_EQUAL(zd.CoincidentMetadataForPoint(finite[0], 1e-5).size(), 1u);
+    BOOST_CHECK_EQUAL(zd.MetadataForPoint(finite[0], 1e-5).multiplicity, 1);
+}
+
+// #541: being the same point is transitive.  Points 10, 12 and 14 are a chain (10 and 14 are farther apart
+// than the tolerance), listed out of order; 100 stands alone, and the last point does not take part.
+BOOST_AUTO_TEST_CASE(same_points_are_grouped_through_chains)
+{
+    using namespace bertini;
+
+    std::vector<Vec<complex_dbl>> points;
+    for (double v : {14.0, 100.0, 10.0, 12.0, 12.0})
+        points.push_back(Vec<complex_dbl>::Constant(1, complex_dbl(v)));
+    std::vector<char> const eligible{1, 1, 1, 1, 0};
+
+    std::vector<std::size_t> const expected{0, 1, 0, 0, 4};
+    auto const found = algorithm::GroupSamePoints(points, eligible, 0.2);
+    BOOST_CHECK_EQUAL_COLLECTIONS(found.begin(), found.end(), expected.begin(), expected.end());
+
+    // too tight to join anything: every point represents itself
+    auto const apart = algorithm::GroupSamePoints(points, eligible, 0.1);
+    for (std::size_t ii = 0; ii < apart.size(); ++ii)
+        BOOST_CHECK_EQUAL(apart[ii], ii);
+
+    // the tolerance is relative above size 1 and absolute below it
+    std::vector<Vec<complex_dbl>> const small{Vec<complex_dbl>::Constant(1, complex_dbl(0.0)),
+                                              Vec<complex_dbl>::Constant(1, complex_dbl(0.15))};
+    BOOST_CHECK_EQUAL(algorithm::GroupSamePoints(small, {1, 1}, 0.2)[1], 0u);
+}
+
+// #541, through the solver: with a same-point tolerance of 0.2 the roots 10, 12 and 14 are one
+// cluster by a chain, and 100 is another.  Every member must report the cluster's size, and the coincident
+// lookup must return the whole cluster.
+BOOST_AUTO_TEST_CASE(every_member_of_a_cluster_reports_its_multiplicity)
+{
+    using namespace bertini;
+    using AMPTracker = tracking::AMPTracker;   // roots 10 to 100 together are too hard for fixed double
+
+    auto x = node::Variable::Make("x");
+    System sys;
+    sys.AddFunction((x-10)*(x-12)*(x-14)*(x-100));
+    sys.AddVariableGroup(VariableGroup{x});
+
+    auto zd = algorithm::ZeroDimSolver<AMPTracker, endgame::EndgameSelector<AMPTracker>::Cauchy, System>(sys);
+    zd.DefaultSetup();
+    auto pp = zd.Get<algorithm::PostProcessingConfig>();
+    pp.same_point_tolerance_multiplier = 0.2 / zd.GetFromEndgame<endgame::EndgameConfig>().final_tolerance;
+    zd.Set(pp);
+    zd.Solve();
+
+    auto const all = zd.FiniteSolutions(true, /*merge_multiplicities=*/false);
+    BOOST_REQUIRE_EQUAL(all.size(), 4u);
+    for (auto const& pt : all)
+    {
+        int const expected = abs(pt(0) - 100.0) < 0.5 ? 1 : 3;
+        auto const md = zd.MetadataForPoint(pt, 1e-5, /*user_coords=*/true, /*representatives_only=*/false);
+        BOOST_CHECK_EQUAL(md.multiplicity, expected);
+    }
+
+    auto const distinct = zd.FiniteSolutions(true, /*merge_multiplicities=*/true);
+    BOOST_REQUIRE_EQUAL(distinct.size(), 2u);
+    for (auto const& pt : distinct)
+    {
+        auto const cluster = zd.CoincidentMetadataForPoint(pt, 1e-5);
+        BOOST_CHECK_EQUAL(cluster.size(), static_cast<std::size_t>(cluster.front().multiplicity));
+    }
+}
+
+// #515, ADR-0084: final_tolerance bounds the error of the point the user receives.  The roots of
+// x^3 = 2 S^3, y^2 = 3 S x have size about S; judged in the internal coordinates, the user's error
+// grew with S.  Checked against the known roots as well as against the solver's own estimate.
+template<typename SolverT>
+void CheckFinalToleranceHoldsInUserCoordinates(int S)
+{
+    using namespace bertini;
+
+    auto x = node::Variable::Make("x");
+    auto y = node::Variable::Make("y");
+    System sys;
+    sys.AddFunction(pow(x,3) - 2*pow(node::Integer::Make(S),3));
+    sys.AddFunction(pow(y,2) - 3*S*x);
+    sys.AddVariableGroup(VariableGroup{x, y});
+
+    SolverT zd(sys);
+    zd.DefaultSetup();
+    zd.Solve();
+    double const tol = static_cast<double>(zd.template GetFromEndgame<endgame::EndgameConfig>().final_tolerance);
+
+    unsigned finite = 0;
+    auto const& points = zd.SolutionsUserCoords();
+    for (std::size_t ii = 0; ii < points.size(); ++ii)
+    {
+        auto const& m = zd.SolutionMetadata()[ii];
+        if (m.endgame_success_code != SuccessCode::Success || !m.is_finite)
+            continue;
+        ++finite;
+        double const size = std::max(1.0, static_cast<double>(points[ii].template lpNorm<Eigen::Infinity>()));
+        BOOST_CHECK_LE(static_cast<double>(m.accuracy_estimate_user_coords), tol * size * 1.000001);
+
+        // relative residuals of the two equations: each is a relative error of a coordinate, times its degree
+        complex_dbl const px(points[ii](0)), py(points[ii](1));
+        double const Sd = S;
+        BOOST_CHECK_LE(std::abs(px*px*px/(2*Sd*Sd*Sd) - 1.0), 10*tol);
+        BOOST_CHECK_LE(std::abs(py*py/(3*Sd*px) - 1.0), 10*tol);
+    }
+    BOOST_CHECK_EQUAL(finite, 6u);
+}
+
+BOOST_AUTO_TEST_CASE(final_tolerance_bounds_the_error_in_user_coordinates)
+{
+    using namespace bertini;
+    using AMPTracker = tracking::AMPTracker;
+    using Endgames = endgame::EndgameSelector<AMPTracker>;
+    for (int S : {2, 200, 2000})
+    {
+        BOOST_TEST_CONTEXT("roots of size about " << S)
+        {
+            CheckFinalToleranceHoldsInUserCoordinates<algorithm::ZeroDimSolver<AMPTracker, Endgames::PSEG, System>>(S);
+            CheckFinalToleranceHoldsInUserCoordinates<algorithm::ZeroDimSolver<AMPTracker, Endgames::Cauchy, System>>(S);
+        }
+    }
+}
+
+// Every path to the root of (x-root)^c has cycle number c.  The start points are the c-th roots of
+// unity, so with a root near 1 the first path starts beside it, and hardly moves until t is tiny
+// (#578).  The homotopy is fixed: nothing here depends on a random draw but the patch and the probes.
+struct CuspOutcome { unsigned right = 0; unsigned wrong_cycle = 0; unsigned too_high = 0; unsigned other = 0; double worst_error = 0; std::string misses; };
+
+template<typename EndgameT, typename ConfigureT>
+static CuspOutcome SolveCusp(int c, bertini::mpq_rational const& root, ConfigureT configure)
+{
+    using namespace bertini;
+    using AMPTracker = tracking::AMPTracker;
+
+    auto x = node::Variable::Make("x");
+    auto t = node::Variable::Make("t");
+    auto a = node::Rational::Make(root, mpq_rational(0));
+    auto gamma = node::Rational::Make(mpq_rational(3,5), mpq_rational(4,5));   // on the unit circle
+
+    System target;
+    target.AddFunction(pow(x-a, c));
+    target.AddVariableGroup(VariableGroup{x});
+
+    System homotopy;
+    homotopy.AddPathVariable(t);
+    homotopy.AddVariableGroup(VariableGroup{x});
+    homotopy.AddFunction((1-t)*pow(x-a, c) + gamma*t*(pow(x, c) - 1));
+
+    SampCont<complex_mp> starts;
+    for (int k = 0; k < c; ++k)
+    {
+        real_mp const angle = 2*acos(real_mp(-1))*k/c;
+        starts.push_back(Vec<complex_mp>::Constant(1, complex_mp(cos(angle), sin(angle))));
+    }
+
+    auto user_start = start_system::User(target, starts);
+    auto solver = algorithm::HomotopySolver<AMPTracker, EndgameT, System>(target, user_start, homotopy);
+    solver.DefaultSetup();
+    configure(solver);
+    solver.Solve();
+
+    CuspOutcome out;
+    double const exact = static_cast<double>(root);
+    auto const& points = solver.SolutionsUserCoords();
+    for (std::size_t ii = 0; ii < points.size(); ++ii)
+    {
+        auto const& m = solver.SolutionMetadata()[ii];
+        if (m.endgame_success_code != SuccessCode::Success || m.cycle_num != static_cast<unsigned>(c))
+        {
+            std::ostringstream miss;
+            miss << " [path " << ii << ": " << m.pre_endgame_success_code << "/" << m.endgame_success_code
+                 << ", cycle number " << m.cycle_num << ", t " << m.final_time_used
+                 << ", precision " << m.max_precision_used << "]";
+            out.misses += miss.str();
+        }
+        if (m.endgame_success_code == SuccessCode::CycleNumTooHigh)
+            ++out.too_high;
+        else if (m.endgame_success_code != SuccessCode::Success)
+            ++out.other;
+        else
+        {
+            ++(m.cycle_num == static_cast<unsigned>(c) ? out.right : out.wrong_cycle);
+            out.worst_error = std::max(out.worst_error, std::abs(complex_dbl(points[ii](0)) - exact));
+        }
+    }
+    return out;
+}
+using CuspEndgames = bertini::endgame::EndgameSelector<bertini::tracking::AMPTracker>;
+
+// #578: both endgames accepted the path that starts beside the root as converged, at t = 1e-2, with
+// cycle number 1 and an endpoint wrong by the distance it started at.  Its samples move apart, which
+// is a negative c/k; the sign was dropped.
+BOOST_AUTO_TEST_CASE(a_path_that_starts_beside_a_multiple_root_reaches_it)
+{
+    using bertini::mpq_rational;
+    auto as_is = [](auto&) {};
+    for (int c : {5, 7, 9})
+        for (auto const& root : {mpq_rational(103,100), mpq_rational(97,100), mpq_rational(11,10)})
+        {
+            BOOST_TEST_CONTEXT("cycle number " << c << ", root " << root)
+            {
+                auto check = [c](char const* endgame, CuspOutcome const& out)
+                {
+                    BOOST_CHECK_MESSAGE(out.right == static_cast<unsigned>(c),
+                                        endgame << ": " << out.right << " of " << c << " paths right;" << out.misses);
+                    BOOST_CHECK_LT(out.worst_error, 1e-10);
+                };
+                check("power series", SolveCusp<CuspEndgames::PSEG>(c, root, as_is));
+                check("Cauchy", SolveCusp<CuspEndgames::Cauchy>(c, root, as_is));
+            }
+        }
+}
+
+// A path that never moves has no c/k to settle, and must succeed all the same.  With the root on a
+// start point, the first path is that path.
+BOOST_AUTO_TEST_CASE(a_path_that_never_moves_succeeds)
+{
+    auto as_is = [](auto&) {};
+    for (auto const& out : {SolveCusp<CuspEndgames::PSEG>(3, 1, as_is), SolveCusp<CuspEndgames::Cauchy>(3, 1, as_is)})
+    {
+        BOOST_CHECK_EQUAL(out.right + out.wrong_cycle, 3u);   // the cycle number of a constant path is 1
+        BOOST_CHECK_EQUAL(out.other + out.too_high, 0u);
+        BOOST_CHECK_LT(out.worst_error, 1e-10);
+    }
+}
+
+// #539, ADR-0085: cycle numbers past the routine search are found, and the ones within it are not
+// disturbed.
+BOOST_AUTO_TEST_CASE(powerseries_finds_cycle_numbers_past_the_routine_search)
+{
+    for (int c : {2, 5, 6, 7, 9})
+    {
+        BOOST_TEST_CONTEXT("cycle number " << c)
+        {
+            auto const out = SolveCusp<CuspEndgames::PSEG>(c, bertini::mpq_rational(3,2), [](auto&) {});
+            BOOST_CHECK_EQUAL(out.right, static_cast<unsigned>(c));   // c paths, all of them right
+            BOOST_CHECK_LT(out.worst_error, 1e-10);
+        }
+    }
+}
+
+// The limit is firm, and never answered with a wrong number: a path whose cycle number is the limit
+// succeeds, and one that needs a larger number says so.
+BOOST_AUTO_TEST_CASE(powerseries_reports_a_cycle_number_past_the_limit)
+{
+    auto limit_to = [](unsigned limit)
+    {
+        return [limit](auto& solver)
+        {
+            auto ps = solver.template GetFromEndgame<bertini::endgame::PowerSeriesConfig>();
+            ps.max_cycle_number = limit;
+            solver.SetToEndgame(ps);
+        };
+    };
+
+    auto const at_limit = SolveCusp<CuspEndgames::PSEG>(9, bertini::mpq_rational(3,2), limit_to(9));
+    BOOST_CHECK_EQUAL(at_limit.right, 9u);
+
+    auto const past_limit = SolveCusp<CuspEndgames::PSEG>(9, bertini::mpq_rational(3,2), limit_to(8));
+    BOOST_CHECK_EQUAL(past_limit.wrong_cycle, 0u);
+    BOOST_CHECK_EQUAL(past_limit.too_high, 9u);
 }
 
 // Regression: a fixed-multiple (MultiplePrecisionTracker) zero-dim solve used to throw at the start

@@ -194,6 +194,9 @@ protected:
     */
     mutable unsigned upper_bound_on_cycle_number_;
 
+    bool search_every_cycle_number_ = false; ///< Whether this path's cycle number was found to need the whole range.
+    unsigned rounds_past_cycle_number_limit_ = 0; ///< How often this path converged while a cycle number past the limit fitted better.
+
     /**
     \brief Holds the time values for different space values used in the Power series endgame.
     */
@@ -216,7 +219,8 @@ protected:
     most recent estimates rather than the first ones ever taken -- the same window the Cauchy
     endgame keeps (b2#402).
     */
-    mutable TupleOfTimes c_over_k_;
+    mutable std::deque<NumErrorT> c_over_k_;
+    mutable bool c_over_k_has_settled_ = false; ///< Whether the path was in the operating zone when its samples were last far enough apart to tell.
 
     /// \brief Whether InEGOperatingZone has been emitted for this run.  The event says the path
     /// has ENTERED the zone, which happens once; it is not a per-advance heartbeat.
@@ -273,7 +277,8 @@ public:
         std::get<TimeCont<ComplexT> >(times_).clear();
         std::get<SampCont<ComplexT> >(samples_).clear();
         // the operating-zone question is asked afresh for each path
-        std::get<TimeCont<ComplexT> >(c_over_k_).clear();
+        c_over_k_.clear();
+        c_over_k_has_settled_ = false;
         announced_operating_zone_ = false;
     }
 
@@ -394,7 +399,9 @@ public:
         RealT estimate = log(static_cast<RealT>(this->EndgameSettings().sample_factor))/log(abs(rand_sum2/rand_sum1));
 
         const auto& ps_config = this->template Get<PowerSeriesConfig>();
-        if (estimate < 1)
+        if (!(estimate > 0))   // the samples are moving apart, or NaN: no evidence for any candidate
+            upper_bound_on_cycle_number_ = ps_config.max_cycle_number;
+        else if (estimate < 1)
             upper_bound_on_cycle_number_ = 1;
         else
         {
@@ -418,76 +425,160 @@ public:
 
 
     /**
-    \brief This function computes the cycle number using an exhaustive search up the upper bound computed by the above function BoundOnCyleNumber.
+    \brief How badly a candidate cycle number fits the path: the distance from the most recent sample
+    to where the samples before it predict it, if the path is a power series in t^(1/candidate).
 
-        ## Input:
-                None: all data needed are class data members.
-
-        ## Output:
-                cycle_number_: Used to create a hermite interpolation to t = 0.
-
-        ##Details:
-                \tparam ComplexT The complex number type.
-            This is done by an exhaustive search from 1 to upper_bound_on_cycle_number. There is a conversion to the s-space from t-space in this function.
-    As a by-product the derivatives at each of the samples is returned for further use.
+    \param candidate The cycle number to try.
+    \param t0 The time to extrapolate to, the origin of the series.
+    \return The infinity norm of the misprediction, in the internal coordinates.
     */
+    template<typename ComplexT>
+    typename Eigen::NumTraits<ComplexT>::Real MisfitOfCycleNumber(unsigned candidate, ComplexT const& t0)
+    {
+        using RealT = typename Eigen::NumTraits<ComplexT>::Real;
+        using std::pow;
 
+        const auto& samples = std::get<SampCont<ComplexT> >(samples_);
+        const auto& times   = std::get<TimeCont<ComplexT> >(times_);
+
+        unsigned num_pts = this->EndgameSettings().num_sample_points;
+        if (samples.size() <= num_pts)
+            --num_pts;
+
+        TimeCont<ComplexT> s_times(num_pts);
+        SampCont<ComplexT> s_derivatives(num_pts);
+        std::tie(s_times, s_derivatives) = TransformToSPlane(static_cast<int>(candidate), t0, num_pts, ContStart::Front);
+
+        RealT const cand_power{1/static_cast<RealT>(candidate)};
+        return (HermiteInterpolateAndSolve<ComplexT>(
+                    pow((times.back()-t0)/(times[0]-t0),cand_power), // the target time
+                    num_pts,s_times,samples,s_derivatives, ContStart::Front) // the input data
+                - samples.back()).template lpNorm<Eigen::Infinity>();
+    }
+
+
+    /**
+    \brief Choose the cycle number that best fits the samples, by trying candidates in turn.
+
+    Every candidate costs an interpolation, so they run from 1 to the bound from
+    ComputeBoundOnCycleNumber, but no further than routine_max_cycle_number unless the best is that last one, which says the answer may lie
+    beyond, or ConfirmCycleNumber has found it there before.  Then every candidate up to
+    max_cycle_number is tried.  Sets and returns cycle_number_, which the interpolation to the target
+    time uses.
+    */
+    // Do not stop at the first candidate that fits worse than the one before: the fit is not
+    // monotonic on either side of the right number (for a double root, 3 fits worse than 4).
     template<typename ComplexT>
     unsigned ComputeCycleNumber(ComplexT const& t0)
     {
         using RealT = typename Eigen::NumTraits<ComplexT>::Real;
 
-        const auto& samples = std::get<SampCont<ComplexT> >(samples_);
-        const auto& times   = std::get<TimeCont<ComplexT> >(times_);
-
         AssertSizesTimeSpaceDeriv<ComplexT>();
 
-        const Vec<ComplexT> &most_recent_sample = samples.back();
-        const ComplexT& most_recent_time = times.back();
-
-        //Compute upper bound for cycle number.
         ComputeBoundOnCycleNumber<ComplexT>();
 
-
-        unsigned num_pts;
-        if (samples.size() > this->EndgameSettings().num_sample_points)
-            num_pts = this->EndgameSettings().num_sample_points;
-        else
-            num_pts = this->EndgameSettings().num_sample_points-1;
-
-
-        auto min_found_difference = Eigen::NumTraits<RealT>::highest();
+        auto least_misfit = Eigen::NumTraits<RealT>::highest();
 
         // Default the selection before the candidate loop: if every candidate's difference is
         // NaN (poisoned samples), the comparisons below are all false and nothing is assigned --
         // a fresh endgame would otherwise carry cycle number 0 into TransformToSPlane and throw.
         this->cycle_number_ = 1;
 
-        TimeCont<ComplexT> s_times(num_pts);
-        SampCont<ComplexT> s_derivatives(num_pts);
-
-        for(unsigned int candidate = 1; candidate <= upper_bound_on_cycle_number_; ++candidate)
+        auto try_candidates = [&](unsigned first, unsigned last)
         {
-            using std::pow;
-
-            std::tie(s_times, s_derivatives) = TransformToSPlane(static_cast<int>(candidate), t0, num_pts, ContStart::Front);
-            RealT cand_power{1/static_cast<RealT>(candidate)};
-            RealT curr_diff = (HermiteInterpolateAndSolve<ComplexT>(
-                                  pow((most_recent_time-t0)/(times[0]-t0),cand_power), // the target time
-                                  num_pts,s_times,samples,s_derivatives, ContStart::Front) // the input data
-                             -
-                             most_recent_sample).template lpNorm<Eigen::Infinity>();
-
-            if (curr_diff < min_found_difference)
+            for (unsigned candidate = first; candidate <= last; ++candidate)
             {
-                min_found_difference = curr_diff;
-                this->cycle_number_ = candidate;
+                RealT const misfit = MisfitOfCycleNumber<ComplexT>(candidate, t0);
+                if (misfit < least_misfit)
+                {
+                    least_misfit = misfit;
+                    this->cycle_number_ = candidate;
+                }
             }
+        };
 
-        }// end cc loop over cycle number possibilities
+        auto const& ps_config = this->template Get<PowerSeriesConfig>();
+        unsigned const limit = ps_config.max_cycle_number;
+        unsigned const routine = std::min(ps_config.routine_max_cycle_number, limit);
+        if (search_every_cycle_number_)
+            try_candidates(1, limit);
+        else
+        {
+            try_candidates(1, std::min(upper_bound_on_cycle_number_, routine));
+            if (this->cycle_number_ == routine)
+                try_candidates(routine+1, limit);
+        }
 
         return this->cycle_number_;
     }//end ComputeCycleNumber
+
+
+    /**
+    \brief Before accepting convergence, check the cycle number in use against every other.
+
+    An extrapolation with a wrong cycle number can settle down, and so pass the convergence test, on
+    a point that is not accurate to the tolerance (#539).  This tries every candidate up to
+    max_cycle_number, and one more.  If one fits far better than the number in use, convergence is
+    refused and the path goes on: with every candidate searched from then on, or, if the better one
+    is past max_cycle_number, for up to max_rounds_past_max_cycle_number rounds, in case the estimate has yet to settle.
+
+    \return Whether the cycle number in use stands.
+    */
+    template<typename ComplexT>
+    bool ConfirmCycleNumber(ComplexT const& t0)
+    {
+        using RealT = typename Eigen::NumTraits<ComplexT>::Real;
+
+        auto const& ps_config = this->template Get<PowerSeriesConfig>();
+        unsigned const limit = ps_config.max_cycle_number;
+        RealT const misfit_in_use = MisfitOfCycleNumber<ComplexT>(this->cycle_number_, t0);
+
+        RealT least_misfit = misfit_in_use;
+        unsigned best = this->cycle_number_;
+        for (unsigned candidate = 1; candidate <= limit+1; ++candidate)
+        {
+            if (candidate == this->cycle_number_)
+                continue;
+            RealT const misfit = MisfitOfCycleNumber<ComplexT>(candidate, t0);
+            if (misfit < least_misfit)
+            {
+                least_misfit = misfit;
+                best = candidate;
+            }
+        }
+
+        // by a factor, so that roundoff cannot overrule a good number
+        if (best == this->cycle_number_ || !(least_misfit * static_cast<RealT>(ps_config.cycle_number_fit_factor) < misfit_in_use))
+            return true;
+
+        if (best > limit)
+            ++rounds_past_cycle_number_limit_;
+        else
+            search_every_cycle_number_ = true;
+        return false;
+    }
+
+    /// \brief ConfirmCycleNumber in the numeric type the adaptive endgame is working in.
+    template<typename Dummy = void>
+    bool ConfirmCycleNumberAMP(BCT const& target_time)
+    {
+        return (this->current_endgame_precision_==DoublePrecision())
+            ? ConfirmCycleNumber<complex_dbl>(complex_dbl(target_time))
+            : ConfirmCycleNumber<complex_mp>(this->AtActivePrecisionScalar(target_time));
+    }
+
+    /// \brief Whether the path has kept converging while a cycle number past the limit fits better.
+    bool CycleNumberIsPastLimit() const
+    {
+        return rounds_past_cycle_number_limit_ >= this->template Get<PowerSeriesConfig>().max_rounds_past_max_cycle_number;
+    }
+
+    /// \brief Forget what the previous path taught about the cycle number.
+    void ResetCycleNumberSearch()
+    {
+        search_every_cycle_number_ = false;
+        rounds_past_cycle_number_limit_ = 0;
+    }
 
 
 
@@ -630,7 +721,7 @@ public:
         Precision(result, Precision(s_derivatives.back()));
         result = HermiteInterpolateAndSolve(ComplexT(0), num_pts, s_times, std::get<SampCont<ComplexT> >(samples_), s_derivatives, ContStart::Back);
         // A NaN extrapolation must be a FAILURE code.  The run loop converges on
-        // `approx_error > FinalTolerance()` becoming false, and every IEEE comparison against
+        // `convergence_error_ > FinalTolerance()` becoming false, and every IEEE comparison against
         // NaN is false -- so a NaN approximation would exit the loop down the SUCCESS path,
         // reporting Converged with a poisoned answer.
         if (bertini::ContainsNaN(result))
@@ -695,7 +786,7 @@ public:
 
 
         auto refine_success = this->RefineSample(samples.back(), next_sample,  times.back(),
-                                        this->FinalTolerance() * this->EndgameSettings().sample_point_refinement_factor,
+                                        this->SampleRefinementTolerance(next_sample),
                                         this->EndgameSettings().max_num_refinements);
         if (refine_success != SuccessCode::Success)
         {
@@ -703,7 +794,7 @@ public:
             // Roll back the just-pushed sample so the window is a clean checkpoint, then signal the driver.
             if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
                 if (this->adaptive_numeric_type_active_ &&
-                    (refine_success == SuccessCode::HigherPrecisionNecessary || refine_success == SuccessCode::FailedToConverge))
+                    (this->MayNeedMorePrecision(refine_success)))
                 {
                     times.pop_back();
                     samples.pop_back();
@@ -764,20 +855,42 @@ public:
     template<typename ComplexT>
     void NoteWhetherInOperatingZone(SampCont<ComplexT> const& samples) const
     {
-        if (announced_operating_zone_ || samples.size() < 3)
+        if (samples.size() < 3)
             return;
 
-        auto const needed = this->EndgameSettings().num_needed_for_stabilization;
-        auto& c_over_k = std::get<TimeCont<ComplexT> >(c_over_k_);
-        c_over_k.push_back(this->template ComputeCOverK<ComplexT>(samples));
-        while (c_over_k.size() > needed + 1)
-            c_over_k.pop_front();
+        auto const estimate = static_cast<NumErrorT>(this->template ComputeCOverK<ComplexT>(samples));
+        if (estimate == 0)
+            return;   // too little movement to say: what the path showed before stands
 
-        if (c_over_k.size() > needed && this->CheckForCOverKStabilization(c_over_k))
+        auto const needed = this->EndgameSettings().num_needed_for_stabilization;
+        c_over_k_.push_back(estimate);
+        while (c_over_k_.size() > needed)
+            c_over_k_.pop_front();
+
+        c_over_k_has_settled_ = c_over_k_.size() == needed && this->CheckForCOverKStabilization(c_over_k_);
+
+        if (c_over_k_has_settled_ && !announced_operating_zone_)
         {
             announced_operating_zone_ = true;
             NotifyObservers(InEGOperatingZone<EmitterType>(*this));
         }
+    }
+
+
+    /**
+    \brief Whether an endpoint may be accepted now: the path has reached the operating zone, or is so
+    close to the target time that the estimates are no longer consulted.
+
+    Until then agreement of successive approximations means nothing.  A path that has yet to leave the
+    neighborhood of its start point agrees with itself to any tolerance (#578).  The cutoff is
+    the way out for a path that never moves, whose estimates can never settle.
+    */
+    template<typename ComplexT>
+    bool MayAcceptAt(ComplexT const& time, ComplexT const& target_time) const
+    {
+        using std::abs;
+        return c_over_k_has_settled_
+            || static_cast<NumErrorT>(abs(time - target_time)) < this->EndgameSettings().cycle_cutoff_time;
     }
 
 
@@ -813,6 +926,7 @@ public:
         using RealT = typename Eigen::NumTraits<ComplexT>::Real;
         //Set up for the endgame.
         ClearTimesAndSamples<ComplexT>();
+        ResetCycleNumberSearch();
 
 
         // unpack some references for easy use
@@ -850,10 +964,10 @@ public:
             norm_of_dehom_of_prev_approx = this->GetSystem().InfinityNormOfDehomogenized(prev_approx);
 
 
-        NumErrorT& approx_error = this->approximate_error_;
-        approx_error = 1;
+        this->approximate_error_ = 1;
+        this->convergence_error_ = 1;
 
-        while (approx_error > this->FinalTolerance())
+        while (this->convergence_error_ > this->FinalTolerance())
         {
             auto advance_code = AdvanceTime<ComplexT>(target_time);
             if (advance_code!=SuccessCode::Success)
@@ -873,7 +987,7 @@ public:
                 return extrapolation_code;
             }
 
-            approx_error = static_cast<NumErrorT>((latest_approx - prev_approx).template lpNorm<Eigen::Infinity>());
+            this->MeasureConvergence(latest_approx, prev_approx);
             NotifyObservers(ApproximatedRoot<EmitterType>(*this));
 
 
@@ -900,8 +1014,17 @@ public:
             // successful run, so the reported error described a pair the caller could not
             // see.  The loop's own condition is left in place so a FinalTolerance() >= 1
             // still refuses to enter at all, exactly as before.
-            if (approx_error <= this->FinalTolerance())
-                break;
+            if (this->convergence_error_ <= this->FinalTolerance())
+            {
+                if (MayAcceptAt<ComplexT>(times.back(), target_time) && ConfirmCycleNumber<ComplexT>(target_time))
+                    break;
+                if (CycleNumberIsPastLimit())
+                {
+                    NotifyObservers(CycleNumTooHigh<EmitterType>(*this));
+                    return SuccessCode::CycleNumTooHigh;
+                }
+                this->convergence_error_ = std::numeric_limits<NumErrorT>::infinity(); // not converged: go on
+            }
 
             Precision(prev_approx, Precision(latest_approx));
             prev_approx = latest_approx;
@@ -943,6 +1066,7 @@ public:
         // earlier path's last time as this one's (#378).
         ClearTimesAndSamples<complex_dbl>();
         ClearTimesAndSamples<complex_mp>();
+        ResetCycleNumberSearch();
 
         this->current_endgame_precision_ = std::max(DoublePrecision(), Precision(start_point));
 
@@ -974,9 +1098,10 @@ public:
             norm_prev = this->GetSystem().InfinityNormOfDehomogenized(this->previous_approximation_);
 
         this->approximate_error_ = 1;
+        this->convergence_error_ = 1;
 
         // ---- MAIN LOOP: each tracker-touching phase self-heals (migrate-and-retry in mpfr) ----
-        while (this->approximate_error_ > this->FinalTolerance())
+        while (this->convergence_error_ > this->FinalTolerance())
         {
             auto adv = AdvanceTimeAMP(target_time);
             if (adv != SuccessCode::Success) { NotifyObservers(EndgameFailure<EmitterType>(*this)); return adv; }
@@ -990,7 +1115,7 @@ public:
             if (ext != SuccessCode::Success) { NotifyObservers(EndgameFailure<EmitterType>(*this)); return ext; }
 
             Precision(this->previous_approximation_, Precision(this->final_approximation_));
-            this->approximate_error_ = static_cast<NumErrorT>((this->final_approximation_ - this->previous_approximation_).template lpNorm<Eigen::Infinity>());
+            this->MeasureConvergence(this->final_approximation_, this->previous_approximation_);
             NotifyObservers(ApproximatedRoot<EmitterType>(*this));
 
             if (this->SecuritySettings().level <= 0)
@@ -1013,8 +1138,17 @@ public:
             // successful run, so the reported error described a pair the caller could not
             // see.  The loop's own condition is left in place so a FinalTolerance() >= 1
             // still refuses to enter at all, exactly as before.
-            if (this->approximate_error_ <= this->FinalTolerance())
-                break;
+            if (this->convergence_error_ <= this->FinalTolerance())
+            {
+                if (MayAcceptAt<BCT>(this->LatestTime(), target_time) && ConfirmCycleNumberAMP(target_time))
+                    break;
+                if (CycleNumberIsPastLimit())
+                {
+                    NotifyObservers(CycleNumTooHigh<EmitterType>(*this));
+                    return SuccessCode::CycleNumTooHigh;
+                }
+                this->convergence_error_ = std::numeric_limits<NumErrorT>::infinity(); // not converged: go on
+            }
 
             this->previous_approximation_ = this->final_approximation_;
         }
@@ -1044,7 +1178,7 @@ public:
             return SuccessCode::HigherPrecisionNecessary;
 
         auto ref = this->template RefineAllSamples<ComplexT>(samples, times);
-        if (ref == SuccessCode::HigherPrecisionNecessary || ref == SuccessCode::FailedToConverge)
+        if (this->MayNeedMorePrecision(ref))
             return SuccessCode::HigherPrecisionNecessary;
         if (ref != SuccessCode::Success) return ref;
 
@@ -1087,7 +1221,7 @@ public:
             SuccessCode code = (this->current_endgame_precision_==DoublePrecision())
                 ? this->template RefineAllSamples<complex_dbl>(std::get<SampCont<complex_dbl> >(samples_), std::get<TimeCont<complex_dbl> >(times_))
                 : this->template RefineAllSamples<complex_mp>(std::get<SampCont<complex_mp> >(samples_), std::get<TimeCont<complex_mp> >(times_));
-            if (code == SuccessCode::HigherPrecisionNecessary || code == SuccessCode::FailedToConverge)
+            if (this->MayNeedMorePrecision(code))
             {
                 if (this->template EscalateAndMigrate<>(++guard) != SuccessCode::Success) return SuccessCode::HigherPrecisionNecessary;
                 continue;

@@ -268,7 +268,7 @@ def test_amp_pseg_flavor_config_setters(cubic_homotopy):
     eg = AMPPowerSeriesEndgame(tracker, mpfr_complex("0.1"))
 
     got = eg.get_powerseries_settings()
-    assert got.max_cycle_number == 6  # library default
+    assert got.max_cycle_number == 20  # library default
 
     got.max_cycle_number = 12
     eg.set_powerseries_settings(got)

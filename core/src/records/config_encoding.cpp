@@ -225,6 +225,7 @@ std::string CanonicalEncoding(endgame::EndgameConfig const& c)
         // order is extended by appending and never by reordering
         << " minimum_for_c_over_k_stabilization=" << ExactDouble(c.minimum_for_c_over_k_stabilization)
         << " num_needed_for_stabilization=" << c.num_needed_for_stabilization
+        << " cycle_cutoff_time=" << ExactDouble(c.cycle_cutoff_time)
         << ")";
     return out.str();
 }
@@ -235,6 +236,9 @@ std::string CanonicalEncoding(endgame::PowerSeriesConfig const& c)
     out << "(cfg PowerSeries"
         << " max_cycle_number=" << c.max_cycle_number
         << " cycle_number_amplification=" << c.cycle_number_amplification
+        << " routine_max_cycle_number=" << c.routine_max_cycle_number
+        << " cycle_number_fit_factor=" << ExactDouble(c.cycle_number_fit_factor)
+        << " max_rounds_past_max_cycle_number=" << c.max_rounds_past_max_cycle_number
         << ")";
     return out.str();
 }
@@ -243,7 +247,6 @@ std::string CanonicalEncoding(endgame::CauchyConfig const& c)
 {
     std::ostringstream out;
     out << "(cfg Cauchy"
-        << " cycle_cutoff_time=" << ExactDouble(c.cycle_cutoff_time)
         << " ratio_cutoff_time=" << ExactDouble(c.ratio_cutoff_time)
         // minimum_for_c_over_k_stabilization and num_needed_for_stabilization moved to the
         // Endgame encoding with the test itself (b2#402)
