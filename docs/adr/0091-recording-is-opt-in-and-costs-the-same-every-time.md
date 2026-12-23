@@ -1,4 +1,4 @@
-# ADR-0087: Recording is opt-in, and costs the same however much is recorded
+# ADR-0091: Recording is opt-in, and costs the same however much is recorded
 
 **Status:** Accepted
 **Date:** 2026-12-23

@@ -52,7 +52,7 @@ def _reset_precision():
 def _isolate_ambient_records(monkeypatch):
     """Start every test with recording in its default state, off, whatever the shell says.
 
-    Recording is opt-in (ADR-0087).  A ``BERTINI_RECORDS_DIR`` in the environment that runs
+    Recording is opt-in (ADR-0091).  A ``BERTINI_RECORDS_DIR`` in the environment that runs
     the tests would turn it on, and a solve would then recall paths recorded by a previous
     run, silently changing what a rerun exercises.  A test that records passes
     ``directory=`` or takes the ``ambient_records`` fixture.

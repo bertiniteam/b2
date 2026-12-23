@@ -2757,7 +2757,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             touch the records).
 
             Recording is OPT-IN for every solver, the CLI and `bertini.solve` alike
-            (ADR-0087): `BERTINI_RECORDS_DIR` names the directory, and without it nothing
+            (ADR-0091): `BERTINI_RECORDS_DIR` names the directory, and without it nothing
             is recorded.  The resolution lives in `records::AmbientRecordsPath`.  An
             explicit `RecordTo(...)` always wins over the ambient resolution.
             */

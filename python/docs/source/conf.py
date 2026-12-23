@@ -55,7 +55,7 @@ if _override and _has_pybertini(_override):
 
 # A tutorial that turns recording on records under the docs' own (gitignored) build output, never
 # into the docs source, which is sphinx's working directory.  Recording itself is off, as it is
-# for a reader (ADR-0087), whatever the shell running the build says.  Emptied at every build: records kept from a previous build would RECALL a tutorial's solve instead of
+# for a reader (ADR-0091), whatever the shell running the build says.  Emptied at every build: records kept from a previous build would RECALL a tutorial's solve instead of
 # running it.  Each document additionally gets a fresh folder of its own inside it (see
 # doctest_global_setup).
 import shutil

@@ -84,7 +84,7 @@ int RunZeroDim(std::string const& config_str, std::string const& input_str)
         return 1;
     }
 
-    // Recording is opt-in (ADR-0087): BERTINI_RECORDS_DIR names the structured output
+    // Recording is opt-in (ADR-0091): BERTINI_RECORDS_DIR names the structured output
     // directory to write, and a killed run is finished by running the same command again
     // with the same directory.  One resolution, shared with the library solvers' ambient attach
     // (records::AmbientRecordsPath).  Manager rank only; workers never touch records.

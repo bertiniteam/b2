@@ -1,6 +1,6 @@
 # ADR-0047: The casual records surface — solve / save / load, and records as ordinary output
 
-**Status:** Accepted; superseded in part by ADR-0087 (on by default)
+**Status:** Accepted; superseded in part by ADR-0091 (on by default)
 **Date:** 2026-07-03
 
 > **Update (2026-07-06, rung-7 shakedown):** `results.json` (referenced below) is

@@ -33,6 +33,7 @@ no new link component is required on any platform.
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
@@ -41,6 +42,7 @@ no new link component is required on any platform.
 #include <map>
 #include <sstream>
 #include <stdexcept>
+#include <system_error>
 
 #ifdef _WIN32
 #include <process.h>
@@ -373,7 +375,7 @@ std::optional<std::string> AmbientRecordsPath()
 {
     char const* dir = std::getenv("BERTINI_RECORDS_DIR");
     if (dir == nullptr)
-        return std::nullopt;                    // recording is opt-in (ADR-0087)
+        return std::nullopt;                    // recording is opt-in (ADR-0091)
     std::string const value(dir);
     if (value.empty() || value == "none")       // an explicit off
         return std::nullopt;
@@ -524,7 +526,14 @@ std::string OutputDirectory::PutDefinition(std::string const& content, std::stri
         out.write(content.data(), static_cast<std::streamsize>(content.size()));
     }
     std::error_code ec;
-    std::filesystem::rename(tmp, path, ec);   // atomic on POSIX
+#ifdef _WIN32
+    // Never replace a definition that is there: while Windows swaps the file, a reader finds it
+    // missing or locked.  _wrename refuses an existing target, where filesystem::rename replaces it.
+    if (::_wrename(tmp.c_str(), path.c_str()) != 0)
+        ec = std::error_code(errno, std::generic_category());
+#else
+    std::filesystem::rename(tmp, path, ec);   // atomic, for a reader of the old file too
+#endif
     if (ec)
     {
         std::error_code ignored;
@@ -542,6 +551,8 @@ std::string OutputDirectory::GetDefinition(std::string const& id) const
     if (!path)
         throw std::runtime_error("OutputDirectory: no definition with id " + id);
     std::ifstream in(*path, std::ios::binary);
+    if (!in)
+        throw std::runtime_error("OutputDirectory: cannot read the definition at " + path->string());
     std::ostringstream contents;
     contents << in.rdbuf();
     return contents.str();
@@ -621,7 +632,7 @@ void OutputDirectory::Append(json::object const& record)
     session_ << SerializeReadable(record) << "\n";
     session_.flush();
     // No view is rebuilt here.  Rebuilding INDEX.txt reads every run in the directory, so
-    // doing it per run made each solve slower than the last (ADR-0087).
+    // doing it per run made each solve slower than the last (ADR-0091).
 }
 
 namespace {

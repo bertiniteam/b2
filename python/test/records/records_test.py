@@ -400,7 +400,7 @@ def test_ambient_directory_resolution(tmp_path, monkeypatch):
 
 
 def test_nothing_is_recorded_unless_asked(tmp_path, monkeypatch):
-    """Recording is opt-in (ADR-0087): no face of the library writes a file by default."""
+    """Recording is opt-in (ADR-0091): no face of the library writes a file by default."""
     from bertini.nag_algorithm import straight_line_homotopy
     monkeypatch.chdir(tmp_path)
     r = pb.solve(circle_line(), seed=42)

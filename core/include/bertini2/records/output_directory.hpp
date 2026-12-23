@@ -247,7 +247,7 @@ public:
     /// \brief (Re)write INDEX.txt: one line per run — when, paths done, op, target
     /// description, run id.  Derived from the records, and defensive against malformed ones.
     /// Reads the whole directory, so it runs only when somebody asks: calling it from a solve
-    /// makes every solve slower than the one before (ADR-0087).
+    /// makes every solve slower than the one before (ADR-0091).
     void RefreshIndex() const;
 
     /// \brief One human line: how much is here (record/file/definition counts + path).
@@ -309,7 +309,7 @@ std::string TimeStampNow();
 \brief Resolve the ambient records directory from the environment -- the ONE place the
 `BERTINI_RECORDS_DIR` semantics live (the CLI and every solver's ambient attach use it).
 
-Recording is OPT-IN for every face of bertini2 (ADR-0087): a non-empty value names the
+Recording is OPT-IN for every face of bertini2 (ADR-0091): a non-empty value names the
 directory to record into, and turns recording on.  Unset, empty, or `none` means no records.
 
 \return The directory to record to, or nullopt when nobody asked for records.

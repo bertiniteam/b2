@@ -220,7 +220,7 @@ BOOST_AUTO_TEST_CASE(index_renders_from_history_and_results)
                 {"target_rendering", "function f;\nvariable_group x, y;\nf = x^2+4*y^2-4;\n"},
                 {"num_paths", 1}});
 
-    // recording a run does not build the view; asking for it does (ADR-0087)
+    // recording a run does not build the view; asking for it does (ADR-0091)
     BOOST_CHECK(!fs::exists(dir / "INDEX.txt"));
     out.RefreshIndex();
 
@@ -559,7 +559,7 @@ BOOST_AUTO_TEST_CASE(views_survive_dangling_and_garbage_references)
     BOOST_CHECK(index_text.find("(unknown target)") != std::string::npos);
 }
 
-// The ONE place the BERTINI_RECORDS_DIR semantics live: recording is opt-in (ADR-0087), so
+// The ONE place the BERTINI_RECORDS_DIR semantics live: recording is opt-in (ADR-0091), so
 // unset, `none` and the empty string are all off, and a value is the directory to record into.
 BOOST_AUTO_TEST_CASE(ambient_records_path_resolution)
 {

@@ -1,6 +1,6 @@
 # ADR-0046: The solver records seam — solve() is ensure-answered
 
-**Status:** Accepted; superseded in part by ADR-0087 (on-by-default attachment, and the history scan per solve)
+**Status:** Accepted; superseded in part by ADR-0091 (on-by-default attachment, and the history scan per solve)
 **Date:** 2026-07-03
 
 ## Context

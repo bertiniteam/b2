@@ -795,7 +795,7 @@ BOOST_AUTO_TEST_CASE(a_solve_leaves_the_session_as_it_found_it)
     BOOST_CHECK_EQUAL(RandomRat(), draw_without_solving);
 }
 
-// Recording is OPT-IN: with BERTINI_RECORDS_DIR unset, a bare solver writes nothing (ADR-0087).
+// Recording is OPT-IN: with BERTINI_RECORDS_DIR unset, a bare solver writes nothing (ADR-0091).
 BOOST_AUTO_TEST_CASE(bare_solvers_record_nothing_when_env_unset)
 {
     auto const sandbox = FreshDir("default_off");
