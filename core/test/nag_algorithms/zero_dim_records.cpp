@@ -651,8 +651,7 @@ BOOST_AUTO_TEST_CASE(ambient_records_attach_from_the_environment)
     zd.DefaultSetup();
     zd.Solve();   // no RecordTo: the environment supplies the directory
 
-    // restore the module's hermeticity sentinel (NOT unset: unset now means
-    // records-on-by-default, and later tests in this suite must stay recordless)
+    // restore the module's hermeticity sentinel: later tests must stay recordless
 #ifdef _WIN32
     _putenv_s("BERTINI_RECORDS_DIR", "none");
 #else
@@ -713,12 +712,10 @@ BOOST_AUTO_TEST_CASE(a_solve_leaves_the_session_as_it_found_it)
     BOOST_CHECK_EQUAL(RandomRat(), draw_without_solving);
 }
 
-// Records are ON BY DEFAULT: with BERTINI_RECORDS_DIR unset, a bare solver (no
-// RecordTo, no environment setup) records to ./bertini_output -- the library
-// behaves like the CLI and bertini.solve (ADR-0047).
-BOOST_AUTO_TEST_CASE(bare_solvers_record_by_default_when_env_unset)
+// Recording is OPT-IN: with BERTINI_RECORDS_DIR unset, a bare solver writes nothing (ADR-0087).
+BOOST_AUTO_TEST_CASE(bare_solvers_record_nothing_when_env_unset)
 {
-    auto const sandbox = FreshDir("default_on");
+    auto const sandbox = FreshDir("default_off");
     fs::create_directories(sandbox);
     auto const old_cwd = fs::current_path();
     fs::current_path(sandbox);
@@ -742,8 +739,58 @@ BOOST_AUTO_TEST_CASE(bare_solvers_record_by_default_when_env_unset)
 #endif
     fs::current_path(old_cwd);
 
-    BOOST_REQUIRE(zd.Records() != nullptr);
-    BOOST_CHECK(fs::exists(sandbox / "bertini_output" / "README.txt"));
+    BOOST_CHECK(zd.Records() == nullptr);
+    BOOST_CHECK(zd.RecordsRunId().empty());
+    BOOST_CHECK(fs::is_empty(sandbox));
+}
+
+// What a new solve costs must not depend on what the directory already holds.  Checked without a
+// clock: a history file nothing can read is planted, and a solve that read it would throw.
+BOOST_AUTO_TEST_CASE(a_new_solve_does_not_read_the_history_or_build_the_index)
+{
+    auto const dir = FreshDir("unread_history");
+    fs::create_directories(dir / "history");
+    std::ofstream(dir / "history" / "20200101_000000-pid1.jsonl") << "{\"run\": not json\n{\"run\": nor this\n";
+
+    auto solve = [&](int seed) {
+        SetGlobalSeed(seed);
+        auto sys = TwoQuadrics();
+        ZD zd(sys);
+        zd.DefaultSetup();
+        zd.RecordTo(records::OutputDirectory::Shared(dir));
+        zd.Solve();
+        return zd.NumPathsRecalled();
+    };
+    BOOST_CHECK_NO_THROW(solve(1));
+    BOOST_CHECK_NO_THROW(solve(2));
+    BOOST_CHECK(!fs::exists(dir / "INDEX.txt"));
+
+    // the plant works: asking the same thing again has to look in the history
+    BOOST_CHECK_THROW(solve(1), std::runtime_error);
+}
+
+// A kill between creating a run's results file and writing its run header leaves the file alone;
+// the rerun owes the header.
+BOOST_AUTO_TEST_CASE(a_run_killed_before_its_header_gets_one_on_rerun)
+{
+    auto const dir = FreshDir("owed_header");
+    auto solve = [&] {
+        SetGlobalSeed(5);
+        auto sys = TwoQuadrics();
+        ZD zd(sys);
+        zd.DefaultSetup();
+        zd.RecordTo(std::make_shared<records::OutputDirectory>(dir));
+        zd.Solve();
+        return zd.NumPathsRecalled();
+    };
+    solve();
+    for (auto const& entry : fs::directory_iterator(dir / "history"))
+        fs::remove(entry.path());
+    BOOST_CHECK_EQUAL(solve(), 4u);
+    unsigned headers = 0;
+    for (auto const& rec : records::OutputDirectory(dir).Scan())
+        headers += rec.at("kind").as_string() == "run";
+    BOOST_CHECK_EQUAL(headers, 1u);
 }
 
 // finds the run header in a directory's records

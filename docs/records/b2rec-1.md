@@ -10,7 +10,7 @@ no software required.  A copy of the essentials travels inside every directory a
 ```
 <output directory>/
   README.txt      what this is + this spec's essentials, self-contained
-  INDEX.txt       one line per run: when, what, how many paths done
+  INDEX.txt       one line per run: when, what, how many paths done (only on request)
   history/        WHAT WAS ASKED, WHEN: run headers, declared results,
                   annotations -- JSONL, one file per writing session, date-named;
                   every line small, referring into the other stores by id
@@ -23,8 +23,10 @@ no software required.  A copy of the essentials travels inside every directory a
 ```
 
 `history/`, `results/`, and `definitions/` are the **source of truth** -- three stores,
-separated by concern; `README.txt` and `INDEX.txt` are derived, rebuildable views.  The
-directory is fully self-contained: deleting it can never break anything anywhere; the
+separated by concern; `README.txt` and `INDEX.txt` are derived, rebuildable views.
+`INDEX.txt` is written only when somebody asks for it (`bertini.records.refresh_index()`, or
+`OutputDirectory::RefreshIndex()`), never by a solve, and may be absent or out of date; its
+first line says when it was written.  The directory is fully self-contained: deleting it can never break anything anywhere; the
 sole consequence is forgetting (worst case: recomputing).
 
 ## Definitions (`definitions/`)
@@ -49,8 +51,8 @@ the LAST `-` and the extension; the optional role label (givens carry `cli_input
   - **`systems/`** are JSON documents `{"schema", "digest", "system", "encoding"}`
     -- one `json.load` away.  The `system` value is the structured parts view:
     fields for `variable_groups`, `hom_variable_groups`, `homogenizing_variables`,
-    `path_variable`, `named_subexpressions`, `functions` (expression strings), and
-    `is_patched`/`num_patches`.  The `encoding` is the system's canonical form
+    `path_variable`, `named_subexpressions`, `functions` (expression strings, cut off with
+    ` ...` past 2000 characters), and `is_patched`/`num_patches`.  The `encoding` is the system's canonical form
     (`b2sysenc/<n>`): exact and complete (every block -- slices, randomization,
     blends -- patch, and gamma survives), and it is the *preimage* of
     `System::ContentDigest()`, so the definition id **equals** the system's identity
@@ -118,12 +120,16 @@ scoped by their run.
 - **`result`** — a declared deliverable (the signal/noise line):
   `{"kind":"result", "name":<string>, "description":<string>, "when":...,
     "points":[{"run":..,"index":..},...], "value":<any JSON, optional>}`
+  A point saved from a solve that was not recorded has no run to refer to and carries its
+  coordinates instead: `{"status":.., "endpoint_user":[[re,im,digits],...]}`.
   Re-declaring a name replaces it (newest wins).  `history/` is everything; only
   declared results are "what I cared about".
 - **`annotation`** — metadata attached to a point:
   `{"kind":"annotation", "point":{"run":..,"index":..}, "key":<string>, "value":<JSON>}`
 - **`given`** — externally supplied data entering the provenance graph:
-  `{"kind":"given", "source":<definition id>, ...}`.  Provenance bottoms out honestly
+  `{"kind":"given", "source":<definition id>, ...}`.  Start points (`role: start_points`) are
+  filed as exact text, `[real, imaginary, digits]` per coordinate, and their definition id is
+  their identity in the ask.  Provenance bottoms out honestly
   at the boundary of what was computed here.
 
 ## Results (`results/`)

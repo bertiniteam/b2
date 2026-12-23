@@ -2641,8 +2641,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             }
 
             /**
-            \brief Auto-declare this run's finite solutions as a `result` record and render
-            the derived views -- "what were my solutions?" answered by every recording solve,
+            \brief Auto-declare this run's finite solutions as a `result` record -- "what were my solutions?" answered by every recording solve,
             CLI and Python alike.  Called after post-processing; no-op when not recording.
             */
             void DeclareFiniteSolutionsResult()
@@ -2662,7 +2661,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 result["description"] = "auto-declared by the solver after post-processing";
                 result["points"] = points;
                 records_->Append(result);
-                records_->RefreshIndex();
             }
 
             /// \brief The attached output directory (null when not recording).
@@ -2699,12 +2697,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \brief Attach the ambient output directory (manager rank only; workers never
             touch the records).
 
-            Records are ON BY DEFAULT for every solver, matching the CLI and
-            `bertini.solve` (ADR-0047): the resolution -- unset `BERTINI_RECORDS_DIR`
-            means `./bertini_output`, a value chooses the directory, `none` (or the
-            POSIX-only empty string) means explicitly no records -- lives in
-            `records::AmbientRecordsPath`.  An explicit `RecordTo(...)` always wins
-            over the ambient resolution.
+            Recording is OPT-IN for every solver, the CLI and `bertini.solve` alike
+            (ADR-0087): `BERTINI_RECORDS_DIR` names the directory, and without it nothing
+            is recorded.  The resolution lives in `records::AmbientRecordsPath`.  An
+            explicit `RecordTo(...)` always wins over the ambient resolution.
             */
             void MaybeAttachAmbientRecords()
             {
@@ -2839,25 +2835,20 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // the run's results file (the payload store) is created BEFORE anything
                 // refers to it: line 1 is its self-description, so a wandering results
                 // file says what run and ask it answers.  Idempotent on resume.
-                records_->EnsureResultsFile(records_run_id_,
+                bool const never_asked = records_->EnsureResultsFile(records_run_id_,
                     {{"kind", "results_header"},
                      {"schema", records::RecordSchemaVersion},
                      {"run", records_run_id_},
                      {"ask", ask}});
 
-                records_run_resumed_ = false;
-                for (auto const& rec : records_->Scan())
-                    if (auto const* k = rec.if_contains("kind");
-                        k && k->is_string() && k->get_string() == "run"
-                        && rec.if_contains("run") && rec.at("run").is_string()
-                        && rec.at("run").as_string() == records_run_id_)
-                    {
-                        // header already on record: this ask was asked before.  The
-                        // recall event narrating THIS session lands after recall runs
-                        // (RecallRecordedPaths knows the counts).
-                        records_run_resumed_ = true;
-                        return;
-                    }
+                // A results file nobody had made means a new ask, so the history is not read
+                // at all.  When the file was there the run header usually is too, but a kill
+                // between the two leaves the file alone, and then the header is still owed.
+                // The recall event narrating a re-ask lands after recall runs
+                // (RecallRecordedPaths knows the counts).
+                records_run_resumed_ = !never_asked && records_->HasRun(records_run_id_);
+                if (records_run_resumed_)
+                    return;
 
                 // the archived system is a JSON document (like the configs): a
                 // structured "system" parts view (variable groups, functions, ...) and
@@ -2866,29 +2857,31 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // syntax appears nowhere (an input/compat format, not an output one).
                 // The encoding is the digest PREIMAGE, so the definition id EQUALS
                 // target_digest and a copied-out file verifies itself (hash .encoding).
-                auto const target_digest_hex = RecordsTargetSystem().ContentDigest().Hex();
-                records_->PutDefinition(
-                    records::SystemEncodingAsJson(RecordsTargetSystem().CanonicalEncodingText(),
-                                                  target_digest_hex,
-                                                  io::SystemPartsJson(RecordsTargetSystem())),
-                    "systems", target_digest_hex);
+                // A system already stored is not rendered again: a sweep solves one target
+                // many times.
+                auto const archive_system = [this](SystemType const& system, std::string const& digest_hex)
+                {
+                    if (records_->HasDefinition(digest_hex, "systems"))
+                        return;
+                    records_->PutDefinition(
+                        records::SystemEncodingAsJson(system.CanonicalEncodingText(), digest_hex,
+                                                      io::SystemPartsJson(system)),
+                        "systems", digest_hex);
+                };
+                std::string const target_digest_hex(ask.at("target").as_string());
+                archive_system(RecordsTargetSystem(), target_digest_hex);
                 // the homotopy ACTUALLY TRACKED is archived too: its exact coefficients
                 // (gamma, start-system constants, blend structure) are what the paths
                 // followed, and for user homotopies (chained solves, the engine driven
                 // directly) the archived encoding is the ONLY complete record -- no
                 // seed can rebuild a homotopy constructed before this solve began.
-                auto const homotopy_digest_hex = Homotopy().ContentDigest().Hex();
-                records_->PutDefinition(
-                    records::SystemEncodingAsJson(Homotopy().CanonicalEncodingText(),
-                                                  homotopy_digest_hex,
-                                                  io::SystemPartsJson(Homotopy())),
-                    "systems", homotopy_digest_hex);
+                archive_system(Homotopy(), std::string(ask.at("homotopy").as_string()));
                 // the settings, reconstructible: the SAME canonical text the digest is over
-                std::string const config_text = CanonicalSettingsText();
-                records_->PutDefinition(
-                    records::ConfigTextAsJson(config_text, std::string(ask.at("config").as_string())),
-                    "configs",
-                    std::string(ask.at("config").as_string()));
+                std::string const config_digest_hex(ask.at("config").as_string());
+                if (!records_->HasDefinition(config_digest_hex, "configs"))
+                    records_->PutDefinition(
+                        records::ConfigTextAsJson(CanonicalSettingsText(), config_digest_hex),
+                        "configs", config_digest_hex);
                 boost::json::object header;
                 header["kind"] = "run";
                 header["schema"] = records::RecordSchemaVersion;

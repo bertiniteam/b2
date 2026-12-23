@@ -322,10 +322,10 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
         "path as it completes (durable, plain-text, see the directory's README.txt) and "
         "consults the records before computing -- an identical ask (same system, settings, "
         "seed) recalls from the records instead of re-tracking, so a crashed solve resumes "
-        "by simply calling solve() again.  Recording is ON BY DEFAULT with no code at all: "
-        "an unattached solver records to the ambient directory (BERTINI_RECORDS_DIR, else "
-        "./bertini_output; the value 'none' switches records off).  record_to chooses the "
-        "directory explicitly and always wins over the ambient resolution.")
+        "by simply calling solve() again.  Recording is opt-in: a solver nobody attached "
+        "records only when bertini.recording(True), bertini.records_dir(path) or the "
+        "BERTINI_RECORDS_DIR environment variable turned recording on for the process.  "
+        "record_to chooses the directory for this solver and always wins over those.")
     .def("records_path",
         +[](AlgoT const& self) -> boost::python::object {
             if (!self.Records())
@@ -357,7 +357,7 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
         "If so the results are a PARTIAL set: paths in flight were abandoned and read "
         "SuccessCode.ExternallyTerminated, paths not yet begun still read NeverStarted, and "
         "every count derived from them describes only what was tracked.  Re-running the same "
-        "solve recalls the finished paths from the records and tracks only the rest.")
+        "solve recalls the finished paths and tracks only the rest, if the solve was recorded.")
     .def("num_paths_never_started",
         +[](AlgoT const& self){ return self.NumPathsNeverStarted(); },
         (boost::python::arg("self")),

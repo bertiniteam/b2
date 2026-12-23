@@ -115,13 +115,15 @@ void ExportRecords()
             "Every record in the run's results file (header line included), each as a "
             "JSON string.  Empty when nothing is recorded for that run.")
         .def("refresh_index", &records::OutputDirectory::RefreshIndex, (arg("self")),
-            "(Re)write INDEX.txt: one line per run.")
+            "(Re)write INDEX.txt: one line per run.  Reads the whole directory; no solve does this.")
         .def("describe", &records::OutputDirectory::Describe, (arg("self")),
             "One human line: how much is here.")
         .def("get_definition", &records::OutputDirectory::GetDefinition, (arg("self"), arg("id")),
             "The stored definition document with the given id (the content of the file under "
             "definitions/), as a string.  Raises RuntimeError if there is no such definition.")
-        .def("has_definition", &records::OutputDirectory::HasDefinition, (arg("self"), arg("id")),
+        .def("has_definition",
+            static_cast<bool (records::OutputDirectory::*)(std::string const&) const>(&records::OutputDirectory::HasDefinition),
+            (arg("self"), arg("id")),
             "Whether a definition with the given id is stored.")
         ;
 

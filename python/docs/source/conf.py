@@ -53,17 +53,16 @@ _override = os.environ.get('BERTINI_BUILD_DIR')
 if _override and _has_pybertini(_override):
     sys.path.insert(0, _override)
 
-# Every solve the docs build runs records under the docs' own (gitignored) build output, never
-# into the docs source, which is sphinx's working directory.  Set here, before anything imports
-# bertini, so it holds for the whole process and for any bertini2 CLI a tutorial starts.  Emptied
-# at every build: records kept from a previous build would RECALL a tutorial's solve instead of
+# A tutorial that turns recording on records under the docs' own (gitignored) build output, never
+# into the docs source, which is sphinx's working directory.  Recording itself is off, as it is
+# for a reader (ADR-0087), whatever the shell running the build says.  Emptied at every build: records kept from a previous build would RECALL a tutorial's solve instead of
 # running it.  Each document additionally gets a fresh folder of its own inside it (see
 # doctest_global_setup).
 import shutil
 _doc_records = os.path.abspath('../build/doctest_records')
 shutil.rmtree(_doc_records, ignore_errors=True)
 os.makedirs(_doc_records, exist_ok=True)
-os.environ['BERTINI_RECORDS_DIR'] = _doc_records
+os.environ.pop('BERTINI_RECORDS_DIR', None)
 
 # -- General configuration ------------------------------------------------
 
@@ -111,11 +110,15 @@ warnings.filterwarnings("ignore", message="FigureCanvasAgg is non-interactive")
 import bertini
 bertini.default_precision(20)
 
-# A fresh records directory for each document, inside the docs build's records folder (set up
-# at the top of conf.py): solves record by design, and a fresh folder per document keeps one
-# tutorial from recalling another's solve.
+# Every document starts as a reader's session does: recording off.  Where it WOULD record is a
+# fresh folder inside the docs build's records folder (set up at the top of conf.py), so a
+# document that turns recording on neither writes into the docs source nor recalls another
+# document's solve.  records_dir(path) would turn recording on, hence the private names.
+import os as _os
 import tempfile as _tempfile
-bertini.records_dir(_tempfile.mkdtemp(prefix="doc_", dir={_doc_records!r}))
+_os.environ.pop("BERTINI_RECORDS_DIR", None)
+bertini.records._switched_off = False
+bertini.records._ambient = _tempfile.mkdtemp(prefix="doc_", dir={_doc_records!r})
 '''
 
 bibtex_bibfiles = ['../../../doc_resources/bertini2.bib']
