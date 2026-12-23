@@ -25,8 +25,11 @@
 //   - FLINT and b2 share one GMP and one MPFR;
 //   - zero-filled memory is an exact zero (what numpy hands a dtype that needs initialization,
 //     so the ADR-0006 crash cannot happen for a FLINT-backed type);
-//   - a complex rectangle of Boost.Interval<double> encloses Arb's evaluation of the same
-//     polynomial, the double interval type's design.
+//   - FLINT's double intervals (double_interval.h) enclose without the processor's rounding
+//     mode being touched: a result is moved outward even when exact, a quotient by an interval
+//     holding zero and an operation that makes a NaN have infinite ends, the conversions to and
+//     from a ball round outward, and a complex rectangle of them encloses Arb's evaluation of
+//     the same polynomial, the double interval type's design.
 
 #define BOOST_TEST_DYN_LINK
 #define BOOST_TEST_MODULE "Bertini 2 FLINT"
@@ -44,7 +47,17 @@
 #include <flint/arb.h>
 #include <flint/acb.h>
 
-#include <boost/numeric/interval.hpp>
+#include <flint/double_interval.h>
+
+// flint.h defines __attribute__ away on a compiler without __GNUC__ (clang-cl), and Boost needs
+// it for dllimport and dllexport in everything included afterwards.
+#ifdef __attribute__
+# undef __attribute__
+#endif
+
+#include <cfenv>
+#include <cmath>
+#include <limits>
 
 #include "bertini2/flint_version.hpp"
 
@@ -186,48 +199,41 @@ BOOST_AUTO_TEST_CASE(a_zero_filled_acb_is_an_exact_zero)
 
 namespace {
 
-using RealInterval = boost::numeric::interval<double>;
-using UnprotectedRealInterval = boost::numeric::interval_lib::unprotect<RealInterval>::type;
-
-// A complex rectangle over a real interval type, by the textbook formulas: every operation is
-// the interval library's, none of the rounding is ours.
-template <typename IntervalT>
+// A complex rectangle of FLINT's double intervals, by the textbook formulas: every operation is
+// FLINT's, none of the rounding is ours.
 struct Rectangle
 {
-    IntervalT re, im;
+    di_t re, im;
 };
 
-template <typename IntervalT>
-Rectangle<IntervalT> operator*(Rectangle<IntervalT> const& a, Rectangle<IntervalT> const& b)
+Rectangle operator*(Rectangle const& a, Rectangle const& b)
 {
-    return {a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re};
+    return {di_fast_sub(di_fast_mul(a.re, b.re), di_fast_mul(a.im, b.im)),
+            di_fast_add(di_fast_mul(a.re, b.im), di_fast_mul(a.im, b.re))};
 }
 
-template <typename IntervalT>
-Rectangle<IntervalT> operator+(Rectangle<IntervalT> const& a, Rectangle<IntervalT> const& b)
+Rectangle operator+(Rectangle const& a, Rectangle const& b)
 {
-    return {a.re + b.re, a.im + b.im};
+    return {di_fast_add(a.re, b.re), di_fast_add(a.im, b.im)};
 }
 
 constexpr int polynomial_degree = 10;
 
 // p(z) = sum_k c_k z^k with c_k = (k+2) + (k+3) i, by Horner's rule.
-template <typename T>
-T horner(T const& z, std::vector<T> const& coefficients)
+Rectangle horner(Rectangle const& z, std::vector<Rectangle> const& coefficients)
 {
-    T acc = coefficients[polynomial_degree];
+    Rectangle acc = coefficients[polynomial_degree];
     for (int k = polynomial_degree - 1; k >= 0; --k)
         acc = acc * z + coefficients[static_cast<std::size_t>(k)];
     return acc;
 }
 
-template <typename IntervalT>
-std::vector<Rectangle<IntervalT>> rectangle_coefficients()
+di_t point(double x)
 {
-    std::vector<Rectangle<IntervalT>> c;
-    for (int k = 0; k <= polynomial_degree; ++k)
-        c.push_back({IntervalT(double(k + 2)), IntervalT(double(k + 3))});
-    return c;
+    di_t p;
+    p.a = x;
+    p.b = x;
+    return p;
 }
 
 const double z_real = 0.7, z_imag = 0.3;
@@ -246,10 +252,9 @@ void acb_horner(acb_t acc, acb_t const z, acb_ptr coefficients, slong bits)
 } // namespace
 
 
-// The Boost rectangle, evaluated with the rounding mode set once for the whole evaluation,
-// encloses Arb's far tighter enclosure of the same polynomial value, and has width: rounding
-// happened in both directions, so the optimizer respected the rounding mode.
-BOOST_AUTO_TEST_CASE(boost_interval_rectangle_encloses_the_arb_evaluation)
+// The rectangle of double intervals encloses Arb's far tighter enclosure of the same polynomial
+// value, has width, and is narrow: FLINT moved each end outward, by a few units in the last place.
+BOOST_AUTO_TEST_CASE(a_rectangle_of_double_intervals_encloses_the_arb_evaluation)
 {
     const slong bits = 256;
     acb_t z, value;
@@ -272,25 +277,145 @@ BOOST_AUTO_TEST_CASE(boost_interval_rectangle_encloses_the_arb_evaluation)
     bounds(acb_realref(value), re_lower, re_upper);
     bounds(acb_imagref(value), im_lower, im_upper);
 
-    Rectangle<UnprotectedRealInterval> rect;
-    {
-        RealInterval::traits_type::rounding rounding_scope;
-        auto coefficients_rect = rectangle_coefficients<UnprotectedRealInterval>();
-        Rectangle<UnprotectedRealInterval> zr{UnprotectedRealInterval(z_real), UnprotectedRealInterval(z_imag)};
-        rect = horner(zr, coefficients_rect);
-    }
+    std::vector<Rectangle> coefficients_rect;
+    for (int k = 0; k <= polynomial_degree; ++k)
+        coefficients_rect.push_back({point(double(k + 2)), point(double(k + 3))});
+    const Rectangle rect = horner(Rectangle{point(z_real), point(z_imag)}, coefficients_rect);
 
     std::cout << "p(z) real part: arb [" << std::setprecision(17) << re_lower << ", " << re_upper
-              << "], boost [" << rect.re.lower() << ", " << rect.re.upper() << "]\n";
-    BOOST_CHECK(rect.re.lower() <= re_lower);
-    BOOST_CHECK(re_upper <= rect.re.upper());
-    BOOST_CHECK(rect.im.lower() <= im_lower);
-    BOOST_CHECK(im_upper <= rect.im.upper());
-    BOOST_CHECK(rect.re.lower() < rect.re.upper());
+              << "], double intervals [" << rect.re.a << ", " << rect.re.b << "]\n";
+    BOOST_CHECK(rect.re.a <= re_lower);
+    BOOST_CHECK(re_upper <= rect.re.b);
+    BOOST_CHECK(rect.im.a <= im_lower);
+    BOOST_CHECK(im_upper <= rect.im.b);
+    BOOST_CHECK(rect.re.a < rect.re.b);
+    BOOST_CHECK(rect.re.b - rect.re.a < 1e-11 * std::abs(re_upper));
+    BOOST_CHECK(rect.im.b - rect.im.a < 1e-11 * std::abs(im_upper));
 
     arf_clear(lo); arf_clear(hi);
     _acb_vec_clear(coefficients, polynomial_degree + 1);
     acb_clear(z); acb_clear(value);
+}
+
+
+// The outward step is taken whether or not the operation rounded, and the rounding mode of the
+// processor is the same after as before: nothing here depends on switching it.
+BOOST_AUTO_TEST_CASE(double_intervals_move_each_end_outward_and_leave_the_rounding_mode_alone)
+{
+    const int mode_before = std::fegetround();
+    const di_t sum = di_fast_add(point(1.5), point(2.25));           // exactly 3.75
+    BOOST_CHECK(sum.a < 3.75);
+    BOOST_CHECK(3.75 < sum.b);
+    BOOST_CHECK(sum.b - sum.a < 1e-14);
+    const di_t product = di_fast_mul(point(1.5), point(2.5));        // exactly 3.75
+    BOOST_CHECK(product.a < 3.75 && 3.75 < product.b);
+    BOOST_CHECK(_di_below(3.75) < 3.75 && 3.75 < _di_above(3.75));
+    BOOST_CHECK(_di_below(0.0) < 0.0 && 0.0 < _di_above(0.0));       // and at zero, by a subnormal
+    BOOST_CHECK(_di_above(0.0) < 1e-300);
+    BOOST_CHECK_EQUAL(std::fegetround(), mode_before);
+    BOOST_CHECK_EQUAL(mode_before, FE_TONEAREST);
+}
+
+
+BOOST_AUTO_TEST_CASE(double_intervals_report_what_they_cannot_bound_with_infinite_ends)
+{
+    const double infinity = std::numeric_limits<double>::infinity();
+    di_t around_zero;
+    around_zero.a = -0.5;
+    around_zero.b = 0.75;
+    const di_t quotient = di_fast_div(point(1.25), around_zero);
+    BOOST_CHECK_EQUAL(quotient.a, -infinity);
+    BOOST_CHECK_EQUAL(quotient.b, infinity);
+
+    di_t zero_on_the_edge;
+    zero_on_the_edge.a = 0.0;
+    zero_on_the_edge.b = 0.75;
+    BOOST_CHECK_EQUAL(di_fast_div(point(1.25), zero_on_the_edge).b, infinity);
+    BOOST_CHECK_EQUAL(di_fast_div(point(1.25), zero_on_the_edge).a, -infinity);
+
+    // an operation whose endpoint arithmetic makes a NaN: the end becomes the infinity on its side
+    BOOST_CHECK_EQUAL(_di_below(std::numeric_limits<double>::quiet_NaN()), -infinity);
+    BOOST_CHECK_EQUAL(_di_above(std::numeric_limits<double>::quiet_NaN()), infinity);
+    di_t everything;
+    everything.a = -infinity;
+    everything.b = infinity;
+    const di_t difference = di_fast_sub(everything, everything);
+    BOOST_CHECK_EQUAL(difference.a, -infinity);
+    BOOST_CHECK_EQUAL(difference.b, infinity);
+    const di_t zero_times_everything = di_fast_mul(point(0.0), everything);
+    BOOST_CHECK(zero_times_everything.a <= 0.0 && 0.0 <= zero_times_everything.b);
+    BOOST_CHECK(!(zero_times_everything.a != zero_times_everything.a));      // no NaN end
+    BOOST_CHECK(!(zero_times_everything.b != zero_times_everything.b));
+
+    // overflow: the upper end is infinite, the lower end still a bound
+    const di_t overflowed = di_fast_mul(point(1.5e200), point(1.5e200));
+    BOOST_CHECK_EQUAL(overflowed.b, infinity);
+    BOOST_CHECK(overflowed.a >= 1e300 && overflowed.a < infinity);
+
+    // underflow: the exact product is positive and below every double; the interval holds it
+    const di_t underflowed = di_fast_mul(point(1.5e-200), point(1.5e-200));
+    BOOST_CHECK(underflowed.a <= 0.0);
+    BOOST_CHECK(underflowed.b > 0.0);
+}
+
+
+BOOST_AUTO_TEST_CASE(a_square_of_a_double_interval_is_not_below_zero)
+{
+    di_t around_zero;
+    around_zero.a = -0.5;
+    around_zero.b = 0.75;
+    const di_t square = di_fast_sqr(around_zero);
+    BOOST_CHECK_EQUAL(square.a, 0.0);
+    BOOST_CHECK(square.b >= 0.5625);
+    const di_t square_of_negative = di_fast_sqr(point(-1.5));
+    BOOST_CHECK(square_of_negative.a > 0.0 && square_of_negative.a < 2.25 && 2.25 < square_of_negative.b);
+}
+
+
+BOOST_AUTO_TEST_CASE(a_ball_and_a_double_interval_convert_outward_and_a_point_exactly)
+{
+    const slong bits = 200;
+    arb_t third, back;
+    arb_init(third); arb_init(back);
+    arb_set_ui(third, 1);
+    arb_div_ui(third, third, 3, bits);                               // a ball around 1/3, no double
+
+    const di_t enclosed = arb_get_di(third);
+    BOOST_CHECK(enclosed.a < enclosed.b);
+    BOOST_CHECK(enclosed.b - enclosed.a < 1e-15);
+    // 3a <= 1 <= 3b, exactly: tripling a double near 1/3 by an exact sum of three
+    arb_t tripled;
+    arb_init(tripled);
+    arb_set_d(tripled, enclosed.a);
+    arb_mul_ui(tripled, tripled, 3, bits);
+    BOOST_CHECK(arb_is_exact(tripled));
+    arb_sub_ui(tripled, tripled, 1, bits);
+    BOOST_CHECK(arb_is_negative(tripled));
+    arb_set_d(tripled, enclosed.b);
+    arb_mul_ui(tripled, tripled, 3, bits);
+    arb_sub_ui(tripled, tripled, 1, bits);
+    BOOST_CHECK(arb_is_positive(tripled));
+
+    // back to a ball: it contains the interval, so the ball we started from too
+    arb_set_di(back, enclosed, bits);
+    BOOST_CHECK(arb_contains(back, third));
+
+    // a double goes to a ball and comes back as the same point
+    arb_set_d(third, 0.1);
+    const di_t point_back = arb_get_di(third);
+    BOOST_CHECK_EQUAL(point_back.a, 0.1);
+    BOOST_CHECK_EQUAL(point_back.b, 0.1);
+    arb_set_di(back, point(0.1), bits);
+    BOOST_CHECK(arb_is_exact(back));
+    BOOST_CHECK(arb_equal(back, third));
+
+    // a ball that is not finite becomes the whole line
+    arb_zero_pm_inf(third);
+    const di_t whole_line = arb_get_di(third);
+    BOOST_CHECK_EQUAL(whole_line.a, -std::numeric_limits<double>::infinity());
+    BOOST_CHECK_EQUAL(whole_line.b, std::numeric_limits<double>::infinity());
+
+    arb_clear(third); arb_clear(back); arb_clear(tripled);
 }
 
 

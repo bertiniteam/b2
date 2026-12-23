@@ -364,10 +364,11 @@ namespace bertini {
      file (one bank per number type), the working precision, and the freshness / frozen-prologue
      flags.  Cheap to allocate; never shared across threads (ADR-0027).
 
-     The interval banks hold nothing until the first interval evaluation, which fills their
-     constants from the exact recipes (so a program never evaluated over intervals pays only for
-     the empty slots).  They are not archived: a loaded memory sizes them and the next interval
-     evaluation fills them, so the archive is the same with and without them.
+     The banks of the two interval families (the multiprecision intervals and the double intervals)
+     are empty until that family is first used: setting an interval input or evaluating over the
+     family sizes its banks, and the first evaluation fills their constants from the exact recipes.
+     A program never evaluated over intervals holds no interval register.  The interval banks are
+     not archived: a loaded memory has none, so the archive is the same with and without them.
      */
     class SLPMemory{
     public:

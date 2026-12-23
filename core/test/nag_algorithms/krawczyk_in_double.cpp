@@ -199,6 +199,42 @@ BOOST_AUTO_TEST_CASE(a_box_around_the_square_root_of_two_holds_exactly_one_root)
     BOOST_CHECK(upper(result.image(0).real()) - lower(result.image(0).real()) < 0.001);
 }
 
+BOOST_AUTO_TEST_CASE(a_real_segment_is_certified_and_its_image_is_real)
+{
+    // a box with no imaginary extent: the root it holds is real.  The image has no imaginary
+    // extent either, exactly, or it could not lie in the box.
+    const System sys = Parse("function f; variable_group x; f = x^2 - 2;");
+    const Vec<complex_iv_dbl> segment = Box({Rect(1.40625, 1.421875, 0.0, 0.0)});
+    const KrawczykResult<complex_iv_dbl> result = Krawczyk(sys, segment);
+    BOOST_CHECK(result.verdict == KrawczykVerdict::UniqueRoot);
+    BOOST_REQUIRE_EQUAL(result.image.size(), 1);
+    BOOST_CHECK(result.image(0).imag() == real_iv_dbl());
+    BOOST_CHECK(HoldsRootOfTwo(lower(result.image(0).real()), upper(result.image(0).real())));
+
+    // x^2 + 1 has no real root: a real segment around 0 is not certified (and may be denied)
+    const System no_real_root = Parse("function f; variable_group x; f = x^2 + 1;");
+    BOOST_CHECK(Krawczyk(no_real_root, Box({Rect(0.5, 0.75, 0.0, 0.0)})).verdict == KrawczykVerdict::NoRoot);
+
+    // two equations, at the real root (2, 1)
+    const System two = Circle_and_hyperbola();
+    const Vec<complex_iv_dbl> real_box = Box({Rect(1.9921875, 2.0078125, 0.0, 0.0), Rect(0.9921875, 1.0078125, 0.0, 0.0)});
+    const KrawczykResult<complex_iv_dbl> at_root = Krawczyk(two, real_box);
+    BOOST_CHECK(at_root.verdict == KrawczykVerdict::UniqueRoot);
+    BOOST_CHECK(at_root.image(0).imag() == real_iv_dbl() && at_root.image(1).imag() == real_iv_dbl());
+}
+
+BOOST_AUTO_TEST_CASE(a_real_multiprecision_box_is_certified_in_double)
+{
+    const System sys = Circle_and_hyperbola();
+    const Vec<complex_iv_mp> real_box = BoxMp({complex_iv_mp(real_iv_mp(real_mp("1.999"), real_mp("2.0015"))),
+                                               complex_iv_mp(real_iv_mp(real_mp("0.9985"), real_mp("1.002")))});
+    const KrawczykResult<complex_iv_mp> result = KrawczykInDouble(sys, real_box);
+    BOOST_CHECK(result.verdict == KrawczykVerdict::UniqueRoot);
+    BOOST_CHECK(contains(real_box(0), result.image(0)) && contains(real_box(1), result.image(1)));
+    BOOST_CHECK(result.image(0).imag() == real_iv_mp(0) && result.image(1).imag() == real_iv_mp(0));
+    BOOST_CHECK(contains(result.image(0), mpq_rational(2)) && contains(result.image(1), mpq_rational(1)));
+}
+
 BOOST_AUTO_TEST_CASE(a_box_away_from_the_roots_holds_none)
 {
     const System sys = Parse("function f; variable_group x; f = x^2 - 2;");
@@ -493,6 +529,45 @@ BOOST_AUTO_TEST_CASE(a_box_too_small_for_double_is_left_undecided_and_multipreci
     BOOST_CHECK(!contains(box(0), in_double.image(0)));
     BOOST_CHECK(contains(in_double.image(0), box(0)) || overlaps(in_double.image(0), box(0)));    // the root is in both
 
+    BOOST_CHECK(Krawczyk(sys, box).verdict == KrawczykVerdict::UniqueRoot);
+}
+
+BOOST_AUTO_TEST_CASE(an_image_in_the_rounded_box_but_not_in_the_box_asked_about_is_undecided)
+{
+    // The answer of KrawczykInDouble is about the box asked about, X, and the double test is of X'
+    // rounded outward from it.  When the image lies in X' and not in X, the double test certifies X'
+    // and nothing follows about X; the verdict is Undecided.  (Here X does hold the root, so a
+    // UniqueRoot would happen to be true; the rule does not depend on that.)
+    //
+    // f = x - 1/3: Y = 1 and 1 - Y J = 0 exactly, so the image is the enclosure of 1/3, a few units
+    // in the last place wide, nearly whatever the box.  Look for a double u above 1/3 such that the
+    // image of X', the rounding of X = [u - 2^-46, u - 10^-20], has its upper end exactly at u: X'
+    // reaches u, the image does too, and X stops 10^-20 short of it.
+    const System sys = Parse("function f; variable_group x; f = x - 1/3;");
+    const double third = 1.0 / 3.0;
+    double u = std::nextafter(third, 1.0);
+    bool found = false;
+    Vec<complex_iv_mp> box(1);
+    for (int step = 0; step < 64 && !found; ++step, u = std::nextafter(u, 1.0))
+    {
+        const real_mp upper_end = real_mp(u) - real_mp("1e-20");
+        box(0) = complex_iv_mp(real_iv_mp(real_mp(u - std::ldexp(1.0, -46)), upper_end));
+        const complex_iv_dbl rounded(box(0));
+        if (upper(rounded.real()) != u)
+            continue;                                   // the ball reached past u: not this u
+        const KrawczykResult<complex_iv_dbl> of_rounded = Krawczyk(sys, Box({rounded}));
+        if (of_rounded.verdict == KrawczykVerdict::UniqueRoot && upper(of_rounded.image(0).real()) == u)
+            found = true;
+    }
+    BOOST_REQUIRE_MESSAGE(found, "no double above 1/3 within 64 units in the last place has an image ending exactly at it");
+
+    const KrawczykResult<complex_iv_mp> result = KrawczykInDouble(sys, box);
+    BOOST_CHECK(result.verdict == KrawczykVerdict::Undecided);
+    BOOST_REQUIRE_EQUAL(result.image.size(), 1);
+    BOOST_CHECK(!contains(box(0), result.image(0)));
+    BOOST_CHECK(contains(result.image(0), mpq_rational(1, 3)));
+    BOOST_CHECK(contains(box(0), mpq_rational(1, 3)));
+    // multiprecision decides the same box
     BOOST_CHECK(Krawczyk(sys, box).verdict == KrawczykVerdict::UniqueRoot);
 }
 

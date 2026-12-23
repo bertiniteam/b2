@@ -321,6 +321,32 @@ BOOST_AUTO_TEST_CASE(a_box_that_is_not_finite_gives_values_that_are_not_finite)
 }
 
 
+BOOST_AUTO_TEST_CASE(a_real_box_through_a_system_with_real_coefficients_stays_exactly_real)
+{
+    // sums, products, quotients and powers of rectangles on the real axis are on the real axis,
+    // exactly: this is what lets a root be certified real in double arithmetic
+    const System sys = Parse("function f, g; variable_group x, y; "
+                             "f = x^3*y - 7/5*x*y^2 + 2/3; "
+                             "g = (x^2 + y)/(y - 3) - x*y + 1/7;");
+    Vec<complex_iv_dbl> X(2);
+    X << complex_iv_dbl(real_iv_dbl(1.234375, 1.265625)), complex_iv_dbl(real_iv_dbl(-0.890625, -0.859375));
+    const Vec<complex_iv_dbl> F = sys.Eval(X);
+    const Mat<complex_iv_dbl> J = sys.Jacobian(X);
+    for (Eigen::Index i = 0; i < 2; ++i)
+    {
+        BOOST_CHECK(F(i).imag() == real_iv_dbl());
+        BOOST_CHECK(is_finite(F(i)) && !is_exact(F(i).real()));
+        for (Eigen::Index j = 0; j < 2; ++j)
+            BOOST_CHECK(J(i, j).imag() == real_iv_dbl());
+    }
+    // and with one complex coefficient it does not
+    const System complex_coefficient = Parse("function f; variable_group x; f = x^2 + (1 + 2*I)*x;");
+    Vec<complex_iv_dbl> one(1);
+    one << complex_iv_dbl(real_iv_dbl(1.234375, 1.265625));
+    BOOST_CHECK(!contains(complex_coefficient.Eval(one)(0).imag(), 0.0));
+}
+
+
 // ---- constants are enclosed, never rounded ----
 
 BOOST_AUTO_TEST_CASE(a_rational_constant_is_enclosed)

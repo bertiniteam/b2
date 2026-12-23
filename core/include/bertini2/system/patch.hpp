@@ -687,11 +687,13 @@ namespace bertini {
             ar & std::get<1>(coefficients_working_);
             ar & variable_group_sizes_;
 
-            // The interval copy is derived from the highest-precision coefficients and is not
-            // archived: a loaded patch makes it again at its first evaluation over intervals.
+            // The interval copies are derived from the highest-precision coefficients and are not
+            // archived: a loaded patch makes each again at its first evaluation over that family.
             if (Archive::is_loading::value)
+            {
                 std::get<2>(coefficients_working_).clear();
                 std::get<3>(coefficients_working_).clear();
+            }
 
         }
 

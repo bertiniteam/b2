@@ -189,8 +189,6 @@ inline void RequireCertifiableSystem(System const& S, Eigen::Index box_size)
     }
 }
 
-/// \brief Whether every coordinate of \p box is finite.
-/// \param box the box.
 /// \brief Whether the interval family of \p IntervalT has operations with a branch cut at all.
 ///
 /// The double intervals have none: no logarithm, root, general power or inverse trigonometric
@@ -218,6 +216,8 @@ void RequireEvaluableSystem(System const& S)
         (void)S;
 }
 
+/// \brief Whether every coordinate of \p box is finite.
+/// \param box the box.
 template <typename IntervalT>
 bool AllFinite(Vec<IntervalT> const& box)
 {

@@ -457,6 +457,118 @@ BOOST_AUTO_TEST_CASE(an_interval_with_an_infinite_end_keeps_enclosing)
 }
 
 
+// ---- the point zero is exact ----
+
+BOOST_AUTO_TEST_CASE(sums_and_differences_with_the_point_zero_are_the_other_operand)
+{
+    Doubles draw(1009);
+    const real_iv_dbl zero, negative_zero(-0.0);
+    for (int trial = 0; trial < 200; ++trial)
+    {
+        const real_iv_dbl x = draw.Interval();
+        BOOST_REQUIRE(identical(x + zero, x));
+        BOOST_REQUIRE(identical(zero + x, x));
+        BOOST_REQUIRE(identical(x - zero, x));
+        BOOST_REQUIRE(identical(zero - x, -x));
+        BOOST_REQUIRE(identical(x + negative_zero, x));
+        real_iv_dbl compound = x;
+        compound += zero;
+        BOOST_REQUIRE(identical(compound, x));
+        compound -= zero;
+        BOOST_REQUIRE(identical(compound, x));
+        real_iv_dbl out;
+        AddInPlace(out, zero, x);
+        BOOST_REQUIRE(identical(out, x));
+        SubtractInPlace(out, zero, x);
+        BOOST_REQUIRE(identical(out, -x));
+    }
+    BOOST_CHECK(identical(zero + zero, zero));
+    BOOST_CHECK(identical(zero - zero, zero));
+    const real_iv_dbl half_line(2.5, infinity);
+    BOOST_CHECK(identical(half_line + zero, half_line));
+    // an interval that holds zero and is not the point zero is no identity
+    const real_iv_dbl around_zero(-0.5, 0.75), x(1.25, 2.5);
+    BOOST_CHECK(!identical(x + around_zero, x));
+    BOOST_CHECK(!identical(x + real_iv_dbl(0.0, 0.0625), x));
+}
+
+BOOST_AUTO_TEST_CASE(products_quotients_squares_and_roots_of_the_point_zero_are_the_point_zero)
+{
+    Doubles draw(2003);
+    const real_iv_dbl zero, negative_zero(-0.0);
+    for (int trial = 0; trial < 200; ++trial)
+    {
+        const real_iv_dbl x = draw.Interval();
+        BOOST_REQUIRE((x * zero) == zero);
+        BOOST_REQUIRE((zero * x) == zero);
+        BOOST_REQUIRE((negative_zero * x) == zero);
+        real_iv_dbl compound = x;
+        compound *= zero;
+        BOOST_REQUIRE(compound == zero);
+        real_iv_dbl out;
+        MultiplyInPlace(out, x, zero);
+        BOOST_REQUIRE(out == zero);
+        if (!contains(x, 0.0))
+        {
+            BOOST_REQUIRE((zero / x) == zero);
+            DivideInPlace(out, zero, x);
+            BOOST_REQUIRE(out == zero);
+        }
+        else
+            BOOST_REQUIRE(!is_finite(zero / x));                     // zero over an interval holding zero proves nothing
+    }
+    BOOST_CHECK(sqr(zero) == zero);
+    BOOST_CHECK(sqrt(zero) == zero);
+    BOOST_CHECK(abs(zero) == zero);
+    BOOST_CHECK(abs(complex_iv_dbl()) == zero);
+    BOOST_CHECK((zero * zero) == zero);
+    BOOST_CHECK(pow(zero, 3) == zero);
+    BOOST_CHECK(!is_finite(zero / zero));
+
+    // the point zero times an interval that is not finite is left to FLINT: it holds zero and is not claimed exact
+    const real_iv_dbl half_line(2.5, infinity), everything(-infinity, infinity);
+    BOOST_CHECK(contains(zero * half_line, 0.0));
+    BOOST_CHECK(contains(zero * everything, 0.0));
+    BOOST_CHECK((zero / half_line) == zero);                         // every point of the divisor is finite and not zero
+
+    // an interval that holds zero and is not the point zero is no identity: the product has width
+    const real_iv_dbl x(1.25, 2.5);
+    BOOST_CHECK(!((x * real_iv_dbl(0.0, 0.0625)) == zero));
+    BOOST_CHECK(!is_exact(x * real_iv_dbl(-0.0625, 0.0625)));
+}
+
+BOOST_AUTO_TEST_CASE(rectangles_on_the_real_axis_stay_on_it)
+{
+    Doubles draw(3001, 6);
+    const real_iv_dbl zero;
+    for (int trial = 0; trial < 300; ++trial)
+    {
+        const complex_iv_dbl a(draw.Interval()), b(draw.Interval()), c(draw.Interval());
+        BOOST_REQUIRE((a * b).imag() == zero);
+        BOOST_REQUIRE((a + b).imag() == zero);
+        BOOST_REQUIRE((a - b).imag() == zero);
+        BOOST_REQUIRE((a * b + c).imag() == zero);
+        BOOST_REQUIRE(pow(a, 5).imag() == zero);
+        if (!contains(b.real(), 0.0))
+            BOOST_REQUIRE((a / b).imag() == zero);
+        // the real part is the real product: nothing was widened by the zeros beside it
+        BOOST_REQUIRE(identical((a * b).real(), a.real() * b.real()));
+    }
+    // a purely imaginary rectangle squared is on the real axis
+    const complex_iv_dbl on_the_imaginary_axis(zero, real_iv_dbl(1.25, 2.5));
+    BOOST_CHECK((on_the_imaginary_axis * on_the_imaginary_axis).imag() == zero);
+    BOOST_CHECK(upper((on_the_imaginary_axis * on_the_imaginary_axis).real()) < 0.0);
+
+    Mat<complex_iv_dbl> A(2, 2), B(2, 2);
+    A << complex_iv_dbl(real_iv_dbl(1.25, 1.5)), complex_iv_dbl(2), complex_iv_dbl(real_iv_dbl(-3.5, -3.25)), complex_iv_dbl(4);
+    B << complex_iv_dbl(0), complex_iv_dbl(1), complex_iv_dbl(real_iv_dbl(5.0, 5.25)), complex_iv_dbl(-2);
+    const Mat<complex_iv_dbl> AB = MatrixProduct(A, B);
+    for (Eigen::Index i = 0; i < 2; ++i)
+        for (Eigen::Index j = 0; j < 2; ++j)
+            BOOST_CHECK(AB(i, j).imag() == zero);
+}
+
+
 // ---- the square root and the moduli ----
 
 BOOST_AUTO_TEST_CASE(a_square_root_contains_the_roots_of_both_ends)

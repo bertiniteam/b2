@@ -39,8 +39,17 @@ tightest interval, even when the operands are exact.
 
 What is ours: the complex rectangle, by the textbook formulas, every step of which is one of the
 real operations above; the comparisons and set queries, which read endpoints and round nothing;
-and the square root, which is the processor's correctly rounded square root of each endpoint moved
-outward by FLINT's `_di_below` and `_di_above`.
+the square root, which is the processor's correctly rounded square root of each endpoint moved
+outward by FLINT's `_di_below` and `_di_above`; and the identities with the point zero.
+
+**The point zero is exact.**  A sum with the point zero is the other operand; a product of the
+point zero with a finite interval, a quotient of it by an interval clear of zero, its square and
+its square root are the point zero.  Those are identities, not computations, so nothing is
+rounded and nothing is moved outward (FLINT, which moves every result outward, would return an
+interval a subnormal wide around zero).  This is what keeps a real box real: the imaginary part
+of a product of rectangles on the real axis is `x * 0 + 0 * y`, exactly zero, so a system with
+real coefficients evaluated over real intervals has enclosures on the real axis, and a root can
+be certified real.
 
 **Enclosure.**  Every result contains the exact result of the operation applied to every point of
 its operands.  An interval with an infinite endpoint is how a result that could not be bounded is
@@ -116,6 +125,60 @@ namespace interval_detail {
         }
         else
             return static_cast<unsigned long long>(n) <= two_to_53;
+    }
+
+    /// \brief Whether the interval is the single point zero (of either sign).
+    inline bool IsPointZero(di_t const& x) { return x.a == 0.0 && x.b == 0.0; }
+
+    /// \brief Whether both ends are finite.
+    inline bool BothEndsFinite(di_t const& x) { return std::isfinite(x.a) && std::isfinite(x.b); }
+
+    /// \brief The single point zero.
+    inline di_t PointZero()
+    {
+        di_t zero;
+        zero.a = 0.0;
+        zero.b = 0.0;
+        return zero;
+    }
+
+    /// \brief A sum: FLINT's, except that a sum with the point zero is the other operand, exactly.
+    inline di_t Sum(di_t const& x, di_t const& y)
+    {
+        if (IsPointZero(x)) return y;
+        if (IsPointZero(y)) return x;
+        return di_fast_add(x, y);
+    }
+
+    /// \brief A difference: FLINT's, except that `x - 0` is `x` and `0 - y` is `-y`, exactly.
+    inline di_t Difference(di_t const& x, di_t const& y)
+    {
+        if (IsPointZero(y)) return x;
+        if (IsPointZero(x)) return di_neg(y);
+        return di_fast_sub(x, y);
+    }
+
+    /// \brief A product: FLINT's, except that the point zero times a finite interval is the point zero, exactly.
+    inline di_t Product(di_t const& x, di_t const& y)
+    {
+        if ((IsPointZero(x) && BothEndsFinite(y)) || (IsPointZero(y) && BothEndsFinite(x)))
+            return PointZero();
+        return di_fast_mul(x, y);
+    }
+
+    /// \brief A quotient: FLINT's, except that the point zero over an interval clear of zero is the point zero, exactly.
+    inline di_t Quotient(di_t const& x, di_t const& y)
+    {
+        if (IsPointZero(x) && (y.a > 0.0 || y.b < 0.0))
+            return PointZero();
+        return di_fast_div(x, y);
+    }
+
+    /// \brief A square: FLINT's, except that the square of the point zero is the point zero, exactly.
+    inline di_t SquareOf(di_t const& x)
+    {
+        if (IsPointZero(x)) return PointZero();
+        return di_fast_sqr(x);
     }
 
     /// \brief The whole real line: the interval that proves nothing.
@@ -219,19 +282,19 @@ public:
     /// \brief Add an interval to this one.
     /// \param other the interval to add.
     /// \return this interval.
-    real_iv_dbl& operator+=(real_iv_dbl const& other) { value_ = di_fast_add(value_, other.value_); return *this; }
+    real_iv_dbl& operator+=(real_iv_dbl const& other) { value_ = interval_detail::Sum(value_, other.value_); return *this; }
     /// \brief Subtract an interval from this one.
     /// \param other the interval to subtract.
     /// \return this interval.
-    real_iv_dbl& operator-=(real_iv_dbl const& other) { value_ = di_fast_sub(value_, other.value_); return *this; }
+    real_iv_dbl& operator-=(real_iv_dbl const& other) { value_ = interval_detail::Difference(value_, other.value_); return *this; }
     /// \brief Multiply this interval by another.
     /// \param other the interval to multiply by.
     /// \return this interval.
-    real_iv_dbl& operator*=(real_iv_dbl const& other) { value_ = di_fast_mul(value_, other.value_); return *this; }
+    real_iv_dbl& operator*=(real_iv_dbl const& other) { value_ = interval_detail::Product(value_, other.value_); return *this; }
     /// \brief Divide this interval by another.  A divisor that holds zero gives the whole real line.
     /// \param other the interval to divide by.
     /// \return this interval.
-    real_iv_dbl& operator/=(real_iv_dbl const& other) { value_ = di_fast_div(value_, other.value_); return *this; }
+    real_iv_dbl& operator/=(real_iv_dbl const& other) { value_ = interval_detail::Quotient(value_, other.value_); return *this; }
 
 private:
     di_t value_;  ///< The endpoints: a at most b, neither NaN.
@@ -351,31 +414,31 @@ inline void Precision(complex_iv_dbl const&, unsigned digits)
 // ---- in-place arithmetic: `out` may be an operand ----
 
 /// \brief `out = a + b`.
-inline void AddInPlace(real_iv_dbl& out, real_iv_dbl const& a, real_iv_dbl const& b) { out = real_iv_dbl::FromDi(di_fast_add(a.di(), b.di())); }
+inline void AddInPlace(real_iv_dbl& out, real_iv_dbl const& a, real_iv_dbl const& b) { out = real_iv_dbl::FromDi(interval_detail::Sum(a.di(), b.di())); }
 /// \brief `out = a - b`.
-inline void SubtractInPlace(real_iv_dbl& out, real_iv_dbl const& a, real_iv_dbl const& b) { out = real_iv_dbl::FromDi(di_fast_sub(a.di(), b.di())); }
+inline void SubtractInPlace(real_iv_dbl& out, real_iv_dbl const& a, real_iv_dbl const& b) { out = real_iv_dbl::FromDi(interval_detail::Difference(a.di(), b.di())); }
 /// \brief `out = a * b`.
-inline void MultiplyInPlace(real_iv_dbl& out, real_iv_dbl const& a, real_iv_dbl const& b) { out = real_iv_dbl::FromDi(di_fast_mul(a.di(), b.di())); }
+inline void MultiplyInPlace(real_iv_dbl& out, real_iv_dbl const& a, real_iv_dbl const& b) { out = real_iv_dbl::FromDi(interval_detail::Product(a.di(), b.di())); }
 /// \brief `out = a / b`.  A divisor that holds zero gives the whole real line.
-inline void DivideInPlace(real_iv_dbl& out, real_iv_dbl const& a, real_iv_dbl const& b) { out = real_iv_dbl::FromDi(di_fast_div(a.di(), b.di())); }
+inline void DivideInPlace(real_iv_dbl& out, real_iv_dbl const& a, real_iv_dbl const& b) { out = real_iv_dbl::FromDi(interval_detail::Quotient(a.di(), b.di())); }
 /// \brief `out = -a`, exactly.
 inline void NegateInPlace(real_iv_dbl& out, real_iv_dbl const& a) { out = real_iv_dbl::FromDi(di_neg(a.di())); }
 
 /// \brief Sum of two intervals.
-inline real_iv_dbl operator+(real_iv_dbl const& a, real_iv_dbl const& b) { return real_iv_dbl::FromDi(di_fast_add(a.di(), b.di())); }
+inline real_iv_dbl operator+(real_iv_dbl const& a, real_iv_dbl const& b) { return real_iv_dbl::FromDi(interval_detail::Sum(a.di(), b.di())); }
 /// \brief Difference of two intervals.
-inline real_iv_dbl operator-(real_iv_dbl const& a, real_iv_dbl const& b) { return real_iv_dbl::FromDi(di_fast_sub(a.di(), b.di())); }
+inline real_iv_dbl operator-(real_iv_dbl const& a, real_iv_dbl const& b) { return real_iv_dbl::FromDi(interval_detail::Difference(a.di(), b.di())); }
 /// \brief Product of two intervals.
-inline real_iv_dbl operator*(real_iv_dbl const& a, real_iv_dbl const& b) { return real_iv_dbl::FromDi(di_fast_mul(a.di(), b.di())); }
+inline real_iv_dbl operator*(real_iv_dbl const& a, real_iv_dbl const& b) { return real_iv_dbl::FromDi(interval_detail::Product(a.di(), b.di())); }
 /// \brief Quotient of two intervals.  A divisor that holds zero gives the whole real line.
-inline real_iv_dbl operator/(real_iv_dbl const& a, real_iv_dbl const& b) { return real_iv_dbl::FromDi(di_fast_div(a.di(), b.di())); }
+inline real_iv_dbl operator/(real_iv_dbl const& a, real_iv_dbl const& b) { return real_iv_dbl::FromDi(interval_detail::Quotient(a.di(), b.di())); }
 /// \brief The negative of an interval, exactly.
 inline real_iv_dbl operator-(real_iv_dbl const& a) { return real_iv_dbl::FromDi(di_neg(a.di())); }
 
 /// \brief The squares of the points of an interval (FLINT's `di_fast_sqr`): never below zero, and tighter than `x * x`.
 /// \param x the interval.
 /// \return an interval containing every square.
-inline real_iv_dbl sqr(real_iv_dbl const& x) { return real_iv_dbl::FromDi(di_fast_sqr(x.di())); }
+inline real_iv_dbl sqr(real_iv_dbl const& x) { return real_iv_dbl::FromDi(interval_detail::SquareOf(x.di())); }
 
 
 /// \brief Sum of two rectangles.
@@ -475,6 +538,8 @@ inline real_iv_dbl sqrt(real_iv_dbl const& x)
 {
     if (x.di().a < 0.0)
         return real_iv_dbl::FromDi(interval_detail::EverythingDi());
+    if (interval_detail::IsPointZero(x.di()))
+        return x;                       // the root of zero is zero, exactly
     di_t result;
     result.a = std::max(0.0, _di_below(std::sqrt(x.di().a)));
     result.b = _di_above(std::sqrt(x.di().b));
@@ -508,7 +573,7 @@ to zero where FLINT's outward step took it just below.
 */
 inline real_iv_dbl abs(complex_iv_dbl const& z)
 {
-    di_t sum_of_squares = di_fast_add(di_fast_sqr(z.real().di()), di_fast_sqr(z.imag().di()));
+    di_t sum_of_squares = interval_detail::Sum(interval_detail::SquareOf(z.real().di()), interval_detail::SquareOf(z.imag().di()));
     if (sum_of_squares.a < 0.0)
         sum_of_squares.a = 0.0;
     return sqrt(real_iv_dbl::FromDi(sum_of_squares));
