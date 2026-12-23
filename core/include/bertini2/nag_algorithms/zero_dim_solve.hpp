@@ -29,6 +29,7 @@
 
 #include "bertini2/num_traits.hpp"
 #include "bertini2/eigen_extensions.hpp"   // bertini::IsDistinct (issues #302, #304)
+#include "bertini2/linalg/singular_values.hpp"
 
 #include "bertini2/detail/visitable.hpp"
 #include "bertini2/tracking.hpp"
@@ -2365,7 +2366,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \brief The singular values of the system's Jacobian at an endpoint, largest first.
 
             The spectrum behind `EndpointSpectralConditionNumber`, kept whole: it is what a caller
-            needs to read a numerical rank at a tolerance of its own choosing (b2#409).
+            needs to read a numerical rank at a tolerance of its own choosing (b2#409).  It is computed
+            at the endpoint's precision: in hardware double for an endpoint at DoublePrecision() digits,
+            and otherwise by linalg::SingularValues at the endpoint's own precision.
 
             \param sys The (homogenized, patched) system whose Jacobian to measure; its precision
                        must already match the endpoint's.
@@ -2374,8 +2377,35 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             static Vec<NumErrorT> EndpointSingularValues(SystemType const& sys, Vec<BaseComplexT> const& endpoint)
             {
-                const auto J = sys.Jacobian(endpoint);
-                const auto sv = Eigen::JacobiSVD<Mat<BaseComplexT>>(J).singularValues();
+                // An endpoint the endgame finished in double precision (an adaptive solve's double lane
+                // hands it back as complex_mp at DoublePrecision() digits) is measured in hardware double:
+                // the values differ from a 16-digit multiprecision SVD's at the level of roundoff, and it is
+                // about 180 times faster.  A higher-precision endpoint is measured at
+                // its own precision, by an SVD that allocates nothing per operation.
+                if constexpr (std::is_same<BaseComplexT, complex_dbl>::value)
+                    return SingularValuesAsNumErrorT(linalg::SingularValues<complex_dbl>().Compute(sys.Jacobian(endpoint)));
+                else
+                {
+                    if (endpoint.size() > 0 && Precision(endpoint) <= DoublePrecision())
+                    {
+                        Vec<complex_dbl> endpoint_dbl(endpoint.size());
+                        for (Eigen::Index i = 0; i < endpoint.size(); ++i)
+                            endpoint_dbl(i) = complex_dbl(endpoint(i));
+                        return SingularValuesAsNumErrorT(linalg::SingularValues<complex_dbl>().Compute(sys.Jacobian(endpoint_dbl)));
+                    }
+                    return SingularValuesAsNumErrorT(linalg::SingularValues<complex_mp>().Compute(sys.Jacobian(endpoint)));
+                }
+            }
+
+            /**
+            \brief Singular values converted to NumErrorT, in the order given.
+            \tparam RealT The real type they are held in.
+            \param sv The singular values.
+            \return The same values as NumErrorT.
+            */
+            template<typename RealT>
+            static Vec<NumErrorT> SingularValuesAsNumErrorT(Vec<RealT> const& sv)
+            {
                 Vec<NumErrorT> out(sv.size());
                 for (Eigen::Index i = 0; i < sv.size(); ++i)
                     out(i) = static_cast<NumErrorT>(sv(i));
