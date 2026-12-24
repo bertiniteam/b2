@@ -600,8 +600,11 @@ jobs:
       # intel, so without runner.arch the two share one namespace.  ccache hashes the compiler
       # and its target, so a cross-arch entry can never be used -- it just occupies the 400M
       # budget and evicts the entries that could have been.
-      - name: Cache ccache (bertini2 compile)
-        uses: actions/cache@v5
+      # Restored here and saved right after cibuildwheel, not in actions/cache's post step, which a
+      # failed job skips: the macOS 3.14 job runs the C++ tests after its wheel, and a failed C++ test
+      # must not throw away what the wheel compiled (ADR-0097).
+      - name: Restore ccache (bertini2 compile)
+        uses: actions/cache/restore@v5
         with:
           path: .ccache
           key: ccache-wheels-${{ runner.os }}-${{ runner.arch }}-${{ matrix.label }}-${{ github.sha }}
@@ -774,6 +777,13 @@ jobs:
             cd {project} &&
             python tools/check_macos_wheel_bundles.py &&
             python -m pytest python/test/ -rs -v
+
+      - name: Save ccache (bertini2 compile)
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v5
+        with:
+          path: .ccache
+          key: ccache-wheels-${{ runner.os }}-${{ runner.arch }}-${{ matrix.label }}-${{ github.sha }}
 
       - name: ccache size (cold run = grows from nothing; warm run = hits)
         if: always()
