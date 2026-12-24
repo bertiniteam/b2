@@ -121,6 +121,9 @@ jobs:
           # as BERTINI2_VERSION, so a build in a container or a shallow checkout agrees with it.
           BERTINI2_VERSION=$(python3 tools/b2_version.py)
           echo "::notice::bertini2 version $BERTINI2_VERSION"
+          # VERSION must move past a release once the release is out, or every later build sorts
+          # below it (ADR-0101).  Fails, saying so, on any run of a commit past the release's tag.
+          python3 tools/b2_version.py --check || { echo "::error::$(python3 tools/b2_version.py --check)"; exit 1; }
           {
             echo "boost=$BOOST_VERSION"
             echo "eigen=$EIGEN_VERSION"

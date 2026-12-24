@@ -24,7 +24,8 @@ clone), in order:
 ``nogit`` says the build's place along develop is unknown; PEP 440 has no way to say that in the
 public part, so the dev number is ``VERSION``'s own.
 
-Run as a script, it prints the version (``--release`` prints ``VERSION``'s content).  As a
+Run as a script, it prints the version (``--release`` prints ``VERSION``'s content; ``--check``
+fails when ``VERSION`` still names a release this commit is already past).  As a
 scikit-build-core metadata provider (``[[tool.dynamic-metadata]]`` with
 ``provider = { path = "tools", module = "b2_version" }`` in ``pyproject.toml``) it gives the wheel's
 version.
@@ -119,6 +120,31 @@ def from_archive(root=ROOT):
     return '{}.dev{}+nogit.g{}'.format(public, start, match.group(1)[:9])
 
 
+def released_already(root=ROOT):
+    """The release tag ``vX.Y.Z`` this commit is past, if ``VERSION`` still names that release.
+
+    After a release, ``VERSION`` moves to the next one; until it does, every later build reads
+    ``X.Y.Z.devN``, which sorts below the ``X.Y.Z`` already out.  This says when that has happened:
+    the tag of ``VERSION``'s release exists and is an ancestor of this commit, but not this commit.
+    None when it has not, or git cannot say.
+    """
+    root = Path(root)
+    if not (root / '.git').exists():
+        return None
+    public, _ = split(release(root))
+    tag = 'v' + public
+    tagged = _git(root, 'rev-parse', '-q', '--verify', 'refs/tags/' + tag + '^{commit}')
+    head = _git(root, 'rev-parse', 'HEAD')
+    if not tagged or not head or tagged == head:
+        return None
+    try:
+        past = subprocess.run(['git', '-C', str(root), 'merge-base', '--is-ancestor', tagged, head],
+                              capture_output=True, timeout=30).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return tag if past else None
+
+
 def version(root=ROOT):
     """This build's version; see the module's description for the rule."""
     stated = os.environ.get('BERTINI2_VERSION', '').strip()
@@ -141,4 +167,11 @@ def dynamic_metadata(settings=None, project=None):
 
 
 if __name__ == '__main__':
+    if '--check' in sys.argv[1:]:
+        tag = released_already()
+        if tag:
+            print('VERSION still names {}, which was released as {}: move VERSION to the next release '
+                  '(ADR-0101), or every build from here on sorts below it.'.format(release(), tag))
+            sys.exit(1)
+        sys.exit(0)
     print(release() if '--release' in sys.argv[1:] else version())
