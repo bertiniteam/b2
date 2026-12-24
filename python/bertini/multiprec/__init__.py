@@ -29,12 +29,24 @@ Numeric types exposed are
 * int_mp (Boost.Multiprecision mpz)
 * rational_mp (Boost.Multiprecision.mpq)
 
-This namespace also includes the mathematical operators, like `cos`, etc.
+For the elementary functions of these numbers use numpy: ``np.sin(real_mp('0.5'))`` keeps every
+digit, gives a ``real_mp`` for a ``real_mp``, and works on arrays (ADR-0105).  The names ``sin``,
+``exp`` and the rest build expressions in bertini, so they are not numeric functions here.
 """
+
+import types as _types
 
 from bertini._pybertini import multiprec as _pybmp
 
 from bertini._pybertini.multiprec import *
+
+# The bound scalar functions of these names, kept for bertini's own use and its tests, out of the
+# public namespace: they give a complex_mp for a real_mp (sin(real_mp('0.5')) is complex), numpy's
+# loops do not, and a public multiprec.sin beside the symbolic bertini.sin would be one name with
+# two meanings, which ADR-0105 rules out.
+_ELEMENTARY = ('sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'sinh', 'cosh', 'tanh',
+               'asinh', 'acosh', 'atanh', 'exp', 'log', 'sqrt')
+_elementary = _types.SimpleNamespace(**{_n: globals().pop(_n) for _n in _ELEMENTARY})
 
 # (no Vector helper: eigenpy makes the mp number types work as numpy dtypes directly, so a plain
 # numpy array -- e.g. np.zeros(n, dtype=bertini.complex_mp) -- is the vector.  numpy ufuncs

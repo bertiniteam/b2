@@ -450,26 +450,34 @@ BOOST_AUTO_TEST_CASE(degree_visits_each_shared_subexpression_once)
     BOOST_CHECK_EQUAL(total_degree, levels + 1);
 }
 
-// A node's degree record answers every variable it does not mention with one value, and that
-// value is not always 0: a power with a negative constant exponent is not a polynomial, so it
-// reports -1 in every variable, including ones it does not contain -- and so does a sum or
-// product over it.  The record must keep that answer, not assume 0.
-BOOST_AUTO_TEST_CASE(an_unmentioned_variable_gets_the_degree_rules_answer)
+// A negative power is not a polynomial in a variable of its base, and is a constant (degree 0) in
+// any other variable, as sin(x) and x^(1/2) are; a sum or product over it answers accordingly.
+BOOST_AUTO_TEST_CASE(a_negative_power_is_constant_in_the_variables_it_does_not_contain)
 {
     Var x = Variable::Make("x"), y = Variable::Make("y"), z = Variable::Make("z");
     auto inverse_square = pow(x, Integer::Make(-2));      // an integer power (#639), as pow(x, -2)
     BOOST_CHECK(std::dynamic_pointer_cast<bertini::node::IntegerPowerOperator>(inverse_square));
-    BOOST_CHECK_EQUAL(pow(x, -2)->Degree(z), -1);       // the same node, whichever way it is made
     BOOST_CHECK_EQUAL(inverse_square->Degree(x), -1);
-    BOOST_CHECK_EQUAL(inverse_square->Degree(z), -1);     // z is not in it
+    BOOST_CHECK_EQUAL(inverse_square->Degree(z), 0);      // z is not in it
+    BOOST_CHECK_EQUAL(pow(x, -2)->Degree(z), 0);          // the same node, whichever way it is made
     auto md = inverse_square->MultiDegree(VariableGroup{x, y, z});
     BOOST_CHECK_EQUAL(md[0], -1);
-    BOOST_CHECK_EQUAL(md[1], -1);
-    BOOST_CHECK_EQUAL(md[2], -1);
+    BOOST_CHECK_EQUAL(md[1], 0);
+    BOOST_CHECK_EQUAL(md[2], 0);
+    BOOST_CHECK_EQUAL(inverse_square->Degree(VariableGroup{y, z}), 0);
+    BOOST_CHECK_EQUAL(inverse_square->Degree(VariableGroup{x, y}), -1);
+    BOOST_CHECK(!inverse_square->IsPolynomial());
 
     auto sum = inverse_square + y;
-    BOOST_CHECK_EQUAL(sum->Degree(y), -1);
-    BOOST_CHECK_EQUAL(sum->Degree(z), -1);
+    BOOST_CHECK_EQUAL(sum->Degree(x), -1);
+    BOOST_CHECK_EQUAL(sum->Degree(y), 1);
+    BOOST_CHECK_EQUAL(sum->Degree(z), 0);
+    BOOST_CHECK(!sum->IsPolynomial());
+
+    // and a general power with a negative exponent answers alike
+    auto general = bertini::node::PowerOperator::Make(x, Integer::Make(-2));
+    BOOST_CHECK_EQUAL(general->Degree(x), -1);
+    BOOST_CHECK_EQUAL(general->Degree(y), 0);
 
     // a negative power of a CONSTANT is a constant: a coefficient, degree 0, however it is made
     for (auto const& coefficient : {pow(Integer::Make(2), -1), pow(Integer::Make(2), Integer::Make(-1))})

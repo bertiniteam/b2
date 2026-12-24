@@ -282,10 +282,18 @@ class TestNumbersGoToNumpy:
 
     def test_numpy_evaluates_multiprecision(self):
         v = real_mp('0.5')
-        assert np.sin(v) == mp.sin(v)
+        assert np.sin(v) == mp._elementary.sin(v).real
         out = np.cos(np.array([real_mp('0.25'), real_mp('0.5')]))
-        assert out.dtype == np.dtype(real_mp) and out[0] == mp.cos(real_mp('0.25'))
-        assert np.sinh(v) == mp.sinh(v)
+        assert out.dtype == np.dtype(real_mp) and out[0] == mp._elementary.cos(real_mp('0.25')).real
+        assert np.sinh(v) == mp._elementary.sinh(v).real
+
+    def test_multiprec_offers_no_elementary_function(self):
+        # one name, one meaning: bertini.sin builds a symbol, so multiprec has no numeric sin
+        for name in ('sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'sinh', 'cosh', 'tanh',
+                     'asinh', 'acosh', 'atanh', 'exp', 'log', 'sqrt'):
+            assert not hasattr(mp, name), name
+        for kept in ('abs', 'arg', 'real', 'imag', 'conj', 'polar'):
+            assert hasattr(mp, kept), kept
 
     def test_no_hyperbolics_in_bertini(self):
         for name in ('sinh', 'cosh', 'tanh', 'asinh', 'acosh', 'atanh'):
@@ -379,6 +387,25 @@ class TestIntegersOfAnySize:
         assert negative.to_classic() == (-10**19 * x).to_classic()
 
 
+class TestPowersGroup:
+    """Bertini 1, and so the classic parser, reads x^2^3 as (x^2)^3; Python reads x**2**3 as
+    x**(2**3).  Run on Bertini 1, 2026-12-25: x^2^3 - 64 has 6 solutions and x^3^2 - 1 has 6, so
+    its ^ groups to the left.  b2 writes nested powers with parentheses, so its text is never
+    ambiguous."""
+
+    def test_the_classic_parser_groups_to_the_left_as_bertini_1_does(self):
+        x = pb.Variable('x')
+        parsed = pb.parse.system("variable_group x;\nfunction f;\nf = x^2^3;\n").function(0)
+        assert parsed == (x**2)**3 and parsed.degree() == 6
+        assert x**2**3 == x**8                     # Python's own grouping, to the right
+
+    def test_written_text_says_which(self):
+        x, y = pb.variables(['x', 'y'])
+        for f in (x ** (2 ** y), (x ** 2) ** y, (x ** 2) ** 3):
+            back = pb.parse.system(f"variable_group x, y;\nfunction f;\nf = {f.to_classic()};\n")
+            assert back.function(0) == f, f.to_classic()
+
+
 class TestTheParserAndPythonBuildOneTree:
     """The same expression is one node whether the classic parser read it or Python built it
     (#639): the parser made x^2 a general Power, Python an IntegerPower, so the two systems had
@@ -434,7 +461,8 @@ class TestTheParserAndPythonBuildOneTree:
             assert term.degree() == 1 and term.degree(z) == 0 and term.is_polynomial(), coefficient
         parsed = pb.parse.system("variable_group x;\nfunction f;\nf = x*2^-1;\n").function(0)
         assert parsed.degree() == 1 and parsed.is_polynomial()
-        assert (x ** -2).degree(z) == -1 and not (x ** -2 + z).is_polynomial()
+        assert (x ** -2).degree(z) == 0 and (x ** -2).degree(x) == -1          # constant in z
+        assert not (x ** -2 + z).is_polynomial() and (x ** -2 + z).degree(z) == 1
 
 
 class TestTheSecondReview:

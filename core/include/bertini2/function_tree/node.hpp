@@ -417,8 +417,8 @@ protected:
     variables), its degree and multidegree entry in that variable; its total degree; and one
     degree and one multidegree entry for every variable it does not mention.  The last are a
     single pair because the degree rules compare a variable only with the variables a subtree
-    mentions, so every unmentioned variable is answered alike -- not always 0: a negative
-    constant power reports -1 in every variable.  Made from the operands' records, so it costs
+    mentions, so every unmentioned variable is answered alike (0, for every node there is: a
+    negative power is a constant in the variables its base does not contain).  Made from the operands' records, so it costs
     O(operands x mentioned variables), never a walk.  Defined in node.cpp.
     */
     struct DegreeRecord;

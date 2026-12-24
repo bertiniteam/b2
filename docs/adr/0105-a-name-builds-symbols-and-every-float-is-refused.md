@@ -30,7 +30,11 @@ error.
   names).  An exact number becomes its exact node first, so `bertini.sqrt(2)` is the exact square
   root of two; a numpy array or list gives an object array of nodes.
 - **Numbers are evaluated with numpy** (`np.sin(real_mp('0.5'))`), which keeps every digit of a
-  multiprecision number through its registered loops.  `bertini.operators` is the symbolic
+  multiprecision number through its registered loops, and is complete where no list of ours
+  would be (doubles, complex numbers, the multiprecision types, arrays; `log10`, `power`, ...).
+  `bertini.multiprec` keeps no `sin`, `exp` or the like (they are in `multiprec._elementary`,
+  for bertini's own use: on a `real_mp` they gave a `complex_mp`); it keeps the component
+  helpers (`abs`, `arg`, `real`, `imag`, `conj`, `polar`), whose names build no symbol.  `bertini.operators` is the symbolic
   vocabulary only (the nine functions, `E`, `Pi`, `I`); the numeric helpers that fill numpy's gaps
   (`bertini.real`, `imag`, `abs`, `arg`, `conj`, `round`, `sum`, `norm`, `is_real`) stay at the
   top level and leave `operators`.  The hyperbolics leave bertini; numpy has them.

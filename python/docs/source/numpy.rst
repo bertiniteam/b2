@@ -19,10 +19,9 @@ no conversion step -- and the numpy you already know works on it:
 * reductions: :func:`numpy.sum`, :func:`numpy.prod`, :func:`numpy.mean`,
   :func:`numpy.cumsum`, ``ufunc.reduce``.
 
-The contract behind all of it: every ufunc loop calls the same multiprecision function
-that the scalar :mod:`bertini.multiprec` function of the same name binds, at the
-operands' precision.  ``np.exp(a)[i]`` is exactly ``mp.exp(a[i])`` -- numpy is a fast
-way to say the same thing, never a detour through float64.
+The contract behind all of it: every ufunc loop calls the multiprecision function for each
+element, at the operands' precision.  ``np.exp(a)[i]`` is exactly ``np.exp(a[i])`` -- the
+array is a fast way to say the same thing, never a detour through float64.
 
 .. _numpy-float64-boundary:
 
