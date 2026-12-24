@@ -579,12 +579,18 @@ namespace bertini{
 
             class_<T>("real_mp", init<>("Default Construct a variable-precision float"))
             .def_pickle(BoostArchivePickle<T>())
+            // Registered first, so it is tried last: Boost.Python tries overloads newest first,
+            // and an int must reach the integer constructors, never pass through a double.
+            .def(init<double>((arg("self"),arg("val")),"Construct a variable-precision float from a Python float: the double's binary value, 0.1 being 0.1000000000000000055511151..., at the current precision (rounded only if that is below 16 digits).  For a decimal, use a string: real_mp('0.1') is the decimal rounded at the current precision."))
             .def(init<std::string>((arg("self"),arg("val")),"Construct a variable-precision float from a string.  The best way."))
             .def(init<std::string, unsigned>((arg("self"),arg("val"),arg("precision")),"Construct a variable-precision float from a string at a chosen precision (decimal digits), whatever the current default precision is.  This is what repr() of a multiprecision constant emits, so eval(repr(x)) rebuilds x exactly."))
             .def(init<long int>((arg("self"),arg("val")),"Construct a variable-precision float from a regular old integer."))
             .def(init<T>((arg("self"),arg("val")),"Construct a variable-precision float from another."))
 
             .def(init<mpz_int>((arg("self"),arg("val")),"Construct an variable-precision float from an arbitrary-precision integer."))
+            // Registered after the others, so it is tried first for a Python int: the C `long`
+            // and `int` overloads refused one of 2**31 or more with an OverflowError.
+            .def("__init__", boost::python::make_constructor(+[](boost::python::long_ const& n) { return std::make_shared<T>(MpzFromPythonInt(n)); }, boost::python::default_call_policies(), (arg("val"))), "Construct a variable-precision float from a Python int of any size, at the current precision.")
 
             // without an explicit __float__, CPython's float()/complex() fall into the
             // numpy user-dtype dispatch and recurse until the C stack overflows (SIGSEGV)
@@ -704,6 +710,10 @@ namespace bertini{
 
             .def(init<mpz_int>((arg("self"),arg("real")),"Construct variable-precision complex number from an arbitrary-precision integer, with 0 imaginary part"))
             .def(init<mpz_int, mpz_int>((arg("self"),arg("real"),arg("imag")),"Construct variable-precision complex number from a pair of arbitrary-precision integers"))
+            // Registered after the others, so they are tried first for Python ints, which reached
+            // the double overloads and failed with an OverflowError from 2**31 on.
+            .def("__init__", boost::python::make_constructor(+[](boost::python::long_ const& n) { return std::make_shared<T>(real_mp(MpzFromPythonInt(n))); }, boost::python::default_call_policies(), (arg("real"))), "Construct variable-precision complex number from a Python int of any size, with 0 imaginary part, at the current precision.")
+            .def("__init__", boost::python::make_constructor(+[](boost::python::long_ const& re, boost::python::long_ const& im) { return std::make_shared<T>(real_mp(MpzFromPythonInt(re)), real_mp(MpzFromPythonInt(im))); }, boost::python::default_call_policies(), (arg("real"), arg("imag"))), "Construct variable-precision complex number from a pair of Python ints of any size, at the current precision.")
 
             // without an explicit __complex__, CPython's complex() falls into the
             // numpy user-dtype dispatch and recurses until the C stack overflows (SIGSEGV)
@@ -761,6 +771,10 @@ namespace bertini{
             // these conversions are unsafe.  you can, but you probably shouldn't
             eigenpy::registerCast<T,double>(false);
             eigenpy::registerCast<double,T>(false);
+            // complex128 -> complex_mp, as double -> complex_mp: arr.astype(complex_mp) keeps each
+            // double's binary value, at the current precision (eigenpy::cast specialization in
+            // eigenpy_interaction.hpp).  Unsafe, like the double cast.
+            eigenpy::registerCast<std::complex<double>,T>(false);
             // explicit down-conversion arr.astype(complex) — unsafe, you consciously truncate
             eigenpy::registerCast<T,std::complex<double>>(false);
 

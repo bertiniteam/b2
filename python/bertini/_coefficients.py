@@ -119,9 +119,15 @@ def _complex_spelling(z):
     return f"bertini.symbolics.Rational('{parts[0]}', '{parts[1]}')"
 
 
-def _float_refusal(value, where, text_ok=True):
+_FLOAT_ESCAPE = ("If a float is all you have, bertini.to_symbolic(v, accept_floats=True) uses its "
+                 "binary value exactly.")
+
+
+def _float_refusal(value, where, text_ok=True, escape=_FLOAT_ESCAPE):
     """The ``TypeError`` for a float met ``where`` an exact value is wanted, in a sentence that
     says why, and names an exact spelling of the number the float most likely stands for.
+    ``text_ok`` says whether an exact string would be accepted there (it is not by an operator);
+    ``escape`` is the sentence that says what to do when a float is all the caller has.
 
     bertini refuses every float, with no exception for those that hold their number exactly
     (``2.0``, ``0.5``, ``1j``): one rule with no exceptions is the same on every machine and
@@ -162,7 +168,7 @@ def _float_refusal(value, where, text_ok=True):
         digits = f"{Decimal(inexact):.25g}"
         why = (f"a float is a binary number, and {_decimal_text(inexact)} is really "
                f"{digits}..., so bertini cannot know which number you meant")
-    return TypeError(f"{head}: {why}.  {fix}")
+    return TypeError(f"{head}: {why}.  {fix}  {escape}")
 
 
 def _to_symbolic(value, where):
@@ -195,7 +201,18 @@ def _to_symbolic(value, where):
     raise TypeError(f"cannot use {type(value).__name__} {where}: it is not a number")
 
 
-def to_symbolic(value):
+def _binary_value(value):
+    """The exact node for the binary value of a float or complex: what ``accept_floats`` gives."""
+    parts = [complex(value).real, complex(value).imag] if isinstance(
+        value, (complex, np.complexfloating)) else [float(value)]
+    if not all(math.isfinite(p) for p in parts):
+        raise TypeError(f"refusing the float {_shown(value)} by to_symbolic: it is not a finite "
+                        "number, so it has no exact value")
+    exact = [str(Fraction(p)) for p in parts]         # the double's value, digit for digit
+    return Rational(*exact)
+
+
+def to_symbolic(value, accept_floats=False):
     """The exact symbolic form of a number, or of an array of numbers: a node, or an object array
     of nodes.
 
@@ -214,6 +231,7 @@ def to_symbolic(value):
     per entry -- the way to bring a non-integer matrix into the function tree::
 
         >>> from fractions import Fraction
+        >>> import numpy as np
         >>> import bertini
         >>> _ = bertini.to_symbolic('2.5')                         # exact decimal string
         >>> _ = bertini.to_symbolic(Fraction(3, 4))                # a fractions.Fraction
@@ -228,14 +246,34 @@ def to_symbolic(value):
 
     A Python or numpy ``float`` or ``complex`` is refused with ``TypeError``, even ``2.0``, and
     the message names an exact spelling (ADR-0105).
+
+    Parameters
+    ----------
+    value : number, expression, or array_like
+        What to make symbolic.
+    accept_floats : bool, optional
+        For when a float is all you have -- measured data, or numbers another package computed.
+        ``True`` takes each float or complex at its binary value, exactly: ``0.1`` becomes the
+        ``Rational`` 3602879701896397/36028797018963968, the number the double holds, at every
+        precision.  Exact numbers are unaffected.  Off by default, so that a float reaches an
+        expression only where the code says so::
+
+            >>> M = bertini.to_symbolic(np.array([[0.5, 0.1]]), accept_floats=True)
+            >>> M[0, 0], M[0, 1]
+            (Rational('1/2'), Rational('3602879701896397/36028797018963968'))
     """
+    def one(v):
+        if accept_floats and _is_float(v):
+            return _binary_value(v)
+        return _to_symbolic(v, "by to_symbolic")
+
     if isinstance(value, (np.ndarray, list, tuple)):
         arr = np.asarray(value, dtype=object)
         out = np.empty(arr.shape, dtype=object)
         for i, v in np.ndenumerate(arr):
-            out[i] = _to_symbolic(v, "by to_symbolic")
+            out[i] = one(v)
         return out
-    return _to_symbolic(value, "by to_symbolic")
+    return one(value)
 
 
 def _exact_to_rational(value):
@@ -269,7 +307,9 @@ def _exact_to_rational(value):
             ) from e
         return rational_mp(f"{frac.numerator}/{frac.denominator}")
     if _is_float(value):
-        raise _float_refusal(value, "where an exact rational is wanted")
+        raise _float_refusal(value, "where an exact rational is wanted",
+                             escape="If a float is all you have, fractions.Fraction(v) is its "
+                                    "binary value exactly.")
     raise TypeError(f"cannot use {type(value).__name__} as an exact rational")
 
 

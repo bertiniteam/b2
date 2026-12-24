@@ -48,14 +48,21 @@ error.
   rational exponent becomes an `int`, so `x ** Fraction(4, 2)` is the polynomial `IntegerPower`.
 - **`bertini.to_symbolic` replaces `bertini.coefficient` and `bertini.coefficients`**: one
   function for a number and for an array, named for what it returns.
+- **When a float is all you have, the call says so**: `to_symbolic(v, accept_floats=True)` takes
+  each float or complex at its binary value, exactly, as a `Rational` (`0.1` is
+  3602879701896397/36028797018963968), the same at every precision.  It is the one way in, and
+  every refusal ends by naming it (a setting stored as an exact rational names `Fraction(v)`).
+  The damage is isolated to the call that asked for it; a caller may wrap it in a shorter name of
+  their own.
 
 ## Consequences
 
 - Do not make a math name dispatch on its argument again, and do not give a numeric function a
   name that also builds a symbol.  A numeric helper bertini needs goes where numpy cannot reach
   (as `bertini.real` does), under a name with no symbolic meaning.
-- Do not accept any float, however exactly it holds its number: no rule about exactness, no
-  tolerance, no "integral floats are fine".  Improve the message instead.  A new place that takes a
+- Do not accept any float without `accept_floats=True`, however exactly it holds its number: no
+  rule about exactness, no tolerance, no "integral floats are fine", no global switch.  Improve
+  the message instead.  A new place that takes a
   number for an expression goes through `_to_symbolic` (or `_float_refusal` for its message).
 - The operators are Python wrappers set on `AbstractNode` over the bound C++ operators.  The
   in-place operators keep their own bindings (`s += x` extends a sum, `s + x` nests it, and the two

@@ -120,9 +120,14 @@ sqrt = _elementary('sqrt', _Sqrt, 'square root')
 # a float is refused with the coefficient rule's message instead of Python's bare "unsupported
 # operand type(s)".  Everything else reaches the binding as before.
 
+# the bindings take an int as a C `int`; a larger one is passed as its Integer node (#638)
+_C_INT = range(-2**31, 2**31)
+
+
 def _operand(other, symbol):
-    if isinstance(other, (_np.integer, _mp.int_mp)) and not isinstance(other, bool):
-        return int(other)
+    if isinstance(other, (int, _np.integer, _mp.int_mp)) and not isinstance(other, bool):
+        other = int(other)
+        return other if other in _C_INT else Integer(other)
     if isinstance(other, (_Fraction, _mp.rational_mp)):
         exact = _Fraction(str(other))
         if symbol == '**' and exact.denominator == 1:
@@ -141,7 +146,7 @@ def _symbolic_operands(name, symbol):
     forward = AbstractNode.__dict__[name.replace('__r', '__', 1)] if name.startswith('__r') else None
 
     def op(self, other):
-        if type(other) is int or isinstance(other, AbstractNode):
+        if isinstance(other, AbstractNode) or (type(other) is int and other in _C_INT):
             return bound(self, other)
         other = _operand(other, symbol)
         if forward is not None and isinstance(other, AbstractNode):

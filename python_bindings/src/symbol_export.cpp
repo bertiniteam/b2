@@ -27,6 +27,7 @@
 #include <stdio.h>
 
 #include "symbol_export.hpp"
+#include "python_int.hpp"
 
 
 
@@ -147,6 +148,9 @@ namespace bertini{
             .def("__init__", make_constructor(&Integer::template Make<int const&>))
             .def("__init__", make_constructor(&Integer::template Make<mpz_int const&>))
             .def("__init__", make_constructor(&Integer::template Make<std::string const&>))
+            // Registered after the others, so it is tried first for a Python int, which reached
+            // the C `int` constructor and overflowed from 2**31 on (#638).
+            .def("__init__", make_constructor(+[](boost::python::long_ const& n) { return Integer::template Make<mpz_int const&>(MpzFromPythonInt(n)); }))
             .def("value", &Integer::GetValue, return_value_policy<copy_const_reference>(), "the literal value this node represents")
             ;
 
@@ -158,6 +162,8 @@ namespace bertini{
             .def("__init__", make_constructor(&Rational::template Make<std::string const&>))
             .def("__init__", make_constructor(&Rational::template Make<std::string const&, std::string const&>))
             .def("__init__", make_constructor(&Rational::template Make<mpq_rational const&, mpq_rational const&>))
+            // a Python int of any size, as for Integer (#638): tried before the C `int` constructor
+            .def("__init__", make_constructor(+[](boost::python::long_ const& n) { return Rational::template Make<mpq_rational const&, mpq_rational const&>(mpq_rational(MpzFromPythonInt(n)), mpq_rational(0)); }))
             .def(RationalVisitor<Rational>())
             .def("from_decimal", &Rational::FromDecimal, (arg("text")),
                 "The Rational a decimal numeral names, exactly: from_decimal('0.37') is 37/100, as the "

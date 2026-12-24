@@ -143,6 +143,64 @@ class TestFloatsAreRefused:
                     assert isinstance(build(eval(one)), AbstractNode), one
 
 
+class TestWhenAFloatIsAllYouHave:
+    """The way in for a float, said at the call site: its binary value, exactly."""
+
+    def test_accept_floats_takes_the_binary_value(self):
+        assert pb.to_symbolic(0.1, accept_floats=True) == Rational('3602879701896397/36028797018963968')
+        assert Fraction(str(pb.to_symbolic(0.1, accept_floats=True))) == Fraction(0.1)
+        assert pb.to_symbolic(3 - 4j, accept_floats=True) == Rational('3', '-4')
+        assert pb.to_symbolic(np.float64(0.5), accept_floats=True) == Rational('1/2')
+
+    def test_accept_floats_on_an_array(self):
+        x, y = pb.variables(['x', 'y'])
+        data = np.random.default_rng(0).random((2, 2))
+        A = pb.to_symbolic(data, accept_floats=True)
+        assert A.shape == (2, 2)
+        assert all(Fraction(str(A[i])) == Fraction(data[i]) for i in np.ndindex(2, 2))
+        assert isinstance((A @ np.array([x, y], dtype=object))[0], AbstractNode)
+
+    def test_accept_floats_leaves_exact_numbers_alone(self):
+        x = pb.Variable('x')
+        assert pb.to_symbolic([2, '0.1', x], accept_floats=True).tolist() == \
+            [pb.to_symbolic(2), pb.to_symbolic('0.1'), x]
+
+    @pytest.mark.parametrize("value", [float('nan'), float('inf'), complex(1, float('inf'))],
+                             ids=repr)
+    def test_accept_floats_refuses_what_has_no_value(self, value):
+        with pytest.raises(TypeError, match="not a finite number"):
+            pb.to_symbolic(value, accept_floats=True)
+
+    def test_every_refusal_names_the_way_in(self):
+        x = pb.Variable('x')
+        for call in (lambda: x * 0.1, lambda: pb.sin(0.5), lambda: pb.to_symbolic(2.0)):
+            with pytest.raises(TypeError, match=re.escape("accept_floats=True")):
+                call()
+
+    def test_a_multiprecision_number_from_a_float(self):
+        # real_mp had no float constructor: a C++ signature error (#528's rule).  It holds the
+        # double's binary value, as complex_mp(0.1) does; an int still takes the integer path.
+        assert real_mp(0.1) == real_mp(np.float64(0.1))
+        assert Fraction(str(pb.to_symbolic(real_mp(0.1)))) != Fraction(1, 10)
+        assert real_mp(0.1) == complex_mp(0.1).real
+
+    @pytest.mark.parametrize("n", [2**31, -2**40, 2**62 + 1, 2**70 + 1])
+    def test_a_multiprecision_number_from_a_big_int(self, n):
+        # a Python int of 2**31 or more raised OverflowError in real_mp and complex_mp
+        pb.default_precision(40)
+        assert int(real_mp(n)) == n
+        assert int(complex_mp(n).real) == n
+        z = complex_mp(n, -n)
+        assert int(z.real) == n and int(z.imag) == -n
+
+    def test_a_complex128_array_casts_to_complex_mp(self):
+        a = np.array([1 + 2j, 0.5j]).astype(complex_mp)
+        assert a.dtype == np.dtype(complex_mp)
+        assert complex(a[0]) == 1 + 2j and complex(a[1]) == 0.5j
+        with pytest.raises(TypeError):
+            np.array([1 + 2j]).astype(real_mp)     # no cast drops an imaginary part silently
+
+
 class TestOperators:
     """The arithmetic operators take every exact number, and refuse every float the same way."""
 
@@ -224,3 +282,51 @@ class TestStarImportSurface:
         assert 'abs' not in ns
         assert 'round' not in ns
         assert 'sum' not in ns
+
+
+class TestIntegersOfAnySize:
+    """An integer is exact at any size, however it arrives (#638): the bindings took it as a C
+    `int` and overflowed from 2**31 on, and since #628 an integer string did too."""
+
+    SIZES = [2**31 - 1, 2**31, -2**31, -2**31 - 1, 10**12, -3 * 10**10, 2**64 + 1, 10**40]
+
+    @pytest.mark.parametrize("n", SIZES)
+    def test_to_symbolic(self, n):
+        for spelling in (n, str(n), int_mp(n)):
+            node = pb.to_symbolic(spelling)
+            assert isinstance(node, Integer) and int(node.value()) == n, spelling
+
+    @pytest.mark.parametrize("n", [2**31, -2**31 - 1, 2**62])
+    def test_numpy_integers(self, n):
+        assert int(pb.to_symbolic(np.int64(n)).value()) == n
+
+    @pytest.mark.parametrize("n", SIZES)
+    def test_the_node_constructors(self, n):
+        assert int(Integer(n).value()) == n
+        assert Rational(n) == Rational(str(n))
+
+    @pytest.mark.parametrize("n", SIZES)
+    def test_operators_and_functions(self, n):
+        x = pb.Variable('x')
+        big = pb.to_symbolic(n)
+        assert x + n == x + big and n + x == big + x
+        assert x * n == x * big and n * x == big * x
+        assert x - n == x - big and x / n == x / big
+        assert pb.sqrt(n) == pb.sqrt(big)
+        z = x
+        z += n
+        assert z == x + big
+
+    def test_the_classic_parser_agrees(self):
+        # the parser reads integers exactly; Python's spellings of the same numbers agree with it.
+        # (The parser and the operators build differently shaped trees for the same sum at every
+        # size, so the comparison is of the exact text and the value, not of the nodes.)
+        x = pb.Variable('x')
+        parsed = pb.parse.system(
+            "variable_group x;\nfunction f;\nf = 33000000000*x^2 - 1000000000000;\n").function(0)
+        for built in (33000000000 * x**2 - 10**12,
+                      pb.to_symbolic('33000000000') * x**2 - pb.to_symbolic('1000000000000')):
+            assert built.to_classic() == parsed.to_classic()
+            values = [built.eval(x=7), parsed.eval(x=7)]
+            assert [int(v.real) for v in values] == [33000000000 * 49 - 10**12] * 2
+            assert [int(v.imag) for v in values] == [0, 0]
