@@ -1,6 +1,6 @@
 # ADR-0033: Slice shape is our accessors' contract, not eigenpy's (the 1-D collapse)
 
-**Status:** Accepted
+**Status:** Accepted; its retrofits (the collapse in other matrix accessors) are done by ADR-0104
 **Date:** 2026-06-24
 
 ## Context
@@ -80,3 +80,6 @@ integer index and a sub-`Slice` for a Python slice / index list.
   change with its own test fallout. Until then, defend at the call site, remembering `atleast_2d` is
   only correct for row-oriented results (`reshape(rows, cols)` with the known dims otherwise).
 - Supersedes the working note that prompted this (`eigenpy returns a 1-row matrix as 1-D`).
+- **Update (ADR-0104):** b2 now converts matrices to numpy itself, so no binding collapses a matrix
+  any more: `eval_jacobian`, the randomization matrix and the rest are 2-D.  The slice accessor
+  still reshapes, as its own contract.

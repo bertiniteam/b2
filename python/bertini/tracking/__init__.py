@@ -203,15 +203,13 @@ def _make_path_observers(obs_mod):
         def points(self):
             """Each recorded point, a row: complex, shape ``(n_steps, n_coordinates)``."""
             import numpy as np
-            # a matrix with one row or one column comes back from C++ as a flat array
-            points = np.asarray(super().points(), dtype=complex)
-            return points.reshape(len(self), -1) if len(self) else np.empty((0, 0), dtype=complex)
+            return np.asarray(super().points(), dtype=complex)
 
         def diagnostics(self):
             """``|t|``, condition number, precision and step size at each recorded point: float,
             shape ``(n_steps, 4)``, the columns named by :attr:`DIAGNOSTIC_COLUMNS`."""
             import numpy as np
-            return np.asarray(super().diagnostics(), dtype=float).reshape(-1, len(self.DIAGNOSTIC_COLUMNS))
+            return np.asarray(super().diagnostics(), dtype=float)
 
         def times(self):
             """The time on the path at each recorded point, ``t``: complex, shape ``(n_steps,)``."""
@@ -237,9 +235,7 @@ def _make_path_observers(obs_mod):
             NaN).  Complex, shape ``(n_steps, n_coordinates)``; empty unless made with
             ``tangents=True``."""
             import numpy as np
-            tangents = np.asarray(super().tangents(), dtype=complex)
-            return tangents.reshape(len(self), -1) if self.records_tangents() and len(self) \
-                else np.empty((0, 0), dtype=complex)
+            return np.asarray(super().tangents(), dtype=complex)
 
         def as_dataframe(self):
             """Return the whole path as a pandas DataFrame with named columns.

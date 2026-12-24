@@ -31,6 +31,7 @@
 //    * an implicit conversion from anything.  Every construction is spelled out.
 
 #include "interval_export.hpp"
+#include "matrix_to_numpy.hpp"
 #include "python_int.hpp"
 
 #include <boost/archive/text_iarchive.hpp>
@@ -241,7 +242,7 @@ namespace bertini{
             void RegisterEigenConverters()
             {
                 eigenpy::EigenToPyConverter<Vec<T>>::registration();
-                eigenpy::EigenToPyConverter<Mat<T>>::registration();
+                bertini::python::RegisterMatrixToNumpy<T>();   // matrices stay 2-D (#566, ADR-0104)
                 eigenpy::EigenFromPyConverter<Vec<T>>::registration();
                 eigenpy::EigenFromPyConverter<Mat<T>>::registration();
             }

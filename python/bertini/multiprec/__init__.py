@@ -44,3 +44,21 @@ from bertini._pybertini.multiprec import *
 # values for user-defined dtypes, a numpy limitation.)
 
 __all__ = dir(_pybmp)
+
+
+_native_precision = _pybmp.precision
+
+
+def precision(container, *digits):
+    """The precision, in digits, of an array of complex_mp or real_mp: ``precision(a)``.  With
+    ``digits``, ``precision(a, digits)`` is a copy of the array with every entry at that precision,
+    in the shape ``a`` has.
+
+    The native function has a vector and a matrix form, and eigenpy takes a 1-D array for a
+    one-column matrix and a one-column array for a vector, so the shape that comes back depends on
+    which form took the array; the copy is given the shape of the array passed (ADR-0104)."""
+    result = _native_precision(container, *digits)
+    if digits:
+        import numpy as np
+        result = np.asarray(result).reshape(np.shape(container))
+    return result

@@ -27,6 +27,7 @@
 #include <boost/archive/text_oarchive.hpp>
 #include <boost/archive/text_iarchive.hpp>
 #include "system_export.hpp"
+#include "matrix_to_numpy.hpp"
 #include <bertini2/system/slice.hpp>   // for System::Slices() -> list of Slice
 #include <bertini2/io/classic_writer.hpp>
 
@@ -88,7 +89,7 @@ namespace bertini{
             .def("eval", return_Eval2_ptr<bertini::complex_iv_mp>(), (arg("self"), arg("box"), arg("time")),
                 "Evaluate the system over a box and an interval of the path variable.  Each returned interval contains that function's value at every point of the box and every time in the interval.")
             .def("eval_jacobian", return_Jac1_ptr<bertini::complex_iv_mp>(), (arg("self"), arg("box")),
-                "Evaluate the Jacobian over a box: a vector of complex_iv_mp, one interval per variable.  Each returned interval contains that partial derivative at every point of the box.")
+                "Evaluate the Jacobian over a box, a vector of complex_iv_mp with one interval per variable.  Returns a matrix of complex_iv_mp, one row per function and one column per variable.  Each returned interval contains that partial derivative at every point of the box.")
             .def("eval_jacobian", return_Jac2_ptr<bertini::complex_iv_mp>(), (arg("self"), arg("box"), arg("time")),
                 "Evaluate the Jacobian over a box and an interval of the path variable.")
             .def("eval_time_derivative",
@@ -111,11 +112,11 @@ namespace bertini{
             // .def("eval", &eval_wrap_1<mpfr>)
             // .def("eval", &eval_wrap_1<complex_dbl>)
 
-            .def("eval_jacobian", return_Jac0_ptr<complex_dbl>(), (arg("self")) ,"Evaluate the Jacobian (martix of partial derivatives) of the system, using already-set time and space value.")
+            .def("eval_jacobian", return_Jac0_ptr<complex_dbl>(), return_value_policy<MatrixAsArray>(), (arg("self")) ,"Evaluate the Jacobian (martix of partial derivatives) of the system, using already-set time and space value.")
             .def("eval_jacobian", return_Jac0_ptr<mpfr>(), (arg("self")) ,"Evaluate the Jacobian (martix of partial derivatives) of the system, using already-set time and space value.")
-            .def("eval_jacobian", return_Jac1_ptr<complex_dbl>(), (arg("self")) ,"Evaluate the Jacobian (martix of partial derivatives) of the system, using space values you pass in to this function")
+            .def("eval_jacobian", return_Jac1_ptr<complex_dbl>(), return_value_policy<MatrixAsArray>(), (arg("self")) ,"Evaluate the Jacobian (martix of partial derivatives) of the system, using space values you pass in to this function")
             .def("eval_jacobian", return_Jac1_ptr<mpfr>(), (arg("self")) ,"Evaluate the Jacobian (martix of partial derivatives) of the system, using space values you pass in to this function")
-            .def("eval_jacobian", return_Jac2_ptr<complex_dbl>(), (arg("self")) , "Evaluate the Jacobian (martix of partial derivatives) of the system, using time and space values passed into this function.  Throws if doesn't use a time variable")
+            .def("eval_jacobian", return_Jac2_ptr<complex_dbl>(), return_value_policy<MatrixAsArray>(), (arg("self")) , "Evaluate the Jacobian (martix of partial derivatives) of the system, using time and space values passed into this function.  Throws if doesn't use a time variable")
             .def("eval_jacobian", return_Jac2_ptr<mpfr>(), (arg("self")) , "Evaluate the Jacobian (martix of partial derivatives) of the system, using time and space values passed into this function.  Throws if doesn't use a time variable")
 
             .def("eval_time_derivative",

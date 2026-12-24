@@ -33,7 +33,7 @@ def _as_complex(M):
 
 
 def test_shape_is_always_two_dimensional():
-    assert pb.random_matrix(1, 3).shape == (1, 3)          # eigenpy would collapse a 1-row matrix to 1-D
+    assert pb.random_matrix(1, 3).shape == (1, 3)          # a matrix of one row is still a matrix
     assert pb.random_matrix(3, 1).shape == (3, 1)
     assert pb.random_matrix(2, 4).shape == (2, 4)
 
