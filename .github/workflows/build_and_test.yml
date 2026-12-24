@@ -52,7 +52,7 @@ on:
         required: false
         type: boolean
         default: false
-  # Once a week, the whole matrix on develop (#629), whatever tested-tree reuse would skip: a push
+  # Once a week, the whole matrix on develop (#629), whatever the per-job records would skip: a push
   # whose tree a PR run tested builds only the other Pythons' wheels, so develop alone would never
   # save the macOS 3.14 wheel's or the macOS C++ tests' caches, and caches expire after 7 days
   # unused.  Weekly, not nightly: a full run asks for three macOS runners.  A schedule runs on the
@@ -140,7 +140,7 @@ jobs:
       windows_save: ${{ steps.matrix.outputs.windows_save }}
       docs: ${{ steps.matrix.outputs.docs }}
       tree: ${{ steps.matrix.outputs.tree }}
-      record_as: ${{ steps.matrix.outputs.record_as }}
+      pympi: ${{ steps.matrix.outputs.pympi }}
     steps:
       # For the tree hash (the tested tree is what a run records and a push looks up), and for a
       # pull request's changed files: depth 2 holds the test merge's parents.
@@ -183,22 +183,15 @@ jobs:
           # in the 3.14 wheel job, after the wheel, and the other macOS wheels are built two
           # Pythons to a job.  A PR asks for one macOS runner, a full run for three.
           #
-          # A push whose tree a run has already tested (ADR-0097): every successful run records
-          # its tree, as an artifact named tested-tree-<tree>-<pr|full>.  A push to develop, main
-          # or an integration branch whose tree was tested by a full run builds nothing; one whose
-          # tree was tested by a PR-tier run builds only what that run did not -- the wheels at
-          # the other Pythons -- and no C++ tests, which would rerun identical code.  A merge of a
+          # A push whose tree has already been tested (ADR-0097): every job that passes records
+          # its pass on its tree, and a push to develop, main or an integration branch builds only
+          # the jobs no run has recorded (see "A tree is tested job by job" below).  A merge of a
           # PR whose base had not moved since its run has exactly the tree the PR's run tested.
           FULL_OS='["ubuntu-26.04","ubuntu-26.04-arm","macos-15"]'
           ALL_PY='["3.10","3.11","3.12","3.13","3.14"]'
           PR_WHEEL_PY='{"ubuntu-26.04":"3.11","ubuntu-26.04-arm":"3.10","macos-15":"3.14"}'
           PR_WINDOWS_PY='3.12'
           TREE=$(git rev-parse 'HEAD^{tree}')
-
-          tested() {  # tested <pr|full>: did a successful run record this tree at that tier?
-            gh api "repos/${{ github.repository }}/actions/artifacts?name=tested-tree-${TREE}-$1" \
-              -q '[.artifacts[] | select(.expired | not)] | length' 2>/dev/null || echo 0
-          }
 
           if [[ "${{ inputs.minimal }}" == "true" ]]; then
             OS='["ubuntu-26.04"]'; TIER=pr
@@ -214,24 +207,14 @@ jobs:
             OS='["ubuntu-26.04"]'; TIER=pr
           fi
 
-          # Only a push to a branch looks for an earlier result: never a tag (a release builds
-          # everything it publishes), a PR, a manual run or a call from another workflow.
-          if [[ "${{ github.event_name }}" == "push" && "${{ github.ref }}" == refs/heads/* && "$TIER" == "full" ]]; then
-            if [[ "$(tested full)" != "0" ]]; then
-              TIER=skip; echo "::notice::tree $TREE was already tested by a full run: nothing to build"
-            elif [[ "$(tested pr)" != "0" ]]; then
-              TIER=rest; echo "::notice::tree $TREE was already tested by a pull request's run: building only the wheels it did not"
-            fi
-          fi
-
           # Less for a pull request that cannot need it (#629):
           # - every changed file under python/bertini/ or python/test/: the C++ cannot have changed,
           #   so no C++ test job runs; the wheels, their Python suites and the Python MPI job do;
           # - the label `ci:linux` runs Linux only, `ci:no-macos` everything but macOS: for a quick
-          #   loop while iterating, taken off before the run that is meant to count.
-          # Neither records the tree as tested, so the merge's run on develop still tests it whole.
+          #   loop while iterating.
+          # What such a run passes is recorded like any other job's pass (below), so the merge's run
+          # on develop builds exactly what the PR did not.
           PYTHON_ONLY=false
-          NARROWED=false
           if [[ "${{ github.event_name }}" == "pull_request" ]]; then
             CHANGED=$(git diff --name-only HEAD^1 HEAD 2>/dev/null || true)
             if [[ -n "$CHANGED" ]] && ! grep -qvE '^python/(bertini|test)/' <<<"$CHANGED"; then
@@ -239,20 +222,12 @@ jobs:
               echo "::notice::only Python changed: no C++ test job runs"
             fi
             if jq -e 'index("ci:linux") != null' <<<"${PR_LABELS:-[]}" >/dev/null; then
-              OS=$(jq -c '[.[] | select(startswith("ubuntu"))]' <<<"$OS"); NARROWED=true
+              OS=$(jq -c '[.[] | select(startswith("ubuntu"))]' <<<"$OS")
               echo "::notice::label ci:linux: Linux only"
             elif jq -e 'index("ci:no-macos") != null' <<<"${PR_LABELS:-[]}" >/dev/null; then
-              OS=$(jq -c '[.[] | select(startswith("macos") | not)]' <<<"$OS"); NARROWED=true
+              OS=$(jq -c '[.[] | select(startswith("macos") | not)]' <<<"$OS")
               echo "::notice::label ci:no-macos: no macOS"
             fi
-          fi
-
-          # What this run, if it succeeds, may claim to have tested.  Only the whole tier counts:
-          # not the minimal build, a manual run narrowed to some OSes, a PR's one-platform subset,
-          # a run narrowed by a label, or one that skipped the C++ tests.
-          RECORD_AS=''
-          if [[ "${{ inputs.minimal }}" != "true" && ( "${{ inputs.os }}" == "" || "${{ inputs.os }}" == "all" ) && "$OS" == "$FULL_OS" && "$PYTHON_ONLY" == "false" && "$NARROWED" == "false" ]]; then
-            case "$TIER" in full|rest) RECORD_AS=full ;; pr) RECORD_AS=pr ;; esac
           fi
 
           # Manual OS targeting (the workflow_dispatch `os` input) narrows the unix matrix; the
@@ -266,35 +241,91 @@ jobs:
           esac
           [[ "${{ inputs.minimal }}" == "true" ]] && WINDOWS=false
           if jq -e 'index("ci:linux") != null' <<<"${PR_LABELS:-[]}" >/dev/null; then WINDOWS=false; fi
-          [[ "$TIER" == "skip" ]] && { OS='[]'; WINDOWS=false; }
 
           # Each wheel entry: os, python-version (the Pythons it builds, space-separated), label
-          # (the same joined by '-', for artifact names), cpp (this job also runs the macOS C++
-          # tests), save_cache (this job saves the platform's compiler cache).  Linux builds one
-          # Python per job; macOS batches as described above.
-          #
-          # One compiler cache per OS and architecture, shared by every Python (#629): only the
-          # bindings depend on the Python version, the core does not, so per-Python caches compiled
-          # the core into each of them and outgrew the repository's 10 GB (seven 370 MB Windows
-          # entries a run).  Every wheel job restores the platform's cache; ONE job per platform and
-          # run saves it -- the PR tier's job, which every run of a PR has, or in a run without it
-          # the platform's first job.
+          # (the same joined by '-', for artifact names and its record), cpp (this job also runs the
+          # macOS C++ tests), save_cache (this job saves the platform's compiler cache, set below).
+          # Linux builds one Python per job; macOS batches as described above.
           WHEELS=$(jq -cn --argjson os "$OS" --argjson py "$ALL_PY" --argjson pick "$PR_WHEEL_PY" --arg tier "$TIER" '
             def entry($o; $pys; $cpp): {os: $o, "python-version": ($pys | join(" ")), label: ($pys | join("-")), cpp: $cpp, save_cache: false};
             [ $os[] as $o
               | if $o == "macos-15" then
-                  ( if   $tier == "full" then entry($o; ["3.14"]; true), entry($o; ["3.10","3.11"]; false), entry($o; ["3.12","3.13"]; false)
-                    elif $tier == "pr"   then entry($o; [$pick[$o]]; true)
-                    elif $tier == "rest" then entry($o; ["3.10","3.11"]; false), entry($o; ["3.12","3.13"]; false)
-                    else empty end )
+                  ( if $tier == "full" then entry($o; ["3.14"]; true), entry($o; ["3.10","3.11"]; false), entry($o; ["3.12","3.13"]; false)
+                    else entry($o; [$pick[$o]]; true) end )
                 else
-                  ( if   $tier == "full" then $py[]
-                    elif $tier == "pr"   then $pick[$o]
-                    elif $tier == "rest" then ($py[] | select(. != $pick[$o]))
-                    else empty end ) as $p
+                  ( if $tier == "full" then $py[] else $pick[$o] end ) as $p
                   | entry($o; [$p]; false)
-                end ]
-            | group_by(.os)
+                end ]')
+          if [[ "$TIER" == "full" ]]; then WINDOWS_PY="$ALL_PY"; else WINDOWS_PY="[\"$PR_WINDOWS_PY\"]"; fi
+          [[ "$WINDOWS" == "true" ]] || WINDOWS_PY='[]'
+
+          # The C++ tests: Linux in test_cpp_unix, Windows in test_cpp_windows, macOS inside its
+          # wheel job (cpp: true above).  The Python MPI tests: test_python_mpi, on x86_64 Linux.
+          CPP_OS=$(jq -cn --argjson os "$OS" '[$os[] | select(startswith("ubuntu"))]')
+          CPP_WINDOWS="$WINDOWS"
+          if [[ "${{ inputs.minimal }}" == "true" ]]; then CPP_OS='[]'; fi
+          if [[ "$PYTHON_ONLY" == "true" ]]; then
+            CPP_OS='[]'; CPP_WINDOWS=false; WHEELS=$(jq -c 'map(.cpp = false)' <<<"$WHEELS")
+          fi
+          PYMPI=false
+          if [[ "${{ inputs.minimal }}" != "true" ]] && jq -e 'index("ubuntu-26.04") != null' <<<"$OS" >/dev/null; then PYMPI=true; fi
+          # docs_gate installs the x86_64 Linux 3.11 wheel of this run.
+          DOCS=false
+          if [[ "${{ inputs.minimal }}" != "true" ]] && jq -e 'any(.[]; .os == "ubuntu-26.04" and ."python-version" == "3.11")' <<<"$WHEELS" >/dev/null; then
+            DOCS=true
+          fi
+
+          # A tree is tested job by job (ADR-0097's amendment, #629).  Every job that passes records
+          # that it passed on this tree, as an artifact `tested-<tree>-<job>`: cpp-<os> (each C++
+          # test job, cpp-macos-15 the macOS C++ step), wheel-<os>-<label> (a Linux or macOS wheel
+          # job, its tests included), winwheel-<python> (a Windows wheel's test job), pympi, docs.
+          # A push to a branch builds only the jobs with no record: after a PR whose base had not
+          # moved, that is what the PR's runs did not run -- the other Pythons' wheels after an
+          # ordinary PR, the C++ tests after a Python-only one, macOS after one labelled
+          # ci:no-macos, the two wheels GitHub had no runner for.  Never a tag (a release builds
+          # everything it publishes), a PR, a schedule (it is there to run everything) or a manual
+          # run.
+          if [[ "${{ github.event_name }}" == "push" && "${{ github.ref }}" == refs/heads/* && "$TIER" == "full" ]]; then
+            passed() {
+              [[ "$(gh api "repos/${{ github.repository }}/actions/artifacts?name=tested-${TREE}-$1" \
+                    -q '[.artifacts[] | select(.expired | not)] | length' 2>/dev/null || echo 0)" != "0" ]]
+            }
+            KEEP_CPP='[]'
+            for o in $(jq -r '.[]' <<<"$CPP_OS"); do
+              passed "cpp-$o" || KEEP_CPP=$(jq -c --arg o "$o" '. + [$o]' <<<"$KEEP_CPP")
+            done
+            CPP_OS="$KEEP_CPP"
+            if [[ "$CPP_WINDOWS" == "true" ]] && passed cpp-windows; then CPP_WINDOWS=false; fi
+            if [[ "$PYMPI" == "true" ]] && passed pympi; then PYMPI=false; fi
+            if [[ "$DOCS" == "true" ]] && passed docs; then DOCS=false; fi
+            KEEP_WIN='[]'
+            for p in $(jq -r '.[]' <<<"$WINDOWS_PY"); do
+              passed "winwheel-$p" || KEEP_WIN=$(jq -c --arg p "$p" '. + [$p]' <<<"$KEEP_WIN")
+            done
+            WINDOWS_PY="$KEEP_WIN"
+            KEEP_WHEELS='[]'
+            while read -r w; do
+              [[ -z "$w" ]] && continue
+              o=$(jq -r .os <<<"$w"); l=$(jq -r .label <<<"$w"); c=$(jq -r .cpp <<<"$w")
+              need_wheel=true; passed "wheel-$o-$l" && need_wheel=false
+              need_cpp=false;  if [[ "$c" == "true" ]] && ! passed "cpp-$o"; then need_cpp=true; fi
+              # the docs need this run's x86_64 3.11 wheel
+              if [[ "$DOCS" == "true" && "$o" == "ubuntu-26.04" && "$l" == "3.11" ]]; then need_wheel=true; fi
+              if [[ "$need_wheel" == "true" || "$need_cpp" == "true" ]]; then
+                KEEP_WHEELS=$(jq -c --argjson w "$w" --argjson cpp "$need_cpp" '. + [$w | .cpp = $cpp]' <<<"$KEEP_WHEELS")
+              fi
+            done < <(jq -c '.[]' <<<"$WHEELS")
+            WHEELS="$KEEP_WHEELS"
+            echo "::notice::tree $TREE: building only what no run has recorded as passed"
+          fi
+
+          # One compiler cache per OS and architecture, shared by every Python (#629): only the
+          # bindings depend on the Python version, the core does not, so per-Python caches compiled
+          # the core into each of them and outgrew the repository's 10 GB (seven 370 MB Windows
+          # entries a run).  Every wheel job restores the platform's cache; ONE job per platform and
+          # run saves it -- the PR tier's job if this run has it, else the platform's first.
+          WHEELS=$(jq -c --argjson pick "$PR_WHEEL_PY" '
+            group_by(.os)
             | map(. as $jobs
                   | ($pick[$jobs[0].os]) as $p
                   | (any($jobs[]; ."python-version" | split(" ") | index($p) != null)) as $has_pick
@@ -302,42 +333,19 @@ jobs:
                      | $jobs[$i]
                      | .save_cache = (if $has_pick then (."python-version" | split(" ") | index($p) != null)
                                       else $i == 0 end)])
-            | flatten')
-          case "$TIER" in
-            full) WINDOWS_PY="$ALL_PY" ;;
-            pr)   WINDOWS_PY="[\"$PR_WINDOWS_PY\"]" ;;
-            rest) WINDOWS_PY=$(jq -cn --argjson py "$ALL_PY" --arg pick "$PR_WINDOWS_PY" '[$py[] | select(. != $pick)]') ;;
-            *)    WINDOWS_PY='[]' ;;
-          esac
-          [[ "$WINDOWS" == "true" ]] || WINDOWS_PY='[]'
-          # the Windows wheel job that saves the compiler cache: the PR tier's, or the first
+            | flatten' <<<"$WHEELS")
           WINDOWS_SAVE=$(jq -r --arg pick "$PR_WINDOWS_PY" 'if index($pick) != null then $pick else (.[0] // "") end' <<<"$WINDOWS_PY")
+          # a Windows C++ job still runs without Windows wheels, and the wheel jobs need their list
+          [[ "$WINDOWS_PY" == "[]" ]] && WINDOWS_SAVE=""
 
-          # The C++ tests: Linux in test_cpp_unix, Windows in test_cpp_windows, macOS inside its
-          # wheel job (cpp: true above).  None when the tree's PR run already ran them.
-          if [[ "$TIER" == "full" || "$TIER" == "pr" ]]; then
-            CPP_OS=$(jq -cn --argjson os "$OS" '[$os[] | select(startswith("ubuntu"))]')
-            CPP_WINDOWS="$WINDOWS"
-          else
-            CPP_OS='[]'; CPP_WINDOWS=false
-          fi
-          [[ "${{ inputs.minimal }}" == "true" ]] && CPP_OS='[]'
-          if [[ "$PYTHON_ONLY" == "true" ]]; then CPP_OS='[]'; CPP_WINDOWS=false; fi
-          # docs_gate installs the x86_64 Linux 3.11 wheel, which a PR's run has already tested.
-          DOCS=false
-          if [[ "${{ inputs.minimal }}" != "true" && "$TIER" != "rest" ]] && jq -e 'any(.[]; .os == "ubuntu-26.04" and ."python-version" == "3.11")' <<<"$WHEELS" >/dev/null; then
-            DOCS=true
-          fi
-
-          if [[ "$PYTHON_ONLY" == "true" ]]; then WHEELS=$(jq -c 'map(.cpp = false)' <<<"$WHEELS"); fi
-          echo "tree=$TREE tier=$TIER record_as=$RECORD_AS python_only=$PYTHON_ONLY narrowed=$NARROWED cpp_os=$CPP_OS cpp_windows=$CPP_WINDOWS docs=$DOCS"
+          echo "tree=$TREE tier=$TIER python_only=$PYTHON_ONLY cpp_os=$CPP_OS cpp_windows=$CPP_WINDOWS pympi=$PYMPI docs=$DOCS"
           echo "wheels=$WHEELS"
           echo "windows=$WINDOWS_PY"
           {
             echo "tree=$TREE"
-            echo "record_as=$RECORD_AS"
             echo "cpp_os=$CPP_OS"
             echo "cpp_windows=$CPP_WINDOWS"
+            echo "pympi=$PYMPI"
             echo "wheels=$WHEELS"
             echo "windows_python=$WINDOWS_PY"
             echo "windows_save=$WINDOWS_SAVE"
@@ -445,6 +453,19 @@ jobs:
           LD_LIBRARY_PATH: /tmp/boost-base/lib:/tmp/boost-base/lib64
         run: tools/ci_cpp_tests.sh build
 
+      # This job passed on this tree: a later push of the same tree need not run it again (#629).
+      - name: Record this job's pass on this tree
+        if: ${{ success() && inputs.minimal != true }}
+        shell: bash
+        run: echo "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" > tested.txt
+      - uses: actions/upload-artifact@v6
+        if: ${{ success() && inputs.minimal != true }}
+        with:
+          name: tested-${{ needs.set_matrix.outputs.tree }}-cpp-${{ matrix.os }}
+          path: tested.txt
+          retention-days: 30
+          overwrite: true
+
   # The Python MPI tests (python/test/parallel), which the default pytest run leaves out and the
   # wheels cannot run: they carry no MPI (ADR-0099).  A source build against conda-forge's OpenMPI,
   # with mpi4py, eigenpy and Boost.Python from the same environment, so b2's bertini2_mpi and mpi4py
@@ -452,7 +473,7 @@ jobs:
   # plentiful ones.  Wherever the C++ tests run.
   test_python_mpi:
     name: Python MPI tests (source build, mpirun)
-    if: ${{ inputs.minimal != true && contains(fromJSON(needs.set_matrix.outputs.cpp_os), 'ubuntu-26.04') }}
+    if: ${{ inputs.minimal != true && needs.set_matrix.outputs.pympi == 'true' }}
     needs: [doc_lint, set_matrix, set_versions]
     runs-on: ubuntu-26.04
     timeout-minutes: 60
@@ -511,6 +532,19 @@ jobs:
               python -m pytest python/test/parallel -q -p no:cacheprovider
             echo "::endgroup::"
           done
+
+      # This job passed on this tree: a later push of the same tree need not run it again (#629).
+      - name: Record this job's pass on this tree
+        if: ${{ success() && inputs.minimal != true }}
+        shell: bash
+        run: echo "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" > tested.txt
+      - uses: actions/upload-artifact@v6
+        if: ${{ success() && inputs.minimal != true }}
+        with:
+          name: tested-${{ needs.set_matrix.outputs.tree }}-pympi
+          path: tested.txt
+          retention-days: 30
+          overwrite: true
 
   test_cpp_windows:
     name: C++ tests on Windows
@@ -635,6 +669,19 @@ jobs:
           ctest --output-on-failure --timeout 600 --parallel
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Write-Host "::endgroup::"
+
+      # This job passed on this tree: a later push of the same tree need not run it again (#629).
+      - name: Record this job's pass on this tree
+        if: ${{ success() && inputs.minimal != true }}
+        shell: bash
+        run: echo "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" > tested.txt
+      - uses: actions/upload-artifact@v6
+        if: ${{ success() && inputs.minimal != true }}
+        with:
+          name: tested-${{ needs.set_matrix.outputs.tree }}-cpp-windows
+          path: tested.txt
+          retention-days: 30
+          overwrite: true
 
       # Windows reports a crash as a bare exit code (0xc0000374 is heap corruption), with no stack
       # and with the test's buffered stdout lost.  When a suite failed, rerun it under cdb, Boost.Test
@@ -959,6 +1006,19 @@ jobs:
           path: ./wheelhouse/*.whl
           if-no-files-found: error
 
+      # This job passed on this tree: a later push of the same tree need not run it again (#629).
+      - name: Record this job's pass on this tree
+        if: ${{ success() && inputs.minimal != true }}
+        shell: bash
+        run: echo "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" > tested.txt
+      - uses: actions/upload-artifact@v6
+        if: ${{ success() && inputs.minimal != true }}
+        with:
+          name: tested-${{ needs.set_matrix.outputs.tree }}-wheel-${{ matrix.os }}-${{ matrix.label }}
+          path: tested.txt
+          retention-days: 30
+          overwrite: true
+
       # The macOS C++ tests (ADR-0097), in this job rather than a job of their own, because every
       # macOS runner asked for is a chance that GitHub cannot provide one.  They come after the wheel:
       # their build links MPI, and open-mpi must not be installed before cibuildwheel builds the
@@ -1031,11 +1091,25 @@ jobs:
           key: ccache-cpp-${{ matrix.os }}-${{ github.sha }}
 
       - name: C++ tests (threaded, serial, MPI identity) (macOS)
+        id: cpp_tests
         if: ${{ !cancelled() && matrix.cpp && steps.cpp_build.outcome == 'success' }}
         shell: bash
         env:
           DYLD_LIBRARY_PATH: /tmp/deps-py/lib
         run: tools/ci_cpp_tests.sh "$BUILD_DIR"
+
+      # This job passed on this tree: a later push of the same tree need not run it again (#629).
+      - name: Record this job's pass on this tree
+        if: ${{ !cancelled() && matrix.cpp && steps.cpp_tests.outcome == 'success' && inputs.minimal != true }}
+        shell: bash
+        run: echo "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" > tested.txt
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && matrix.cpp && steps.cpp_tests.outcome == 'success' && inputs.minimal != true }}
+        with:
+          name: tested-${{ needs.set_matrix.outputs.tree }}-cpp-${{ matrix.os }}
+          path: tested.txt
+          retention-days: 30
+          overwrite: true
 
   # Like the unix wheel build, this is an independent full compile that shares no
   # artifacts with the Windows C++ test job -- so it does NOT `needs` test_cpp_windows
@@ -1199,6 +1273,19 @@ jobs:
           & $py -m pip install pytest pytest-timeout numpy sympy pandas networkx matplotlib sphinx
           & $py -m pytest python/test/ -v
 
+      # This job passed on this tree: a later push of the same tree need not run it again (#629).
+      - name: Record this job's pass on this tree
+        if: ${{ success() && inputs.minimal != true }}
+        shell: bash
+        run: echo "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" > tested.txt
+      - uses: actions/upload-artifact@v6
+        if: ${{ success() && inputs.minimal != true }}
+        with:
+          name: tested-${{ needs.set_matrix.outputs.tree }}-winwheel-${{ matrix.python-version }}
+          path: tested.txt
+          retention-days: 30
+          overwrite: true
+
   # Build the documentation on every PR/push -- the SAME sphinx doctest + `-b html -W`
   # (warnings-as-errors) build publish.yml runs at deploy time.  This closes the gap where a
   # reStructuredText mistake in a docstring or tutorial (e.g. a malformed inline literal) only
@@ -1248,46 +1335,15 @@ jobs:
         working-directory: python/docs
         run: sphinx-build -b html -W --keep-going -d ../../build/docs/py-doctrees source ../../build/docs/html
 
-  # Records the tree this run tested, when every job passed and the run was a whole tier (ADR-0097).
-  # A later push of the same tree to develop, main or an integration branch finds the record in
-  # set_matrix and builds only what was not tested (after a PR-tier record) or nothing (after a full
-  # one).  The record is an artifact because artifacts can be found by name through the API from any
-  # run, a pull request's included, with the token every run already has.
-  record_tested_tree:
-    name: Record the tested tree
-    needs: [doc_lint, set_matrix, test_cpp_unix, test_python_mpi, test_cpp_windows, build_macos_ubuntu_wheels, build_windows_wheels, test_wheels_windows, docs_gate]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.set_matrix.outputs.record_as != '' }}
-    runs-on: ubuntu-26.04
-    steps:
-      # needs.*.result is not enough: for a matrix job GitHub reported success when some of its
-      # entries were cancelled for want of a macOS runner and the rest passed, and a tree with two
-      # wheels never built was recorded as fully tested (PR #626, 2026-12-24).  So read every job of
-      # the run, in its latest attempt, and record only if each one but this succeeded or was skipped.
-      - name: Every job of the run passed
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          not_passed=$(gh api --paginate "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs?filter=latest&per_page=100" \
-            -q '.jobs[] | select(.name | test("Record the tested tree") | not)
-                        | select(.conclusion != "success" and .conclusion != "skipped")
-                        | "\(.conclusion // .status) \(.name)"')
-          if [ -n "$not_passed" ]; then
-            echo "not recording: not every job passed"
-            echo "$not_passed"
-            exit 1
-          fi
-      - name: Write the record
-        run: |
-          {
-            echo "tree=${{ needs.set_matrix.outputs.tree }}"
-            echo "tier=${{ needs.set_matrix.outputs.record_as }}"
-            echo "commit=${{ github.sha }}"
-            echo "event=${{ github.event_name }}"
-            echo "run=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          } > tested-tree.txt
-          cat tested-tree.txt
+      # This job passed on this tree: a later push of the same tree need not run it again (#629).
+      - name: Record this job's pass on this tree
+        if: ${{ success() && inputs.minimal != true }}
+        shell: bash
+        run: echo "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" > tested.txt
       - uses: actions/upload-artifact@v6
+        if: ${{ success() && inputs.minimal != true }}
         with:
-          name: tested-tree-${{ needs.set_matrix.outputs.tree }}-${{ needs.set_matrix.outputs.record_as }}
-          path: tested-tree.txt
+          name: tested-${{ needs.set_matrix.outputs.tree }}-docs
+          path: tested.txt
           retention-days: 30
+          overwrite: true
