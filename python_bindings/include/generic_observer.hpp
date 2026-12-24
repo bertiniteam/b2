@@ -143,7 +143,7 @@ auto WithPython(F&& f) -> decltype(f())
 /**
 Gives an observer class that has a serialize member the two methods by which Python sends one
 between the ranks of an MPI solve: __getstate__, its state as bytes, and __setstate__, which reads
-those bytes into a fresh one.  What crosses is what the C++ class itself would send (ADR-0094).
+those bytes into a fresh one.  What crosses is what the C++ class itself would send (ADR-0095).
 */
 template<typename ObsT>
 struct SendableObserverVisitor : public def_visitor<SendableObserverVisitor<ObsT>>

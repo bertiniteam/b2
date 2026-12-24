@@ -17,7 +17,7 @@ A branch named `integration/<topic>` is an integration branch, and CI treats it 
 
 Work lands on an integration branch through PRs from the fork, as it would on `develop`.  The branch lives on `bertiniteam/b2`, because a PR's base must be in the repository the PR is opened in.  Build dependencies the branch needs and `develop` does not (a deps image, macOS tarballs) are published under their own content-keyed tags from the branch; `develop`'s stay as they are.
 
-Before such work reaches `develop`, a heavy new dependency becomes a build option, default off, with CI building both ways, so `develop` can carry the code without committing to the dependency; that is the trunk-based pattern, and it becomes possible once the code exists.  The first integration branch is `integration/intervals`.
+Before such work reaches `develop`, a heavy new dependency can become a build option, default off, with CI building both ways, so `develop` can carry the code without committing to the dependency; that is the trunk-based pattern, and it becomes possible once the code exists.  It is a choice to make for each dependency, not a rule: for FLINT, the first, it was decided on 2026-12-23 that the dependency is required and there is no option (ADR-0075, amendment of that date).  The first integration branch is `integration/intervals`.
 
 ## Consequences
 

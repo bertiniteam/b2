@@ -611,6 +611,37 @@ namespace bertini
     }
 
 
+    bool System::HasBranchCutOperation() const
+    {
+        if (!is_differentiated_)
+            Differentiate();     // compiles each block's program, which is what the blocks read
+        for (auto const& b : blocks_)
+            if (std::visit([](auto const& blk){ return blk.HasBranchCutOperation(); }, b))
+                return true;
+        return false;
+    }
+
+
+    bool System::HasTranscendentalOperation() const
+    {
+        if (!is_differentiated_)
+            Differentiate();     // compiles each block's program, which is what the blocks read
+        for (auto const& b : blocks_)
+            if (std::visit([](auto const& blk){ return blk.HasTranscendentalOperation(); }, b))
+                return true;
+        return false;
+    }
+
+
+    bool System::IntervalEvaluationMetBranchCut() const
+    {
+        for (auto const& b : blocks_)
+            if (std::visit([](auto const& blk){ return blk.IntervalEvaluationMetBranchCut(); }, b))
+                return true;
+        return false;
+    }
+
+
     bool System::IsPolynomial() const
     {
 
@@ -2292,38 +2323,62 @@ namespace bertini
 
     template void System::EvalInPlace<complex_dbl>(Vec<complex_dbl>&) const;
     template void System::EvalInPlace<complex_mp>(Vec<complex_mp>&) const;
+    template void System::EvalInPlace<complex_iv_mp>(Vec<complex_iv_mp>&) const;
+    template void System::EvalInPlace<complex_iv_dbl>(Vec<complex_iv_dbl>&) const;
 
     template Vec<complex_dbl> System::Eval<complex_dbl>() const;
     template Vec<complex_mp> System::Eval<complex_mp>() const;
+    template Vec<complex_iv_mp> System::Eval<complex_iv_mp>() const;
+    template Vec<complex_iv_dbl> System::Eval<complex_iv_dbl>() const;
 
     template void System::JacobianInPlace<complex_dbl>(Mat<complex_dbl>&) const;
     template void System::JacobianInPlace<complex_mp>(Mat<complex_mp>&) const;
+    template void System::JacobianInPlace<complex_iv_mp>(Mat<complex_iv_mp>&) const;
+    template void System::JacobianInPlace<complex_iv_dbl>(Mat<complex_iv_dbl>&) const;
 
     template Mat<complex_dbl> System::Jacobian<complex_dbl>() const;
     template Mat<complex_mp> System::Jacobian<complex_mp>() const;
+    template Mat<complex_iv_mp> System::Jacobian<complex_iv_mp>() const;
+    template Mat<complex_iv_dbl> System::Jacobian<complex_iv_dbl>() const;
 
     template Mat<complex_dbl> System::Jacobian<complex_dbl>(const Vec<complex_dbl>&) const;
     template Mat<complex_mp> System::Jacobian<complex_mp>(const Vec<complex_mp>&) const;
+    template Mat<complex_iv_mp> System::Jacobian<complex_iv_mp>(const Vec<complex_iv_mp>&) const;
+    template Mat<complex_iv_dbl> System::Jacobian<complex_iv_dbl>(const Vec<complex_iv_dbl>&) const;
 
     template void System::JacobianInPlace<complex_dbl>(Mat<complex_dbl>&, const Vec<complex_dbl>&) const;
     template void System::JacobianInPlace<complex_mp>(Mat<complex_mp>&, const Vec<complex_mp>&) const;
+    template void System::JacobianInPlace<complex_iv_mp>(Mat<complex_iv_mp>&, const Vec<complex_iv_mp>&) const;
+    template void System::JacobianInPlace<complex_iv_dbl>(Mat<complex_iv_dbl>&, const Vec<complex_iv_dbl>&) const;
 
     template void System::TimeDerivativeInPlace<complex_dbl>(Vec<complex_dbl>&) const;
     template void System::TimeDerivativeInPlace<complex_mp>(Vec<complex_mp>&) const;
+    template void System::TimeDerivativeInPlace<complex_iv_mp>(Vec<complex_iv_mp>&) const;
+    template void System::TimeDerivativeInPlace<complex_iv_dbl>(Vec<complex_iv_dbl>&) const;
 
     template Vec<complex_dbl> System::TimeDerivative<complex_dbl>() const;
     template Vec<complex_mp> System::TimeDerivative<complex_mp>() const;
+    template Vec<complex_iv_mp> System::TimeDerivative<complex_iv_mp>() const;
+    template Vec<complex_iv_dbl> System::TimeDerivative<complex_iv_dbl>() const;
 
     template void System::SetVariables<complex_dbl>(const Vec<complex_dbl>&) const;
     template void System::SetVariables<complex_mp>(const Vec<complex_mp>&) const;
+    template void System::SetVariables<complex_iv_mp>(const Vec<complex_iv_mp>&) const;
+    template void System::SetVariables<complex_iv_dbl>(const Vec<complex_iv_dbl>&) const;
 
     template void System::SetPathVariable<complex_dbl>(complex_dbl const&) const;
     template void System::SetPathVariable<complex_mp>(complex_mp const&) const;
+    template void System::SetPathVariable<complex_iv_mp>(complex_iv_mp const&) const;
+    template void System::SetPathVariable<complex_iv_dbl>(complex_iv_dbl const&) const;
 
     template void System::SetAndReset<complex_dbl>(Vec<complex_dbl> const&, complex_dbl const&) const;
     template void System::SetAndReset<complex_mp>(Vec<complex_mp> const&, complex_mp const&) const;
+    template void System::SetAndReset<complex_iv_mp>(Vec<complex_iv_mp> const&, complex_iv_mp const&) const;
+    template void System::SetAndReset<complex_iv_dbl>(Vec<complex_iv_dbl> const&, complex_iv_dbl const&) const;
 
     template void System::SetAndReset<complex_dbl>(Vec<complex_dbl> const&) const;
     template void System::SetAndReset<complex_mp>(Vec<complex_mp> const&) const;
+    template void System::SetAndReset<complex_iv_mp>(Vec<complex_iv_mp> const&) const;
+    template void System::SetAndReset<complex_iv_dbl>(Vec<complex_iv_dbl> const&) const;
 
 }

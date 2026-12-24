@@ -1798,7 +1798,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             A solve does not hear them reliably: each path is run by whatever tracker and endgame its
             thread or rank has, and only a serial solve uses the solver's own.  The number of
             threads is read when the solve starts, so a solve that let them be would be heard on
-            one machine and not on another.  It refuses in every case (ADR-0094).
+            one machine and not on another.  It refuses in every case (ADR-0095).
             */
             std::string WhyNotWithMemberObservers() const
             {
@@ -3290,7 +3290,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             };
 
             /**
-            \brief Ask for an observer on each path of the solves that follow (ADR-0094).
+            \brief Ask for an observer on each path of the solves that follow (ADR-0095).
 
             For each path the solver runs, it makes a fresh ObserverT, attaches it to the tracker
             that runs the path, to its endgame, or to both, by the kind of thing ObserverT observes,

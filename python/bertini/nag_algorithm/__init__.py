@@ -1368,7 +1368,7 @@ class SolutionPathCollector(_pybnalag.observers.CustomObserver):
 
     This collector does the per-path work by hand, from the solver's events, and so collects
     nothing on rank 0 of an MPI solve, where the paths run in other processes.  ``observe_paths``
-    gives the same in a serial, a threaded and an MPI solve, keyed by path (ADR-0094).
+    gives the same in a serial, a threaded and an MPI solve, keyed by path (ADR-0095).
 
     Old usage::
 

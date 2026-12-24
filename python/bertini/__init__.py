@@ -62,6 +62,7 @@ from . import random
 from . import parallel
 
 from . import multiprec
+from . import interval
 
 # some convenience assignments
 Variable = symbolics.Variable
@@ -72,6 +73,7 @@ Named = symbolics.NamedExpression            # Named(expr, "a"): a user-named su
 System = system.System
 default_precision = multiprec.default_precision
 max_precision = multiprec.max_precision
+DOUBLE_PRECISION_DIGITS = multiprec.DOUBLE_PRECISION_DIGITS  # the digits of a double: what a result reached in double precision reports
 precision = multiprec.precision                   # get/set the precision of a whole vector/matrix
 is_distinct_up_to = multiprec.is_distinct_up_to   # tolerance point-inequality, infinity norm (#304)
 
@@ -84,6 +86,9 @@ from ._pybertini import (Error, InvalidArgument, InvalidOperation, UnsuitableSys
 
 # the multiprecision number types, hoisted to the top level (they also live in bertini.multiprec)
 from .multiprec import complex_mp, real_mp, int_mp, rational_mp
+
+# the interval types, hoisted likewise (they also live in bertini.interval)
+from .interval import complex_iv_mp, real_iv_mp
 
 # symbolic constants, ready to drop straight into expressions (bertini.E, bertini.Pi, bertini.I)
 E = symbolics.E()
@@ -104,6 +109,7 @@ from ._refine import _tracker_refine as _tr
 tracking._refine.__doc__ = _tr.__doc__
 tracking._refine.__name__ = "refine"
 del _tr
+from ._certify import certify, certify_same_root, distinct_certified_roots, Certificate, SameRootCertificate
 # dense linear algebra for the mp types (solve / LU), backed by eigenpy's decompositions
 from . import linalg
 from .random import random_matrix
@@ -202,7 +208,8 @@ __all__ = ['solve','save','load','annotate','solutions_of','provenance','recordi
            'Variable','variables','gather_variables','VariableGroup','Named','system','System',
            'jacobian','randomize','linalg','random_matrix','random_vector','random_real','random_complex','coefficient','coefficients',
            'complex_mp','real_mp','int_mp','rational_mp',
-           'nag_algorithm','default_precision','max_precision','precision','is_distinct_up_to',
+           'complex_iv_mp','real_iv_mp','interval',
+           'nag_algorithm','default_precision','max_precision','DOUBLE_PRECISION_DIGITS','precision','is_distinct_up_to',
            'request_stop','clear_stop_request','stop_requested','ProgressReport',
            'Error','InvalidArgument','InvalidOperation','UnsuitableSystem','ParseError',
            'NotSupported','InternalError','NumericalError','IncompatibleObserver',

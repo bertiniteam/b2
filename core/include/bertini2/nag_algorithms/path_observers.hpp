@@ -22,7 +22,7 @@
 /**
 \file nag_algorithms/path_observers.hpp
 
-\brief What a solver keeps for the observers it makes for each path (ADR-0094).
+\brief What a solver keeps for the observers it makes for each path (ADR-0095).
 
 An observer of a solve belongs to a path.  The solver is asked for a kind of observer, makes a
 fresh one for each path it runs, attaches it to whatever tracker and endgame run that path, and

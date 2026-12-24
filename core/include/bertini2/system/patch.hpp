@@ -34,6 +34,8 @@
 #include "bertini2/mpfr_extensions.hpp"
 #include "bertini2/num_traits.hpp"
 #include "bertini2/eigen_extensions.hpp"
+#include "bertini2/interval_mp.hpp"
+#include "bertini2/interval_dbl.hpp"
 
 #include <stdexcept>
 #include <string>
@@ -307,7 +309,7 @@ namespace bertini {
         template <typename T>
         void SyncPrecision(Vec<T> const& x) const
         {
-            if constexpr (!std::is_same<T, complex_dbl>::value)
+            if constexpr (CarriesPrecision<T>::value)
             {
                 if (x.size() > 0)
                 {
@@ -316,6 +318,8 @@ namespace bertini {
                         Precision(p);
                 }
             }
+            if constexpr (IsInterval<T>::value)
+                EnsureIntervalCoefficients<T>();
         }
 
         /**
@@ -567,6 +571,12 @@ namespace bertini {
             return coefficients_highest_precision_;
         }
 
+        /// \brief Whether the patch holds a copy of its coefficients for interval type T.  The
+        /// interval copies are made by the first evaluation over intervals.
+        /// \return Whether there is such a copy.
+        template <typename T>
+        bool HoldsIntervalCoefficients() const { return !std::get<std::vector<Vec<T> > >(coefficients_working_).empty(); }
+
         /// \brief The number of variables in each variable group (homogenizing variable included).
         std::vector<unsigned> const& VariableGroupSizes() const
         {
@@ -628,7 +638,37 @@ namespace bertini {
 
         std::vector< Vec< complex_mp > > coefficients_highest_precision_; ///< the highest-precision coefficients for the patch
 
-        mutable std::tuple< std::vector< Vec< complex_mp > >, std::vector< Vec< complex_dbl > > > coefficients_working_; ///< the current working coefficients of the patch.  changing precision affects these, particularly the complex_mp coefficients, which are down-sampled from the highest_precision coefficients.  the doubles are only down-sampled at time of creation or modification.
+        mutable std::tuple< std::vector< Vec< complex_mp > >, std::vector< Vec< complex_dbl > >, std::vector< Vec< complex_iv_mp > >, std::vector< Vec< complex_iv_dbl > > > coefficients_working_; ///< the current working coefficients of the patch.  (The double interval coefficients enclose the highest-precision ones, rounded outward to doubles; made with the multiprecision interval ones.)  changing precision affects these, particularly the complex_mp coefficients, which are down-sampled from the highest_precision coefficients.  the doubles are only down-sampled at time of creation or modification.  the interval coefficients are the highest-precision coefficients exactly, each a box that is one point, working at the patch's precision; they are made by the first evaluation over intervals, and are not archived.
+
+        /// \brief Make the copy of the coefficients for interval type T if there is none, and set the precision it works at.
+        ///
+        /// A multiprecision interval entry is the exact point the highest-precision coefficient
+        /// holds, never rounded to the working precision: the enclosure is of the patch as it is
+        /// defined, and setting an interval's precision rounds nothing.  A double interval entry
+        /// encloses that coefficient, its parts rounded outward to doubles.  Only the copy for the
+        /// family being evaluated over is made.
+        template <typename T>
+        void EnsureIntervalCoefficients() const
+        {
+            auto& coefficients_interval = std::get<std::vector<Vec<T> > >(coefficients_working_);
+            if (coefficients_interval.size() != coefficients_highest_precision_.size())
+            {
+                coefficients_interval.resize(coefficients_highest_precision_.size());
+                for (size_t ii = 0; ii < coefficients_highest_precision_.size(); ++ii)
+                {
+                    coefficients_interval[ii].resize(coefficients_highest_precision_[ii].size());
+                    for (Eigen::Index jj = 0; jj < coefficients_highest_precision_[ii].size(); ++jj)
+                        coefficients_interval[ii](jj) = T(coefficients_highest_precision_[ii](jj));
+                }
+            }
+            if constexpr (CarriesPrecision<T>::value)
+            {
+                for (auto& group : coefficients_interval)
+                    for (Eigen::Index jj = 0; jj < group.size(); ++jj)
+                        if (group(jj).precision() != precision_)
+                            group(jj).precision(precision_);
+            }
+        }
 
         std::vector<unsigned> variable_group_sizes_; ///< the sizes of the groups.  In principle, these must be at least 2.
 
@@ -647,6 +687,14 @@ namespace bertini {
             ar & std::get<0>(coefficients_working_);
             ar & std::get<1>(coefficients_working_);
             ar & variable_group_sizes_;
+
+            // The interval copies are derived from the highest-precision coefficients and are not
+            // archived: a loaded patch makes each again at its first evaluation over that family.
+            if (Archive::is_loading::value)
+            {
+                std::get<2>(coefficients_working_).clear();
+                std::get<3>(coefficients_working_).clear();
+            }
 
         }
 

@@ -27,7 +27,7 @@
 A System is composed of evaluation blocks held in a std::variant and dispatched by
 std::visit -- closed set, no type erasure.  Each block contributes a contiguous range
 of rows to the system's function vector / Jacobian.  Every block must provide, for each
-numeric type T in {complex_dbl, complex_mp}:
+point type T in {complex_dbl, complex_mp}:
 
     template<typename T> void EvalInPlace(Eigen::Ref<Vec<T>> seg, Vec<T> const& vars, T const& t) const;
     template<typename T> void JacobianInPlace(Eigen::Ref<Mat<T>> blk, Vec<T> const& vars, T const& t) const;
@@ -47,6 +47,9 @@ homogenization), so a block can be homogenized and degree-counted uniformly:
     std::vector<int> Degrees(VariableGroup const&) const;
     bool IsHomogeneous(VariableGroup const&) const;
     bool IsPolynomial(VariableGroup const&) const;
+    bool HasBranchCutOperation() const;
+    bool HasTranscendentalOperation() const;
+    bool IntervalEvaluationMetBranchCut() const;
     void Homogenize(VariableGroup const&, std::shared_ptr<node::Variable> const&); // non-const
 
 `seg`/`blk` are caller-provided sub-ranges of the system's storage (the block writes its
@@ -57,6 +60,11 @@ without a System.
 
 We are on C++17, so the contract is enforced structurally (std::visit + the is_block
 detection trait below + static_assert), not via a C++20 concept.
+
+**Interval types** (`complex_iv_mp`) are opt-in per block: a block that evaluates over them says
+so by specializing `EvaluatesOverIntervals`, and then its three entry points must also compile
+and enclose for an interval T.  The System never instantiates the entry points of a block that
+has not opted in; it throws instead, naming the block (`BlockName`).
 */
 
 #pragma once
@@ -96,6 +104,9 @@ struct is_block<B, std::void_t<
     decltype(std::declval<const B&>().Degrees(std::declval<VariableGroup const&>())),
     decltype(std::declval<const B&>().IsHomogeneous(std::declval<VariableGroup const&>())),
     decltype(std::declval<const B&>().IsPolynomial(std::declval<VariableGroup const&>())),
+    decltype(std::declval<const B&>().HasBranchCutOperation()),
+    decltype(std::declval<const B&>().HasTranscendentalOperation()),
+    decltype(std::declval<const B&>().IntervalEvaluationMetBranchCut()),
     // Homogenize mutates (e.g. LinearFormsBlock folds its constant column onto the hom var), so
     // it is detected on a non-const B&.
     decltype(std::declval<B&>().Homogenize(
@@ -119,6 +130,48 @@ static_assert(is_block_v<ProductsOfLinearsBlock>,
               "ProductsOfLinearsBlock must satisfy the evaluation-block contract");
 static_assert(is_block_v<LinearFormsBlock>,
               "LinearFormsBlock must satisfy the evaluation-block contract");
+
+/**
+\brief Whether block type B evaluates over the interval number types.
+
+False unless specialized.  A System evaluated over intervals throws for a block whose type has not
+opted in, without instantiating its evaluation for an interval type.
+*/
+template <typename B>
+struct EvaluatesOverIntervals : std::false_type {};
+
+/// \brief The polynomial block evaluates over intervals, through its straight-line program.
+template <>
+struct EvaluatesOverIntervals<PolynomialBlock> : std::true_type {};
+
+/// \brief The randomization block evaluates over intervals, with an exact interval copy of its matrix.
+template <typename SystemT>
+struct EvaluatesOverIntervals<RandomizationBlock<SystemT>> : std::true_type {};
+
+/// \brief The linear-forms block evaluates over intervals, with an exact interval copy of its coefficients.
+template <>
+struct EvaluatesOverIntervals<LinearFormsBlock> : std::true_type {};
+
+/// \brief The products-of-linears block evaluates over intervals, with exact interval copies of its factors' coefficients.
+template <>
+struct EvaluatesOverIntervals<ProductsOfLinearsBlock> : std::true_type {};
+
+/// \brief The blend block evaluates over intervals: it has no coefficients of its own, and its operands and its coefficient system are Systems.
+template <typename SystemT>
+struct EvaluatesOverIntervals<BlendBlock<SystemT>> : std::true_type {};
+
+/// \brief What to call a polynomial block in a message.
+inline char const* BlockName(PolynomialBlock const&) { return "polynomial"; }
+/// \brief What to call a products-of-linears block in a message.
+inline char const* BlockName(ProductsOfLinearsBlock const&) { return "products-of-linears"; }
+/// \brief What to call a linear-forms block in a message.
+inline char const* BlockName(LinearFormsBlock const&) { return "linear-forms"; }
+/// \brief What to call a blend block in a message.
+template <typename SystemT>
+char const* BlockName(BlendBlock<SystemT> const&) { return "blend"; }
+/// \brief What to call a randomization block in a message.
+template <typename SystemT>
+char const* BlockName(RandomizationBlock<SystemT> const&) { return "randomization"; }
 
 } // namespace blocks
 

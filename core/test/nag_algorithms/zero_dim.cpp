@@ -1975,7 +1975,7 @@ BOOST_AUTO_TEST_CASE(unresolved_crossing_is_flagged_on_the_affected_paths)
 
 
 // A path that is tracked again after a crossing has the observers of every attempt at it, oldest
-// first, and Get gives the last attempt's: the one its solution came from (ADR-0094).
+// first, and Get gives the last attempt's: the one its solution came from (ADR-0095).
 BOOST_AUTO_TEST_CASE(a_path_tracked_again_keeps_the_observers_of_every_attempt)
 {
     using TrackerT = PlantedCrossing::TrackerT;

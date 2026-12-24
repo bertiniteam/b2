@@ -19,7 +19,7 @@
 #  as well as COPYING.  Bertini2 is provided with permitted
 #  additional terms in the b2/licenses/ directory.
 
-"""Observers on each path: observe_paths, observer_types, event_types and solver.paths (ADR-0094).
+"""Observers on each path: observe_paths, observer_types, event_types and solver.paths (ADR-0095).
 
 An observer asked for on each path hears its path, and only its path, and is stored with it,
 whatever number of threads the solve uses.  One that is not there is never given as an empty one.
