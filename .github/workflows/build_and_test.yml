@@ -662,14 +662,16 @@ jobs:
         shell: pwsh
         working-directory: build
         run: |
+          # Each leg's output also goes to ctest_output.txt, which the cdb step reads to tell a crash
+          # from a failed check.
           Remove-Item Env:\BERTINI_NUM_THREADS -ErrorAction SilentlyContinue
           Write-Host "::group::ctest with BERTINI_NUM_THREADS unset (per-solve threading on)"
-          ctest --output-on-failure --timeout 600 --parallel
+          ctest --output-on-failure --timeout 600 --parallel | Tee-Object -FilePath ctest_output.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Write-Host "::endgroup::"
           $env:BERTINI_NUM_THREADS = '1'
           Write-Host "::group::ctest with BERTINI_NUM_THREADS=1 (per-solve serial)"
-          ctest --output-on-failure --timeout 600 --parallel
+          ctest --output-on-failure --timeout 600 --parallel | Tee-Object -FilePath ctest_output.txt -Append
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Write-Host "::endgroup::"
 
@@ -701,6 +703,13 @@ jobs:
         run: |
           $failedLog = '..\Testing\Temporary\LastTestsFailed.log'
           if (-not (Test-Path $failedLog)) { Write-Host "no ${failedLog}: the failure was not a test"; exit 0 }
+          # Only a crash needs the debugger: ctest reports one as "***Exception" (an exit code such as
+          # 0xc0000374), a failed check as "***Failed", whose message is already in the log above.
+          # Rerunning every failed suite under cdb took 20 minutes for one flaky check (#596, #629).
+          if (-not (Select-String -Path ..\ctest_output.txt -Pattern '\*\*\*Exception' -Quiet)) {
+            Write-Host "the failed suites failed checks and did not crash: their messages are in the test step's log"
+            exit 0
+          }
           $failed = Select-String -Path $failedLog -Pattern '^\d+:(\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value }
           Write-Host "failed suites: $failed"
 
