@@ -27,6 +27,7 @@ prototype's cross-impl test reads, and READS one the prototype writes when prese
 */
 
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -43,6 +44,16 @@ prototype's cross-impl test reads, and READS one the prototype writes when prese
 #include "bertini2/records/output_directory.hpp"
 #include "bertini2/detail/sha256.hpp"
 #include "bertini2/io/json_writer.hpp"
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 
 using bertini::records::OutputDirectory;
 namespace json = boost::json;
@@ -671,6 +682,65 @@ BOOST_AUTO_TEST_CASE(writers_of_the_same_definition_do_not_collide)
         BOOST_CHECK_MESSAGE(entry.path().filename().string().find(".tmp") == std::string::npos,
                             "left behind: " << entry.path());
 }
+
+#ifdef _WIN32
+namespace {
+
+// The one file a directory holding a single definition stores it in.
+fs::path OnlyDefinitionFile(fs::path const& dir, std::string const& id)
+{
+    for (auto const& entry : fs::recursive_directory_iterator(dir / "definitions"))
+        if (entry.is_regular_file() && entry.path().filename().string().find(id) != std::string::npos)
+            return entry.path();
+    BOOST_FAIL("no file for definition " << id);
+    return {};
+}
+
+} // unnamed namespace
+
+BOOST_AUTO_TEST_CASE(a_definition_reads_while_a_renamer_holds_it)
+{
+    // #596: a writer of the same definition renames its copy onto the name through a handle
+    // opened for DELETE, and for a moment after the name appears that handle is still open.
+    // A read in that moment must succeed: here the moment is held open on purpose.
+    auto const dir = FreshDir("held_by_renamer");
+    OutputDirectory out(dir);
+    std::string const content = "definition held by a renamer";
+    auto const id = out.PutDefinition(content, "givens");
+    auto const path = OnlyDefinitionFile(dir, id);
+    HANDLE const held = ::CreateFileW(path.c_str(), DELETE | SYNCHRONIZE,
+                                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                      nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    BOOST_REQUIRE(held != INVALID_HANDLE_VALUE);
+    // what the reader did before the fix, reported rather than checked: it is the platform's
+    BOOST_TEST_MESSAGE("std::ifstream opens a file held for DELETE: "
+                       << (std::ifstream(path, std::ios::binary) ? "yes" : "no"));
+    std::string read;
+    BOOST_CHECK_NO_THROW(read = out.GetDefinition(id));
+    BOOST_CHECK_EQUAL(read, content);
+    ::CloseHandle(held);
+}
+
+BOOST_AUTO_TEST_CASE(a_definition_read_waits_out_a_program_holding_it)
+{
+    // a scanner may open a new file with no sharing at all, for a moment; the reader waits
+    auto const dir = FreshDir("held_exclusively");
+    OutputDirectory out(dir);
+    std::string const content = "definition held exclusively";
+    auto const id = out.PutDefinition(content, "givens");
+    HANDLE const held = ::CreateFileW(OnlyDefinitionFile(dir, id).c_str(), GENERIC_READ, 0,
+                                      nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    BOOST_REQUIRE(held != INVALID_HANDLE_VALUE);
+    std::thread release([held]{
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        ::CloseHandle(held);
+    });
+    std::string read;
+    BOOST_CHECK_NO_THROW(read = out.GetDefinition(id));
+    release.join();
+    BOOST_CHECK_EQUAL(read, content);
+}
+#endif
 
 BOOST_AUTO_TEST_CASE(a_nested_product_renders_in_bounded_text)
 {
