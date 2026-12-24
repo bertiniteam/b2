@@ -48,6 +48,7 @@ homogenization), so a block can be homogenized and degree-counted uniformly:
     bool IsHomogeneous(VariableGroup const&) const;
     bool IsPolynomial(VariableGroup const&) const;
     bool HasBranchCutOperation() const;
+    bool HasTranscendentalOperation() const;
     bool IntervalEvaluationMetBranchCut() const;
     void Homogenize(VariableGroup const&, std::shared_ptr<node::Variable> const&); // non-const
 
@@ -104,6 +105,7 @@ struct is_block<B, std::void_t<
     decltype(std::declval<const B&>().IsHomogeneous(std::declval<VariableGroup const&>())),
     decltype(std::declval<const B&>().IsPolynomial(std::declval<VariableGroup const&>())),
     decltype(std::declval<const B&>().HasBranchCutOperation()),
+    decltype(std::declval<const B&>().HasTranscendentalOperation()),
     decltype(std::declval<const B&>().IntervalEvaluationMetBranchCut()),
     // Homogenize mutates (e.g. LinearFormsBlock folds its constant column onto the hom var), so
     // it is detected on a non-const B&.

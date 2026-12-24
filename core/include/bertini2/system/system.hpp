@@ -790,6 +790,15 @@ namespace bertini {
         bool HasBranchCutOperation() const;
 
         /**
+        \brief Whether the system's functions or their derivatives use an operation outside the field operations: a power whose exponent is not a fixed integer, an exponential, a logarithm, a square root or a trigonometric function, an operation on constants included.
+
+        The double interval types (`complex_iv_dbl`) have sums, differences, products, quotients and integer powers and nothing else, so they evaluate exactly the systems for which this is false; a system for which it is true is evaluated over the multiprecision intervals.  Compiles the system's programs if they are not compiled yet.
+
+        \return true if some block has such an operation.
+        */
+        bool HasTranscendentalOperation() const;
+
+        /**
         \brief Whether the system's evaluation over intervals, the one whose enclosures it holds, found the operand box of an operation with a branch cut meeting that cut.
 
         Over a box that meets the cut of a logarithm, a square root, a power with an exponent that is not a fixed integer, or an inverse trigonometric function, the enclosures are finite and correct, and the function is not analytic on the box.  When this is false, the functions and derivatives the system computed are analytic on the box wherever their enclosures are finite, which is what an interval certificate of a root needs (the Krawczyk test asks, after evaluating the Jacobian over its box).
@@ -2326,7 +2335,7 @@ namespace bertini {
         void CoerceBlockOutputPrecision(Eigen::MatrixBase<Derived>& result) const
         {
             using Scalar = typename Derived::Scalar;
-            if constexpr (!std::is_same<Scalar, complex_dbl>::value)
+            if constexpr (CarriesPrecision<Scalar>::value)
             {
                 using bertini::Precision;
                 // the working precision IS the staged point's -- derived, not stored (ADR-0057).
@@ -2348,7 +2357,7 @@ namespace bertini {
         template <typename T, typename Work>
         void AtStagedPrecision(Work&& work) const
         {
-            if constexpr (std::is_same<T, complex_dbl>::value)
+            if constexpr (!CarriesPrecision<T>::value)
                 work();
             else
             {
@@ -2493,8 +2502,8 @@ namespace bertini {
 
         std::vector< VariableGroupType > time_order_of_variable_groups_;
 
-        mutable std::tuple< Vec<complex_dbl>, Vec<complex_mp>, Vec<complex_iv_mp> > current_variable_values_;
-        mutable std::tuple< complex_dbl, complex_mp, complex_iv_mp > current_path_value_{}; ///< per-thread path value (node-free; read by CurrentPathValue, written by SetPathVariable)
+        mutable std::tuple< Vec<complex_dbl>, Vec<complex_mp>, Vec<complex_iv_mp>, Vec<complex_iv_dbl> > current_variable_values_;
+        mutable std::tuple< complex_dbl, complex_mp, complex_iv_mp, complex_iv_dbl > current_path_value_{}; ///< per-thread path value (node-free; read by CurrentPathValue, written by SetPathVariable)
 
         mutable VariableGroup variable_ordering_; ///< The assembled ordering of the variables in the system.
         mutable bool have_ordering_ = false;
@@ -2777,50 +2786,62 @@ namespace bertini {
     extern template void System::EvalInPlace<complex_dbl>(Vec<complex_dbl>&) const;
     extern template void System::EvalInPlace<complex_mp>(Vec<complex_mp>&) const;
     extern template void System::EvalInPlace<complex_iv_mp>(Vec<complex_iv_mp>&) const;
+    extern template void System::EvalInPlace<complex_iv_dbl>(Vec<complex_iv_dbl>&) const;
 
     extern template Vec<complex_dbl> System::Eval<complex_dbl>() const;
     extern template Vec<complex_mp> System::Eval<complex_mp>() const;
     extern template Vec<complex_iv_mp> System::Eval<complex_iv_mp>() const;
+    extern template Vec<complex_iv_dbl> System::Eval<complex_iv_dbl>() const;
 
     extern template void System::JacobianInPlace<complex_dbl>(Mat<complex_dbl>&) const;
     extern template void System::JacobianInPlace<complex_mp>(Mat<complex_mp>&) const;
     extern template void System::JacobianInPlace<complex_iv_mp>(Mat<complex_iv_mp>&) const;
+    extern template void System::JacobianInPlace<complex_iv_dbl>(Mat<complex_iv_dbl>&) const;
 
     extern template Mat<complex_dbl> System::Jacobian<complex_dbl>() const;
     extern template Mat<complex_mp> System::Jacobian<complex_mp>() const;
     extern template Mat<complex_iv_mp> System::Jacobian<complex_iv_mp>() const;
+    extern template Mat<complex_iv_dbl> System::Jacobian<complex_iv_dbl>() const;
 
     extern template Mat<complex_dbl> System::Jacobian<complex_dbl>(const Vec<complex_dbl>&) const;
     extern template Mat<complex_mp> System::Jacobian<complex_mp>(const Vec<complex_mp>&) const;
     extern template Mat<complex_iv_mp> System::Jacobian<complex_iv_mp>(const Vec<complex_iv_mp>&) const;
+    extern template Mat<complex_iv_dbl> System::Jacobian<complex_iv_dbl>(const Vec<complex_iv_dbl>&) const;
 
     extern template void System::JacobianInPlace<complex_dbl>(Mat<complex_dbl>&, const Vec<complex_dbl>&) const;
     extern template void System::JacobianInPlace<complex_mp>(Mat<complex_mp>&, const Vec<complex_mp>&) const;
     extern template void System::JacobianInPlace<complex_iv_mp>(Mat<complex_iv_mp>&, const Vec<complex_iv_mp>&) const;
+    extern template void System::JacobianInPlace<complex_iv_dbl>(Mat<complex_iv_dbl>&, const Vec<complex_iv_dbl>&) const;
 
     extern template void System::TimeDerivativeInPlace<complex_dbl>(Vec<complex_dbl>&) const;
     extern template void System::TimeDerivativeInPlace<complex_mp>(Vec<complex_mp>&) const;
     extern template void System::TimeDerivativeInPlace<complex_iv_mp>(Vec<complex_iv_mp>&) const;
+    extern template void System::TimeDerivativeInPlace<complex_iv_dbl>(Vec<complex_iv_dbl>&) const;
 
     extern template Vec<complex_dbl> System::TimeDerivative<complex_dbl>() const;
     extern template Vec<complex_mp> System::TimeDerivative<complex_mp>() const;
     extern template Vec<complex_iv_mp> System::TimeDerivative<complex_iv_mp>() const;
+    extern template Vec<complex_iv_dbl> System::TimeDerivative<complex_iv_dbl>() const;
 
     extern template void System::SetVariables<complex_dbl>(const Vec<complex_dbl>&) const;
     extern template void System::SetVariables<complex_mp>(const Vec<complex_mp>&) const;
     extern template void System::SetVariables<complex_iv_mp>(const Vec<complex_iv_mp>&) const;
+    extern template void System::SetVariables<complex_iv_dbl>(const Vec<complex_iv_dbl>&) const;
 
     extern template void System::SetPathVariable<complex_dbl>(complex_dbl const&) const;
     extern template void System::SetPathVariable<complex_mp>(complex_mp const&) const;
     extern template void System::SetPathVariable<complex_iv_mp>(complex_iv_mp const&) const;
+    extern template void System::SetPathVariable<complex_iv_dbl>(complex_iv_dbl const&) const;
 
     extern template void System::SetAndReset<complex_dbl>(Vec<complex_dbl> const&, complex_dbl const&) const;
     extern template void System::SetAndReset<complex_mp>(Vec<complex_mp> const&, complex_mp const&) const;
     extern template void System::SetAndReset<complex_iv_mp>(Vec<complex_iv_mp> const&, complex_iv_mp const&) const;
+    extern template void System::SetAndReset<complex_iv_dbl>(Vec<complex_iv_dbl> const&, complex_iv_dbl const&) const;
 
     extern template void System::SetAndReset<complex_dbl>(Vec<complex_dbl> const&) const;
     extern template void System::SetAndReset<complex_mp>(Vec<complex_mp> const&) const;
     extern template void System::SetAndReset<complex_iv_mp>(Vec<complex_iv_mp> const&) const;
+    extern template void System::SetAndReset<complex_iv_dbl>(Vec<complex_iv_dbl> const&) const;
     /// \endcond
 
 }

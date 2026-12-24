@@ -168,6 +168,22 @@ namespace bertini{
     }
 
 
+    // The double interval forms enclose the constant too: the multiprecision enclosure, made at
+    // twenty digits, with its ends moved outward to doubles by FLINT.  An integer or a literal a
+    // double holds comes out as that point; anything else as a narrow interval around it.
+    template<>
+    complex_iv_dbl ConstantRecipe::Produce<complex_iv_dbl>() const {
+        const scoped_thread_precision enclose_at(20);
+        return complex_iv_dbl(Produce<complex_iv_mp>());
+    }
+
+    template<>
+    real_iv_dbl ConstantRecipe::ProduceReal<real_iv_dbl>() const {
+        const scoped_thread_precision enclose_at(20);
+        return real_iv_dbl(ProduceReal<real_iv_mp>());
+    }
+
+
     // the constructor
     StraightLineProgram::StraightLineProgram(System const& sys){
         SLPCompiler compiler;
@@ -252,16 +268,21 @@ namespace bertini{
 #endif
 
         // adjust the sizes of the memory blocks to match the number expected via compilation.
-        // Every bank (real/complex x dbl/mp/interval) is sized to the slot count; a slot lives in
+        // The point banks (real/complex x dbl/mp) are sized to the slot count; a slot lives in
         // exactly one bank per its NumType, so the off-type banks hold default, never-read entries
-        // for now.
+        // for now.  The interval banks are left empty: the first use of an interval family sizes
+        // its banks (SLPMemory::EnsureIntervalBanks), so a program evaluated only at points holds
+        // none.
         memory_.Get<real_dbl>().resize(program_->num_slots_);
         memory_.Get<complex_dbl>().resize(program_->num_slots_);
         memory_.Get<real_mp>().resize(program_->num_slots_);
         memory_.Get<complex_mp>().resize(program_->num_slots_);
-        memory_.Get<real_iv_mp>().resize(program_->num_slots_);
-        memory_.Get<complex_iv_mp>().resize(program_->num_slots_);
+        memory_.Get<real_iv_mp>().clear();
+        memory_.Get<complex_iv_mp>().clear();
         memory_.frozen_valid_iv_mp_precision_ = 0;  // the interval constants are filled by the first interval evaluation
+        memory_.Get<real_iv_dbl>().clear();
+        memory_.Get<complex_iv_dbl>().clear();
+        memory_.frozen_valid_iv_dbl_ = false;       // and the double interval constants by the first double interval evaluation
 
         // downsample to get ready for evaluation
         CopyNumbersIntoMemory<complex_dbl>();
@@ -416,13 +437,21 @@ namespace bertini{
         auto& cplx = mem.Get<NumT>();
         auto& real = mem.Get<RealT>();
 
-        // The three number families, named once.  Every branch below that differs by family asks
-        // for its family by name: "not double" is two families, not one.
+        // The four number families, named once.  Every branch below that differs by family asks
+        // for its family by name: "not double" is three families, not one, and "interval" is two.
         constexpr bool is_dbl = std::is_same<NumT,complex_dbl>::value;
         constexpr bool is_mp = std::is_same<NumT,complex_mp>::value;
+        constexpr bool is_iv_mp = std::is_same<NumT,complex_iv_mp>::value;
+        constexpr bool is_iv_dbl = std::is_same<NumT,complex_iv_dbl>::value;
         constexpr bool is_interval = IsInterval<NumT>::value;
-        static_assert(is_dbl || is_mp || std::is_same<NumT,complex_iv_mp>::value,
+        static_assert(is_dbl || is_mp || is_iv_mp || is_iv_dbl,
             "SLPProgram::Eval has no frozen-prologue flag for this number type; give it one");
+        static_assert(is_interval == (is_iv_mp || is_iv_dbl), "an interval family SLPProgram::Eval does not name");
+
+        // An interval family's banks are sized by its first use; for a program without inputs
+        // that is here.
+        if constexpr (is_interval)
+            mem.template EnsureIntervalBanks<NumT>(num_slots_);
 
         // Bring the std math functions into scope so the REAL (double) path resolves them: a plain
         // double has no associated namespace, so unqualified sin/pow/... would otherwise bind to the
@@ -440,7 +469,7 @@ namespace bertini{
         // temporary takes the thread's precision too, and the interval constants are produced at it.
         // The thread's precision is put back when the evaluation returns (#572): an evaluation at
         // the precision of the point it is handed is not a request to change the caller's.
-        const ThreadPrecisionWhileEvaluating<!is_dbl> precision_while_evaluating(mem.precision_);
+        const ThreadPrecisionWhileEvaluating<CarriesPrecision<NumT>::value> precision_while_evaluating(mem.precision_);
 
         // Re-tag a freshly written complex slot to the working precision.  Boost.Multiprecision has a
         // bug in mixed mpfr_float/mpc_complex expression templates: `real_mp / complex_mp` computes the
@@ -477,8 +506,10 @@ namespace bertini{
             frozen_valid = mem.frozen_valid_dbl_;
         else if constexpr (is_mp)
             frozen_valid = (mem.frozen_valid_mp_precision_ == mem.precision_);
-        else
+        else if constexpr (is_iv_mp)
             frozen_valid = (mem.frozen_valid_iv_mp_precision_ == mem.precision_);
+        else
+            frozen_valid = mem.frozen_valid_iv_dbl_;
 
         // The interval constants are filled here, by the first interval evaluation at a precision,
         // from the exact recipes -- not by SetupMemory or precision(), so a program that is only
@@ -504,10 +535,10 @@ namespace bertini{
         // meeting.  Only the live segment counts: an operation of the frozen prologue acts on
         // constants, and a constant is one value on whichever branch it is.  A real operand is
         // tested as the real interval it is.
-        if constexpr (is_interval)
+        if constexpr (is_iv_mp)
             mem.met_branch_cut_ = false;
         auto note_cut = [&](size_t instruction, bool met){
-            if constexpr (is_interval)
+            if constexpr (is_iv_mp)
             {
                 if (met && instruction >= first_live_instruction_)
                     mem.met_branch_cut_ = true;
@@ -520,16 +551,16 @@ namespace bertini{
         };
         // The tests themselves, named for the interval types only: a point type never asks.
         auto meets_non_positive_reals = [&](size_t slot, bool slot_is_real){
-            if constexpr (is_interval) return slot_is_real ? MeetsNonPositiveRealAxis(real[slot]) : MeetsNonPositiveRealAxis(cplx[slot]);
+            if constexpr (is_iv_mp) return slot_is_real ? MeetsNonPositiveRealAxis(real[slot]) : MeetsNonPositiveRealAxis(cplx[slot]);
             else { (void)slot; (void)slot_is_real; return false; }
         };
         auto meets_reals_outside_unit_interval = [&](size_t slot, bool slot_is_real){
-            if constexpr (is_interval) return slot_is_real ? MeetsRealAxisOutsideUnitInterval(real[slot]) : MeetsRealAxisOutsideUnitInterval(cplx[slot]);
+            if constexpr (is_iv_mp) return slot_is_real ? MeetsRealAxisOutsideUnitInterval(real[slot]) : MeetsRealAxisOutsideUnitInterval(cplx[slot]);
             else { (void)slot; (void)slot_is_real; return false; }
         };
         auto meets_imaginaries_outside_unit_interval = [&](size_t slot, bool slot_is_real){
             // a real operand goes to the real arctangent, which is analytic on the whole real line
-            if constexpr (is_interval) return slot_is_real ? false : MeetsImaginaryAxisOutsideUnitInterval(cplx[slot]);
+            if constexpr (is_iv_mp) return slot_is_real ? false : MeetsImaginaryAxisOutsideUnitInterval(cplx[slot]);
             else { (void)slot; (void)slot_is_real; return false; }
         };
         (void)note_cut; (void)meets_non_positive_reals; (void)meets_reals_outside_unit_interval; (void)meets_imaginaries_outside_unit_interval;
@@ -585,6 +616,16 @@ namespace bertini{
             cplx[o] = ri ? fn(NumT(real[i])) : fn(cplx[i]);
         };
 
+        // The double intervals do polynomial and rational arithmetic and nothing else: there is no
+        // rigorous exponential, logarithm, root or trigonometric function for them, and no power
+        // with an exponent that is not an integer.  A program with one, among its constants
+        // included, is not evaluated over them (HasTranscendentalOperation says which programs).
+        auto no_double_interval_form = [](const char* operation){
+            throw std::runtime_error(std::string("the straight-line program applies ") + operation
+                + ", which the double interval types do not have; evaluate over the multiprecision intervals (complex_iv_mp)");
+        };
+        (void)no_double_interval_form;
+
         for (size_t ii = loop_start; ii<instructions_.size();/*the increment is done at end of loop depending on arity */) {
             //in the unary case the loop will increment by 3
             //binary: by 4
@@ -614,10 +655,15 @@ namespace bertini{
                     // expression template), then a pure-complex pow -- so the result is tagged correctly.
                     // The cut is in the base (z^w = exp(w log z) is entire in w): a positive
                     // constant base, as in 2^x, never meets it.
-                    if constexpr (is_interval) note_cut(ii, meets_non_positive_reals(a, r0));
-                    const NumT base = r0 ? NumT(real[a]) : cplx[a];
-                    const NumT expo = r1 ? NumT(real[b]) : cplx[b];
-                    cplx[c] = pow(base, expo);
+                    if constexpr (is_iv_dbl)
+                        no_double_interval_form("a power whose exponent is not an integer");
+                    else
+                    {
+                        if constexpr (is_iv_mp) note_cut(ii, meets_non_positive_reals(a, r0));
+                        const NumT base = r0 ? NumT(real[a]) : cplx[a];
+                        const NumT expo = r1 ? NumT(real[b]) : cplx[b];
+                        cplx[c] = pow(base, expo);
+                    }
                     break;
                 }
 
@@ -636,30 +682,62 @@ namespace bertini{
                     if constexpr (is_interval) { if (ro) NegateInPlace(real[b], real[a]); else NegateInPlace(cplx[b], cplx[a]); }
                     else                       { if (ro) real[b] = -real[a]; else cplx[b] = -cplx[a]; }
                     break;
-                case Exp:      un_preserve(a, b, ro, [](auto const& x){ return exp(x); }); break;
-                case Sin:      un_preserve(a, b, ro, [](auto const& x){ return sin(x); }); break;
-                case Cos:      un_preserve(a, b, ro, [](auto const& x){ return cos(x); }); break;
-                case Tan:      un_preserve(a, b, ro, [](auto const& x){ return tan(x); }); break;
+                case Exp:
+                    if constexpr (is_iv_dbl) no_double_interval_form("exp");
+                    else un_preserve(a, b, ro, [](auto const& x){ return exp(x); });
+                    break;
+                case Sin:
+                    if constexpr (is_iv_dbl) no_double_interval_form("sin");
+                    else un_preserve(a, b, ro, [](auto const& x){ return sin(x); });
+                    break;
+                case Cos:
+                    if constexpr (is_iv_dbl) no_double_interval_form("cos");
+                    else un_preserve(a, b, ro, [](auto const& x){ return cos(x); });
+                    break;
+                case Tan:
+                    if constexpr (is_iv_dbl) no_double_interval_form("tan");
+                    else un_preserve(a, b, ro, [](auto const& x){ return tan(x); });
+                    break;
                 case Atan:
-                    if constexpr (is_interval) note_cut(ii, meets_imaginaries_outside_unit_interval(a, ro));
-                    un_preserve(a, b, ro, [](auto const& x){ return atan(x); });
+                    if constexpr (is_iv_dbl) no_double_interval_form("atan");
+                    else
+                    {
+                        if constexpr (is_iv_mp) note_cut(ii, meets_imaginaries_outside_unit_interval(a, ro));
+                        un_preserve(a, b, ro, [](auto const& x){ return atan(x); });
+                    }
                     break;
 
                 case Sqrt:
-                    if constexpr (is_interval) note_cut(ii, meets_non_positive_reals(a, r0));
-                    un_escape(a, b, r0, [](auto const& x){ return sqrt(x); });
+                    if constexpr (is_iv_dbl) no_double_interval_form("sqrt");
+                    else
+                    {
+                        if constexpr (is_iv_mp) note_cut(ii, meets_non_positive_reals(a, r0));
+                        un_escape(a, b, r0, [](auto const& x){ return sqrt(x); });
+                    }
                     break;
                 case Log:
-                    if constexpr (is_interval) note_cut(ii, meets_non_positive_reals(a, r0));
-                    un_escape(a, b, r0, [](auto const& x){ return log(x); });
+                    if constexpr (is_iv_dbl) no_double_interval_form("log");
+                    else
+                    {
+                        if constexpr (is_iv_mp) note_cut(ii, meets_non_positive_reals(a, r0));
+                        un_escape(a, b, r0, [](auto const& x){ return log(x); });
+                    }
                     break;
                 case Asin:
-                    if constexpr (is_interval) note_cut(ii, meets_reals_outside_unit_interval(a, r0));
-                    un_escape(a, b, r0, [](auto const& x){ return asin(x); });
+                    if constexpr (is_iv_dbl) no_double_interval_form("asin");
+                    else
+                    {
+                        if constexpr (is_iv_mp) note_cut(ii, meets_reals_outside_unit_interval(a, r0));
+                        un_escape(a, b, r0, [](auto const& x){ return asin(x); });
+                    }
                     break;
                 case Acos:
-                    if constexpr (is_interval) note_cut(ii, meets_reals_outside_unit_interval(a, r0));
-                    un_escape(a, b, r0, [](auto const& x){ return acos(x); });
+                    if constexpr (is_iv_dbl) no_double_interval_form("acos");
+                    else
+                    {
+                        if constexpr (is_iv_mp) note_cut(ii, meets_reals_outside_unit_interval(a, r0));
+                        un_escape(a, b, r0, [](auto const& x){ return acos(x); });
+                    }
                     break;
 
             } // switch for operation
@@ -675,8 +753,10 @@ namespace bertini{
                 mem.frozen_valid_dbl_ = true;
             else if constexpr (is_mp)
                 mem.frozen_valid_mp_precision_ = mem.precision_;
-            else
+            else if constexpr (is_iv_mp)
                 mem.frozen_valid_iv_mp_precision_ = mem.precision_;
+            else
+                mem.frozen_valid_iv_dbl_ = true;
         }
 
         mem.template Evaluated<NumT>() = true;
@@ -686,6 +766,7 @@ namespace bertini{
     template void SLPProgram::Eval<complex_dbl>(SLPMemory&) const;
     template void SLPProgram::Eval<complex_mp>(SLPMemory&) const;
     template void SLPProgram::Eval<complex_iv_mp>(SLPMemory&) const;
+    template void SLPProgram::Eval<complex_iv_dbl>(SLPMemory&) const;
 
 
     namespace {

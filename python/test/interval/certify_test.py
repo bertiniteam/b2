@@ -66,6 +66,16 @@ def enclosed(function, integer):
     return function(argument)
 
 
+def exp_minus_three():
+    """A system the double intervals cannot evaluate, so certify works in multiple precision: root log(3)."""
+    return system_in('x', lambda x: [bertini.symbolics.exp(x) - 3])
+
+
+def holds_log_three(z):
+    """Whether a complex interval certainly holds log(3)."""
+    return bool(z.real.contains(enclosed(interval.log, 3)) and z.imag.contains(0))
+
+
 def holds_sqrt_three(z, sign=1):
     """Whether a complex interval certainly holds sign * sqrt(3)."""
     root = enclosed(interval.sqrt, 3)
@@ -91,17 +101,76 @@ def test_what_a_certificate_carries():
     assert certificate.box.dtype == np.dtype(complex_iv_mp) and certificate.box.shape == (1,)
     assert certificate.enclosure.dtype == np.dtype(complex_iv_mp) and certificate.enclosure.shape == (1,)
     assert certificate.point.dtype == np.dtype(complex_mp) and certificate.point.shape == (1,)
-    assert certificate.precision == bertini.default_precision()
+    assert certificate.precision == 16                                  # reached in double precision
     assert certificate.contraction_bound < 1
     assert interval.contains(certificate.box, certificate.point).all()
-    assert repr(certificate) == (f"Certificate(is_certified=True, is_certified_real=True, is_certified_not_real=False, "
-                                 f"precision={bertini.default_precision()})")
+    assert repr(certificate) == "Certificate(is_certified=True, is_certified_real=True, is_certified_not_real=False, precision=16)"
 
 
 def test_the_enclosure_pins_the_root_far_more_tightly_than_the_point_was_given():
     certificate = certify(square_minus_three(), [1.7])
+    assert certificate.enclosure[0].real.rad < real_mp("1e-13")
+    certificate = certify(exp_minus_three(), [1.1])
     digits = bertini.default_precision()
     assert certificate.enclosure[0].real.rad < real_mp("1e-%d" % (digits - 6))
+
+
+# ---- double precision first ----
+
+def test_a_root_of_a_polynomial_system_is_certified_in_double():
+    certificate = certify(circle_and_hyperbola(), [2.01, 0.99])
+    assert certificate.is_certified and certificate.precision == 16
+    assert holds(certificate.enclosure[0], 2) and holds(certificate.enclosure[1], 1)
+    assert certificate.is_certified_real and not certificate.is_certified_not_real
+    # the certificate is the same object as one from multiple precision: boxes of complex_iv_mp
+    assert certificate.box.dtype == np.dtype(complex_iv_mp) and certificate.enclosure.dtype == np.dtype(complex_iv_mp)
+    assert interval.contains(certificate.box, certificate.enclosure).all()
+
+
+def test_a_root_off_the_real_axis_is_certified_not_real_in_double():
+    certificate = certify(system_in('x', lambda x: [x**2 + 1]), [0.01 + 1.02j])
+    assert certificate.is_certified and certificate.precision == 16
+    assert certificate.is_certified_not_real and not certificate.is_certified_real
+    assert holds(certificate.enclosure[0], 0, 1)
+
+
+def test_rational_systems_and_integer_powers_are_certified_in_double():
+    # x = 2 y^2 from the second; then 56 y^6 + y - 3 = 0, which has a root near y = 0.592
+    s = system_in('xy', lambda x, y: [x**3 / (y - 3) + Rational('1/7'), x * y**(-2) - 2])
+    certificate = certify(s, [0.70, 0.59])
+    assert certificate.is_certified and certificate.precision == 16
+    assert certificate.is_certified_real
+
+
+def test_what_double_cannot_do_is_done_in_multiple_precision():
+    # a function the double intervals lack
+    certificate = certify(exp_minus_three(), [1.1])
+    assert certificate.is_certified and certificate.precision == bertini.default_precision()
+    assert holds_log_three(certificate.enclosure[0])
+    # roots closer together than a double resolves
+    s = system_in('x', lambda x: [x**2 - 2 * x + 1 - Rational('1/1000000000000000000000000000000')])
+    assert certify(s, [1 + 1.1e-15]).precision > 16
+    # a coordinate no double holds: the root 10^-400 underflows to zero in double
+    tiny = system_in('x', lambda x: [x * Rational('1' + '0' * 400) - 1])
+    certificate = certify(tiny, [complex_mp("1e-400", "0")])
+    assert certificate.is_certified and certificate.precision >= bertini.default_precision()
+    assert certificate.enclosure[0].real.contains(rational_mp('1/1' + '0' * 400))
+
+
+def test_a_certificate_in_double_and_one_in_multiple_precision_compare():
+    in_double = certify(square_minus_three(), [1.7])
+    # the same roots, through a factor the double intervals cannot evaluate
+    in_mp = certify(system_in('x', lambda x: [(x**2 - 3) * bertini.symbolics.exp(x)]), [1.7])
+    assert in_double.precision == 16 and in_mp.precision > 16
+    assert holds_sqrt_three(in_double.enclosure[0]) and holds_sqrt_three(in_mp.enclosure[0])
+    assert interval.overlaps(in_double.enclosure, in_mp.enclosure).all()
+
+
+def test_certifying_in_double_leaves_the_default_precision_alone():
+    before = bertini.default_precision()
+    certify(circle_and_hyperbola(), [2.01, 0.99])
+    assert bertini.default_precision() == before
+    assert complex_mp("1.5", "0").precision == before
 
 
 @pytest.mark.parametrize("start", [
@@ -252,19 +321,83 @@ def test_max_precision_limits_the_attempts():
 
 
 @pytest.mark.parametrize("precision", [30, 50, 80], indirect=True)
-def test_it_works_at_the_precision_in_force(precision):
-    certificate = certify(square_minus_three(), [1.7])
+def test_in_multiple_precision_it_works_at_the_precision_in_force(precision):
+    certificate = certify(exp_minus_three(), [1.1])
     assert certificate.is_certified and certificate.precision == precision
     assert certificate.enclosure[0].real.rad < real_mp("1e-%d" % (precision - 6))
     assert bertini.default_precision() == precision
 
 
-def test_a_point_given_at_a_higher_precision_is_certified_at_that_precision():
-    start = interval.mid(interval.precision(interval.box([complex_mp("1.7", "0")], "0"), 70))
+def test_in_multiple_precision_a_point_given_at_a_higher_precision_is_certified_at_that_precision():
+    start = interval.mid(interval.precision(interval.box([complex_mp("1.1", "0")], "0"), 70))
     assert start[0].precision >= 70
-    certificate = certify(square_minus_three(), start)
+    certificate = certify(exp_minus_three(), start)
     assert certificate.is_certified and certificate.precision >= 70
     assert certificate.enclosure[0].real.rad < real_mp("1e-60")
+
+
+def test_a_point_given_at_a_higher_precision_is_still_certified_in_double_when_double_decides():
+    start = interval.mid(interval.precision(interval.box([complex_mp("1.7", "0")], "0"), 70))
+    certificate = certify(square_minus_three(), start)
+    assert certificate.is_certified and certificate.precision == 16
+    assert holds_sqrt_three(certificate.enclosure[0])
+
+
+# ---- initial_precision: where to start ----
+
+@pytest.mark.parametrize("digits", [17, 30, 70])
+def test_initial_precision_above_a_doubles_skips_double_and_starts_there(digits):
+    certificate = certify(square_minus_three(), [1.7], initial_precision=digits)
+    assert certificate.is_certified and certificate.precision == digits
+    assert certificate.enclosure[0].real.rad < real_mp("1e-%d" % (digits - 6))
+    assert holds_sqrt_three(certificate.enclosure[0])
+
+
+@pytest.mark.parametrize("digits", [1, 8, 16])
+def test_initial_precision_of_a_double_or_less_starts_in_double(digits):
+    certificate = certify(square_minus_three(), [1.7], initial_precision=digits)
+    assert certificate.is_certified and certificate.precision == 16
+
+
+def test_initial_precision_is_followed_whatever_the_precision_of_the_point():
+    start = interval.mid(interval.precision(interval.box([complex_mp("1.7", "0")], "0"), 70))
+    certificate = certify(square_minus_three(), start, initial_precision=30)
+    assert certificate.is_certified and certificate.precision == 30
+    certificate = certify(square_minus_three(), start, initial_precision=70)
+    assert certificate.is_certified and certificate.precision == 70
+    assert certificate.enclosure[0].real.rad < real_mp("1e-60")
+
+
+def test_from_initial_precision_the_precision_is_doubled_as_needed():
+    # roots 1 +- 1e-15 need more than 20 digits
+    s = system_in('x', lambda x: [x**2 - 2 * x + 1 - Rational('1/1000000000000000000000000000000')])
+    certificate = certify(s, [1 + 1.1e-15], initial_precision=20)
+    assert certificate.is_certified and certificate.precision > 20
+    assert certificate.precision % 20 == 0
+
+
+def test_initial_precision_and_max_precision_are_checked():
+    s = square_minus_three()
+    with pytest.raises(ValueError, match="below initial_precision"):
+        certify(s, [1.7], initial_precision=50, max_precision=40)
+    assert certify(s, [1.7], initial_precision=50, max_precision=50).precision == 50
+    with pytest.raises(ValueError, match="at least 1"):
+        certify(s, [1.7], initial_precision=0)
+    with pytest.raises(ValueError, match="at least 1"):
+        certify(s, [1.7], max_precision=-3)
+    for not_digits in ["30", 30.0, True, None.__class__]:
+        with pytest.raises(TypeError, match="number of digits"):
+            certify(s, [1.7], initial_precision=not_digits)
+    assert certify(s, [1.7], initial_precision=np.int64(25)).precision == 25
+
+
+def test_initial_precision_reaches_certify_same_root_and_the_method_on_the_system():
+    s = circle_and_hyperbola()
+    result = certify_same_root(s, [2.01, 0.99], [1.99, 1.01], initial_precision=40)
+    assert result.is_certified_same
+    assert result.certificate_a.precision == 40 and result.certificate_b.precision == 40
+    assert s.certify([2.01, 0.99], initial_precision=40).precision == 40
+    assert [c.precision for c in certify(s, [[2.01, 0.99], [1.01, 2.0]], initial_precision=33)] == [33, 33]
 
 
 def test_the_default_precision_is_as_it_was_after_a_refusal():
@@ -407,9 +540,9 @@ def test_exactly_one_of_same_distinct_undecided():
 
 
 def test_certificates_at_different_precisions_compare():
-    s = square_minus_three()
-    low = certify(s, [1.7])
-    high = certify(s, interval.mid(interval.precision(interval.box([complex_mp("1.7", "0")], "0"), 70)))
+    s = exp_minus_three()
+    low = certify(s, [1.1])
+    high = certify(s, interval.mid(interval.precision(interval.box([complex_mp("1.1", "0")], "0"), 70)))
     assert high.precision > low.precision
     assert low.is_certified_same_root_as(high) and high.is_certified_same_root_as(low)
     assert not low.is_certified_distinct_from(high)

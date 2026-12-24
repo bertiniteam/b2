@@ -51,6 +51,7 @@ the historical API unchanged.
 #include "bertini2/mpfr_complex.hpp"
 #include "bertini2/mpfr_extensions.hpp"
 #include "bertini2/interval_mp.hpp"
+#include "bertini2/interval_dbl.hpp"
 #include "bertini2/eigen_extensions.hpp"
 #include "bertini2/function_tree/forward_declares.hpp"
 #include "bertini2/detail/visitor.hpp"
@@ -363,10 +364,11 @@ namespace bertini {
      file (one bank per number type), the working precision, and the freshness / frozen-prologue
      flags.  Cheap to allocate; never shared across threads (ADR-0027).
 
-     The interval banks hold nothing until the first interval evaluation, which fills their
-     constants from the exact recipes (so a program never evaluated over intervals pays only for
-     the empty slots).  They are not archived: a loaded memory sizes them and the next interval
-     evaluation fills them, so the archive is the same with and without them.
+     The banks of the two interval families (the multiprecision intervals and the double intervals)
+     are empty until that family is first used: setting an interval input or evaluating over the
+     family sizes its banks, and the first evaluation fills their constants from the exact recipes.
+     A program never evaluated over intervals holds no interval register.  The interval banks are
+     not archived: a loaded memory has none, so the archive is the same with and without them.
      */
     class SLPMemory{
     public:
@@ -381,12 +383,35 @@ namespace bertini {
         /// The register file (ADR-0034): one bank per (number family, NumType).  A slot lives in
         /// exactly one bank, chosen by its NumType; the real banks are the real companions of the
         /// complex ones (real_dbl for complex_dbl, real_mp for complex_mp, real_iv_mp for
-        /// complex_iv_mp).  Get<NumT>() selects a bank by type.
+        /// complex_iv_mp, real_iv_dbl for complex_iv_dbl).  Get<NumT>() selects a bank by type.
         mutable std::tuple< std::vector<real_dbl>, std::vector<complex_dbl>,
                             std::vector<real_mp>,  std::vector<complex_mp>,
-                            std::vector<real_iv_mp>, std::vector<complex_iv_mp> > registers_;
+                            std::vector<real_iv_mp>, std::vector<complex_iv_mp>,
+                            std::vector<real_iv_dbl>, std::vector<complex_iv_dbl> > registers_;
 
         mutable unsigned precision_ = 16; ///< The current working number of digits.
+
+        /// \brief Size the register banks of interval type NumT's family to the slot count, if they are not.
+        ///
+        /// The banks of the two interval families are sized by the first use of that family (the
+        /// setting of an interval input, or an evaluation over intervals), so a program that is
+        /// only ever evaluated at points holds no interval register at all.
+        /// \param num_slots The program's slot count.
+        template<typename NumT>
+        void EnsureIntervalBanks(size_t num_slots) const
+        {
+            using RealT = typename NumTraits<NumT>::Real;
+            auto& complex_bank = std::get<std::vector<NumT>>(registers_);
+            if (complex_bank.size() == num_slots)
+                return;
+            complex_bank.resize(num_slots);
+            std::get<std::vector<RealT>>(registers_).resize(num_slots);
+            Evaluated<NumT>() = false;
+            if constexpr (std::is_same<NumT, complex_iv_mp>::value)
+                frozen_valid_iv_mp_precision_ = 0;
+            else
+                frozen_valid_iv_dbl_ = false;
+        }
 
         // Whether the outputs in a number family's banks were computed from the inputs now in them.
         // Per family, because the banks are separate: an evaluation in double says nothing about the
@@ -395,7 +420,8 @@ namespace bertini {
         // point evaluates the program once, not twice.
         mutable bool evaluated_dbl_ = false;  ///< Whether the double outputs are current for the double inputs.
         mutable bool evaluated_mp_ = false;   ///< Whether the multiprecision outputs are current for the multiprecision inputs, at precision_.
-        mutable bool evaluated_iv_mp_ = false;   ///< Whether the interval outputs are current for the interval inputs, at precision_.
+        mutable bool evaluated_iv_mp_ = false;   ///< Whether the multiprecision interval outputs are current for the multiprecision interval inputs, at precision_.
+        mutable bool evaluated_iv_dbl_ = false;  ///< Whether the double interval outputs are current for the double interval inputs.
         mutable bool met_branch_cut_ = false;  ///< Whether, in the evaluation over intervals whose outputs are in memory, the operand box of an operation with a branch cut met that cut (see SLPProgram::Eval).  Transient.
 
         /// How many times the program has run against this memory, in any number family: how the tests
@@ -407,14 +433,16 @@ namespace bertini {
         bool& Evaluated() const
         {
             static_assert(std::is_same<NumT, complex_dbl>::value || std::is_same<NumT, complex_mp>::value
-                          || std::is_same<NumT, complex_iv_mp>::value,
-                          "SLPMemory::Evaluated is asked of complex_dbl, complex_mp or complex_iv_mp");
+                          || std::is_same<NumT, complex_iv_mp>::value || std::is_same<NumT, complex_iv_dbl>::value,
+                          "SLPMemory::Evaluated is asked of complex_dbl, complex_mp, complex_iv_mp or complex_iv_dbl");
             if constexpr (std::is_same<NumT, complex_dbl>::value)
                 return evaluated_dbl_;
             else if constexpr (std::is_same<NumT, complex_mp>::value)
                 return evaluated_mp_;
-            else
+            else if constexpr (std::is_same<NumT, complex_iv_mp>::value)
                 return evaluated_iv_mp_;
+            else
+                return evaluated_iv_dbl_;
         }
 
         // Whether the frozen prologue's results in memory are valid.  Tracked per number type, each
@@ -426,6 +454,7 @@ namespace bertini {
         mutable bool frozen_valid_dbl_ = false;  ///< Whether the frozen prologue's double results in memory are valid.
         mutable unsigned frozen_valid_mp_precision_ = 0;  ///< Precision at which the frozen prologue's mp results are valid (0 = none).
         mutable unsigned frozen_valid_iv_mp_precision_ = 0;  ///< Precision at which the interval constants and the frozen prologue's interval results are valid (0 = none).
+        mutable bool frozen_valid_iv_dbl_ = false;  ///< Whether the double interval constants and the frozen prologue's double interval results in memory are valid.
 
         friend class boost::serialization::access;
 
@@ -444,15 +473,19 @@ namespace bertini {
             evaluated_dbl_ = false;
             evaluated_mp_ = false;
             evaluated_iv_mp_ = false;
+            evaluated_iv_dbl_ = false;
             // frozen_valid_* are transient (recomputed on first eval); not serialized.
 
             // The interval banks are not archived (see the class documentation): a loaded memory
-            // sizes them to the slot count, and the next interval evaluation fills them.
+            // has none, and the first use of an interval family sizes and fills its banks.
             if (Archive::is_loading::value)
             {
-                const size_t num_slots = std::get<std::vector<complex_mp>>(registers_).size();
-                std::get<std::vector<real_iv_mp>>(registers_).resize(num_slots);
-                std::get<std::vector<complex_iv_mp>>(registers_).resize(num_slots);
+                std::get<std::vector<real_iv_mp>>(registers_).clear();
+                std::get<std::vector<complex_iv_mp>>(registers_).clear();
+                std::get<std::vector<real_iv_dbl>>(registers_).clear();
+                std::get<std::vector<complex_iv_dbl>>(registers_).clear();
+                frozen_valid_iv_mp_precision_ = 0;
+                frozen_valid_iv_dbl_ = false;
             }
         }
         /// \endcond
@@ -783,7 +816,7 @@ namespace bertini {
             {
                 // An interval converts from its real companion only when asked to (the interval
                 // types have no implicit conversions), so that family is constructed, then moved.
-                if constexpr (std::is_same<NumT, complex_iv_mp>::value)
+                if constexpr (IsInterval<NumT>::value)
                     out = NumT(memory_.template Get<RealT>()[slot]);
                 else
                     out = memory_.template Get<RealT>()[slot];
@@ -913,6 +946,12 @@ namespace bertini {
         /// \return The count; asking for outputs at a point already evaluated does not add to it.
         unsigned long long NumEvaluations() const { return memory_.evaluations_; }
 
+        /// \brief How many registers this facade's memory holds for number type NumT: the slot count,
+        /// or zero for an interval type the program has not been used with yet.
+        /// \return The size of NumT's register bank.
+        template<typename NumT>
+        size_t NumRegisters() const { return memory_.template Get<NumT>().size(); }
+
 
         /**
         \brief Get the current precision of the SLP.
@@ -946,7 +985,7 @@ namespace bertini {
         void SyncPrecision(Eigen::MatrixBase<Derived> const& variable_values) const
         {
             using NumT = typename Derived::Scalar;
-            if constexpr (!std::is_same<NumT,complex_dbl>::value)
+            if constexpr (CarriesPrecision<NumT>::value)
             {
                 if (variable_values.size() > 0 && Precision(variable_values)!=memory_.precision_)
                     this->precision(Precision(variable_values));
@@ -998,6 +1037,9 @@ namespace bertini {
             // precision to read.  Re-tagging refills the constants from their exact recipes
             // at the new precision, so accuracy is rebuilt rather than padded with zeros.
             SyncPrecision(variable_values);
+
+            if constexpr (IsInterval<NumT>::value)
+                memory_.template EnsureIntervalBanks<NumT>(program_->num_slots_);
 
             auto& memory = memory_.Get<NumT>(); // unpack for local reference
 
@@ -1055,6 +1097,15 @@ namespace bertini {
             return slot.precision() == value.precision() && identical(slot, value);
         }
 
+        /// \brief Whether a double interval input slot already holds exactly the rectangle about to be written there: the same four endpoints.
+        /// \param slot The input slot in memory.
+        /// \param value The rectangle about to be written into it.
+        /// \return Whether writing would leave the slot unchanged.
+        static bool IdenticalInput(complex_iv_dbl const& slot, complex_iv_dbl const& value)
+        {
+            return identical(slot, value);
+        }
+
         /// \brief Whether two MPFR numbers have the same precision, value and sign, neither being NaN.
         /// \param a One number.
         /// \param b The other.
@@ -1079,7 +1130,7 @@ namespace bertini {
             // variables have already been written into memory by the time the path variable
             // arrives, so re-tagging DOWNWARD here would truncate them.  Memory therefore
             // ends an evaluation at the max of its arguments' precisions.
-            if constexpr (!std::is_same<ComplexT,complex_dbl>::value)
+            if constexpr (CarriesPrecision<ComplexT>::value)
             {
                 if (Precision(time) > memory_.precision_)
                     this->precision(Precision(time));
@@ -1089,6 +1140,9 @@ namespace bertini {
                 throw std::runtime_error("calling Eval with path variable, but this StraightLineProgram doesn't have one.");
             // then actually copy the path variable into where it goes in memory
 
+            if constexpr (IsInterval<ComplexT>::value)
+                memory_.template EnsureIntervalBanks<ComplexT>(program_->num_slots_);
+
             auto& slot = memory_.Get<ComplexT>()[program_->input_locations_.Time];
 
             // Unchanged if the slot already holds what the write below would leave there: for
@@ -1096,7 +1150,7 @@ namespace bertini {
             // precision is exact, and `time` never has more digits than the memory, by the raise above).
             // For an interval, the same box under the memory's precision (the write below changes
             // the slot's precision and never its box).
-            if constexpr (std::is_same<ComplexT,complex_dbl>::value)
+            if constexpr (!CarriesPrecision<ComplexT>::value)
             {
                 if (IdenticalInput(slot, time))
                     return;
@@ -1120,7 +1174,7 @@ namespace bertini {
             slot = time;
             // assigning an mp value adopts the SOURCE's precision, so a lower-precision time
             // would otherwise leave one slot out of step with the rest of memory
-            if constexpr (!std::is_same<ComplexT,complex_dbl>::value)
+            if constexpr (CarriesPrecision<ComplexT>::value)
                 Precision(slot, memory_.precision_);
             memory_.Evaluated<ComplexT>() = false;
         }

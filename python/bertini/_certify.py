@@ -245,9 +245,12 @@ def _box_radius_exponent(point, last_newton_step, digits):
     return _math.ceil(max(enlarged, roundoff + digits / 4))
 
 
-def _reality(system, box, enclosure):
-    """``(is_certified_real, is_certified_not_real)`` for a certified box and the enclosure of its root."""
-    from bertini.interval import complex_iv_mp, krawczyk
+def _reality(system, box, enclosure, in_double=False):
+    """``(is_certified_real, is_certified_not_real)`` for a certified box and the enclosure of its root.
+
+    With ``in_double`` the test of the real part of the box is tried in double precision first.
+    """
+    from bertini.interval import complex_iv_mp, krawczyk, _krawczyk_in_double
 
     # The root is in the enclosure.  A coordinate of it that stays off the real axis proves the
     # root is not real.
@@ -259,20 +262,83 @@ def _reality(system, box, enclosure):
     # enclosure.  If the Krawczyk test certifies a unique root in THAT, the root is real, and it is
     # the root of the larger box, which has only one.  This asks nothing of the system's coefficients.
     real_part_of_box = _np.array([complex_iv_mp(coordinate.real) for coordinate in box])
+    if in_double and _krawczyk_in_double(system, real_part_of_box).is_certified_unique_root:
+        return True, False
     return krawczyk(system, real_part_of_box).is_certified_unique_root, False
 
 
-def _certify_one(system, point, max_precision, max_newton_iterations):
+#: The precision, in digits, a certificate reached in double precision arithmetic reports.
+_DOUBLE_DIGITS = 16
+
+
+def _certify_in_double(system, point, digits, max_newton_iterations):
+    """A certificate reached in double precision arithmetic, or ``None`` when double precision does not decide.
+
+    The same three steps as in multiple precision, in doubles: Newton's method refines the point,
+    a box is put around the result, and the Krawczyk test of that box is run in double interval
+    arithmetic.  The box and the enclosure of the certificate are arrays of ``complex_iv_mp`` all
+    the same, at ``digits`` digits, and what is proved is about that box.
+
+    ``None`` is the ordinary outcome for a root that needs more than a double (one near another, or
+    nearly singular) and for a system that uses a function the double intervals lack; multiple
+    precision is tried next.
+    """
+    from bertini import interval
+    from bertini._pybertini import newton_refine_in_double
+
+    start = _np.array([complex(entry) for entry in point], dtype=_np.complex128)
+    if not _np.all(_np.isfinite(start)):
+        return None                     # a coordinate no double holds
+
+    refined, _, last_step, _ = newton_refine_in_double(system, start, 10.0 ** -(_DOUBLE_DIGITS - 4), int(max_newton_iterations))
+    refined = _np.asarray(refined).reshape(-1)
+    if not _np.all(_np.isfinite(refined)):
+        return None
+
+    # A double is held exactly by a complex_mp of 17 digits or more.
+    center = _at_precision(refined, max(digits, 20))
+    exponent = _box_radius_exponent(center, float(last_step), _DOUBLE_DIGITS)
+    box = interval.box(center, f"1e{exponent}")
+    result = interval._krawczyk_in_double(system, box)
+    if not result.is_certified_unique_root:
+        return None
+
+    is_certified_real, is_certified_not_real = _reality(system, box, result.image, in_double=True)
+    return Certificate(True, is_certified_real, is_certified_not_real, box, result.image, center, _DOUBLE_DIGITS,
+                       result.verdict, result.contraction_bound, False)
+
+
+def _require_precision(value, name):
+    """``value`` as a precision in digits: a positive integer, or ``None``."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, _np.integer)):
+        raise TypeError(f"{name} is a number of digits, an int, not a {type(value).__name__}")
+    if value < 1:
+        raise ValueError(f"{name} is a number of digits, at least 1, not {value}")
+    return int(value)
+
+
+def _certify_one(system, point, initial_precision, max_precision, max_newton_iterations):
     import bertini
     from bertini import interval
     from bertini._refine import newton_refine
 
-    given_precisions = [entry.precision for entry in (point.ravel() if isinstance(point, _np.ndarray) else point)
-                        if isinstance(entry, _complex_mp)]
+    initial_precision = _require_precision(initial_precision, "initial_precision")
+    max_precision = _require_precision(max_precision, "max_precision")
+    in_double_first = initial_precision is None or initial_precision <= _DOUBLE_DIGITS
+
     saved_precision = bertini.default_precision()
-    digits = max([saved_precision] + given_precisions)
+    if in_double_first:
+        given_precisions = [entry.precision for entry in (point.ravel() if isinstance(point, _np.ndarray) else point)
+                            if isinstance(entry, _complex_mp)]
+        digits = max([saved_precision] + given_precisions)
+    else:
+        digits = initial_precision          # regardless of the point's own precision, as the tracker's start precision
     if max_precision is None:
         max_precision = 4 * digits
+    elif initial_precision is not None and not in_double_first and max_precision < initial_precision:
+        raise ValueError(f"max_precision ({max_precision}) is below initial_precision ({initial_precision})")
     elif max_precision < digits:
         raise ValueError(f"max_precision ({max_precision}) is below the precision the point already has ({digits})")
 
@@ -283,6 +349,13 @@ def _certify_one(system, point, max_precision, max_newton_iterations):
         # Ask the test once before any refining, so that a system it does not apply to is refused
         # in the test's own words (not square, a path variable).
         interval.krawczyk(system, interval.box(current, "1e-3"))
+
+        # Double precision first, unless asked to start higher: most roots are certified there, at a
+        # fraction of the cost.
+        if in_double_first:
+            certificate = _certify_in_double(system, current, digits, max_newton_iterations)
+            if certificate is not None:
+                return certificate
 
         while True:
             bertini.default_precision(digits)
@@ -306,12 +379,14 @@ def _certify_one(system, point, max_precision, max_newton_iterations):
         bertini.default_precision(saved_precision)
 
 
-def certify(system, point, *, max_precision=None, max_newton_iterations=30):
+def certify(system, point, *, initial_precision=None, max_precision=None, max_newton_iterations=30):
     """Prove that there is exactly one root of a system next to a point, or report that this was not proved.
 
     The point is refined with Newton's method, a small box is put around the refined point, and
-    the Krawczyk test is applied to the box.  If the test does not certify, the precision is
-    doubled and the three steps are repeated, up to ``max_precision``.
+    the Krawczyk test is applied to the box.  This is tried first in double precision arithmetic,
+    which is enough for most roots of polynomial and rational systems.  When it does not certify,
+    it is tried in multiple precision, and the precision is doubled until it certifies or
+    ``max_precision`` is reached.  ``initial_precision`` starts it higher.
 
     A certificate is a theorem about ``certificate.box``: it contains exactly one root, and the
     root is regular.  Every rounding error on the way is accounted for.  The point itself only has
@@ -331,9 +406,16 @@ def certify(system, point, *, max_precision=None, max_newton_iterations=30):
         An approximate solution: one number per variable (``complex_mp``, ``real_mp``, ``int``,
         ``float`` or ``complex``).  Or several: a list of such points, or a two-dimensional array
         with one point per row, as a solver's ``all_solutions()`` returns.
+    initial_precision : int, optional
+        The number of digits to start at.  Left out, or 16 or fewer, it starts in double precision
+        and goes on in multiple precision from the larger of the default precision and the
+        precision of the point.  17 or more skips double precision and starts at that many digits,
+        whatever the precision of the point, as a solve's ``initial_ambient_precision`` does.  A
+        tighter enclosure of the root, or a root that double precision will not certify, are
+        reasons to start higher; starting higher is slower.
     max_precision : int, optional
-        The most digits to work at.  Defaults to four times the starting precision, which is the
-        larger of the default precision and the precision of the point.
+        The most digits to work at.  Defaults to four times the precision multiple precision
+        starts at.
     max_newton_iterations : int, optional
         The most Newton steps to take at each precision.
 
@@ -341,7 +423,7 @@ def certify(system, point, *, max_precision=None, max_newton_iterations=30):
     -------
     Certificate or list of Certificate
         One certificate for one point; for several points, a list with one certificate per point,
-        in order.
+        in order.  ``certificate.precision`` is 16 when double precision certified it.
 
     Raises
     ------
@@ -349,9 +431,11 @@ def certify(system, point, *, max_precision=None, max_newton_iterations=30):
         The system is one the Krawczyk test does not apply to, or the point has the wrong number
         of coordinates.
     TypeError
-        The first argument is not a system, or an entry of the point is not a number.
+        The first argument is not a system, an entry of the point is not a number, or a precision
+        is not an int.
     ValueError
-        ``max_precision`` is below the precision the point already has.
+        ``max_precision`` is below the precision the point already has, or below
+        ``initial_precision``; or a precision is not positive.
 
     See Also
     --------
@@ -384,11 +468,11 @@ def certify(system, point, *, max_precision=None, max_newton_iterations=30):
         raise TypeError(f"certify takes a bertini.System first and the point second, not a {type(system).__name__}")
 
     if _is_several_points(point):
-        return [_certify_one(system, one, max_precision, max_newton_iterations) for one in point]
-    return _certify_one(system, point, max_precision, max_newton_iterations)
+        return [_certify_one(system, one, initial_precision, max_precision, max_newton_iterations) for one in point]
+    return _certify_one(system, point, initial_precision, max_precision, max_newton_iterations)
 
 
-def certify_same_root(system, point_a, point_b, *, max_precision=None, max_newton_iterations=30):
+def certify_same_root(system, point_a, point_b, *, initial_precision=None, max_precision=None, max_newton_iterations=30):
     """Prove that two points lead to the same root of a system, or to two different roots.
 
     Each point is certified with :func:`certify`, and the two certificates are compared.  They are
@@ -403,6 +487,8 @@ def certify_same_root(system, point_a, point_b, *, max_precision=None, max_newto
         One approximate solution.
     point_b : array_like
         The other.
+    initial_precision : int, optional
+        As for :func:`certify`.
     max_precision : int, optional
         As for :func:`certify`.
     max_newton_iterations : int, optional
@@ -431,8 +517,10 @@ def certify_same_root(system, point_a, point_b, *, max_precision=None, max_newto
     >>> bertini.certify_same_root(system, [1.7320508], [-1.7320508]).is_certified_distinct
     True
     """
-    certificate_a = certify(system, point_a, max_precision=max_precision, max_newton_iterations=max_newton_iterations)
-    certificate_b = certify(system, point_b, max_precision=max_precision, max_newton_iterations=max_newton_iterations)
+    certificate_a = certify(system, point_a, initial_precision=initial_precision, max_precision=max_precision,
+                            max_newton_iterations=max_newton_iterations)
+    certificate_b = certify(system, point_b, initial_precision=initial_precision, max_precision=max_precision,
+                            max_newton_iterations=max_newton_iterations)
     if not (isinstance(certificate_a, Certificate) and isinstance(certificate_b, Certificate)):
         raise TypeError("certify_same_root compares two points, each one number per variable")
     return SameRootCertificate(certificate_a, certificate_b)

@@ -429,6 +429,34 @@ def _points(values, what):
     return converted
 
 
+def _krawczyk_in_double(system, box):
+    """The Krawczyk test of a box of ``complex_iv_mp``, carried out in double precision interval arithmetic.
+
+    The box is rounded outward to doubles and that box is tested.  ``UniqueRoot`` is returned only
+    when the image lies in the box that was handed in, so the verdict is about that box; ``NoRoot``
+    for the larger box is ``NoRoot`` for it.  ``Undecided`` says only that double precision did not
+    decide: the box may be too small for doubles, or the system may use a function the double
+    intervals lack (anything but sums, products, quotients and integer powers), and
+    :func:`krawczyk` on the same box may decide.
+
+    Private: :func:`bertini.certify` tries it before the multiprecision test.
+
+    Parameters
+    ----------
+    system : bertini.System
+        A square system without a path variable.
+    box : array of complex_iv_mp
+        The box to test, one interval per variable.
+
+    Returns
+    -------
+    KrawczykResult
+        As :func:`krawczyk` returns, the image an array of ``complex_iv_mp``.
+    """
+    verdict, image, bound, code, due_to_branch_cut = _native.krawczyk_in_double(system, box)
+    return KrawczykResult(verdict, _np.asarray(image).reshape(-1), bound, code, bool(due_to_branch_cut))
+
+
 def krawczyk(system, box, center=None, Y=None):
     """Test whether a box holds exactly one root of a square system: the Krawczyk test.
 

@@ -49,11 +49,31 @@ boost::python::tuple NewtonRefineAutonomous(bertini::System const& sys,
                               complex_mp(0));
 }
 
+// In double precision.  A name of its own, not an overload: a numpy array of complex128 and one
+// of complex_mp are told apart by the converters, and which overload would take a list is not
+// something to leave to registration order.
+boost::python::tuple NewtonRefineInDouble(bertini::System const& sys,
+                                          Vec<complex_dbl> const& start,
+                                          double tolerance,
+                                          unsigned max_iterations)
+{
+    auto result = bertini::algorithm::NewtonRefine(sys, start, tolerance, max_iterations, complex_dbl(0));
+    return boost::python::make_tuple(result.point, result.code,
+                                     result.achieved, result.iterations);
+}
+
 } // namespace
 
 
 void ExportNewtonRefine()
 {
+    boost::python::def(
+        "newton_refine_in_double", &NewtonRefineInDouble,
+        "newton_refine_in_double(system, start, tolerance, max_iterations) -> (point, code, achieved, iterations)\n\n"
+        "The same refinement as newton_refine(system, start, tolerance, max_iterations), in double\n"
+        "precision: `start` is an array of complex128, and so is the refined point.  For a system\n"
+        "without a path variable.");
+
     boost::python::def(
         "newton_refine", &NewtonRefineAutonomous,
         "newton_refine(system, start, tolerance, max_iterations) -> (point, code, achieved, iterations)\n\n"
@@ -68,7 +88,8 @@ void ExportNewtonRefine()
     boost::python::def(
         "newton_refine", &NewtonRefineAtTime,
         "newton_refine(system, start, tolerance, max_iterations, time) -> (point, code, achieved, iterations)\n\n"
-        "As newton_refine/4, for a system with a path variable, evaluated at `time`.");
+        "The same refinement as the form without `time`, for a system with a path variable,\n"
+        "evaluated at `time`.");
 }
 
 } // namespace python

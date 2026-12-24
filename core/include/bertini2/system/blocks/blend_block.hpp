@@ -246,6 +246,12 @@ public:
         for (auto const& op : operands_) if (op->HasBranchCutOperation()) return true;
         return false;
     }
+    /// \brief Query whether any operand, or a coefficient, has an operation outside the field operations.
+    bool HasTranscendentalOperation() const
+    {
+        for (auto const& op : operands_) if (op->HasTranscendentalOperation()) return true;
+        return EnsureCoefficientSystem().HasTranscendentalOperation();
+    }
     /// \brief Query whether any operand's evaluation over intervals met a branch cut.  The
     /// coefficients are functions of the path variable alone, and are not asked.
     bool IntervalEvaluationMetBranchCut() const
@@ -355,7 +361,7 @@ private:
     template <typename T>
     void SyncPrecision(Vec<T> const& vars) const
     {
-        if constexpr (!std::is_same<T, complex_dbl>::value)
+        if constexpr (CarriesPrecision<T>::value)
         {
             if (vars.size() > 0)
             {

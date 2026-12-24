@@ -37,6 +37,11 @@ boost::python::tuple KrawczykCustomary(bertini::System const& sys, Vec<complex_i
     return AsTuple(bertini::algorithm::Krawczyk(sys, box));
 }
 
+boost::python::tuple KrawczykInDoubleCustomary(bertini::System const& sys, Vec<complex_iv_mp> const& box)
+{
+    return AsTuple(bertini::algorithm::KrawczykInDouble(sys, box));
+}
+
 boost::python::tuple KrawczykSupplied(bertini::System const& sys,
                                       Vec<complex_iv_mp> const& box,
                                       Vec<complex_mp> const& center,
@@ -71,6 +76,17 @@ void ExportKrawczyk()
         "Returns (KrawczykVerdict, the Krawczyk operator's box as an array of complex_iv_mp, an upper\n"
         "bound for sqrt(2) * ||1 - Y JF(box)|| as a real_mp, SuccessCode, and whether the test stopped\n"
         "because the box meets a branch cut of the system).");
+
+    def("krawczyk_in_double", &KrawczykInDoubleCustomary,
+        (arg("system"), arg("box")),
+        "krawczyk_in_double(system, box) -> (verdict, image, contraction_bound, code, undecided_due_to_branch_cut)\n\n"
+        "The Krawczyk test of a box of complex_iv_mp, carried out in double precision interval\n"
+        "arithmetic.  The box is rounded outward to doubles and tested; UniqueRoot is returned only\n"
+        "when the image, enclosed in multiprecision, lies in the box that was handed in, so the\n"
+        "verdict is about that box.  Undecided says double precision did not decide (the box is too\n"
+        "small for it, or the system uses a function the double intervals lack), and the\n"
+        "multiprecision test of the same box may.\n\n"
+        "Returns the same five things as krawczyk, the image as an array of complex_iv_mp.");
 
     def("krawczyk", &KrawczykSupplied,
         (arg("system"), arg("box"), arg("center"), arg("Y")),
