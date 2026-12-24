@@ -1254,6 +1254,29 @@ namespace bertini {
         /// BlendBlock expansion (a blend is sum_i c_i(t) * operand_i, each operand expanded).
         std::vector<Nd> NaturalFunctionsAsNodes() const;
 
+        /**
+         \brief The system's functions in user coordinates: as the user wrote them, in the variables
+         the user declared, without the homogenizing variables or the patch (ADR-0013, ADR-0095).
+
+         For a system never homogenized these are NaturalFunctionsAsNodes().  For a homogenized one
+         they are the functions as they stood just before the first homogenization.
+
+         \throws InvalidOperation if functions were added after the system was homogenized: whether
+         such a function was written in the user's coordinates or the internal ones cannot be told,
+         so the system has no known form in user coordinates.
+        */
+        std::vector<Nd> NaturalFunctionsInUserCoordinates() const;
+
+        /**
+         \brief The kind of each variable group, in the order the groups were declared: one entry per
+         affine group, per projective group, and per ungrouped variable.  The variable ordering
+         follows it (FIFO).
+        */
+        std::vector<VariableGroupType> const& VariableGroupDeclarationOrder() const
+        {
+            return time_order_of_variable_groups_;
+        }
+
 
         /**
         \brief Randomize an overdetermined system down to a square one, returning a NEW system.

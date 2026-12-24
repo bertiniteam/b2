@@ -1196,6 +1196,123 @@ BOOST_AUTO_TEST_CASE(the_reserved_words_themselves_are_still_refused)
                       std::runtime_error);
 }
 
+// b2#545, ADR-0095.  Classic text is the system in user coordinates.  A homogenized system was
+// written with functions that used HOM_VAR_0 and declarations that did not declare it, so its text
+// did not parse.  It is now written as it was before homogenizing, and a patch is not written.
+namespace {
+
+/// \brief x^2 + y^2 - c, x*y - 1 and a named subexpression, in one affine group.
+bertini::System AffineCircleAndHyperbola()
+{
+    using namespace bertini;
+    auto x = node::Variable::Make("x");
+    auto y = node::Variable::Make("y");
+    auto r = node::NamedExpression::Make(x*x + y*y, "radius_squared");
+    System sys;
+    sys.AddVariableGroup(VariableGroup{x, y});
+    sys.AddFunction(r - node::Rational::Make(706, 100, 0, 1));
+    sys.AddFunction(x*y - node::Complex::Make("0.375") * x - 1);
+    return sys;
+}
+
+} // unnamed namespace
+
+BOOST_AUTO_TEST_CASE(a_homogenized_system_is_written_as_it_was_before_homogenizing)
+{
+    using namespace bertini;
+    System const original = AffineCircleAndHyperbola();
+    std::string const text = classic::SystemToClassic(original);
+
+    System homogenized = original;
+    homogenized.Homogenize();
+    BOOST_CHECK_EQUAL(classic::SystemToClassic(homogenized), text);
+
+    homogenized.AutoPatch();
+    std::string const patched_text = classic::SystemToClassic(homogenized);
+    BOOST_CHECK_EQUAL(patched_text, text);
+    BOOST_CHECK(patched_text.find("HOM_VAR") == std::string::npos);
+
+    System reparsed;
+    BOOST_REQUIRE_NO_THROW(reparsed = System{ patched_text });
+    BOOST_CHECK_EQUAL(reparsed.NumVariables(), original.NumVariables());
+    BOOST_CHECK(!reparsed.IsPatched());
+
+    System original_copy = original;
+    auto const a = EvalAtAPoint(original_copy);
+    auto const b = EvalAtAPoint(reparsed);
+    BOOST_REQUIRE_EQUAL(a.size(), b.size());
+    for (Eigen::Index i = 0; i < a.size(); ++i)
+        BOOST_CHECK_EQUAL(a(i), b(i));
+}
+
+BOOST_AUTO_TEST_CASE(a_patched_projective_group_is_written_without_its_patch)
+{
+    using namespace bertini;
+    auto x = node::Variable::Make("x");
+    auto y = node::Variable::Make("y");
+    auto z = node::Variable::Make("z");
+    System sys;
+    sys.AddHomVariableGroup(VariableGroup{x, y, z});
+    sys.AddFunction(x*x - node::Rational::Make(5, 3, 0, 1)*y*z);
+    sys.AddFunction(x*y + z*z);
+    std::string const text = classic::SystemToClassic(sys);
+
+    sys.AutoPatch();
+    BOOST_REQUIRE(sys.IsPatched());
+    BOOST_CHECK_EQUAL(classic::SystemToClassic(sys), text);
+
+    System reparsed{ text };
+    BOOST_CHECK(!reparsed.IsPatched());
+    BOOST_CHECK_EQUAL(reparsed.NumTotalFunctions(), 2u);
+}
+
+BOOST_AUTO_TEST_CASE(variable_groups_are_written_in_the_order_they_were_declared)
+{
+    // A projective group declared before an affine one, and an ungrouped variable last: the text
+    // used to put every affine group first and leave the ungrouped variable out, so it parsed back
+    // with another variable ordering, or not at all.
+    using namespace bertini;
+    auto a = node::Variable::Make("a");
+    auto b = node::Variable::Make("b");
+    auto x = node::Variable::Make("x");
+    auto u = node::Variable::Make("u");
+    System sys;
+    sys.AddHomVariableGroup(VariableGroup{a, b});
+    sys.AddVariableGroup(VariableGroup{x});
+    sys.AddUngroupedVariable(u);
+    sys.AddFunction(a*x - b*u);
+    sys.AddFunction(a*a - node::Rational::Make(2, 7, 0, 1)*b*b);
+    sys.AddFunction(x*u - 3);
+
+    System reparsed{ classic::SystemToClassic(sys) };
+
+    auto names = [](System const& s){
+        std::vector<std::string> out;
+        for (auto const& v : s.Variables())
+            out.push_back(v->name());
+        return out;
+    };
+    auto const expected = names(sys);
+    auto const got = names(reparsed);
+    BOOST_CHECK_EQUAL_COLLECTIONS(got.begin(), got.end(), expected.begin(), expected.end());
+
+    auto const fa = EvalAtAPoint(sys);
+    auto const fb = EvalAtAPoint(reparsed);
+    BOOST_REQUIRE_EQUAL(fa.size(), fb.size());
+    for (Eigen::Index i = 0; i < fa.size(); ++i)
+        BOOST_CHECK_EQUAL(fa(i), fb(i));
+}
+
+BOOST_AUTO_TEST_CASE(a_function_added_after_homogenizing_leaves_no_form_in_user_coordinates)
+{
+    using namespace bertini;
+    System sys = AffineCircleAndHyperbola();
+    sys.Homogenize();
+    sys.AddFunction(node::Variable::Make("x") - 2);
+    BOOST_CHECK_THROW(classic::SystemToClassic(sys), InvalidOperation);
+    BOOST_CHECK_THROW(sys.NaturalFunctionsInUserCoordinates(), InvalidOperation);
+}
+
 // b2#545.  A parse error was printed to standard error and raised with the same text, so a caller
 // that caught it, to try another reading or to say what it had been doing, still had the message
 // on its terminal, once per attempt.  The exception is the only report.

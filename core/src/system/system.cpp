@@ -375,9 +375,7 @@ namespace bertini
             // Differentiate the functions as the user authored them (natural, pre-homogenization
             // if the system has since been homogenized) w.r.t. the user-declared variables.  The
             // solver-added homogenizing variables never appear; patches are omitted.
-            std::vector<Nd> funcs = pre_homogenization_functions_.empty()
-                                      ? NaturalFunctionsAsNodes()
-                                      : pre_homogenization_functions_;
+            std::vector<Nd> funcs = NaturalFunctionsInUserCoordinates();
             VariableGroup vars;
             for (auto const& g : variable_groups_)
                 for (auto const& v : g) vars.push_back(v);
@@ -1166,6 +1164,22 @@ namespace bertini
         }
 
     } // anonymous namespace
+
+
+    std::vector<Nd> System::NaturalFunctionsInUserCoordinates() const
+    {
+        if (homogenizing_variables_.empty())
+            return NaturalFunctionsAsNodes();
+
+        if (pre_homogenization_functions_.size() != NumNaturalFunctions())
+            throw InvalidOperation("this system has " + std::to_string(NumNaturalFunctions())
+                + " functions, but had " + std::to_string(pre_homogenization_functions_.size())
+                + " when it was homogenized: whether the functions added since are written in the"
+                " user's coordinates or with the homogenizing variables cannot be told, so the"
+                " system has no known form in user coordinates.  Add every function before"
+                " homogenizing.");
+        return pre_homogenization_functions_;
+    }
 
 
     std::vector<Nd> System::NaturalFunctionsAsNodes() const
