@@ -222,12 +222,11 @@ protected:
     mutable BCT latest_time_cache_; ///< Scratch so LatestTimeImpl can return a BCT reference while in the double fast lane.
 
     // The circles are tracked on the log-polar homotopy H(x, c + e^w), on which a circle about c
-    // is a straight segment in w (#542, ADR-0095).  It is built from the tracker's homotopy at the
-    // first circle of each run, and tracked by a copy of the endgame's tracker.
-    mutable std::shared_ptr<const System> log_polar_homotopy_; ///< H(x, c + e^w), for the circles of the current run; null until the first.
-    mutable std::optional<TrackerType> circle_tracker_; ///< A copy of the endgame's tracker, over log_polar_homotopy_.
-    mutable System const* log_polar_source_ = nullptr; ///< The homotopy log_polar_homotopy_ was built from.
-    mutable TrackerType const* log_polar_tracker_ = nullptr; ///< The endgame tracker circle_tracker_ was copied from.
+    // is a straight segment in w (#542, ADR-0095).  It is built at the endgame's first circle and
+    // kept for every later path, until the endgame is given a tracker (SetTracker); a copy of the
+    // endgame's tracker over it is made afresh at the first circle of each run.
+    mutable std::shared_ptr<const System> log_polar_homotopy_; ///< H(x, c + e^w); null until the first circle after SetTracker.
+    mutable std::optional<TrackerType> circle_tracker_; ///< A copy of the endgame's tracker, over log_polar_homotopy_, for the current run.
     mutable complex_mp log_polar_center_; ///< The center c log_polar_homotopy_ was built about.
 
 
@@ -422,16 +421,30 @@ public:
             return complex_mp(z);
     }
 
-    /// \brief Forget the log-polar homotopy, so the next circle builds it from the tracker's homotopy.
+    /// \brief Forget the circle tracker, so the next circle copies the endgame's tracker afresh.
     ///
-    /// Called at the start of every run: what a run tracks on is made from that run's inputs
-    /// (ADR-0071), never kept from an earlier run whose homotopy may have changed since.
+    /// Called at the start of every run: the tracker a run goes around on is copied from that
+    /// run's tracker, with its settings and its latest step (ADR-0071).  The log-polar homotopy is
+    /// kept; SetTracker drops it.
     void ResetCircleTracker() const
+    {
+        circle_tracker_.reset();
+    }
+
+    /**
+    \brief Track with a new tracker, and build the log-polar homotopy again at the next circle.
+
+    The endgame keeps the homotopy it goes around on from its first circle to its last, across
+    every path, because nothing changes the tracker's homotopy while the endgame is in use: a
+    solver gives its endgame a tracker at the start of every solve, and a thread's endgame a
+    tracker of its own.  Giving it a tracker is the one place the homotopy may have changed.
+    \param new_tracker The tracker to use.
+    */
+    void SetTracker(TrackerType const& new_tracker)
     {
         log_polar_homotopy_.reset();
         circle_tracker_.reset();
-        log_polar_source_ = nullptr;
-        log_polar_tracker_ = nullptr;
+        PrecT::SetTracker(new_tracker);
     }
 
     /**
@@ -441,7 +454,8 @@ public:
     c + e^w (System::SubstitutePathVariable).  A circle |t - c| = r is the segment Re w = log r, so
     the tracker follows the circle exactly, where tracking it in t cut each arc into a chord (#542).
     At a given time it is the same polynomial in x, so the copy keeps the tracker's settings,
-    adaptive-precision bounds included.  Built at the first circle of a run.
+    adaptive-precision bounds included.  The homotopy is built at the first circle after
+    SetTracker (or construction) and kept; the tracker is copied at the first circle of each run.
 
     Step sizes in w are relative: a step of h in w moves t by about h|t - c|, in any direction.
     So the tracker's step in w is set from what the endgame already knows, with no setting of
@@ -460,16 +474,21 @@ public:
     */
     TrackerType const& CircleTracker(complex_mp const& center, double radius) const
     {
-        System const& homotopy = this->GetSystem();
-        if (circle_tracker_ && log_polar_source_ == &homotopy && log_polar_tracker_ == &this->GetTracker()
-            && log_polar_center_ == center)
+        if (!log_polar_homotopy_ || log_polar_center_ != center)
+        {
+            System const& homotopy = this->GetSystem();
+            auto w = node::Variable::Make(UniquePathVariableName(homotopy, "w"));
+            std::shared_ptr<node::Node> t_of_w = exp(std::static_pointer_cast<node::Node>(w));
+            if (center != complex_mp(0))
+                t_of_w = node::Complex::Make(center) + t_of_w;
+            log_polar_homotopy_ = std::make_shared<const System>(homotopy.SubstitutePathVariable(w, t_of_w));
+            log_polar_center_ = center;
+            circle_tracker_.reset();   // it tracked the homotopy just replaced
+        }
+
+        if (circle_tracker_)
             return *circle_tracker_;
 
-        auto w = node::Variable::Make(UniquePathVariableName(homotopy, "w"));
-        std::shared_ptr<node::Node> t_of_w = exp(std::static_pointer_cast<node::Node>(w));
-        if (center != complex_mp(0))
-            t_of_w = node::Complex::Make(center) + t_of_w;
-        log_polar_homotopy_ = std::make_shared<const System>(homotopy.SubstitutePathVariable(w, t_of_w));
         circle_tracker_.emplace(this->GetTracker());
         circle_tracker_->SetSystem(*log_polar_homotopy_);
         circle_tracker_->ResetCumulativeStepCounts();   // the copy carries the path's steps so far; they are counted already
@@ -486,9 +505,6 @@ public:
         circle_tracker_->ReinitializeInitialStepSize(false);
         double const converted = static_cast<double>(this->GetTracker().CurrentStepsize()) / radius;
         circle_tracker_->SetStepSize(BRT(std::min(converted, cap)));
-        log_polar_source_ = &homotopy;
-        log_polar_tracker_ = &this->GetTracker();
-        log_polar_center_ = center;
         return *circle_tracker_;
     }
 
