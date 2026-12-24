@@ -171,6 +171,8 @@ def _make_path_observers(obs_mod):
             cubic that matches the points and their tangents.  One linear solve per point.
             Tangents are in internal coordinates, so they need ``coordinates='internal'``.
 
+        Notes
+        -----
         Where the Cauchy endgame goes around its circles, the tracker tracks in log-polar time
         ``w = log(t - c)``: :meth:`times` are still ``t``, :meth:`tracker_times` are ``w``, and
         :meth:`log_polar_centers` gives ``c`` there (NaN elsewhere).  Step sizes and tangents are
