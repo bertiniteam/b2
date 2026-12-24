@@ -222,7 +222,7 @@ protected:
     mutable BCT latest_time_cache_; ///< Scratch so LatestTimeImpl can return a BCT reference while in the double fast lane.
 
     // The circles are tracked on the log-polar homotopy H(x, c + e^w), on which a circle about c
-    // is a straight segment in w (#542, ADR-0095).  It is built at the endgame's first circle and
+    // is a straight segment in w (#542, ADR-0096).  It is built at the endgame's first circle and
     // kept for every later path, until the endgame is given a tracker (SetTracker); a copy of the
     // endgame's tracker over it is made afresh at the first circle of each run.
     mutable std::shared_ptr<const System> log_polar_homotopy_; ///< H(x, c + e^w); null until the first circle after SetTracker.
@@ -459,7 +459,7 @@ public:
 
     Step sizes in w are relative: a step of h in w moves t by about h|t - c|, in any direction.
     So the tracker's step in w is set from what the endgame already knows, with no setting of
-    its own (ADR-0095):
+    its own (ADR-0096):
     - its largest step is min(|log sample_factor|, pi/n), for n sample points: no longer than the
       radial move between samples, which is |log sample_factor| in w, and short enough that
       consecutive samples, 2 pi/n apart, have at least one step between them;
@@ -578,7 +578,7 @@ public:
 
 
             // go around on the log-polar homotopy, where this arc is the segment from
-            // log r + i(angle + ii 2pi/n) to log r + i(angle + (ii+1) 2pi/n) (ADR-0095); the
+            // log r + i(angle + ii 2pi/n) to log r + i(angle + (ii+1) 2pi/n) (ADR-0096); the
             // angle is unwrapped, so the last arc ends a whole turn from where the loop began
             using std::log;
             RealT const turn = 2*boost::math::constants::pi<RealT>() / (this->EndgameSettings().num_sample_points);
