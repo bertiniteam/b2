@@ -568,6 +568,11 @@ if(BERTINI2_FAST_ALLOC)
         GIT_TAG        v2.1.7)
     FetchContent_MakeAvailable(mimalloc)
     set_target_properties(mimalloc-static PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    # mimalloc builds itself with -Wall -Wextra -Wpedantic, and clang-cl reads -Wall as -Weverything,
+    # so on Windows every one of its files printed pages of -Wpadded / -Wundef about its own
+    # headers.  Its warnings are not ours to fix: compile it silently, everywhere.  Only its own
+    # sources; bertini2 includes mimalloc.h alone, and keeps its warnings.
+    target_compile_options(mimalloc-static PRIVATE -w)
     target_link_libraries(bertini2 PUBLIC mimalloc-static)
     target_compile_definitions(bertini2 PUBLIC BERTINI2_HAVE_MIMALLOC)
     message(STATUS "bertini2: multiprecision allocator = mimalloc (static, non-override)")
