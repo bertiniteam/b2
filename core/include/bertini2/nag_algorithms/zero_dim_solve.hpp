@@ -1396,9 +1396,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 }
                 KeepOnlyRequestedPaths(indices_to_run);
 
-                // num_threads: 0 = auto (every CPU this process may run on), 1 = serial, N = N
-                // threads; BERTINI_NUM_THREADS overrides.  n_threads <= 1 takes the pool-free
-                // serial path.
+                // num_threads: 0 = not set (BERTINI_NUM_THREADS if set, else every CPU this process
+                // may run on), 1 = serial, N = N threads, whatever the variable says (ADR-0099).
+                // n_threads <= 1 takes the pool-free serial path.
                 const unsigned n_threads =
                     parallel::EffectiveThreadCount(this->template Get<ZeroDimConf>().num_threads);
 

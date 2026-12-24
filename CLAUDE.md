@@ -72,8 +72,10 @@ ctest --test-dir build/core
 ./build/core/test_settings
 ```
 
-**Threads.**  b2 reads its thread count from `BERTINI_NUM_THREADS` alone: the variable if set,
-else the solver's `num_threads`, else every CPU the process may run on (ADR-0070).  It does *not*
+**Threads.**  A solve's own `num_threads`, when it is not 0, wins; 0 (the default) means "not set"
+and follows `BERTINI_NUM_THREADS` if set, else every CPU the process may run on (ADR-0099, which
+superseded ADR-0070's order).  So a test or caller that needs a particular count sets it, and the
+variable never overrides it.  It does *not*
 read `OMP_NUM_THREADS`, which is numpy's OpenBLAS setting.  CI runs the C++ suite with the variable
 unset and again with `BERTINI_NUM_THREADS=1`; do the same locally (the bert2 MCP's test tools take
 `threads: "both"`).  Under `mpirun`, several ranks on one machine each default to all the CPUs they

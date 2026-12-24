@@ -109,11 +109,13 @@ inline unsigned AvailableCpuCount()
 /**
 \brief Resolve a configured thread count to the number of worker threads to actually spawn.
 
-Precedence (highest first):
-  1. The BERTINI_NUM_THREADS environment variable, if set to an integer >= 1.
-  2. The `configured` value, if >= 1 (the `num_threads` config field).
-  3. AvailableCpuCount() when `configured == 0` ("auto"): every CPU this process may run on,
-     the same default OpenMP uses, so a solve is threaded without any configuration.
+Precedence (highest first; ADR-0099, #532):
+  1. The `configured` value, if >= 1 (the `num_threads` config field): a solve that says how many
+     threads it wants gets them, whatever the environment says.
+  2. The BERTINI_NUM_THREADS environment variable, if set to an integer >= 1: the default for
+     every solve that sets nothing (`configured == 0`).
+  3. AvailableCpuCount(): every CPU this process may run on, the same default OpenMP uses, so a
+     solve is threaded without any configuration.
 
 The same rule serves the standalone threaded solve and each MPI rank.  OMP_NUM_THREADS has
 no effect.
@@ -124,15 +126,15 @@ Always returns >= 1 (a return of 1 means "run serially, no pool").
 // that one, so a shared name would tie the two libraries' thread counts together (ADR-0070).
 inline unsigned EffectiveThreadCount(unsigned configured = 0)
 {
+    if (configured >= 1)
+        return configured;
+
     if (const char* env = std::getenv("BERTINI_NUM_THREADS"))
     {
         int n = std::atoi(env);
         if (n >= 1)
             return static_cast<unsigned>(n);
     }
-
-    if (configured >= 1)
-        return configured;
 
     return AvailableCpuCount();
 }

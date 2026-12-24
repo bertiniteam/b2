@@ -223,7 +223,8 @@ Using both threads and processes
 
 Each worker rank can itself track several paths concurrently, one per thread, set with the
 ``BERTINI_NUM_THREADS`` environment variable.  Unset, a rank uses one thread per CPU it may run on,
-the same default OpenMP uses.  This stacks with MPI: ``R`` worker ranks of ``T`` threads each give
+the same default OpenMP uses.  A solver whose ``num_threads`` setting is not 0 uses that many
+instead: a count the program chose wins over the environment.  This stacks with MPI: ``R`` worker ranks of ``T`` threads each give
 ``R × T`` paths in flight.
 
 Set ``BERTINI_NUM_THREADS`` whenever you run more than one rank on a machine.  How many CPUs a rank
