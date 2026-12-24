@@ -92,8 +92,18 @@ def _sympy_float_value(e):
     k = q.bit_length() - 1                           # q == 2**k
     digits = int(e._prec * 0.30103) + 2              # enough decimal digits for e's binary ones
     # p / 2**k is p * 5**k / 10**k, a finite decimal; at a precision that holds e's binary digits,
-    # the correctly rounded reading of it is the value itself
-    return _mp.real_mp(f"{p * 5**k}e-{k}", digits)
+    # the correctly rounded reading of it is the value itself.  Its digits can be more than the
+    # 4300 Python writes by default (a Float below about 1e-1900), so the limit is lifted for it.
+    import sys
+    limit = getattr(sys, 'get_int_max_str_digits', lambda: 0)()
+    if limit:
+        sys.set_int_max_str_digits(0)
+    try:
+        text = f"{p * 5**k}e-{k}"
+    finally:
+        if limit:
+            sys.set_int_max_str_digits(limit)
+    return _mp.real_mp(text, digits)
 
 
 def from_sympy(expr, variables=None):

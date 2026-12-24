@@ -257,3 +257,5 @@ def test_a_sympy_float_is_the_binary_number_it_holds():
     node = from_sympy(f)
     assert sp.Rational(to_sympy(node)) == sp.Rational(f)
     assert sp.Rational(to_sympy(from_sympy(sp.Float(-3.25e-30, 40)))) == sp.Rational(sp.Float(-3.25e-30, 40))
+    tiny = sp.Float('1e-100000', 30)       # p * 5**k has more digits than Python writes by default
+    assert sp.Rational(to_sympy(from_sympy(tiny))) == sp.Rational(tiny)

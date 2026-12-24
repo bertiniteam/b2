@@ -77,6 +77,8 @@ def _elementary(name, build, meaning):
     def f(x):
         if isinstance(x, AbstractNode):
             return build(x)
+        if isinstance(x, _np.ndarray) and x.ndim == 0:
+            return f(x[()])
         if isinstance(x, (_np.ndarray, list, tuple)):
             a = _np.asarray(x, dtype=object)
             out = _np.empty(a.shape, dtype=object)
@@ -103,6 +105,15 @@ def _elementary(name, build, meaning):
 
 _NUMPY_NAMES = {'asin': 'arcsin', 'acos': 'arccos', 'atan': 'arctan'}
 
+
+def _install_numpy_methods():
+    """numpy applies np.sin to an object array by calling each entry's ``sin()`` method, so a node
+    has one, for each of these functions, under numpy's name: ``np.sin(array_of_nodes)`` is an
+    array of nodes, as ``bertini.sin(array_of_nodes)`` is."""
+    for name in ('sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'exp', 'log', 'sqrt'):
+        fn = globals()[name]
+        setattr(AbstractNode, _NUMPY_NAMES.get(name, name), lambda self, _fn=fn: _fn(self))
+
 sin = _elementary('sin', _pybft.sin, 'sine')
 cos = _elementary('cos', _pybft.cos, 'cosine')
 tan = _elementary('tan', _pybft.tan, 'tangent')
@@ -112,6 +123,9 @@ atan = _elementary('atan', _pybft.atan, 'arctangent')
 exp = _elementary('exp', _pybft.exp, 'exponential, base e,')
 log = _elementary('log', _pybft.log, 'natural logarithm')
 sqrt = _elementary('sqrt', _Sqrt, 'square root')
+
+
+_install_numpy_methods()
 
 
 # --- the arithmetic operators: exact operands, floats refused in a sentence ---------------------
@@ -142,6 +156,8 @@ def _operand(other, symbol):
         if symbol == '**' and exact.denominator == 1:
             return _operand(int(exact), symbol)     # an integral exponent is the int: x**Fraction(4, 2) is x**2
         return _coefficients._to_symbolic(exact, where)
+    if isinstance(other, (_mp.real_mp, _mp.complex_mp)):
+        _coefficients._to_symbolic(other, where)       # refuses a NaN or an infinity, as to_symbolic does
     return other
 
 
@@ -174,8 +190,10 @@ def _symbolic_in_place(name, symbol):
     def op(self, other):
         if isinstance(other, AbstractNode):
             return bound(self, other)
-        if isinstance(other, str):
-            return NotImplemented     # as for the binary operators: a string is not a number
+        if isinstance(other, (str, _np.ndarray, list, tuple)):
+            # not a number: as for the binary operators, so `s += array` falls back to `s + array`,
+            # entry by entry, and `s += 'x'` is Python's own TypeError
+            return NotImplemented
         if _coefficients._is_float(other):
             raise _coefficients._float_refusal(other, where, text_ok=False)
         return bound(self, _coefficients._to_symbolic(other, where))
@@ -246,7 +264,7 @@ def _variablegroup_matmul(self, coefficients):
     projection / linear functional: ``pi = vg @ bertini.random_vector(len(vg), real=True)``.
     """
     import numpy as _np
-    from bertini._coefficients import to_symbolic as _to_symbolic
+    from bertini._coefficients import _to_symbolic
     from bertini._pybertini.function_tree import AbstractNode as _AbstractNode
 
     c = _np.asarray(coefficients, dtype=object).ravel()
@@ -254,7 +272,7 @@ def _variablegroup_matmul(self, coefficients):
         raise ValueError(
             "vg @ coeffs: expected {} coefficients (one per variable) but got {}"
             .format(len(self), c.size))
-    terms = [var * (coef if isinstance(coef, _AbstractNode) else _to_symbolic(coef))
+    terms = [var * (coef if isinstance(coef, _AbstractNode) else _to_symbolic(coef, "in VariableGroup @"))
              for var, coef in zip(self, c)]
     result = terms[0]
     for t in terms[1:]:

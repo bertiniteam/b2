@@ -1224,9 +1224,11 @@ def straight_line_homotopy(target, start, *, fixed=None, path_variable='t', gamm
     """
     from bertini._pybertini import system as _system
     from bertini import system as _bsys
-    if isinstance(gamma, int) and not isinstance(gamma, bool):
-        from bertini.symbolics import Integer
-        gamma = Integer(gamma)
+    if gamma is not None:
+        # by the rule every expression is built by (ADR-0105): a Fraction or a numpy int is its
+        # exact node, a float is refused in a sentence (they reached the binding's C++ signature)
+        from bertini._coefficients import _to_symbolic
+        gamma = _to_symbolic(gamma, "as gamma")
     fixed = _as_system(fixed, None) if fixed is not None else None
     target = _as_system(target, fixed)
     start = _as_system(start, fixed)

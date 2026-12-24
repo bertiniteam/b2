@@ -19,6 +19,7 @@
 // as well as COPYING.  Bertini2 is provided with permitted
 // additional terms in the b2/licenses/ directory.
 
+#include <stdexcept>
 #include "bertini2/function_tree/operators/arithmetic.hpp"
 #include "bertini2/common/error.hpp"
 
@@ -31,6 +32,30 @@
 
 namespace bertini{
     namespace node{
+
+namespace {
+// A degree that is exponent * base_degree, refused when it does not fit an int: the product
+// wrapped around (x^(2^40) reported degree 2^31 - 1, (x^2)^(2^30) a negative one), and a
+// double exponent outside the range of int made its cast undefined.
+int CheckedDegreeProduct(long long exponent, int base_degree)
+{
+    const long long degree = exponent * static_cast<long long>(base_degree);
+    if (exponent > std::numeric_limits<int>::max() || exponent < std::numeric_limits<int>::min()
+        || degree > std::numeric_limits<int>::max() || degree < std::numeric_limits<int>::min())
+        throw NotSupported("the degree of this power does not fit an int: its exponent is too large to treat as a polynomial");
+    return static_cast<int>(degree);
+}
+
+// The integer a double exponent equals, refused when it is outside the range of an int.
+long long IntegerExponent(double exponent)
+{
+    const double rounded = std::round(exponent);
+    if (!(rounded <= static_cast<double>(std::numeric_limits<int>::max()) && rounded >= static_cast<double>(std::numeric_limits<int>::min())))
+        throw NotSupported("the degree of this power does not fit an int: its exponent is too large to treat as a polynomial");
+    return static_cast<long long>(rounded);
+}
+} // namespace
+
         using ::pow;
 
 ///////////////////////
@@ -1057,7 +1082,7 @@ int PowerOperator::DegreeImpl(std::shared_ptr<Variable> const& v) const
                 if (base_deg<0)
                     return -1;
                 else
-                    return base_deg*static_cast<int>(std::round(real(exp_val)));
+                    return CheckedDegreeProduct(IntegerExponent(real(exp_val)), base_deg);
             }
 
         }
@@ -1115,7 +1140,7 @@ int PowerOperator::Degree(VariableGroup const& vars) const
         return base_->Variables().empty() ? 0 : -1;   // a negative power of a constant is a constant
     if (base_deg<0)
         return -1;
-    return base_deg*static_cast<int>(std::round(real(exp_val)));
+    return CheckedDegreeProduct(IntegerExponent(real(exp_val)), base_deg);
 }
 
 
@@ -1329,6 +1354,8 @@ std::shared_ptr<Node> IntegerPowerOperator::DifferentiateImpl(std::shared_ptr<Va
 }
 
 
+
+
 // A negative exponent on a base with a variable is not a polynomial, so it answers -1 in every
 // variable, one it does not contain included, as PowerOperator does.  It answered exponent *
 // degree: -2 for x^-2 in x, and 0 in any other variable, as if it were a polynomial there.  A
@@ -1342,7 +1369,7 @@ int IntegerPowerOperator::DegreeImpl(std::shared_ptr<Variable> const& v) const
     if (base_deg<0)
         return base_deg;
     else
-        return exponent_*base_deg;
+        return CheckedDegreeProduct(exponent_, base_deg);
 
 }
 
@@ -1360,7 +1387,7 @@ int IntegerPowerOperator::Degree(VariableGroup const& vars) const
     if (base_deg<0)
         return base_deg;
     else
-        return exponent_*base_deg;
+        return CheckedDegreeProduct(exponent_, base_deg);
 }
 
 

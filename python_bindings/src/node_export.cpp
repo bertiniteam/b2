@@ -28,6 +28,7 @@
 #include <boost/python/raw_function.hpp>
 
 #include "node_export.hpp"
+#include "python_int.hpp"
 #include "bertini2/function_tree/canonical.hpp"
 #include "bertini2/system/eval_expression.hpp"
 
@@ -235,6 +236,23 @@ namespace bertini{
         // float carries only float64 worth of information --- the documented cap).
         static complex_mp CoerceToMpfrComplex(object const& o)
         {
+            // an integer of any kind and size exactly, before anything that would take it as a
+            // C long or a double (2**53 + 1 rounded, 2**63 overflowed, a numpy int was refused)
+            if (!PyFloat_Check(o.ptr()) && !PyComplex_Check(o.ptr()))
+            {
+                mpz_int n;
+                if (IndexValue(o, n)) return complex_mp(real_mp(n));
+            }
+            // a fractions.Fraction, as the ratio of its parts at the current precision
+            const object Fraction = import("fractions").attr("Fraction");
+            if (PyObject_IsInstance(o.ptr(), Fraction.ptr()) == 1)
+            {
+                mpz_int num, den;
+                IndexValue(o.attr("numerator"), num);
+                IndexValue(o.attr("denominator"), den);
+                return complex_mp(real_mp(num) / real_mp(den));
+            }
+
             extract<complex_mp> as_mp(o);
             if (as_mp.check()) return as_mp();
 

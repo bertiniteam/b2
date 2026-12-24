@@ -478,7 +478,7 @@ namespace bertini{
         \tparam T The number type.
         \tparam Field Whether T divides (all but int_mp).
         \tparam Ordered Whether T is ordered (all but complex_mp).
-        \tparam Pow Whether T has `**` with an integer exponent (all but rational_mp).
+        \tparam Pow Whether T has `**` with an integer exponent (all four do).
         */
         template<typename T, bool Field, bool Ordered, bool Pow>
         class PythonIntVisitor: public def_visitor<PythonIntVisitor<T, Field, Ordered, Pow>>
@@ -511,16 +511,17 @@ namespace bertini{
 
             static T Add(T const& a, Int const& n) { return WithInt(n, [&](auto i) { return T(a + i); }); }    ///< a + n
             static T RAdd(T const& a, Int const& n) { return WithInt(n, [&](auto i) { return T(i + a); }); }   ///< n + a
-            static T IAdd(T& a, Int const& n) { WithInt(n, [&](auto i) { a += i; }); return a; }               ///< a += n
+            // the in-place forms return a new value and leave a alone, as Python's numbers do
+            static T IAdd(T const& a, Int const& n) { return Add(a, n); }                                       ///< a += n
             static T Sub(T const& a, Int const& n) { return WithInt(n, [&](auto i) { return T(a - i); }); }    ///< a - n
             static T RSub(T const& a, Int const& n) { return WithInt(n, [&](auto i) { return T(i - a); }); }   ///< n - a
-            static T ISub(T& a, Int const& n) { WithInt(n, [&](auto i) { a -= i; }); return a; }               ///< a -= n
+            static T ISub(T const& a, Int const& n) { return Sub(a, n); }                                       ///< a -= n
             static T Mul(T const& a, Int const& n) { return WithInt(n, [&](auto i) { return T(a * i); }); }    ///< a * n
             static T RMul(T const& a, Int const& n) { return WithInt(n, [&](auto i) { return T(i * a); }); }   ///< n * a
-            static T IMul(T& a, Int const& n) { WithInt(n, [&](auto i) { a *= i; }); return a; }               ///< a *= n
-            static T Div(T const& a, Int const& n) { return WithInt(n, [&](auto i) { return T(a / i); }); }    ///< a / n
-            static T RDiv(T const& a, Int const& n) { return WithInt(n, [&](auto i) { return T(i / a); }); }   ///< n / a
-            static T IDiv(T& a, Int const& n) { WithInt(n, [&](auto i) { a /= i; }); return a; }               ///< a /= n
+            static T IMul(T const& a, Int const& n) { return Mul(a, n); }                                       ///< a *= n
+            static T Div(T const& a, Int const& n) { return WithInt(n, [&](auto i) { RefuseExactZeroDivisor<T>(i); return T(a / i); }); }  ///< a / n
+            static T RDiv(T const& a, Int const& n) { return WithInt(n, [&](auto i) { RefuseExactZeroDivisor<T>(a); return T(i / a); }); } ///< n / a
+            static T IDiv(T const& a, Int const& n) { return Div(a, n); }                                       ///< a /= n
 
             /**
             \brief Compare a with n exactly, and say whether the comparison `holds` of the sign of a - n.
@@ -531,10 +532,10 @@ namespace bertini{
             would call it equal).  A complex number is compared through its real part, and only
             when its imaginary part is zero (the caller asks only for equality).
             */
-            template<typename Holds>
-            static bool Compare(T const& a, Int const& n, Holds holds)
+            template<typename I, typename Holds>
+            static bool CompareTo(T const& a, I const& i, Holds holds)
             {
-                return WithInt(n, [&](auto i) -> bool {
+                {
                     if constexpr (std::is_same<T, real_mp>::value || std::is_same<T, complex_mp>::value)
                     {
                         mpfr_srcptr re;
@@ -548,14 +549,39 @@ namespace bertini{
                             re = a.backend().data();
                         if (mpfr_nan_p(re))
                             return holds(1) && holds(-1);
-                        if constexpr (std::is_same<decltype(i), int>::value)
+                        if constexpr (std::is_same<I, int>::value)
                             return holds(mpfr_cmp_si(re, i));
                         else
                             return holds(mpfr_cmp_z(re, i.backend().data()));
                     }
                     else
                         return holds(a < i ? -1 : (a > i ? 1 : 0));   // mpz and mpq compare exactly
-                });
+                }
+            }
+
+            /// Compare a with the Python int n exactly; see CompareTo.
+            template<typename Holds>
+            static bool Compare(T const& a, Int const& n, Holds holds)
+            {
+                return WithInt(n, [&](auto i) { return CompareTo(a, i, holds); });
+            }
+
+            // Against an int_mp, exactly too: boost's comparison of a real_mp or complex_mp with an
+            // mpz_int rounded the integer, as with a Python int.
+            static bool EqZ(T const& a, mpz_int const& z) { return CompareTo(a, z, [](int c) { return c == 0; }); } ///< a == z, exactly
+            static bool NeZ(T const& a, mpz_int const& z) { return !EqZ(a, z); }                                   ///< a != z, exactly
+            static bool LtZ(T const& a, mpz_int const& z) { return CompareTo(a, z, [](int c) { return c < 0; }); }  ///< a < z, exactly
+            static bool LeZ(T const& a, mpz_int const& z) { return CompareTo(a, z, [](int c) { return c <= 0; }); } ///< a <= z, exactly
+            static bool GtZ(T const& a, mpz_int const& z) { return CompareTo(a, z, [](int c) { return c > 0; }); }  ///< a > z, exactly
+            static bool GeZ(T const& a, mpz_int const& z) { return CompareTo(a, z, [](int c) { return c >= 0; }); } ///< a >= z, exactly
+
+            /// Complex numbers have no order: without this, `complex_mp(2) < 3` fell into numpy's
+            /// dispatch and recursed until the stack overflowed (ADR-0082's rule for numpy dtypes).
+            static bool Unordered(T const&, boost::python::object const&)
+            {
+                PyErr_SetString(PyExc_TypeError, "complex numbers have no order: compare their real parts, or their absolute values");
+                boost::python::throw_error_already_set();
+                return false;
             }
 
             static bool Eq(T const& a, Int const& n) { return Compare(a, n, [](int c) { return c == 0; }); } ///< a == n, exactly
@@ -577,7 +603,22 @@ namespace bertini{
                 using boost::multiprecision::pow;
                 int small = 0;
                 const bool fits = FitsInt(n, small);
-                if constexpr (std::is_same<T, mpz_int>::value)
+                if constexpr (std::is_same<T, mpq_rational>::value)
+                {
+                    // exact: the numerator and the denominator raised separately; a negative power
+                    // is the reciprocal, so zero refuses it
+                    if (!fits)
+                    {
+                        PyErr_SetString(PyExc_OverflowError, "a rational_mp exponent must fit a C int; the power would not fit in memory");
+                        boost::python::throw_error_already_set();
+                    }
+                    if (small < 0)
+                        RefuseExactZeroDivisor<T>(a);
+                    const unsigned k = static_cast<unsigned>(small < 0 ? -static_cast<long long>(small) : small);
+                    const mpz_int num = pow(mpz_int(numerator(a)), k), den = pow(mpz_int(denominator(a)), k);
+                    return small < 0 ? T(den, num) : T(num, den);
+                }
+                else if constexpr (std::is_same<T, mpz_int>::value)
                 {
                     if (fits && small < 0)
                         RefuseNegativeIntegerPower();
@@ -593,7 +634,7 @@ namespace bertini{
                     if (fits)
                         return T(pow(a, small));
                     const mpz_int e = MpzFromPythonInt(n);
-                    T result(a);      // the precision of a
+                    T result(a);      // at a's precision, as every other operation on a
                     if constexpr (std::is_same<T, real_mp>::value)
                         mpfr_pow_z(result.backend().data(), a.backend().data(), e.backend().data(), MPFR_RNDN);
                     else
@@ -620,6 +661,12 @@ namespace bertini{
                     cl.def("__lt__", &Lt).def("__le__", &Le).def("__gt__", &Gt).def("__ge__", &Ge);
                 if constexpr (Pow)
                     cl.def("__pow__", &PowInt);
+                if constexpr (std::is_same<T, real_mp>::value || std::is_same<T, complex_mp>::value)
+                    cl.def("__eq__", &EqZ).def("__ne__", &NeZ);
+                if constexpr (std::is_same<T, real_mp>::value)
+                    cl.def("__lt__", &LtZ).def("__le__", &LeZ).def("__gt__", &GtZ).def("__ge__", &GeZ);
+                if constexpr (std::is_same<T, complex_mp>::value)      // last: tried first, for every operand
+                    cl.def("__lt__", &Unordered).def("__le__", &Unordered).def("__gt__", &Unordered).def("__ge__", &Unordered);
             }
         };
 
@@ -712,7 +759,7 @@ namespace bertini{
             .def(EqualityVisitor<T, mpz_int>())
 
             .def(RealFreeVisitor<T>())
-            .def(PythonIntVisitor<T, true, true, false>())     // last: tried first for a Python int
+            .def(PythonIntVisitor<T, true, true, true>())      // last: tried first for a Python int
             ;
         }
 
@@ -889,6 +936,23 @@ namespace bertini{
                     RefuseConstructorArgument("complex_mp", "an int, a float, a complex, a string, or a multiprecision number, or a pair of them", o);
                 }, boost::python::default_call_policies(), (arg("value"))),
                 "Construct from a numpy integer (exactly) or a numpy float or complex (its binary value).")
+            // The two-argument last resort, likewise: each part an int of any kind (exactly), a float,
+            // or a real_mp; anything else refused in a sentence.
+            .def("__init__", boost::python::make_constructor(+[](boost::python::object const& re, boost::python::object const& im) {
+                    auto part = [&](boost::python::object const& o) -> real_mp {
+                        mpz_int n;
+                        if (!PyFloat_Check(o.ptr()) && IndexValue(o, n))
+                            return real_mp(n);
+                        if (PyFloat_Check(o.ptr()) || IsNumpy(o, "floating"))
+                            return real_mp(boost::python::extract<double>(o.attr("__float__")())());
+                        boost::python::extract<real_mp> as_real(o);
+                        if (as_real.check())
+                            return as_real();
+                        RefuseConstructorArgument("complex_mp", "a real and an imaginary part, each an int, a float, a string, or a real_mp", o);
+                    };
+                    return std::make_shared<T>(part(re), part(im));
+                }, boost::python::default_call_policies(), (arg("real"), arg("imag"))),
+                "Construct from two parts, each a numpy or Python integer (exactly), a float, or a real_mp.")
             .def(init<double>((arg("self"),arg("real")),"Construct variable-precision complex number from a double, with 0 imaginary part. do this with caution, as 0.1 is not what you think it is -- there's noise at the end.")) // this should probably be made an explicit constructor rather than implicit
             .def(init<real_mp>((arg("self"),arg("real")),"Construct variable-precision complex number from a variable-precision float, with 0 imaginary part"))
             .def(init<std::string>((arg("self"),arg("real")),"Construct variable-precision complex number from a string, with 0 imaginary part"))

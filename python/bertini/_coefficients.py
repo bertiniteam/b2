@@ -47,7 +47,19 @@ from bertini._pybertini.function_tree.symbol import Integer, Rational, Complex
 from bertini import multiprec as _mp
 from bertini._pybertini.function_tree import AbstractNode as _AbstractNode
 
-_INTEGER = re.compile(r'[+-]?\d+')
+# ASCII digits only: \d also matches other scripts' digits, which the readers below do not take
+_INTEGER = re.compile(r'[+-]?[0-9]+')
+_FRACTION = re.compile(r'([+-]?[0-9]+)/([+-]?[0-9]+)')
+
+
+def _read_fraction(text):
+    """The exact rational ``'p/q'`` names, reduced: ``'4/2'`` is 2, as ``Fraction(4, 2)`` is.  Raises
+    ``ZeroDivisionError`` for a zero denominator and ``ValueError`` for text that is not one."""
+    m = _FRACTION.fullmatch(text.strip())
+    if not m:
+        raise ValueError(f"cannot read {text!r} as an exact number; write a fraction of integers "
+                         "('37/100'), a decimal ('0.37'), or an integer")
+    return Fraction(int(m.group(1)), int(m.group(2)))      # ZeroDivisionError for '1/0'
 
 
 def _read_decimal(text):
@@ -103,19 +115,19 @@ def _real_spellings(x, text_ok=True):
         return [(str(int(x)), None)]          # 2.0 is 2; but 1e23 is not 10**23, so not here
     exact = Fraction(text)
     out = [(f"'{text}'" if text_ok else f"bertini.to_symbolic('{text}')", None)]
-    if exact.denominator <= 1000:
+    if 1 < exact.denominator <= 1000 and len(str(exact.numerator)) <= 20:
         out.append((f"Fraction({exact.numerator}, {exact.denominator})", None))
     # a short fraction that rounds to this double, as 1/3 rounds to 0.3333333333333333
     nearby = Fraction(x).limit_denominator(1000)
-    if nearby != exact and float(nearby) == x:
+    if nearby != exact and nearby.denominator > 1 and float(nearby) == x:
         out.append((f"Fraction({nearby.numerator}, {nearby.denominator})", str(nearby)))
     return out
 
 
 def _complex_spelling(z):
-    """An exact spelling of the finite complex double ``z``."""
+    """An exact spelling of the finite complex double ``z``: of the decimals its parts print as."""
     re_, im = float(z.real), float(z.imag)
-    if re_.is_integer() and im.is_integer():
+    if re_.is_integer() and im.is_integer() and _holds_its_decimal(re_) and _holds_its_decimal(im):
         re_, im = int(re_), int(im)
         if im == 0:
             return str(re_)
@@ -153,7 +165,9 @@ def _float_refusal(value, where, text_ok=True, escape=_FLOAT_ESCAPE):
 
     if is_complex:
         exact = all(_holds_its_decimal(p) for p in parts)
-        fix = f"Write {_complex_spelling(complex(value))} instead."
+        spelling = _complex_spelling(complex(value))
+        fix = (f"Write {spelling} instead." if exact else
+               f"Write {spelling} to mean {_shown(value)} exactly.")
     else:
         x = float(value)
         exact = _holds_its_decimal(value)
@@ -191,10 +205,13 @@ def _to_symbolic(value, where):
     if isinstance(value, (int, np.integer, _mp.int_mp)):
         return Integer(int(value))
     if isinstance(value, (Fraction, _mp.rational_mp)):
-        return Rational(str(value))            # 'p/q', or 'p' when the denominator is 1
+        exact = Fraction(str(value))
+        # an integral rational is the integer, as '4/2' and Decimal('2') are: one node for 2
+        return Integer(exact.numerator) if exact.denominator == 1 else Rational(str(exact))
     if isinstance(value, str):
         if '/' in value:
-            return Rational(value)
+            exact = _read_fraction(value)
+            return Integer(exact.numerator) if exact.denominator == 1 else Rational(str(exact))
         if _INTEGER.fullmatch(value.strip()):
             # from the digits, as the classic parser reads them: int() would refuse more than
             # 4300 of them (sys.set_int_max_str_digits).  Decimal, so leading zeros go: the
@@ -203,15 +220,35 @@ def _to_symbolic(value, where):
             digits = text.lstrip('+-').lstrip('0') or '0'
             return Integer(('-' if text.startswith('-') and digits != '0' else '') + digits)
         try:
-            return _read_decimal(value)         # '0.37' -> 37/100, exactly
+            node = _read_decimal(value)         # '0.37' -> 37/100, exactly
         except ValueError as e:
             raise ValueError(f"cannot read {value!r} as an exact number ({e}); write a decimal "
                              "('0.37'), a fraction ('37/100'), or a complex_mp for a complex "
                              "value") from None
+        # an integral decimal is the integer, as '7/1' and 7 are: '7.0' is the node 7.  Asked of
+        # decimal.Decimal, which needs no digit string (1e-10000's has more than Python writes).
+        try:
+            d = Decimal(value.strip())
+        except ArithmeticError:
+            return node
+        return Integer(int(d)) if d == d.to_integral_value() else node
+    if isinstance(value, Decimal):
+        # a decimal.Decimal is the decimal it says, exactly, as a decimal string is
+        if not value.is_finite():
+            raise TypeError(f"refusing the Decimal {value} {where}: it is not a finite number")
+        exact = Fraction(value)
+        return Integer(exact.numerator) if exact.denominator == 1 else Rational(str(exact))
     if isinstance(value, (_mp.real_mp, _mp.complex_mp)):
+        parts = (value.real, value.imag) if isinstance(value, _mp.complex_mp) else (value,)
+        if not all(np.isfinite(p) for p in parts):
+            raise TypeError(f"refusing the {type(value).__name__} {value} {where}: it is not a "
+                            "finite number")
         return Complex(value)
     if _is_float(value):
         raise _float_refusal(value, where)
+    if isinstance(value, (list, tuple, np.ndarray)):
+        raise TypeError(f"cannot use a {type(value).__name__} {where}: it is not a number (an "
+                        "array of numbers given to to_symbolic must be rectangular)")
     raise TypeError(f"cannot use {type(value).__name__} {where}: it is not a number")
 
 
@@ -362,8 +399,8 @@ def _exact_to_mpfr(value):
         return _mp.complex_mp(str(value.numerator)) / _mp.complex_mp(str(value.denominator))
     if isinstance(value, str):
         if '/' in value:
-            num, den = value.split('/')
-            return _mp.complex_mp(num) / _mp.complex_mp(den)
+            exact = _read_fraction(value)
+            return _mp.complex_mp(str(exact.numerator)) / _mp.complex_mp(str(exact.denominator))
         return _mp.complex_mp(value)
     if _is_float(value):
         raise _float_refusal(value, "as a coefficient")

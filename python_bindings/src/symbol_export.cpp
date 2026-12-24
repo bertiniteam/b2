@@ -174,7 +174,15 @@ namespace bertini{
             .def("__init__", make_constructor(&Rational::template Make<std::string const&, std::string const&>))
             .def("__init__", make_constructor(&Rational::template Make<mpq_rational const&, mpq_rational const&>))
             // a Python int of any size, as for Integer (#638): tried before the C `int` constructor
-            .def("__init__", make_constructor(+[](boost::python::long_ const& a, boost::python::long_ const& b, boost::python::long_ const& c, boost::python::long_ const& d) { return Rational::template Make<mpq_rational const&, mpq_rational const&>(mpq_rational(MpzFromPythonInt(a), MpzFromPythonInt(b)), mpq_rational(MpzFromPythonInt(c), MpzFromPythonInt(d))); }))
+            .def("__init__", make_constructor(+[](boost::python::long_ const& a, boost::python::long_ const& b, boost::python::long_ const& c, boost::python::long_ const& d) {
+                    const mpz_int re_den = MpzFromPythonInt(b), im_den = MpzFromPythonInt(d);
+                    if (re_den == 0 || im_den == 0)
+                    {
+                        PyErr_SetString(PyExc_ZeroDivisionError, "a Rational's denominators must not be zero");
+                        boost::python::throw_error_already_set();
+                    }
+                    return Rational::template Make<mpq_rational const&, mpq_rational const&>(mpq_rational(MpzFromPythonInt(a), re_den), mpq_rational(MpzFromPythonInt(c), im_den));
+                }))
             .def("__init__", make_constructor(+[](boost::python::long_ const& n) { return Rational::template Make<mpq_rational const&, mpq_rational const&>(mpq_rational(MpzFromPythonInt(n)), mpq_rational(0)); }))
             .def(RationalVisitor<Rational>())
             .def("from_decimal", &Rational::FromDecimal, (arg("text")),

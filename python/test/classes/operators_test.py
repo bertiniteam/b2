@@ -435,3 +435,104 @@ class TestTheParserAndPythonBuildOneTree:
         parsed = pb.parse.system("variable_group x;\nfunction f;\nf = x*2^-1;\n").function(0)
         assert parsed.degree() == 1 and parsed.is_polynomial()
         assert (x ** -2).degree(z) == -1 and not (x ** -2 + z).is_polynomial()
+
+
+class TestTheSecondReview:
+    """Rough edges a second review of #640 found."""
+
+    def test_a_string_fraction_is_read_reduced_and_checked(self):
+        x = pb.Variable('x')
+        with pytest.raises(ZeroDivisionError):
+            pb.to_symbolic('1/0')
+        with pytest.raises(ZeroDivisionError):
+            x + pb.to_symbolic('0/0')
+        assert pb.to_symbolic('4/2') == pb.to_symbolic(Fraction(4, 2)) == pb.to_symbolic(2)
+        assert pb.to_symbolic('-6/4') == Rational('-3/2')
+        for bad in ('1.5/2', '1/2/3', '\u0661\u0662', '1/x'):
+            with pytest.raises(ValueError):
+                pb.to_symbolic(bad)
+
+    def test_an_integral_rational_is_the_integer(self):
+        x = pb.Variable('x')
+        assert isinstance(pb.to_symbolic(Fraction(4, 2)), Integer)
+        assert isinstance(pb.to_symbolic(rational_mp(6, 3)), Integer)
+        assert x ** Rational('4/2') == x ** 2
+        parsed = pb.parse.system("variable_group x;\nfunction f;\nf = x^2.0;\n").function(0)
+        assert parsed == x ** 2
+
+    def test_a_decimal_is_the_decimal_it_says(self):
+        from decimal import Decimal
+        assert pb.to_symbolic(Decimal('0.1')) == pb.to_symbolic('0.1') == Rational('1/10')
+        assert pb.to_symbolic(Decimal('3')) == pb.to_symbolic(3)
+        with pytest.raises(TypeError, match="not a finite number"):
+            pb.to_symbolic(Decimal('NaN'))
+
+    def test_a_multiprecision_number_that_is_not_finite_is_refused(self):
+        x = pb.Variable('x')
+        for bad in (real_mp('nan'), real_mp('inf'), complex_mp(real_mp('nan'), real_mp(0))):
+            with pytest.raises(TypeError, match="not a finite number"):
+                pb.to_symbolic(bad)
+            with pytest.raises(TypeError, match="not a finite number"):
+                x * bad
+
+    def test_a_ragged_array_says_so(self):
+        with pytest.raises(TypeError, match="rectangular"):
+            pb.to_symbolic([[1, 2], [3]])
+
+    def test_complex_messages_spell_the_decimals(self):
+        with pytest.raises(TypeError) as refusal:
+            pb.to_symbolic(complex(1e23, 0))
+        assert '99999999999999991611392 ' not in str(refusal.value).split('Write')[1]
+        with pytest.raises(TypeError) as refusal:
+            pb.to_symbolic(complex(0.5, 1 / 3))
+        assert "to mean (0.5+0.3333333333333333j) exactly" in str(refusal.value)
+        with pytest.raises(TypeError) as refusal:
+            pb.to_symbolic(1e23)
+        assert ", 1)" not in str(refusal.value)            # no Fraction(N, 1)
+
+    def test_gamma_follows_the_rule(self):
+        import copy
+        x, y = pb.variables(['x', 'y'])
+
+        def over_xy(f):
+            s = pb.System()
+            s.add_variable_group(pb.VariableGroup([x, y]))
+            s.add_function(f)
+            s.homogenize()
+            return s
+
+        start, end = over_xy(x - 2), over_xy(y - 3)
+        for gamma in (Fraction(1, 2), np.int64(3), rational_mp(2, 3)):
+            built = pb.nag_algorithm.straight_line_homotopy(copy.deepcopy(end), copy.deepcopy(start),
+                                                            gamma=gamma)
+            assert built.homotopy.num_functions() == 1
+        with pytest.raises(TypeError, match="as gamma"):
+            pb.nag_algorithm.straight_line_homotopy(end, start, gamma=0.5)
+
+    def test_in_place_with_an_array_is_entry_by_entry(self):
+        x = pb.Variable('x')
+        s = x
+        s += np.array([1, 2])
+        assert isinstance(s, np.ndarray) and s.tolist() == [x + 1, x + 2]
+
+    def test_a_variable_group_product_names_itself(self):
+        vg = pb.VariableGroup(pb.variables(['x', 'y']))
+        with pytest.raises(TypeError, match="in VariableGroup @"):
+            vg @ [0.5, 1]
+
+    def test_numpy_functions_on_arrays_of_nodes(self):
+        x, y = pb.variables(['x', 'y'])
+        out = np.sin(np.array([x, y], dtype=object))
+        assert out.tolist() == [pb.sin(x), pb.sin(y)]
+        assert np.arcsin(np.array([x], dtype=object))[0] == pb.asin(x)
+        assert pb.sin(np.array(x, dtype=object)) == pb.sin(x)        # a 0-d array is its entry
+
+    def test_a_degree_too_large_for_an_int_is_refused_not_wrapped(self):
+        x, y = pb.variables(['x', 'y'])
+        for big in (x ** (2**40), (x * y) ** (2**40), (x ** 2) ** (2**30)):
+            with pytest.raises(pb.NotSupported, match="does not fit an int"):
+                big.degree()
+        parsed = pb.parse.system("variable_group x;\nfunction f;\nf = x^99999999999;\n").function(0)
+        with pytest.raises(pb.NotSupported):
+            parsed.degree()
+        assert (x ** (2**30)).degree() == 2**30                     # the largest still fine

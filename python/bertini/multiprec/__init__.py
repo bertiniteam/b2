@@ -62,3 +62,18 @@ def precision(container, *digits):
         import numpy as np
         result = np.asarray(result).reshape(np.shape(container))
     return result
+
+
+# An int_mp equals the Python int of its value, and a rational_mp the Fraction of its, so each
+# hashes as that does: dictionaries and sets need equal values to hash alike.
+def _int_mp_hash(self):
+    return hash(int(self))
+
+
+def _rational_mp_hash(self):
+    from fractions import Fraction
+    return hash(Fraction(str(self)))
+
+
+int_mp.__hash__ = _int_mp_hash
+rational_mp.__hash__ = _rational_mp_hash

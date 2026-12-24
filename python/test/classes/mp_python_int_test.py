@@ -159,3 +159,78 @@ def test_what_a_constructor_cannot_take_is_refused_in_a_sentence():
         real_mp(Fraction(1, 3))
     with pytest.raises(TypeError, match=r"complex_mp\(\) takes an int"):
         complex_mp(Fraction(1, 3))
+
+
+
+def test_rational_mp_integer_powers():
+    assert rational_mp(2, 3) ** 3 == rational_mp(8, 27)
+    assert rational_mp(2, 3) ** -2 == rational_mp(9, 4)
+    assert rational_mp(-1, 2) ** -3 == -8
+    assert rational_mp(2) ** -1 == rational_mp(1, 2)      # what int_mp's refusal says to write
+    with pytest.raises(ZeroDivisionError):
+        rational_mp(0) ** -1
+
+
+def test_exact_comparison_with_an_int_mp():
+    pb.default_precision(16)
+    a, b = real_mp(2**70), int_mp(2**70 + 1)
+    assert not a == b and a != b and a < b and b > a and not b == a
+    assert complex_mp(2**70) != b and complex_mp(2**70) == int_mp(2**70)
+
+
+def test_complex_numbers_are_unordered():
+    for other in (3, 2**70, complex_mp(3), real_mp(3), 0.5):
+        with pytest.raises(TypeError, match="no order"):
+            complex_mp(2) < other
+
+
+def test_in_place_operators_make_a_new_value():
+    # they changed the value in place, so an alias (or a dict key) changed with it
+    for a in (int_mp(1), rational_mp(1), real_mp(1), complex_mp(1)):
+        b = a
+        a += 2**70
+        a *= 3
+        assert _exact(b) == 1
+        c = b
+        c += type(b)(5)
+        assert _exact(b) == 1
+
+
+def test_hashes_agree_with_equality():
+    assert hash(int_mp(5)) == hash(5) and hash(int_mp(2**70)) == hash(2**70)
+    assert hash(rational_mp(1, 2)) == hash(Fraction(1, 2)) and hash(rational_mp(4, 2)) == hash(2)
+    assert {int_mp(5): 'five'}[5] == 'five'
+
+
+def test_division_by_zero_is_python_s():
+    with pytest.raises(ZeroDivisionError):
+        rational_mp(1) / 0
+    with pytest.raises(ZeroDivisionError):
+        rational_mp(1) / rational_mp(0)
+    with pytest.raises(ZeroDivisionError):
+        1 / rational_mp(0)
+    with pytest.raises(ZeroDivisionError):
+        pb.symbolics.Rational(1, 0, 0, 1)
+
+
+def test_a_big_power_is_at_the_precision_of_its_base():
+    # as a + 2, a * a and a ** 2 are
+    pb.default_precision(20)
+    base = real_mp('1', 50)
+    assert (base ** 2**40).precision == (base ** 2).precision
+
+
+def test_two_part_complex_mp_takes_any_int_and_refuses_in_a_sentence():
+    pb.default_precision(30)
+    z = complex_mp(np.int64(3), 2**70)
+    assert int(z.real) == 3 and int(z.imag) == 2**70
+    with pytest.raises(TypeError, match=r"complex_mp\(\) takes a real and an imaginary part"):
+        complex_mp(1, None)
+
+
+def test_eval_takes_any_int_and_fraction():
+    pb.default_precision(30)
+    x = pb.Variable('x')
+    assert int((x + 0).eval(x=2**53 + 1).real) == 2**53 + 1
+    assert int((x * 1).eval(x=np.int64(3)).real) == 3
+    assert abs(complex((3 * x).eval(x=Fraction(1, 3))) - 1) < 1e-25

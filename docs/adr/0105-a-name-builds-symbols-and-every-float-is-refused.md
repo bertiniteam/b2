@@ -44,9 +44,12 @@ error.
 - **One rule, at one place**: `_coefficients._to_symbolic` turns an exact number into its node and
   refuses everything else; `to_symbolic`, the elementary functions, the operators of a node
   (`symbolics._operand`) and `Node.subs` (whose C++ calls it) all go through it.  `int`/`int_mp`
-  become `Integer` at any size, `Fraction`/`rational_mp` `Rational`, an exact string `Integer` or
-  `Rational` (ADR-0103), `real_mp`/`complex_mp` `Complex`; a `bool` is refused.  An integral
-  rational exponent becomes an `int`, so `x ** Fraction(4, 2)` is the polynomial `IntegerPower`.
+  become `Integer` at any size, `Fraction`/`rational_mp`/`decimal.Decimal` `Rational`, an exact
+  string `Integer` or `Rational` (ADR-0103, read reduced, a zero denominator refused),
+  `real_mp`/`complex_mp` `Complex`; a `bool`, a NaN and an infinity are refused.  **An integral
+  rational is an `Integer`** (`'4/2'`, `Fraction(4, 2)`, `Decimal('2')` are the node `2`), and an
+  integral exponent builds the polynomial `IntegerPower`, from Python and from the classic parser
+  (`x^2.0`) alike.
 - **A multiprecision number is the binary number it holds**, at its own precision: a `real_mp`,
   a `complex_mp`, and a sympy `Float` (what `to_sympy` makes of a `Complex` node), which
   `from_sympy` takes exactly rather than through its decimal text at the current precision.
