@@ -138,23 +138,66 @@ def test_stored_observers_come_back_to_rank_0_as_a_local_solve_leaves_them(num_t
     assert heard['PathStarted'] == (0 if SEVERAL_RANKS else 24)
 
 
+@pytest.mark.parametrize('num_threads', [1, 2])
+def test_b2s_own_collectors_come_back_to_rank_0_holding_what_a_local_solve_gives(num_threads):
+    """PathDataCollector and SampleSequenceCollector keep what they gather in C++, and say how
+    to send it; a Python class derived from one sends its own attributes too."""
+    def watch(solver):
+        Collector = solver.observer_types.PathDataCollector
+
+        class Tagged(Collector):
+            def __init__(self):
+                super().__init__(coordinates='user')
+                self.tag = 'made on a rank'
+
+        solver.observe_paths(Collector, name='steps')
+        solver.observe_paths(Tagged, name='tagged')
+        solver.observe_paths(solver.observer_types.SampleSequenceCollector, name='samples')
+
+    def seen(solver):
+        return [(path.index, path.observers.steps.times().tolist(), path.observers.steps.points().tolist(),
+                 path.observers.steps.diagnostics().tolist(),
+                 path.observers.tagged.points().tolist(), path.observers.tagged.coordinates, path.observers.tagged.tag,
+                 path.observers.samples.num_runs(), [repr(t) for t in path.observers.samples.path_times()],
+                 [[repr(v) for v in sample] for sample in path.observers.samples.path_samples()],
+                 list(path.observers.samples.cycle_numbers()))
+                for path in solver.paths]
+
+    solver = _solver(num_threads)
+    watch(solver)
+    solver.solve(communicator=WORLD)
+    if not pb.parallel.is_manager():
+        return
+
+    local = _solver(1)
+    watch(local)
+    local.solve(show_progress=False)
+    over_mpi = seen(solver)
+    assert len(over_mpi) == 24
+    assert all(times for _, times, *_ in over_mpi)
+    assert any(runs == 1 for *_, runs, _, _, _ in over_mpi)
+    assert over_mpi == seen(local)
+    assert type(solver.paths[3].observers.tagged).__name__ == 'Tagged'
+
+
 def test_a_stored_observer_that_cannot_be_sent_is_refused_before_any_path_runs():
     solver = _solver(1)
-    # b2's own collector keeps what it gathers in C++, and does not yet say how to send it
-    solver.observe_paths(solver.observer_types.SampleSequenceCollector, name='samples')
+    # a C++ observer that keeps nothing and does not say how to send it
+    Logger = solver.observer_types.tracker.GoryDetailLogger
+    solver.observe_paths(Logger, name='log')
 
     if SEVERAL_RANKS:
-        with pytest.raises(pb.InvalidOperation, match="observer 'samples' is stored with its path.*cannot be sent.*store = false"):
+        with pytest.raises(pb.InvalidOperation, match="observer 'log' is stored with its path.*cannot be sent.*store = false"):
             solver.solve(communicator=WORLD)
         if pb.parallel.is_manager():
             assert not any(path.was_tracked for path in solver.paths) or len(solver.paths) == 0
     else:
         solver.solve(communicator=WORLD)
-        assert solver.paths[3].observers.samples.num_runs() <= 1
+        assert solver.paths[3].observers.log is not None
 
     # not stored, it has nowhere to travel, and every rank is still in step for the solve
-    solver.stop_observing_paths('samples')
-    solver.observe_paths(solver.observer_types.SampleSequenceCollector, name='samples', store=False)
+    solver.stop_observing_paths('log')
+    solver.observe_paths(Logger, name='log', store=False)
     _watch(solver)
     solver.solve(communicator=WORLD)
     if pb.parallel.is_manager():

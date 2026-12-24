@@ -112,6 +112,7 @@ void ExportSpecificObservers(std::string scope_name)
         "points, at constant |t|, not part of the sequence), and approximations (estimates of the root).",
         init< >())
     .def(SampleSequenceVisitor<SampleSequenceCollector<EndgameT>>())
+    .def(SendableObserverVisitor<SampleSequenceCollector<EndgameT>>())
     ;
 
     ExportEndgameEvents<EndgameT>();

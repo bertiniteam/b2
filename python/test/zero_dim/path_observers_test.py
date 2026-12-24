@@ -331,3 +331,56 @@ def test_a_path_the_solve_was_not_asked_for_was_not_watched(monkeypatch):
     assert not solver.paths[3].was_tracked
     with pytest.raises(pb.InvalidOperation, match='path 3 was not tracked'):
         solver.paths[3].observers.steps
+
+
+@pytest.mark.parametrize('num_threads', THREADS)
+def test_the_path_data_collector_records_what_the_tracker_reports(num_threads, monkeypatch):
+    """PathDataCollector records in C++.  It holds, in double precision, what a Python observer
+    reads from the tracker at the same events."""
+    solver = _solver(num_threads, monkeypatch)
+    events = solver.event_types
+
+    class InPython(solver.observer_types.tracker.CustomObserver):
+        def __init__(self):
+            super().__init__()
+            self.times, self.points, self.diagnostics = [], [], []
+
+        def Observe(self, event):
+            first_start = isinstance(event, events.TrackingStarted) and not self.times
+            if not (first_start or isinstance(event, events.SuccessfulStep)):
+                return
+            tracker = event.tracker()
+            self.times.append(complex(tracker.current_time()))
+            self.points.append([complex(z) for z in tracker.current_point()])
+            self.diagnostics.append([abs(self.times[-1]), float(tracker.latest_condition_number()),
+                                     float(tracker.current_precision()), float(tracker.current_stepsize())])
+
+    Collector = solver.observer_types.PathDataCollector
+    solver.observe_paths(InPython, name='python')
+    solver.observe_paths(Collector, name='internal')
+    solver.observe_paths(lambda: Collector(coordinates='user'), name='user')
+    solver.solve(show_progress=False)
+
+    target = solver.target_system()
+    for path in solver.paths:
+        python, internal, user = path.observers.python, path.observers.internal, path.observers.user
+        assert len(internal) == len(python.times) > 0
+        assert internal.coordinates == 'internal' and user.coordinates == 'user'
+        assert internal.times().shape == (len(internal),) and internal.times().dtype == np.complex128
+        assert internal.points().shape == (len(internal), 5)       # four variables and the homogenizing coordinate
+        assert internal.diagnostics().shape == (len(internal), 4)
+        assert np.array_equal(internal.times(), np.array(python.times))
+        assert np.array_equal(internal.points(), np.array(python.points))
+        assert np.array_equal(internal.diagnostics(), np.array(python.diagnostics))
+
+        # in your coordinates: the same steps, each point dehomogenized
+        assert user.points().shape == (len(internal), 4)
+        assert np.array_equal(user.times(), internal.times())
+        by_hand = internal.points()[:, 1:] / internal.points()[:, 0:1]
+        assert np.allclose(user.points(), by_hand, rtol=1e-12, atol=0)
+        some = len(internal) // 2
+        assert np.allclose(user.points()[some],
+                           [complex(v) for v in target.dehomogenize_point(internal.points()[some])], rtol=1e-12, atol=0)
+
+    with pytest.raises(ValueError, match="'internal' or 'user'"):
+        Collector(coordinates='affine')

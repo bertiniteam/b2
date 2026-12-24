@@ -33,6 +33,9 @@
 
 #include <boost/type_index.hpp>
 
+#include <boost/serialization/complex.hpp>
+#include <boost/serialization/vector.hpp>
+
 #include <vector>
 
 namespace bertini {
@@ -249,6 +252,21 @@ void Clear()
     run_approx_starts.clear();
     num_precision_increases = 0;
 }
+
+/// \cond
+// What an MPI solve sends from the rank that ran the path (ADR-0094).
+template<class Archive>
+void serialize(Archive& ar, unsigned const)
+{
+    ar & path_samples;          ar & path_times;
+    ar & circle_samples;        ar & circle_times;
+    ar & approximations;        ar & approximation_times;
+    ar & approximation_errors;  ar & cycle_numbers;
+    ar & advance_times;
+    ar & run_path_starts;       ar & run_circle_starts;   ar & run_approx_starts;
+    ar & num_precision_increases;
+}
+/// \endcond
 
 /// \return The number of endgame runs observed -- the number of paths, when attached to a solver.
 size_t NumRuns() const { return run_path_starts.size(); }

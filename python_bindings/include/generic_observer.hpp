@@ -25,6 +25,11 @@
 #include "python_common.hpp"
 #include <bertini2/detail/observer.hpp>
 
+#include <boost/archive/binary_iarchive.hpp>
+#include <boost/archive/binary_oarchive.hpp>
+#include <sstream>
+#include <string>
+
 namespace bertini{
     namespace python{
 
@@ -134,6 +139,48 @@ auto WithPython(F&& f) -> decltype(f())
         throw PythonError::Take();
     }
 }
+
+/**
+Gives an observer class that has a serialize member the two methods by which Python sends one
+between the ranks of an MPI solve: __getstate__, its state as bytes, and __setstate__, which reads
+those bytes into a fresh one.  What crosses is what the C++ class itself would send (ADR-0094).
+*/
+template<typename ObsT>
+struct SendableObserverVisitor : public def_visitor<SendableObserverVisitor<ObsT>>
+{
+    friend class ::boost::python::def_visitor_access;
+
+    static object GetState(ObsT const& observer)
+    {
+        std::ostringstream bytes(std::ios::binary);
+        {
+            boost::archive::binary_oarchive archive(bytes);
+            archive << observer;
+        }
+        std::string const written = bytes.str();
+        return object(handle<>(PyBytes_FromStringAndSize(written.data(), static_cast<Py_ssize_t>(written.size()))));
+    }
+
+    static void SetState(ObsT& observer, object const& state)
+    {
+        char* data = nullptr;
+        Py_ssize_t size = 0;
+        if (PyBytes_AsStringAndSize(state.ptr(), &data, &size) != 0)
+            throw_error_already_set();
+        std::istringstream bytes(std::string(data, static_cast<std::size_t>(size)), std::ios::binary);
+        boost::archive::binary_iarchive archive(bytes);
+        archive >> observer;
+    }
+
+    template<class PyClass>
+    void visit(PyClass& cl) const
+    {
+        cl
+        .def("__getstate__", &GetState, "what this observer has gathered, as bytes")
+        .def("__setstate__", &SetState, "read what another of these gathered, from its bytes")
+        ;
+    }
+};
 
 void ExportObserver();
 

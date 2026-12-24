@@ -135,6 +135,52 @@ void ExportSpecificObservers(std::string scope_name)
     .def(TrackingObserverVisitor<GoryDetailLogger<TrackerT>>())
     ;
 
+    // The collector itself: it records in C++, so a solve never enters Python for it.  The class
+    // people use, PathDataCollector, is a Python class derived from this one (bertini.tracking),
+    // which adds what is about Python: the column names, len(), a DataFrame.
+    using Collector = PathDataCollector<TrackerT>;
+    using ComplexMatrix = Eigen::Matrix<std::complex<double>, Eigen::Dynamic, Eigen::Dynamic>;
+    using RealMatrix = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic>;
+    class_<Collector, std::shared_ptr<Collector>, bases<Observer<TrackerT>>, boost::noncopyable>("_PathDataCollector", no_init)
+    .def("__init__", make_constructor(+[](bool user_coordinates)
+        {
+            return std::make_shared<Collector>(user_coordinates ? Coordinates::User : Coordinates::Internal);
+        }, default_call_policies(), (arg("user_coordinates") = false)))
+    .def("num_points", &Collector::NumPoints, "how many points are recorded: the start, and one for each successful step")
+    .def("in_user_coordinates", +[](Collector const& c) -> bool { return c.PointCoordinates() == Coordinates::User; },
+         "whether the points are in your coordinates (else the tracker's internal ones)")
+    .def("clear", &Collector::Clear, "forget everything recorded")
+    .def("times", +[](Collector const& c) -> Vec<std::complex<double>>
+        {
+            Vec<std::complex<double>> times(static_cast<Eigen::Index>(c.NumPoints()));
+            for (std::size_t i = 0; i < c.NumPoints(); ++i)
+                times(static_cast<Eigen::Index>(i)) = c.Times()[i];
+            return times;
+        }, "the time at each recorded point: complex, shape (num_points,)")
+    .def("points", +[](Collector const& c) -> ComplexMatrix
+        {
+            auto const num_coordinates = c.NumPoints() ? c.Points().front().size() : Eigen::Index(0);
+            ComplexMatrix points(static_cast<Eigen::Index>(c.NumPoints()), num_coordinates);
+            for (std::size_t i = 0; i < c.NumPoints(); ++i)
+                points.row(static_cast<Eigen::Index>(i)) = c.Points()[i].transpose();
+            return points;
+        }, "each recorded point, a row: complex, shape (num_points, number of coordinates)")
+    .def("diagnostics", +[](Collector const& c) -> RealMatrix
+        {
+            RealMatrix diagnostics(static_cast<Eigen::Index>(c.NumPoints()), 4);
+            for (std::size_t i = 0; i < c.NumPoints(); ++i)
+            {
+                auto const row = static_cast<Eigen::Index>(i);
+                diagnostics(row, 0) = std::abs(c.Times()[i]);
+                diagnostics(row, 1) = c.ConditionNumbers()[i];
+                diagnostics(row, 2) = static_cast<double>(c.Precisions()[i]);
+                diagnostics(row, 3) = c.Stepsizes()[i];
+            }
+            return diagnostics;
+        }, "|t|, condition number, precision and step size at each recorded point: float, shape (num_points, 4)")
+    .def(SendableObserverVisitor<Collector>())
+    ;
+
     ExportTrackingEvents<TrackerT>();
 }
 

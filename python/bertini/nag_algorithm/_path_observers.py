@@ -58,21 +58,39 @@ def _why_not_sendable(observer):
     return None
 
 
-def _has_own_state_methods(observer):
-    return any('__setstate__' in vars(cls) for cls in type(observer).__mro__ if cls is not object)
+def _state_class(observer):
+    """The class whose ``__setstate__`` this observer uses, or None if it has none of its own."""
+    for cls in type(observer).__mro__:
+        if cls is not object and '__setstate__' in vars(cls):
+            return cls
+    return None
 
 
 def _write(observer):
-    state = observer.__getstate__() if _has_own_state_methods(observer) else dict(vars(observer))
-    return pickle.dumps(state)
+    """What this observer holds, as bytes, to send from the rank that ran its path.
+
+    One of b2's C++ observers gives what it holds in C++ with ``__getstate__``; a Python class
+    derived from it may hold more in its ``__dict__``, and both travel.  An observer written
+    wholly in Python that defines its own ``__getstate__`` is taken at its word.
+    """
+    owner = _state_class(observer)
+    if owner is None:
+        return pickle.dumps(('dict', dict(vars(observer))))
+    if _defined_in_cxx(owner):
+        return pickle.dumps(('both', observer.__getstate__(), dict(vars(observer))))
+    return pickle.dumps(('own', observer.__getstate__()))
 
 
 def _read(observer, written):
-    state = pickle.loads(written)
-    if _has_own_state_methods(observer):
-        observer.__setstate__(state)
+    """Read what :func:`_write` wrote into a fresh observer."""
+    kind, *state = pickle.loads(written)
+    if kind == 'dict':
+        vars(observer).update(state[0])
+    elif kind == 'both':
+        observer.__setstate__(state[0])
+        vars(observer).update(state[1])
     else:
-        vars(observer).update(state)
+        observer.__setstate__(state[0])
 
 
 def _observe_paths(self, what, *, name, paths=None, store=True, on_path_complete=None):
