@@ -1,6 +1,6 @@
 # ADR-0074: Integration branches are first-class in CI
 
-**Status:** Accepted
+**Status:** Accepted; amended by ADR-0097 (a push of an already-tested tree builds only what was not tested)
 **Date:** 2026-11-03
 
 ## Context
