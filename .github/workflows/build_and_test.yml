@@ -669,9 +669,11 @@ jobs:
           ctest --output-on-failure --timeout 600 --parallel | Tee-Object -FilePath ctest_output.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Write-Host "::endgroup::"
+          # The serial leg runs only the suites whose solves take their thread count from the
+          # variable; every other suite does the same work in both legs (ADR-0106).
           $env:BERTINI_NUM_THREADS = '1'
-          Write-Host "::group::ctest with BERTINI_NUM_THREADS=1 (per-solve serial)"
-          ctest --output-on-failure --timeout 600 --parallel | Tee-Object -FilePath ctest_output.txt -Append
+          Write-Host "::group::ctest -L ambient_threads with BERTINI_NUM_THREADS=1 (per-solve serial)"
+          ctest --output-on-failure --timeout 600 --parallel -L ambient_threads | Tee-Object -FilePath ctest_output.txt -Append
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Write-Host "::endgroup::"
 
