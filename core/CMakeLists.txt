@@ -378,6 +378,7 @@ set(basics_sources
     src/records/output_directory.cpp
     src/records/load_system.cpp
     src/records/producer.cpp
+    src/version.cpp
 )
 
 set(function_tree_sources
@@ -509,23 +510,30 @@ endif()
 # fails wherever the linker does not happen to search a folder holding one.
 target_compile_definitions(bertini2 PUBLIC BOOST_JSON_NO_LIB)
 
-# The full PEP 440 version (e.g. 3.0.0.dev6), including any .devN/rc suffix.
-# jrl-cmakemodules' generated config.hpp bakes in the *stripped* numeric
-# BERTINI2_VERSION (for cmake/SOVERSION semantics); this carries the complete
-# string so bertini::Version() can report the dev-count. See CMakeLists.txt.
-target_compile_definitions(bertini2 PUBLIC "BERTINI2_VERSION_FULL=\"${BERTINI2_FULL_VERSION}\"")
-
-# producer info: the git commit of the build, regenerated at BUILD time (a configure-time
-# capture would go stale between commits).  Content-compare in the script avoids churn.
+# producer info: the build's full version (5.0.0.dev13+geac889280; tools/b2_version.py, #623) and
+# its git commit, regenerated at BUILD time (a configure-time capture would go stale between
+# commits).  Content-compare in the script avoids churn.  Only src/version.cpp and
+# src/records/producer.cpp include the header, so a new commit recompiles those two files and
+# nothing else.  Do not put the version back on the command line as a compile definition: it
+# changes with every commit, so every file would recompile and miss the compiler cache every time.
+find_program(B2_VERSION_PYTHON NAMES python3 python)
+# A wheel build knows its version already (scikit-build-core asked tools/b2_version.py); use exactly
+# that one, so the C++ and the Python metadata cannot disagree.
+set(B2_FIXED_VERSION "")
+if(SKBUILD_PROJECT_VERSION_FULL)
+    set(B2_FIXED_VERSION "${SKBUILD_PROJECT_VERSION_FULL}")
+endif()
 set(PRODUCER_INFO_HEADER "${CMAKE_CURRENT_BINARY_DIR}/generated/bertini2/records/producer_info.generated.hpp")
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated/bertini2/records")
 add_custom_target(producer_info
     COMMAND ${CMAKE_COMMAND}
         -DSRC_DIR=${CMAKE_SOURCE_DIR}
         -DOUT_FILE=${PRODUCER_INFO_HEADER}
+        "-DPYTHON=${B2_VERSION_PYTHON}"
+        "-DFIXED_VERSION=${B2_FIXED_VERSION}"
         -P ${CMAKE_SOURCE_DIR}/cmake/GenerateProducerInfo.cmake
     BYPRODUCTS "${PRODUCER_INFO_HEADER}"
-    COMMENT "capturing producer info (git commit)")
+    COMMENT "capturing producer info (version, git commit)")
 add_dependencies(bertini2 producer_info)
 target_include_directories(bertini2 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 

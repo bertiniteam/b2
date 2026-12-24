@@ -2,16 +2,17 @@ cmake_minimum_required(VERSION 3.22)
 
 set(PROJECT_NAME bertini2)
 
-# The version is the single source of truth in the top-level VERSION file
-# (also read by scikit-build-core; see pyproject.toml). Keep them in sync via
-# that one file rather than duplicating the string here.
+# The release being worked toward is in the top-level VERSION file.  A build's full version, one
+# per commit (5.0.0.dev13+geac889280), comes from tools/b2_version.py: scikit-build-core asks it for
+# the wheel's metadata, and cmake/GenerateProducerInfo.cmake asks it at build time for the C++
+# (#623, ADR-0100).  Here, only the release's numbers matter, for CMake's own version.
 file(STRINGS "${CMAKE_SOURCE_DIR}/VERSION" PROJECT_VERSION_FULL LIMIT_COUNT 1)
 string(STRIP "${PROJECT_VERSION_FULL}" PROJECT_VERSION_FULL)
 
 # Keep the complete version under a project-owned name: jrl-cmakemodules'
 # project setup clobbers PROJECT_VERSION_FULL (it rewrites it to major.minor),
-# so anything downstream -- e.g. the BERTINI2_VERSION_FULL compile definition in
-# core/CMakeLists.txt -- must read BERTINI2_FULL_VERSION instead.
+# so anything downstream must read BERTINI2_FULL_VERSION instead.  It is the VERSION file's
+# content, the release line, not the build's per-commit version.
 set(BERTINI2_FULL_VERSION "${PROJECT_VERSION_FULL}")
 
 # Strip PEP 440 prerelease suffix for cmake VERSION field

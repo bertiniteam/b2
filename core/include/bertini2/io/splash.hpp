@@ -103,15 +103,11 @@ std::string WikiURL()
 
 /// \brief Get the Bertini2 version string.
 ///
-/// Returns the full PEP 440 version including any prerelease suffix (e.g.
-/// `3.0.0.dev6`). This is `BERTINI2_VERSION_FULL`, defined at compile time from
-/// the top-level VERSION file, not the stripped numeric `BERTINI2_VERSION` that
-/// jrl-cmakemodules bakes into config.hpp for cmake/SOVERSION semantics.
-inline
-std::string Version()
-{
-    return BERTINI2_VERSION_FULL;
-}
+/// Returns this build's full PEP 440 version, one per commit (e.g. `5.0.0.dev13+geac889280`;
+/// tools/b2_version.py, #623), not the stripped numeric `BERTINI2_VERSION` that
+/// jrl-cmakemodules bakes into config.hpp for cmake/SOVERSION semantics.  Defined in
+/// src/version.cpp, the one file that recompiles when the version moves.
+std::string Version();
 
 /// \brief Get the names of the Bertini trademark owners.
 inline

@@ -100,17 +100,26 @@ jobs:
       eigen: ${{ steps.v.outputs.eigen }}
       eigenpy: ${{ steps.v.outputs.eigenpy }}
       flint: ${{ steps.v.outputs.flint }}
+      bertini2: ${{ steps.v.outputs.bertini2 }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          fetch-depth: 0   # tools/b2_version.py counts commits and reads tags
       - id: v
-        name: Read .github/ci-deps-versions.env
+        name: Read .github/ci-deps-versions.env, and this build's version
         run: |
           set -a; . .github/ci-deps-versions.env; set +a
+          # This build's own version (#623, ADR-0100), computed once here and passed to every build
+          # as BERTINI2_VERSION, so a build in a container or a shallow checkout agrees with it.
+          BERTINI2_VERSION=$(python3 tools/b2_version.py)
+          echo "::notice::bertini2 version $BERTINI2_VERSION"
           {
             echo "boost=$BOOST_VERSION"
             echo "eigen=$EIGEN_VERSION"
             echo "eigenpy=$EIGENPY_VERSION"
             echo "flint=$FLINT_VERSION"
+            echo "bertini2=$BERTINI2_VERSION"
           } >> "$GITHUB_OUTPUT"
 
   set_matrix:
@@ -286,6 +295,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       BOOST_VERSION: ${{ needs.set_versions.outputs.boost }}
+      BERTINI2_VERSION: ${{ needs.set_versions.outputs.bertini2 }}
     # A backstop against a hang, not a budget: a warm run is ~7 min, but the FIRST run on a
     # runner whose ccache key has never been populated is a cold full build, and on intel that
     # ran past 30 and was cancelled at 30:24.  A cancelled job skips its post steps, so the
@@ -365,8 +375,10 @@ jobs:
   test_cpp_windows:
     name: C++ tests on Windows
     if: ${{ inputs.minimal != true && needs.set_matrix.outputs.cpp_windows == 'true' }}
-    needs: [doc_lint, set_matrix]
+    needs: [doc_lint, set_matrix, set_versions]
     runs-on: windows-latest
+    env:
+      BERTINI2_VERSION: ${{ needs.set_versions.outputs.bertini2 }}
     timeout-minutes: 60   # backstop against a hang; the clang-cl build+test is ~22 min
                           # warm, but a cache-cold rerun on a slow runner legitimately
                           # needs ~40 (observed 2026-07-05: all tests PASSED, then the
@@ -564,6 +576,7 @@ jobs:
       EIGEN_VERSION: ${{ needs.set_versions.outputs.eigen }}
       EIGENPY_VERSION: ${{ needs.set_versions.outputs.eigenpy }}
       FLINT_VERSION: ${{ needs.set_versions.outputs.flint }}
+      BERTINI2_VERSION: ${{ needs.set_versions.outputs.bertini2 }}
     strategy:
       fail-fast: false
       matrix:
@@ -639,6 +652,9 @@ jobs:
           # so each wheel bundles a matching libboost_python3X.
           CIBW_BUILD: ${{ env.CIBW_BUILD }}
           CIBW_SKIP: "*-musllinux_* *-manylinux_i686"
+          # This build's version (#623) into the Linux container, where tools/b2_version.py runs as
+          # the metadata provider; macOS builds on the host, which has it already.
+          CIBW_ENVIRONMENT_PASS_LINUX: BERTINI2_VERSION
           # Prebuilt deps image (built by build-ci-image.yml).  The tag is the toolchain key from
           # the single-sourced versions, so a bump pins a new tag -- and if that tag isn't built
           # yet, cibuildwheel's pull fails loudly (the implicit ABI assert; no silent mismatch).
@@ -886,9 +902,11 @@ jobs:
   # Python versions come from set_matrix (all five on a full run, one on a PR, ADR-0081).
   build_windows_wheels:
     name: Windows Python-${{ matrix.python-version }} wheels
-    needs: [doc_lint, set_matrix]
+    needs: [doc_lint, set_matrix, set_versions]
     if: ${{ inputs.minimal != true && !failure() && !cancelled() && needs.set_matrix.outputs.windows_python != '[]' }}
     runs-on: windows-latest
+    env:
+      BERTINI2_VERSION: ${{ needs.set_versions.outputs.bertini2 }}
     strategy:
       fail-fast: false
       matrix:
