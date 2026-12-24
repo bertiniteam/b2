@@ -136,73 +136,75 @@ def _make_path_observers(obs_mod):
     classes ``SuccessfulStep`` / ``TrackingStarted`` / ``TrackingEnded``.
     """
 
-    class PathDataCollector(obs_mod.CustomObserver):
+    class PathDataCollector(obs_mod._PathDataCollector):
         """Collects one tracked path into a time series, for plotting.
 
-        Attach to a tracker; on every successful step it records the time, the
-        space point, and a few step diagnostics.  Because an adaptive-precision
-        tracker hands back arbitrary-precision (mpfr) numbers -- which do not pack
-        into a single numpy array -- every value is cast to a plain python
-        ``complex``/``float`` as it is collected (double precision is plenty for a
-        picture).  The collected data is offered as several typed numpy arrays
+        On every successful step it records the time, the space point, and a few step
+        diagnostics, and it records the first start point it sees, so the series begins where
+        the path does.  The collecting is done in C++, so a solve does not enter Python for it,
+        on any number of threads.
+
+        Everything is converted to double precision as it is collected, whatever precision the
+        tracker is at: an adaptive-precision tracker's numbers do not pack into one numpy array,
+        and double is plenty for a picture.  The collected data is offered as typed numpy arrays
         (or, optionally, a pandas DataFrame)::
 
-            b = PathDataCollector()
-            tracker.add_observer(b)
-            tracker.track_path(...)
-            tracker.remove_observer(b)
+            solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
+            solver.solve()
+            b = solver.paths[3].observers.steps
             t   = b.times()          # complex, shape (n_steps,)
-            z   = b.points()         # complex, shape (n_steps, n_vars)
+            z   = b.points()         # complex, shape (n_steps, n_coordinates)
             dgn = b.diagnostics()    # float,   shape (n_steps, 4): |t|, cond, prec, stepsize
+
+        or, on a tracker you run yourself, ``tracker.add_observer(b)`` around ``track_path``.
+
+        Parameters
+        ----------
+        coordinates : {'internal', 'user'}, optional
+            The coordinates of ``points()``.  ``'internal'``, the default, is what the tracker
+            has: homogenized, with the homogenizing coordinate first, so ``z[:, 1:] / z[:, 0:1]``
+            are yours.  ``'user'`` records them in your coordinates, dehomogenized as each is
+            collected: ``lambda: PathDataCollector(coordinates='user')`` in ``observe_paths``.
         """
 
         #: column order of the float array returned by :meth:`diagnostics`.
         DIAGNOSTIC_COLUMNS = ("abs_t", "condition_number", "precision", "stepsize")
 
-        def __init__(self):
-            super().__init__()
+        def __init__(self, coordinates='internal'):
+            if coordinates not in ('internal', 'user'):
+                raise ValueError("coordinates must be 'internal' or 'user', not {!r}".format(coordinates))
+            super().__init__(coordinates == 'user')
             #: the time this track started at, if known (set by PathCollectionObserver
             #: from the TrackingStarted event).  Lets you tell a main homotopy path
             #: (starts at the global start time) from an endgame sub-track (starts
-            #: near the endgame boundary), since a solver reuses one tracker for both.
+            #: near the endgame boundary), since one tracker runs both.
             self.start_time = None
-            self._t = []        # list[complex]
-            self._points = []   # list[list[complex]]
-            self._diag = []     # list[[abs_t, cond, prec, stepsize]]
 
-        def Observe(self, event):
-            # Record every accepted step, AND the path's start point: the first TrackingStarted fires
-            # at the start time (e.g. t=1) before any step, so a step-only collector would begin one
-            # step in (the start-system roots would be missing).  Only the first TrackingStarted is
-            # taken (the solver reuses one tracker for the main track + endgame sub-tracks).
-            is_start = isinstance(event, obs_mod.TrackingStarted) and not self._t
-            if not (is_start or isinstance(event, obs_mod.SuccessfulStep)):
-                return
-            trk = event.tracker()
-            tval = complex(trk.current_time())
-            self._t.append(tval)
-            self._points.append([complex(z) for z in trk.current_point()])
-            self._diag.append([
-                abs(tval),
-                float(trk.latest_condition_number()),
-                float(trk.current_precision()),
-                float(trk.current_stepsize()),
-            ])
+        @property
+        def coordinates(self):
+            """``'internal'`` or ``'user'``: the coordinates of ``points()``."""
+            return 'user' if self.in_user_coordinates() else 'internal'
 
         def __len__(self):
-            return len(self._t)
-
-        def times(self):
-            import numpy as np
-            return np.array(self._t, dtype=complex)
+            return self.num_points()
 
         def points(self):
+            """Each recorded point, a row: complex, shape ``(n_steps, n_coordinates)``."""
             import numpy as np
-            return np.array(self._points, dtype=complex)
+            # a matrix with one row or one column comes back from C++ as a flat array
+            points = np.asarray(super().points(), dtype=complex)
+            return points.reshape(len(self), -1) if len(self) else np.empty((0, 0), dtype=complex)
 
         def diagnostics(self):
+            """``|t|``, condition number, precision and step size at each recorded point: float,
+            shape ``(n_steps, 4)``, the columns named by :attr:`DIAGNOSTIC_COLUMNS`."""
             import numpy as np
-            return np.array(self._diag, dtype=float).reshape(-1, len(self.DIAGNOSTIC_COLUMNS))
+            return np.asarray(super().diagnostics(), dtype=float).reshape(-1, len(self.DIAGNOSTIC_COLUMNS))
+
+        def times(self):
+            """The time at each recorded point: complex, shape ``(n_steps,)``."""
+            import numpy as np
+            return np.asarray(super().times(), dtype=complex).reshape(-1)
 
         def as_dataframe(self):
             """Return the whole path as a pandas DataFrame with named columns.

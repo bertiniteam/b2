@@ -157,6 +157,49 @@ namespace bertini{
         }
 
         /**
+        \brief Send this observable's events to whoever is watching another, as well as to its own observers.
+
+        A copy of an observable starts with no observers, so that it is safe to hand to another
+        thread.  That is wrong for a copy made to do part of the original's own work, on the same
+        thread: a tracker that an endgame copies in order to track a path's circles is still
+        tracking that path, and whoever watches the path's tracker should hear it.  The one who
+        makes such a copy says so with this.
+
+        Nothing is copied.  Each event this observable emits is given to the observers `target`
+        has at that moment, so one attached to `target` later is heard, one removed is not, and
+        there is no second list to keep in step or to clear.  The event carries this observable,
+        not `target`: an observer that reads the emitter reads this one's state.
+
+        If `target` is destroyed first, the forwarding ends with it: this observable's events
+        then go to its own observers only.  A copy of this observable does not forward.
+
+        An observer must take the emitter from the event, as every event gives it, and not assume
+        that what it hears comes from the observable it was attached to.
+
+        \param target Whose observers hear this observable's events.
+        \throws InvalidArgument if `target` is this observable, or already forwards to it, directly or not.
+        */
+        void ForwardEventsTo(Observable const& target) const
+        {
+            for (auto const* next = &target; next != nullptr; next = next->ForwardingTarget())
+                if (next == this)
+                    throw InvalidArgument("an observable cannot forward its events to itself, directly or through others");
+            std::lock_guard<std::recursive_mutex> lock(notify_mutex_);
+            if (!target.alive_)
+                target.alive_ = std::make_shared<char>();
+            forward_events_to_ = &target;
+            forward_target_alive_ = target.alive_;
+        }
+
+        /// \brief Stop sending this observable's events to another's observers.
+        void StopForwardingEvents() const
+        {
+            std::lock_guard<std::recursive_mutex> lock(notify_mutex_);
+            forward_events_to_ = nullptr;
+            forward_target_alive_.reset();
+        }
+
+        /**
         \brief Whether this observable may be observed as the given type.
 
         Drives the compatibility check in AddObserver.  The default accepts the
@@ -186,7 +229,9 @@ namespace bertini{
             for (auto const& kv : typed_watchers_)
                 if (!kv.second.empty())
                     return true;
-            return false;
+            // whoever watches the one this forwards to is observing this one too
+            auto const* target = ForwardingTarget();
+            return target != nullptr && target->HasObservers();
         }
 
     protected:
@@ -343,6 +388,10 @@ namespace bertini{
                 throw;
             }
             EndDispatch();
+
+            // then to whoever is watching the observable this one does work for (ForwardEventsTo)
+            if (auto const* target = ForwardingTarget())
+                target->DispatchEvent(e);
         }
 
         void EndDispatch() const
@@ -354,6 +403,16 @@ namespace bertini{
 
         mutable std::unordered_map<std::type_index, ObserverList> typed_watchers_;
         mutable ObserverList untyped_watchers_;
+
+        /// \brief The observable this one forwards its events to, if it is still there; else null.
+        Observable const* ForwardingTarget() const
+        {
+            return forward_target_alive_.expired() ? nullptr : forward_events_to_;
+        }
+
+        mutable Observable const* forward_events_to_ = nullptr;   ///< Whose observers also hear this observable's events; not copied.
+        mutable std::weak_ptr<char> forward_target_alive_;        ///< Expires when the observable forwarded to is destroyed, so that it is never used after.
+        mutable std::shared_ptr<char> alive_;                     ///< What a forwarder to this observable watches; made when one first forwards here.  Not copied.
 
         mutable unsigned dispatch_depth_ = 0;
         mutable std::vector<PendingOp> pending_ops_;

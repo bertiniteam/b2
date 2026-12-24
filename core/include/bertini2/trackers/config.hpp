@@ -32,6 +32,7 @@
 #include "bertini2/eigen_extensions.hpp"
 #include "bertini2/system/system.hpp"
 #include "bertini2/detail/typelist.hpp"
+#include "bertini2/detail/observer.hpp"   // EventEmitterOf
 
 #include "bertini2/common/config.hpp"
 
@@ -486,6 +487,21 @@ namespace tracking{
     /// \endcond
 
 } // re: namespace tracking
+
+    /// \brief A double-precision tracker emits its events as the fixed-precision tracker it is built on.
+    template<>
+    struct EventEmitterOf<tracking::DoublePrecisionTracker>
+    {
+        using type = tracking::TrackerTraits<tracking::DoublePrecisionTracker>::EventEmitterType;  ///< The emitter type.
+    };
+
+    /// \brief A fixed multiple-precision tracker emits its events as the fixed-precision tracker it is built on.
+    template<>
+    struct EventEmitterOf<tracking::MultiplePrecisionTracker>
+    {
+        using type = tracking::TrackerTraits<tracking::MultiplePrecisionTracker>::EventEmitterType;  ///< The emitter type.
+    };
+
 } // re: namespace bertini
 
 

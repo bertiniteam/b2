@@ -105,13 +105,39 @@ solver.paths[17].observers.steps
   line and not on the first path.  From Python that observer then watches the first path.
 - A Python observer on each path is called with the GIL held for every event: about twice the solve
   time on 8 threads for an observer of every tracker step (cyclic-5: 0.71 s to 1.53 s), almost
-  nothing on one.  Observers b2 ships for this are to be written in C++.
+  nothing on one.  Observers b2 ships for collecting are written in C++.
 - `SolutionPathCollector`, which attaches to `event.tracker()` for the length of a path, is
   deprecated and removed in 6.0: it collects nothing on rank 0 of an MPI solve, and two ways that
   differ only there are the kind of difference this decision removes.  Until then it works as
   before, and takes its collectors off the solver's tracker when a solve ends with a path
   unfinished.  Attaching to `event.tracker()` from a solver observer stays legal.
-- Left out on purpose: observers that act on the tracker (a changed setting must not reach the next
+- **Every event has a name in Python** (added 2026-12-24).  An event whose C++ type has no
+  Python class reaches a Python observer as a bare `AnyEvent`; every endgame event did, and the
+  tracker's `Initializing`, `NewStep`, `SuccessfulPredict` and `SuccessfulCorrect`.
+  `python/test/tracking/event_audit_test.py` solves with all six kinds of solver and fails if any
+  event arrives nameless.  **A new C++ event needs its `class_` in `tracker_observers.cpp` or
+  `endgame_observers.cpp`.**  An event that is a C++ type for each number type derives from a base
+  without the number type (`AnySuccessfulPredict`), and that base is what Python names.
+- **`PathDataCollector` is a C++ observer** (added 2026-12-24), and the Python class of that name
+  only adds what is about Python.  Cyclic-5 on 8 threads: 0.72 s with it on every path, the same
+  as with no observer; the same collecting written in Python, 5.16 s.  Do not move the collecting
+  back into Python.  It and `SampleSequenceCollector` have `serialize`, so an MPI solve can store
+  them.
+- **A copy that does the original's work forwards its events** (added 2026-12-24):
+  `copy.ForwardEventsTo(original)`.  An endgame that copies its tracker to track a path's circles
+  (#542) is still doing that path's tracking, and the path's observers should hear it.  Nothing is
+  copied: each event goes to whatever observers the original has then, and forwarding ends if
+  the original is destroyed.  An earlier form copied the list of observers once, which left two
+  lists to keep in step; do not go back to it.  The event carries the copy as its emitter, so
+  **an observer takes the emitter from the event and never assumes it is the object it was
+  attached to.**
+- **A typed observer for an event its observable never emits does not compile** (added
+  2026-12-24).  A fixed-precision tracker emits as `FixedPrecisionTracker<TrackerT>`, so an
+  observer for `SuccessfulStep<DoublePrecisionTracker>` attached and heard nothing.
+  `EventEmitterOf<ObservedT>` says what a type emits as, and `TypedObserver` checks against it.  An
+  observer with a hand-written `Observe` and `dynamic_cast` is not checked: write observers with
+  `TypedObserver`.
+- Left out on purpose:- Left out on purpose: observers that act on the tracker (a changed setting must not reach the next
   path, and a solve an observer changed must not be recalled as one it did not); an ambient request
   for solves the caller does not construct (an algorithm may use processes); recording observer
   data (Boost's binary archive is not a stable format, so it would need its own exact encoding);
