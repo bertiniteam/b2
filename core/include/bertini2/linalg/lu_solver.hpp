@@ -138,6 +138,18 @@ public:
             if (piv_[k] != k)
                 std::swap(y_[k], y_[piv_[k]]);
 
+        // In multiple precision, when the right-hand side has the factors' precision (the trackers keep
+        // one precision), substitute on the solver's own scratch; otherwise by the general path below,
+        // whose Boost arithmetic takes each result to the larger precision of its operands.
+        if constexpr (is_mp)
+            if (n_ > 0 && AtFactorsPrecision(y_))
+            {
+                SubstituteInPlace();
+                for (unsigned ii = 0; ii < n_; ++ii)
+                    x(ii) = y_[ii];
+                return;
+            }
+
         // forward substitution: L y = P b, L unit lower-triangular (implicit unit diagonal).
         for (unsigned i = 1; i < n_; ++i)
             for (unsigned j = 0; j < i; ++j)
@@ -320,6 +332,79 @@ private:
             return z.real() == 0 && z.imag() == 0;
     }
 
+    /// \brief Whether both parts of every entry of v, and of every stored pivot reciprocal, have the
+    /// factors' precision, so that Solve can substitute by MPC on its scratch.
+    /// \param v The permuted right-hand side.
+    /// \return true if every precision is the factors'.
+    bool AtFactorsPrecision(Vec<NumT> const& v) const
+    {
+        const mpfr_prec_t bits = mpfr_get_prec(mpc_realref(lu_(0, 0).backend().data()));
+        auto at_bits = [bits](NumT const& z) {
+            return mpfr_get_prec(mpc_realref(z.backend().data())) == bits
+                && mpfr_get_prec(mpc_imagref(z.backend().data())) == bits;
+        };
+        for (unsigned i = 0; i < n_; ++i)
+            if (!at_bits(v[i]) || !at_bits(rdiag_[i]))
+                return false;
+        return true;
+    }
+
+    /// \brief Forward and back substitution in multiple precision, in place on y_, which holds the
+    /// permuted right-hand side and receives the solution.  Each step y_i -= l * y_j is the
+    /// factorization's multiply-subtract, four MPFR products on scratch at the factors' precision, so
+    /// the solve allocates nothing and does the same arithmetic as the elimination before it; like
+    /// the elimination's, its results can differ from mpc_mul then mpc_sub in the last few bits, which
+    /// a linear solve does not determine.  A step with an exactly zero entry of L or U is skipped, as
+    /// in the factorization, since its product is zero: skipping differs from subtracting the zero
+    /// product only where y holds an infinity or a NaN, which the product would carry, and where -0
+    /// minus -0 would have given +0.
+    void SubstituteInPlace() const
+    {
+        Precision(t_, Precision(lu_(0, 0)));
+        mpc_ptr t = t_.backend().data();
+
+        // L y = P b, L unit lower-triangular
+        for (unsigned i = 1; i < n_; ++i)
+        {
+            mpc_ptr yi = y_[i].backend().data();
+            for (unsigned j = 0; j < i; ++j)
+            {
+                if (IsExactZero(lu_(i, j)))
+                    continue;
+                MultiplySubtractOnScratch(yi, lu_(i, j).backend().data(), y_[j].backend().data(), mpc_realref(t));
+            }
+        }
+
+        // U x = y, by the pivots' stored reciprocals
+        for (unsigned ii = n_; ii-- > 0; )
+        {
+            mpc_ptr yi = y_[ii].backend().data();
+            for (unsigned j = ii + 1; j < n_; ++j)
+            {
+                if (IsExactZero(lu_(ii, j)))
+                    continue;
+                MultiplySubtractOnScratch(yi, lu_(ii, j).backend().data(), y_[j].backend().data(), mpc_realref(t));
+            }
+            mpc_mul(t, yi, rdiag_[ii].backend().data(), MPC_RNDNN);
+            mpc_swap(yi, t);
+        }
+    }
+
+    /// \brief c -= a * b by four MPFR products into p and four additions or subtractions into the parts
+    /// of c: the multiply-subtract of the elimination (MultiplySubtract) and of Solve.  Every operand
+    /// and p have one precision.
+    /// \param c The entry to update.
+    /// \param a The first factor.
+    /// \param b The second factor.
+    /// \param p Scratch for one real product, at the operands' precision.
+    static void MultiplySubtractOnScratch(mpc_ptr c, mpc_srcptr a, mpc_srcptr b, mpfr_ptr p)
+    {
+        mpfr_mul(p, mpc_realref(a), mpc_realref(b), MPFR_RNDN);  mpfr_sub(mpc_realref(c), mpc_realref(c), p, MPFR_RNDN);
+        mpfr_mul(p, mpc_imagref(a), mpc_imagref(b), MPFR_RNDN);  mpfr_add(mpc_realref(c), mpc_realref(c), p, MPFR_RNDN);
+        mpfr_mul(p, mpc_realref(a), mpc_imagref(b), MPFR_RNDN);  mpfr_sub(mpc_imagref(c), mpc_imagref(c), p, MPFR_RNDN);
+        mpfr_mul(p, mpc_imagref(a), mpc_realref(b), MPFR_RNDN);  mpfr_sub(mpc_imagref(c), mpc_imagref(c), p, MPFR_RNDN);
+    }
+
     /// \brief c -= a * b in multiple precision, by four MPFR products into product_ and four additions
     /// or subtractions into the parts of c.  Every operand and product_ have one precision, so MPFR
     /// takes its same-precision paths.  mpc_mul rounds each part of a * b once, from exact products;
@@ -332,17 +417,7 @@ private:
     {
         if constexpr (is_mp)
         {
-            mpfr_ptr c_re = mpc_realref(c.backend().data());
-            mpfr_ptr c_im = mpc_imagref(c.backend().data());
-            mpfr_srcptr a_re = mpc_realref(a.backend().data());
-            mpfr_srcptr a_im = mpc_imagref(a.backend().data());
-            mpfr_srcptr b_re = mpc_realref(b.backend().data());
-            mpfr_srcptr b_im = mpc_imagref(b.backend().data());
-            mpfr_ptr p = product_.backend().data();
-            mpfr_mul(p, a_re, b_re, MPFR_RNDN);  mpfr_sub(c_re, c_re, p, MPFR_RNDN);
-            mpfr_mul(p, a_im, b_im, MPFR_RNDN);  mpfr_add(c_re, c_re, p, MPFR_RNDN);
-            mpfr_mul(p, a_re, b_im, MPFR_RNDN);  mpfr_sub(c_im, c_im, p, MPFR_RNDN);
-            mpfr_mul(p, a_im, b_re, MPFR_RNDN);  mpfr_sub(c_im, c_im, p, MPFR_RNDN);
+            MultiplySubtractOnScratch(c.backend().data(), a.backend().data(), b.backend().data(), product_.backend().data());
         }
     }
 
