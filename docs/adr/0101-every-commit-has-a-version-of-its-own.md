@@ -31,7 +31,7 @@ Records name what computed an answer, `computed_by`, and recall needs it to matc
 
 **Where it is used:**
 
-- **scikit-build-core** asks it for the wheel's version (`provider = "b2_version"`, `provider-path = "tools"`, which needs `experimental = true`).
+- **scikit-build-core** asks it for the wheel's version, through the standard `[[tool.dynamic-metadata]]` table: `provider = { path = "tools", module = "b2_version" }`.  That table replaced `[tool.scikit-build.metadata]`, deprecated in scikit-build-core 1.2, so the build needs `scikit-build-core>=1.2` (`pyproject.toml`'s `build-system.requires`, and `environment-win.yml` for the Windows build without isolation).
 - **CMake** asks it at build time, in `cmake/GenerateProducerInfo.cmake`, which writes `BERTINI2_BUILD_VERSION`, `BERTINI2_RELEASE_LINE` and the commit into a generated header.  A wheel build passes scikit-build-core's version through, so the two cannot disagree.  Only `src/version.cpp` and `src/records/producer.cpp` include that header.  `bertini::Version()` is no longer inline, and `BERTINI2_VERSION_FULL` is gone.
 - **CI** computes the version once, in `set_versions` with the full history, and passes it to every build as `BERTINI2_VERSION`, into the Linux container too.
 - **`publish.yml`** checks that the tag is the version computed at that commit.

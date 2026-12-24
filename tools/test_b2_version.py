@@ -153,6 +153,6 @@ def test_nothing_known_is_nogit(tmp_path, monkeypatch):
 
 def test_the_scikit_build_core_provider_gives_the_version(monkeypatch):
     monkeypatch.setenv('BERTINI2_VERSION', '5.0.0.dev5+gabc')
-    assert b2_version.dynamic_metadata('version') == '5.0.0.dev5+gabc'
+    assert b2_version.dynamic_metadata({}, {}) == {'version': '5.0.0.dev5+gabc'}
     with pytest.raises(ValueError):
-        b2_version.dynamic_metadata('name')
+        b2_version.dynamic_metadata({'regex': 'x'}, {})

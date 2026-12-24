@@ -26,20 +26,20 @@ Repository = "https://github.com/bertiniteam/b2"
 
 [build-system]
 requires = [
-    "scikit-build-core","numpy"
+    # >= 1.2: the version comes through the standard [[tool.dynamic-metadata]] table (ADR-0101)
+    "scikit-build-core>=1.2","numpy"
 ]
 build-backend = "scikit_build_core.build"
 
-[tool.scikit-build.metadata.version]
 # Every commit has a version of its own (#623, ADR-0101): VERSION names the release being worked
 # toward, and tools/b2_version.py adds the build's place along develop and its commit
-# (5.0.0.dev13+geac889280).  BERTINI2_VERSION in the environment overrides it; CI sets it.
-provider = "b2_version"
-provider-path = "tools"
+# (5.0.0.dev13+geac889280).  BERTINI2_VERSION in the environment overrides it; CI sets it.  The
+# standard [[tool.dynamic-metadata]] table (scikit-build-core >= 1.2), which replaced
+# [tool.scikit-build.metadata].
+[[tool.dynamic-metadata]]
+provider = { path = "tools", module = "b2_version" }
 
 [tool.scikit-build]
-# A metadata provider from this repository (tools/b2_version.py) needs this, in scikit-build-core 1.x.
-experimental = true
 wheel.packages = ["python/bertini"]
 wheel.expand-macos-universal-tags = true
 wheel.install-dir = "bertini"

@@ -25,8 +25,9 @@ clone), in order:
 public part, so the dev number is ``VERSION``'s own.
 
 Run as a script, it prints the version (``--release`` prints ``VERSION``'s content).  As a
-scikit-build-core metadata provider (``provider = "b2_version"``, ``provider-path = "tools"`` in
-``pyproject.toml``) it gives the wheel's version.
+scikit-build-core metadata provider (``[[tool.dynamic-metadata]]`` with
+``provider = { path = "tools", module = "b2_version" }`` in ``pyproject.toml``) it gives the wheel's
+version.
 """
 
 import os
@@ -128,13 +129,15 @@ def version(root=ROOT):
             or '{}.dev{}+nogit'.format(public, start))
 
 
-def dynamic_metadata(field, settings=None):
-    """The scikit-build-core metadata provider: the ``version`` field."""
-    if field != 'version':
-        raise ValueError('b2_version provides only the version, not ' + field)
+def dynamic_metadata(settings=None, project=None):
+    """The scikit-build-core metadata provider: ``{"version": ...}``.
+
+    Called as ``[[tool.dynamic-metadata]]`` calls a provider (scikit-build-core >= 1.2): with this
+    entry's settings, none here, and the project so far; it returns the fields it sets.
+    """
     if settings:
-        raise ValueError('b2_version takes no settings')
-    return version()
+        raise ValueError('b2_version takes no settings, not ' + ', '.join(settings))
+    return {'version': version()}
 
 
 if __name__ == '__main__':

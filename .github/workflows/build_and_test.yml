@@ -372,6 +372,72 @@ jobs:
           LD_LIBRARY_PATH: /tmp/boost-base/lib:/tmp/boost-base/lib64
         run: tools/ci_cpp_tests.sh build
 
+  # The Python MPI tests (python/test/parallel), which the default pytest run leaves out and the
+  # wheels cannot run: they carry no MPI (ADR-0099).  A source build against conda-forge's OpenMPI,
+  # with mpi4py, eigenpy and Boost.Python from the same environment, so b2's bertini2_mpi and mpi4py
+  # use one MPI; then the modules under mpirun at 2 and 4 ranks.  Linux only: Linux runners are the
+  # plentiful ones.  Wherever the C++ tests run.
+  test_python_mpi:
+    name: Python MPI tests (source build, mpirun)
+    if: ${{ inputs.minimal != true && contains(fromJSON(needs.set_matrix.outputs.cpp_os), 'ubuntu-26.04') }}
+    needs: [doc_lint, set_matrix, set_versions]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    env:
+      BERTINI2_VERSION: ${{ needs.set_versions.outputs.bertini2 }}
+    defaults:
+      run:
+        shell: bash -el {0}   # the micromamba environment, activated
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: b2-mpi
+          cache-environment: true
+          create-args: >-
+            python=3.13 numpy scipy tqdm pytest pytest-timeout
+            cmake ninja ccache gxx_linux-64 pkg-config
+            gmp mpfr mpc libflint eigen eigenpy
+            libboost-devel libboost-python-devel
+            openmpi mpi4py
+            "scikit-build-core>=1.2"
+
+      - name: Cache ccache
+        uses: actions/cache@v5
+        with:
+          path: .ccache
+          key: ccache-pympi-${{ github.sha }}
+          restore-keys: |
+            ccache-pympi-
+
+      - name: Build and install bertini2, with MPI
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/.ccache
+          CCACHE_MAXSIZE: 400M
+          CMAKE_BUILD_PARALLEL_LEVEL: 4   # 16 GB runner, ~4 GB peak TU (ADR-0004, ADR-0019)
+          CMAKE_ARGS: -DENABLE_MPI=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+        run: |
+          export CMAKE_ARGS="$CMAKE_ARGS -DCMAKE_PREFIX_PATH=$CONDA_PREFIX"   # the activated environment
+          python -m pip install --no-deps --no-build-isolation . -Cbuild-dir=build-pympi
+          ccache -s || true
+
+      # A build without MPI would make every MPI module skip, and the job pass having run nothing.
+      - name: This build has MPI
+        run: |
+          cd /tmp
+          python -c "import bertini, bertini.parallel as p; print(bertini.__version__, 'have_mpi', p.have_mpi()); assert p.have_mpi()"
+
+      - name: Python MPI tests, 2 and 4 ranks
+        run: |
+          set -e
+          for n in 2 4; do
+            echo "::group::mpirun -n $n"
+            BERTINI_NUM_THREADS=1 mpirun -n $n --oversubscribe --bind-to none \
+              python -m pytest python/test/parallel -q -p no:cacheprovider
+            echo "::endgroup::"
+          done
+
   test_cpp_windows:
     name: C++ tests on Windows
     if: ${{ inputs.minimal != true && needs.set_matrix.outputs.cpp_windows == 'true' }}
@@ -1104,7 +1170,7 @@ jobs:
   # run, a pull request's included, with the token every run already has.
   record_tested_tree:
     name: Record the tested tree
-    needs: [doc_lint, set_matrix, test_cpp_unix, test_cpp_windows, build_macos_ubuntu_wheels, build_windows_wheels, test_wheels_windows, docs_gate]
+    needs: [doc_lint, set_matrix, test_cpp_unix, test_python_mpi, test_cpp_windows, build_macos_ubuntu_wheels, build_windows_wheels, test_wheels_windows, docs_gate]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.set_matrix.outputs.record_as != '' }}
     runs-on: ubuntu-26.04
     steps:
