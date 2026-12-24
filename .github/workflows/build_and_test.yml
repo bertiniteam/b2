@@ -785,7 +785,8 @@ jobs:
         include: ${{ fromJson(needs.set_matrix.outputs.wheels) }}
 
     steps:
-      - uses: actions/checkout@v5
+      - id: checkout
+        uses: actions/checkout@v5
         with:
           ref: ${{ inputs.ref || github.ref }}
       - name: Cache cibuildwheel + pip + Homebrew
@@ -1035,10 +1036,12 @@ jobs:
       # macOS runner asked for is a chance that GitHub cannot provide one.  They come after the wheel:
       # their build links MPI, and open-mpi must not be installed before cibuildwheel builds the
       # wheel (ADR-0083; CIBW_BEFORE_TEST_MACOS installed it after the repair).  They run even when
-      # the wheel failed, so one run reports both.  Boost comes from the prebuilt bundle the wheel
-      # build unpacked into /tmp/deps-py (all of Boost but MPI), not from source.
+      # the wheel failed, so one run reports both, but not when there is no checkout (a PR merged
+      # while this job waited for a runner has no merge ref to check out).  Boost comes from the
+      # prebuilt bundle the wheel build unpacked into /tmp/deps-py (all of Boost but MPI), not from
+      # source.
       - name: Restore ccache (macOS C++ tests)
-        if: ${{ !cancelled() && matrix.cpp }}
+        if: ${{ !cancelled() && matrix.cpp && steps.checkout.outcome == 'success' }}
         uses: actions/cache/restore@v5
         with:
           path: .ccache-cpp
@@ -1048,7 +1051,7 @@ jobs:
 
       - name: Build the C++ tests (macOS)
         id: cpp_build
-        if: ${{ !cancelled() && matrix.cpp }}
+        if: ${{ !cancelled() && matrix.cpp && steps.checkout.outcome == 'success' }}
         shell: bash
         env:
           CCACHE_DIR: ${{ github.workspace }}/.ccache-cpp
@@ -1096,7 +1099,7 @@ jobs:
       # Saved here, not in a post step a failed job skips: what compiled is worth keeping when a
       # test then fails.
       - name: Save ccache (macOS C++ tests)
-        if: ${{ !cancelled() && matrix.cpp }}
+        if: ${{ !cancelled() && matrix.cpp && steps.checkout.outcome == 'success' }}
         uses: actions/cache/save@v5
         with:
           path: .ccache-cpp

@@ -378,6 +378,7 @@ set(basics_sources
     src/records/output_directory.cpp
     src/records/load_system.cpp
     src/records/producer.cpp
+    src/records/stored_files.cpp
     src/version.cpp
 )
 

@@ -31,6 +31,7 @@ no new link component is required on any platform.
 
 #include "bertini2/records/output_directory.hpp"
 #include "bertini2/common/error.hpp"
+#include "stored_files.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -292,15 +293,6 @@ that is the complete provenance of any point recorded here.
 #endif
     }
 
-#ifdef _WIN32
-    // How long a definition's writer keeps trying to rename its finished temporary into place
-    // while nothing is there yet.  On Windows a file just closed can be held for a moment by
-    // another program (a virus scanner, the search indexer), and a rename of it then fails;
-    // POSIX has no such state.  Retrying is for that moment only, so the window is short
-    // beside any solve that writes a definition, and long beside a scan of one file.
-    constexpr auto kWindowsRenameRetryWindow = std::chrono::seconds(2);
-#endif
-
     // Move a writer's finished temporary to `target`, never replacing a file already there.
     // Returns false when `target` holds a file afterwards that this call did not put there:
     // for a content-addressed definition, the same bytes, stored by another writer.
@@ -311,8 +303,9 @@ that is the complete provenance of any point recorded here.
         // Never replace a definition that is there: while Windows swaps the file, a reader
         // finds it missing or locked.  _wrename refuses an existing target, where
         // filesystem::rename replaces it.  It reports a refusal and a held file with the same
-        // errno, so whether the target exists tells them apart.
-        auto const deadline = std::chrono::steady_clock::now() + kWindowsRenameRetryWindow;
+        // errno, so whether the target exists tells them apart.  A file just closed can be held
+        // for a moment by another program, and the rename is retried for that moment.
+        auto const deadline = std::chrono::steady_clock::now() + kHeldFileRetryWindow;
         auto pause = std::chrono::milliseconds(1);
         while (::_wrename(tmp.c_str(), target.c_str()) != 0)
         {
@@ -597,12 +590,13 @@ std::string OutputDirectory::GetDefinition(std::string const& id) const
     auto const path = FindDefinition(id);
     if (!path)
         throw InvalidArgument("OutputDirectory: no definition with id " + id);
-    std::ifstream in(*path, std::ios::binary);
-    if (!in)
-        throw Error("OutputDirectory: cannot read the definition at " + path->string());
-    std::ostringstream contents;
-    contents << in.rdbuf();
-    return contents.str();
+    // a writer of the same definition may be moving its copy onto this name now (#596)
+    try { return ReadStoredFile(*path); }
+    catch (std::filesystem::filesystem_error const& e)
+    {
+        throw Error("OutputDirectory: cannot read the definition at " + path->string()
+                    + ": " + e.code().message());
+    }
 }
 
 bool OutputDirectory::HasDefinition(std::string const& id) const
