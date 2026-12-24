@@ -70,6 +70,7 @@ index outside its range, which is an ``IndexError``.  The class says what you ca
    algorithms
    config
    endgame
+   interval
    logging
    multiprec
    nag_algorithm

@@ -19,9 +19,10 @@ dependencies:
   - gmp
   - mpfr
   - mpc
-  # Boost and eigenpy at the versions .github/ci-deps-versions.env names for the Linux image and the
-  # macOS tarballs, so every platform builds against the same ones.  Unpinned, the solver moved to
-  # eigenpy 4.0.0 on its own.  Bump them together with that file.
+  # FLINT, Boost and eigenpy at the versions .github/ci-deps-versions.env names for the Linux image
+  # and the macOS tarballs, so every platform builds against the same ones.  Unpinned, the solver
+  # moved to FLINT 3.6.0 and eigenpy 4.0.0 on its own.  Bump them together with that file.
+  - libflint =3.5.0
   - libboost-devel =1.90.0
   - eigen
   - eigenpy =3.13.0

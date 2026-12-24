@@ -1,4 +1,4 @@
-# ADR-0094: An observer of a solve belongs to a path, and the solver makes it
+# ADR-0095: An observer of a solve belongs to a path, and the solver makes it
 
 **Status:** Accepted
 **Date:** 2026-12-23

@@ -19,7 +19,7 @@
 #  as well as COPYING.  Bertini2 is provided with permitted
 #  additional terms in the b2/licenses/ directory.
 
-"""Observers on each path, in an MPI solve (ADR-0094).
+"""Observers on each path, in an MPI solve (ADR-0095).
 
 A stored observer comes back to rank 0 with its path's result, holding what a local solve gives it.
 One that cannot be sent is refused before any path runs, on every rank.

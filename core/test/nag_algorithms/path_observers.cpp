@@ -23,7 +23,7 @@
 \file test/nag_algorithms/path_observers.cpp
 
 \brief An observer asked for on each path hears its path, and only its path, however the solve
-is run (ADR-0094, #530, #507).
+is run (ADR-0095, #530, #507).
 */
 
 #include <atomic>

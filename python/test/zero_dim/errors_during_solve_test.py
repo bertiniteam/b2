@@ -168,7 +168,7 @@ def test_an_exception_in_an_observer_of_each_paths_tracker_is_raised(num_threads
 @pytest.mark.parametrize('which', ['get_tracker', 'get_endgame'])
 def test_a_solve_refuses_observers_on_its_own_tracker_and_endgame(num_threads, which):
     """Only a serial solve runs its paths on the solver's own tracker and endgame, so it refuses
-    on any number of threads: a script is then right everywhere or wrong everywhere (ADR-0094)."""
+    on any number of threads: a script is then right everywhere or wrong everywhere (ADR-0095)."""
     solver = _nine_paths(num_threads)
     member = getattr(solver, which)()
     observer = member.observer_types.CustomObserver()

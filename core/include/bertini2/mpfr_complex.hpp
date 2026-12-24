@@ -229,6 +229,39 @@ using bmp::backends::mpc_complex_backend;
         return static_cast<unsigned>(real_mp::thread_default_precision());
     }
 
+    /**
+    \brief RAII guard: work at a precision on this thread, and put back the precision the thread had.
+
+    For anything that computes at a precision of its own choosing (an evaluation at the precision of
+    the point it is handed, an algorithm at the precision of its inputs) and must leave the caller's
+    precision as it found it.  Only the thread's precision is touched, never the process-wide default.
+
+    A thread that had no precision yet (0: a thread that has made no multiprecision number, on a
+    Boost where the thread default does not start from the global one) is left at the working
+    precision: 0 is a state in which default construction aborts, and is not worth restoring.
+    */
+    struct scoped_thread_precision
+    {
+        unsigned saved;  ///< The thread's precision on entry, restored on scope exit.
+
+        /// \brief Save the thread's precision and set it to \p digits.
+        /// \param digits the precision to work at, in digits.
+        explicit scoped_thread_precision(unsigned digits) : saved(ThreadPrecision())
+        {
+            if (saved != digits)
+                SetThreadPrecision(digits);
+        }
+
+        ~scoped_thread_precision()
+        {
+            if (saved != 0 && ThreadPrecision() != saved)
+                SetThreadPrecision(saved);
+        }
+
+        scoped_thread_precision(scoped_thread_precision const&) = delete;
+        scoped_thread_precision& operator=(scoped_thread_precision const&) = delete;
+    };
+
 }
 
 

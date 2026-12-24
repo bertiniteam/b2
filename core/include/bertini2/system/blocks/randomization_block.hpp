@@ -50,6 +50,11 @@ Templated on the system type so `SystemT` stays a dependent name in the `Block` 
 System contains a Block which contains a RandomizationBlock<System> holding a shared_ptr<System>
 -- the template parameter breaks the recursive type), exactly as for `BlendBlock<SystemT>`.
 
+Over an interval type the block multiplies by an exact copy of the master matrix: each entry is
+the point it is stored as, never rounded to the working precision, so the enclosure is of the
+randomized system as it is defined.  (The multiprecision working copy is the master rounded to
+the working precision.)
+
 \note Like BlendBlock, the operand is held by shared_ptr and its mutable per-evaluation state
 (variable values) is shared across copies; per-thread tracking must Clone (the deep-clone of a
 block operand is a shared follow-up with BlendBlock).
@@ -66,6 +71,8 @@ block operand is a shared follow-up with BlendBlock).
 #include <boost/serialization/split_member.hpp>
 
 #include "bertini2/num_traits.hpp"
+#include "bertini2/interval_mp.hpp"
+#include "bertini2/interval_dbl.hpp"
 #include "bertini2/common/error.hpp"
 #include "bertini2/eigen_extensions.hpp"
 #include "bertini2/function_tree.hpp"
@@ -185,6 +192,18 @@ public:
     /// IsPolynomial/IsHomogeneous are whole-system, no-argument checks -- as BlendBlock delegates).
     /// \brief Query whether the randomized system is polynomial (iff the operand is).
     bool IsPolynomial(VariableGroup const& /*vars*/) const { return operand_->IsPolynomial(); }
+    /// \brief Whether the block holds a copy of its coefficients for interval type T.  It holds
+    /// one from its first evaluation over T until its coefficients change.
+    /// \return Whether there is such a copy.
+    template <typename T>
+    bool HoldsIntervalCopy() const { return std::get<Mat<T>>(coefficients_working_).size() != 0; }
+
+    /// \brief Query whether the operand has an operation with a branch cut; multiplying by R adds none.
+    bool HasBranchCutOperation() const { return operand_->HasBranchCutOperation(); }
+    /// \brief Query whether the operand has an operation outside the field operations; multiplying by R adds none.
+    bool HasTranscendentalOperation() const { return operand_->HasTranscendentalOperation(); }
+    /// \brief Query whether the operand's evaluation over intervals met a branch cut; multiplying by R meets none.
+    bool IntervalEvaluationMetBranchCut() const { return operand_->IntervalEvaluationMetBranchCut(); }
     /// \brief Query whether the randomized system is homogeneous (iff homogenized and the operand is).
     bool IsHomogeneous(VariableGroup const& /*vars*/) const { return homogenized_ ? operand_->IsHomogeneous() : false; }
 
@@ -342,6 +361,12 @@ public:
                         wm(r, c) = coefficients_highest_precision_(r, c);
                 }
         }
+        // The interval copy stays the exact master; only the precision its entries work at moves
+        // (setting an interval's precision does not round it).
+        auto& wi = std::get<Mat<complex_iv_mp>>(coefficients_working_);
+        for (Eigen::Index r = 0; r < wi.rows(); ++r)
+            for (Eigen::Index c = 0; c < wi.cols(); ++c)
+                wi(r, c).precision(new_precision);
         // operand_ is a System: it self-aligns from the point it is evaluated at (ADR-0057)
         precision_ = new_precision;
     }
@@ -438,7 +463,7 @@ private:
     template <typename T>
     void SyncPrecision(Vec<T> const& vars) const
     {
-        if constexpr (!std::is_same<T, complex_dbl>::value)
+        if constexpr (CarriesPrecision<T>::value)
         {
             if (vars.size() > 0)
             {
@@ -447,6 +472,8 @@ private:
                     Precision(p);
             }
         }
+        if constexpr (IsInterval<T>::value)
+            EnsureIntervalWorking<T>();
     }
 
     template <typename T>
@@ -457,12 +484,17 @@ private:
     T Zero() const
     {
         T z(0);
-        if constexpr (!std::is_same<T, complex_dbl>::value) z.precision(precision_);
+        if constexpr (CarriesPrecision<T>::value) z.precision(precision_);
         return z;
     }
 
     static bool IsZero(complex_dbl const& c) { return c == complex_dbl(0); }
     static bool IsZero(complex_mp const& c) { return c.real() == 0 && c.imag() == 0; }
+    /// Certainly zero: the exact point zero.  The interval coefficients are exact copies of the
+    /// master, so this skips exactly the entries the point types skip.
+    static bool IsZero(complex_iv_mp const& c) { return acb_is_zero(c.acb()); }
+    /// Certainly zero: the exact point zero, which is what the enclosure of a master entry that is zero is.
+    static bool IsZero(complex_iv_dbl const& c) { return c == complex_iv_dbl(); }
 
     /// The (signed) degree deficit of operand function j against row i's target, in group g.
     int Deficit(size_t i, size_t j, size_t g) const
@@ -475,7 +507,7 @@ private:
     T HPower(size_t i, size_t j, Vec<T> const& vars) const
     {
         T w(1);
-        if constexpr (!std::is_same<T, complex_dbl>::value) w.precision(precision_);
+        if constexpr (CarriesPrecision<T>::value) w.precision(precision_);
         if (!homogenized_)
             return w;
         for (size_t g = 0; g < num_groups_; ++g)
@@ -494,7 +526,7 @@ private:
     {
         const int eg = Deficit(i, j, g);
         T d(eg);
-        if constexpr (!std::is_same<T, complex_dbl>::value) d.precision(precision_);
+        if constexpr (CarriesPrecision<T>::value) d.precision(precision_);
         d *= IntPow<T>(vars(hom_var_index_[g]), eg - 1);
         for (size_t g2 = 0; g2 < num_groups_; ++g2)
         {
@@ -513,7 +545,7 @@ private:
     static T IntPow(T const& base, int e)
     {
         T result(1);
-        if constexpr (!std::is_same<T, complex_dbl>::value) result.precision(bertini::Precision(base));
+        if constexpr (CarriesPrecision<T>::value) result.precision(bertini::Precision(base));
         for (int k = 0; k < e; ++k)
             result *= base;
         return result;
@@ -551,11 +583,43 @@ private:
                 wd(r, c) = complex_dbl(M(r, c));
                 wm(r, c) = M(r, c);
             }
+        ForgetIntervalWorking();     // the master changed: copies made from the old one are not its
+    }
+
+    /// Make the copy of the master matrix for interval type T, if there is none.
+    ///
+    /// The copies for the interval types are made by the first evaluation over that type, so a
+    /// block never evaluated over intervals holds none.  A multiprecision interval entry is the
+    /// exact point the master holds, working at the block's precision.  A double interval entry
+    /// encloses the master's: its ends are the master's parts rounded outward to doubles.  Both
+    /// are derived from the master and are not archived.
+    template <typename T>
+    void EnsureIntervalWorking() const
+    {
+        const auto& M = coefficients_highest_precision_;
+        auto& w = std::get<Mat<T>>(coefficients_working_);
+        if (w.rows() == M.rows() && w.cols() == M.cols())
+            return;
+        w.resize(M.rows(), M.cols());
+        for (Eigen::Index r = 0; r < M.rows(); ++r)
+            for (Eigen::Index c = 0; c < M.cols(); ++c)
+            {
+                w(r, c) = T(M(r, c));
+                if constexpr (CarriesPrecision<T>::value)
+                    w(r, c).precision(precision_);
+            }
+    }
+
+    /// Drop the interval copies: the master they were made from is no longer the master.
+    void ForgetIntervalWorking() const
+    {
+        std::get<Mat<complex_iv_mp>>(coefficients_working_).resize(0, 0);
+        std::get<Mat<complex_iv_dbl>>(coefficients_working_).resize(0, 0);
     }
 
     OperandPtr operand_;
     Mat<complex_mp> coefficients_highest_precision_;             ///< master n x N randomization matrix
-    mutable std::tuple<Mat<complex_dbl>, Mat<complex_mp>> coefficients_working_;
+    mutable std::tuple<Mat<complex_dbl>, Mat<complex_mp>, Mat<complex_iv_mp>, Mat<complex_iv_dbl>> coefficients_working_;  ///< the working copies: double, multiprecision (the master rounded to the working precision), multiprecision interval (the master exactly), double interval (the master enclosed, rounded outward)
     std::vector<std::vector<int>> target_multidegrees_;            ///< n x G
     std::vector<std::vector<int>> operand_multidegrees_;           ///< N x G
     size_t num_groups_;                                            ///< G (affine variable groups)
@@ -598,6 +662,8 @@ private:
         ar & hom_vars_;
         ar & hom_var_index_;
         ar & precision_;
+        if (Archive::is_loading::value)
+            ForgetIntervalWorking();  // derived from the master, not archived: made again by the first evaluation over intervals
     }
 
     BOOST_SERIALIZATION_SPLIT_MEMBER()
