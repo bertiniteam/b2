@@ -156,3 +156,26 @@ def test_the_scikit_build_core_provider_gives_the_version(monkeypatch):
     assert b2_version.dynamic_metadata({}, {}) == {'version': '5.0.0.dev5+gabc'}
     with pytest.raises(ValueError):
         b2_version.dynamic_metadata({'regex': 'x'}, {})
+
+
+def test_a_commit_past_its_release_is_caught(repo):
+    commit(repo, 'VERSION', '5.0.0\n')
+    git(repo, 'tag', 'v5.0.0')
+    assert b2_version.released_already(repo) is None      # at the release itself: fine
+    commit(repo, 'c')
+    assert b2_version.released_already(repo) == 'v5.0.0'  # past it, VERSION not moved
+    commit(repo, 'VERSION', '5.1.0.dev0\n')
+    assert b2_version.released_already(repo) is None      # moved: fine
+
+
+def test_a_dev_version_before_its_release_is_fine(repo):
+    assert b2_version.released_already(repo) is None
+
+
+def test_a_release_tag_elsewhere_is_not_past(repo):
+    git(repo, 'checkout', '-q', '-b', 'side')
+    commit(repo, 'VERSION', '5.0.0\n')
+    git(repo, 'tag', 'v5.0.0')
+    git(repo, 'checkout', '-q', 'develop')
+    commit(repo, 'VERSION', '5.0.0.dev2\n')
+    assert b2_version.released_already(repo) is None      # the tag is not an ancestor
