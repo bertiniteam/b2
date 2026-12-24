@@ -22,7 +22,7 @@ def _force_serial(solver):
     The default solve is multi-threaded, where each path runs on a thread-local tracker clone --
     so an observer attached to the solver's MEMBER tracker sees nothing.  Tests that exercise the
     member-tracker attachment pattern force serial; threaded collection is covered separately via
-    SolutionPathCollector / event.tracker() in threaded_solve_test.py.
+    observe_paths in path_observers_test.py.
     """
     cfg = solver.get_config(pb.nag_algorithm.ZeroDimConfig)
     cfg.num_threads = 1
@@ -208,7 +208,8 @@ def test_solution_path_collector_one_series_per_solution_path():
     sys = _circle_meets_line()
     solver = ZeroDimSolver(sys, mptype='amp')
 
-    a = SolutionPathCollector()
+    with pytest.warns(DeprecationWarning, match='observe_paths'):
+        a = SolutionPathCollector()
     solver.add_observer(a)
     solver.solve()
 
@@ -244,7 +245,8 @@ def test_solution_path_collector_captures_more_than_the_main_track():
 
     solver = ZeroDimSolver(sys, mptype='amp')
 
-    a = SolutionPathCollector()
+    with pytest.warns(DeprecationWarning, match='observe_paths'):
+        a = SolutionPathCollector()
     solver.add_observer(a)
 
     # a collector of each path's tracks, on the same solver: the first track of a path is the one

@@ -2,8 +2,8 @@
 
 An observer is a small object you attach to a tracker (or any observable); its ``Observe``
 method is called with an event every time something happens along a path.  This script builds
-up from a one-line observer, to ``PathDataCollector`` recording a single path into numpy, to the
-``SolutionPathCollector`` meta-observer that records every path of a whole solve -- and plots the
+up from a one-line observer, to ``PathDataCollector`` recording a single path into numpy, to
+asking the solver for one on every path of a whole solve (``observe_paths``) -- and plots the
 results.  It produces three figures:
 
     * observers_and_path_data  -- the six homotopy paths of z^6 - 2z^2 + 2 in the complex plane
@@ -26,7 +26,7 @@ from mpl_toolkits.mplot3d.art3d import Line3DCollection
 
 import bertini
 import bertini.tracking as tracking
-from bertini import ZeroDimSolver, SolutionPathCollector
+from bertini import ZeroDimSolver
 from bertini.multiprec import complex_mp
 from bertini.nag_algorithm import observers as nag_observers
 
@@ -97,7 +97,7 @@ def collect_one_path(tracker, sys):
 # --- The meta-observer: every path of a whole solve ---------------------------------------------
 
 def solve_degree_six():
-    """Solve z^6 - 2z^2 + 2 and collect every path with a SolutionPathCollector.  Returns solver, A."""
+    """Solve z^6 - 2z^2 + 2 and collect every path with observe_paths.  Returns solver, A (one collector per path)."""
     bertini.random.set_random_seed(2)   # so you get exactly this picture
 
     z = bertini.Variable('z')
@@ -107,11 +107,11 @@ def solve_degree_six():
 
     solver = ZeroDimSolver(sys, mptype='adaptive')
 
-    A = SolutionPathCollector()
-    solver.add_observer(A)
+    solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
     solver.solve()
+    A = [path.observers.steps for path in solver.paths]
 
-    assert len(A.series) == 6          # one PathDataCollector per solution path
+    assert len(A) == 6          # one PathDataCollector per solution path
     return solver, A
 
 
@@ -119,10 +119,10 @@ def plot_degree_six(solver, A):
     """Draw the six paths in the complex plane; save as observers_and_path_data.{svg,png}."""
     fig, ax = plt.subplots(figsize=(6, 6))
     cmap = plt.get_cmap('turbo')
-    for i, path in enumerate(A.series):
+    for i, path in enumerate(A):
         pts  = path.points()
         zaff = pts[:, 1] / pts[:, 0]                 # dehomogenize to affine z
-        color = cmap(i / max(len(A.series) - 1, 1))
+        color = cmap(i / max(len(A) - 1, 1))
         ax.plot(zaff.real, zaff.imag, '-', color=color, lw=1.3)
         ax.plot(zaff.real[0], zaff.imag[0], 'o', color=color, ms=6, mfc='white')  # start, t near 1
 
@@ -181,7 +181,7 @@ class MyPathCollector(nag_observers.CustomObserver):
 
 
 def hand_built_collector():
-    """Reconstruct SolutionPathCollector from scratch with MyPathCollector + PathRecorder."""
+    """Reconstruct, by hand, what observe_paths does: MyPathCollector + PathRecorder."""
     bertini.random.set_random_seed(2)
     z = bertini.Variable('z')
     sys = bertini.System()
@@ -193,7 +193,7 @@ def hand_built_collector():
     solver.add_observer(A)
     solver.solve()
 
-    assert len(A.paths) == 6                  # same six paths SolutionPathCollector would give you
+    assert len(A.paths) == 6                  # the same six paths observe_paths gives you
     assert all(len(times) > 0 for times, _ in A.paths.values())   # each path actually captured steps
     return A
 
@@ -270,18 +270,18 @@ def solve_cyclic3():
     sys.add_function(x*y*z - 1)
 
     solver = ZeroDimSolver(sys, mptype='adaptive')
-    A = SolutionPathCollector()
-    solver.add_observer(A)
+    solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
     solver.solve()
+    A = [path.observers.steps for path in solver.paths]
 
-    COND = A.series[0].DIAGNOSTIC_COLUMNS.index("condition_number")
+    COND = A[0].DIAGNOSTIC_COLUMNS.index("condition_number")
     return solver, A, COND
 
 
 def plot_cyclic3(solver, A, COND):
     """Draw the cyclic-3 paths in 3-D coloured by condition number; save cyclic3_paths.{svg,png}."""
     tracks, all_cond = [], []
-    for path in A.series:
+    for path in A:
         aff  = path.points()[:, 1:] / path.points()[:, 0:1]   # dehomogenize -> 3 affine coords
         real = aff.real                                        # (n, 3): Re(x), Re(y), Re(z)
         cond = path.diagnostics()[:, COND]
@@ -324,15 +324,14 @@ def solve_griewank_osborn():
     sys.add_function(y - x**2)
 
     solver = ZeroDimSolver(sys, mptype='adaptive', endgame='cauchy')
-    A = SolutionPathCollector()
-    solver.add_observer(A)
+    solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
     solver.solve()
+    A = [path.observers.steps for path in solver.paths]
 
     # let the solver classify which paths ended at the finite singular solution; paths that
     # diverge to infinity are singular too, and would draw no loop around the origin
-    singular_idx = {int(m.path_index) for m in solver.solution_metadata()
-                    if m.is_singular and m.is_finite}
-    singular = [p for p in A.series if p.path_index in singular_idx]
+    singular = [path.observers.steps for path in solver.paths
+                if path.metadata.is_singular and path.metadata.is_finite]
     return singular
 
 
@@ -371,7 +370,7 @@ def main():
     solver, A = solve_degree_six()
     plot_degree_six(solver, A)
 
-    # hand-built collector reconstructing SolutionPathCollector
+    # hand-built collector reconstructing what observe_paths does
     hand_built_collector()
 
     # the everyday way: an observer on each path, and one path run alone to debug it

@@ -109,6 +109,7 @@ A major version, because code written for 4.0 can behave differently: recording 
 
 ### Deprecated
 
+- `SolutionPathCollector` (#530, ADR-0094).  It is removed in 6.0, and warns with a `DeprecationWarning`.  It attaches a collector to each path's tracker from the solver's events, so on rank 0 of an MPI solve, where the paths run in other processes, it collects nothing.  Use `solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')` and read `solver.paths[i].observers.steps`, which gives the same in a serial, a threaded and an MPI solve.
 - `DeriveSolveSeed()` is `AdvanceSolveSeed()`, and in Python `bertini.random.derive_solve_seed()` is `advance_solve_seed()` (#518).  "Derive" read as a derivative; the function advances the solve-seed chain one step and returns its new seed.  The old names still work, the C++ one marked `[[deprecated]]` and the Python one warning with a `DeprecationWarning`, and are removed in 6.0.
 
 ### Removed

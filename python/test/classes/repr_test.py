@@ -163,7 +163,8 @@ def test_a_path_collector_counts_paths_and_steps():
     system.add_function(x * x + y * y - 1)
     system.add_function(y - x * x)
 
-    paths = pb.SolutionPathCollector()
+    with pytest.warns(DeprecationWarning):
+        paths = pb.SolutionPathCollector()
     solver = pb.ZeroDimSolver(system, mptype='adaptive')
     solver.add_observer(paths)
     solver.solve()
@@ -231,7 +232,7 @@ def test_no_repr_raises_on_a_freshly_built_object(homotopy):
         tracking.observers.amp.PathDataCollector(),
         tracking.observers.amp.GoryDetailLogger(),
         tracking.observers.amp.CallbackObserver(),
-        pb.SolutionPathCollector(),
+        pytest.deprecated_call(pb.SolutionPathCollector),
         eg.observers.amp_pseg.SampleSequenceCollector(),
     ]
 

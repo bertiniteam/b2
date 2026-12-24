@@ -87,7 +87,7 @@ The `.symbol` / `.root` / `.operator` sub-levels are gone — everything is dire
 |---|---|
 | `bertini.nag_algorithm.ZeroDimSolver` | `bertini.ZeroDimSolver` |
 | `bertini.nag_algorithm.HomotopySolver` | `bertini.HomotopySolver` |
-| `bertini.nag_algorithm.SolutionPathCollector` | `bertini.SolutionPathCollector` |
+| `bertini.nag_algorithm.SolutionPathCollector` | `bertini.SolutionPathCollector` (deprecated in 5.0: use `solver.observe_paths`) |
 | `bertini.nag_algorithm.Slice` | `bertini.Slice` |
 | `bertini.tracking.AMPTracker` / `DoublePrecisionTracker` / `MultiplePrecisionTracker` | `bertini.AMPTracker` / ... |
 | `bertini.tracking.SuccessCode` / `Predictor` | `bertini.SuccessCode` / `bertini.Predictor` |

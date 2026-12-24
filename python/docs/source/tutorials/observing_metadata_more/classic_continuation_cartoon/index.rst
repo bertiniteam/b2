@@ -33,9 +33,9 @@ Substituting :math:`y = x^2` gives :math:`(x-1)^2 (x+2)(x-4) = 0`:
 Collecting the paths, classified by endpoint
 ============================================
 
-Attach a ``SolutionPathCollector`` to the solver; it captures each path (the whole journey to
-:math:`t \to 0`).  After solving, the per-path ``solution_metadata()`` tells us each endpoint's
-flavor, so we can style each curve:
+Ask the solver for a ``PathDataCollector`` on each path; it captures the whole journey to
+:math:`t \to 0`.  After solving, each path's ``metadata`` tells us its endpoint's flavor, so we
+can style each curve:
 
 .. literalinclude:: classic_continuation_cartoon.py
    :language: python
