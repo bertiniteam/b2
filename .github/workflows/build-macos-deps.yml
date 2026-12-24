@@ -15,11 +15,20 @@ name: Build macOS deps tarballs 🍏
 
 on:
   workflow_dispatch:
+    inputs:
+      force:
+        description: 'Rebuild every bundle, even those the ci-deps release already holds'
+        required: false
+        type: boolean
+        default: false
   push:
     branches: [develop]
     paths:
       - '.github/workflows/build-macos-deps.yml'
-      - '.github/ci-deps-versions.env'   # a version bump here rebuilds the macOS tarballs
+      # A change to this file starts the workflow, but only the bundles the ci-deps release does not
+      # yet hold are built (the `plan` job): the file also pins versions macOS never builds (GMP,
+      # MPFR, MPC, FLINT for the Linux image), and a change to those builds nothing here (#611).
+      - '.github/ci-deps-versions.env'
 
 concurrency:
   group: macos-deps-${{ github.ref }}
@@ -31,15 +40,45 @@ env:
   RELEASE_TAG: "ci-deps"          # a permanent prerelease that just holds CI dep bundles
 
 jobs:
+  # On Linux, so that when nothing needs building no macOS runner is asked for: macOS runners are
+  # scarce (ADR-0097).  An asset's name carries every version it contains, so one that exists is
+  # current for those versions.  A change to the recipe below changes no name: after one, run this
+  # workflow by hand with `force`.
+  plan:
+    name: Which bundles are missing
+    runs-on: ubuntu-26.04
+    outputs:
+      python: ${{ steps.plan.outputs.python }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -a; . .github/ci-deps-versions.env; set +a
+          have=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' 2>/dev/null || true)
+          missing=()
+          for py in 3.10 3.11 3.12 3.13 3.14; do
+            asset="deps-macos15-arm64-cp${py//./}-boost${BOOST_VERSION}-eigenpy${EIGENPY_VERSION}.tar.gz"
+            if [[ "${{ inputs.force }}" == "true" ]] || ! grep -qxF "$asset" <<<"$have"; then
+              missing+=("$py"); echo "to build: $asset"
+            else
+              echo "present:  $asset"
+            fi
+          done
+          echo "python=$(printf '%s\n' "${missing[@]}" | jq -R . | jq -cs 'map(select(. != ""))')" >> "$GITHUB_OUTPUT"
+
   build-macos-deps:
     name: macOS deps ${{ matrix.target.arch }} py${{ matrix.python-version }}
+    needs: plan
+    if: ${{ needs.plan.outputs.python != '[]' }}
     runs-on: ${{ matrix.target.runner }}
     permissions:
       contents: write   # create/upload the ci-deps release assets
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
+        python-version: ${{ fromJson(needs.plan.outputs.python) }}
         # One bundle per architecture: a tarball is a pile of dylibs built for one target.  `name`
         # is the asset's toolchain key, and must match what build_and_test.yml's
         # CIBW_BEFORE_BUILD_MACOS asks for on each runner.  arm64 only: Intel macOS is retired

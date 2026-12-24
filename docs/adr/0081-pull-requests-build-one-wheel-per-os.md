@@ -1,6 +1,6 @@
 # ADR-0081: Pull requests build one wheel per OS; merges build them all
 
-**Status:** Accepted
+**Status:** Accepted; amended by ADR-0097 (macOS wheels batched, the complement tier)
 **Date:** 2026-12-21
 
 ## Context
