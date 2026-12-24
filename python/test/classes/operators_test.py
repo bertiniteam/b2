@@ -24,6 +24,7 @@ same rule.  Numbers are evaluated with numpy, never by these names.
 
 import math
 import re
+import sys
 from fractions import Fraction
 
 import numpy as np
@@ -116,6 +117,20 @@ class TestFloatsAreRefused:
     def test_the_message_names_an_exact_spelling(self, value, spelling):
         with pytest.raises(TypeError, match=re.escape(spelling)):
             pb.to_symbolic(value)
+
+    def test_a_large_float_is_spelled_as_its_decimal_not_its_binary_value(self):
+        # 1e23 the double is 99999999999999991611392, which is not what anyone typed
+        with pytest.raises(TypeError) as refusal:
+            pb.to_symbolic(1e23)
+        assert "'1e+23'" in str(refusal.value)
+        assert "Write 99999999999999991611392" not in str(refusal.value)
+
+    def test_a_float32_is_spelled_as_numpy_prints_it(self):
+        with pytest.raises(TypeError) as refusal:
+            pb.to_symbolic(np.float32(0.1))
+        message = str(refusal.value)
+        assert "numpy float32 0.1 " in message and "Write '0.1'" in message
+        assert "0.1000000014901161" in message        # what the float32 really holds
 
     def test_the_message_says_why(self):
         with pytest.raises(TypeError, match=r"0.1 is really 0.1000000000000000055511151"):
@@ -239,6 +254,13 @@ class TestOperators:
             with pytest.raises(TypeError, match="refusing the"):
                 eval(f"value {op} x")
 
+    def test_a_bool_is_refused_as_everywhere(self):
+        x = pb.Variable('x')
+        for call in (lambda: x + True, lambda: True * x, lambda: x ** True, lambda: pb.sqrt(True),
+                     lambda: pb.to_symbolic(True)):
+            with pytest.raises(TypeError, match="bool"):
+                call()
+
     def test_in_place_operators(self):
         x, y = pb.variables(['x', 'y'])
         s = x + y
@@ -288,7 +310,9 @@ class TestIntegersOfAnySize:
     """An integer is exact at any size, however it arrives (#638): the bindings took it as a C
     `int` and overflowed from 2**31 on, and since #628 an integer string did too."""
 
-    SIZES = [2**31 - 1, 2**31, -2**31, -2**31 - 1, 10**12, -3 * 10**10, 2**64 + 1, 10**40]
+    # each side of a C int, of a long long (where MpzFromPythonInt changes path), and far past
+    SIZES = [2**31 - 1, 2**31, -2**31, -2**31 - 1, 10**12, -3 * 10**10,
+             2**63 - 1, 2**63, -2**63, -2**63 - 1, 2**64 + 1, 10**40, -10**40]
 
     @pytest.mark.parametrize("n", SIZES)
     def test_to_symbolic(self, n):
@@ -296,14 +320,40 @@ class TestIntegersOfAnySize:
             node = pb.to_symbolic(spelling)
             assert isinstance(node, Integer) and int(node.value()) == n, spelling
 
-    @pytest.mark.parametrize("n", [2**31, -2**31 - 1, 2**62])
+    @pytest.mark.parametrize("n", [np.int64(2**31), np.int64(-2**31 - 1), np.int64(2**63 - 1),
+                                   np.int64(-2**63), np.uint64(2**64 - 1)], ids=repr)
     def test_numpy_integers(self, n):
-        assert int(pb.to_symbolic(np.int64(n)).value()) == n
+        assert int(pb.to_symbolic(n).value()) == int(n)
+        assert int(Integer(n).value()) == int(n)       # the node's own constructor too
+
+    def test_a_string_of_more_digits_than_python_will_read(self):
+        digits = '9' * 5000              # int() refuses more than 4300 (sys.set_int_max_str_digits)
+        node = pb.to_symbolic(digits)
+        assert isinstance(node, Integer) and str(node.value()) == digits
+        assert pb.to_symbolic('-' + digits) == Integer('-' + digits)
+
+    def test_the_other_node_constructors(self):
+        x = pb.Variable('x')
+        assert pb.symbolics.Complex(2**31, 0).value().real == pb.real_mp(2**31)
+        assert pb.symbolics.Complex(2**31).value().real == pb.real_mp(2**31)
+        assert Rational(2**40, 3, 0, 1) == Rational(f'{2**40}/3')
+        with pytest.raises(OverflowError, match="must fit a C int"):
+            IntegerPower(x, 2**31)
+        with pytest.raises(TypeError, match=r"Integer\(\) takes an int or a string of digits"):
+            Integer(Fraction(1, 2))
 
     @pytest.mark.parametrize("n", SIZES)
     def test_the_node_constructors(self, n):
         assert int(Integer(n).value()) == n
         assert Rational(n) == Rational(str(n))
+
+    @pytest.mark.parametrize("n", SIZES)
+    def test_an_integral_rational_exponent_of_any_size(self, n):
+        x = pb.Variable('x')
+        for exponent in (Fraction(n), rational_mp(str(n)), n):
+            power = x ** exponent
+            assert power == x ** pb.to_symbolic(n)
+            assert isinstance(power, IntegerPower) == (n in range(-2**31, 2**31))
 
     @pytest.mark.parametrize("n", SIZES)
     def test_operators_and_functions(self, n):
@@ -324,6 +374,9 @@ class TestIntegersOfAnySize:
             "variable_group x;\nfunction f;\nf = 33000000000*x^2 - 1000000000000;\n").function(0)
         assert parsed == 33000000000 * x**2 - 10**12
         assert parsed == pb.to_symbolic('33000000000') * x**2 - pb.to_symbolic('1000000000000')
+        negative = pb.parse.system(
+            "variable_group x;\nfunction f;\nf = -10000000000000000000*x;\n").function(0)
+        assert negative.to_classic() == (-10**19 * x).to_classic()
 
 
 class TestTheParserAndPythonBuildOneTree:
@@ -359,6 +412,26 @@ class TestTheParserAndPythonBuildOneTree:
     def test_a_number_raised_to_an_expression(self):
         x = pb.Variable('x')
         assert isinstance(2 ** x, AbstractNode)
-        assert Fraction(1, 2) ** x == Rational('1/2') ** x
+        assert (2**40) ** x == pb.to_symbolic(2**40) ** x
+        assert rational_mp(1, 2) ** x == Rational('1/2') ** x
         with pytest.raises(TypeError, match="as the base of"):
             2.0 ** x
+
+    @pytest.mark.skipif(sys.version_info < (3, 12),
+                        reason="before 3.12, Fraction ** x is float(Fraction) ** x: bertini sees "
+                               "a float, and the exact spelling is to_symbolic(Fraction(1, 2)) ** x")
+    def test_a_fraction_raised_to_an_expression(self):
+        x = pb.Variable('x')
+        assert Fraction(1, 2) ** x == Rational('1/2') ** x
+
+    def test_a_negative_power_of_a_constant_is_a_coefficient(self):
+        # 2**-1 * x is a polynomial of degree 1, however the 2**-1 is made; only a negative
+        # power of something with a variable is not a polynomial
+        x, z = pb.variables(['x', 'z'])
+        for coefficient in (pb.to_symbolic(10) ** -6, pb.Pi ** -1, pb.sqrt(2) ** -2,
+                            pb.to_symbolic(2) ** pb.to_symbolic(-1)):
+            term = coefficient * x
+            assert term.degree() == 1 and term.degree(z) == 0 and term.is_polynomial(), coefficient
+        parsed = pb.parse.system("variable_group x;\nfunction f;\nf = x*2^-1;\n").function(0)
+        assert parsed.degree() == 1 and parsed.is_polynomial()
+        assert (x ** -2).degree(z) == -1 and not (x ** -2 + z).is_polynomial()

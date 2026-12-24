@@ -26,6 +26,8 @@
 #ifndef BERTINI_PYTHON_MPFR_EXPORT_HPP
 #define BERTINI_PYTHON_MPFR_EXPORT_HPP
 
+#include <type_traits>
+
 #include "python_common.hpp"
 #include "eigenpy_interaction.hpp"
 
@@ -218,6 +220,15 @@ namespace bertini{
 
 
 
+        /// Raise the ValueError for a negative power of an int_mp, which is not an integer.
+        inline void RefuseNegativeIntegerPower()
+        {
+            PyErr_SetString(PyExc_ValueError, "a negative power of an int_mp is not an integer: "
+                            "write rational_mp(n) ** -k for the exact fraction");
+            boost::python::throw_error_already_set();
+        }
+
+
         template<typename T, typename S>
         class PowVisitor: public def_visitor<PowVisitor<T,S>>
         {
@@ -233,7 +244,15 @@ namespace bertini{
             // including negative integer exponents (e.g. a**-2). Forcing the
             // exponent to unsigned silences the warning but breaks negative
             // exponents; promoting it to T fails to compile for the complex T.
-            static T __pow__(const T& a, const S& b){using std::pow; using boost::multiprecision::pow; return pow(a,b); };
+            static T __pow__(const T& a, const S& b)
+            {
+                // an int_mp's power takes an unsigned exponent: a negative one wrapped around to a
+                // huge power and killed the interpreter (SIGSEGV)
+                if constexpr (std::is_same<T, mpz_int>::value && std::is_integral<S>::value)
+                    if (b < 0)
+                        RefuseNegativeIntegerPower();
+                using std::pow; using boost::multiprecision::pow; return pow(a,b);
+            };
         };
 
 

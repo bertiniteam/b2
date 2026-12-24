@@ -25,6 +25,7 @@ OverflowError in every operator, ``==`` included.
 import operator
 from fractions import Fraction
 
+import numpy as np
 import pytest
 
 import bertini as pb
@@ -112,3 +113,49 @@ def test_powers():
     assert real_mp(2) ** 10 == 1024 and complex_mp(2) ** 10 == 1024
     with pytest.raises(OverflowError):
         int_mp(2) ** 2**40
+
+
+def test_a_big_exponent_is_exact():
+    # rounding 2**70 + 1 to 16 digits loses its parity: (-1) ** it was +1
+    pb.default_precision(16)
+    assert real_mp(-1) ** (2**70 + 1) == -1 and real_mp(-1) ** 2**70 == 1
+    assert complex_mp(-1) ** (2**70 + 1) == -1
+    assert real_mp(1) ** -(2**70) == 1
+
+
+def test_a_negative_power_of_an_int_mp_is_refused():
+    # it killed the interpreter: the exponent became a huge unsigned power
+    for k in (-1, -2**40):
+        with pytest.raises((ValueError, OverflowError)):
+            int_mp(2) ** k
+    with pytest.raises(ValueError, match="rational_mp"):
+        int_mp(2) ** -1
+
+
+@pytest.mark.parametrize("n", [np.int64(5), np.int64(-2**63), np.uint64(2**64 - 1), np.int32(-7)],
+                         ids=repr)
+def test_numpy_integers_construct_exactly(n):
+    pb.default_precision(30)
+    assert int(real_mp(n)) == int(n)
+    assert int(complex_mp(n).real) == int(n)
+
+
+def test_numpy_floats_construct_as_their_value():
+    assert real_mp(np.float32(0.5)) == real_mp('0.5')
+    assert complex_mp(np.complex64(0.5 + 0.25j)) == complex_mp('0.5', '0.25')
+
+
+def test_an_int_beside_a_float_is_exact():
+    # it took the (double, double) overload and rounded the int
+    pb.default_precision(30)
+    z = complex_mp(2**60 + 1, 0.5)
+    assert int(z.real) == 2**60 + 1 and z.imag == real_mp('0.5')
+    z = complex_mp(0.5, 2**60 + 1)
+    assert int(z.imag) == 2**60 + 1
+
+
+def test_what_a_constructor_cannot_take_is_refused_in_a_sentence():
+    with pytest.raises(TypeError, match=r"real_mp\(\) takes an int, a float"):
+        real_mp(Fraction(1, 3))
+    with pytest.raises(TypeError, match=r"complex_mp\(\) takes an int"):
+        complex_mp(Fraction(1, 3))

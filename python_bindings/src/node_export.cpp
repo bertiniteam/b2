@@ -372,31 +372,17 @@ namespace bertini{
             return self->Simplified();
         }
 
-        // Coerce a Python object used as a substitution value into a Node.  A Node (a Variable, or
-        // any expression) is used as-is; an exact Python int becomes an Integer; a fractions.Fraction
-        // becomes an exact Rational; anything else numeric becomes a Complex (mpfr, possibly lossy).
+        // Coerce a Python object used as a substitution value into a Node: a Node as-is, anything
+        // else by the one rule every expression is built by, bertini._coefficients._to_symbolic
+        // (ADR-0105): an int of any size is an Integer, a Fraction a Rational, a multiprecision
+        // number a Complex, and a float is refused in a sentence.  This had its own copy of the
+        // rule, which read an int as a C int (OverflowError from 2**31) and took a float silently.
         static std::shared_ptr<Node> CoerceSubValueToNode(object const& o)
         {
             extract<std::shared_ptr<Node>> as_node(o);
             if (as_node.check()) return as_node();
-
-            if (PyLong_Check(o.ptr()))
-            {
-                extract<int> as_int(o);
-                if (as_int.check())
-                    return node::Integer::Make(as_int());
-                return node::Integer::Make(std::string(extract<std::string>(str(o))));  // big int, via decimal string
-            }
-
-            object Fraction = import("fractions").attr("Fraction");
-            if (PyObject_IsInstance(o.ptr(), Fraction.ptr()) == 1)
-            {
-                int num = extract<int>(o.attr("numerator"));
-                int den = extract<int>(o.attr("denominator"));
-                return node::Rational::Make(num, den, 0, 1);   // real rational num/den, zero imaginary part
-            }
-
-            return node::Complex::Make(CoerceToMpfrComplex(o));
+            const object to_symbolic = import("bertini._coefficients").attr("_to_symbolic");
+            return extract<std::shared_ptr<Node>>(to_symbolic(o, "as a value in subs"))();
         }
 
         // f.subs(...) --- symbolically substitute variables, returning a NEW expression (a Node).  The

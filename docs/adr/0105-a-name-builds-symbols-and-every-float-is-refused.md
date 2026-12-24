@@ -42,10 +42,14 @@ error.
   for an operator, which takes no strings).  The digits Python prints are used as a hint, never
   as a value.
 - **One rule, at one place**: `_coefficients._to_symbolic` turns an exact number into its node and
-  refuses everything else; `to_symbolic`, the elementary functions and the operators of a node
-  all go through it.  `int`/`int_mp` become `Integer`, `Fraction`/`rational_mp` `Rational`, an
-  exact string `Integer` or `Rational` (ADR-0103), `real_mp`/`complex_mp` `Complex`.  An integral
+  refuses everything else; `to_symbolic`, the elementary functions, the operators of a node
+  (`symbolics._operand`) and `Node.subs` (whose C++ calls it) all go through it.  `int`/`int_mp`
+  become `Integer` at any size, `Fraction`/`rational_mp` `Rational`, an exact string `Integer` or
+  `Rational` (ADR-0103), `real_mp`/`complex_mp` `Complex`; a `bool` is refused.  An integral
   rational exponent becomes an `int`, so `x ** Fraction(4, 2)` is the polynomial `IntegerPower`.
+- **A multiprecision number is the binary number it holds**, at its own precision: a `real_mp`,
+  a `complex_mp`, and a sympy `Float` (what `to_sympy` makes of a `Complex` node), which
+  `from_sympy` takes exactly rather than through its decimal text at the current precision.
 - **`bertini.to_symbolic` replaces `bertini.coefficient` and `bertini.coefficients`**: one
   function for a number and for an array, named for what it returns.
 - **When a float is all you have, the call says so**: `to_symbolic(v, accept_floats=True)` takes
@@ -67,5 +71,8 @@ error.
 - The operators are Python wrappers set on `AbstractNode` over the bound C++ operators.  The
   in-place operators keep their own bindings (`s += x` extends a sum, `s + x` nests it, and the two
   give different nodes and digests); do not route them through the binary ones.
+- Before Python 3.12, `Fraction(1, 2) ** x` reaches the node as the float `0.5`
+  (`Fraction.__pow__` converts itself), and is refused; the exact spelling there is
+  `to_symbolic(Fraction(1, 2)) ** x`.  `rational_mp(1, 2) ** x` works on every version.
 - Code that used `bertini.sin(number)` for a number uses `np.sin(number)`; `bertini.coefficient(v)`
   and `bertini.coefficients(A)` are `bertini.to_symbolic(v)` and `bertini.to_symbolic(A)`.

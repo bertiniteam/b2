@@ -85,6 +85,17 @@ def _normalize_variables(variables):
     return {v.name: v for v in variables}
 
 
+def _sympy_float_value(e):
+    """The real_mp holding a sympy Float's binary value exactly, at a precision that holds it."""
+    exact = _sp.Rational(e)                          # a sympy Float is p / 2**k, exactly
+    p, q = int(exact.p), int(exact.q)
+    k = q.bit_length() - 1                           # q == 2**k
+    digits = int(e._prec * 0.30103) + 2              # enough decimal digits for e's binary ones
+    # p / 2**k is p * 5**k / 10**k, a finite decimal; at a precision that holds e's binary digits,
+    # the correctly rounded reading of it is the value itself
+    return _mp.real_mp(f"{p * 5**k}e-{k}", digits)
+
+
 def from_sympy(expr, variables=None):
     """Convert a sympy expression to a bertini function-tree node, exactly.
 
@@ -108,7 +119,10 @@ def from_sympy(expr, variables=None):
         if isinstance(e, _sp.Rational):  # after Integer: Integer is a Rational in sympy
             return _sym.Rational(f'{e.p}/{e.q}')
         if isinstance(e, _sp.Float):
-            return _sym.Complex(str(e))
+            # a multiprecision binary number, as to_sympy makes one from a Complex node: the
+            # number it holds, exactly, as a real_mp holds it (ADR-0105).  str(e) was read back at
+            # the current precision, which rounds when that is below e's own.
+            return _sym.Complex(_sympy_float_value(e))
         if e is _sp.pi:
             return _sym.Pi()
         if e is _sp.E:

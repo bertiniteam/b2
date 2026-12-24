@@ -1051,7 +1051,7 @@ int PowerOperator::DegreeImpl(std::shared_ptr<Variable> const& v) const
             if (abs(exp_val-complex_dbl(0.0))< 10*std::numeric_limits<double>::epsilon())
                 return 0;
             else if (real(exp_val)<0)
-                return -1;
+                return base_->Variables().empty() ? 0 : -1;   // a negative power of a constant is a constant
             else  // positive integer.
             {
                 if (base_deg<0)
@@ -1112,7 +1112,7 @@ int PowerOperator::Degree(VariableGroup const& vars) const
     if (abs(exp_val-complex_dbl(0.0)) < 10*std::numeric_limits<double>::epsilon())
         return 0;
     if (real(exp_val)<0)
-        return -1;
+        return base_->Variables().empty() ? 0 : -1;   // a negative power of a constant is a constant
     if (base_deg<0)
         return -1;
     return base_deg*static_cast<int>(std::round(real(exp_val)));
@@ -1329,14 +1329,15 @@ std::shared_ptr<Node> IntegerPowerOperator::DifferentiateImpl(std::shared_ptr<Va
 }
 
 
-// A negative exponent is not a polynomial, so it answers -1 in every variable, one it does not
-// contain included, as PowerOperator does for a negative constant exponent.  It answered
-// exponent * degree: -2 for x^-2 in x, and 0 in any other variable, as if it were a polynomial
-// there.  pow(x, Integer(-2)) builds this node now, as pow(x, -2) always did (#639).
+// A negative exponent on a base with a variable is not a polynomial, so it answers -1 in every
+// variable, one it does not contain included, as PowerOperator does.  It answered exponent *
+// degree: -2 for x^-2 in x, and 0 in any other variable, as if it were a polynomial there.  A
+// negative power of a constant (2^-1, pi^-2) is a constant, degree 0, a coefficient like any
+// other.  pow(x, Integer(-2)) builds this node now, as pow(x, -2) always did (#639).
 int IntegerPowerOperator::DegreeImpl(std::shared_ptr<Variable> const& v) const
 {
     if (exponent_ < 0)
-        return -1;
+        return operand_->Variables().empty() ? 0 : -1;
     auto base_deg = operand_->Degree(v);
     if (base_deg<0)
         return base_deg;
@@ -1354,7 +1355,7 @@ int IntegerPowerOperator::DegreeImpl(std::shared_ptr<Variable> const& v) const
 int IntegerPowerOperator::Degree(VariableGroup const& vars) const
 {
     if (exponent_ < 0)
-        return -1;   // not a polynomial; see DegreeImpl
+        return operand_->Variables().empty() ? 0 : -1;   // see DegreeImpl
     auto base_deg = operand_->Degree(vars);
     if (base_deg<0)
         return base_deg;

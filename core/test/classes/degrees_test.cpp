@@ -471,6 +471,16 @@ BOOST_AUTO_TEST_CASE(an_unmentioned_variable_gets_the_degree_rules_answer)
     BOOST_CHECK_EQUAL(sum->Degree(y), -1);
     BOOST_CHECK_EQUAL(sum->Degree(z), -1);
 
+    // a negative power of a CONSTANT is a constant: a coefficient, degree 0, however it is made
+    for (auto const& coefficient : {pow(Integer::Make(2), -1), pow(Integer::Make(2), Integer::Make(-1))})
+    {
+        auto term = coefficient * x;
+        BOOST_CHECK_EQUAL(coefficient->Degree(x), 0);
+        BOOST_CHECK_EQUAL(term->Degree(x), 1);
+        BOOST_CHECK_EQUAL(term->Degree(z), 0);
+        BOOST_CHECK(term->IsPolynomial());
+    }
+
     // and a polynomial answers 0 for a variable it does not contain
     auto poly = x*x*y + y;
     BOOST_CHECK_EQUAL(poly->Degree(z), 0);

@@ -111,3 +111,21 @@ def test_repr_uses_python_power_operator():
     assert (x ** 2).to_classic() == 'x^2'
     assert str((y + 1) ** 2) == '(y+1)**2'
     assert repr((y + 1) ** 2) == '(y+1)**2'
+
+
+# ---- the values subs takes are those every expression takes (ADR-0105) ----
+
+def test_subs_takes_an_int_of_any_size_and_refuses_a_float():
+    import pytest
+    import bertini as pb
+    x, y = pb.variables(['x', 'y'])
+    f = x * y + 1
+    pb.default_precision(60)            # enough digits to evaluate 3 * 10**40 + 1 exactly
+    for n in (2**31, -2**63 - 1, 10**40):
+        assert int(f.subs(x=n).eval(y=3).real) == 3 * n + 1          # exact, at any size
+    assert Fraction(str(f.subs(x=Fraction(1, 2**31)).subs(y=2**31))) == 2
+    assert f.subs(x=pb.real_mp('0.5')).eval(y=2) == 2
+    with pytest.raises(TypeError, match="as a value in subs"):
+        f.subs(x=0.1)
+    with pytest.raises(TypeError, match="as a value in subs"):
+        f.subs({x: 2.0})

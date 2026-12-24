@@ -65,18 +65,27 @@ def _is_float(value):
     return isinstance(value, _FLOAT_TYPES)
 
 
+def _narrow(x):
+    """Is ``x`` a numpy float narrower than a double (float32, float16)?"""
+    return isinstance(x, np.floating) and np.finfo(x.dtype).bits < 64
+
+
 def _shown(x):
-    """``x`` as Python prints it: ``0.1``, not numpy's ``np.float64(0.1)``."""
+    """``x`` as Python prints it: ``0.1``, not numpy's ``np.float64(0.1)``; a float32 as numpy
+    prints it, ``0.1``, not as the double it widens to."""
+    if _narrow(x):
+        return str(x)
     return repr(complex(x) if isinstance(x, (complex, np.complexfloating)) else float(x))
 
 
 def _decimal_text(x):
-    """The shortest decimal that reads back as the double ``x`` -- what Python prints for it."""
-    return repr(float(x))
+    """The shortest decimal that reads back as ``x`` in its own type -- what Python (or numpy, for
+    a float32) prints for it."""
+    return str(x) if _narrow(x) else repr(float(x))
 
 
 def _holds_its_decimal(x):
-    """Does the double ``x`` hold exactly the decimal it prints as (0.5 does, 0.1 does not)?"""
+    """Does the float ``x`` hold exactly the decimal it prints as (0.5 does, 0.1 does not)?"""
     return Fraction(_decimal_text(x)) == Fraction(float(x))
 
 
@@ -84,14 +93,14 @@ def _real_spellings(x, text_ok=True):
     """Exact spellings of a finite real double ``x``, as ``(spelling, what it means)`` pairs.
     Without ``text_ok`` (an operand of an operator, where a string is not a number), the decimal
     string is spelled through :func:`to_symbolic`."""
+    text = _decimal_text(x)
     x = float(x)
     if x == math.pi:
         return [('bertini.Pi', 'pi')]
     if x == math.e:
         return [('bertini.E', 'e')]
-    if x.is_integer():
-        return [(str(int(x)), None)]
-    text = _decimal_text(x)
+    if x.is_integer() and _holds_its_decimal(x):
+        return [(str(int(x)), None)]          # 2.0 is 2; but 1e23 is not 10**23, so not here
     exact = Fraction(text)
     out = [(f"'{text}'" if text_ok else f"bertini.to_symbolic('{text}')", None)]
     if exact.denominator <= 1000:
@@ -147,14 +156,14 @@ def _float_refusal(value, where, text_ok=True, escape=_FLOAT_ESCAPE):
         fix = f"Write {_complex_spelling(complex(value))} instead."
     else:
         x = float(value)
-        exact = _holds_its_decimal(x)
-        spellings = _real_spellings(x, text_ok)
+        exact = _holds_its_decimal(value)
+        spellings = _real_spellings(value, text_ok)
         plain = [s for s, meaning in spellings if meaning is None]
         meant = [(s, m) for s, m in spellings if m is not None]
         if exact or x in (math.pi, math.e):
             fix = f"Write {' or '.join(plain or [s for s, _ in meant])} instead."
         else:
-            fix = f"Write {' or '.join(plain)} to mean {_decimal_text(x)} exactly"
+            fix = f"Write {' or '.join(plain)} to mean {_decimal_text(value)} exactly"
             fix += ''.join(f", or {s} to mean {m}" for s, m in meant) + "."
 
     if exact:
@@ -164,8 +173,8 @@ def _float_refusal(value, where, text_ok=True, escape=_FLOAT_ESCAPE):
         why = (f"a float holds only 53 binary digits of {'pi' if float(value) == math.pi else 'e'}, "
                "and would cap the precision of everything computed from it")
     else:
-        inexact = next(p for p in parts if not _holds_its_decimal(p))
-        digits = f"{Decimal(inexact):.25g}"
+        inexact = value if not is_complex else next(p for p in parts if not _holds_its_decimal(p))
+        digits = f"{Decimal(float(inexact)):.25g}"
         why = (f"a float is a binary number, and {_decimal_text(inexact)} is really "
                f"{digits}..., so bertini cannot know which number you meant")
     return TypeError(f"{head}: {why}.  {fix}  {escape}")
@@ -187,7 +196,12 @@ def _to_symbolic(value, where):
         if '/' in value:
             return Rational(value)
         if _INTEGER.fullmatch(value.strip()):
-            return Integer(int(value))          # an integer, as the classic parser reads one
+            # from the digits, as the classic parser reads them: int() would refuse more than
+            # 4300 of them (sys.set_int_max_str_digits).  Decimal, so leading zeros go: the
+            # string constructor reads '08' as octal (ADR-0103).
+            text = value.strip()
+            digits = text.lstrip('+-').lstrip('0') or '0'
+            return Integer(('-' if text.startswith('-') and digits != '0' else '') + digits)
         try:
             return _read_decimal(value)         # '0.37' -> 37/100, exactly
         except ValueError as e:

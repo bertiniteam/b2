@@ -80,6 +80,45 @@ namespace bertini{
 
 
         /**
+        \brief Whether `o` is an integer of any kind Python knows (an int, a bool, a numpy integer:
+        anything with `__index__`), and if so its value, exactly.
+
+        A constructor's last-resort overload uses it, so that a numpy integer, which no typed
+        overload takes, is read exactly rather than refused or passed through a double.
+
+        \param o The object.
+        \param[out] value Its value, when it is an integer.
+        \return Whether it is.
+        */
+        inline bool IndexValue(boost::python::object const& o, bertini::mpz_int& value)
+        {
+            if (!PyIndex_Check(o.ptr()))
+                return false;
+            const boost::python::long_ as_int{boost::python::handle<>(PyNumber_Index(o.ptr()))};
+            value = MpzFromPythonInt(as_int);
+            return true;
+        }
+
+
+        /**
+        \brief Raise the TypeError a constructor gives for an argument it cannot take, in a sentence.
+
+        Without a last-resort overload, Boost.Python answers with its list of C++ signatures.
+
+        \param type The class being constructed, as Python spells it.
+        \param takes What it takes, as a phrase ("an int, a float, a string, or ...").
+        \param o The argument it was given.
+        */
+        [[noreturn]] inline void RefuseConstructorArgument(char const* type, char const* takes, boost::python::object const& o)
+        {
+            const std::string given = boost::python::extract<std::string>(o.attr("__class__").attr("__name__"));
+            PyErr_SetString(PyExc_TypeError, (std::string(type) + "() takes " + takes + ", not a " + given).c_str());
+            boost::python::throw_error_already_set();
+            throw;   // unreachable: throw_error_already_set throws
+        }
+
+
+        /**
         \brief The Python int a GMP integer is, exactly, whatever its size.
 
         The other direction of MpzFromPythonInt, and for the same reasons through the bytes

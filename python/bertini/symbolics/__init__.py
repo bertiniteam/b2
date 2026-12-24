@@ -125,17 +125,23 @@ _C_INT = range(-2**31, 2**31)
 
 
 def _operand(other, symbol):
-    if isinstance(other, (int, _np.integer, _mp.int_mp)) and not isinstance(other, bool):
+    """The operand the binding gets for ``other``, by the one rule (``_coefficients._to_symbolic``):
+    an int it takes as a C int stays an int, a larger one is its Integer node, a rational is its
+    Rational node (an integral exponent an int, so x**Fraction(4, 2) is the IntegerPower x**2), a
+    bool and a float are refused, and anything else is left for the binding to accept or not."""
+    where = "as an exponent" if symbol == '**' else f"as an operand of {symbol}"
+    if _coefficients._is_float(other):
+        raise _coefficients._float_refusal(other, where, text_ok=False)
+    if isinstance(other, bool):
+        return _coefficients._to_symbolic(other, where)          # refuses it, as to_symbolic does
+    if isinstance(other, (int, _np.integer, _mp.int_mp)):
         other = int(other)
-        return other if other in _C_INT else Integer(other)
+        return other if other in _C_INT else _coefficients._to_symbolic(other, where)
     if isinstance(other, (_Fraction, _mp.rational_mp)):
         exact = _Fraction(str(other))
         if symbol == '**' and exact.denominator == 1:
-            return int(exact)         # x**Fraction(4, 2) is x**2, the polynomial IntegerPower
-        return Rational(str(exact))
-    if _coefficients._is_float(other):
-        where = "as an exponent" if symbol == '**' else f"as an operand of {symbol}"
-        raise _coefficients._float_refusal(other, where, text_ok=False)
+            return _operand(int(exact), symbol)     # an integral exponent is the int: x**Fraction(4, 2) is x**2
+        return _coefficients._to_symbolic(exact, where)
     return other
 
 
@@ -192,7 +198,9 @@ del _name, _symbol
 def _rpow(self, other):
     """``other ** self``: a number raised to an expression, as the classic parser reads ``2^x``.
     The base is an exact number made into its node (a float is refused); there was no reflected
-    power, so ``2**x`` was a TypeError (#639)."""
+    power, so ``2**x`` was a TypeError (#639).  Before Python 3.12, ``Fraction(1, 2) ** x`` arrives
+    here as the float 0.5 (``Fraction.__pow__`` converts itself first) and is refused; write
+    ``to_symbolic(Fraction(1, 2)) ** x``, or use a ``rational_mp``."""
     if isinstance(other, str):
         return NotImplemented
     if _coefficients._is_float(other):
