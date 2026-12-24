@@ -51,6 +51,10 @@ void ExportTrackingEventsWithPoints(std::string const& number_type)
     class_<Init, bases<AnyInitializing<EmitterT>>, boost::noncopyable>(("_Initializing" + number_type).c_str(), no_init)
         .def("start_time",  +[](Init const& e) -> NumT { return e.StartTime(); }, "the time tracking starts from")
         .def("end_time",    +[](Init const& e) -> NumT { return e.EndTime(); },   "the time tracking is to reach")
+        .def("start_time_on_path", +[](Init const& e) -> NumT { return e.StartTimeOnPath(); },
+             "the start time as a time on the path, t (differs from start_time for a tracker in log-polar time)")
+        .def("end_time_on_path", +[](Init const& e) -> NumT { return e.EndTimeOnPath(); },
+             "the end time as a time on the path, t (differs from end_time for a tracker in log-polar time)")
         .def("start_point", +[](Init const& e) -> Vec<NumT> { return e.StartPoint(); }, "the point tracking starts from, copied");
 }
 
@@ -156,7 +160,21 @@ void ExportSpecificObservers(std::string scope_name)
             for (std::size_t i = 0; i < c.NumPoints(); ++i)
                 times(static_cast<Eigen::Index>(i)) = c.Times()[i];
             return times;
-        }, "the time at each recorded point: complex, shape (num_points,)")
+        }, "the time on the path at each recorded point, t, whatever variable the tracker tracked in: complex, shape (num_points,)")
+    .def("tracker_times", +[](Collector const& c) -> Vec<std::complex<double>>
+        {
+            Vec<std::complex<double>> times(static_cast<Eigen::Index>(c.NumPoints()));
+            for (std::size_t i = 0; i < c.NumPoints(); ++i)
+                times(static_cast<Eigen::Index>(i)) = c.TrackerTimes()[i];
+            return times;
+        }, "the tracker's own time at each recorded point: t, or w = log(t - c) where it tracked in log-polar time (the Cauchy endgame's circles).  Step sizes are in this variable.  complex, shape (num_points,)")
+    .def("log_polar_centers", +[](Collector const& c) -> Vec<std::complex<double>>
+        {
+            Vec<std::complex<double>> centers(static_cast<Eigen::Index>(c.NumPoints()));
+            for (std::size_t i = 0; i < c.NumPoints(); ++i)
+                centers(static_cast<Eigen::Index>(i)) = c.LogPolarCenters()[i];
+            return centers;
+        }, "the center c where the tracker tracked in log-polar time w = log(t - c), else NaN: says what variable tracker_times and the step sizes are in.  complex, shape (num_points,)")
     .def("points", +[](Collector const& c) -> ComplexMatrix
         {
             auto const num_coordinates = c.NumPoints() ? c.Points().front().size() : Eigen::Index(0);
@@ -177,7 +195,7 @@ void ExportSpecificObservers(std::string scope_name)
                 diagnostics(row, 3) = c.Stepsizes()[i];
             }
             return diagnostics;
-        }, "|t|, condition number, precision and step size at each recorded point: float, shape (num_points, 4)")
+        }, "|t|, condition number, precision and step size at each recorded point: float, shape (num_points, 4).  The step size is in the tracker's own variable (see log_polar_centers).")
     .def(SendableObserverVisitor<Collector>())
     ;
 

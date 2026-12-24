@@ -818,6 +818,7 @@ namespace bertini{
 
             bool infinite_path_truncation_ = true; ///< Whether should check if the path is going to infinity while tracking.  On by default.
             bool reinitialize_stepsize_ = true; ///< Whether should re-initialize the stepsize with each call to Trackpath.  On by default.
+            std::optional<complex_mp> log_polar_center_; ///< If set, the path variable is w = log(t - c) about this c.  \see SetLogPolarCenter
 
             // tracking the numbers of things
             // zeroed here as well as in ResetCountersBase: that reset runs at the top of
@@ -923,10 +924,66 @@ namespace bertini{
                 return static_cast<unsigned>(GetSystem().NumVariables());
             }
 
-            /// \brief Get the current time value of the track.
+            /// \brief Get the current time value of the track, in the tracker's own path variable.  \see TimeOnPath
             auto CurrentTime() const
             {
                 return current_time_;
+            }
+
+            /**
+            \brief Say that this tracker's path variable is log-polar time about a center c.
+
+            The tracker tracks in w = log(t - c), on a homotopy H(x, c + e^w) (the Cauchy endgame
+            goes around its circles this way, ADR-0096).  Tracking is unchanged; what changes is how
+            the tracker reports time to the path: TimeOnPath and ToPathTime give t = c + e^w.
+            \param center The center c.
+            */
+            void SetLogPolarCenter(complex_mp const& center)
+            {
+                log_polar_center_ = center;
+            }
+
+            /// \brief Say that this tracker's path variable is the path's own time t (the default).
+            void ClearLogPolarCenter()
+            {
+                log_polar_center_.reset();
+            }
+
+            /// \brief The center c if this tracker's path variable is log-polar time w = log(t - c), else nothing.
+            std::optional<complex_mp> const& LogPolarCenter() const
+            {
+                return log_polar_center_;
+            }
+
+            /**
+            \brief A time in this tracker's path variable, as a time on the path.
+
+            The time itself, unless the path variable is log-polar time about c, in which case
+            c + e^w.  Observers recording a path read time through this (or TimeOnPath), so a path
+            tracked partly in w reads as one path in t.
+            \param tracker_time A time in the tracker's path variable.
+            \return The same moment as a time on the path.
+            */
+            template<typename T>
+            T ToPathTime(T const& tracker_time) const
+            {
+                if (!log_polar_center_)
+                    return tracker_time;
+                using std::exp;
+                if constexpr (std::is_same<T, complex_dbl>::value)
+                    return complex_dbl(*log_polar_center_) + exp(tracker_time);
+                else
+                {
+                    T center(*log_polar_center_);
+                    bertini::Precision(center, bertini::Precision(tracker_time));
+                    return center + exp(tracker_time);
+                }
+            }
+
+            /// \brief The current time on the path: CurrentTime, mapped by ToPathTime.
+            ComplexT TimeOnPath() const
+            {
+                return ToPathTime(current_time_);
             }
 
             /// \brief Get the current time-step increment (delta t).

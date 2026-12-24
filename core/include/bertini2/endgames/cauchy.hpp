@@ -491,6 +491,8 @@ public:
 
         circle_tracker_.emplace(this->GetTracker());
         circle_tracker_->SetSystem(*log_polar_homotopy_);
+        circle_tracker_->SetLogPolarCenter(center);                 // it reports times on the path in t
+        circle_tracker_->ForwardEventsTo(this->GetTracker());       // the path's observers hear the circles (ADR-0095)
         circle_tracker_->ResetCumulativeStepCounts();   // the copy carries the path's steps so far; they are counted already
 
         using std::abs;

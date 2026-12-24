@@ -27,6 +27,8 @@
 
 #pragma once
 
+#include <limits>
+
 #include "bertini2/trackers/events.hpp"
 
 #include "bertini2/detail/observer.hpp"
@@ -394,7 +396,14 @@ namespace bertini {
 
             void Record(EmitterT const& tracker)
             {
-                auto const time = complex_dbl(tracker.CurrentTime());
+                // the time on the path, whatever variable the tracker tracks in (ADR-0096); and
+                // the tracker's own time, in which its steps and tangents are measured
+                auto const time = complex_dbl(tracker.TimeOnPath());
+                tracker_times_.push_back(complex_dbl(tracker.CurrentTime()));
+                auto const& center = tracker.LogPolarCenter();
+                log_polar_centers_.push_back(center ? complex_dbl(*center)
+                                                    : complex_dbl(std::numeric_limits<double>::quiet_NaN(),
+                                                                  std::numeric_limits<double>::quiet_NaN()));
                 auto const tracked = tracker.CurrentPoint();
                 Vec<complex_dbl> point(tracked.size());
                 for (Eigen::Index i = 0; i < tracked.size(); ++i)
@@ -433,8 +442,17 @@ namespace bertini {
             /// \brief How many points are recorded: the start, and one for each successful step.
             std::size_t NumPoints() const { return times_.size(); }
 
-            /// \brief The time at each recorded point.
+            /// \brief The time on the path at each recorded point, t, whatever variable the tracker tracked in.
             std::vector<complex_dbl> const& Times() const { return times_; }
+
+            /// \brief The tracker's own time at each recorded point: t, or w = log(t - c) where it tracked in log-polar time.
+            std::vector<complex_dbl> const& TrackerTimes() const { return tracker_times_; }
+
+            /// \brief The center c at each recorded point where the tracker tracked in log-polar time, else NaN.
+            ///
+            /// It says what variable the step size and the tracker's time are in: t where it is NaN,
+            /// w = log(t - c) where it is a center.
+            std::vector<complex_dbl> const& LogPolarCenters() const { return log_polar_centers_; }
 
             /// \brief Each recorded point, in the coordinates asked for.
             std::vector<Vec<complex_dbl>> const& Points() const { return points_; }
@@ -445,7 +463,7 @@ namespace bertini {
             /// \brief The tracker's precision at each recorded point, in digits.
             std::vector<unsigned> const& Precisions() const { return precisions_; }
 
-            /// \brief The tracker's step size at each recorded point.
+            /// \brief The tracker's step size at each recorded point, in the tracker's own variable (see LogPolarCenters).
             std::vector<double> const& Stepsizes() const { return stepsizes_; }
 
             /// \brief The coordinates the points are in.
@@ -455,6 +473,8 @@ namespace bertini {
             void Clear()
             {
                 times_.clear();
+                tracker_times_.clear();
+                log_polar_centers_.clear();
                 points_.clear();
                 condition_numbers_.clear();
                 precisions_.clear();
@@ -468,6 +488,8 @@ namespace bertini {
             {
                 ar & coordinates_;
                 ar & times_;
+                ar & tracker_times_;
+                ar & log_polar_centers_;
                 ar & points_;
                 ar & condition_numbers_;
                 ar & precisions_;
@@ -479,7 +501,9 @@ namespace bertini {
 
         private:
             Coordinates coordinates_;                 ///< The coordinates the points are recorded in.
-            std::vector<complex_dbl> times_;          ///< The time at each recorded point.
+            std::vector<complex_dbl> times_;          ///< The time on the path at each recorded point.
+            std::vector<complex_dbl> tracker_times_;  ///< The tracker's own time at each recorded point.
+            std::vector<complex_dbl> log_polar_centers_; ///< The log-polar center at each recorded point, NaN where the tracker's time is t.
             std::vector<Vec<complex_dbl>> points_;    ///< Each recorded point.
             std::vector<double> condition_numbers_;   ///< The condition number estimate at each recorded point.
             std::vector<unsigned> precisions_;        ///< The precision at each recorded point.
