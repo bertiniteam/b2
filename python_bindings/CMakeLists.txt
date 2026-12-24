@@ -136,7 +136,10 @@ set(PYBERTINI_HEADERS
     include/eigenpy_interaction.hpp
     include/function_tree_export.hpp
     include/mpfr_export.hpp
+    include/interval_export.hpp
+    include/python_int.hpp
     include/newton_refine_export.hpp
+    include/krawczyk_export.hpp
     include/node_ownership.hpp
     include/random_export.hpp
     include/node_export.hpp
@@ -173,9 +176,11 @@ set(PYBERTINI_SOURCES
     src/endgame_mp_export.cpp
     src/endgame_amp_export.cpp
     src/newton_refine_export.cpp
+    src/krawczyk_export.cpp
     src/random_export.cpp
     src/stop_request_export.cpp
     src/mpfr_export.cpp
+    src/interval_export.cpp
     src/linalg_export.cpp
     src/node_export.cpp
     src/symbol_export.cpp

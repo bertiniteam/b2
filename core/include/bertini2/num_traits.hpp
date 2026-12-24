@@ -35,6 +35,7 @@ The bertini::NumTraits struct provides NumDigits and NumFuzzyDigits functions.
 #include "bertini2/common/error.hpp"
 #include <complex>
 #include <cmath>
+#include <type_traits>
 #include "bertini2/mpfr_complex.hpp"
 #include "bertini2/random.hpp"
 
@@ -56,6 +57,32 @@ namespace bertini
     template<typename T>
     struct NumTraits
     {};
+
+    /// \brief Whether T is an interval type: one whose values are sets enclosing a number, not a number.
+    ///
+    /// False here; an interval type's header specializes it to true.  Evaluation code branches on
+    /// it where an interval needs different handling (an exact enclosure of a constant, no
+    /// rounding of a stored value, blocks that do not evaluate over intervals yet).
+    template<typename T>
+    struct IsInterval : std::false_type
+    {};
+
+    /// \brief Whether a number of type T carries a working precision that can change.
+    ///
+    /// True unless specialized: the multiprecision points and the multiprecision intervals carry
+    /// one.  False for the types whose precision is a double's and fixed: `double`,
+    /// `std::complex<double>`, and the double interval types.  Code that sets, reads or follows a
+    /// precision asks this, and not whether the type is `complex_dbl`: there is more than one
+    /// family of numbers with a double's precision.
+    template<typename T>
+    struct CarriesPrecision : std::true_type
+    {};
+
+    /// \brief A double has a double's precision, fixed.
+    template<> struct CarriesPrecision<double> : std::false_type {};
+
+    /// \brief A complex double has a double's precision, fixed.
+    template<> struct CarriesPrecision<std::complex<double>> : std::false_type {};
 
 
 

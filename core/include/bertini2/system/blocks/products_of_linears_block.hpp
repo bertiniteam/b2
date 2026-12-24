@@ -50,6 +50,8 @@ recasting the mpfr copy.
 #include "bertini2/num_traits.hpp"
 #include "bertini2/common/error.hpp"
 #include "bertini2/eigen_extensions.hpp"
+#include "bertini2/interval_mp.hpp"
+#include "bertini2/interval_dbl.hpp"
 #include "bertini2/system/blocks/describe.hpp"
 
 namespace bertini {
@@ -167,6 +169,18 @@ public:
     }
     /// \brief Always true: a product of linear forms is a polynomial.
     bool IsPolynomial(VariableGroup const&) const { return true; }
+    /// \brief Whether the block holds a copy of its coefficients for interval type T.  It holds
+    /// one from its first evaluation over T until its coefficients change.
+    /// \return Whether there is such a copy.
+    template <typename T>
+    bool HoldsIntervalCopy() const { return std::get<std::vector<Mat<T>>>(factors_working_).size() != 0; }
+
+    /// \brief Always false: a product of linear forms has no branch cut.
+    bool HasBranchCutOperation() const { return false; }
+    /// \brief Always false: a product of linear forms is sums and products.
+    bool HasTranscendentalOperation() const { return false; }
+    /// \brief Always false: a product of linear forms has no branch cut to meet.
+    bool IntervalEvaluationMetBranchCut() const { return false; }
 
     /// Number of variables the block expects in the input vector.
     size_t NumVariables() const { return num_vars_; }
@@ -237,6 +251,12 @@ public:
                             wm[i](r, c) = factors_highest_precision_[i](r, c);
                     }
         }
+        // The interval copies stay the exact masters; only the precision their entries work at
+        // moves (setting an interval's precision does not round it).
+        for (auto& wi : std::get<std::vector<Mat<complex_iv_mp>>>(factors_working_))
+            for (Eigen::Index r = 0; r < wi.rows(); ++r)
+                for (Eigen::Index c = 0; c < wi.cols(); ++c)
+                    wi(r, c).precision(new_precision);
         precision_ = new_precision;
     }
 
@@ -356,7 +376,7 @@ private:
     template <typename T>
     void SyncPrecision(Vec<T> const& vars) const
     {
-        if constexpr (!std::is_same<T, complex_dbl>::value)
+        if constexpr (CarriesPrecision<T>::value)
         {
             if (vars.size() > 0)
             {
@@ -365,6 +385,8 @@ private:
                     Precision(p);
             }
         }
+        if constexpr (IsInterval<T>::value)
+            EnsureIntervalWorking<T>();
     }
 
     template <typename T>
@@ -381,7 +403,7 @@ private:
         Vec<T> aug(static_cast<Eigen::Index>(num_vars_ + 1));
         aug.head(static_cast<Eigen::Index>(num_vars_)) = vars;
         T one(1);
-        if constexpr (!std::is_same<T, complex_dbl>::value)
+        if constexpr (CarriesPrecision<T>::value)
             one.precision(precision_);
         aug(static_cast<Eigen::Index>(num_vars_)) = one;
         return aug;
@@ -406,11 +428,47 @@ private:
                     wm[i](r, c) = M(r, c);
                 }
         }
+        ForgetIntervalWorking();     // the master changed: copies made from the old one are not its
+    }
+
+    /// Make the copies of the master matrices for interval type T, if there are none.
+    ///
+    /// The copies for the interval types are made by the first evaluation over that type, so a
+    /// block never evaluated over intervals holds none.  A multiprecision interval entry is the
+    /// exact point the master holds, working at the block's precision.  A double interval entry
+    /// encloses the master's: its ends are the master's parts rounded outward to doubles.  Both
+    /// are derived from the masters and are not archived.
+    template <typename T>
+    void EnsureIntervalWorking() const
+    {
+        auto& w = std::get<std::vector<Mat<T>>>(factors_working_);
+        if (w.size() == factors_highest_precision_.size())
+            return;
+        w.resize(factors_highest_precision_.size());
+        for (size_t i = 0; i < factors_highest_precision_.size(); ++i)
+        {
+            const auto& M = factors_highest_precision_[i];
+            w[i].resize(M.rows(), M.cols());
+            for (Eigen::Index r = 0; r < M.rows(); ++r)
+                for (Eigen::Index c = 0; c < M.cols(); ++c)
+                {
+                    w[i](r, c) = T(M(r, c));
+                    if constexpr (CarriesPrecision<T>::value)
+                        w[i](r, c).precision(precision_);
+                }
+        }
+    }
+
+    /// Drop the interval copies: the masters they were made from are no longer the masters.
+    void ForgetIntervalWorking() const
+    {
+        std::get<std::vector<Mat<complex_iv_mp>>>(factors_working_).clear();
+        std::get<std::vector<Mat<complex_iv_dbl>>>(factors_working_).clear();
     }
 
     size_t num_vars_;
     std::vector<Mat<complex_mp>> factors_highest_precision_; ///< master coefficients, one matrix per function
-    mutable std::tuple<std::vector<Mat<complex_dbl>>, std::vector<Mat<complex_mp>>> factors_working_;
+    mutable std::tuple<std::vector<Mat<complex_dbl>>, std::vector<Mat<complex_mp>>, std::vector<Mat<complex_iv_mp>>, std::vector<Mat<complex_iv_dbl>>> factors_working_;  ///< the working copies: double, multiprecision (the masters rounded to the working precision), multiprecision interval (the masters exactly), double interval (the masters enclosed, rounded outward)
     mutable unsigned precision_;
 
     friend class boost::serialization::access;
@@ -423,6 +481,8 @@ private:
         ar & factors_highest_precision_;
         ar & std::get<0>(factors_working_);
         ar & std::get<1>(factors_working_);
+        if (Archive::is_loading::value)
+            ForgetIntervalWorking();  // derived from the masters, not archived: made again by the first evaluation over intervals
     }
 };
 
