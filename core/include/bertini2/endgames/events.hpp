@@ -189,6 +189,60 @@ namespace bertini {
 
 
     /**
+    \brief About to track one arc of a circle around the target time.
+
+    The Cauchy endgame goes around each circle in arcs, one per sample point, on its log-polar
+    tracker (ADR-0098).  Before each arc it says which: the ring (the circle's number in this run,
+    counting from 0; a circle re-tracked at a higher precision is a new ring), the arc within the
+    ring, how many arcs a ring has, and the circle's radius and center.  The tracker's steps that
+    follow, until the next arc or the end of the circle, are that arc's.
+    */
+    template<class ObservedT>
+    class CircleArcStarted : public EndgameEvent<ObservedT>
+    { BOOST_TYPE_INDEX_REGISTER_CLASS
+    public:
+
+        using ComplexT = typename ObservedT::BaseComplexT;  ///< The complex number type.
+        using RealT = typename ObservedT::BaseRealT;  ///< The real number type.
+
+        /**
+        \param obs The endgame emitting the event.
+        \param ring The circle's number in this run, from 0.
+        \param arc The arc's number within the circle, from 0.
+        \param num_arcs How many arcs the circle has: the number of sample points.
+        \param radius The circle's radius.
+        \param center The circle's center, the target time.
+        */
+        CircleArcStarted(const ObservedT & obs, unsigned ring, unsigned arc, unsigned num_arcs,
+                         RealT const& radius, ComplexT const& center)
+            : EndgameEvent<ObservedT>(obs), ring_(ring), arc_(arc), num_arcs_(num_arcs),
+              radius_(radius), center_(center)
+        {}
+
+        virtual ~CircleArcStarted() = default;
+        CircleArcStarted() = delete;
+
+        /// \return The circle's number in this run, from 0.
+        unsigned Ring() const {return ring_;}
+        /// \return The arc's number within the circle, from 0.
+        unsigned Arc() const {return arc_;}
+        /// \return How many arcs the circle has.
+        unsigned NumArcs() const {return num_arcs_;}
+        /// \return The circle's radius.
+        RealT const& Radius() const {return radius_;}
+        /// \return The circle's center.
+        ComplexT const& Center() const {return center_;}
+
+    private:
+        unsigned ring_;
+        unsigned arc_;
+        unsigned num_arcs_;
+        RealT radius_;
+        ComplexT center_;
+    };
+
+
+    /**
     \brief Walked a complete loop around the target time.
     */
     ADD_BERTINI_EVENT_TYPE(ClosedLoop,EndgameEvent);

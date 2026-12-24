@@ -112,6 +112,8 @@ def test_the_events_every_solve_emits_are_heard_by_name(mptype, endgame):
     assert count('endgame', endgame_events.Converged) <= runs
     if endgame == 'cauchy':
         assert count('endgame', endgame_events.CircleAdvanced) > 0
+        # an arc is announced before it is tracked, and advanced only if tracking it succeeded
+        assert count('endgame', endgame_events.CircleArcStarted) >= count('endgame', endgame_events.CircleAdvanced)
         assert count('endgame', endgame_events.ClosedLoop) > 0
 
 

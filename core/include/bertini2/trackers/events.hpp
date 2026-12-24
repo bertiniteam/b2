@@ -347,6 +347,12 @@ namespace bertini {
         */
         const NumT& EndTime() const {return end_time_;}
 
+        /// \brief The start time as a time on the path (the tracker's ToPathTime of StartTime).
+        NumT StartTimeOnPath() const {return this->Get().ToPathTime(start_time_);}
+
+        /// \brief The end time as a time on the path (the tracker's ToPathTime of EndTime).
+        NumT EndTimeOnPath() const {return this->Get().ToPathTime(end_time_);}
+
         /**
         \brief Get the start point, the input point for TrackPath
         */

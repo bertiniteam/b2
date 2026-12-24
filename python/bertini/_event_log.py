@@ -27,9 +27,10 @@ from bertini._pybertini.detail import AnyAbstractObserver as _AnyObserver
 
 
 #: One line of an :class:`EventLog`.  ``source`` is ``'tracker'`` or ``'endgame'``; ``time`` is the
-#: emitter's time when the event arrived, ``precision`` the tracker's precision in digits and
-#: ``stepsize`` its step size (``None`` for an endgame's event); ``note`` says what else the event
-#: carried.
+#: emitter's time on the path when the event arrived (t, also while the Cauchy endgame tracks its
+#: circles in log-polar time), ``precision`` the tracker's precision in digits and ``stepsize`` its
+#: step size, in the tracker's own variable (``None`` for an endgame's event); ``note`` says what
+#: else the event carried.
 Entry = collections.namedtuple('Entry', 'name source time precision stepsize note')
 
 
@@ -81,7 +82,7 @@ class EventLog(_AnyObserver):
                 note = 'from t = {} to t = {}'.format(complex(event.start_time()), complex(event.end_time()))
                 self.entries.append(Entry(name, 'tracker', complex(event.start_time()), None, None, note))
                 return
-            self.entries.append(Entry(name, 'tracker', complex(tracker.current_time()),
+            self.entries.append(Entry(name, 'tracker', complex(tracker.time_on_path()),
                                       int(tracker.current_precision()), float(tracker.current_stepsize()), note))
         elif hasattr(event, 'endgame'):
             endgame = event.endgame()

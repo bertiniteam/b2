@@ -293,7 +293,14 @@ namespace bertini{
             .def("set_newton",&TrackerT::template Set<tracking::NewtonConfig>, (arg("self"), arg("config")), "Set the tracker's internal configuration for Newton correction")
 
             .def("current_point", &TrackerT::CurrentPoint, (arg("self")), "what is the current point?")
-            .def("current_time", &TrackerT::CurrentTime, (arg("self")), "what is the current time?")
+            .def("current_time", &TrackerT::CurrentTime, (arg("self")), "what is the current time, in the tracker's own path variable?  t, or w = log(t - c) for a tracker in log-polar time (see time_on_path)")
+            .def("time_on_path", &TrackerT::TimeOnPath, (arg("self")), "the current time on the path, t: current_time itself, or c + e^w for a tracker in log-polar time about c (the Cauchy endgame's circles)")
+            .def("log_polar_center", +[](TrackerT const& self) -> object
+                {
+                    auto const& c = self.LogPolarCenter();
+                    return c ? object(*c) : object();
+                }, (arg("self")), "the center c if this tracker's path variable is log-polar time w = log(t - c), else None")
+            .def("current_tangent", &TrackerT::CurrentTangent, (arg("self")), "the tangent to the path at the current point, dx/d(path variable), in the tracker's own variable (t, or w for a tracker in log-polar time).  Computed when asked: one evaluation and one linear solve.")
             .def("current_precision", &TrackerT::CurrentPrecision, (arg("self")), "what is the current working precision?")
 
             .def("current_stepsize", &TrackerT::CurrentStepsize, (arg("self")), "what is the current stepsize?  a real number.")

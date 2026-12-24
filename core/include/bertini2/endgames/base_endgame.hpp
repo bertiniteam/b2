@@ -463,9 +463,26 @@ public:
     template<typename ComplexT>
     SuccessCode EndgameTrackPath(Vec<ComplexT> & result, ComplexT const& start_time, ComplexT const& end_time, Vec<ComplexT> const& start_point) const
     {
+        return EndgameTrackPathOn(this->GetTracker(), result, start_time, end_time, start_point);
+    }
+
+    /// \brief Track through a given tracker, adapting at the numeric-type boundary as EndgameTrackPath does.
+    ///
+    /// The Cauchy endgame goes around its circles on a tracker of its own, over the log-polar
+    /// homotopy (ADR-0098); everything else tracks on the endgame's tracker.
+    /// \param tracker The tracker to track with.
+    /// \param[out] result The point at end_time.
+    /// \param start_time The time to start from, in the tracker's path variable.
+    /// \param end_time The time to track to, in the tracker's path variable.
+    /// \param start_point The point at start_time.
+    /// \return The tracker's success code.
+    template<typename ComplexT>
+    SuccessCode EndgameTrackPathOn(TrackerType const& tracker, Vec<ComplexT> & result, ComplexT const& start_time,
+                                   ComplexT const& end_time, Vec<ComplexT> const& start_point) const
+    {
         if constexpr (std::is_same<ComplexT, BCT>::value)
         {
-            return this->GetTracker().TrackPath(result, start_time, end_time, start_point);
+            return tracker.TrackPath(result, start_time, end_time, start_point);
         }
         else
         {
@@ -478,7 +495,7 @@ public:
             BCT mp_t1(end_time);   Precision(mp_t1, DoublePrecision());
 
             Vec<BCT> mp_result(start_point.size());
-            auto code = this->GetTracker().TrackPath(mp_result, mp_t0, mp_t1, mp_start);
+            auto code = tracker.TrackPath(mp_result, mp_t0, mp_t1, mp_start);
             if (code != SuccessCode::Success)
                 return code;
 

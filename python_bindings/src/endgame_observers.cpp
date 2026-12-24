@@ -37,6 +37,7 @@ template <typename EndgameT>
 void ExportEndgameEvents()
 {
     using BCT = typename EndgameT::BaseComplexT;
+    using BRT = typename EndgameT::BaseRealT;
     using EEv = endgame::EndgameEvent<EndgameT>;
 
     // endgame() gives the endgame that emitted the event, for its cycle_number(),
@@ -62,6 +63,14 @@ void ExportEndgameEvents()
     class_<Circle, bases<EEv>, boost::noncopyable>("CircleAdvanced", no_init)
         .def("new_sample", +[](Circle const& e) -> Vec<BCT> { return e.NewSample(); }, "the point reached around the circle, copied")
         .def("new_time",   +[](Circle const& e) -> BCT { return e.NewTime(); },        "the time reached around the circle");
+
+    using Arc = endgame::CircleArcStarted<EndgameT>;
+    class_<Arc, bases<EEv>, boost::noncopyable>("CircleArcStarted", no_init)
+        .def("ring",     +[](Arc const& e) -> unsigned { return e.Ring(); },   "the circle's number in this run of the endgame, from 0 (a circle re-tracked at a higher precision is a new one)")
+        .def("arc",      +[](Arc const& e) -> unsigned { return e.Arc(); },    "the arc's number within the circle, from 0")
+        .def("num_arcs", +[](Arc const& e) -> unsigned { return e.NumArcs(); }, "how many arcs the circle has: the number of sample points")
+        .def("radius",   +[](Arc const& e) -> BRT { return e.Radius(); },      "the circle's radius")
+        .def("center",   +[](Arc const& e) -> BCT { return e.Center(); },      "the circle's center, the target time");
 
     using Precision = endgame::PrecisionChanged<EndgameT>;
     class_<Precision, bases<EEv>, boost::noncopyable>("PrecisionChanged", no_init)

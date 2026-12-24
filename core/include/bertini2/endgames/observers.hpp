@@ -69,6 +69,12 @@ virtual ObserveResult Observe(AnyEvent const& e) override
         BOOST_LOG_TRIVIAL(severity_level::debug) << "refined a sample, huzzah";
     }
 
+    else if (auto p = dynamic_cast<const CircleArcStarted<EmitterT>*>(&e))
+    {
+        BOOST_LOG_TRIVIAL(severity_level::debug) << "circle " << p->Ring() << ", arc " << p->Arc() << " of " << p->NumArcs()
+                                                 << ", radius " << p->Radius() << " about " << p->Center();
+    }
+
     else if (auto p = dynamic_cast<const CircleAdvanced<EmitterT>*>(&e))
     {
         BOOST_LOG_TRIVIAL(severity_level::debug) << "advanced around the circle, to " << p->NewSample()<< " at time " << p->NewTime();
