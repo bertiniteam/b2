@@ -216,6 +216,13 @@ namespace bertini{
             // .def("add_constant", &SystemBaseT::AddConstant)
             // .def("add_constants", &SystemBaseT::AddConstants)
             .def("add_path_variable", &SystemBaseT::AddPathVariable, (arg("self"), arg("pathvar")), "Add a path variable to the System")
+            .def("substitute_path_variable", &SystemBaseT::SubstitutePathVariable, (arg("self"), arg("new_path_variable"), arg("path_variable_as")),
+                "The same homotopy with its path variable t replaced by an expression in a new path variable w: H(x, t(w)), "
+                "returned as a new System (this one is unchanged).  path_variable_as is t as an expression in w alone.  "
+                "Every block that holds t is substituted, so the result is tracked in w by any tracker, and its time derivative "
+                "is H_t * t'(w).  With t = c + exp(w) (log-polar time) a circle about c is a straight segment in w, a radial move "
+                "a horizontal one and a logarithmic spiral a slanted one.  Raises for a system with no path variable, a randomized "
+                "homotopy, or an expression using any variable but w.")
             .def("have_path_variable", &SystemBaseT::HavePathVariable, (arg("self")), "Asks whether the System has a path variable defined")
 
             .def("function", &SystemBaseT::Function, (arg("self"), arg("index")),

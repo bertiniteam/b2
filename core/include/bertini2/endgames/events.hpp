@@ -192,7 +192,7 @@ namespace bertini {
     \brief About to track one arc of a circle around the target time.
 
     The Cauchy endgame goes around each circle in arcs, one per sample point, on its log-polar
-    tracker (ADR-0096).  Before each arc it says which: the ring (the circle's number in this run,
+    tracker (ADR-0098).  Before each arc it says which: the ring (the circle's number in this run,
     counting from 0; a circle re-tracked at a higher precision is a new ring), the arc within the
     ring, how many arcs a ring has, and the circle's radius and center.  The tracker's steps that
     follow, until the next arc or the end of the circle, are that arc's.

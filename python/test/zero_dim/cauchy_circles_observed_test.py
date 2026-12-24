@@ -15,7 +15,7 @@
 #
 # Copyright(C) Bertini2 Development Team
 
-"""The Cauchy endgame's circles reach a path's observers, in t (#542, ADR-0096).
+"""The Cauchy endgame's circles reach a path's observers, in t (#542, ADR-0098).
 
 The endgame goes around its circles on a tracker of its own, over the log-polar homotopy
 H(x, c + e^w), and forwards that tracker's events to the path's tracker (ADR-0095).  A
@@ -130,3 +130,22 @@ def test_recording_tangents_does_not_change_the_solve():
         assert np.array_equal(a.observers.steps.points(), b.observers.steps.points())
         assert np.array_equal(a.observers.steps.times(), b.observers.steps.times())
     assert [repr(p) for p in plain.all_solutions()] == [repr(p) for p in with_tangents.all_solutions()]
+
+
+def test_a_homotopy_in_log_polar_time_is_the_homotopy_at_c_plus_e_to_the_w():
+    from bertini.multiprec import complex_mp
+    x, t, w = bertini.Variable('x'), bertini.Variable('t'), bertini.Variable('w')
+    H = bertini.System()
+    group = bertini.VariableGroup()
+    group.append(x)
+    H.add_function(x**3 - t)
+    H.add_path_variable(t)
+    H.add_variable_group(group)
+    c = complex_mp('0.25', '-0.5')
+    Hw = H.substitute_path_variable(w, bertini.exp(w) + c)
+    point = np.array([complex_mp('1.5', '0.25')])
+    for wv in (complex_mp(-3), complex_mp('-2.5', '2')):
+        tv = c + bertini.exp(wv)
+        assert abs(complex(Hw.eval(point, wv)[0]) - complex(H.eval(point, tv)[0])) < 1e-25
+    with pytest.raises(Exception):
+        H.substitute_path_variable(w, bertini.exp(w) + x)     # t(w) may use w alone

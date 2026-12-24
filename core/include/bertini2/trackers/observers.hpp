@@ -396,7 +396,7 @@ namespace bertini {
 
             void Record(EmitterT const& tracker)
             {
-                // the time on the path, whatever variable the tracker tracks in (ADR-0096); and
+                // the time on the path, whatever variable the tracker tracks in (ADR-0098); and
                 // the tracker's own time, in which its steps and tangents are measured
                 auto const time = complex_dbl(tracker.TimeOnPath());
                 tracker_times_.push_back(complex_dbl(tracker.CurrentTime()));

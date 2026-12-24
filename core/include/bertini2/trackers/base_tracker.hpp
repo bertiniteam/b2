@@ -550,7 +550,7 @@ namespace bertini{
             /**
             \brief Count another tracker's cumulative steps as this tracker's, and zero its counts.
 
-            The Cauchy endgame goes around its circles on a tracker of its own (ADR-0096); the
+            The Cauchy endgame goes around its circles on a tracker of its own (ADR-0098); the
             steps it takes there are steps of this tracker's path, and the solver reads a path's
             work from this tracker.
             \param other The tracker whose cumulative steps move to this one.
@@ -934,7 +934,7 @@ namespace bertini{
             \brief Say that this tracker's path variable is log-polar time about a center c.
 
             The tracker tracks in w = log(t - c), on a homotopy H(x, c + e^w) (the Cauchy endgame
-            goes around its circles this way, ADR-0096).  Tracking is unchanged; what changes is how
+            goes around its circles this way, ADR-0098).  Tracking is unchanged; what changes is how
             the tracker reports time to the path: TimeOnPath and ToPathTime give t = c + e^w.
             \param center The center c.
             */

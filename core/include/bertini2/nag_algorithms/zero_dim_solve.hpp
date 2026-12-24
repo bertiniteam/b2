@@ -1827,7 +1827,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             {
                 // Pair the endgame with the tracker for this solve.  An endgame may keep what it
                 // built from the tracker's homotopy across the paths of a solve (the Cauchy
-                // endgame's log-polar homotopy, ADR-0096); the homotopy may have changed since the
+                // endgame's log-polar homotopy, ADR-0098); the homotopy may have changed since the
                 // last solve, and this is where the endgame hears that it may have.
                 GetEndgame().SetTracker(GetTracker());
 
