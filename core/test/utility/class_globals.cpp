@@ -19,8 +19,8 @@
 // as well as COPYING.  Bertini2 is provided with permitted
 // additional terms in the b2/licenses/ directory.
 
-// class_test.cpp:  the globals and the precision fixture that the test files of the core
-// classes share (externs.hpp declares them), linked into each of their executables.
+// class_globals.cpp:  the globals and the precision fixture that the test files of the core
+// classes share (class_globals.hpp declares them), linked into each of their executables.
 
 
 #include <boost/test/unit_test.hpp>
@@ -28,7 +28,7 @@
 
 #include "bertini2/num_traits.hpp"
 
-#include "externs.hpp"
+#include "test/utility/class_globals.hpp"
 
 using complex_dbl = bertini::complex_dbl;
 using mpfr = bertini::complex_mp;

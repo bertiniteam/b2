@@ -22,7 +22,7 @@
 /**
 \file Tests for System content identity (ADR-0042): ContentDigest / Hash / IsSame
 semantics, what is and is not identity, and the CROSS-SESSION GOLDEN FIXTURE
-(data/system_digest_fixture.txt).  If the golden digests change, the canonical
+(core/test/data/system_digest_fixture.txt).  If the golden digests change, the canonical
 encoding drifted: that is a digest-breaking event -- bump `b2sysenc/<n>` and
 regenerate the fixture in the same commit, never silently.
 */
@@ -745,7 +745,7 @@ BOOST_AUTO_TEST_CASE(golden_digests_match_committed_fixture)
     }
 
     auto const fixture_path =
-        std::filesystem::path(__FILE__).parent_path() / "data" / "system_digest_fixture.txt";
+        std::filesystem::path(__FILE__).parent_path() / ".." / "data" / "system_digest_fixture.txt";
 
     std::map<std::string, std::string> expected;
     {
@@ -777,7 +777,7 @@ BOOST_AUTO_TEST_CASE(golden_digests_match_committed_fixture)
 // The golden fixture above catches encoding DRIFT, but a wholesale fixture regeneration
 // could silently skip the version bump (digests include the version token, so regenerated
 // digests always "match" whatever token is compiled in).  This registry closes that gap:
-// data/system_encoding_versions.txt maps every b2sysenc version ever used to the hash of
+// core/test/data/system_encoding_versions.txt maps every b2sysenc version ever used to the hash of
 // the encoding FUNCTION itself -- the fixture recipes' canonical texts with the version
 // token (the first whitespace-delimited word) stripped.  If the encoder's output changes,
 // the keyspace hash moves, and the only honest fix is to bump the b2sysenc version and
@@ -812,7 +812,7 @@ BOOST_AUTO_TEST_CASE(encoding_version_is_bumped_when_the_encoding_changes)
     auto const keyspace = bertini::detail::Sha256(all).Hex();
 
     auto const registry_path =
-        std::filesystem::path(__FILE__).parent_path() / "data" / "system_encoding_versions.txt";
+        std::filesystem::path(__FILE__).parent_path() / ".." / "data" / "system_encoding_versions.txt";
     auto const registry = bertini::testing::ReadEncodingRegistry(registry_path, 1);   // keyspace only
     bertini::testing::CheckEncodingRegistryShape(registry, "b2sysenc/", current_version, registry_path);
 

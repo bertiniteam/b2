@@ -82,7 +82,6 @@ python/autom4te.cache
 *.bak
 python/temp.py
 core/serialization_basic
-core/test/classes/serialization_basic
 python/conftest.cpp
 *.tar.gz
 python/src/UNKNOWN.egg-info/dependency_links.txt

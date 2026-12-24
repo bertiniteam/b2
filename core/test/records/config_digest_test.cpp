@@ -21,7 +21,7 @@
 
 /**
 \file Tests for config canonical encoding + digests (ADR-0043) and the CROSS-SESSION
-GOLDEN FIXTURE (data/config_digest_fixture.txt).  If a golden digest changes, the
+GOLDEN FIXTURE (core/test/data/config_digest_fixture.txt).  If a golden digest changes, the
 config encoding drifted: bump `b2cfgenc/<n>` and regenerate the fixture in the same
 commit, never silently.
 */
@@ -174,7 +174,7 @@ BOOST_AUTO_TEST_CASE(golden_digests_match_committed_fixture)
     }
 
     auto const fixture_path =
-        std::filesystem::path(__FILE__).parent_path() / "data" / "config_digest_fixture.txt";
+        std::filesystem::path(__FILE__).parent_path() / ".." / "data" / "config_digest_fixture.txt";
 
     std::map<std::string, std::string> expected;
     {
@@ -204,7 +204,7 @@ BOOST_AUTO_TEST_CASE(golden_digests_match_committed_fixture)
 // The golden fixture above catches encoding DRIFT, but a wholesale fixture regeneration
 // could silently skip the version bump (digests include the version token, so regenerated
 // digests always "match" whatever token is compiled in).  This registry closes that gap:
-// data/config_encoding_versions.txt maps every b2cfgenc version ever used to the hash of
+// core/test/data/config_encoding_versions.txt maps every b2cfgenc version ever used to the hash of
 // the encoding FUNCTION itself -- the canonical texts of one recipe per encoder, version
 // header excluded.  If any encoder's output changes, the keyspace hash moves, and the only
 // honest fix is to bump ConfigEncodingVersion and APPEND a new registry line (never edit
@@ -252,7 +252,7 @@ BOOST_AUTO_TEST_CASE(encoding_version_is_bumped_when_the_encoding_changes)
     auto const keyspace = detail::Sha256(all.str()).Hex();
 
     auto const registry_path =
-        std::filesystem::path(__FILE__).parent_path() / "data" / "config_encoding_versions.txt";
+        std::filesystem::path(__FILE__).parent_path() / ".." / "data" / "config_encoding_versions.txt";
     auto const registry = testing::ReadEncodingRegistry(registry_path, 2);   // keyspace, composition
     testing::CheckEncodingRegistryShape(registry, "b2cfgenc/", records::ConfigEncodingVersion,
                                         registry_path);

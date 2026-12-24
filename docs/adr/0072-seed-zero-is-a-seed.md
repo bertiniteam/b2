@@ -38,5 +38,5 @@ or says nothing, expects a fresh seed.
   seed recorded from a library solve replays through a classic input file too.
 - Pinned by `seed_zero_is_an_ordinary_seed`,
   `a_seed_from_entropy_is_reported_and_reproduces_the_run` and
-  `classic_randomseed_zero_draws_from_entropy` (`core/test/classes/seeded_randomness_test.cpp`),
+  `classic_randomseed_zero_draws_from_entropy` (`core/test/records/seeded_randomness_test.cpp`),
   and in Python by `python/test/random/seeding_test.py`, which includes the reproducer from #475.

@@ -30,8 +30,13 @@ variable template, never instantiated, so every suite after it nested inside `ze
   test executable shares (module named for the executable; a trace log per executable and suite;
   recording off), compiled once and linked by `b2_add_test_executable`.  No test source defines
   `BOOST_TEST_MODULE` or a `DYN_LINK` macro; how Boost.Test links comes from the Boost package.
-- **Executables by subsystem.**  `test_classes` became `test_numbers`, `test_intervals`,
-  `test_symbolics`, `test_system`, `test_start_systems`, `test_records`.
+- **Executables by subsystem, each from a folder of its own.**  `test_classes` (`core/test/classes/`)
+  became `test_numbers`, `test_intervals`, `test_symbolics`, `test_system`, `test_start_systems`,
+  `test_records`, from `core/test/numbers/` and so on; what they share is in `core/test/utility/`
+  (`class_globals`, `eval_helper.hpp`), and the digest fixtures and encoding registries, which
+  three executables read, in `core/test/data/`.  A suite holds tests that run together: the 14-s
+  `zero_dim` and `threaded_solve` suites became seven and three by theme, so no suite is longer
+  than its longest test.
 - **A ctest test per top-level suite**, `<executable>/<suite>`, discovered when ctest starts from
   `--list_content=DOT` (`cmake/B2DiscoverTestSuites.cmake`), not listed in CMake.  Discovery runs
   at ctest time rather than build time so that the executables run in the test environment (the
@@ -55,7 +60,7 @@ variable template, never instantiated, so every suite after it nested inside `ze
   the heaviest batch peaks at 2.3 GB at either size.  Off by default locally, where a changed test
   file would recompile its whole batch.  So that files can share a translation unit, **each test
   file's body is in a namespace of its own, `<file>_tests`**; the two files that define globals
-  for others (`class_test.cpp`, `tracking_basics_test.cpp`) and their `extern` declarations stay
+  for others (`test/utility/class_globals.cpp`, `tracking_basics_test.cpp`) and their `extern` declarations stay
   at global scope.
 - **A precompiled header was tried and refused**: with a shared PCH of the heavy headers every
   heavy test file grew by about 6 s, since clang emits in every file the templates the PCH

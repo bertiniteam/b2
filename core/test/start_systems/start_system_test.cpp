@@ -28,7 +28,7 @@
 
 
 
-#include "externs.hpp"
+#include "test/utility/class_globals.hpp"
 
 // This file's helpers and tests, in a namespace of their own so that test files can share a
 // translation unit (unity batches, ADR-0106).

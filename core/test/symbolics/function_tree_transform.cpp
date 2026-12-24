@@ -1,17 +1,17 @@
 //This file is part of Bertini 2.
 //
-//b2/core/test/classes/function_tree_transform.cpp is free software: you can redistribute it and/or modify
+//b2/core/test/symbolics/function_tree_transform.cpp is free software: you can redistribute it and/or modify
 //it under the terms of the GNU General Public License as published by
 //the Free Software Foundation, either version 3 of the License, or
 //(at your option) any later version.
 //
-//b2/core/test/classes/function_tree_transform.cpp is distributed in the hope that it will be useful,
+//b2/core/test/symbolics/function_tree_transform.cpp is distributed in the hope that it will be useful,
 //but WITHOUT ANY WARRANTY; without even the implied warranty of
 //MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 //GNU General Public License for more details.
 //
 //You should have received a copy of the GNU General Public License
-//along with b2/core/test/classes/function_tree_transform.cpp.  If not, see <http://www.gnu.org/licenses/>.
+//along with b2/core/test/symbolics/function_tree_transform.cpp.  If not, see <http://www.gnu.org/licenses/>.
 //
 // Copyright(C) Bertini2 Development Team
 //
@@ -36,8 +36,8 @@
 #include <boost/spirit/include/qi.hpp>
 #include <boost/test/unit_test.hpp>
 
-#include "externs.hpp"
-#include "eval_helper.hpp"
+#include "test/utility/class_globals.hpp"
+#include "test/utility/eval_helper.hpp"
 
 // This file's helpers and tests, in a namespace of their own so that test files can share a
 // translation unit (unity batches, ADR-0106).

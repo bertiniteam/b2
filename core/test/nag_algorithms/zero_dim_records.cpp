@@ -633,7 +633,7 @@ BOOST_AUTO_TEST_CASE(the_settings_text_lists_every_config_the_solve_reads)
     auto const composition_hash = detail::Sha256(composition).Hex();
 
     auto const registry_path = std::filesystem::path(__FILE__).parent_path()
-        / ".." / "classes" / "data" / "config_encoding_versions.txt";
+        / ".." / "data" / "config_encoding_versions.txt";
     auto const registry = testing::ReadEncodingRegistry(registry_path, 2);
     testing::CheckEncodingRegistryShape(registry, "b2cfgenc/", records::ConfigEncodingVersion,
                                         registry_path);

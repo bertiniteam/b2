@@ -36,7 +36,7 @@ single-operand sum).
 #include "bertini2/function_tree/canonical.hpp"
 #include <boost/test/unit_test.hpp>
 
-#include "eval_helper.hpp"
+#include "test/utility/eval_helper.hpp"
 
 // This file's helpers and tests, in a namespace of their own so that test files can share a
 // translation unit (unity batches, ADR-0106).

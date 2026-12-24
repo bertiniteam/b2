@@ -18,7 +18,7 @@ object and its magnitude is an artifact of a normalization nobody chose.  Tellin
 `v` is auxiliary keeps it out of every judgement -- path truncation, the endgame's divergence
 check, finiteness and realness -- without changing anything else about it.
 
-Correctness lives in the C++ tests (``core/test/classes/auxiliary_coordinates_test.cpp`` and the
+Correctness lives in the C++ tests (``core/test/system/auxiliary_coordinates_test.cpp`` and the
 tracker and solver tests beside them); these check that the surface is reachable and behaves as
 documented from Python.
 """

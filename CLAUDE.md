@@ -55,7 +55,7 @@ compiler, the build directory must be recreated -- CMake will not switch compile
 
 Test executables are defined in `core/CMakeLists.txt` (`b2_add_test_executable`), one per
 subsystem: `test_numbers`, `test_intervals`, `test_symbolics`, `test_system`, `test_start_systems`,
-`test_records` (these six were `test_classes`; their sources stay in `core/test/classes/`),
+`test_records` (these six were `test_classes`), each built from its folder of `core/test/`,
 `test_blackbox`, `test_classic`, `test_endgames`, `test_generating`, `test_nag_algorithms`,
 `test_nag_datatypes`, `test_pool`, `test_settings`, `test_tracking_basics`, `test_flint`, and with
 MPI `test_process_groups`.  They share one Boost.Test main and its fixtures
@@ -194,9 +194,9 @@ Rules that follow:
 - **Adding a field to a config struct REQUIRES extending its encoder** (they are
   hand-maintained mirrors, like `serialize`), and an identity-affecting encoder change
   REQUIRES, in the same commit: regenerate the golden digest fixture
-  (`core/test/classes/data/{config,system}_digest_fixture.txt` -- run the test, it prints
+  (`core/test/data/{config,system}_digest_fixture.txt` -- run the test, it prints
   the new digests) and update the version registry
-  (`core/test/classes/data/{config,system}_encoding_versions.txt`).  **At most one encoding
+  (`core/test/data/{config,system}_encoding_versions.txt`).  **At most one encoding
   version per released library version**, so what you do to the registry depends on whether
   its top line has shipped: while a release is unreleased its line is edited **in place**
   (new hash, same token); once it has shipped it is history, and you bump the token and

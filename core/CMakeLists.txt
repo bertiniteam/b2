@@ -948,8 +948,8 @@ if (ENABLE_UNIT_TESTING)
     add_library(b2_test_main OBJECT test/utility/test_main.cpp)
     target_link_libraries(b2_test_main PRIVATE b2_test_support)
 
-    # The globals and precision fixture of the tests of the core classes (test/classes/externs.hpp).
-    add_library(b2_test_class_globals OBJECT test/classes/class_test.cpp)
+    # The globals and precision fixture of the tests of the core classes (test/utility/class_globals.hpp).
+    add_library(b2_test_class_globals OBJECT test/utility/class_globals.cpp)
     target_link_libraries(b2_test_class_globals PRIVATE b2_test_support)
 
     # Labels a suite can carry, as Boost.Test labels in its source; see B2DiscoverTestSuites.cmake.
@@ -999,71 +999,71 @@ endif()
 
     # ---- the executables, one per subsystem ----
 
-    # The core classes, which were one executable, test_classes; each of these links its globals.
+    # The core classes, which were one executable, test_classes; each links their shared globals.
     b2_add_test_executable(test_numbers LINK b2_test_class_globals SOURCES
-        test/classes/boost_multiprecision_test.cpp
-        test/classes/fundamentals_test.cpp
-        test/classes/precision_propagation_test.cpp
-        test/classes/complex_test.cpp
-        test/classes/eigen_test.cpp
-        test/classes/lu_bench_test.cpp
-        test/classes/singular_values_test.cpp
-        test/classes/frobenius_norm_test.cpp
+        test/numbers/boost_multiprecision_test.cpp
+        test/numbers/fundamentals_test.cpp
+        test/numbers/precision_propagation_test.cpp
+        test/numbers/complex_test.cpp
+        test/numbers/eigen_test.cpp
+        test/numbers/lu_bench_test.cpp
+        test/numbers/singular_values_test.cpp
+        test/numbers/frobenius_norm_test.cpp
     )
 
     b2_add_test_executable(test_intervals LINK b2_test_class_globals SOURCES
-        test/classes/interval_dbl_test.cpp
-        test/classes/interval_mp_test.cpp
-        test/classes/interval_dbl_evaluation_test.cpp
-        test/classes/interval_evaluation_test.cpp
-        test/classes/evaluation_precision_test.cpp
+        test/intervals/interval_dbl_test.cpp
+        test/intervals/interval_mp_test.cpp
+        test/intervals/interval_dbl_evaluation_test.cpp
+        test/intervals/interval_evaluation_test.cpp
+        test/intervals/evaluation_precision_test.cpp
     )
 
     b2_add_test_executable(test_symbolics LINK b2_test_class_globals SOURCES
-        test/classes/function_tree_transform.cpp
-        test/classes/structural_hash_test.cpp
-        test/classes/canonical_encoding_test.cpp
-        test/classes/canonical_decoding_test.cpp
-        test/classes/print_dialect_test.cpp
-        test/classes/reintern_test.cpp
-        test/classes/interning_test.cpp
-        test/classes/node_serialization_test.cpp
-        test/classes/eval_expression_test.cpp
-        test/classes/named_expression_test.cpp
+        test/symbolics/function_tree_transform.cpp
+        test/symbolics/structural_hash_test.cpp
+        test/symbolics/canonical_encoding_test.cpp
+        test/symbolics/canonical_decoding_test.cpp
+        test/symbolics/print_dialect_test.cpp
+        test/symbolics/reintern_test.cpp
+        test/symbolics/interning_test.cpp
+        test/symbolics/node_serialization_test.cpp
+        test/symbolics/eval_expression_test.cpp
+        test/symbolics/named_expression_test.cpp
     )
 
     b2_add_test_executable(test_system LINK b2_test_class_globals SOURCES
-        test/classes/system_test.cpp
-        test/classes/system_identity_test.cpp
-        test/classes/slp_test.cpp
-        test/classes/slp_intern_test.cpp
-        test/classes/homogenization_test.cpp
-        test/classes/patch_test.cpp
-        test/classes/slice_test.cpp
-        test/classes/auxiliary_coordinates_test.cpp
-        test/classes/system_printing_test.cpp
+        test/system/system_test.cpp
+        test/system/system_identity_test.cpp
+        test/system/slp_test.cpp
+        test/system/slp_intern_test.cpp
+        test/system/homogenization_test.cpp
+        test/system/patch_test.cpp
+        test/system/slice_test.cpp
+        test/system/auxiliary_coordinates_test.cpp
+        test/system/system_printing_test.cpp
     )
 
     b2_add_test_executable(test_start_systems LINK b2_test_class_globals SOURCES
-        test/classes/start_system_test.cpp
-        test/classes/start_system_interop_test.cpp
-        test/classes/m_hom_start_system.cpp
-        test/classes/products_of_linears_block_test.cpp
-        test/classes/linear_forms_block_test.cpp
-        test/classes/blend_block_test.cpp
-        test/classes/randomization_block_test.cpp
-        test/classes/moving_homotopy_test.cpp
-        test/classes/path_substitution_test.cpp
-        test/classes/system_blocks_test.cpp
-        test/classes/degrees_test.cpp
+        test/start_systems/start_system_test.cpp
+        test/start_systems/start_system_interop_test.cpp
+        test/start_systems/m_hom_start_system.cpp
+        test/start_systems/products_of_linears_block_test.cpp
+        test/start_systems/linear_forms_block_test.cpp
+        test/start_systems/blend_block_test.cpp
+        test/start_systems/randomization_block_test.cpp
+        test/start_systems/moving_homotopy_test.cpp
+        test/start_systems/path_substitution_test.cpp
+        test/start_systems/system_blocks_test.cpp
+        test/start_systems/degrees_test.cpp
     )
 
     b2_add_test_executable(test_records LINK b2_test_class_globals SOURCES
-        test/classes/sha256_test.cpp
-        test/classes/config_digest_test.cpp
-        test/classes/encoding_registry_test.cpp
-        test/classes/seeded_randomness_test.cpp
-        test/classes/output_directory_test.cpp
+        test/records/sha256_test.cpp
+        test/records/config_digest_test.cpp
+        test/records/encoding_registry_test.cpp
+        test/records/seeded_randomness_test.cpp
+        test/records/output_directory_test.cpp
     )
 
     b2_add_test_executable(test_blackbox SOURCES

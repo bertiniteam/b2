@@ -125,10 +125,10 @@ a second archive — would share with it. Therefore:
 - Identical compiled Programs are shared process-wide (memory win under parallel tracking), and
   loaded artifacts unify with live ones instead of forking the intern universe.
 - The digest is only as stable as the encoding spec; the golden-digest fixture test
-  (`core/test/classes/data/system_digest_fixture.txt`) fails loudly on any drift, and the versioned
+  (`core/test/data/system_digest_fixture.txt`) fails loudly on any drift, and the versioned
   header turns an intentional spec change into a new keyspace rather than silent corruption.  The
   bump itself is also under test: the append-only version registry
-  (`core/test/classes/data/system_encoding_versions.txt`) maps every `b2sysenc` version ever used to
+  (`core/test/data/system_encoding_versions.txt`) maps every `b2sysenc` version ever used to
   a hash of the fixture recipes' encoding texts (version token excluded), so regenerating the
   fixture without bumping the version fails the registry test.
 - Sealing is opt-in: existing mutable workflows are untouched, and factory outputs

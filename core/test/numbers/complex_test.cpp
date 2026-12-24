@@ -27,7 +27,7 @@
 #include "bertini2/eigen_extensions.hpp"
 #include <Eigen/Dense>
 
-#include "externs.hpp"
+#include "test/utility/class_globals.hpp"
 
 // This file's helpers and tests, in a namespace of their own so that test files can share a
 // translation unit (unity batches, ADR-0106).

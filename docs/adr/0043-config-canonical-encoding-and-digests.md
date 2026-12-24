@@ -57,7 +57,7 @@ Deliberate exclusions:
 
 - Any solver's full settings reduce to one stable digest — the config half of ask
   identity — pinned by the golden fixture
-  `core/test/classes/data/config_digest_fixture.txt` (eight recipes; drift fails
+  `core/test/data/config_digest_fixture.txt` (eight recipes; drift fails
   loudly with bump-the-version instructions).  The bump itself is also under test: the
   version registry `config_encoding_versions.txt` maps every `b2cfgenc`
   version ever used to a hash of the encoding function's output (one recipe per

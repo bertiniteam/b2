@@ -13,7 +13,7 @@ short-circuit when handed the value they already hold, so neither could repair i
     RuntimeError: variable_values and SLP must be of same precision.
                   respective precisions: 30 16
 
-Mirrors the C++ suite in core/test/classes/precision_propagation_test.cpp.
+Mirrors the C++ suite in core/test/numbers/precision_propagation_test.cpp.
 """
 
 import numpy as np

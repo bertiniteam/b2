@@ -44,8 +44,8 @@
 
 
 
-#include "externs.hpp"
-#include "eval_helper.hpp"
+#include "test/utility/class_globals.hpp"
+#include "test/utility/eval_helper.hpp"
 
 // This file's helpers and tests, in a namespace of their own so that test files can share a
 // translation unit (unity batches, ADR-0106).
