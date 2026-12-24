@@ -36,6 +36,7 @@ no new link component is required on any platform.
 #include <atomic>
 #include <cerrno>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -44,6 +45,7 @@ no new link component is required on any platform.
 #include <sstream>
 #include <stdexcept>
 #include <system_error>
+#include <thread>
 
 #ifdef _WIN32
 #include <process.h>
@@ -290,6 +292,51 @@ that is the complete provenance of any point recorded here.
 #endif
     }
 
+#ifdef _WIN32
+    // How long a definition's writer keeps trying to rename its finished temporary into place
+    // while nothing is there yet.  On Windows a file just closed can be held for a moment by
+    // another program (a virus scanner, the search indexer), and a rename of it then fails;
+    // POSIX has no such state.  Retrying is for that moment only, so the window is short
+    // beside any solve that writes a definition, and long beside a scan of one file.
+    constexpr auto kWindowsRenameRetryWindow = std::chrono::seconds(2);
+#endif
+
+    // Move a writer's finished temporary to `target`, never replacing a file already there.
+    // Returns false when `target` holds a file afterwards that this call did not put there:
+    // for a content-addressed definition, the same bytes, stored by another writer.
+    bool RenameIntoPlace(std::filesystem::path const& tmp, std::filesystem::path const& target)
+    {
+        std::error_code ec;
+#ifdef _WIN32
+        // Never replace a definition that is there: while Windows swaps the file, a reader
+        // finds it missing or locked.  _wrename refuses an existing target, where
+        // filesystem::rename replaces it.  It reports a refusal and a held file with the same
+        // errno, so whether the target exists tells them apart.
+        auto const deadline = std::chrono::steady_clock::now() + kWindowsRenameRetryWindow;
+        auto pause = std::chrono::milliseconds(1);
+        while (::_wrename(tmp.c_str(), target.c_str()) != 0)
+        {
+            ec = std::error_code(errno, std::generic_category());
+            if (std::filesystem::exists(target) || std::chrono::steady_clock::now() >= deadline)
+                break;
+            std::this_thread::sleep_for(pause);
+            pause = std::min(pause * 2, std::chrono::milliseconds(100));
+            ec.clear();
+        }
+#else
+        std::filesystem::rename(tmp, target, ec);   // atomic, for a reader of the old file too
+#endif
+        if (!ec)
+            return true;
+        std::error_code ignored;
+        std::filesystem::remove(tmp, ignored);
+        // losing the race to an equal definition is success: the same bytes are in place
+        if (std::filesystem::exists(target))
+            return false;
+        throw std::filesystem::filesystem_error("OutputDirectory: cannot store a definition",
+                                                tmp, target, ec);
+    }
+
 } // unnamed namespace
 
 
@@ -516,7 +563,15 @@ std::string OutputDirectory::PutDefinition(std::string const& content, std::stri
     char const* const ext = (!content.empty() && content.front() == '{') ? ".json" : ".txt";
     auto path = DefinitionPath(kind, id, label);
     path += ext;
-    std::filesystem::create_directories(path.parent_path());
+    {
+        // writers of definitions in one new shard create it at the same moment: one of them
+        // makes it, and for the others it is simply there
+        std::error_code ec;
+        std::filesystem::create_directories(path.parent_path(), ec);
+        if (ec && !std::filesystem::is_directory(path.parent_path()))
+            throw std::filesystem::filesystem_error("OutputDirectory: cannot make a definitions folder",
+                                                    path.parent_path(), ec);
+    }
     // the temporary's name is this writer's alone: with a shared one, two writers of the same
     // definition wrote into one file, and whichever renamed second found it gone and threw
     static std::atomic<unsigned long> writes{0};
@@ -525,24 +580,15 @@ std::string OutputDirectory::PutDefinition(std::string const& content, std::stri
     {
         std::ofstream out(tmp, std::ios::binary);
         out.write(content.data(), static_cast<std::streamsize>(content.size()));
+        out.close();
+        if (!out)
+        {
+            std::error_code ignored;
+            std::filesystem::remove(tmp, ignored);
+            throw Error("OutputDirectory: cannot write the definition file " + tmp.string());
+        }
     }
-    std::error_code ec;
-#ifdef _WIN32
-    // Never replace a definition that is there: while Windows swaps the file, a reader finds it
-    // missing or locked.  _wrename refuses an existing target, where filesystem::rename replaces it.
-    if (::_wrename(tmp.c_str(), path.c_str()) != 0)
-        ec = std::error_code(errno, std::generic_category());
-#else
-    std::filesystem::rename(tmp, path, ec);   // atomic, for a reader of the old file too
-#endif
-    if (ec)
-    {
-        std::error_code ignored;
-        std::filesystem::remove(tmp, ignored);
-        // losing the race to an equal definition is success: the same bytes are in place
-        if (!std::filesystem::exists(path))
-            throw std::filesystem::filesystem_error("OutputDirectory: cannot store a definition", path, ec);
-    }
+    RenameIntoPlace(tmp, path);
     return id;
 }
 
