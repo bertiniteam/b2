@@ -101,7 +101,7 @@ def _solve(resolve_attempts, predictor=pb.Predictor.Euler, step=COARSE_STEP, tol
     report = solver.endgame_boundary_metadata()
     roots = sorted({round(complex(v[0]).real, 3)
                     for v in solver.all_solutions() if len(v) > 0})
-    return report, roots, solver.solution_metadata()
+    return report, roots, solver.path_metadata()
 
 
 def test_crossing_is_detected_then_resolved():

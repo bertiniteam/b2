@@ -161,7 +161,7 @@ set(detail_headers
     include/bertini2/records/load_system.hpp
     include/bertini2/records/refinement_recording.hpp
     include/bertini2/records/draw_functions.hpp
-    include/bertini2/records/solution_metadata_json.hpp
+    include/bertini2/records/path_metadata_json.hpp
 )
 
 set(function_tree_headers

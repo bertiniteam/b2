@@ -46,7 +46,7 @@ namespace bertini{
 
         \tparam RealT The real number type.
         \tparam ComplexT The complex number type.
-        \tparam MetaDataType The per-solution metadata type carried in the boundary data.
+        \tparam MetaDataType The per-path metadata type carried in the boundary data.
         */
         template<typename RealT, typename ComplexT, typename MetaDataType>
         struct MidpathChecker : public detail::Configured<MidPathConfig>

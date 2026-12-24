@@ -138,7 +138,7 @@ def report():
     print('arcsin(1/2)           :', round(float(np.arcsin(0.5)), 12))
 
     solver, _ = track(1, (0, 1))
-    print('sin(x) = 1 cycle numbers:', [m.cycle_number for m in solver.solution_metadata()])
+    print('sin(x) = 1 cycle numbers:', [m.cycle_number for m in solver.path_metadata()])
     print('pi/2                    :', round(float(np.pi / 2), 12))
 
 

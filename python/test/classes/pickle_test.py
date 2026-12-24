@@ -20,7 +20,7 @@ What is pickleable, and how:
     ``to_dict``/``from_dict`` enhancement (``config.py``);
   * Boost.Python enums (``SuccessCode``, ``Predictor``, ...) -- via a ``copyreg`` registration that
     reconstructs the member from its int value (their built-in ``__reduce_ex__`` is broken);
-  * result metadata (``SolutionMetaData*``) -- enhanced like a config, and now round-trips because
+  * result metadata (``PathMetaData*``) -- enhanced like a config, and now round-trips because
     its enum fields (e.g. ``endgame_success_code``) are pickleable.
 
 (System pickling lives in ``clone_concatenate_test.py``, next to the clone serialization tests.)
@@ -95,10 +95,10 @@ def test_config_struct_round_trips(cls):
 # ----------------------------- result metadata -----------------------------
 
 @pytest.mark.parametrize("cls", [
-    pb.nag_algorithm.SolutionMetaDataDoublePrec,
-    pb.nag_algorithm.SolutionMetaDataMultiPrec,
+    pb.nag_algorithm.PathMetaDataDoublePrec,
+    pb.nag_algorithm.PathMetaDataMultiPrec,
 ])
-def test_solution_metadata_round_trips_including_enum_field(cls):
+def test_path_metadata_round_trips_including_enum_field(cls):
     m = cls()
     m.endgame_success_code = pb.SuccessCode.GoingToInfinity
     m.condition_number = 12.5

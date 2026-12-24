@@ -233,7 +233,7 @@ def _reconstruct_from_json(cls, text):
 
 def _writes_itself_exactly(cls):
     """Whether the class has its own exact text form (``to_json`` / ``from_json``), as a
-    solution's metadata does (#521).  Such a class pickles and copies through it: the
+    path's metadata does (#521).  Such a class pickles and copies through it: the
     writable-field dict misses its read-only fields (a metadata's singular values and the
     point a failed path stopped at), so a pickle through the dict silently dropped them."""
     return callable(getattr(cls, 'to_json', None)) and callable(getattr(cls, 'from_json', None))
@@ -347,7 +347,7 @@ def _enable_enum_pickling(cls):
     """Make a Boost.Python enum picklable (its built-in ``__reduce_ex__`` is broken).
 
     Registered via ``copyreg`` so the pickler reconstructs the member from its int value; this also
-    lets structs that *contain* enum fields (e.g. ``SolutionMetaData.endgame_success_code``) round-trip.
+    lets structs that *contain* enum fields (e.g. ``PathMetaData.endgame_success_code``) round-trip.
     """
     copyreg.pickle(cls, _reduce_enum)
     return cls

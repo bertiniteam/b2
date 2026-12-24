@@ -14,7 +14,7 @@ Run it::
     BERTINI_NUM_THREADS=4 mpirun -n 3 --bind-to none python solve_cyclic.py --n 6   # 2 workers x 4 threads
 
 Only rank 0 prints; it checks the distinct finite-solution count -- taken from the solver's own
-solution metadata -- against the known cyclic-n value.
+path metadata -- against the known cyclic-n value.
 """
 
 import argparse

@@ -84,7 +84,7 @@ I know this example is contrived, but it's the simplest possible to illustrate w
        solver = pb.nag_algorithm.ZeroDimSolver(s)
        solver.update(endpoint_finite_threshold=10)
        solver.solve()
-       md = solver.solution_metadata()
+       md = solver.path_metadata()
        return sum(1 for m in md if m.is_finite), sum(1 for m in md if m.is_real)
 
    print(solve_it(auxiliary=False))

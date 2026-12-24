@@ -97,7 +97,7 @@ Pandas dataframes
 
 For bookkeeping across a whole solve -- or many solves -- ``to_dataframe()`` returns the solve as a
 :mod:`pandas` DataFrame: **one row per solution**, with a column per coordinate (``x0``, ``x1``,
-...) followed by every field of the per-solution metadata (``is_finite``, ``is_real``,
+...) followed by every field of the per-path metadata (``is_finite``, ``is_real``,
 ``is_singular``, ``multiplicity``, ``condition_number``, ``endgame_success_code``, ...).  Each category
 is then a one-line filter on the frame, and you have the metadata right alongside the points::
 
@@ -120,7 +120,7 @@ Each solution comes with its metadata -- its accuracy, condition number, cycle n
 
     import pickle
 
-    metadata = solver.solution_metadata()[0]
+    metadata = solver.path_metadata()[0]
     text = metadata.to_json()
     metadata_loaded = type(metadata).from_json(text)
     assert metadata_loaded.to_json() == text

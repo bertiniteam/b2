@@ -184,7 +184,7 @@ Seen SolveAndSee(unsigned num_threads)
     zd.Solve();
 
     Seen seen;
-    auto const& md = zd.SolutionMetadata();
+    auto const& md = zd.PathMetadata();
     for (std::size_t i = 0; i < md.size(); ++i)
     {
         auto const path = zd.Path(i);

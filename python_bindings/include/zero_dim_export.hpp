@@ -36,7 +36,7 @@
 
 #include <bertini2/endgames.hpp>
 #include <bertini2/nag_algorithms/zero_dim_solve.hpp>
-#include <bertini2/records/solution_metadata_json.hpp>
+#include <bertini2/records/path_metadata_json.hpp>
 #include <bertini2/nag_algorithms/events.hpp>
 #include <bertini2/system/start_systems.hpp>
 #include <bertini2/blackbox/config.hpp>   // blackbox::type::Start (start-system selector enum)
@@ -73,9 +73,9 @@ void ExportZDAMP();
 
 // Template helpers — in header so zero_dim_configs_export.cpp can instantiate them.
 template<typename NumT>
-void ExposeSolutionMetaData(std::string const& class_name){
+void ExposePathMetaData(std::string const& class_name){
     using namespace bertini::algorithm;
-    using MDT = SolutionMetaData<NumT>;
+    using MDT = PathMetaData<NumT>;
     class_<MDT>(class_name.c_str(),init<>())
     .def_readwrite("path_index",&MDT::path_index,
         "The path's index: the position of its start point, and of its endpoint in "
@@ -87,7 +87,7 @@ void ExposeSolutionMetaData(std::string const& class_name){
         +[](MDT const&) -> std::size_t
         {
             PyErr_SetString(PyExc_RuntimeError,
-                "SolutionMetaData.solution_index was retired in bertini 5.0.  It always equaled "
+                "PathMetaData.solution_index was retired in bertini 5.0.  It always equaled "
                 "path_index, which is the position of the path's endpoint in all_solutions(); it "
                 "was never a position in solutions() or the other filtered lists.  Read "
                 "path_index, or use solver.paths[i].solution.");
@@ -183,7 +183,7 @@ void ExposeSolutionMetaData(std::string const& class_name){
         +[](MDT const&) -> double
         {
             PyErr_SetString(PyExc_RuntimeError,
-                "SolutionMetaData.accuracy_estimate was retired in bertini 4.0, because its name "
+                "PathMetaData.accuracy_estimate was retired in bertini 4.0, because its name "
                 "did not say which coordinates it was in.  For the value it held, read "
                 "accuracy_estimate_internal_coords (the solver's homogenized, patched "
                 "coordinates; what final_tolerance is compared with).  For the absolute error in "
@@ -212,7 +212,7 @@ void ExposeSolutionMetaData(std::string const& class_name){
         +[](MDT const&) -> unsigned
         {
             PyErr_SetString(PyExc_RuntimeError,
-                "SolutionMetaData.cycle_num was retired in bertini 5.0.  Read cycle_number, "
+                "PathMetaData.cycle_num was retired in bertini 5.0.  Read cycle_number, "
                 "which is None (not 0) for a path whose endgame estimated no cycle number.");
             boost::python::throw_error_already_set();
             return 0;
@@ -265,11 +265,11 @@ void ExposeSolutionMetaData(std::string const& class_name){
     .def_readwrite("error_message",&MDT::error_message,
         "The message of the numerical error (an overflow, say) that ended this path.  Empty unless "
         "one of its success codes is NumericalError.")
-    .def("to_json", +[](MDT const& m){ return records::SolutionMetaDataToJson(m); },
+    .def("to_json", +[](MDT const& m){ return records::PathMetaDataToJson(m); },
         "The metadata as exact JSON text, format b2meta/1: every field, doubles as exact decimals, "
         "multiprecision values at their own precision, success codes by name.  from_json reads it "
         "back equal in every field.")
-    .def("from_json", +[](std::string const& text){ return records::SolutionMetaDataFromJson<NumT>(text); },
+    .def("from_json", +[](std::string const& text){ return records::PathMetaDataFromJson<NumT>(text); },
         (arg("text")),
         "The metadata a to_json text describes.  Raises ValueError if the text is not b2meta/1 "
         "metadata of this numeric type.")
@@ -546,7 +546,7 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
         (boost::python::arg("self"), boost::python::arg("path_index")),
         "How many attempts at this path have observers stored.")
     .def("_num_paths",
-        +[](AlgoT const& self) -> std::size_t { return self.SolutionMetadata().size(); },
+        +[](AlgoT const& self) -> std::size_t { return self.PathMetadata().size(); },
         "How many paths the last solve had.")
     .def("_path_solution",
         +[](AlgoT const& self, std::size_t path_index, bool user_coords)
@@ -649,12 +649,16 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
             return out;
         },
         (boost::python::arg("self"), boost::python::arg("user_coords") = true),
-        "the solutions AT INFINITY: endpoints not classified finite (is_finite is False).  these are the paths the endgame resolved as diverging -- its GoingToInfinity / SecurityMaxNormReached verdict, or a successful endpoint whose dehomogenized infinity norm exceeds endpoint_finite_threshold.  the complement of finite_solutions within all_solutions.  NOTE a path that FAILED before the endgame also has is_finite False (its point is not a real solution at infinity); inspect solution_metadata()/report() to tell a true divergence from a tracking failure.")
+        "the solutions AT INFINITY: endpoints not classified finite (is_finite is False).  these are the paths the endgame resolved as diverging -- its GoingToInfinity / SecurityMaxNormReached verdict, or a successful endpoint whose dehomogenized infinity norm exceeds endpoint_finite_threshold.  the complement of finite_solutions within all_solutions.  NOTE a path that FAILED before the endgame also has is_finite False (its point is not a real solution at infinity); inspect path_metadata()/report() to tell a true divergence from a tracking failure.")
     .def("target_system",
         +[](AlgoT& self) -> decltype(self.TargetSystem()) { return self.TargetSystem(); },
         return_internal_reference<>(),
         "get the prepared target system: the homogenized, auto-patched clone of the system you supplied.  its patch is the one internal-coordinate solutions lie on; use its dehomogenize_point/homogenize_point/variable_ordering to move between representations.")
-    .def("solution_metadata", &AlgoT::SolutionMetadata, return_internal_reference<>(), "get the metadata for the solutions at the target time")
+    .def("path_metadata", &AlgoT::PathMetadata, return_internal_reference<>(),
+        "The metadata of every path of the last solve, one entry per path in path order: where the "
+        "path got to, how its endgame ended, and what is known about its endpoint.  Entry i is "
+        "solver.paths[i].metadata, and its endpoint is all_solutions()[i].  Its fields are listed in "
+        "bertini.nag_algorithm.PATH_METADATA_FIELDS.")
     .def("metadata_for",
         // point taken BY VALUE (a copy from numpy) -- no writable Eigen::Ref, so the ADR-0001
         // adjacent-scalar hazard does not apply.  tol defaults to a sentinel (<= 0): when the caller
@@ -677,7 +681,7 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
         (boost::python::arg("self"), boost::python::arg("point"), boost::python::arg("tol") = -1.0,
          boost::python::arg("coincident") = false, boost::python::arg("user_coords") = true,
          boost::python::arg("representatives_only") = true),
-        "the SolutionMetaData for the solution matching `point` (issue #302).  Matches by the infinity-norm "
+        "the PathMetaData for the solution matching `point` (issue #302).  Matches by the infinity-norm "
         "tolerance `tol` (see is_distinct_up_to) against the multiplicity REPRESENTATIVES -- one candidate per "
         "distinct solution.  tol is OPTIONAL: omit it (or pass a non-positive value) to use "
         "default_point_match_tolerance() (the solver's final_tolerance).  Because representatives are at least "

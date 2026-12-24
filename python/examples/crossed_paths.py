@@ -68,7 +68,7 @@ def solve(seed, resolve_attempts, tol=1e-4):
     solver.solve()
 
     report = solver.endgame_boundary_metadata()
-    finite = [m for m in solver.solution_metadata()
+    finite = [m for m in solver.path_metadata()
               if int(m.endgame_success_code) == OK and m.is_finite]
     distinct = round(sum(1.0 / m.multiplicity for m in finite))
     return report, distinct

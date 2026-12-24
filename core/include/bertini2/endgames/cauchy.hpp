@@ -335,7 +335,7 @@ public:
     {
         // In the adaptive-numeric-type endgame the latest time may live in the complex_dbl slot (the
         // fast lane), with the BCT slot empty.  Dispatch on which slot actually holds data, so this is
-        // correct both during the run (observer events) and after it (solution metadata), regardless of
+        // correct both during the run (observer events) and after it (path metadata), regardless of
         // the adaptive_numeric_type_active_ flag.  Fixed precision compiles to the original BCT read.
         if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
         {

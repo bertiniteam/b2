@@ -107,7 +107,7 @@ def test_the_events_every_solve_emits_are_heard_by_name(mptype, endgame):
         assert count('endgame', getattr(endgame_events, name)) > 0, name
     # one run of the endgame for each path that reached it, and no more than one ending each
     runs = count('endgame', endgame_events.Initializing)
-    reached = sum(m.pre_endgame_success_code == pb.SuccessCode.Success for m in solver.solution_metadata())
+    reached = sum(m.pre_endgame_success_code == pb.SuccessCode.Success for m in solver.path_metadata())
     assert runs == reached
     assert count('endgame', endgame_events.Converged) <= runs
     if endgame == 'cauchy':

@@ -134,7 +134,7 @@ namespace bertini{
                 "Wall-clock budget for EACH path, in seconds; 0 (the default) means none.  A path that "
                 "has not finished when its budget runs out is abandoned between steps with "
                 // double backticks, not bare names: a metadata field resolves to BOTH
-                // SolutionMetaDataDoublePrec and SolutionMetaDataMultiPrec, and an ambiguous
+                // PathMetaDataDoublePrec and PathMetaDataMultiPrec, and an ambiguous
                 // cross-reference is a warning, which the docs build treats as an error.
                 "SuccessCode.WallClockLimitReached, stamped with where it got to "
                 "(``latest_path_point``, ``final_time_used``, the step counts), and recorded with "
@@ -186,8 +186,8 @@ namespace bertini{
             .def_readwrite("elapsed_time",&AlgorithmMetaData::elapsed_time)
             ;
 
-            ExposeSolutionMetaData<complex_mp>("SolutionMetaDataMultiPrec");
-            ExposeSolutionMetaData<complex_dbl>("SolutionMetaDataDoublePrec");
+            ExposePathMetaData<complex_mp>("PathMetaDataMultiPrec");
+            ExposePathMetaData<complex_dbl>("PathMetaDataDoublePrec");
 
             ExposeEndgameBoundaryMetaData<complex_mp>("EndgameBoundaryMetaDataMultiPrec");
             ExposeEndgameBoundaryMetaData<complex_dbl>("EndgameBoundaryMetaDataDoublePrec");

@@ -71,9 +71,9 @@ def test_a_numerical_error_fails_its_path_and_the_solve_goes_on(num_threads):
     solver = _one_target_value_overflows(num_threads)
     solver.solve(show_progress=False)
 
-    assert [m.endgame_success_code for m in solver.solution_metadata()] \
+    assert [m.endgame_success_code for m in solver.path_metadata()] \
         == [Code.Success, Code.NumericalError, Code.Success]
-    messages = [m.error_message for m in solver.solution_metadata()]
+    messages = [m.error_message for m in solver.path_metadata()]
     assert messages[0] == messages[2] == ''
     assert 'verflow' in messages[1]
     assert [len(s) for s in solver.all_solutions()] == [1, 0, 1]
@@ -95,8 +95,8 @@ def test_a_numerical_error_is_recorded_and_recalled(tmp_path):
     again.solve(show_progress=False)
 
     assert again.num_paths_recalled() == 3
-    message = list(again.solution_metadata())[1].error_message
-    assert message and message == list(first.solution_metadata())[1].error_message
+    message = list(again.path_metadata())[1].error_message
+    assert message and message == list(first.path_metadata())[1].error_message
 
 
 @pytest.mark.parametrize('num_threads', THREADS)
@@ -120,7 +120,7 @@ def test_finished_paths_are_kept_when_an_observer_raises(num_threads):
     with pytest.raises(ValueError, match='stop here'):
         solver.solve(show_progress=False)
 
-    metadata = list(solver.solution_metadata())
+    metadata = list(solver.path_metadata())
     assert all(m.endgame_success_code == Code.Success for m in metadata[:4])
     assert metadata[4].pre_endgame_success_code == Code.ExternallyTerminated
     assert len(solver.finite_solutions()) >= 4
@@ -175,12 +175,12 @@ def test_a_solve_refuses_observers_on_its_own_tracker_and_endgame(num_threads, w
     member.add_observer(observer)
     with pytest.raises(pb.InvalidOperation, match="this solver's {} has observers attached.*observe_paths".format(which[4:])):
         solver.solve(show_progress=False)
-    assert all(m.pre_endgame_success_code == Code.NeverStarted for m in solver.solution_metadata()) \
-        or len(solver.solution_metadata()) == 0     # no path ran
+    assert all(m.pre_endgame_success_code == Code.NeverStarted for m in solver.path_metadata()) \
+        or len(solver.path_metadata()) == 0     # no path ran
 
     member.remove_observer(observer)
     solver.solve(show_progress=False)
-    assert all(m.endgame_success_code == Code.Success for m in solver.solution_metadata())
+    assert all(m.endgame_success_code == Code.Success for m in solver.path_metadata())
 
 
 class _TrackerRaises(pb.tracking.observers.amp.CustomObserver):

@@ -1,17 +1,17 @@
 //This file is part of Bertini 2.
 //
-//solution_metadata_json.hpp is free software: you can redistribute it and/or modify
+//path_metadata_json.hpp is free software: you can redistribute it and/or modify
 //it under the terms of the GNU General Public License as published by
 //the Free Software Foundation, either version 3 of the License, or
 //(at your option) any later version.
 //
-//solution_metadata_json.hpp is distributed in the hope that it will be useful,
+//path_metadata_json.hpp is distributed in the hope that it will be useful,
 //but WITHOUT ANY WARRANTY; without even the implied warranty of
 //MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 //GNU General Public License for more details.
 //
 //You should have received a copy of the GNU General Public License
-//along with solution_metadata_json.hpp.  If not, see <http://www.gnu.org/licenses/>.
+//along with path_metadata_json.hpp.  If not, see <http://www.gnu.org/licenses/>.
 //
 // Copyright(C) Bertini2 Development Team
 //
@@ -20,11 +20,11 @@
 // additional terms in the b2/licenses/ directory.
 
 /**
-\file solution_metadata_json.hpp
+\file path_metadata_json.hpp
 
-\brief A solution's metadata as exact JSON, and back (bertiniteam/b2#521).
+\brief A path's metadata as exact JSON, and back (bertiniteam/b2#521).
 
-Every field of algorithm::SolutionMetaData is written, with the scalar encodings of the track
+Every field of algorithm::PathMetaData is written, with the scalar encodings of the track
 records (solver_recording.hpp): a double as its exact decimal, a multiprecision value as
 full-precision decimal with its precision, a success code by its fixed name.  Reading the text
 back gives metadata equal to the written one in every field, path_time_seconds included, so a
@@ -46,8 +46,8 @@ format, `b2meta/1`, and its numeric type, and a reader refuses any other.
 namespace bertini {
 namespace records {
 
-/// \brief The format a solution's metadata is written in; a new encoding is a new version.
-constexpr char SolutionMetaDataFormat[] = "b2meta/1";
+/// \brief The format a path's metadata is written in; a new encoding is a new version.
+constexpr char PathMetaDataFormat[] = "b2meta/1";
 
 /**
 \brief The success code a CanonicalName names.
@@ -87,15 +87,15 @@ template <>
 inline std::string NumericTypeName<complex_mp>() { return "multiprecision"; }
 
 /**
-\brief A solution's metadata as a JSON object: every field, exactly.
+\brief A path's metadata as a JSON object: every field, exactly.
 \param m The metadata.
 \return The object, beginning with its format and numeric type.
 */
 template <typename ComplexT>
-boost::json::object EncodeSolutionMetaData(algorithm::SolutionMetaData<ComplexT> const& m)
+boost::json::object EncodePathMetaData(algorithm::PathMetaData<ComplexT> const& m)
 {
     boost::json::object out;
-    out["format"] = SolutionMetaDataFormat;
+    out["format"] = PathMetaDataFormat;
     out["numeric_type"] = NumericTypeName<ComplexT>();
     out["path_index"] = static_cast<std::uint64_t>(m.path_index);
     out["precision_changed"] = m.precision_changed;
@@ -140,29 +140,29 @@ boost::json::object EncodeSolutionMetaData(algorithm::SolutionMetaData<ComplexT>
 }
 
 /**
-\brief The metadata an EncodeSolutionMetaData object describes.
+\brief The metadata an EncodePathMetaData object describes.
 \param in The object.
 \return The metadata, equal to the encoded one in every field.
 \throws std::invalid_argument if the object is of another format or numeric type, or lacks a
 field or holds one of the wrong kind.
 */
 template <typename ComplexT>
-algorithm::SolutionMetaData<ComplexT> DecodeSolutionMetaData(boost::json::object const& in)
+algorithm::PathMetaData<ComplexT> DecodePathMetaData(boost::json::object const& in)
 {
     auto const* format = in.if_contains("format");
-    if (!format || !format->is_string() || format->as_string() != SolutionMetaDataFormat)
-        throw ParseError(std::string("not a ") + SolutionMetaDataFormat
-                                    + " solution metadata object");
+    if (!format || !format->is_string() || format->as_string() != PathMetaDataFormat)
+        throw ParseError(std::string("not a ") + PathMetaDataFormat
+                                    + " path metadata object");
     auto const* numeric = in.if_contains("numeric_type");
     if (!numeric || !numeric->is_string() || numeric->as_string() != NumericTypeName<ComplexT>())
-        throw ParseError(std::string("solution metadata of another numeric type; this "
+        throw ParseError(std::string("path metadata of another numeric type; this "
                                                 "reader reads ") + NumericTypeName<ComplexT>());
 
     auto field = [&in](char const* name) -> boost::json::value const& {
         auto const* v = in.if_contains(name);
         if (!v)
-            throw ParseError(std::string(SolutionMetaDataFormat)
-                                        + " solution metadata lacks the field " + name);
+            throw ParseError(std::string(PathMetaDataFormat)
+                                        + " path metadata lacks the field " + name);
         return *v;
     };
     auto number = [&field](char const* name) {
@@ -171,7 +171,7 @@ algorithm::SolutionMetaData<ComplexT> DecodeSolutionMetaData(boost::json::object
     auto text = [&field](char const* name) { return std::string(field(name).as_string()); };
     auto real = [&text](char const* name) { return DoubleFromText(text(name)); };
 
-    algorithm::SolutionMetaData<ComplexT> m;
+    algorithm::PathMetaData<ComplexT> m;
     try
     {
         m.path_index = number("path_index");
@@ -221,39 +221,39 @@ algorithm::SolutionMetaData<ComplexT> DecodeSolutionMetaData(boost::json::object
     catch (std::exception const& e)
     {
         // boost::json's accessors throw system_error for a value of the wrong kind
-        throw ParseError(std::string(SolutionMetaDataFormat)
-                                    + " solution metadata has a field of the wrong kind: " + e.what());
+        throw ParseError(std::string(PathMetaDataFormat)
+                                    + " path metadata has a field of the wrong kind: " + e.what());
     }
     return m;
 }
 
 /**
-\brief A solution's metadata as JSON text.
+\brief A path's metadata as JSON text.
 \param m The metadata.
-\return The text of EncodeSolutionMetaData's object.
+\return The text of EncodePathMetaData's object.
 */
 template <typename ComplexT>
-std::string SolutionMetaDataToJson(algorithm::SolutionMetaData<ComplexT> const& m)
+std::string PathMetaDataToJson(algorithm::PathMetaData<ComplexT> const& m)
 {
-    return boost::json::serialize(EncodeSolutionMetaData(m));
+    return boost::json::serialize(EncodePathMetaData(m));
 }
 
 /**
-\brief The metadata a SolutionMetaDataToJson text describes.
+\brief The metadata a PathMetaDataToJson text describes.
 \param text The text.
 \return The metadata.
 \throws std::invalid_argument if the text is not JSON, or is not such metadata (see
-DecodeSolutionMetaData).
+DecodePathMetaData).
 */
 template <typename ComplexT>
-algorithm::SolutionMetaData<ComplexT> SolutionMetaDataFromJson(std::string const& text)
+algorithm::PathMetaData<ComplexT> PathMetaDataFromJson(std::string const& text)
 {
     boost::system::error_code error;
     auto const value = boost::json::parse(text, error);
     if (error || !value.is_object())
-        throw ParseError(std::string("not a ") + SolutionMetaDataFormat
-                                    + " solution metadata text: not a JSON object");
-    return DecodeSolutionMetaData<ComplexT>(value.as_object());
+        throw ParseError(std::string("not a ") + PathMetaDataFormat
+                                    + " path metadata text: not a JSON object");
+    return DecodePathMetaData<ComplexT>(value.as_object());
 }
 
 } // namespace records

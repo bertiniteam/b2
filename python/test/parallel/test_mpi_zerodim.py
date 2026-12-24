@@ -64,7 +64,7 @@ def _cyclic_system(n):
 
 
 def _distinct_finite(solver):
-    finite = [m for m in solver.solution_metadata()
+    finite = [m for m in solver.path_metadata()
               if int(m.endgame_success_code) == OK and m.is_finite]
     return round(sum(1.0 / m.multiplicity for m in finite))
 
@@ -190,7 +190,7 @@ def _cyclic5_path_by_path(comm=None):
     return [([repr(c) for c in point],
              (int(md.endgame_success_code), int(md.num_successful_steps), int(md.num_failed_steps),
               int(md.max_precision_used), repr(md.final_time_used), repr(md.condition_number)))
-            for point, md in zip(solver.all_solutions(), solver.solution_metadata())]
+            for point, md in zip(solver.all_solutions(), solver.path_metadata())]
 
 
 def test_distributed_solve_is_bit_identical_to_serial():
@@ -261,7 +261,7 @@ def test_an_error_on_one_rank_is_raised_on_every_rank(num_threads, monkeypatch):
     types = MPI.COMM_WORLD.allgather(type(caught.value).__name__)
     assert types.count('ValueError') == 1
     if pb.parallel.is_manager():
-        done = [m.endgame_success_code == pb.SuccessCode.Success for m in solver.solution_metadata()]
+        done = [m.endgame_success_code == pb.SuccessCode.Success for m in solver.path_metadata()]
         assert all(done[:4]) and not done[4]
 
     # and the ranks are still in step: the next solve works

@@ -54,7 +54,7 @@ def test_overdetermined_system_is_squared_and_filtered():
     # opting the nonsolutions back in returns everything except the at-infinity endpoints
     assert len(solver.solutions(nonsolution=True)) == len(solver.solutions()) + len(solver.nonsolutions())
     # nonsolution endpoints are flagged is_nonsolution but remain geometrically finite
-    md = solver.solution_metadata()
+    md = solver.path_metadata()
     assert all(m.is_finite for m in md if m.is_nonsolution)
     assert sum(1 for m in md if m.is_nonsolution) == len(solver.nonsolutions())
 

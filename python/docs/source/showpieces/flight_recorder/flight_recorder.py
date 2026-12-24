@@ -140,7 +140,7 @@ def _solve(m, n, seed, endgame, final_tolerance=None):
     Collector = solver.observer_types.PathDataCollector
     solver.observe_paths(lambda: Collector(tangents=True), name='telemetry')   # tangents: for dense_output
     solver.solve()
-    meta = {int(md.path_index): md for md in solver.solution_metadata()}
+    meta = {int(md.path_index): md for md in solver.path_metadata()}
     # each path's telemetry, with the index of the path it watched
     telemetry = [(path.index, path.observers.telemetry) for path in solver.paths if path.was_tracked]
     return telemetry, meta, rotation
