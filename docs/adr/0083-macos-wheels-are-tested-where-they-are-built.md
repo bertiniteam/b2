@@ -1,6 +1,6 @@
 # ADR-0083: macOS wheels are tested in the job that built them
 
-**Status:** Accepted
+**Status:** Accepted; amended by ADR-0097 (macOS C++ tests in the 3.14 wheel job)
 **Date:** 2026-12-22
 
 ## Context

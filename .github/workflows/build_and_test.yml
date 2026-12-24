@@ -71,9 +71,13 @@ on:
         default: all
         options: [all, linux, linux-arm, macos, windows]
 
+# A new push to a pull request replaces the run of its old head.  A push to develop, main or an
+# integration branch does not cancel the run in progress: GitHub keeps that one and at most one
+# pending run, dropping older pending ones, so three quick merges cost two runs rather than three
+# part-runs and one run, and the branch keeps a finished run (and the caches it saves).  ADR-0097.
 concurrency:
   group: build-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Boost/Eigen/eigenpy versions are single-sourced in .github/ci-deps-versions.env and surfaced by
 # the `set_versions` job; the two jobs that build them from source consume it as job-level env.
@@ -113,12 +117,22 @@ jobs:
     name: Set OS matrix
     runs-on: ubuntu-26.04
     outputs:
-      os: ${{ steps.matrix.outputs.os }}
+      cpp_os: ${{ steps.matrix.outputs.cpp_os }}
+      cpp_windows: ${{ steps.matrix.outputs.cpp_windows }}
       wheels: ${{ steps.matrix.outputs.wheels }}
       windows_python: ${{ steps.matrix.outputs.windows_python }}
+      docs: ${{ steps.matrix.outputs.docs }}
+      tree: ${{ steps.matrix.outputs.tree }}
+      record_as: ${{ steps.matrix.outputs.record_as }}
     steps:
+      # Only for the tree hash: the tested tree is what a run records and a push looks up.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.ref }}
       - name: Set OS matrix
         id: matrix
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           # Intel macOS (macos-15-intel) is retired, 2026-12-21: Homebrew no longer bottles the
           # current formulae for Intel (cmake 4.5.1 and gcc 16.2 had none), so every Intel job
@@ -141,14 +155,31 @@ jobs:
           # request runs the C++ tests on every OS but builds ONE wheel per OS, the Python
           # versions spread so a PR still covers the oldest and the newest: x86_64 Linux at 3.11
           # (the wheel docs_gate installs), aarch64 Linux at 3.10, macOS at 3.14, Windows at
-          # 3.12.  GitHub's Free plan runs at most five macOS jobs at once across the whole
-          # organization, and a full-matrix PR needed six; with one wheel per OS, several PRs
-          # can be in flight without queueing behind each other.  A version-specific break
-          # surfaces in the merge's run instead of the PR's.
+          # 3.12.  A version-specific break surfaces in the merge's run instead of the PR's.
+          #
+          # macOS runners are the scarce ones: GitHub often fails to acquire one at all ("not
+          # acquired by Runner of type hosted even after multiple attempts"), so every macOS job
+          # asked for is a chance for the run to be cancelled.  ADR-0097: the macOS C++ tests run
+          # in the 3.14 wheel job, after the wheel, and the other macOS wheels are built two
+          # Pythons to a job.  A PR asks for one macOS runner, a full run for three.
+          #
+          # A push whose tree a run has already tested (ADR-0097): every successful run records
+          # its tree, as an artifact named tested-tree-<tree>-<pr|full>.  A push to develop, main
+          # or an integration branch whose tree was tested by a full run builds nothing; one whose
+          # tree was tested by a PR-tier run builds only what that run did not -- the wheels at
+          # the other Pythons -- and no C++ tests, which would rerun identical code.  A merge of a
+          # PR whose base had not moved since its run has exactly the tree the PR's run tested.
           FULL_OS='["ubuntu-26.04","ubuntu-26.04-arm","macos-15"]'
           ALL_PY='["3.10","3.11","3.12","3.13","3.14"]'
           PR_WHEEL_PY='{"ubuntu-26.04":"3.11","ubuntu-26.04-arm":"3.10","macos-15":"3.14"}'
-          PR_WINDOWS_PY='["3.12"]'
+          PR_WINDOWS_PY='3.12'
+          TREE=$(git rev-parse 'HEAD^{tree}')
+
+          tested() {  # tested <pr|full>: did a successful run record this tree at that tier?
+            gh api "repos/${{ github.repository }}/actions/artifacts?name=tested-tree-${TREE}-$1" \
+              -q '[.artifacts[] | select(.expired | not)] | length' 2>/dev/null || echo 0
+          }
+
           if [[ "${{ inputs.minimal }}" == "true" ]]; then
             OS='["ubuntu-26.04"]'; TIER=pr
           # A PR labelled `full-matrix` gets the full tier on every run while the label is on;
@@ -162,31 +193,95 @@ jobs:
           else
             OS='["ubuntu-26.04"]'; TIER=pr
           fi
-          # Manual OS targeting (the workflow_dispatch `os` input) narrows the unix matrix; the
-          # separate Windows jobs gate on the same input.  Empty/`all` => leave as computed above.
-          case "${{ inputs.os }}" in
-            linux)        OS='["ubuntu-26.04","ubuntu-26.04-arm"]' ;;
-            linux-arm)    OS='["ubuntu-26.04-arm"]' ;;
-            macos)        OS='["macos-15"]' ;;
-            windows)      OS='[]' ;;   # no unix jobs; only the standalone Windows jobs run
-          esac
-          if [[ "$TIER" == "full" ]]; then
-            WHEELS=$(jq -cn --argjson os "$OS" --argjson py "$ALL_PY" '[$os[] as $o | $py[] as $p | {os: $o, "python-version": $p}]')
-            WINDOWS_PY="$ALL_PY"
-          else
-            WHEELS=$(jq -cn --argjson os "$OS" --argjson pick "$PR_WHEEL_PY" '[$os[] | {os: ., "python-version": $pick[.]}]')
-            WINDOWS_PY="$PR_WINDOWS_PY"
+
+          # Only a push to a branch looks for an earlier result: never a tag (a release builds
+          # everything it publishes), a PR, a manual run or a call from another workflow.
+          if [[ "${{ github.event_name }}" == "push" && "${{ github.ref }}" == refs/heads/* && "$TIER" == "full" ]]; then
+            if [[ "$(tested full)" != "0" ]]; then
+              TIER=skip; echo "::notice::tree $TREE was already tested by a full run: nothing to build"
+            elif [[ "$(tested pr)" != "0" ]]; then
+              TIER=rest; echo "::notice::tree $TREE was already tested by a pull request's run: building only the wheels it did not"
+            fi
           fi
-          echo "tier=$TIER os=$OS wheels=$WHEELS windows=$WINDOWS_PY"
+
+          # What this run, if it succeeds, may claim to have tested.  Only the whole tier counts:
+          # not the minimal build, a manual run narrowed to some OSes, or a PR's one-platform subset.
+          RECORD_AS=''
+          if [[ "${{ inputs.minimal }}" != "true" && ( "${{ inputs.os }}" == "" || "${{ inputs.os }}" == "all" ) && "$OS" == "$FULL_OS" ]]; then
+            case "$TIER" in full|rest) RECORD_AS=full ;; pr) RECORD_AS=pr ;; esac
+          fi
+
+          # Manual OS targeting (the workflow_dispatch `os` input) narrows the unix matrix; the
+          # Windows jobs follow the same input.  Empty/`all` => leave as computed above.
+          WINDOWS=true
+          case "${{ inputs.os }}" in
+            linux)        OS='["ubuntu-26.04","ubuntu-26.04-arm"]'; WINDOWS=false ;;
+            linux-arm)    OS='["ubuntu-26.04-arm"]'; WINDOWS=false ;;
+            macos)        OS='["macos-15"]'; WINDOWS=false ;;
+            windows)      OS='[]' ;;   # no unix jobs; only the Windows jobs run
+          esac
+          [[ "${{ inputs.minimal }}" == "true" ]] && WINDOWS=false
+          [[ "$TIER" == "skip" ]] && { OS='[]'; WINDOWS=false; }
+
+          # Each wheel entry: os, python-version (the Pythons it builds, space-separated), label
+          # (the same joined by '-', for artifact and cache names), cpp (this job also runs the
+          # macOS C++ tests).  Linux builds one Python per job; macOS batches as described above.
+          WHEELS=$(jq -cn --argjson os "$OS" --argjson py "$ALL_PY" --argjson pick "$PR_WHEEL_PY" --arg tier "$TIER" '
+            def entry($o; $pys; $cpp): {os: $o, "python-version": ($pys | join(" ")), label: ($pys | join("-")), cpp: $cpp};
+            [ $os[] as $o
+              | if $o == "macos-15" then
+                  ( if   $tier == "full" then entry($o; ["3.14"]; true), entry($o; ["3.10","3.11"]; false), entry($o; ["3.12","3.13"]; false)
+                    elif $tier == "pr"   then entry($o; [$pick[$o]]; true)
+                    elif $tier == "rest" then entry($o; ["3.10","3.11"]; false), entry($o; ["3.12","3.13"]; false)
+                    else empty end )
+                else
+                  ( if   $tier == "full" then $py[]
+                    elif $tier == "pr"   then $pick[$o]
+                    elif $tier == "rest" then ($py[] | select(. != $pick[$o]))
+                    else empty end ) as $p
+                  | entry($o; [$p]; false)
+                end ]')
+          case "$TIER" in
+            full) WINDOWS_PY="$ALL_PY" ;;
+            pr)   WINDOWS_PY="[\"$PR_WINDOWS_PY\"]" ;;
+            rest) WINDOWS_PY=$(jq -cn --argjson py "$ALL_PY" --arg pick "$PR_WINDOWS_PY" '[$py[] | select(. != $pick)]') ;;
+            *)    WINDOWS_PY='[]' ;;
+          esac
+          [[ "$WINDOWS" == "true" ]] || WINDOWS_PY='[]'
+
+          # The C++ tests: Linux in test_cpp_unix, Windows in test_cpp_windows, macOS inside its
+          # wheel job (cpp: true above).  None when the tree's PR run already ran them.
+          if [[ "$TIER" == "full" || "$TIER" == "pr" ]]; then
+            CPP_OS=$(jq -cn --argjson os "$OS" '[$os[] | select(startswith("ubuntu"))]')
+            CPP_WINDOWS="$WINDOWS"
+          else
+            CPP_OS='[]'; CPP_WINDOWS=false
+          fi
+          [[ "${{ inputs.minimal }}" == "true" ]] && CPP_OS='[]'
+          # docs_gate installs the x86_64 Linux 3.11 wheel, which a PR's run has already tested.
+          DOCS=false
+          if [[ "${{ inputs.minimal }}" != "true" && "$TIER" != "rest" ]] && jq -e 'any(.[]; .os == "ubuntu-26.04" and ."python-version" == "3.11")' <<<"$WHEELS" >/dev/null; then
+            DOCS=true
+          fi
+
+          echo "tree=$TREE tier=$TIER record_as=$RECORD_AS cpp_os=$CPP_OS cpp_windows=$CPP_WINDOWS docs=$DOCS"
+          echo "wheels=$WHEELS"
+          echo "windows=$WINDOWS_PY"
           {
-            echo "os=$OS"
+            echo "tree=$TREE"
+            echo "record_as=$RECORD_AS"
+            echo "cpp_os=$CPP_OS"
+            echo "cpp_windows=$CPP_WINDOWS"
             echo "wheels=$WHEELS"
             echo "windows_python=$WINDOWS_PY"
+            echo "docs=$DOCS"
           } >> "$GITHUB_OUTPUT"
 
+  # Linux only.  The macOS C++ tests run inside the macOS 3.14 wheel job (ADR-0097), so a run
+  # asks for one macOS runner fewer; see the steps after its cibuildwheel step.
   test_cpp_unix:
     name: C++ tests on ${{ matrix.os }}
-    if: ${{ inputs.minimal != true }}
+    if: ${{ inputs.minimal != true && needs.set_matrix.outputs.cpp_os != '[]' }}
     needs: [doc_lint, set_matrix, set_versions]
     runs-on: ${{ matrix.os }}
     env:
@@ -201,19 +296,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJson(needs.set_matrix.outputs.os) }}
+        os: ${{ fromJson(needs.set_matrix.outputs.cpp_os) }}
     steps:
       - uses: actions/checkout@v5
 
-      - name: Install system dependencies (Linux)
-        if: runner.os == 'Linux'
+      - name: Install system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y wget libgmp-dev libmpfr-dev libmpc-dev libflint-dev libeigen3-dev libtool openmpi-bin libopenmpi-dev ccache
-
-      - name: Install system dependencies (macOS)
-        if: runner.os == 'macOS'
-        run: brew install gmp mpfr libmpc flint eigen@3 open-mpi ccache
 
       # compiler cache: makes recompiles of unchanged C++ near-free.  the key is
       # deliberately loose (always save fresh, restore newest) -- ccache does its
@@ -226,8 +316,7 @@ jobs:
           restore-keys: |
             ccache-cpp-${{ matrix.os }}-
 
-      - name: Build Boost base (Linux)
-        if: runner.os == 'Linux'
+      - name: Build Boost base
         run: |
           cd /tmp
           bu="boost_$(echo "$BOOST_VERSION" | tr . _)"
@@ -237,18 +326,6 @@ jobs:
           ./bootstrap.sh --prefix=/tmp/boost-base \
             --with-libraries=serialization,filesystem,graph,chrono,regex,timer,log,thread,test
           ./b2 install -j$(nproc)
-
-      - name: Build Boost base (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          cd /tmp
-          bu="boost_$(echo "$BOOST_VERSION" | tr . _)"
-          curl -fsSL -o "$bu.tar.bz2" "https://archives.boost.io/release/${BOOST_VERSION}/source/$bu.tar.bz2"
-          tar xjf "$bu.tar.bz2"
-          cd "$bu"
-          ./bootstrap.sh --prefix=/tmp/boost-base \
-            --with-libraries=serialization,filesystem,graph,chrono,regex,timer,log,thread,test
-          ./b2 install -j2 hardcode-dll-paths=true dll-path=/tmp/boost-base/lib
 
       - name: Configure
         env:
@@ -269,8 +346,8 @@ jobs:
           CCACHE_DIR: ${{ github.workspace }}/.ccache
           CCACHE_MAXSIZE: 400M
         # Linux runners are 4-core/16 GB and the heaviest TU peaks ~4 GB (ADR-0019), so the full
-        # 4-way build fits; the 3-core/7 GB macOS runner stays at 2.  See ADR-0004.
-        run: cmake --build build --parallel ${{ runner.os == 'Linux' && 4 || 2 }}
+        # 4-way build fits.  See ADR-0004.
+        run: cmake --build build --parallel 4
 
       - name: ccache stats
         if: always()
@@ -278,66 +355,17 @@ jobs:
           CCACHE_DIR: ${{ github.workspace }}/.ccache
         run: ccache -s || true
 
-      # Run the suite under BOTH thread settings.  BERTINI_NUM_THREADS overrides the requested
-      # per-solve thread count (parallel::EffectiveThreadCount), so the serial and threaded code paths
-      # genuinely differ; running both on every platform catches threading bugs (e.g. clone-per-thread)
-      # that a single setting would hide.  `--parallel` is ctest's *process* parallelism (independent
-      # of the per-solve thread count), so each leg still runs the test executables concurrently.
-      - name: Test (threaded + BERTINI_NUM_THREADS=1)
-        working-directory: build
+      # ctest under both thread settings, then the CLI's MPI and thread identity test.  The same
+      # script runs the macOS C++ tests in the macOS wheel job.
+      - name: Test (threaded, serial, MPI identity)
         env:
           LD_LIBRARY_PATH: /tmp/boost-base/lib:/tmp/boost-base/lib64
-          DYLD_LIBRARY_PATH: /tmp/boost-base/lib
-        run: |
-          set -e
-          jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
-          echo "::group::ctest with BERTINI_NUM_THREADS unset (per-solve threading on)"
-          env -u BERTINI_NUM_THREADS ctest --output-on-failure --timeout 600 --parallel "$jobs"
-          echo "::endgroup::"
-          echo "::group::ctest with BERTINI_NUM_THREADS=1 (per-solve serial)"
-          BERTINI_NUM_THREADS=1 ctest --output-on-failure --timeout 600 --parallel "$jobs"
-          echo "::endgroup::"
-
-      # The published wheels ship WITHOUT MPI (we can't know the user's MPI), but this C++ build is
-      # MPI-enabled (openmpi is installed above), so we verify the MPI runtime path actually works
-      # on each OS we support -- and, crucially, that it gives the SAME answer as the serial solve.
-      # The blackbox CLI reads a file named `input` from the cwd and writes its results to
-      # `main_data`.  mpirun -n 2 = one manager + one worker (the minimal pool).
-      #
-      # Run BOTH start-system families, because DistributeSystems broadcasts the start system to the
-      # workers and a dropped serialized member is invisible until that exact start system is sent.
-      # small.b2 (one affine group) infers total-degree; small_mhom.b2 (two groups) infers the
-      # multihomogeneous start system -- whose serialize() was once incomplete, crashing every worker.
-      #
-      # With a fixed randomseed, a path's result does not depend on the thread or rank that ran it
-      # (ADR-0071), so main_data must be BYTE-IDENTICAL across: serial, threaded without MPI, and
-      # MPI with one and with two threads per worker -- all set through BERTINI_NUM_THREADS.
-      - name: MPI and thread identity test (CLI)
-        working-directory: build/core
-        env:
-          LD_LIBRARY_PATH: /tmp/boost-base/lib:/tmp/boost-base/lib64
-          DYLD_LIBRARY_PATH: /tmp/boost-base/lib
-        run: |
-          set -e
-          for case in small small_mhom; do
-            { printf 'CONFIG\nrandomseed: 20261005;\n'; tail -n +2 "$GITHUB_WORKSPACE/benchmark/inputs/${case}.b2"; } > input
-            BERTINI_NUM_THREADS=1 ./bertini2 >/dev/null 2>&1; mv main_data serial
-            BERTINI_NUM_THREADS=3 ./bertini2 >/dev/null 2>&1; mv main_data threaded
-            BERTINI_NUM_THREADS=1 mpirun -n 2 --bind-to none ./bertini2 >/dev/null 2>&1; mv main_data mpi_1
-            BERTINI_NUM_THREADS=2 mpirun -n 2 --bind-to none ./bertini2 >/dev/null 2>&1; mv main_data mpi_2
-            echo "${case}: solution count $(head -n1 serial)"
-            test -n "$(head -n1 serial)"
-            for other in threaded mpi_1 mpi_2; do
-              cmp serial "$other"   # identical, not merely the same count
-              echo "  ${other}: identical to serial"
-            done
-            rm -f serial threaded mpi_1 mpi_2
-          done
+        run: tools/ci_cpp_tests.sh build
 
   test_cpp_windows:
     name: C++ tests on Windows
-    if: ${{ inputs.minimal != true && (inputs.os == '' || inputs.os == 'all' || inputs.os == 'windows') }}
-    needs: [doc_lint]
+    if: ${{ inputs.minimal != true && needs.set_matrix.outputs.cpp_windows == 'true' }}
+    needs: [doc_lint, set_matrix]
     runs-on: windows-latest
     timeout-minutes: 60   # backstop against a hang; the clang-cl build+test is ~22 min
                           # warm, but a cache-cold rerun on a slow runner legitimately
@@ -526,7 +554,7 @@ jobs:
   # level (and blocks publish); it just no longer serializes the wheel build behind
   # ~7 min of tests.  set_matrix/set_versions are real inputs (matrix + dep versions).
   build_macos_ubuntu_wheels:
-    name: ${{ matrix.os }} Python-${{ matrix.python-version }} wheels
+    name: ${{ matrix.os }} Python-${{ matrix.python-version }} wheels${{ matrix.cpp && ' and C++ tests' || '' }}
     needs: [doc_lint, set_matrix, set_versions]
     # The guard keeps an empty wheel list (a manual windows-only run) from failing the run.
     if: ${{ !failure() && !cancelled() && needs.set_matrix.outputs.wheels != '[]' }}
@@ -539,7 +567,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # (os, python-version) pairs from set_matrix: every pair on a full run, one per OS on a PR.
+        # Entries from set_matrix: every Python on a full run, one per OS on a PR.  A macOS entry may
+        # build two Pythons in turn (python-version "3.10 3.11"; `label` names its artifact), and the
+        # one with `cpp` also runs the macOS C++ tests after its wheel (ADR-0097).
         include: ${{ fromJson(needs.set_matrix.outputs.wheels) }}
 
     steps:
@@ -557,9 +587,9 @@ jobs:
             /tmp/eigen-${{ env.EIGEN_VERSION }}.tar.gz
             /tmp/eigenpy-${{ env.EIGENPY_VERSION }}.tar.gz
           # keyed by architecture too: runner.os is "Linux" on both x86_64 and aarch64 runners
-          key: ${{ runner.os }}-${{ runner.arch }}-cibw-${{ matrix.python-version }}-${{ hashFiles('pyproject.toml', 'python/pyproject.toml', 'CMakeLists.txt', 'core/CMakeLists.txt', '.github/workflows/build_and_test.yml', 'python_bindings/include/tracker_export.hpp', 'python_bindings/include/endgame_export.hpp') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-cibw-${{ matrix.label }}-${{ hashFiles('pyproject.toml', 'python/pyproject.toml', 'CMakeLists.txt', 'core/CMakeLists.txt', '.github/workflows/build_and_test.yml', 'python_bindings/include/tracker_export.hpp', 'python_bindings/include/endgame_export.hpp') }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-cibw-${{ matrix.python-version }}-
+            ${{ runner.os }}-${{ runner.arch }}-cibw-${{ matrix.label }}-
             ${{ runner.os }}-${{ runner.arch }}-cibw-
       # compiler cache for the bertini2 compile itself (deps are built by their
       # own build systems and are out of ccache's cmake-launcher reach).  the key
@@ -574,21 +604,24 @@ jobs:
         uses: actions/cache@v5
         with:
           path: .ccache
-          key: ccache-wheels-${{ runner.os }}-${{ runner.arch }}-${{ matrix.python-version }}-${{ github.sha }}
+          key: ccache-wheels-${{ runner.os }}-${{ runner.arch }}-${{ matrix.label }}-${{ github.sha }}
           restore-keys: |
-            ccache-wheels-${{ runner.os }}-${{ runner.arch }}-${{ matrix.python-version }}-
+            ccache-wheels-${{ runner.os }}-${{ runner.arch }}-${{ matrix.label }}-
             ccache-wheels-${{ runner.os }}-${{ runner.arch }}-
       # pre-create as the runner user so docker's volume mount doesn't create it
       # root-owned on the host
       - name: Ensure ccache dir exists
         shell: bash
         run: mkdir -p .ccache
-      - name: Set CIBW_BUILD for this Python version
+      - name: Set CIBW_BUILD for this job's Python versions
         shell: bash
         run: |
-          PY="${{ matrix.python-version }}"
-          PY_TAG="cp${PY//./}"
-          echo "CIBW_BUILD=${PY_TAG}-manylinux* ${PY_TAG}-macosx*" >> $GITHUB_ENV
+          CIBW_BUILD=""
+          for PY in ${{ matrix.python-version }}; do
+            PY_TAG="cp${PY//./}"
+            CIBW_BUILD="$CIBW_BUILD ${PY_TAG}-manylinux* ${PY_TAG}-macosx*"
+          done
+          echo "CIBW_BUILD=${CIBW_BUILD# }" >> $GITHUB_ENV
       - name: Set macOS deployment target
         if: runner.os == 'macOS'
         shell: bash
@@ -751,9 +784,71 @@ jobs:
 
       - uses: actions/upload-artifact@v6
         with:
-          name: wheels-${{ matrix.os }}-${{ matrix.python-version }}
+          name: wheels-${{ matrix.os }}-${{ matrix.label }}
           path: ./wheelhouse/*.whl
           if-no-files-found: error
+
+      # The macOS C++ tests (ADR-0097), in this job rather than a job of their own, because every
+      # macOS runner asked for is a chance that GitHub cannot provide one.  They come after the wheel:
+      # their build links MPI, and open-mpi must not be installed before cibuildwheel builds the
+      # wheel (ADR-0083; CIBW_BEFORE_TEST_MACOS installed it after the repair).  They run even when
+      # the wheel failed, so one run reports both.  Boost comes from the prebuilt bundle the wheel
+      # build unpacked into /tmp/deps-py (all of Boost but MPI), not from source.
+      - name: Restore ccache (macOS C++ tests)
+        if: ${{ !cancelled() && matrix.cpp }}
+        uses: actions/cache/restore@v5
+        with:
+          path: .ccache-cpp
+          key: ccache-cpp-${{ matrix.os }}-${{ github.sha }}
+          restore-keys: |
+            ccache-cpp-${{ matrix.os }}-
+
+      - name: Build the C++ tests (macOS)
+        id: cpp_build
+        if: ${{ !cancelled() && matrix.cpp }}
+        shell: bash
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/.ccache-cpp
+          CCACHE_MAXSIZE: 400M
+        run: |
+          set -euo pipefail
+          brew install gmp mpfr libmpc flint eigen@3 open-mpi ccache
+          # The wheel build leaves the bundle in /tmp/deps-py; if it stopped before unpacking one,
+          # fetch the bundle for this runner's Python 3.14 (the same asset the wheel asks for).
+          if ! ls /tmp/deps-py/lib/libboost_unit_test_framework* >/dev/null 2>&1; then
+            ASSET="deps-macos15-arm64-cp314-boost${BOOST_VERSION}-eigenpy${EIGENPY_VERSION}.tar.gz"
+            rm -rf /tmp/deps-py
+            curl -fsSL -o /tmp/deps-cpp.tgz "https://github.com/${{ github.repository }}/releases/download/ci-deps/${ASSET}"
+            tar xzf /tmp/deps-cpp.tgz -C /tmp
+          fi
+          cmake -B build-cpp \
+            -DCMAKE_PREFIX_PATH="/tmp/deps-py;/opt/homebrew" \
+            -DBUILD_PYTHON_BINDINGS=OFF \
+            -DENABLE_UNIT_TESTING=ON \
+            -DINSTALL_DOCUMENTATION=OFF \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Doxygen=ON \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          # The 3-core/7 GB macOS runner compiles two at a time.  See ADR-0004.
+          cmake --build build-cpp --parallel 2
+          ccache -s || true
+
+      # Saved here, not in a post step a failed job skips: what compiled is worth keeping when a
+      # test then fails.
+      - name: Save ccache (macOS C++ tests)
+        if: ${{ !cancelled() && matrix.cpp }}
+        uses: actions/cache/save@v5
+        with:
+          path: .ccache-cpp
+          key: ccache-cpp-${{ matrix.os }}-${{ github.sha }}
+
+      - name: C++ tests (threaded, serial, MPI identity) (macOS)
+        if: ${{ !cancelled() && matrix.cpp && steps.cpp_build.outcome == 'success' }}
+        shell: bash
+        env:
+          DYLD_LIBRARY_PATH: /tmp/deps-py/lib
+        run: tools/ci_cpp_tests.sh build-cpp
 
   # Like the unix wheel build, this is an independent full compile that shares no
   # artifacts with the Windows C++ test job -- so it does NOT `needs` test_cpp_windows
@@ -763,7 +858,7 @@ jobs:
   build_windows_wheels:
     name: Windows Python-${{ matrix.python-version }} wheels
     needs: [doc_lint, set_matrix]
-    if: ${{ inputs.minimal != true && !failure() && !cancelled() && (inputs.os == '' || inputs.os == 'all' || inputs.os == 'windows') }}
+    if: ${{ inputs.minimal != true && !failure() && !cancelled() && needs.set_matrix.outputs.windows_python != '[]' }}
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -866,7 +961,7 @@ jobs:
 
   test_wheels_windows:
     name: Test wheel on windows-${{ matrix.python-version }}
-    if: ${{ inputs.minimal != true && (inputs.os == '' || inputs.os == 'all' || inputs.os == 'windows') }}
+    if: ${{ inputs.minimal != true && needs.set_matrix.outputs.windows_python != '[]' }}
     needs: [set_matrix, build_windows_wheels]
     runs-on: windows-latest
     timeout-minutes: 25   # backstop against a hang; healthy runs are ~6 min (was 6h before the fix)
@@ -913,8 +1008,8 @@ jobs:
   # (build_docs.yml builds the docs itself at deploy time).
   docs_gate:
     name: Docs build (doctest + html -W)
-    if: ${{ inputs.minimal != true }}
-    needs: [build_macos_ubuntu_wheels]
+    if: ${{ inputs.minimal != true && needs.set_matrix.outputs.docs == 'true' }}
+    needs: [set_matrix, build_macos_ubuntu_wheels]
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
@@ -952,3 +1047,30 @@ jobs:
         # tutorial reST mistake fails the PR here, not the release.
         working-directory: python/docs
         run: sphinx-build -b html -W --keep-going -d ../../build/docs/py-doctrees source ../../build/docs/html
+
+  # Records the tree this run tested, when every job passed and the run was a whole tier (ADR-0097).
+  # A later push of the same tree to develop, main or an integration branch finds the record in
+  # set_matrix and builds only what was not tested (after a PR-tier record) or nothing (after a full
+  # one).  The record is an artifact because artifacts can be found by name through the API from any
+  # run, a pull request's included, with the token every run already has.
+  record_tested_tree:
+    name: Record the tested tree
+    needs: [doc_lint, set_matrix, test_cpp_unix, test_cpp_windows, build_macos_ubuntu_wheels, build_windows_wheels, test_wheels_windows, docs_gate]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.set_matrix.outputs.record_as != '' }}
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Write the record
+        run: |
+          {
+            echo "tree=${{ needs.set_matrix.outputs.tree }}"
+            echo "tier=${{ needs.set_matrix.outputs.record_as }}"
+            echo "commit=${{ github.sha }}"
+            echo "event=${{ github.event_name }}"
+            echo "run=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          } > tested-tree.txt
+          cat tested-tree.txt
+      - uses: actions/upload-artifact@v6
+        with:
+          name: tested-tree-${{ needs.set_matrix.outputs.tree }}-${{ needs.set_matrix.outputs.record_as }}
+          path: tested-tree.txt
+          retention-days: 30
