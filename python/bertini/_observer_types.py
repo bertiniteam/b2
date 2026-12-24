@@ -40,9 +40,11 @@ class _TypesOf:
     _base = None        # the class every member derives from
     _what = 'type'      # for messages
 
-    def __init__(self, tracker=None, endgame=None):
+    def __init__(self, tracker=None, endgame=None, of_both=None):
         # tracker, endgame: the modules their observers and events are defined in, or None
+        # of_both: {name: class}, those that go with a tracker and an endgame alike
         object.__setattr__(self, '_modules', {'tracker': tracker, 'endgame': endgame})
+        object.__setattr__(self, '_of_both', dict(of_both or {}))
 
     def _names_in(self, kind):
         module = object.__getattribute__(self, '_modules')[kind]
@@ -68,6 +70,9 @@ class _TypesOf:
     def __getattr__(self, name):
         if name.startswith('_'):
             raise AttributeError(name)
+        of_both = object.__getattribute__(self, '_of_both')
+        if name in of_both:
+            return of_both[name]
         found = [(kind, self._names_in(kind)[name]) for kind in ('tracker', 'endgame')
                  if name in self._names_in(kind)]
         if len(found) == 1:
@@ -82,7 +87,8 @@ class _TypesOf:
                                  name, 'an' if what[0] in 'aeiou' else 'a', what, attribute))
 
     def __dir__(self):
-        return sorted(set(self._names_in('tracker')) | set(self._names_in('endgame')))
+        return sorted(set(self._names_in('tracker')) | set(self._names_in('endgame'))
+                      | set(object.__getattribute__(self, '_of_both')))
 
     def __repr__(self):
         return '<{}s: {}>'.format(type(self)._what, ', '.join(dir(self)) or 'none')

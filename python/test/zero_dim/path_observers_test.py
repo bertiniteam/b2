@@ -384,3 +384,90 @@ def test_the_path_data_collector_records_what_the_tracker_reports(num_threads, m
 
     with pytest.raises(ValueError, match="'internal' or 'user'"):
         Collector(coordinates='affine')
+
+
+def _log_of_path_17(num_threads, monkeypatch, endgame):
+    solver = _solver(num_threads, monkeypatch, endgame)
+    assert solver.observer_types.EventLog is pb.EventLog
+    solver.observe_paths(pb.EventLog, name='log', paths=[17])
+    solver.set_paths_to_track([17])
+    solver.solve(show_progress=False)
+    return solver
+
+
+@pytest.mark.parametrize('endgame', ['cauchy', 'powerseries'])
+def test_the_event_log_of_one_path_run_alone(endgame, monkeypatch):
+    """The tool for a path that misbehaves: run it alone, and read everything it did."""
+    solver = _log_of_path_17(1, monkeypatch, endgame)
+    path = solver.paths[17]
+    log = path.observers.log
+    assert path.metadata.endgame_success_code == pb.SuccessCode.Success
+
+    # it heard the tracker and the endgame, in the order things happened, and every event by name
+    assert {entry.source for entry in log.entries} == {'tracker', 'endgame'}
+    assert 'AnyEvent' not in log.names()
+    assert log.names()[0] == 'Initializing' and log.entries[0].source == 'tracker'
+    assert log.entries[0].note == 'from t = (1+0j) to t = (0.1+0j)'       # the track to the endgame boundary
+    assert log.names()[-1] == 'TrackingEnded' or 'Converged' in log.names()[-3:]
+
+    (endgame_begins, _), = log.where('Initializing', source='endgame')      # one endgame run, after the first track
+    first_track_ends = log.where('TrackingEnded')[0][0]
+    assert first_track_ends < endgame_begins
+    assert all(entry.source == 'tracker' for entry in log.entries[:endgame_begins])
+    assert abs(log.entries[first_track_ends].time - 0.1) < 1e-12            # the boundary
+
+    assert log.count('Converged') == 1
+    converged = log.where('Converged')[0][1]
+    assert converged.note.startswith('cycle number {}, approximate error'.format(path.metadata.cycle_num))
+    assert log.count('SuccessfulStep') == path.metadata.num_successful_steps
+    assert log.count('FailedStep') == path.metadata.num_failed_steps
+    if endgame == 'cauchy':
+        assert log.count('ClosedLoop') >= 1 and log.count('CircleAdvanced') >= 3
+
+    # a tracker's entry has the tracker's time, precision and step size; an endgame's has its time
+    step = log.where('SuccessfulStep')[0][1]
+    assert step.precision >= 16 and step.stepsize > 0 and 0 < abs(step.time) < 1
+    assert log.where('ComputedSamplePoint')[0][1].precision is None
+
+    assert dict(log.summary())['SuccessfulStep'] == log.count('SuccessfulStep')
+    text = str(log)
+    assert len(text.splitlines()) == len(log) + 1
+    assert 'tracker' in text and 'endgame' in text and 'Converged' in text
+    assert len(log.format(first=0, last=5).splitlines()) == 6
+    assert repr(log) == '<EventLog: {} events>'.format(len(log))
+
+    # only the path asked for has one
+    with pytest.raises(pb.InvalidOperation, match='path 3 was not selected'):
+        solver.paths[3].observers.log
+
+    # run alone on four threads, the path did the same
+    again = _log_of_path_17(4, monkeypatch, endgame).paths[17].observers.log
+    assert again.entries == log.entries
+
+
+def test_an_event_log_on_a_tracker_run_by_hand():
+    from bertini.multiprec import complex_mp
+    from bertini.tracking import amp_config_from
+    y, t = pb.Variable('y'), pb.Variable('t')
+    homotopy = pb.System()
+    group = pb.VariableGroup()
+    group.append(y)
+    homotopy.add_function(y - t)
+    homotopy.add_path_variable(t)
+    homotopy.add_variable_group(group)
+    tracker = pb.AMPTracker(homotopy)
+    tracker.setup(pb.Predictor.Euler, 1e-5, 1e5, pb.tracking.SteppingConfig(), pb.tracking.NewtonConfig())
+    tracker.precision_setup(amp_config_from(homotopy))
+
+    log = pb.EventLog()
+    tracker.add_observer(log)
+    end = np.zeros(1, dtype=complex_mp)
+    tracker.track_path(end, complex_mp(1), complex_mp(0), np.array([complex_mp(1)]))
+    tracker.remove_observer(log)
+
+    assert abs(complex(end[0])) < 1e-4
+    assert log.names()[0] == 'Initializing' and log.names()[-1] == 'TrackingEnded'
+    assert log.entries[0].note == 'from t = (1+0j) to t = 0j'
+    assert {entry.source for entry in log.entries} == {'tracker'}
+    assert log.count('SuccessfulStep') >= 1
+    assert log.entries[-1].time == 0

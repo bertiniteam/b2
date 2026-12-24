@@ -413,8 +413,10 @@ from ._path_observers import Path, Paths, Attempt, ObserverTypes, EventTypes
 
 def _solver_observer_types(self):
     """The observer classes that go with this solver's tracker and endgame, for ``observe_paths``."""
+    from .._event_log import EventLog
     return ObserverTypes(tracker=type(self.get_tracker())._observers_module,
-                         endgame=type(self.get_endgame())._observers_module)
+                         endgame=type(self.get_endgame())._observers_module,
+                         of_both={'EventLog': EventLog})
 
 
 def _solver_event_types(self):

@@ -265,3 +265,20 @@ def test_observers_on_the_solvers_own_tracker_are_refused_on_every_rank():
     solver.solve(communicator=WORLD)
     if pb.parallel.is_manager():
         assert all(times for _, times, _ in _seen(solver))
+
+
+def test_an_event_log_comes_back_from_the_rank_that_ran_its_path():
+    def logged(solver):
+        solver.observe_paths(pb.EventLog, name='log', paths=[3, 17])
+        return solver
+
+    solver = logged(_solver(1))
+    solver.solve(communicator=WORLD)
+    if not pb.parallel.is_manager():
+        return
+    local = logged(_solver(1))
+    local.solve(show_progress=False)
+    for index in (3, 17):
+        log = solver.paths[index].observers.log
+        assert len(log) > 10 and log.entries == local.paths[index].observers.log.entries
+        assert isinstance(log, pb.EventLog) and 'TrackingStarted' in str(log)
