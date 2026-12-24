@@ -6,6 +6,9 @@ a closed loop.  The roots move as it moves — and when the loop encircles the p
 *collide*, the roots come back **permuted**.  That permutation is the family's **monodromy**: its
 Galois action, made visible as a literal braid of tracked solution paths.
 
+The complete script, to run yourself: :download:`monodromy_loom.py <monodromy_loom.py>`
+(``python monodromy_loom.py``).
+
 .. image:: monodromy_loom.png
    :width: 92%
    :align: center
@@ -69,7 +72,7 @@ Tracking every strand and capturing its trajectory is then just an
    :end-at: return strands, roots
 
 The rest — resampling the strands, colouring by step-size stress, and finding the pinches — is
-plotting; see ``monodromy_loom.py`` in full.
+plotting; see :download:`monodromy_loom.py <monodromy_loom.py>` in full.
 
 Why it matters
 ==============

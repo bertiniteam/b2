@@ -6,6 +6,9 @@ there — and near a badly singular solution it goes through a lot.  The Flight 
 brutally hard path all the way to a highly singular endpoint and reads out the adaptive-precision
 tracker's full telemetry, step by step.
 
+The complete script, to run yourself: :download:`flight_recorder.py <flight_recorder.py>`
+(``python flight_recorder.py``, with bertini2 5.0 or later).
+
 The setup: a singular rendezvous
 ================================
 
@@ -98,7 +101,8 @@ singular path that escalates precision the most, and read off its trajectory, it
    :start-at: def record_hard_path(
    :end-at: precision_digits=int(md.precision_digits), accuracy_digits=int(md.accuracy_digits))
 
-The rest is instrument-panel plotting; see ``flight_recorder.py`` in full.
+The rest is instrument-panel plotting; see :download:`flight_recorder.py <flight_recorder.py>`
+in full.
 
 .. note::
 
