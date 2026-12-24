@@ -599,7 +599,6 @@ namespace bertini {
     \tparam NumberType the (complex) number type to fill the matrix with.
     */
     template <typename NumberType>
-    inline
     Mat<NumberType> RandomConjugateOrthonormalMatrix(unsigned int rows, unsigned int cols)
     {
         using std::max;
@@ -614,6 +613,16 @@ namespace bertini {
             return Q;
         return Q.transpose();   // rows x cols with orthonormal rows: M M^H = (Q^H Q)^T = I
     }
+
+    /// \cond INTERNAL
+    // Instantiated once, in src/basics/eigen_extensions.cpp: a Householder QR is a heavy
+    // instantiation, and the function is deliberately not inline, so that these declarations keep
+    // every other file from instantiating it even for inlining (ADR-0014, ADR-0106).  Other types
+    // still instantiate where they are used.
+    extern template Mat<complex_dbl> RandomConjugateOrthonormalMatrix<complex_dbl>(unsigned int, unsigned int);
+    extern template Mat<real_mp> RandomConjugateOrthonormalMatrix<real_mp>(unsigned int, unsigned int);
+    extern template Mat<complex_mp> RandomConjugateOrthonormalMatrix<complex_mp>(unsigned int, unsigned int);
+    /// \endcond
 
     /**
     \brief Make a random vector of units (numbers with norm 1).
