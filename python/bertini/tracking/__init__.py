@@ -165,15 +165,27 @@ def _make_path_observers(obs_mod):
             has: homogenized, with the homogenizing coordinate first, so ``z[:, 1:] / z[:, 0:1]``
             are yours.  ``'user'`` records them in your coordinates, dehomogenized as each is
             collected: ``lambda: PathDataCollector(coordinates='user')`` in ``observe_paths``.
+        tangents : bool, optional
+            Also record the tangent to the path at each point, ``dx/ds`` in the tracker's own
+            path variable ``s`` (see :meth:`tangents`), for drawing the path between steps as the
+            cubic that matches the points and their tangents.  One linear solve per point.
+            Tangents are in internal coordinates, so they need ``coordinates='internal'``.
+
+        Notes
+        -----
+        Where the Cauchy endgame goes around its circles, the tracker tracks in log-polar time
+        ``w = log(t - c)``: :meth:`times` are still ``t``, :meth:`tracker_times` are ``w``, and
+        :meth:`log_polar_centers` gives ``c`` there (NaN elsewhere).  Step sizes and tangents are
+        in the tracker's own variable.
         """
 
         #: column order of the float array returned by :meth:`diagnostics`.
         DIAGNOSTIC_COLUMNS = ("abs_t", "condition_number", "precision", "stepsize")
 
-        def __init__(self, coordinates='internal'):
+        def __init__(self, coordinates='internal', tangents=False):
             if coordinates not in ('internal', 'user'):
                 raise ValueError("coordinates must be 'internal' or 'user', not {!r}".format(coordinates))
-            super().__init__(coordinates == 'user')
+            super().__init__(coordinates == 'user', bool(tangents))
             #: the time this track started at, if known (set by PathCollectionObserver
             #: from the TrackingStarted event).  Lets you tell a main homotopy path
             #: (starts at the global start time) from an endgame sub-track (starts
@@ -202,9 +214,32 @@ def _make_path_observers(obs_mod):
             return np.asarray(super().diagnostics(), dtype=float).reshape(-1, len(self.DIAGNOSTIC_COLUMNS))
 
         def times(self):
-            """The time at each recorded point: complex, shape ``(n_steps,)``."""
+            """The time on the path at each recorded point, ``t``: complex, shape ``(n_steps,)``."""
             import numpy as np
             return np.asarray(super().times(), dtype=complex).reshape(-1)
+
+        def tracker_times(self):
+            """The tracker's own time at each recorded point: ``t``, or ``w = log(t - c)`` where it
+            tracked in log-polar time.  Complex, shape ``(n_steps,)``."""
+            import numpy as np
+            return np.asarray(super().tracker_times(), dtype=complex).reshape(-1)
+
+        def log_polar_centers(self):
+            """The center ``c`` where the tracker tracked in log-polar time, else NaN: says which
+            variable :meth:`tracker_times`, the step sizes and the tangents are in.  Complex, shape
+            ``(n_steps,)``."""
+            import numpy as np
+            return np.asarray(super().log_polar_centers(), dtype=complex).reshape(-1)
+
+        def tangents(self):
+            """The tangent ``dx/ds`` at each recorded point, a row, in internal coordinates and the
+            tracker's own variable ``s`` (``t``, or ``w`` where :meth:`log_polar_centers` is not
+            NaN).  Complex, shape ``(n_steps, n_coordinates)``; empty unless made with
+            ``tangents=True``."""
+            import numpy as np
+            tangents = np.asarray(super().tangents(), dtype=complex)
+            return tangents.reshape(len(self), -1) if self.records_tangents() and len(self) \
+                else np.empty((0, 0), dtype=complex)
 
         def as_dataframe(self):
             """Return the whole path as a pandas DataFrame with named columns.

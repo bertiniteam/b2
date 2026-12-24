@@ -38,7 +38,7 @@ pytest.importorskip("mpi4py")
 from mpi4py import MPI
 import bertini as pb
 
-# A distributed solve needs a bertini2 built with MPI; the wheels have none (#620, ADR-0098).
+# A distributed solve needs a bertini2 built with MPI; the wheels have none (#620, ADR-0099).
 if not pb.parallel.have_mpi():
     pytest.skip("this bertini2 was built without MPI", allow_module_level=True)
 from bertini import ZeroDimSolver

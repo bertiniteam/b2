@@ -67,7 +67,7 @@ behavior` fails when a set of reference solves changed and this did not; it cann
 change, so when in doubt, raise it.  An unneeded raise costs a recomputation, a missed one
 returns an answer this build would not give (ADR-0090).
 */
-constexpr unsigned BehaviorNumber = 2;
+constexpr unsigned BehaviorNumber = 3;
 
 /**
 \brief What computed an answer, as every ask carries it: `<release line>/<BehaviorNumber>`.
@@ -75,7 +75,7 @@ constexpr unsigned BehaviorNumber = 2;
 Recall promises what THIS build would have computed, so an answer from another release line, or
 from before a change in behavior, is another ask's answer (#420).  The release line, not the
 per-commit version: commits that leave results alone share answers, and one that changes them
-raises BehaviorNumber (#623, ADR-0100).  The full version and the commit are in the producer.
+raises BehaviorNumber (#623, ADR-0101).  The full version and the commit are in the producer.
 \return The text, e.g. "5.0.0.dev1/2".
 */
 std::string ComputedBy();

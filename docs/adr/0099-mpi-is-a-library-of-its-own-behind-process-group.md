@@ -1,4 +1,4 @@
-# ADR-0098: MPI is a library of its own, behind ProcessGroup
+# ADR-0099: MPI is a library of its own, behind ProcessGroup
 
 **Status:** Accepted
 **Date:** 2026-12-24

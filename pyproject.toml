@@ -31,7 +31,7 @@ requires = [
 build-backend = "scikit_build_core.build"
 
 [tool.scikit-build.metadata.version]
-# Every commit has a version of its own (#623, ADR-0100): VERSION names the release being worked
+# Every commit has a version of its own (#623, ADR-0101): VERSION names the release being worked
 # toward, and tools/b2_version.py adds the build's place along develop and its commit
 # (5.0.0.dev13+geac889280).  BERTINI2_VERSION in the environment overrides it; CI sets it.
 provider = "b2_version"

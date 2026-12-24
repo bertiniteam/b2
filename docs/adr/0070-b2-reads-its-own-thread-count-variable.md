@@ -1,6 +1,6 @@
 # ADR-0070: b2 reads its own thread-count variable, and defaults to every available CPU
 
-**Status:** Superseded by ADR-0099 (the order: a solve's own `num_threads` now comes first)
+**Status:** Superseded by ADR-0100 (the order: a solve's own `num_threads` now comes first)
 **Date:** 2026-10-05
 
 ## Context

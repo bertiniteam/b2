@@ -332,7 +332,7 @@ BOOST_AUTO_TEST_CASE(effective_thread_count_is_sane)
 }
 
 // A solve's own thread count wins over BERTINI_NUM_THREADS; the variable is the default for a
-// solve that sets none (#532, ADR-0099).
+// solve that sets none (#532, ADR-0100).
 BOOST_AUTO_TEST_CASE(a_solves_own_thread_count_wins_over_bertini_num_threads)
 {
     using bertini::parallel::EffectiveThreadCount;

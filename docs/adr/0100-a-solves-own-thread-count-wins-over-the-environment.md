@@ -1,4 +1,4 @@
-# ADR-0099: A solve's own thread count wins over the environment
+# ADR-0100: A solve's own thread count wins over the environment
 
 **Status:** Accepted
 **Date:** 2026-12-24

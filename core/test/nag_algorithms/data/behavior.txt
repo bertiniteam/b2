@@ -1,5 +1,5 @@
-behavior 2
-regular, cauchy | 37 0 1 Success | 37 0 1 Success | 37 0 1 Success | 37 0 1 Success
+behavior 3
+regular, cauchy | 91 0 1 Success | 91 0 1 Success | 91 0 1 Success | 91 0 1 Success
 regular, power series | 14 0 1 Success | 14 0 1 Success | 14 0 1 Success | 14 0 1 Success
-singular, cauchy | 104 11 2 Success | 41 0 0 SecurityMaxNormReached | 111 11 2 Success | 142 10 0 SecurityMaxNormReached | 48 1 1 Success | 133 9 0 SecurityMaxNormReached
+singular, cauchy | 188 0 2 Success | 104 0 0 SecurityMaxNormReached | 195 1 2 Success | 190 0 0 GoingToInfinity | 111 1 1 Success | 197 1 0 GoingToInfinity
 singular, power series | 21 0 2 Success | 12 0 0 SecurityMaxNormReached | 28 1 2 Success | 13 0 0 SecurityMaxNormReached | 21 1 1 Success | 20 1 0 SecurityMaxNormReached

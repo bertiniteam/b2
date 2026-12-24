@@ -21,6 +21,11 @@
 
 #pragma once
 
+#include <memory>
+#include <optional>
+
+#include <boost/math/constants/constants.hpp>
+
 #include "bertini2/endgames/base_endgame.hpp"
 #include "bertini2/common/error.hpp"
 #include "bertini2/trackers/adaptive_precision_utilities.hpp"  // tracking::adaptive::SetPrecision, for container migration
@@ -216,6 +221,15 @@ protected:
     // complex_dbl fast lane (the latest time then lives in the complex_dbl slot, not the BCT slot).
     mutable BCT latest_time_cache_; ///< Scratch so LatestTimeImpl can return a BCT reference while in the double fast lane.
 
+    // The circles are tracked on the log-polar homotopy H(x, c + e^w), on which a circle about c
+    // is a straight segment in w (#542, ADR-0098).  It is built at the endgame's first circle and
+    // kept for every later path, until the endgame is given a tracker (SetTracker); a copy of the
+    // endgame's tracker over it is made afresh at the first circle of each run.
+    mutable std::shared_ptr<const System> log_polar_homotopy_; ///< H(x, c + e^w); null until the first circle after SetTracker.
+    mutable std::optional<TrackerType> circle_tracker_; ///< A copy of the endgame's tracker, over log_polar_homotopy_, for the current run.
+    mutable unsigned circles_this_run_ = 0; ///< How many circles this run has started, for the CircleArcStarted event.
+    mutable complex_mp log_polar_center_; ///< The center c log_polar_homotopy_ was built about.
+
 
 
 
@@ -396,6 +410,109 @@ public:
         }
     }
 
+    /// \brief A time as a multiple-precision complex, exactly.
+    /// \param z The time, in either numeric type.
+    /// \return The same value as a complex_mp.
+    template<typename ComplexT>
+    static complex_mp AsComplexMP(ComplexT const& z)
+    {
+        if constexpr (std::is_same<ComplexT, complex_dbl>::value)
+            return complex_mp(z.real(), z.imag());
+        else
+            return complex_mp(z);
+    }
+
+    /// \brief Forget the circle tracker, so the next circle copies the endgame's tracker afresh.
+    ///
+    /// Called at the start of every run: the tracker a run goes around on is copied from that
+    /// run's tracker, with its settings and its latest step (ADR-0071).  The log-polar homotopy is
+    /// kept; SetTracker drops it.
+    void ResetCircleTracker() const
+    {
+        circle_tracker_.reset();
+        circles_this_run_ = 0;
+    }
+
+    /**
+    \brief Track with a new tracker, and build the log-polar homotopy again at the next circle.
+
+    The endgame keeps the homotopy it goes around on from its first circle to its last, across
+    every path, because nothing changes the tracker's homotopy while the endgame is in use: a
+    solver gives its endgame a tracker at the start of every solve, and a thread's endgame a
+    tracker of its own.  Giving it a tracker is the one place the homotopy may have changed.
+    \param new_tracker The tracker to use.
+    */
+    void SetTracker(TrackerType const& new_tracker)
+    {
+        log_polar_homotopy_.reset();
+        circle_tracker_.reset();
+        PrecT::SetTracker(new_tracker);
+    }
+
+    /**
+    \brief The tracker the circles are tracked on: a copy of the endgame's tracker over the log-polar homotopy.
+
+    The homotopy is H(x, c + e^w), the tracker's homotopy with its path variable t replaced by
+    c + e^w (System::SubstitutePathVariable).  A circle |t - c| = r is the segment Re w = log r, so
+    the tracker follows the circle exactly, where tracking it in t cut each arc into a chord (#542).
+    At a given time it is the same polynomial in x, so the copy keeps the tracker's settings,
+    adaptive-precision bounds included.  The homotopy is built at the first circle after
+    SetTracker (or construction) and kept; the tracker is copied at the first circle of each run.
+
+    Step sizes in w are relative: a step of h in w moves t by about h|t - c|, in any direction.
+    So the tracker's step in w is set from what the endgame already knows, with no setting of
+    its own (ADR-0098):
+    - its largest step is min(|log sample_factor|, pi/n), for n sample points: no longer than the
+      radial move between samples, which is |log sample_factor| in w, and short enough that
+      consecutive samples, 2 pi/n apart, have at least one step between them;
+    - its first step is the endgame tracker's latest step converted to w, step/r: the path is
+      holomorphic in w, so a step the error control accepted going inward serves going around;
+    - after that it keeps its own step from arc to arc and ring to ring, since in w every ring
+      of the endgame looks like the last.
+
+    \param center The center c of the circles.
+    \param radius The radius of the first circle, to convert the endgame tracker's step.
+    \return The circle tracker.
+    */
+    TrackerType const& CircleTracker(complex_mp const& center, double radius) const
+    {
+        if (!log_polar_homotopy_ || log_polar_center_ != center)
+        {
+            System const& homotopy = this->GetSystem();
+            auto w = node::Variable::Make(UniquePathVariableName(homotopy, "w"));
+            std::shared_ptr<node::Node> t_of_w = exp(std::static_pointer_cast<node::Node>(w));
+            if (center != complex_mp(0))
+                t_of_w = node::Complex::Make(center) + t_of_w;
+            log_polar_homotopy_ = std::make_shared<const System>(homotopy.SubstitutePathVariable(w, t_of_w));
+            log_polar_center_ = center;
+            circle_tracker_.reset();   // it tracked the homotopy just replaced
+        }
+
+        if (circle_tracker_)
+            return *circle_tracker_;
+
+        circle_tracker_.emplace(this->GetTracker());
+        circle_tracker_->SetSystem(*log_polar_homotopy_);
+        circle_tracker_->SetLogPolarCenter(center);                 // it reports times on the path in t
+        circle_tracker_->ForwardEventsTo(this->GetTracker());       // the path's observers hear the circles (ADR-0095)
+        circle_tracker_->ResetCumulativeStepCounts();   // the copy carries the path's steps so far; they are counted already
+
+        using std::abs;
+        using std::log;
+        double const pi = boost::math::constants::pi<double>();
+        double const radial = abs(log(static_cast<double>(this->EndgameSettings().sample_factor)));
+        double const half_arc = pi / static_cast<double>(this->EndgameSettings().num_sample_points);
+        double const cap = std::min(radial, half_arc);
+        auto stepping = circle_tracker_->template Get<tracking::SteppingConfig>();
+        stepping.max_step_size = mpq_rational(cap);
+        circle_tracker_->template Set<tracking::SteppingConfig>(stepping);
+        circle_tracker_->ReinitializeInitialStepSize(false);
+        double const converted = static_cast<double>(this->GetTracker().CurrentStepsize()) / radius;
+        circle_tracker_->SetStepSize(BRT(std::min(converted, cap)));
+        return *circle_tracker_;
+    }
+
+
     /**
         \brief Function to track around the origin
 
@@ -418,7 +535,6 @@ public:
     {
         using bertini::Precision;
         using RealT = typename Eigen::NumTraits<ComplexT>::Real;
-        using std::acos;
 
         ValidateConfigs();
 
@@ -431,6 +547,7 @@ public:
 
         const auto num_vars = this->GetSystem().NumVariables();
 
+        unsigned const ring = circles_this_run_++;   // this circle's number in the run, retries included
         for (unsigned ii = 0; ii < this->EndgameSettings().num_sample_points; ++ii)
         {
             const Vec<ComplexT>& current_sample = circle_samples.back();
@@ -460,12 +577,27 @@ public:
                                 ?
                               starting_time
                                 :
-                              polar(radius, (ii+1)*2*acos(static_cast<RealT>(-1)) / (this->EndgameSettings().num_sample_points) + angle) + target_time;
+                              polar(radius, (ii+1)*2*boost::math::constants::pi<RealT>() / (this->EndgameSettings().num_sample_points) + angle) + target_time;
             // If we are tracking to a nonzero target time we need to shift our values to track to. This is a step that may not be needed if target_time = 0
                               ;
 
 
-            auto tracking_success = this->EndgameTrackPath(next_sample, current_time, next_time, current_sample);
+            // go around on the log-polar homotopy, where this arc is the segment from
+            // log r + i(angle + ii 2pi/n) to log r + i(angle + (ii+1) 2pi/n) (ADR-0098); the
+            // angle is unwrapped, so the last arc ends a whole turn from where the loop began
+            using std::log;
+            RealT const turn = 2*boost::math::constants::pi<RealT>() / (this->EndgameSettings().num_sample_points);
+            ComplexT current_w(log(radius), angle + ii*turn);
+            ComplexT next_w(log(radius), angle + (ii+1)*turn);
+            this->EnsureAtPrecision(current_w, Precision(current_sample));
+            this->EnsureAtPrecision(next_w, Precision(current_sample));
+
+            if (this->HasObservers())
+                NotifyObservers(CircleArcStarted<EmitterType>(*this, ring, ii,
+                                    this->EndgameSettings().num_sample_points, BRT(radius), BCT(target_time)));
+            auto const& circle_tracker = CircleTracker(AsComplexMP(target_time), static_cast<double>(radius));
+            auto tracking_success = this->EndgameTrackPathOn(circle_tracker, next_sample, current_w, next_w, current_sample);
+            this->GetTracker().AbsorbCumulativeStepCounts(circle_tracker);   // the path's work, wherever it was done
             if (tracking_success != SuccessCode::Success)
             {
                 return tracking_success;
@@ -478,7 +610,7 @@ public:
             // for fixed precision (and shields GetCurrentPrecision(), which fixed trackers lack).
             if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
                 if (this->adaptive_numeric_type_active_ &&
-                    this->GetTracker().GetCurrentPrecision() > this->current_endgame_precision_)
+                    CircleTracker(AsComplexMP(target_time), static_cast<double>(radius)).GetCurrentPrecision() > this->current_endgame_precision_)
                     return SuccessCode::HigherPrecisionNecessary;
 
             // CircleAdvanced carries the new point/time at BaseComplexT.  The fixed/mpfr lane emits exactly
@@ -1144,7 +1276,7 @@ public:
         RealT const orientation_test = imag(times[1] * conj(times[0]));
         RealT const orientation = (orientation_test > RealT(0)) ? RealT(1) : RealT(-1);
 
-        RealT const two_pi = RealT(2) * acos(RealT(-1));
+        RealT const two_pi = RealT(2) * boost::math::constants::pi<RealT>();
         NumErrorT mass(0);
         for (unsigned m = 1; m <= c; ++m)
         {
@@ -1232,6 +1364,7 @@ public:
 
 
         ClearTimesAndSamples<ComplexT>(); //clear times and samples before we begin.
+        ResetCircleTracker();
         this->CycleNumber(0);
         prev_approx = start_point;
 
@@ -1433,6 +1566,7 @@ public:
         // in place for anything that reads that lane first (#378).
         ClearTimesAndSamples<complex_dbl>();
         ClearTimesAndSamples<complex_mp>();
+        ResetCircleTracker();
 
         // Start in the precision the tracker handed us at the endgame boundary: double for the easy
         // majority, already-mpfr for the few paths that escalated before the endgame.  Migrate UP only.

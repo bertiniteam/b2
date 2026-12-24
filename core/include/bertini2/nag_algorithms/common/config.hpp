@@ -218,7 +218,7 @@ struct ZeroDimConfig
     /// Number of worker threads tracking paths, in a standalone solve and on each MPI rank.
     /// 0 (the default) = not set: the BERTINI_NUM_THREADS environment variable if it is set, else
     /// every CPU this process may run on (as OpenMP's default).  Any other value is this solve's
-    /// own choice and wins over the variable; 1 = serial (no thread pool).  ADR-0099, #532.
+    /// own choice and wins over the variable; 1 = serial (no thread pool).  ADR-0100, #532.
     /// See parallel::EffectiveThreadCount.
     unsigned num_threads = 0;
 

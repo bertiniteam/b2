@@ -595,6 +595,21 @@ namespace bertini{
                     return std::get<Vec<complex_mp>>(this->current_space_);
             }
 
+            /// \brief The tangent at the current point, computed in the precision the tracker is at.  \see Tracker::CurrentTangent
+            Vec<complex_mp> CurrentTangent() const override
+            {
+                if (this->CurrentPrecision()==DoublePrecision())
+                {
+                    auto const tangent = this->TangentAt(std::get<Vec<complex_dbl>>(this->current_space_),
+                                                         complex_dbl(this->current_time_));
+                    Vec<complex_mp> returnme(tangent.size());
+                    for (Eigen::Index ii = 0; ii < tangent.size(); ++ii)
+                        returnme(ii) = complex_mp(tangent(ii));
+                    return returnme;
+                }
+                return this->TangentAt(std::get<Vec<complex_mp>>(this->current_space_), this->current_time_);
+            }
+
 
 
         private:

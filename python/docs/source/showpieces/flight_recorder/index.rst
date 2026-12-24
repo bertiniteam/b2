@@ -6,6 +6,9 @@ there — and near a badly singular solution it goes through a lot.  The Flight 
 brutally hard path all the way to a highly singular endpoint and reads out the adaptive-precision
 tracker's full telemetry, step by step.
 
+The complete script, to run yourself: :download:`flight_recorder.py <flight_recorder.py>`
+(``python flight_recorder.py``, with bertini2 5.0 or later).
+
 The setup: a singular rendezvous
 ================================
 
@@ -41,27 +44,35 @@ very tight final accuracy (``final_tolerance = 1e-24``):
 .. image:: flight_recorder.png
    :width: 98%
    :align: center
-   :alt: a cockpit of tracker telemetry: endgame spiral, precision staircase, condition blow-up, step-size sawtooth
+   :alt: a cockpit of tracker telemetry: endgame spiral, precision staircase, condition blow-up, step sizes toward the endpoint and around its circles
 
 Reading the instruments
 =======================
 
-* **The endgame spiral** (left).  The Cauchy endgame samples a circle of shrinking radius around
-  the singular endpoint; the solution winds as :math:`t \to 0`, which the log-radial plot unwinds
-  into a rose of its own — every tracker step, coloured red (far, :math:`|t|\approx 1`) through to
-  violet (:math:`|t|\approx 10^{-16}`, almost there).
+* **The endgame spiral** (left).  The Cauchy endgame goes around circles of shrinking radius
+  about the singular endpoint; the solution winds as :math:`t \to 0`, which the log-radial plot
+  unwinds into a rose of its own, coloured red (far, :math:`|t|\approx 1`) through to violet
+  (:math:`|t|\approx 10^{-16}`, almost there).  The circles are tracked *as circles*: around them
+  the tracker works in log-polar time :math:`w = \log t`, in which a circle is a straight segment,
+  so every point it evaluates is on the circle.  And the path is drawn as it was tracked: between
+  recorded steps, by the cubic that matches the steps' points and tangents (dense output), in the
+  variable each step was taken in, so a step around a circle is drawn along the circle and not as a
+  chord.
 
-* **Precision** (top right) climbs a staircase :math:`16 \to 20 \to 30 \to 40` digits as adaptive
+* **Precision** (top right) climbs a staircase from 16 to 30 digits as adaptive
   precision escalates into ``mpfr`` — double precision simply cannot deliver the accuracy the tight
   tolerance demands at this conditioning, so the tracker buys more digits when it must (and, being
   frugal, briefly drops back when it can).
 
-* **The condition number** (middle right) blows up by *fourteen* orders of magnitude as the
+* **The condition number** (middle right) blows up by *thirteen* orders of magnitude as the
   Jacobian degenerates on approach — this is *why* the precision has to climb.
 
-* **The step size** (bottom right) sawtooths downward: grown when the going is easy, **cut** (red
-  markers — a rejected step) when the predictor overreaches.  Thousands of ever-smaller steps are
-  the price of getting cleanly onto a multiplicity-35 point.
+* **The steps** (bottom right), each as taken and relative to the distance to the endpoint, so
+  that steps of every size share one scale: a step toward the endpoint as :math:`|\Delta t|/|t|`,
+  a step around a circle as :math:`|\Delta w|`, the angle it turns through.  Each move inward,
+  :math:`t \to t/2`, is one step of a half.  Around the circles the steps sit at their largest
+  allowed size, with a short one to land on each sample point.  Thousands of steps, in step with
+  the shrinking circles, are the price of getting cleanly onto a multiplicity-35 point.
 
 Cycle number is not multiplicity
 ================================
@@ -82,7 +93,7 @@ How it is captured
 Everything above is real, streamed from the path's own tracker.  Solve with a
 :class:`~bertini.tracking.observers.amp.PathDataCollector` asked for on every path
 (``solver.observe_paths``), pick the
-singular path that escalates precision the most, and read off its trajectory and its diagnostics —
+singular path that escalates precision the most, and read off its trajectory, its tangents and its diagnostics —
 :math:`|t|`, condition number, precision, and step size at every step:
 
 .. literalinclude:: flight_recorder.py
@@ -90,7 +101,8 @@ singular path that escalates precision the most, and read off its trajectory and
    :start-at: def record_hard_path(
    :end-at: precision_digits=int(md.precision_digits), accuracy_digits=int(md.accuracy_digits))
 
-The rest is instrument-panel plotting; see ``flight_recorder.py`` in full.
+The rest is instrument-panel plotting; see :download:`flight_recorder.py <flight_recorder.py>`
+in full.
 
 .. note::
 

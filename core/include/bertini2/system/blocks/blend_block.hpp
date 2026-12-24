@@ -161,6 +161,29 @@ public:
     /// \brief Get the shared path variable the coefficients are functions of.
     Var const& PathVariable() const { return path_variable_; }
 
+    /// \brief A copy of this blend whose coefficients have the path variable substituted.
+    ///
+    /// Each coefficient c_i(t) becomes c_i(t(w)), and its derivative is taken again in the new
+    /// path variable.  The operands are copied unchanged: they are autonomous in t.
+    /// \param new_path_variable The path variable of the result.
+    /// \param substitution The old path variable's name, mapped to its expression in the new one.
+    /// \return The substituted blend.
+    BlendBlock WithPathVariableSubstituted(Var const& new_path_variable,
+                                           SubstitutionMap const& substitution) const
+    {
+        std::vector<Nd> coefficients;
+        coefficients.reserve(coefficients_.size());
+        for (auto const& c : coefficients_)
+            coefficients.push_back(c->Subs(substitution));
+        std::vector<OperandPtr> operands;
+        operands.reserve(operands_.size());
+        for (auto const& op : operands_)
+            operands.push_back(std::make_shared<const SystemT>(*op));
+        BlendBlock result(new_path_variable, std::move(coefficients), std::move(operands));
+        result.precision_ = precision_;
+        return result;
+    }
+
     /// Human-facing description: terse shows the blend `f_a..f_b = c_0(t)*A + c_1(t)*B`, with the
     /// coefficient nodes shown symbolically and the operands labelled A, B, ...; verbose lists each
     /// operand's functions indented.

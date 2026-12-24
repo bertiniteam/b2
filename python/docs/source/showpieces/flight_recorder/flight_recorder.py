@@ -9,8 +9,9 @@ homotopy paths pile into the same point, and the ones that get there have to fig
 digit.  We ask the solver for tight final accuracy, then watch a single path's instruments as it
 goes:
 
-    * the endgame **spiral** -- the Cauchy endgame samples a circle around the singular endpoint;
-      with cycle number c the solution winds c times as t -> 0 (here c = 7), a log-radial spiral;
+    * the endgame **spiral** -- the Cauchy endgame goes around circles about the singular
+      endpoint (tracked as circles, in log-polar time); with cycle number c the solution winds c
+      times as t -> 0 (here c = 7), a log-radial spiral;
     * **precision** climbing 16 -> 20 -> 30 -> ... digits as adaptive precision escalates into
       mpfr to keep the accuracy the tight tolerance demands;
     * the **condition number** blowing up by many orders of magnitude as the Jacobian degenerates;
@@ -18,7 +19,9 @@ goes:
       when it is not.
 
 All of it is real, captured by a ``PathDataCollector`` on the path's own tracker (asked for on
-every path with ``observe_paths``), then laid out as a cockpit.  The point of the
+every path with ``observe_paths``), then laid out as a cockpit.  Between recorded steps the path
+is drawn as the cubic that matches the steps' points and tangents (dense output), in the variable
+each step was taken in, so a step around a circle is drawn along the circle and not as a chord.  The point of the
 family is that it is *crankable*: raise (m, n) or tighten the tolerance and the singular point --
 and the tracker's struggle -- gets arbitrarily worse.
 
@@ -81,6 +84,45 @@ def rose_curve(k, rotation=0.0, n=1400):
 
 # --- solving and recording ----------------------------------------------------------------------
 
+def dense_output(path, per_step=12):
+    """The path between its recorded steps: for each step, the cubic Hermite interpolant of its two
+    end points and their tangents, in the variable the step was taken in -- t for a radial step,
+    w = log(t - c) for a step around one of the Cauchy endgame's circles (where the collector's
+    log_polar_centers() gives c).  A step in t is a straight line in t; a step in w is an arc of
+    the circle, so drawing it as a chord would draw a path the tracker never took.
+
+    Returns (points, t): the interpolated points in internal coordinates, and the time on the path
+    at each, per_step of them per step."""
+    z, T = path.points(), path.tangents()
+    t, s, c = path.times(), path.tracker_times(), path.log_polar_centers()
+    theta = np.linspace(0.0, 1.0, per_step, endpoint=False)[:, None]
+    h00, h10 = 2*theta**3 - 3*theta**2 + 1, theta**3 - 2*theta**2 + theta
+    h01, h11 = -2*theta**3 + 3*theta**2, theta**3 - theta**2
+    points, times = [], []
+    for k in range(len(t) - 1):
+        log_polar = not np.isnan(c[k + 1])          # the variable the step k -> k+1 was taken in
+        if log_polar:
+            center = c[k + 1]
+            s1 = s[k + 1]
+            if not np.isnan(c[k]) and c[k] == center:
+                s0, T0 = s[k], T[k]
+            else:                                   # the step began where a step in t ended
+                s0 = np.log(t[k] - center)
+                T0 = T[k] * (t[k] - center)         # dx/dw = dx/dt * dt/dw, dt/dw = t - c
+            # w and w + 2 pi i are the same t, and each loop around a ring starts its w at the
+            # ring's angle again, a whole turn below where the last loop ended.  No step turns
+            # through more than pi, so the step began on the branch of w nearest where it ended.
+            s0 += 2j * np.pi * np.round((s1.imag - s0.imag) / (2 * np.pi))
+        else:
+            s0, s1 = t[k], t[k + 1]
+            T0 = T[k] if np.isnan(c[k]) else T[k] / (t[k] - c[k])   # dx/dt = dx/dw / (t - c)
+        h = s1 - s0
+        points.append(h00 * z[k] + h10 * h * T0 + h01 * z[k + 1] + h11 * h * T[k + 1])
+        along = s0 + theta[:, 0] * h
+        times.append(center + np.exp(along) if log_polar else along)
+    points.append(z[-1:]); times.append(t[-1:])
+    return np.concatenate(points), np.concatenate(times)
+
 def _solve(m, n, seed, endgame, final_tolerance=None):
     """One serial, deterministic solve of system_rhodonea(m, n) with the chosen endgame, every path
     collected.  Returns (collector, meta, rotation)."""
@@ -95,7 +137,8 @@ def _solve(m, n, seed, endgame, final_tolerance=None):
     cfg = solver.get_config(bertini.nag_algorithm.ZeroDimConfig)
     cfg.num_threads = 1                              # serial -> deterministic path ordering / picture
     solver.set_config(cfg)
-    solver.observe_paths(solver.observer_types.PathDataCollector, name='telemetry')
+    Collector = solver.observer_types.PathDataCollector
+    solver.observe_paths(lambda: Collector(tangents=True), name='telemetry')   # tangents: for dense_output
     solver.solve()
     meta = {int(md.path_index): md for md in solver.solution_metadata()}
     # each path's telemetry, with the index of the path it watched
@@ -118,9 +161,24 @@ def record_hard_path(m=7, n=5, final_tolerance=1e-24, seed=2):
             best = (key, index, path, md)
     _, index, path, md = best
     dgn = path.diagnostics()
+    dense, dense_t = dense_output(path)
+    # the step each point was reached by, as taken (not the tracker's proposal for the next), on
+    # one scale: a step around a circle, in w, is relative to the radius already; a step in t is
+    # divided by the distance to the endpoint, t = 0.
+    t, w, c = path.times(), path.tracker_times(), path.log_polar_centers()
+    on_circle = ~np.isnan(c)
+    relative_step = np.full(len(t), np.nan)
+    for k in range(1, len(t)):
+        if on_circle[k]:
+            w0 = w[k - 1] if (on_circle[k - 1] and c[k - 1] == c[k]) else np.log(t[k - 1] - c[k])
+            relative_step[k] = abs((w[k] - w0).real + 1j * ((w[k] - w0).imag
+                                    - 2 * np.pi * np.round((w[k] - w0).imag / (2 * np.pi))))
+        else:
+            relative_step[k] = abs(t[k] - t[k - 1]) / max(abs(t[k - 1]), 1e-300)
     return dict(m=m, n=n, final_tolerance=final_tolerance, path_index=int(index),
-                affine=path.points()[:, 1:] / path.points()[:, 0:1],
-                abs_t=dgn[:, 0], condition=dgn[:, 1], precision=dgn[:, 2], stepsize=dgn[:, 3],
+                affine=dense[:, 1:] / dense[:, 0:1], dense_abs_t=np.abs(dense_t),
+                abs_t=dgn[:, 0], condition=dgn[:, 1], precision=dgn[:, 2],
+                relative_step=relative_step, on_circle=on_circle,
                 cycle=int(md.cycle_num), multiplicity=int(md.multiplicity),
                 precision_digits=int(md.precision_digits), accuracy_digits=int(md.accuracy_digits))
 
@@ -133,7 +191,8 @@ def record_convergence(m=7, n=5, seed=2):
     for index, path in telemetry:
         md = meta.get(index)
         if md and md.is_singular:
-            trajectories.append((np.abs(path.times()), path.points()[:, 1:] / path.points()[:, 0:1]))
+            dense, dense_t = dense_output(path)
+            trajectories.append((np.abs(dense_t), dense[:, 1:] / dense[:, 0:1]))
             multiplicity = int(md.multiplicity)
     return dict(m=m, n=n, rotation=rotation, multiplicity=multiplicity, trajectories=trajectories)
 
@@ -160,10 +219,11 @@ def render(rec, out):
     eg = rec['abs_t'] < 0.1                          # the endgame portion (small |t|)
     boundary = int(np.argmax(eg)) if eg.any() else n_steps
 
-    # ---- the endgame spiral (left, spanning all rows) ----
+    # ---- the endgame spiral (left, spanning all rows), drawn by dense output ----
     axS = fig.add_subplot(gs[:, 0]); _style_axis(axS)
     xv = rec['affine'][:, 0]                          # one coordinate of the solution
-    xe, te = xv[eg], rec['abs_t'][eg]
+    dense_eg = rec['dense_abs_t'] < 0.1
+    xe, te = xv[dense_eg], rec['dense_abs_t'][dense_eg]
     r = np.log10(np.abs(xe)) - np.log10(np.abs(xe).min()) + 0.15    # log-radial: 0 -> singular pt
     disp = r * np.exp(1j * np.angle(xe))
     pts = np.column_stack([disp.real, disp.imag])
@@ -205,13 +265,20 @@ def render(rec, out):
     axC = fig.add_subplot(gs[1, 1])
     gauge(axC, np.maximum(rec['condition'], 1.0), 'condition\nnumber', '#ff6fae', logy=True)
 
-    # ---- step size (sawtooth), failed steps marked ----
+    # ---- each step taken, relative to the distance to the endpoint; circle steps marked ----
     axZ = fig.add_subplot(gs[2, 1])
-    drops = np.where(np.diff(rec['stepsize']) < 0)[0] + 1        # a cut step size = a rejected step
-    gauge(axZ, np.maximum(rec['stepsize'], 1e-30), 'step size', '#5ad1ff', logy=True, drops=drops)
+    rel = rec['relative_step']
+    radial = ~rec['on_circle']
+    axZ.plot(step[radial], rel[radial], '.', color='#5ad1ff', ms=2.5, alpha=0.9,
+             label='toward the endpoint (|Δt| / |t|)')
+    axZ.plot(step[rec['on_circle']], rel[rec['on_circle']], '.', color='#c38bff', ms=2.5, alpha=0.9,
+             label='around a circle (|Δw|)')
+    axZ.set_yscale('log')
+    axZ.axvline(boundary, color='#4de0c0', lw=1.0, ls=(0, (3, 3)), alpha=0.8)
+    axZ.set_ylabel('step taken\n/ |t|'); _style_axis(axZ)
+    axZ.set_xlim(0, n_steps - 1)
     axZ.set_xlabel('tracker step  (its own clock →)')
-    axZ.plot([], [], 'v', color='#ff5a5a', ms=5, label='step cut')
-    axZ.legend(loc='lower left', fontsize=7, facecolor=_BG, edgecolor='#26324a', labelcolor=_INK)
+    axZ.legend(loc='center right', fontsize=7, facecolor=_BG, edgecolor='#26324a', labelcolor=_INK)
 
     # ---- title / readout bar ----
     fig.text(0.06, 0.955, "✈  FLIGHT RECORDER", color='#4de0c0', fontsize=16, fontweight='bold')

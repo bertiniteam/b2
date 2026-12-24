@@ -1407,6 +1407,36 @@ namespace bertini {
         const Var& GetPathVariable() const;
 
         /**
+        \brief The same homotopy with its path variable replaced by an expression in a new one.
+
+        Returns a new System in which every occurrence of this system's path variable t is
+        replaced by `path_variable_as`, an expression in `new_path_variable` w alone, and w is the
+        path variable.  This system is not changed.  The result is H(x, t(w)), so it is tracked in
+        w by any tracker, and its dH/dw is H_t * t'(w), by differentiation of the substituted
+        expressions.  Every kind of block is substituted: the functions of a polynomial block, the
+        coefficients of a blend (its operands are autonomous in t); linear-forms,
+        products-of-linears and randomization blocks have no path variable of their own.
+
+        The substitution changes only how time is measured, never the functions of the space
+        variables: at a time w the result is the same polynomial in x as this system at t(w).  So
+        a tracker's adaptive-precision bounds, which bound the error of evaluating that
+        polynomial, are this system's.
+
+        The Cauchy endgame builds its log-polar homotopy this way, t = c + e^w, on which its
+        circles, radial moves and spirals are straight segments in w (ADR-0098).
+
+        \param new_path_variable The new path variable w.  Its name must differ from every variable
+        of the system and from the current path variable's.
+        \param path_variable_as The current path variable as an expression in w; it may use no
+        other variable.
+        \return The substituted homotopy, unsealed.
+        \throws InvalidOperation if this system has no path variable, or randomizes a homotopy
+        (which cannot be evaluated: a randomization does not pass its operand the time).
+        \throws InvalidArgument if the expression uses a variable other than w, or w's name is taken.
+        */
+        System SubstitutePathVariable(Var const& new_path_variable, Nd const& path_variable_as) const;
+
+        /**
          \brief Collect the names of every variable the user could reference.
 
          Gathers names from all variable groups (ungrouped, affine, projective),

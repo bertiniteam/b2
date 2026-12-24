@@ -150,7 +150,7 @@ def _threads_that_ran_paths(num_threads):
 
 
 def test_a_serial_config_wins_over_bertini_num_threads(monkeypatch):
-    """num_threads=1 wins over BERTINI_NUM_THREADS=3 (#532, ADR-0099): every path runs on the
+    """num_threads=1 wins over BERTINI_NUM_THREADS=3 (#532, ADR-0100): every path runs on the
     calling thread."""
     import threading
     monkeypatch.setenv('BERTINI_NUM_THREADS', '3')

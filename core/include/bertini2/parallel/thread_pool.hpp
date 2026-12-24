@@ -109,7 +109,7 @@ inline unsigned AvailableCpuCount()
 /**
 \brief Resolve a configured thread count to the number of worker threads to actually spawn.
 
-Precedence (highest first; ADR-0099, #532):
+Precedence (highest first; ADR-0100, #532):
   1. The `configured` value, if >= 1 (the `num_threads` config field): a solve that says how many
      threads it wants gets them, whatever the environment says.
   2. The BERTINI_NUM_THREADS environment variable, if set to an integer >= 1: the default for

@@ -27,6 +27,7 @@
 #include <vector>
 
 #include <boost/test/unit_test.hpp>
+#include <boost/math/constants/constants.hpp>
 #include "bertini2/random.hpp"
 #include "bertini2/system/start_systems.hpp"
 #include "bertini2/trackers/tracker.hpp"
@@ -1881,6 +1882,78 @@ struct StepTimeRecorder : public bertini::Observer<bertini::tracking::AMPTracker
         return bertini::ObserveResult::KeepObserving;
     }
 };
+}
+
+
+namespace {
+// The complex time after each successful step.
+struct ComplexStepTimeRecorder : public bertini::Observer<bertini::tracking::AMPTracker>
+{
+    using Emitter = bertini::tracking::TrackerTraits<bertini::tracking::AMPTracker>::EventEmitterType;
+
+    std::vector<bertini::complex_mp> times; ///< The time after each successful step.
+
+    bertini::ObserveResult Observe(bertini::AnyEvent const& e) override
+    {
+        if (auto p = dynamic_cast<const bertini::tracking::SuccessfulStep<Emitter>*>(&e))
+            times.push_back(p->Get().CurrentTime());
+        return bertini::ObserveResult::KeepObserving;
+    }
+};
+}
+
+
+/**
+On the log-polar homotopy H(x, e^w) a circle about t = 0 is a straight segment in w, so a tracker
+going around it never leaves the circle (b2#542).  Tracked in t, the same loop was a polygon of
+chords that dipped toward the singular point.
+
+x^3 = t has a branch point of cycle number 3 at t = 0: once around the circle |t| = r takes the
+cube root x = r^(1/3) to r^(1/3) e^(2 pi i/3), and every step stays at |t| = r.
+*/
+BOOST_AUTO_TEST_CASE(a_circle_on_the_log_polar_homotopy_stays_on_the_circle)
+{
+    using namespace bertini::tracking;
+    using Cmp = bertini::complex_mp;
+    using Rmp = bertini::real_mp;
+    DefaultPrecision(30);
+
+    auto x = Variable::Make("x");
+    auto t = Variable::Make("t");
+    System H;
+    H.AddFunction(pow(x, 3) - t);
+    H.AddPathVariable(t);
+    H.AddVariableGroup(VariableGroup{x});
+
+    auto w = Variable::Make("w");
+    System Hw = H.SubstitutePathVariable(w, exp(std::static_pointer_cast<bertini::node::Node>(w)));
+
+    AMPTracker tracker(Hw);
+    tracker.Setup(Predictor::RKF45, 1e-8, 1e5, SteppingConfig(), NewtonConfig());
+    tracker.PrecisionSetup(AMPConfigFrom(H));   // the bounds of the polynomial in x, as the endgame does
+
+    Rmp const r("1e-4");
+    Rmp const pi = boost::math::constants::pi<Rmp>();
+    Cmp const w_start(log(r), Rmp(0)), w_end(log(r), 2*pi);
+    bertini::Vec<Cmp> start(1), end_point;
+    start << Cmp(pow(r, Rmp(1)/3));
+
+    ComplexStepTimeRecorder recorder;
+    tracker.AddObserver(recorder);
+    auto code = tracker.TrackPath(end_point, w_start, w_end, start);
+    tracker.RemoveObserver(recorder);
+
+    BOOST_REQUIRE(code == bertini::SuccessCode::Success);
+    BOOST_REQUIRE_GT(recorder.times.size(), 3u);
+    for (auto const& wk : recorder.times)
+    {
+        Rmp const radius = abs(exp(wk));
+        // on the circle to rounding: this track stays in double precision, whose rounding is
+        // 1.1e-16; a chord between samples 120 degrees apart dips to half the radius
+        BOOST_CHECK_SMALL(static_cast<double>(abs(radius - r) / r), 1e-15);
+    }
+    Cmp const expected = pow(r, Rmp(1)/3) * exp(Cmp(Rmp(0), 2*pi/3));
+    BOOST_CHECK_SMALL(static_cast<double>(abs(end_point(0) - expected) / abs(expected)), 1e-7);
 }
 
 

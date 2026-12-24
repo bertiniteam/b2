@@ -110,7 +110,7 @@ jobs:
         name: Read .github/ci-deps-versions.env, and this build's version
         run: |
           set -a; . .github/ci-deps-versions.env; set +a
-          # This build's own version (#623, ADR-0100), computed once here and passed to every build
+          # This build's own version (#623, ADR-0101), computed once here and passed to every build
           # as BERTINI2_VERSION, so a build in a container or a shallow checkout agrees with it.
           BERTINI2_VERSION=$(python3 tools/b2_version.py)
           echo "::notice::bertini2 version $BERTINI2_VERSION"
@@ -850,7 +850,7 @@ jobs:
             curl -fsSL -o /tmp/deps-cpp.tgz "https://github.com/${{ github.repository }}/releases/download/ci-deps/${ASSET}"
             tar xzf /tmp/deps-cpp.tgz -C /tmp
           fi
-          # Reuse the wheel's build in bld/ (#620, ADR-0098): the core library compiles to the same
+          # Reuse the wheel's build in bld/ (#620, ADR-0099): the core library compiles to the same
           # commands with MPI and the tests on as in the wheel, so this compiles only the test
           # executables and bertini2_mpi, and relinks the CLI.  Bindings off: the wheel is built, and
           # cibuildwheel's Python is gone.  If the wheel build stopped before configuring, start fresh.

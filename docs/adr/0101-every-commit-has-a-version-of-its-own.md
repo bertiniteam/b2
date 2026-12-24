@@ -1,4 +1,4 @@
-# ADR-0100: Every commit has a version of its own
+# ADR-0101: Every commit has a version of its own
 
 **Status:** Accepted
 **Date:** 2026-12-24
@@ -7,7 +7,7 @@
 
 The version was one line in the top-level `VERSION` file, read as is by scikit-build-core and CMake.  It moved only when someone edited it, so every build between edits reported the same version: `4.1.0.dev1` covered about 41 commits on develop, and `5.0.0.dev1` had covered 17 merges by 2026-12-24 (#623).  A package could not ask for a minimum build of develop, and a result could not say which build produced it.
 
-The full version also reached C++ as `BERTINI2_VERSION_FULL`, a PUBLIC compile definition on `bertini2`.  So it sat on every file's command line: a version that moved with every commit would recompile everything and miss the compiler cache on every commit.  ADR-0097 and ADR-0098 had just been made to avoid exactly that.
+The full version also reached C++ as `BERTINI2_VERSION_FULL`, a PUBLIC compile definition on `bertini2`.  So it sat on every file's command line: a version that moved with every commit would recompile everything and miss the compiler cache on every commit.  ADR-0097 and ADR-0099 had just been made to avoid exactly that.
 
 Records name what computed an answer, `computed_by`, and recall needs it to match (ADR-0090).  With the full version in it, recall would stop working across any two commits, even those whose results are bit-identical.
 

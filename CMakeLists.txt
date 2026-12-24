@@ -5,7 +5,7 @@ set(PROJECT_NAME bertini2)
 # The release being worked toward is in the top-level VERSION file.  A build's full version, one
 # per commit (5.0.0.dev13+geac889280), comes from tools/b2_version.py: scikit-build-core asks it for
 # the wheel's metadata, and cmake/GenerateProducerInfo.cmake asks it at build time for the C++
-# (#623, ADR-0100).  Here, only the release's numbers matter, for CMake's own version.
+# (#623, ADR-0101).  Here, only the release's numbers matter, for CMake's own version.
 file(STRINGS "${CMAKE_SOURCE_DIR}/VERSION" PROJECT_VERSION_FULL LIMIT_COUNT 1)
 string(STRIP "${PROJECT_VERSION_FULL}" PROJECT_VERSION_FULL)
 

@@ -1397,7 +1397,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 KeepOnlyRequestedPaths(indices_to_run);
 
                 // num_threads: 0 = not set (BERTINI_NUM_THREADS if set, else every CPU this process
-                // may run on), 1 = serial, N = N threads, whatever the variable says (ADR-0099).
+                // may run on), 1 = serial, N = N threads, whatever the variable says (ADR-0100).
                 // n_threads <= 1 takes the pool-free serial path.
                 const unsigned n_threads =
                     parallel::EffectiveThreadCount(this->template Get<ZeroDimConf>().num_threads);
@@ -1821,6 +1821,12 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             void PreSolveSetup()
             {
+                // Pair the endgame with the tracker for this solve.  An endgame may keep what it
+                // built from the tracker's homotopy across the paths of a solve (the Cauchy
+                // endgame's log-polar homotopy, ADR-0098); the homotopy may have changed since the
+                // last solve, and this is where the endgame hears that it may have.
+                GetEndgame().SetTracker(GetTracker());
+
                 // The midpath checker is a consumer of the solver's MidPathConfig, not a second
                 // home for it, so whatever the caller last set on the solver takes effect here --
                 // whether they named the config or reached the field through the flat surface.
