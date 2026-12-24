@@ -45,3 +45,11 @@ The same tree was also tested again and again.  Landing a change through an inte
 - Records expire after 30 days, after which a push of that tree simply runs.
 - This amends ADR-0081 (the full tier's macOS wheels are batched, and the complement tier is new), ADR-0083 (a merge asks for three macOS runners, a PR for one) and ADR-0074 (an integration branch's merge runs only what its PR did not).
 - A run whose only problem was a macOS runner GitHub could not provide still reads "failure".  Telling that apart from a failed test is left for later (#611).
+
+## Amendment (2026-12-24, #629): caches
+
+- **One compiler cache per OS and architecture, not per Python.**  Only the bindings depend on the Python version; the core's compile commands do not, and the core was two-thirds of a cold macOS wheel compile.  Every wheel job restores `ccache-wheels-<os>-<arch>-` (Windows: `ccache-win-wheels-`).  **One job per platform saves it**: `set_matrix` marks the PR tier's job (`save_cache`, `windows_save`), or the platform's first job in a run without it.  The caches hold 1 GB, the core once and every Python's bindings.  Per-Python caches, five saves a run, had grown to about 7 GB of Windows entries alone and pushed the repository past GitHub's 10 GB.  The Windows cache at 400 MB was 110% full and evicting its own entries mid-build (77% hits).
+- **The Linux C++ jobs cache the Boost they build**, keyed on the Boost version, the runner and `gcc -dumpfullversion`: 3+ minutes a run.
+- **A weekly full run of develop** (Sundays 03:17 UTC, `schedule`).  A push whose tree a PR run tested builds only the other Pythons' wheels, so without it develop never saves the macOS 3.14 wheel's or the macOS C++ tests' caches, and caches expire after 7 days unused.  Weekly, not nightly: it asks for three macOS runners.
+- **The tested-tree record reads every job of the run** (its latest attempt), not `needs.*.result`.  For a matrix job GitHub reported success when two entries were cancelled for want of a runner and the rest passed, and a tree was recorded as fully tested with two macOS wheel pairs never built (PR #626).
+- Do not put the Python version back into a compiler-cache key, and do not let every wheel job save.

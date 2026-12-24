@@ -52,6 +52,13 @@ on:
         required: false
         type: boolean
         default: false
+  # Once a week, the whole matrix on develop (#629), whatever tested-tree reuse would skip: a push
+  # whose tree a PR run tested builds only the other Pythons' wheels, so develop alone would never
+  # save the macOS 3.14 wheel's or the macOS C++ tests' caches, and caches expire after 7 days
+  # unused.  Weekly, not nightly: a full run asks for three macOS runners.  A schedule runs on the
+  # default branch (develop) and is not a push, so set_matrix gives it the full tier, never a skip.
+  schedule:
+    - cron: '17 3 * * 0'   # Sundays 03:17 UTC
   workflow_dispatch:
     inputs:
       full_matrix:
@@ -130,6 +137,7 @@ jobs:
       cpp_windows: ${{ steps.matrix.outputs.cpp_windows }}
       wheels: ${{ steps.matrix.outputs.wheels }}
       windows_python: ${{ steps.matrix.outputs.windows_python }}
+      windows_save: ${{ steps.matrix.outputs.windows_save }}
       docs: ${{ steps.matrix.outputs.docs }}
       tree: ${{ steps.matrix.outputs.tree }}
       record_as: ${{ steps.matrix.outputs.record_as }}
@@ -233,10 +241,18 @@ jobs:
           [[ "$TIER" == "skip" ]] && { OS='[]'; WINDOWS=false; }
 
           # Each wheel entry: os, python-version (the Pythons it builds, space-separated), label
-          # (the same joined by '-', for artifact and cache names), cpp (this job also runs the
-          # macOS C++ tests).  Linux builds one Python per job; macOS batches as described above.
+          # (the same joined by '-', for artifact names), cpp (this job also runs the macOS C++
+          # tests), save_cache (this job saves the platform's compiler cache).  Linux builds one
+          # Python per job; macOS batches as described above.
+          #
+          # One compiler cache per OS and architecture, shared by every Python (#629): only the
+          # bindings depend on the Python version, the core does not, so per-Python caches compiled
+          # the core into each of them and outgrew the repository's 10 GB (seven 370 MB Windows
+          # entries a run).  Every wheel job restores the platform's cache; ONE job per platform and
+          # run saves it -- the PR tier's job, which every run of a PR has, or in a run without it
+          # the platform's first job.
           WHEELS=$(jq -cn --argjson os "$OS" --argjson py "$ALL_PY" --argjson pick "$PR_WHEEL_PY" --arg tier "$TIER" '
-            def entry($o; $pys; $cpp): {os: $o, "python-version": ($pys | join(" ")), label: ($pys | join("-")), cpp: $cpp};
+            def entry($o; $pys; $cpp): {os: $o, "python-version": ($pys | join(" ")), label: ($pys | join("-")), cpp: $cpp, save_cache: false};
             [ $os[] as $o
               | if $o == "macos-15" then
                   ( if   $tier == "full" then entry($o; ["3.14"]; true), entry($o; ["3.10","3.11"]; false), entry($o; ["3.12","3.13"]; false)
@@ -249,7 +265,16 @@ jobs:
                     elif $tier == "rest" then ($py[] | select(. != $pick[$o]))
                     else empty end ) as $p
                   | entry($o; [$p]; false)
-                end ]')
+                end ]
+            | group_by(.os)
+            | map(. as $jobs
+                  | ($pick[$jobs[0].os]) as $p
+                  | (any($jobs[]; ."python-version" | split(" ") | index($p) != null)) as $has_pick
+                  | [range(0; $jobs | length) as $i
+                     | $jobs[$i]
+                     | .save_cache = (if $has_pick then (."python-version" | split(" ") | index($p) != null)
+                                      else $i == 0 end)])
+            | flatten')
           case "$TIER" in
             full) WINDOWS_PY="$ALL_PY" ;;
             pr)   WINDOWS_PY="[\"$PR_WINDOWS_PY\"]" ;;
@@ -257,6 +282,8 @@ jobs:
             *)    WINDOWS_PY='[]' ;;
           esac
           [[ "$WINDOWS" == "true" ]] || WINDOWS_PY='[]'
+          # the Windows wheel job that saves the compiler cache: the PR tier's, or the first
+          WINDOWS_SAVE=$(jq -r --arg pick "$PR_WINDOWS_PY" 'if index($pick) != null then $pick else (.[0] // "") end' <<<"$WINDOWS_PY")
 
           # The C++ tests: Linux in test_cpp_unix, Windows in test_cpp_windows, macOS inside its
           # wheel job (cpp: true above).  None when the tree's PR run already ran them.
@@ -283,6 +310,7 @@ jobs:
             echo "cpp_windows=$CPP_WINDOWS"
             echo "wheels=$WHEELS"
             echo "windows_python=$WINDOWS_PY"
+            echo "windows_save=$WINDOWS_SAVE"
             echo "docs=$DOCS"
           } >> "$GITHUB_OUTPUT"
 
@@ -326,7 +354,22 @@ jobs:
           restore-keys: |
             ccache-cpp-${{ matrix.os }}-
 
+      # The Boost this job builds (3+ minutes a run, #629), kept per Boost version, runner and
+      # compiler, so it is built again only when one of those changes.  Still the pinned Boost, not
+      # Ubuntu's own, which may differ from the wheels'.
+      - name: Compiler version, for the Boost cache key
+        id: compiler
+        run: echo "id=$(gcc -dumpfullversion)-$(lsb_release -rs)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Boost base
+        id: boost_cache
+        uses: actions/cache@v5
+        with:
+          path: /tmp/boost-base
+          key: boost-base-${{ env.BOOST_VERSION }}-${{ matrix.os }}-gcc${{ steps.compiler.outputs.id }}
+
       - name: Build Boost base
+        if: steps.boost_cache.outputs.cache-hit != 'true'
         run: |
           cd /tmp
           bu="boost_$(echo "$BOOST_VERSION" | tr . _)"
@@ -502,7 +545,7 @@ jobs:
           # issue, so caching the C++ test build too can only warm it -- a cold cache is a normal
           # build, never a break.
           $env:CCACHE_DIR = "${{ github.workspace }}\.ccache"
-          $env:CCACHE_MAXSIZE = '400M'
+          $env:CCACHE_MAXSIZE = '600M'   # 400M was 96% full (2026-12-24)
           # ccache declines a compile that uses a precompiled header (CMake's cmake_pch) unless
           # told to be sloppy about PCH defines and time macros, and it must know the compiler
           # is clang-cl.  The reason every call was uncacheable until 2026-11-04 (0 of 149) was
@@ -687,9 +730,9 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: .ccache
-          key: ccache-wheels-${{ runner.os }}-${{ runner.arch }}-${{ matrix.label }}-${{ github.sha }}
+          # one cache per platform, every Python's (see save_cache in set_matrix, #629)
+          key: ccache-wheels-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
           restore-keys: |
-            ccache-wheels-${{ runner.os }}-${{ runner.arch }}-${{ matrix.label }}-
             ccache-wheels-${{ runner.os }}-${{ runner.arch }}-
       # pre-create as the runner user so docker's volume mount doesn't create it
       # root-owned on the host
@@ -819,10 +862,10 @@ jobs:
           # runner with no margin.  The same 4 on the 16 GB arm runner was killed (exit 143, and
           # "runner lost communication") in three of five cold wheel builds, so arm compiles 3 at
           # a time.  Only a cold build feels this; a warm one is mostly ccache hits.  ADR-0004.
-          CIBW_ENVIRONMENT_LINUX: "LD_LIBRARY_PATH=/opt/deps/current/lib:/opt/deps/current/lib64:$LD_LIBRARY_PATH CMAKE_PREFIX_PATH=/opt/deps/current CXXFLAGS=-w CMAKE_BUILD_PARALLEL_LEVEL=${{ runner.arch == 'ARM64' && 3 || 4 }} CCACHE_DIR=/ccache-host CCACHE_MAXSIZE=400M CMAKE_ARGS='-DENABLE_MPI=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache'"
+          CIBW_ENVIRONMENT_LINUX: "LD_LIBRARY_PATH=/opt/deps/current/lib:/opt/deps/current/lib64:$LD_LIBRARY_PATH CMAKE_PREFIX_PATH=/opt/deps/current CXXFLAGS=-w CMAKE_BUILD_PARALLEL_LEVEL=${{ runner.arch == 'ARM64' && 3 || 4 }} CCACHE_DIR=/ccache-host CCACHE_MAXSIZE=1G CMAKE_ARGS='-DENABLE_MPI=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache'"
           # the homebrew prefix differs by architecture (/opt/homebrew on apple silicon,
           # /usr/local on intel), so both are named; the one that is not there is ignored
-          CIBW_ENVIRONMENT_MACOS: "MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET CMAKE_PREFIX_PATH=/tmp/deps-py:/opt/homebrew:/usr/local DYLD_FALLBACK_LIBRARY_PATH=/tmp/deps-py/lib:/opt/homebrew/lib:/usr/local/lib CCACHE_DIR=$GITHUB_WORKSPACE/.ccache CCACHE_MAXSIZE=400M CMAKE_ARGS='-DENABLE_MPI=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache'"
+          CIBW_ENVIRONMENT_MACOS: "MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET CMAKE_PREFIX_PATH=/tmp/deps-py:/opt/homebrew:/usr/local DYLD_FALLBACK_LIBRARY_PATH=/tmp/deps-py/lib:/opt/homebrew/lib:/usr/local/lib CCACHE_DIR=$GITHUB_WORKSPACE/.ccache CCACHE_MAXSIZE=1G CMAKE_ARGS='-DENABLE_MPI=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache'"
           # Full pytest suite, restored 2026-06-08 now that the uninitialized-numpy-slot
           # crash is fixed in the bindings (see ADR-0006).  The build image is
           # manylinux_2_34 (AlmaLinux 9, MPFR 4.1; set via CIBW_MANYLINUX_X86_64_IMAGE
@@ -864,12 +907,14 @@ jobs:
             python tools/check_macos_wheel_bundles.py &&
             python -m pytest python/test/ -rs -v
 
+      # One job per platform saves the shared cache (matrix.save_cache): five Pythons each saving
+      # their own copy is what filled the repository's 10 GB (#629).
       - name: Save ccache (bertini2 compile)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.save_cache }}
         uses: actions/cache/save@v5
         with:
           path: .ccache
-          key: ccache-wheels-${{ runner.os }}-${{ runner.arch }}-${{ matrix.label }}-${{ github.sha }}
+          key: ccache-wheels-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
 
       - name: ccache size (cold run = grows from nothing; warm run = hits)
         if: always()
@@ -994,14 +1039,14 @@ jobs:
       # Persist the compiler cache for the bertini2 compile (Boost/eigenpy come prebuilt from
       # conda; bertini itself is the only from-source cost).  ccache is already active on this job
       # via USE_CCACHE=ON; this just gives its cache dir somewhere durable.  Loose key like Unix.
-      - name: Cache ccache (Windows)
-        uses: actions/cache@v5
+      # One cache for every Python's wheel (#629): restored by each, saved by one (windows_save).
+      - name: Restore ccache (Windows)
+        uses: actions/cache/restore@v5
         with:
           path: ${{ github.workspace }}\.ccache
-          key: ccache-win-${{ matrix.python-version }}-${{ github.sha }}
+          key: ccache-win-wheels-${{ github.sha }}
           restore-keys: |
-            ccache-win-${{ matrix.python-version }}-
-            ccache-win-
+            ccache-win-wheels-
 
       - name: Build Windows
         shell: pwsh
@@ -1026,7 +1071,9 @@ jobs:
           # with the conda-provided ccache; only the cache DIR was ephemeral, so every run was cold.
           # A cold cache is just a normal build, so this can only help -- never break.
           $env:CCACHE_DIR = "${{ github.workspace }}\.ccache"
-          $env:CCACHE_MAXSIZE = '400M'
+          # 1G: the core once and every Python's bindings (#629).  At 400M one Python's build filled
+          # it to 110% and ccache evicted its own entries mid-build (77% hits, 2026-12-24).
+          $env:CCACHE_MAXSIZE = '1G'
           # ccache declines a compile that uses a precompiled header (CMake's cmake_pch) unless
           # told to be sloppy about PCH defines and time macros, and it must know the compiler
           # is clang-cl.  The reason every call was uncacheable until 2026-11-04 (0 of 149) was
@@ -1062,6 +1109,13 @@ jobs:
           delvewheel repair $wheelPath -w repaired/ --add-path "$env:CONDA_PREFIX\Library\bin"
           Remove-Item dist/*.whl
           Move-Item repaired/*.whl dist/
+
+      - name: Save ccache (Windows)
+        if: ${{ !cancelled() && matrix.python-version == needs.set_matrix.outputs.windows_save }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ github.workspace }}\.ccache
+          key: ccache-win-wheels-${{ github.sha }}
 
       # After the build, whose `conda install python=... --update-deps` can change the environment;
       # also when the build failed.
