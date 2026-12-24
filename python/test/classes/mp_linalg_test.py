@@ -243,6 +243,13 @@ def test_a_double_is_raised_exactly(precision):
     assert x[0] == real_mp('0.1000000000000000055511151231257827021181583404541015625')
 
 
+def test_a_double_is_raised_exactly_even_at_a_low_default_precision():
+    pb.default_precision(10)
+    x = pb.linalg.solve(np.array([[real_mp('1')]]), np.array([0.1]))
+    pb.default_precision(60)
+    assert x[0] == real_mp('0.1000000000000000055511151231257827021181583404541015625')
+
+
 def test_lstsq_takes_mixed_operands():
     A = np.array([[complex_mp('1')], [complex_mp('1')]])
     assert complex(np.asarray(pb.linalg.lstsq(A, np.array([1.0, 2.0]))).ravel()[0]) == 1.5

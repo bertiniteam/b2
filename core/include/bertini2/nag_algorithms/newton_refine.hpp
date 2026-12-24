@@ -145,7 +145,7 @@ NewtonRefineResult<ComplexT> NewtonRefine(System const& S,
     // The refinement works at the precision of the point, and leaves the caller's precision as it
     // found it.  (Nothing for double.)
     std::optional<scoped_thread_precision> working_precision;
-    if constexpr (!std::is_same<ComplexT, complex_dbl>::value)
+    if constexpr (IsVariablePrecision<ComplexT>::value)
         if (start.size() > 0)
             working_precision.emplace(Precision(start(0)));
 
@@ -206,9 +206,8 @@ NewtonRefineResult<ComplexT> NewtonRefine(System const& S,
     {
         // A step of exactly zero says the working precision has no further step to show, not that
         // the point is exact.
-        NumErrorT const resolution = std::is_same<ComplexT, complex_dbl>::value
-            ? std::numeric_limits<double>::epsilon()
-            : std::pow(10.0, -static_cast<double>(result.precision));
+        NumErrorT const resolution =
+            static_cast<NumErrorT>(Eigen::NumTraits<ComplexT>::epsilon());   // at the point's precision, set above
         result.achieved = std::max(result.step_norms.back(), resolution);
     }
 

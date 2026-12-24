@@ -1334,6 +1334,10 @@ BOOST_AUTO_TEST_CASE(a_decimal_numeral_is_the_exact_rational_it_names)
                 == mpq_rational(1, 10) + mpq_rational(1, boost::multiprecision::pow(bertini::mpz_int(2), 55) * 5));
     for (std::string const bad : {"", "-", ".", "1e", "1e+", "1.2.3", "1x", "e5", "0x10"})
         BOOST_CHECK_THROW(Rational::ExactDecimal(bad), bertini::ParseError);
+    // an exponent beyond the limit is refused at once, not computed
+    BOOST_CHECK(Rational::ExactDecimal("1e-10000") == mpq_rational(1, boost::multiprecision::pow(bertini::mpz_int(10), 10000)));
+    BOOST_CHECK_THROW(Rational::ExactDecimal("1e10001"), bertini::ParseError);
+    BOOST_CHECK_THROW(Rational::ExactDecimal("1e-999999999999999999999"), bertini::ParseError);
 }
 
 BOOST_AUTO_TEST_CASE(a_parsed_decimal_is_exact_whatever_the_precision_of_the_moment)

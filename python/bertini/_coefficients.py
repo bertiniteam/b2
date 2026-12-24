@@ -33,6 +33,8 @@ exact strings (``'2.5'`` decimal or ``'3/4'`` rational), and bertini multiprecis
 digits into the arbitrary-precision function tree, silently capping downstream precision.
 """
 
+import re
+
 import numpy as np
 from fractions import Fraction
 
@@ -46,6 +48,16 @@ _MP_VALUE_TYPES = tuple(
     t for t in (getattr(_mp, n, None) for n in ('real_mp', 'complex_mp', 'int_mp', 'rational_mp'))
     if isinstance(t, type)
 )
+
+
+_INTEGER = re.compile(r'[+-]?\d+')
+
+
+def _read_decimal(text):
+    """The exact ``Rational`` node a decimal numeral names (``'0.37'`` is 37/100), read by the
+    classic parser's own reader, so both agree, the limit on the exponent included.  Raises
+    ``bertini.ParseError`` (a ``ValueError``) for text that is not one."""
+    return Rational.from_decimal(text.strip())
 
 
 def coefficient(value):
@@ -90,12 +102,14 @@ def coefficient(value):
     if isinstance(value, str):
         if '/' in value:
             return Rational(value)
+        if _INTEGER.fullmatch(value.strip()):
+            return Integer(int(value))          # an integer, as the classic parser reads one
         try:
-            exact = Fraction(value.strip())     # '0.37' -> 37/100, exactly
-        except ValueError:
-            raise ValueError(f"cannot read {value!r} as an exact number; write a decimal ('0.37'), "
-                             "a fraction ('37/100'), or a complex_mp for a complex value") from None
-        return Rational(str(exact))
+            return _read_decimal(value)         # '0.37' -> 37/100, exactly
+        except ValueError as e:
+            raise ValueError(f"cannot read {value!r} as an exact number ({e}); write a decimal "
+                             "('0.37'), a fraction ('37/100'), or a complex_mp for a complex "
+                             "value") from None
     if _MP_VALUE_TYPES and isinstance(value, _MP_VALUE_TYPES):
         return Complex(value)
     if isinstance(value, (float, complex, np.floating, np.complexfloating)):
@@ -138,8 +152,8 @@ def _exact_to_rational(value):
 
     Both string spellings work and both are exact -- ``'1/2'`` and ``'0.5'`` give the same
     rational -- which is worth doing here because ``rational_mp`` itself reads only the fraction
-    spelling and rejects ``'0.5'`` outright.  ``Fraction`` does the reading, so a decimal becomes
-    the rational it literally denotes, never a rounded binary float (b2#364).
+    spelling and rejects ``'0.5'`` outright.  A decimal is read by the classic parser's reader, so it
+    becomes the rational it literally denotes, never a rounded binary float (b2#364, b2#490).
     """
     rational_mp = _mp.rational_mp
     if isinstance(value, rational_mp):
@@ -150,6 +164,8 @@ def _exact_to_rational(value):
         return rational_mp(str(int(value)))
     if isinstance(value, (Fraction, str)):
         try:
+            if isinstance(value, str) and '/' not in value:
+                return _read_decimal(value).value_real()
             frac = Fraction(value)
         except (ValueError, ZeroDivisionError) as e:
             raise TypeError(

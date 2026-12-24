@@ -192,9 +192,11 @@ mpq_rational Rational::ExactDecimal(std::string const& text)
         std::size_t const exponent_start = at;
         for (; at < text.size() && text[at] >= '0' && text[at] <= '9'; ++at)
         {
-            if (exponent > 100000000)
-                throw ParseError("the exponent of \"" + text + "\" is too large to hold exactly");
             exponent = 10 * exponent + (text[at] - '0');
+            if (exponent > MaxDecimalExponent)
+                throw ParseError("the exponent of \"" + text + "\" is larger than "
+                                 + std::to_string(MaxDecimalExponent)
+                                 + ", the largest a decimal may be written with");
         }
         if (at == exponent_start)
             return refuse();

@@ -18,7 +18,7 @@ Gauss-Newton, for overdetermined systems, is wanted next (#544) and would have b
   precision's criteria among them; `NewtonRefine` passes a tolerance and keeps every step's size.
   Gauss-Newton is another way to compute a step, not another loop.
 - **Refining a point is `NewtonRefine`, whoever asks.**  In Python `newton_refine(system, start)`
-  and `tracker.refine(point, time)` run it and return a `NewtonRefineResult`; the tracker supplies
+  and `tracker.refine(point, time)` (renamed `tracker.newton_refine` with ADR-0099) run it and return a `NewtonRefineResult`; the tracker supplies
   its system and default settings.  The result says nothing that only holds for a square system.
 - **A step's size is the relative difference in the user's coordinates**, as an accuracy is
   everywhere else in b2.  The corrector keeps its own absolute measure, because adaptive

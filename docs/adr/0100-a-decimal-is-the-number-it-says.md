@@ -14,9 +14,14 @@ recover the decimal, because the node no longer holds it.  Bertini 1 reads `0.37
 ## Decision
 
 - **A decimal numeral is the exact rational it names**: `0.37` is 37/100, `2e-3` is 1/500, in the
-  classic parser (`ExactNumeralFunctor`, through `node::Rational::ExactDecimal`) and in
-  `bertini.coefficient` (through `fractions.Fraction`).  Both read exactly, so they agree.
+  classic parser (`ExactNumeralFunctor`) and in `bertini.coefficient`, both through the one reader,
+  `node::Rational::ExactDecimal` (`Rational.from_decimal` in Python), so they cannot disagree.
 - An integer numeral is an `Integer`, read as decimal: a leading zero is not GMP's octal mark.
+  In Python an integer string is one too (`coefficient('7') == coefficient(7)`), so a system
+  written in Python and one read from a file are the same nodes and have one digest.
+- A decimal's exponent may be at most 10000 in size (`Rational::MaxDecimalExponent`).  Its exact value has that many digits; beyond it the numeral is
+  refused at once, where computing it would stall on a typo.  Python reads it through the same
+  function, so the limit is stated once.
 - A multiprecision value (`complex_mp`, `real_mp`) given as a coefficient stays the binary number
   it holds.  Only text is read as a decimal.
 - A `Rational` constant rounds correctly to double (checked over 3000 decimals) and is enclosed

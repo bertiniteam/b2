@@ -73,8 +73,11 @@ def _classify(A):
 
 
 def _exact_real_mp(x):
-    """The double ``x`` as a ``real_mp``, exactly (its full binary value, not a decimal near it)."""
-    return _real_mp(str(_Decimal(float(x))))
+    """The double ``x`` as a ``real_mp``, exactly (its full binary value, not a decimal near it).
+
+    At the default precision, but never fewer than 16 digits, which hold every double."""
+    from bertini import default_precision
+    return _real_mp(str(_Decimal(float(x))), max(default_precision(), 16))
 
 
 def _to_mp(array, kind):

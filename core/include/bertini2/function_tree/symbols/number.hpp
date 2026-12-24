@@ -508,9 +508,14 @@ namespace node{
         \param text An optional '-' or '+', digits with at most one '.', at least one digit, and
         an optional exponent ('e' or 'E', an optional sign, digits).
         \return The exact value.
-        \throws ParseError if \p text is not such a numeral.
+        \throws ParseError if \p text is not such a numeral, or its exponent is beyond
+        MaxDecimalExponent.
         */
         static mpq_rational ExactDecimal(std::string const& text);
+
+        /// \brief The largest exponent a decimal numeral may be written with.  Its exact value has
+        /// that many digits; a larger one is refused at once rather than computed.
+        static constexpr long long MaxDecimalExponent = 10000;
 
         /**
         \brief Construct (and intern) the Rational node of a decimal numeral.
