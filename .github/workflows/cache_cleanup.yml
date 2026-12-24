@@ -1,0 +1,77 @@
+name: Clean up caches
+
+# The repository has 10 GB of Actions cache, and past that GitHub evicts the least recently used
+# entries, develop's included.  Two kinds of entry can never be restored again, and this deletes
+# them as soon as they are dead (ADR-0097):
+#   - a closed pull request's: a PR's caches are visible to that PR alone (refs/pull/<n>/merge);
+#   - develop's superseded ones: every compiler cache is saved under a key that ends in the commit
+#     (or a hash of the files it depends on) and is restored by its prefix, which takes the newest,
+#     so of the entries that differ only in that suffix, only the newest is ever restored.
+# It never touches a key without such a suffix (the Boost caches), and never the newest entry.
+
+on:
+  pull_request_target:
+    # pull_request_target, not pull_request: PRs come from forks, and a fork's pull_request run has a
+    # read-only token.  Nothing from the PR is checked out or run here.
+    types: [closed]
+  workflow_run:
+    workflows: ["Build and test wheels 🐍"]
+    types: [completed]
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+concurrency:
+  group: cache-cleanup-${{ github.event_name }}-${{ github.event.pull_request.number || 'develop' }}
+  cancel-in-progress: false
+
+jobs:
+  closed_pr:
+    name: Delete a closed PR's caches
+    if: ${{ github.event_name == 'pull_request_target' }}
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Delete them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: refs/pull/${{ github.event.pull_request.number }}/merge
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$REPO/actions/caches?per_page=100&ref=$REF" \
+            -q '.actions_caches[] | "\(.id) \(.size_in_bytes) \(.key)"' > caches.txt
+          echo "$(wc -l < caches.txt) caches on $REF"
+          while read -r id size key; do
+            echo "delete $key ($((size / 1000000)) MB)"
+            gh api -X DELETE "repos/$REPO/actions/caches/$id" > /dev/null || echo "::warning::could not delete $key"
+          done < caches.txt
+
+  develop_superseded:
+    name: Delete develop's superseded caches
+    if: ${{ github.event_name != 'pull_request_target' }}
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Delete them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # family = the key without its trailing commit or file hash; keep the newest of each family
+          gh api --paginate "repos/$REPO/actions/caches?per_page=100&ref=refs/heads/develop" \
+            -q '.actions_caches[] | [.id, .created_at, .size_in_bytes, .key] | @tsv' \
+          | jq -R -s -r '
+              split("\n") | map(select(length > 0) | split("\t")
+                | {id: .[0], created: .[1], size: (.[2] | tonumber), key: .[3]})
+              | map(. + {family: ((.key | capture("^(?<f>.*)-[0-9a-f]{40,64}$") | .f) // null)})
+              | map(select(.family != null))
+              | group_by(.family)
+              | map(sort_by(.created) | .[:-1][])
+              | .[] | "\(.id) \(.size) \(.key)"' > superseded.txt
+          echo "$(wc -l < superseded.txt) superseded caches on develop"
+          while read -r id size key; do
+            echo "delete $key ($((size / 1000000)) MB)"
+            gh api -X DELETE "repos/$REPO/actions/caches/$id" > /dev/null || echo "::warning::could not delete $key"
+          done < superseded.txt
