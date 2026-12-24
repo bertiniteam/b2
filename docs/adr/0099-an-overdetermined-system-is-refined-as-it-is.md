@@ -31,9 +31,12 @@ on b2 shows how hard rank is to decide near a singular point, which is exactly w
 - **Patch equations are rows** of the least-squares problem like any other.  Rows are not rescaled;
   scaling rows that differ by orders of magnitude is the caller's job.
 - **Refinement judges no rank.**  A step fails, with `MatrixSolveFailure`, only when the
-  factorization cannot produce one at working precision (Eigen's `nonzeroPivots()` short of the
-  number of columns), the analogue of the LU's own failure.  There is no rank tolerance and no
-  setting.  Whether the point is singular is read from the decay of `step_norms`: quadratic where
+  factorization cannot produce one at working precision: a pivot of R at or below 100 epsilon times
+  the largest, the margin at which the LU fails (`linalg::PartialPivLU`, a pivot at or below
+  100 epsilon).  It is the analogue of the LU's failure, with no rank tolerance and no setting.
+  The margin is needed: two exactly equal columns leave a pivot of a few roundoffs, and Eigen's own
+  cutoff (`nonzeroPivots()`, at one roundoff) caught it on one platform and missed it on another
+  (fused multiply-adds), taking a step through a pivot near 1e-16.  Whether the point is singular is read from the decay of `step_norms`: quadratic where
   the Jacobian has full column rank at the limit, linear where it does not.  Either kind of trouble
   means the same thing to the caller: deflate.
 - A system with no root makes Gauss-Newton stop at a least-squares point; `function_residual`
@@ -54,7 +57,8 @@ on b2 shows how hard rank is to decide near a singular point, which is exactly w
 - **Do not add a rank tolerance, or a minimum-norm or truncated step, to refinement.**  A step that
   the factorization cannot give stops the refinement; the remedy is deflation (coming to b2 from a
   draft implementation), not a least-squares step through a singular Jacobian.  Do not let Eigen's
-  `solve` return a truncated step: check `nonzeroPivots()` first.
+  `solve` return a truncated step, and do not lower the margin to Eigen's one-roundoff cutoff: check
+  the pivots against 100 epsilon first.
 - Do not name the tracker's corrector "refine" again, in C++ or Python, nor give the Python
   `newton_refine` of a tracker another name than the free function's.
 - Do not equilibrate rows inside refinement without a decision of its own: it changes the steps.

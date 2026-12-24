@@ -99,8 +99,8 @@ functions, say) should scale them first.  Gauss-Newton converges quadratically t
 the Jacobian has full column rank, linearly where it does not, and to a stationary point of the
 sum of squares when there is no root: read \c function_residual before taking the point for a
 solution, and the decay of \c step_norms for whether the Jacobian is singular there.  No rank is
-estimated: a step fails (MatrixSolveFailure) only when its factorization finds a column dependent
-on the others to working precision, as an LU fails on a pivot that small.
+estimated: a step fails (MatrixSolveFailure) only when a pivot of its factorization is at or below
+100 epsilon times the largest, the margin at which the LU fails on a square system.
 
 \tparam ComplexT the complex number type to iterate in.
 

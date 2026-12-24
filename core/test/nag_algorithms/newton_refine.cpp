@@ -461,6 +461,19 @@ BOOST_AUTO_TEST_CASE(dependent_columns_stop_the_refinement)
 }
 
 
+// The margin is the LU's, not a rank judgement: columns dependent only to 1e-8 still give a step.
+BOOST_AUTO_TEST_CASE(nearly_dependent_columns_still_take_a_step)
+{
+    const System S = Parse("function f1, f2, f3; variable_group x, y; "
+                           "f1 = x + y - 1; f2 = x + 1.00000001*y - 1; f3 = (x + y - 1)^2;");
+    Vec<bertini::complex_dbl> start(2);
+    start << bertini::complex_dbl(0.3), bertini::complex_dbl(0.4);
+    auto r = NewtonRefine(S, start, 1e-6, 10);
+    BOOST_CHECK(r.code != SuccessCode::MatrixSolveFailure);
+    BOOST_CHECK(!r.step_norms.empty());
+}
+
+
 // Patch equations are rows like any other: a homogenized, patched overdetermined system converges,
 // and its point dehomogenizes to the root.
 BOOST_AUTO_TEST_CASE(a_patched_projective_overdetermined_system_converges)
