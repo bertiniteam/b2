@@ -220,11 +220,12 @@ protected:
     mutable BCT latest_time_cache_; ///< Scratch so LatestTimeImpl can return a BCT reference while in the double fast lane.
 
     // The circles are tracked on the log-polar homotopy H(x, c + e^w), on which a circle about c
-    // is a straight segment in w (#542, ADR-0094).  It is built from the tracker's homotopy at the
+    // is a straight segment in w (#542, ADR-0095).  It is built from the tracker's homotopy at the
     // first circle of each run, and tracked by a copy of the endgame's tracker.
     mutable std::shared_ptr<const System> log_polar_homotopy_; ///< H(x, c + e^w), for the circles of the current run; null until the first.
     mutable std::optional<TrackerType> circle_tracker_; ///< A copy of the endgame's tracker, over log_polar_homotopy_.
     mutable System const* log_polar_source_ = nullptr; ///< The homotopy log_polar_homotopy_ was built from.
+    mutable TrackerType const* log_polar_tracker_ = nullptr; ///< The endgame tracker circle_tracker_ was copied from.
     mutable complex_mp log_polar_center_; ///< The center c log_polar_homotopy_ was built about.
 
 
@@ -428,6 +429,7 @@ public:
         log_polar_homotopy_.reset();
         circle_tracker_.reset();
         log_polar_source_ = nullptr;
+        log_polar_tracker_ = nullptr;
     }
 
     /**
@@ -441,7 +443,7 @@ public:
 
     Step sizes in w are relative: a step of h in w moves t by about h|t - c|, in any direction.
     So the tracker's step in w is set from what the endgame already knows, with no setting of
-    its own (ADR-0094):
+    its own (ADR-0095):
     - its largest step is min(|log sample_factor|, pi/n), for n sample points: no longer than the
       radial move between samples, which is |log sample_factor| in w, and short enough that
       consecutive samples, 2 pi/n apart, have at least one step between them;
@@ -457,7 +459,8 @@ public:
     TrackerType const& CircleTracker(complex_mp const& center, double radius) const
     {
         System const& homotopy = this->GetSystem();
-        if (circle_tracker_ && log_polar_source_ == &homotopy && log_polar_center_ == center)
+        if (circle_tracker_ && log_polar_source_ == &homotopy && log_polar_tracker_ == &this->GetTracker()
+            && log_polar_center_ == center)
             return *circle_tracker_;
 
         auto w = node::Variable::Make(UniquePathVariableName(homotopy, "w"));
@@ -482,6 +485,7 @@ public:
         double const converted = static_cast<double>(this->GetTracker().CurrentStepsize()) / radius;
         circle_tracker_->SetStepSize(BRT(std::min(converted, cap)));
         log_polar_source_ = &homotopy;
+        log_polar_tracker_ = &this->GetTracker();
         log_polar_center_ = center;
         return *circle_tracker_;
     }
@@ -557,7 +561,7 @@ public:
 
 
             // go around on the log-polar homotopy, where this arc is the segment from
-            // log r + i(angle + ii 2pi/n) to log r + i(angle + (ii+1) 2pi/n) (ADR-0094); the
+            // log r + i(angle + ii 2pi/n) to log r + i(angle + (ii+1) 2pi/n) (ADR-0095); the
             // angle is unwrapped, so the last arc ends a whole turn from where the loop began
             using std::log;
             RealT const turn = 2*acos(static_cast<RealT>(-1)) / (this->EndgameSettings().num_sample_points);

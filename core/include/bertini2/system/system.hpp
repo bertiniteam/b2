@@ -1423,7 +1423,7 @@ namespace bertini {
         polynomial, are this system's.
 
         The Cauchy endgame builds its log-polar homotopy this way, t = c + e^w, on which its
-        circles, radial moves and spirals are straight segments in w (ADR-0094).
+        circles, radial moves and spirals are straight segments in w (ADR-0095).
 
         \param new_path_variable The new path variable w.  Its name must differ from every variable
         of the system and from the current path variable's.

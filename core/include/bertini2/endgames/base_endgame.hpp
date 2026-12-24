@@ -469,7 +469,7 @@ public:
     /// \brief Track through a given tracker, adapting at the numeric-type boundary as EndgameTrackPath does.
     ///
     /// The Cauchy endgame goes around its circles on a tracker of its own, over the log-polar
-    /// homotopy (ADR-0094); everything else tracks on the endgame's tracker.
+    /// homotopy (ADR-0095); everything else tracks on the endgame's tracker.
     /// \param tracker The tracker to track with.
     /// \param[out] result The point at end_time.
     /// \param start_time The time to start from, in the tracker's path variable.
