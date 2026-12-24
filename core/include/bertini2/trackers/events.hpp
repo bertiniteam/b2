@@ -65,10 +65,31 @@ namespace bertini {
     ADD_BERTINI_EVENT_TYPE(SingularStartPoint,TrackingEvent);
 
     /**
+    \brief The predict part of a tracking step was successful, whatever number type it was done in.
+
+    SuccessfulPredict carries the point and so is a type for each number type; an adaptive tracker
+    emits it in double and in multiple precision.  This is what those have in common, so that an
+    observer, or a binding to another language, can name "a successful predict" once.
+    */
+    ADD_BERTINI_EVENT_TYPE(AnySuccessfulPredict,TrackingEvent);
+
+    /**
+    \brief The correct part of a time step was successful, whatever number type it was done in.
+    \see AnySuccessfulPredict
+    */
+    ADD_BERTINI_EVENT_TYPE(AnySuccessfulCorrect,TrackingEvent);
+
+    /**
+    \brief TrackPath is initializing the tracker, whatever number type the start point is in.
+    \see AnySuccessfulPredict
+    */
+    ADD_BERTINI_EVENT_TYPE(AnyInitializing,TrackingEvent);
+
+    /**
     \brief The predict part of tracking step was successful.
     */
     template<class ObservedT, typename NumT>
-    class SuccessfulPredict : public TrackingEvent<ObservedT>
+    class SuccessfulPredict : public AnySuccessfulPredict<ObservedT>
     { BOOST_TYPE_INDEX_REGISTER_CLASS
     public:
         /**
@@ -78,7 +99,7 @@ namespace bertini {
         \param resulting_point The space point which is the result of the prediction.
         */
         SuccessfulPredict(const ObservedT & obs,
-                     Vec<NumT> const& resulting_point) : TrackingEvent<ObservedT>(obs),
+                     Vec<NumT> const& resulting_point) : AnySuccessfulPredict<ObservedT>(obs),
                                                     resulting_point_(resulting_point)
         {}
 
@@ -98,7 +119,7 @@ namespace bertini {
     \brief The correct part of a time step was successful
     */
     template<class ObservedT, typename NumT>
-    class SuccessfulCorrect : public TrackingEvent<ObservedT>
+    class SuccessfulCorrect : public AnySuccessfulCorrect<ObservedT>
     { BOOST_TYPE_INDEX_REGISTER_CLASS
     public:
         /**
@@ -108,7 +129,7 @@ namespace bertini {
         \param resulting_point The space point which is the result of the Newton correct solve.
         */
         SuccessfulCorrect(const ObservedT & obs,
-                     Vec<NumT> const& resulting_point) : TrackingEvent<ObservedT>(obs),
+                     Vec<NumT> const& resulting_point) : AnySuccessfulCorrect<ObservedT>(obs),
                                                     resulting_point_(resulting_point)
         {}
 
@@ -291,7 +312,7 @@ namespace bertini {
     \brief TrackPath is initializing the tracker.
     */
     template<class ObservedT, typename NumT>
-    class Initializing : public TrackingEvent<ObservedT>
+    class Initializing : public AnyInitializing<ObservedT>
     { BOOST_TYPE_INDEX_REGISTER_CLASS
     public:
 
@@ -306,7 +327,7 @@ namespace bertini {
         Initializing(const ObservedT & obs,
                      NumT const& start_time,
                      NumT const& endtime,
-                     Vec<NumT> const& start_point) : TrackingEvent<ObservedT>(obs),
+                     Vec<NumT> const& start_point) : AnyInitializing<ObservedT>(obs),
                                                     start_time_(start_time),
                                                     end_time_(endtime),
                                                     start_point_(start_point)

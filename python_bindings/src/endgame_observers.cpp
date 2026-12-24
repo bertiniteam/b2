@@ -31,6 +31,60 @@ namespace bertini{
 
 
 
+// Every event an endgame emits has a class here.  One that has none reaches a Python observer as a
+// bare AnyEvent, which it cannot tell from any other; event_audit_test.py checks that none does.
+template <typename EndgameT>
+void ExportEndgameEvents()
+{
+    using BCT = typename EndgameT::BaseComplexT;
+    using EEv = endgame::EndgameEvent<EndgameT>;
+
+    // endgame() gives the endgame that emitted the event, for its cycle_number(),
+    // final_approximation(), approximate_error() and the rest.  Like the event, it is good only
+    // for the length of the call to Observe.
+    class_<EEv, bases<AnyEvent>, boost::noncopyable>("EndgameEvent", no_init)
+        .def("endgame", +[](EEv const& e) -> EndgameT const& { return e.Get(); },
+             return_value_policy<reference_existing_object>());
+
+    class_<endgame::Initializing<EndgameT>,                       bases<EEv>, boost::noncopyable>("Initializing",                       no_init);
+    class_<endgame::SamplesRecomputedAtHigherPrecision<EndgameT>, bases<EEv>, boost::noncopyable>("SamplesRecomputedAtHigherPrecision", no_init);
+    class_<endgame::TimeAdvanced<EndgameT>,                       bases<EEv>, boost::noncopyable>("TimeAdvanced",                       no_init);
+    class_<endgame::ClosedLoop<EndgameT>,                         bases<EEv>, boost::noncopyable>("ClosedLoop",                         no_init);
+    class_<endgame::ApproximatedRoot<EndgameT>,                   bases<EEv>, boost::noncopyable>("ApproximatedRoot",                   no_init);
+    class_<endgame::SampleRefined<EndgameT>,                      bases<EEv>, boost::noncopyable>("SampleRefined",                      no_init);
+    class_<endgame::InEGOperatingZone<EndgameT>,                  bases<EEv>, boost::noncopyable>("InEGOperatingZone",                  no_init);
+
+    using Sample = endgame::ComputedSamplePoint<EndgameT>;
+    class_<Sample, bases<EEv>, boost::noncopyable>("ComputedSamplePoint", no_init)
+        .def("new_sample", +[](Sample const& e) -> Vec<BCT> { return e.NewSample(); }, "the new point on the path, copied")
+        .def("new_time",   +[](Sample const& e) -> BCT { return e.NewTime(); },        "the time of the new point");
+    using Circle = endgame::CircleAdvanced<EndgameT>;
+    class_<Circle, bases<EEv>, boost::noncopyable>("CircleAdvanced", no_init)
+        .def("new_sample", +[](Circle const& e) -> Vec<BCT> { return e.NewSample(); }, "the point reached around the circle, copied")
+        .def("new_time",   +[](Circle const& e) -> BCT { return e.NewTime(); },        "the time reached around the circle");
+
+    using Precision = endgame::PrecisionChanged<EndgameT>;
+    class_<Precision, bases<EEv>, boost::noncopyable>("PrecisionChanged", no_init)
+        .def("previous", +[](Precision const& e) -> unsigned { return e.Previous(); })
+        .def("next",     +[](Precision const& e) -> unsigned { return e.Next(); });
+
+    // The outcomes are not EndgameEvents in C++, so each family has its own way to the endgame.
+    using Failure = endgame::EndgameFailure<EndgameT>;
+    class_<Failure, bases<AnyEvent>, boost::noncopyable>("EndgameFailure", no_init)
+        .def("endgame", +[](Failure const& e) -> EndgameT const& { return e.Get(); },
+             return_value_policy<reference_existing_object>());
+    class_<endgame::MinTrackTimeReached<EndgameT>,    bases<Failure>, boost::noncopyable>("MinTrackTimeReached",    no_init);
+    class_<endgame::RefiningFailed<EndgameT>,         bases<Failure>, boost::noncopyable>("RefiningFailed",         no_init);
+    class_<endgame::CycleNumTooHigh<EndgameT>,        bases<Failure>, boost::noncopyable>("CycleNumTooHigh",        no_init);
+    class_<endgame::SecurityMaxNormReached<EndgameT>, bases<Failure>, boost::noncopyable>("SecurityMaxNormReached", no_init);
+
+    using Success = endgame::EndgameSuccess<EndgameT>;
+    class_<Success, bases<AnyEvent>, boost::noncopyable>("EndgameSuccess", no_init)
+        .def("endgame", +[](Success const& e) -> EndgameT const& { return e.Get(); },
+             return_value_policy<reference_existing_object>());
+    class_<endgame::Converged<EndgameT>, bases<Success>, boost::noncopyable>("Converged", no_init);
+}
+
 template <typename EndgameT>
 void ExportSpecificObservers(std::string scope_name)
 {
@@ -59,6 +113,8 @@ void ExportSpecificObservers(std::string scope_name)
         init< >())
     .def(SampleSequenceVisitor<SampleSequenceCollector<EndgameT>>())
     ;
+
+    ExportEndgameEvents<EndgameT>();
 }
 
 void ExportEndgameObservers()
@@ -84,6 +140,22 @@ void ExportEndgameObservers()
 
         ExportSpecificObservers<endgame::EndgameSelector<AMPTracker>::Cauchy>("amp_cauchy");
         ExportSpecificObservers<endgame::EndgameSelector<AMPTracker>::PSEG>("amp_pseg");
+
+        // An adaptive endgame also raises precision while refining one sample, and announces that
+        // from the part of it that manages precision, which both flavors share.  It is one C++
+        // type, so it is one Python class, named in both adaptive modules.
+        {
+            using WhileRefining = endgame::PrecisionChanged<endgame::AMPEndgame>;
+            object const amp_cauchy = submodule_B.attr("amp_cauchy");
+            object the_class;
+            {
+                scope in_amp_cauchy = amp_cauchy;
+                the_class = class_<WhileRefining, bases<AnyEvent>, boost::noncopyable>("PrecisionChangedWhileRefining", no_init)
+                    .def("previous", +[](WhileRefining const& e) -> unsigned { return e.Previous(); })
+                    .def("next",     +[](WhileRefining const& e) -> unsigned { return e.Next(); });
+            }
+            submodule_B.attr("amp_pseg").attr("PrecisionChangedWhileRefining") = the_class;
+        }
 
         ExportSpecificObservers<endgame::EndgameSelector<DoublePrecisionTracker>::Cauchy>("double_cauchy");
         ExportSpecificObservers<endgame::EndgameSelector<DoublePrecisionTracker>::PSEG>("double_pseg");

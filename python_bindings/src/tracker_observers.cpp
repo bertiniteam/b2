@@ -31,6 +31,29 @@ namespace bertini{
 
 
 
+// The events that carry a point come in one C++ type for each number type.  Each is its own
+// Python class, under a name of its own, derived from the class that names the event: so
+// isinstance(event, SuccessfulPredict) holds whichever number type the step was taken in, and the
+// event's own methods give the point in that type.
+template<typename EmitterT, typename NumT>
+void ExportTrackingEventsWithPoints(std::string const& number_type)
+{
+    using Predict = SuccessfulPredict<EmitterT, NumT>;
+    using Correct = SuccessfulCorrect<EmitterT, NumT>;
+    using Init    = Initializing<EmitterT, NumT>;
+
+    class_<Predict, bases<AnySuccessfulPredict<EmitterT>>, boost::noncopyable>(("_SuccessfulPredict" + number_type).c_str(), no_init)
+        .def("resulting_point", +[](Predict const& e) -> Vec<NumT> { return e.ResultingPoint(); },
+             "the point the predictor gave, copied");
+    class_<Correct, bases<AnySuccessfulCorrect<EmitterT>>, boost::noncopyable>(("_SuccessfulCorrect" + number_type).c_str(), no_init)
+        .def("resulting_point", +[](Correct const& e) -> Vec<NumT> { return e.ResultingPoint(); },
+             "the point the corrector gave, copied");
+    class_<Init, bases<AnyInitializing<EmitterT>>, boost::noncopyable>(("_Initializing" + number_type).c_str(), no_init)
+        .def("start_time",  +[](Init const& e) -> NumT { return e.StartTime(); }, "the time tracking starts from")
+        .def("end_time",    +[](Init const& e) -> NumT { return e.EndTime(); },   "the time tracking is to reach")
+        .def("start_point", +[](Init const& e) -> Vec<NumT> { return e.StartPoint(); }, "the point tracking starts from, copied");
+}
+
 template<typename TrackerT>
 void ExportTrackingEvents()
 {
@@ -47,20 +70,47 @@ void ExportTrackingEvents()
     class_<TEv, bases<AnyEvent>, boost::noncopyable>("TrackingEvent", no_init)
         .def("tracker", tracker_getter, return_value_policy<reference_existing_object>());
 
+    // Every event a tracker emits has a class here.  One that has none reaches a Python observer
+    // as a bare AnyEvent, which it cannot tell from any other; event_audit_test.py checks that
+    // none does.
     class_<TrackingStarted<EmitterT>,        bases<TEv>, boost::noncopyable>("TrackingStarted",        no_init);
     class_<TrackingEnded<EmitterT>,          bases<TEv>, boost::noncopyable>("TrackingEnded",          no_init);
+    class_<NewStep<EmitterT>,                bases<TEv>, boost::noncopyable>("NewStep",                no_init);
     class_<SuccessfulStep<EmitterT>,         bases<TEv>, boost::noncopyable>("SuccessfulStep",         no_init);
     class_<FailedStep<EmitterT>,             bases<TEv>, boost::noncopyable>("FailedStep",             no_init);
-    class_<StepsizeDecreased<EmitterT>,      bases<TEv>, boost::noncopyable>("StepsizeDecreased",      no_init);
-    class_<StepsizeIncreased<EmitterT>,      bases<TEv>, boost::noncopyable>("StepsizeIncreased",      no_init);
+    class_<SingularStartPoint<EmitterT>,     bases<TEv>, boost::noncopyable>("SingularStartPoint",     no_init);
     class_<InfinitePathTruncation<EmitterT>, bases<TEv>, boost::noncopyable>("InfinitePathTruncation", no_init);
 
-    class_<PrecisionChanged<EmitterT>, bases<TEv>, boost::noncopyable>("PrecisionChanged", no_init)
+    class_<StepsizeEvent<EmitterT>,          bases<TEv>, boost::noncopyable>("StepsizeEvent",          no_init);
+    class_<StepsizeDecreased<EmitterT>,      bases<StepsizeEvent<EmitterT>>, boost::noncopyable>("StepsizeDecreased", no_init);
+    class_<StepsizeIncreased<EmitterT>,      bases<StepsizeEvent<EmitterT>>, boost::noncopyable>("StepsizeIncreased", no_init);
+
+    class_<PrecisionEvent<EmitterT>,         bases<TEv>, boost::noncopyable>("PrecisionEvent",         no_init);
+    class_<PrecisionChanged<EmitterT>, bases<PrecisionEvent<EmitterT>>, boost::noncopyable>("PrecisionChanged", no_init)
         .def("previous", &PrecisionChanged<EmitterT>::Previous)
         .def("next",     &PrecisionChanged<EmitterT>::Next);
-
     class_<PrecisionIncreased<EmitterT>, bases<PrecisionChanged<EmitterT>>, boost::noncopyable>("PrecisionIncreased", no_init);
     class_<PrecisionDecreased<EmitterT>, bases<PrecisionChanged<EmitterT>>, boost::noncopyable>("PrecisionDecreased", no_init);
+
+    class_<HigherPrecisionNecessary<EmitterT>, bases<PrecisionEvent<EmitterT>>, boost::noncopyable>("HigherPrecisionNecessary", no_init);
+    class_<PredictorHigherPrecisionNecessary<EmitterT>, bases<HigherPrecisionNecessary<EmitterT>>, boost::noncopyable>("PredictorHigherPrecisionNecessary", no_init);
+    class_<CorrectorHigherPrecisionNecessary<EmitterT>, bases<HigherPrecisionNecessary<EmitterT>>, boost::noncopyable>("CorrectorHigherPrecisionNecessary", no_init);
+
+    class_<MatrixSolveFailure<EmitterT>, bases<PrecisionEvent<EmitterT>>, boost::noncopyable>("MatrixSolveFailure", no_init);
+    class_<PredictorMatrixSolveFailure<EmitterT>,          bases<MatrixSolveFailure<EmitterT>>, boost::noncopyable>("PredictorMatrixSolveFailure",          no_init);
+    class_<FirstStepPredictorMatrixSolveFailure<EmitterT>, bases<MatrixSolveFailure<EmitterT>>, boost::noncopyable>("FirstStepPredictorMatrixSolveFailure", no_init);
+    class_<CorrectorMatrixSolveFailure<EmitterT>,          bases<MatrixSolveFailure<EmitterT>>, boost::noncopyable>("CorrectorMatrixSolveFailure",          no_init);
+
+    class_<AnySuccessfulPredict<EmitterT>, bases<TEv>, boost::noncopyable>("SuccessfulPredict", no_init);
+    class_<AnySuccessfulCorrect<EmitterT>, bases<TEv>, boost::noncopyable>("SuccessfulCorrect", no_init);
+    class_<AnyInitializing<EmitterT>,      bases<TEv>, boost::noncopyable>("Initializing",      no_init);
+    if constexpr (TrackerTraits<TrackerT>::IsAdaptivePrec)
+    {
+        ExportTrackingEventsWithPoints<EmitterT, complex_dbl>("Double");
+        ExportTrackingEventsWithPoints<EmitterT, complex_mp>("Multiple");
+    }
+    else
+        ExportTrackingEventsWithPoints<EmitterT, typename TrackerTraits<TrackerT>::BaseComplexT>("");
 }
 
 

@@ -49,8 +49,11 @@ class _TypesOf:
         if module is None:
             return {}
         base = type(self)._base
+        # A name with a leading underscore is a class behind another name: an event that carries a
+        # point is one class for each number type, all under the event's one public name.
         return {n: getattr(module, n) for n in dir(module)
-                if isinstance(getattr(module, n), type) and issubclass(getattr(module, n), base)}
+                if not n.startswith('_')
+                and isinstance(getattr(module, n), type) and issubclass(getattr(module, n), base)}
 
     @property
     def tracker(self):
