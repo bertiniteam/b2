@@ -26,13 +26,16 @@
 
 There are two choices in it, and callers make both: how a step is computed, and when to stop.
 Newton's step solves J s = F with an LU factorization (SquareNewtonStep).  Gauss-Newton's, for a
-system with more functions than variables, is the least-squares solution of the same equation
-(#544); it is another step, not another loop.
+system with more functions than variables, is the least-squares solution of the same equation by a
+column-pivoted QR factorization (LeastSquaresNewtonStep, #544); it is another step, not another
+loop.
 */
 
 #pragma once
 
 #include <optional>
+
+#include <Eigen/QR>
 
 #include "bertini2/common/config.hpp"
 #include "bertini2/linalg/lu_solver.hpp"
@@ -91,6 +94,42 @@ SuccessCode SquareNewtonStep(Vec<ComplexT>& step, Vec<ComplexT>& f, Mat<ComplexT
     if (lu.Factor(J) != MatrixSuccessCode::Success)
         return SuccessCode::MatrixSolveFailure;
     lu.Solve(f, step);
+    return SuccessCode::Success;
+}
+
+/**
+\brief Gauss-Newton's step for a system with at least as many functions as variables, at the point
+the system was last set to.
+
+The step is the least-squares solution of J*step = f, computed from a column-pivoted Householder QR
+factorization of J, never from the normal equations: forming J^H J squares the condition number,
+and the points this is used at are ones whose conditioning is the thing being observed.  Like
+SquareNewtonStep it solves for f, not -f, and the caller subtracts the step.
+
+The step fails only when the factorization cannot produce one at working precision: when, at some
+stage, every remaining column is zero to within the unit roundoff relative to the largest column
+(Eigen's \c nonzeroPivots(), which its \c solve() would otherwise silently truncate at).  That is
+the analogue of the LU's own failure, not an estimate of numerical rank, and it has no setting.  Whether J is singular at the limit is read from how the
+steps decay (quadratically at a root where J has full column rank, linearly where it does not),
+not from a cutoff on the pivots (ADR-0099).
+
+\param[out] step The step to subtract.
+\param[out] f The functions' values.
+\param[out] J The Jacobian (left as evaluated; the factorization is a copy).
+\param qr The factorization's workspace, sized for J.
+\param S The system, its variables (and time) already set.
+\return Success, or MatrixSolveFailure when the factorization has no full step to give.
+*/
+template <typename ComplexT>
+SuccessCode LeastSquaresNewtonStep(Vec<ComplexT>& step, Vec<ComplexT>& f, Mat<ComplexT>& J,
+                                   Eigen::ColPivHouseholderQR<Mat<ComplexT>>& qr, System const& S)
+{
+    S.EvalInPlace(f);
+    S.JacobianInPlace(J);
+    qr.compute(J);
+    if (qr.nonzeroPivots() < J.cols())
+        return SuccessCode::MatrixSolveFailure;
+    step = qr.solve(f);
     return SuccessCode::Success;
 }
 

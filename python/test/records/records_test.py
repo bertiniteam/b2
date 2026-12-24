@@ -924,6 +924,7 @@ def test_a_refinement_is_recorded_and_belongs_to_the_chain(ambient_records):
     assert rec['success_code_name'] == 'Success' and rec['precision_digits'] == r.precision
     header = next(x for x in pb.records._scan_history() if x.get('run') == r.run_id)
     assert header['op'] == 'refine' and 'seed' not in header['ask']
+    assert header['ask']['method'] == 'newton'
     assert pb.records.load_system(header['ask']['system']).is_same(sys)
 
     # the walk back passes through the refinement to the solve, and to its start system
@@ -940,6 +941,18 @@ def test_a_refinement_is_recorded_and_belongs_to_the_chain(ambient_records):
     assert pb.newton_refine(sys, solved.solutions[0], tolerance=1e-24).run_id != r.run_id
     with pytest.raises(ValueError, match='refinement'):
         pb.records.retrack(r.run_id)
+
+
+def test_a_gauss_newton_refinement_is_recorded_as_one(ambient_records):
+    """b2#544: an overdetermined system is refined as it is, and the ask says by which method."""
+    x, y = pb.variables(['x', 'y'])
+    sys = pb.System()
+    sys.add_variable_group([x, y])
+    sys.add_functions([x**2 + y**2 - 2, x - y, x * y - 1])     # all through (1, 1)
+    r = pb.newton_refine(sys, [1.01, 0.98], tolerance=1e-25)
+    assert str(r.code) == 'Success' and r.least_squares
+    header = next(x for x in pb.records._scan_history() if x.get('run') == r.run_id)
+    assert header['ask']['method'] == 'gauss_newton' and 'seed' not in header['ask']
 
 
 def test_a_refinement_records_nothing_unless_asked(tmp_path, monkeypatch):

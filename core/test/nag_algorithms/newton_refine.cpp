@@ -26,9 +26,10 @@ of the whitney umbrella's handle (a smooth point of the singular curve; one defl
 plus a pinning slice), and the umbrella's origin (the pinch point -- a singular point
 OF the singular embedded curve, needing the SECOND deflation stage).
 
-Overdetermined deflated systems are squared by randomization with hardcoded
-small-prime matrices whose nonsingularity at the target point is verified by hand in
-comments -- the same recipe the tracking layer uses in production.
+The first specimens square their overdetermined deflated systems by randomization with hardcoded
+small-prime matrices whose nonsingularity at the target point is verified by hand in comments.
+The Gauss-Newton suite (#544) refines the same deflated systems as they are, overdetermined, and
+checks the rates of convergence that say whether deflation was needed and whether it finished.
 */
 
 #include <boost/test/unit_test.hpp>
@@ -36,6 +37,7 @@ comments -- the same recipe the tracking layer uses in production.
 
 #include "bertini2/nag_algorithms/newton_refine.hpp"
 #include "bertini2/system/system.hpp"
+#include "bertini2/io/parsing/system_parsers.hpp"
 
 using bertini::System;
 using bertini::Vec;
@@ -71,19 +73,19 @@ BOOST_AUTO_TEST_CASE(nonsingular_root_refines_quadratically)
 }
 
 
-// overdetermined systems are refused with instructions, not mangled
-BOOST_AUTO_TEST_CASE(overdetermined_system_is_refused)
+// a system with fewer functions than variables has no isolated solution to refine to
+BOOST_AUTO_TEST_CASE(underdetermined_system_is_refused)
 {
     DefaultPrecision(30);
     auto x = Variable::Make("x");
+    auto y = Variable::Make("y");
     System S;
-    S.AddUngroupedVariable(x);
-    S.AddFunction(pow(x,2));
-    S.AddFunction(x - 1);
+    S.AddVariableGroup(bertini::VariableGroup{x, y});
+    S.AddFunction(pow(x,2) + pow(y,2) - 1);
 
-    Vec<complex_mp> start(1);
-    start << complex_mp("0.5");
-    BOOST_CHECK_THROW(NewtonRefine(S, start, 1e-20, 10), std::runtime_error);
+    Vec<complex_mp> start(2);
+    start << complex_mp("0.5"), complex_mp("0.5");
+    BOOST_CHECK_THROW(NewtonRefine(S, start, 1e-20, 10), bertini::UnsuitableSystem);
 }
 
 
@@ -240,6 +242,221 @@ BOOST_AUTO_TEST_CASE(whitney_pinch_point_needs_and_gets_second_deflation)
     using mpfr_float = bertini::real_mp;
     mpfr_float dist = max(abs(r.point(0)), max(abs(r.point(1)), abs(r.point(2))));
     BOOST_CHECK(dist < mpfr_float("1e-40"));  // landed ON the pinch point
+}
+
+
+BOOST_AUTO_TEST_SUITE_END()
+
+
+
+
+// ---------------------------------------------------------------------------------------------
+// Gauss-Newton (#544): an overdetermined system is refined as it is, by least-squares steps.
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+System Parse(std::string const& text)
+{
+    System sys;
+    const bool parsed = bertini::parsing::classic::parse(text.begin(), text.end(), sys);
+    BOOST_REQUIRE(parsed);
+    return sys;
+}
+
+// Three curves through (1, 2), meeting transversally there: 3 functions over 2 variables, with a
+// Jacobian of full column rank at the root.
+System ThreeCurvesThroughOneTwo()
+{
+    return Parse("function f1, f2, f3; variable_group x, y; "
+                 "f1 = x^2 + y^2 - 5; f2 = (x-1)^2 + y^2 - 4; f3 = x*y - 2;");
+}
+
+// Whether each step is at most a constant times the square of the one before, over the steps
+// that are not yet at the working precision's floor.
+bool StepsDecayQuadratically(std::vector<bertini::NumErrorT> const& steps, double floor)
+{
+    unsigned compared = 0;
+    for (std::size_t k = 1; k < steps.size(); ++k)
+    {
+        if (steps[k] <= floor || steps[k-1] <= floor)
+            break;
+        if (steps[k] > 10 * steps[k-1] * steps[k-1])
+            return false;
+        ++compared;
+    }
+    return compared >= 2;
+}
+
+} // namespace
+
+BOOST_AUTO_TEST_SUITE(gauss_newton_refine)
+
+
+BOOST_AUTO_TEST_CASE(a_square_system_still_takes_newtons_steps)
+{
+    DefaultPrecision(30);
+    const System S = Parse("function f1, f2; variable_group x, y; f1 = x^2 + y^2 - 5; f2 = x*y - 2;");
+    Vec<complex_mp> start(2);
+    start << complex_mp("1.01"), complex_mp("1.98");
+    auto r = NewtonRefine(S, start, 1e-25, 20);
+    BOOST_CHECK(r.code == SuccessCode::Success);
+    BOOST_CHECK(!r.least_squares);
+}
+
+
+BOOST_AUTO_TEST_CASE(an_overdetermined_root_of_full_column_rank_converges_quadratically_in_multiple_precision)
+{
+    DefaultPrecision(60);
+    const System S = ThreeCurvesThroughOneTwo();
+    Vec<complex_mp> start(2);
+    start << complex_mp("1.01", "0.003"), complex_mp("1.98", "-0.002");
+
+    auto r = NewtonRefine(S, start, 1e-50, 20);
+    BOOST_CHECK(r.code == SuccessCode::Success);
+    BOOST_CHECK(r.least_squares);
+    BOOST_CHECK(r.iterations <= 8);
+    BOOST_CHECK(StepsDecayQuadratically(r.step_norms, 1e-55));
+    BOOST_CHECK(r.function_residual < 1e-50);
+    BOOST_CHECK(abs(r.point(0) - complex_mp(1)) < bertini::real_mp("1e-50"));
+    BOOST_CHECK(abs(r.point(1) - complex_mp(2)) < bertini::real_mp("1e-50"));
+    BOOST_CHECK_EQUAL(r.precision, 60u);
+}
+
+
+BOOST_AUTO_TEST_CASE(an_overdetermined_root_of_full_column_rank_converges_quadratically_in_double)
+{
+    const System S = ThreeCurvesThroughOneTwo();
+    Vec<bertini::complex_dbl> start(2);
+    start << bertini::complex_dbl(1.01, 0.003), bertini::complex_dbl(1.98, -0.002);
+
+    auto r = NewtonRefine(S, start, 1e-13, 20);
+    BOOST_CHECK(r.code == SuccessCode::Success);
+    BOOST_CHECK(r.least_squares);
+    BOOST_CHECK(r.iterations <= 6);
+    BOOST_CHECK(StepsDecayQuadratically(r.step_norms, 1e-13));
+    BOOST_CHECK(std::abs(r.point(0) - 1.0) < 1e-13);
+    BOOST_CHECK(std::abs(r.point(1) - 2.0) < 1e-13);
+}
+
+
+// The double cone's singular origin, deflated by its gradient and refined as the 4 x 3 system it
+// is, with no random matrix: quadratic convergence onto the singularity.
+BOOST_AUTO_TEST_CASE(the_double_cone_deflated_converges_quadratically_without_randomization)
+{
+    DefaultPrecision(60);
+    const System S = Parse("function f, fx, fy, fz; variable_group x, y, z; "
+                           "f = x^2 + y^2 - z^2; fx = 2*x; fy = 2*y; fz = -2*z;");
+    Vec<complex_mp> start(3);
+    start << complex_mp("1e-3"), complex_mp("-2e-3"), complex_mp("5e-4");
+
+    auto r = NewtonRefine(S, start, 1e-45, 20);
+    BOOST_CHECK(r.code == SuccessCode::Success);
+    BOOST_CHECK(r.least_squares);
+    using mpfr_float = bertini::real_mp;
+    mpfr_float dist = max(abs(r.point(0)), max(abs(r.point(1)), abs(r.point(2))));
+    BOOST_CHECK(dist < mpfr_float("1e-45"));
+}
+
+
+// The whitney umbrella's handle at (0,0,1): the function, its gradient and the pinning slice, five
+// functions over three variables.
+BOOST_AUTO_TEST_CASE(the_whitney_handle_deflated_converges_without_randomization)
+{
+    DefaultPrecision(60);
+    const System S = Parse("function f, fx, fy, fz, s; variable_group x, y, z; "
+                           "f = x^2 - y^2*z; fx = 2*x; fy = -2*y*z; fz = -y^2; s = z - 1;");
+    Vec<complex_mp> start(3);
+    start << complex_mp("1e-3"), complex_mp("-2e-3"), complex_mp("1.0005");
+
+    auto r = NewtonRefine(S, start, 1e-45, 20);
+    BOOST_CHECK(r.code == SuccessCode::Success);
+    BOOST_CHECK(r.iterations <= 8);
+    BOOST_CHECK(abs(r.point(2) - complex_mp(1)) < bertini::real_mp("1e-45"));
+    BOOST_CHECK(max(abs(r.point(0)), abs(r.point(1))) < bertini::real_mp("1e-45"));
+}
+
+
+// Before deflation the steps shrink by half each time; after it, quadratically.  The rate is the
+// evidence, read from the system itself.
+BOOST_AUTO_TEST_CASE(a_singular_root_converges_linearly_before_deflation_and_quadratically_after)
+{
+    DefaultPrecision(60);
+    Vec<complex_mp> start(1);
+    start << complex_mp("0.01");
+
+    const System before = Parse("function f1, f2; variable_group x; f1 = x^2; f2 = x^3;");
+    auto r = NewtonRefine(before, start, 1e-45, 30);
+    BOOST_CHECK(r.code == SuccessCode::FailedToConverge);
+    BOOST_REQUIRE(r.step_norms.size() >= 10);
+    for (std::size_t k = 5; k < 10; ++k)
+    {
+        double const ratio = r.step_norms[k] / r.step_norms[k-1];
+        BOOST_CHECK_CLOSE(ratio, 0.5, 1.0);   // within 1%
+    }
+
+    const System after = Parse("function f1, f2, g; variable_group x; f1 = x^2; f2 = x^3; g = 2*x;");
+    auto d = NewtonRefine(after, start, 1e-45, 30);
+    BOOST_CHECK(d.code == SuccessCode::Success);
+    BOOST_CHECK(d.iterations <= 8);
+    BOOST_CHECK(abs(d.point(0)) < bertini::real_mp("1e-45"));
+}
+
+
+// With no common root, Gauss-Newton stops at the least-squares point, and the residual says so.
+BOOST_AUTO_TEST_CASE(without_a_root_it_stops_at_a_stationary_point_and_reports_the_residual)
+{
+    DefaultPrecision(30);
+    const System S = Parse("function f1, f2, f3; variable_group x, y; f1 = x - 1; f2 = x - 2; f3 = y;");
+    Vec<complex_mp> start(2);
+    start << complex_mp("0.3"), complex_mp("0.7");
+
+    auto r = NewtonRefine(S, start, 1e-25, 10);
+    BOOST_CHECK(r.code == SuccessCode::Success);
+    BOOST_CHECK(abs(r.point(0) - complex_mp("1.5")) < bertini::real_mp("1e-25"));
+    BOOST_CHECK(abs(r.point(1)) < bertini::real_mp("1e-25"));
+    BOOST_CHECK_CLOSE(static_cast<double>(r.function_residual), 0.5, 1e-10);
+}
+
+
+// Columns dependent at working precision: there is no step, and the refinement stops rather than
+// take a truncated one.  The caller deflates.
+BOOST_AUTO_TEST_CASE(dependent_columns_stop_the_refinement)
+{
+    DefaultPrecision(30);
+    const System S = Parse("function f1, f2, f3; variable_group x, y; "
+                           "f1 = x + y - 1; f2 = 2*x + 2*y - 2; f3 = (x + y - 1)^2;");
+    Vec<complex_mp> start(2);
+    start << complex_mp("0.3"), complex_mp("0.4");
+    BOOST_CHECK(NewtonRefine(S, start, 1e-25, 10).code == SuccessCode::MatrixSolveFailure);
+
+    Vec<bertini::complex_dbl> start_dbl(2);
+    start_dbl << bertini::complex_dbl(0.3), bertini::complex_dbl(0.4);
+    BOOST_CHECK(NewtonRefine(S, start_dbl, 1e-13, 10).code == SuccessCode::MatrixSolveFailure);
+}
+
+
+// Patch equations are rows like any other: a homogenized, patched overdetermined system converges,
+// and its point dehomogenizes to the root.
+BOOST_AUTO_TEST_CASE(a_patched_projective_overdetermined_system_converges)
+{
+    DefaultPrecision(40);
+    System S = ThreeCurvesThroughOneTwo();
+    S.Homogenize();
+    S.AutoPatch();
+    BOOST_REQUIRE_EQUAL(S.NumTotalFunctions(), 4u);
+    BOOST_REQUIRE_EQUAL(S.NumVariables(), 3u);
+
+    Vec<complex_mp> affine(2);
+    affine << complex_mp("1.01", "0.003"), complex_mp("1.98", "-0.002");
+    Vec<complex_mp> start = S.RescalePointToFitPatch(Vec<complex_mp>(S.HomogenizePoint(affine)));
+
+    auto r = NewtonRefine(S, start, 1e-35, 20);
+    BOOST_CHECK(r.code == SuccessCode::Success);
+    BOOST_CHECK(r.least_squares);
+    Vec<complex_mp> const user = S.DehomogenizePoint(r.point);
+    BOOST_CHECK(abs(user(0) - complex_mp(1)) < bertini::real_mp("1e-35"));
+    BOOST_CHECK(abs(user(1) - complex_mp(2)) < bertini::real_mp("1e-35"));
 }
 
 
