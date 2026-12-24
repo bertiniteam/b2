@@ -1198,7 +1198,7 @@ BOOST_AUTO_TEST_CASE(the_reserved_words_themselves_are_still_refused)
                       std::runtime_error);
 }
 
-// b2#545, ADR-0095.  Classic text is the system in user coordinates.  A homogenized system was
+// b2#545, ADR-0096.  Classic text is the system in user coordinates.  A homogenized system was
 // written with functions that used HOM_VAR_0 and declarations that did not declare it, so its text
 // did not parse.  It is now written as it was before homogenizing, and a patch is not written.
 namespace {

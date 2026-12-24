@@ -1293,7 +1293,7 @@ namespace bertini {
 
         /**
          \brief The system's functions in user coordinates: as the user wrote them, in the variables
-         the user declared, without the homogenizing variables or the patch (ADR-0013, ADR-0095).
+         the user declared, without the homogenizing variables or the patch (ADR-0013, ADR-0096).
 
          For a system never homogenized these are NaturalFunctionsAsNodes().  For a homogenized one
          they are the functions as they stood just before the first homogenization.

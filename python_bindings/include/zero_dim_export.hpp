@@ -418,6 +418,114 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
         "a chain from a prior run, {'kind':'given_ref','given':...,'index':...} for external "
         "data), plus an identity string for the start data (it joins the ask: same homotopy, "
         "different starts = different computation).  Call before solve().")
+    .def("_observe_paths",
+        +[](AlgoT& self, boost::python::object make, std::string const& name, boost::python::object paths,
+            bool store, boost::python::object on_path_complete, boost::python::object write, boost::python::object read) -> void
+        {
+            using namespace bertini::python;
+            typename AlgoT::PathObserverOptions options;
+            options.store = store;
+            if (!paths.is_none())
+            {
+                if (PyCallable_Check(paths.ptr()))
+                {
+                    auto const chooses = HeldPythonObject(paths);
+                    options.paths = [chooses](std::size_t path_index)
+                    {
+                        return WithPython([&]() -> bool { return boost::python::extract<bool>((*chooses)(path_index)); });
+                    };
+                }
+                else
+                {
+                    std::set<std::size_t> chosen;
+                    for (boost::python::stl_input_iterator<std::size_t> it(paths), end; it != end; ++it)
+                        chosen.insert(*it);
+                    options.paths = [chosen](std::size_t path_index){ return chosen.count(path_index) > 0; };
+                }
+            }
+            if (!on_path_complete.is_none())
+            {
+                auto const call = HeldPythonObject(on_path_complete);
+                options.on_path_complete = [call](typename AlgoT::PathView const& path)
+                {
+                    WithPython([&]() -> int { (*call)(static_cast<std::size_t>(path.Index())); return 0; });
+                };
+            }
+
+            auto const makes = HeldPythonObject(make);
+            self.AddPathObserverRequest(name, typeid(bertini::AnyObserver),
+                [makes]() { return WithPython([&]() { return ObserverOwnedByPython((*makes)()); }); },
+                std::move(options));
+
+            // between ranks, an observer made in Python travels as bytes that Python makes of it;
+            // without the two functions it cannot be sent, and an MPI solve that stores it says so
+            if (write.is_none() || read.is_none())
+                return;
+            auto const writes = HeldPythonObject(write);
+            auto const reads = HeldPythonObject(read);
+            self.SetHowToSendPathObservers(name,
+                [writes](std::shared_ptr<bertini::AnyObserver> const& observer)
+                {
+                    return WithPython([&]() -> std::string
+                    {
+                        boost::python::object const written = (*writes)(PythonObjectOfObserver(observer));
+                        char* bytes = nullptr;
+                        Py_ssize_t size = 0;
+                        if (PyBytes_AsStringAndSize(written.ptr(), &bytes, &size) != 0)
+                            boost::python::throw_error_already_set();
+                        return std::string(bytes, static_cast<std::size_t>(size));
+                    });
+                },
+                [reads](std::shared_ptr<bertini::AnyObserver> const& observer, std::string const& written)
+                {
+                    WithPython([&]() -> int
+                    {
+                        boost::python::object const bytes(boost::python::handle<>(
+                            PyBytes_FromStringAndSize(written.data(), static_cast<Py_ssize_t>(written.size()))));
+                        (*reads)(PythonObjectOfObserver(observer), bytes);
+                        return 0;
+                    });
+                });
+        },
+        (boost::python::arg("self"), boost::python::arg("make"), boost::python::arg("name"), boost::python::arg("paths"),
+         boost::python::arg("store"), boost::python::arg("on_path_complete"), boost::python::arg("write"), boost::python::arg("read")),
+        "What observe_paths is built on; use that.")
+    .def("_stop_observing_paths", &AlgoT::StopObservingPaths, (boost::python::arg("self"), boost::python::arg("name")),
+        "What stop_observing_paths is built on; use that.")
+    .def("_path_observer_names",
+        +[](AlgoT const& self) -> boost::python::list
+        {
+            boost::python::list names;
+            for (auto const& request : self.PathObserverRequests())
+                names.append(request.name);
+            return names;
+        },
+        "The names of the observers asked for on each path, in the order asked.")
+    .def("_path_observer",
+        +[](AlgoT const& self, std::size_t path_index, std::string const& name, boost::python::object attempt) -> boost::python::object
+        {
+            auto path = self.Path(path_index);
+            if (!attempt.is_none())
+                path = path.Attempt(boost::python::extract<std::size_t>(attempt));
+            return bertini::python::PythonObjectOfObserver(path.Get(name));
+        },
+        (boost::python::arg("self"), boost::python::arg("path_index"), boost::python::arg("name"), boost::python::arg("attempt") = boost::python::object()),
+        "The observer with this name that watched this path; what solver.paths[i].observers is built on.")
+    .def("_num_path_attempts",
+        +[](AlgoT const& self, std::size_t path_index) -> std::size_t { return self.Path(path_index).NumAttempts(); },
+        (boost::python::arg("self"), boost::python::arg("path_index")),
+        "How many attempts at this path have observers stored.")
+    .def("_num_paths",
+        +[](AlgoT const& self) -> std::size_t { return self.SolutionMetadata().size(); },
+        "How many paths the last solve had.")
+    .def("_path_solution",
+        +[](AlgoT const& self, std::size_t path_index, bool user_coords)
+        {
+            auto const path = self.Path(path_index);
+            return user_coords ? path.SolutionUserCoords() : path.SolutionInternalCoords();
+        },
+        (boost::python::arg("self"), boost::python::arg("path_index"), boost::python::arg("user_coords") = true),
+        "One path's endpoint; empty if it reached none.")
     .def("get_tracker", GetTrackerMutable(), return_internal_reference<>(), "get a mutable reference to the Tracker being used")
     .def("get_endgame", GetEndgameMutable(), return_internal_reference<>(), "get a mutable reference to the Endgame being used")
     .def("all_solutions",

@@ -39,7 +39,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 import bertini
-from bertini import SolutionPathCollector
 
 PI_50 = '3.14159265358979323846264338327950288419716939937511'
 
@@ -74,14 +73,13 @@ def zeros_of_sine(multiples):
 
 
 def track(right_hand_side, multiples, mptype='multiple'):
-    """Track the chosen start points, collecting every path.  Returns (solver, collector)."""
+    """Track the chosen start points, collecting every path.  Returns (solver, each path's steps)."""
     homotopy, target = sine_homotopy(right_hand_side)
     solver = bertini.HomotopySolver(homotopy, zeros_of_sine(multiples), target, mptype=mptype)
 
-    collector = SolutionPathCollector()
-    solver.add_observer(collector)
+    solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
     solver.solve()
-    return solver, collector
+    return solver, [path.observers.steps for path in solver.paths]
 
 
 def _affine(points):
@@ -92,7 +90,7 @@ def _affine(points):
 
 def _draw(ax, collector, solver, title):
     cmap = plt.get_cmap('viridis')
-    series = collector.series
+    series = collector
     for index, path in enumerate(series):
         x_of_t = _affine(path.points())
         color = cmap(index / max(len(series) - 1, 1))

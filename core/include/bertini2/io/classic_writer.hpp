@@ -53,7 +53,7 @@ namespace bertini{
         named subexpressions (as `name = expr;` subfunctions, defined before the functions that use
         them), and the functions (`function f0,f1,...;` then `f0 = ...;`).
 
-        The system is written in user coordinates (ADR-0095): its variable groups in the order they
+        The system is written in user coordinates (ADR-0096): its variable groups in the order they
         were declared, so the text parses back with the same variable ordering, and its functions as
         the user wrote them.  A homogenized system is written as it was before homogenizing, without
         its homogenizing variables, and a patch is not written: both belong to the internal

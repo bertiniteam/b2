@@ -34,6 +34,13 @@
 #include "bertini2/trackers/base_tracker.hpp"
 #include "bertini2/logging.hpp"
 #include <boost/type_index.hpp>
+#include <boost/serialization/complex.hpp>
+#include <boost/serialization/vector.hpp>
+
+#include <complex>
+#include <cstddef>
+#include <utility>
+#include <vector>
 
 namespace bertini {
 
@@ -346,6 +353,137 @@ namespace bertini {
 
         private:
             std::vector<unsigned> precisions_;
+        };
+
+        /// \brief The coordinates a collector gives a path's points in.
+        enum class Coordinates
+        {
+            Internal,  ///< As the tracker has them: homogenized, on the patch.  What the observer sees.
+            User       ///< As the user wrote the variables: dehomogenized.
+        };
+
+        /**
+        \brief Collects one path, step by step, in double precision: for plotting and for looking
+        at what the tracker did.
+
+        At every successful step it records the time, the point, and four diagnostics: |t|, the
+        tracker's latest condition number estimate, the precision, and the step size.  It records
+        the first start point it sees too, so the series begins where the path does.  Attached for
+        the length of a solver's path (see ObservePaths), it holds the whole path: the track to the
+        endgame boundary and every track the endgame makes.
+
+        Everything is converted to double as it is recorded, whatever precision the tracker is at.
+        That is enough for a picture and for diagnostics, and it is what makes a path of a million
+        steps affordable.  It is not the path to full precision; an observer that needs that keeps
+        the tracker's own numbers.
+
+        Points are recorded as the tracker has them, in its internal coordinates, unless User
+        coordinates are asked for.  Those come from the observed tracker's own system, which
+        dehomogenizes exactly as the target system does.
+
+        \ingroup observer
+        */
+        template<class TrackerT>
+        class PathDataCollector
+            : public TypedObserver< PathDataCollector<TrackerT>, TrackerT,
+                    TrackingStarted<typename TrackerTraits<TrackerT>::EventEmitterType>,
+                    SuccessfulStep<typename TrackerTraits<TrackerT>::EventEmitterType> >
+        { BOOST_TYPE_INDEX_REGISTER_CLASS
+
+            using EmitterT = typename TrackerTraits<TrackerT>::EventEmitterType;
+
+            void Record(EmitterT const& tracker)
+            {
+                auto const time = complex_dbl(tracker.CurrentTime());
+                auto const tracked = tracker.CurrentPoint();
+                Vec<complex_dbl> point(tracked.size());
+                for (Eigen::Index i = 0; i < tracked.size(); ++i)
+                    point(i) = complex_dbl(tracked(i));
+                if (coordinates_ == Coordinates::User)
+                    point = tracker.GetSystem().DehomogenizePoint(point);
+
+                times_.push_back(time);
+                points_.push_back(std::move(point));
+                condition_numbers_.push_back(static_cast<double>(tracker.LatestConditionNumber()));
+                precisions_.push_back(tracker.CurrentPrecision());
+                stepsizes_.push_back(static_cast<double>(tracker.CurrentStepsize()));
+            }
+
+        public:
+
+            /// \brief A collector that gives points in the given coordinates.
+            explicit PathDataCollector(Coordinates coordinates = Coordinates::Internal) : coordinates_(coordinates)
+            {}
+
+            /// \brief A track starts: record where, if nothing is recorded yet.  Later tracks of the same path start where the last one ended.
+            ObserveResult OnEvent(TrackingStarted<EmitterT> const& e)
+            {
+                if (times_.empty())
+                    Record(e.Get());
+                return ObserveResult::KeepObserving;
+            }
+
+            /// \brief A step succeeded: record where it got to.
+            ObserveResult OnEvent(SuccessfulStep<EmitterT> const& e)
+            {
+                Record(e.Get());
+                return ObserveResult::KeepObserving;
+            }
+
+            /// \brief How many points are recorded: the start, and one for each successful step.
+            std::size_t NumPoints() const { return times_.size(); }
+
+            /// \brief The time at each recorded point.
+            std::vector<complex_dbl> const& Times() const { return times_; }
+
+            /// \brief Each recorded point, in the coordinates asked for.
+            std::vector<Vec<complex_dbl>> const& Points() const { return points_; }
+
+            /// \brief The tracker's latest condition number estimate at each recorded point.
+            std::vector<double> const& ConditionNumbers() const { return condition_numbers_; }
+
+            /// \brief The tracker's precision at each recorded point, in digits.
+            std::vector<unsigned> const& Precisions() const { return precisions_; }
+
+            /// \brief The tracker's step size at each recorded point.
+            std::vector<double> const& Stepsizes() const { return stepsizes_; }
+
+            /// \brief The coordinates the points are in.
+            Coordinates PointCoordinates() const { return coordinates_; }
+
+            /// \brief Forget everything recorded.
+            void Clear()
+            {
+                times_.clear();
+                points_.clear();
+                condition_numbers_.clear();
+                precisions_.clear();
+                stepsizes_.clear();
+            }
+
+            /// \cond
+            // What an MPI solve sends from the rank that ran the path (ADR-0095).
+            template<class Archive>
+            void serialize(Archive& ar, unsigned const)
+            {
+                ar & coordinates_;
+                ar & times_;
+                ar & points_;
+                ar & condition_numbers_;
+                ar & precisions_;
+                ar & stepsizes_;
+            }
+            /// \endcond
+
+            virtual ~PathDataCollector() = default;
+
+        private:
+            Coordinates coordinates_;                 ///< The coordinates the points are recorded in.
+            std::vector<complex_dbl> times_;          ///< The time at each recorded point.
+            std::vector<Vec<complex_dbl>> points_;    ///< Each recorded point.
+            std::vector<double> condition_numbers_;   ///< The condition number estimate at each recorded point.
+            std::vector<unsigned> precisions_;        ///< The precision at each recorded point.
+            std::vector<double> stepsizes_;           ///< The step size at each recorded point.
         };
 
         /**

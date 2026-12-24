@@ -86,20 +86,18 @@ def test_max_precision_used_covers_every_track_of_a_path(endgame):
     for a path whose endgame had run at 40: the record started afresh with every sub-track.)"""
     pb.random.set_random_seed(20261005)
     solver = ZeroDimSolver(_cyclic(5), endgame=endgame)
-    collector = pb.nag_algorithm.SolutionPathCollector()
-    solver.add_observer(collector)
+    solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
     solver.solve()
 
-    metadata = solver.solution_metadata()
-    assert len(collector.series) == len(metadata) == 120
-    for path in collector.series:
-        stepped = path.diagnostics()[:, 2]           # the precision column, at every accepted step
+    assert len(solver.paths) == 120
+    for path in solver.paths:
+        stepped = path.observers.steps.diagnostics()[:, 2]     # the precision column, at every accepted step
         if len(stepped) == 0:
             continue
-        reported = int(metadata[path.path_index].max_precision_used)
+        reported = int(path.metadata.max_precision_used)
         assert reported >= int(stepped.max()), \
             'path {}: max_precision_used {} below the {} it stepped at'.format(
-                path.path_index, reported, int(stepped.max()))
+                path.index, reported, int(stepped.max()))
 
 
 def _double_root_tracker():

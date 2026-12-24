@@ -1,4 +1,4 @@
-# ADR-0095: Classic text is the system in user coordinates
+# ADR-0096: Classic text is the system in user coordinates
 
 **Status:** Accepted
 **Date:** 2026-12-24
