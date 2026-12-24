@@ -96,14 +96,11 @@ def test_without_a_root_the_residual_says_so():
     assert r.function_residual == pytest.approx(0.5)
 
 
-def test_the_default_precision_at_the_call_does_not_round_the_coefficients():
-    """b2#490: a 70-digit refinement under a 16-digit default converged to the root of the
-    coefficients rounded to 16 digits, 1e-17 from the root of the system as written.
-
-    The coefficients are made at 100 digits: a decimal-string coefficient is a binary float
-    rounded once, at the precision current when it is made (see ``bertini.coefficient``), and
-    that is not what this test is about."""
-    bertini.default_precision(100)
+def test_a_refinement_converges_to_the_root_of_the_system_as_written():
+    """b2#490: a 70-digit refinement converged to the root of the coefficients rounded to 16
+    digits, 1e-17 from the root of the system as written.  Neither the precision the decimals
+    were made at nor the default at the call may round them."""
+    bertini.default_precision(16)
     x, y = bertini.variables(['x', 'y'])
     a, b, c, d = (bertini.coefficient(v) for v in ('0.37', '0.91', '1.3', '0.71'))
     S = bertini.System()

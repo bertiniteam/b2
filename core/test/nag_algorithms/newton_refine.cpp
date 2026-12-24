@@ -73,6 +73,31 @@ BOOST_AUTO_TEST_CASE(nonsingular_root_refines_quadratically)
 }
 
 
+// #490: a system read at 16 digits, refined at 70, converges to the root of the system as written,
+// not of its decimals rounded to the precision they were read at.
+BOOST_AUTO_TEST_CASE(a_refinement_converges_to_the_root_of_the_decimals_as_written)
+{
+    DefaultPrecision(16);
+    System S("function f, g; variable_group x, y; f = 0.37*x^2 + 0.91*y^2 - 1.3; g = y - 0.71*x;");
+
+    DefaultPrecision(300);
+    using mpfr_float = bertini::real_mp;
+    mpfr_float const xr = sqrt(mpfr_float(130) / (mpfr_float(37) + mpfr_float(91) * pow(mpfr_float("0.71"), 2)));
+    mpfr_float const yr = mpfr_float("0.71") * xr;
+
+    DefaultPrecision(70);
+    Vec<complex_mp> start(2);
+    start << complex_mp(mpfr_float(xr + mpfr_float("3e-14"))), complex_mp(mpfr_float(yr - mpfr_float("2e-14")));
+    DefaultPrecision(16);
+    auto r = NewtonRefine(S, start, 1e-60, 8);
+    BOOST_CHECK(r.code == SuccessCode::Success);
+
+    DefaultPrecision(300);
+    BOOST_CHECK(abs(r.point(0) - complex_mp(xr)) < mpfr_float("1e-65"));
+    BOOST_CHECK(abs(r.point(1) - complex_mp(yr)) < mpfr_float("1e-65"));
+}
+
+
 // a system with fewer functions than variables has no isolated solution to refine to
 BOOST_AUTO_TEST_CASE(underdetermined_system_is_refused)
 {

@@ -498,6 +498,30 @@ namespace node{
             return std::static_pointer_cast<Rational>(Intern(std::shared_ptr<Node>( new Rational(ts...) )));
         }
 
+        /**
+        \brief The rational number a decimal numeral names, exactly: "0.37" is 37/100.
+
+        A decimal written in an input is the number it says, at every precision, as Bertini 1 reads
+        it; never a binary float rounded at whatever precision was current when it was read
+        (#490).
+
+        \param text An optional '-' or '+', digits with at most one '.', at least one digit, and
+        an optional exponent ('e' or 'E', an optional sign, digits).
+        \return The exact value.
+        \throws ParseError if \p text is not such a numeral.
+        */
+        static mpq_rational ExactDecimal(std::string const& text);
+
+        /**
+        \brief Construct (and intern) the Rational node of a decimal numeral.
+        \param text The numeral, as ExactDecimal reads it.
+        \return The node, whose value is exactly the decimal.
+        */
+        static std::shared_ptr<Rational> FromDecimal(std::string const& text)
+        {
+            return Make(ExactDecimal(text), mpq_rational(0));
+        }
+
     private:
 
         explicit

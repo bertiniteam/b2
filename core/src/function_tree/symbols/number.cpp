@@ -20,6 +20,7 @@
 // additional terms in the b2/licenses/ directory.
 
 #include "bertini2/function_tree/symbols/number.hpp"
+#include "bertini2/common/error.hpp"
 
 #include <sstream>
 #include <string>
@@ -147,6 +148,73 @@ void Complex::print(std::ostream & target) const
 //  Rational
 //
 
+
+
+mpq_rational Rational::ExactDecimal(std::string const& text)
+{
+    auto refuse = [&]() -> mpq_rational
+    {
+        throw ParseError("\"" + text + "\" is not a decimal numeral");
+    };
+
+    std::size_t at = 0;
+    bool negative = false;
+    if (at < text.size() && (text[at] == '-' || text[at] == '+'))
+        negative = text[at++] == '-';
+
+    std::string digits;                 // every digit of the significand, the point dropped
+    long long after_point = 0;          // how many of them follow the point
+    bool seen_point = false;
+    for (; at < text.size(); ++at)
+    {
+        char const c = text[at];
+        if (c >= '0' && c <= '9')
+        {
+            digits += c;
+            if (seen_point)
+                ++after_point;
+        }
+        else if (c == '.' && !seen_point)
+            seen_point = true;
+        else
+            break;
+    }
+    if (digits.empty())
+        return refuse();
+
+    long long exponent = 0;
+    if (at < text.size() && (text[at] == 'e' || text[at] == 'E'))
+    {
+        ++at;
+        bool exponent_negative = false;
+        if (at < text.size() && (text[at] == '-' || text[at] == '+'))
+            exponent_negative = text[at++] == '-';
+        std::size_t const exponent_start = at;
+        for (; at < text.size() && text[at] >= '0' && text[at] <= '9'; ++at)
+        {
+            if (exponent > 100000000)
+                throw ParseError("the exponent of \"" + text + "\" is too large to hold exactly");
+            exponent = 10 * exponent + (text[at] - '0');
+        }
+        if (at == exponent_start)
+            return refuse();
+        if (exponent_negative)
+            exponent = -exponent;
+    }
+    if (at != text.size())
+        return refuse();
+
+    // GMP reads a leading 0 as the mark of an octal numeral ("0375" is 253), so drop them.
+    std::size_t const first_nonzero = digits.find_first_not_of('0');
+    digits = first_nonzero == std::string::npos ? std::string("0") : digits.substr(first_nonzero);
+
+    using boost::multiprecision::mpz_int;
+    mpz_int const significand(digits);
+    long long const scale = exponent - after_point;
+    mpz_int const power = boost::multiprecision::pow(mpz_int(10), static_cast<unsigned>(scale < 0 ? -scale : scale));
+    mpq_rational value = scale < 0 ? mpq_rational(significand, power) : mpq_rational(significand * power);
+    return negative ? mpq_rational(-value) : value;
+}
 
 
 void Rational::print(std::ostream & target) const

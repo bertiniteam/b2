@@ -42,6 +42,20 @@ def test_coefficient_accepts_exact_values():
     assert pb.coefficient(z) is z
 
 
+@pytest.mark.parametrize("text, exact", [('0.37', '37/100'), ('2.5e-3', '1/400'), (' -1.5E+2 ', '-150'),
+                                         ('0.1', '1/10'), ('7', '7')])
+def test_a_decimal_string_is_the_exact_rational_it_names(text, exact):
+    """b2#490: '0.37' is 37/100, as Bertini 1 and the classic parser read it, never a binary float
+    rounded at the precision current when it was made."""
+    pb.default_precision(16)
+    assert pb.coefficient(text) == pb.coefficient(exact)      # interned: the very same node
+
+
+def test_a_string_that_is_not_a_number_is_refused():
+    with pytest.raises(ValueError, match='exact number'):
+        pb.coefficient('zero point three')
+
+
 @pytest.mark.parametrize("bad", [2.5, -0.1, np.float64(2.5), 1 + 2j, np.complex128(1j), True])
 def test_coefficient_refuses_floats_and_bools(bad):
     # the whole point: a 64-bit float (or a bool masquerading as 1) must not silently
