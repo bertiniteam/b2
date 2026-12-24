@@ -25,7 +25,7 @@ consecutive approximations agree to a requested tolerance.  The system may be au
 variable -- the ordinary case for deflated critical point systems) or carry a path variable with a
 caller-supplied time.
 
-The whole point of the standalone (versus the tracker-owned \c Refine) is refinement on
+The whole point of the standalone (versus the tracker's corrector, \c Tracker::NewtonCorrect) is refinement on
 DEFLATED systems at singular points: deflation restores quadratic convergence exactly
 where the tracker's own system cannot converge, and a deflated system is a plain
 autonomous System that no tracker is configured around.

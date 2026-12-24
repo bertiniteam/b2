@@ -31,7 +31,7 @@ Gauss-Newton, for overdetermined systems, is wanted next (#544) and would have b
 
 - **Do not write another Newton loop.**  Pass `IterateNewton` a different step or stopping rule.
 - The corrector's results are unchanged bit for bit by sharing the loop, and must stay so.
-- The C++ `Tracker::Refine` stays: endgames use it, and need adaptive precision's verdict
+- The C++ `Tracker::Refine` (renamed `Tracker::NewtonCorrect` with ADR-0099) stays: endgames use it, and need adaptive precision's verdict
   (`HigherPrecisionNecessary`), which a refinement at one precision does not give.
 - `tracker.refine(result, point, time)`, which fills an argument, is gone from Python without a
   deprecation, since no call to it ever succeeded.

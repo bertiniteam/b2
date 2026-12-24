@@ -185,11 +185,11 @@ def test_a_tracker_refines_a_point(name, start):
     tracker = getattr(tracking, name)(H)
     tracker.setup(tracking.Predictor.RK4, 1e-6, 1e5, tracking.SteppingConfig(), tracking.NewtonConfig())
 
-    r = tracker.refine(start, 0, tolerance=1e-11, max_iterations=20)
+    r = tracker.newton_refine(start, 0, tolerance=1e-11, max_iterations=20)
     assert str(r.code) == 'Success'
     assert abs(complex(r.point[0]) - 2**0.5) < 1e-14
-    assert abs(complex(tracker.refine([1.001], 1, max_iterations=20).point[0]) - 1) < 1e-11
+    assert abs(complex(tracker.newton_refine([1.001], 1, max_iterations=20).point[0]) - 1) < 1e-11
     # the tracker's own limits are the defaults
-    assert tracker.refine(start, 0).iterations <= tracker.get_newton().max_num_newton_iterations
+    assert tracker.newton_refine(start, 0).iterations <= tracker.get_newton().max_num_newton_iterations
     same = bertini.newton_refine(H, start, tolerance=1e-11, max_iterations=20, time=0)
     assert same.iterations == r.iterations

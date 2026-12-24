@@ -117,7 +117,7 @@ public:
         auto& TR = this->GetTracker();
         TR.ChangePrecision(Precision(current_time));
 
-        auto refinement_success = this->GetTracker().Refine(result,current_sample,current_time,
+        auto refinement_success = this->GetTracker().NewtonCorrect(result,current_sample,current_time,
                                     tol,
                                     max_iterations);
 
@@ -145,7 +145,7 @@ public:
             Precision(time_higher_precision,higher_precision);
 
             assert(time_higher_precision.precision()==ThreadPrecision());
-            refinement_success = this->GetTracker().Refine(result_higher_prec,
+            refinement_success = this->GetTracker().NewtonCorrect(result_higher_prec,
                                                            next_sample_higher_prec,
                                                            time_higher_precision,
                                                             tol,
@@ -171,7 +171,7 @@ public:
     */
     SuccessCode RefineSampleImpl(Vec<complex_dbl> & result, Vec<complex_dbl> const& current_sample, complex_dbl const& current_time, NumErrorT tol, unsigned max_iterations) const
     {
-        return this->GetTracker().Refine(result, current_sample, current_time, tol, max_iterations);
+        return this->GetTracker().NewtonCorrect(result, current_sample, current_time, tol, max_iterations);
     }
 
 

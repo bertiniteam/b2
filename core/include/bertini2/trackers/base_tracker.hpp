@@ -106,7 +106,7 @@ namespace bertini{
 
         * Setup
         * TrackPath
-        * Refine
+        * NewtonCorrect
 
         which we want all Trackers to be able to do.  However, the internal behaviour of a particular tracker varies -- which is why it is a different type.  In particular, the fixed precision trackers produce and work in a fixed precision, whereas the AMPTracker varies precision to get around or near branch points while tracking.
 
@@ -120,7 +120,7 @@ namespace bertini{
         \code
 
         public:
-        SuccessCode Refine(Vec<mpfr> & new_space,
+        SuccessCode NewtonCorrect(Vec<mpfr> & new_space,
                             Vec<mpfr> const& start_point, mpfr const& current_time) override
         {}
 
@@ -396,7 +396,12 @@ namespace bertini{
 
 
             /**
-            \brief Refine a point to tolerance implicitly internally set.
+            \brief Correct a point by Newton's method at a fixed time, as tracking corrects it, to the tracking tolerance.
+
+            This is the tracker's corrector, not standalone refinement: steps are measured as tracking
+            measures them, and the adaptive tracker may change precision and answer
+            HigherPrecisionNecessary.  To refine a point by its own rules, use algorithm::NewtonRefine
+            (`newton_refine` in Python).
 
             Runs Newton's method using the current settings for tracking, including the min and max number of iterations allowed, the tracking tolerance, precision, etc.  YOU must ensure that the input point has the correct precision.
 
@@ -407,19 +412,22 @@ namespace bertini{
             \param current_time The current time value for refinement.
             */
             template<typename C>
-            SuccessCode Refine(Vec<C> & new_space,
+            SuccessCode NewtonCorrect(Vec<C> & new_space,
                                 Vec<C> const& start_point, C const& current_time) const
             {
 
                 static_assert(detail::IsTemplateParameter<C,NeededTypes>::value,"complex type for refinement must be a used type for the tracker");
-                return this->AsDerived().RefineImpl(new_space, start_point, current_time);
+                return this->AsDerived().NewtonCorrectImpl(new_space, start_point, current_time);
             }
 
 
 
 
             /**
-            \brief Refine a point to a given tolerance.
+            \brief Correct a point by Newton's method at a fixed time, as tracking corrects it, to a given tolerance.
+
+            The tracker's corrector, as the other overload; see it for how this differs from
+            algorithm::NewtonRefine.
 
             Runs Newton's method using the current settings for tracking, including the min and max number of iterations allowed, precision, etc, EXCEPT for the tracking tolerance and max number of iterations, which you feed in here.  YOU must ensure that the input point has the correct precision.
 
@@ -432,12 +440,12 @@ namespace bertini{
             \param max_iterations The maximum number of iterations to use to refine.
             */
             template<typename C>
-            SuccessCode Refine(Vec<C> & new_space,
+            SuccessCode NewtonCorrect(Vec<C> & new_space,
                                 Vec<C> const& start_point, C const& current_time, NumErrorT const& tolerance, unsigned max_iterations) const
             {
                 static_assert(detail::IsTemplateParameter<C,NeededTypes>::value,"complex type for refinement must be a used type for the tracker");
 
-                return this->AsDerived().RefineImpl(new_space, start_point, current_time, tolerance, max_iterations);
+                return this->AsDerived().NewtonCorrectImpl(new_space, start_point, current_time, tolerance, max_iterations);
             }
 
 

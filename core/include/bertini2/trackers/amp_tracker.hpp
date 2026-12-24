@@ -713,7 +713,7 @@ namespace bertini{
             */
             SuccessCode InitialRefinement() const
             {
-                SuccessCode initial_refinement_code = RefineStoredPoint();
+                SuccessCode initial_refinement_code = NewtonCorrectStoredPoint();
                 if (initial_refinement_code!=SuccessCode::Success)
                 {
                     do {
@@ -1400,18 +1400,18 @@ namespace bertini{
 
             \return Whether the refinement was successful.
             */
-            SuccessCode RefineStoredPoint() const
+            SuccessCode NewtonCorrectStoredPoint() const
             {
                 SuccessCode code;
                 if (current_precision_==DoublePrecision())
                 {
-                    code = RefineImpl<complex_dbl>(std::get<Vec<complex_dbl> >(temporary_space_),std::get<Vec<complex_dbl> >(current_space_), complex_dbl(current_time_));
+                    code = NewtonCorrectImpl<complex_dbl>(std::get<Vec<complex_dbl> >(temporary_space_),std::get<Vec<complex_dbl> >(current_space_), complex_dbl(current_time_));
                     if (code == SuccessCode::Success)
                         std::get<Vec<complex_dbl> >(current_space_) = std::get<Vec<complex_dbl> >(temporary_space_);
                 }
                 else
                 {
-                    code = RefineImpl<complex_mp>(std::get<Vec<complex_mp> >(temporary_space_),std::get<Vec<complex_mp> >(current_space_), current_time_);
+                    code = NewtonCorrectImpl<complex_mp>(std::get<Vec<complex_mp> >(temporary_space_),std::get<Vec<complex_mp> >(current_space_), current_time_);
                     if (code == SuccessCode::Success)
                         std::get<Vec<complex_mp> >(current_space_) = std::get<Vec<complex_mp> >(temporary_space_);
                 }
@@ -1435,7 +1435,7 @@ namespace bertini{
             \return Code indicating whether was successful or not.  Regardless, the value of new_space is overwritten with the correction result.
             */
             template <typename ComplexT>
-            SuccessCode RefineImpl(Vec<ComplexT> & new_space,
+            SuccessCode NewtonCorrectImpl(Vec<ComplexT> & new_space,
                                 Vec<ComplexT> const& start_point, ComplexT const& current_time) const
             {
                 using RealT = typename Eigen::NumTraits<ComplexT>::Real;
@@ -1484,7 +1484,7 @@ namespace bertini{
             \return Code indicating whether was successful or not.  Regardless, the value of new_space is overwritten with the correction result.
             */
             template <typename ComplexT>
-            SuccessCode RefineImpl(Vec<ComplexT> & new_space,
+            SuccessCode NewtonCorrectImpl(Vec<ComplexT> & new_space,
                                 Vec<ComplexT> const& start_point, ComplexT const& current_time,
                                 NumErrorT const& tolerance, unsigned max_iterations) const
             {
@@ -1568,7 +1568,7 @@ namespace bertini{
                 }
 
                 if (refine_if_necessary && upsampling_needed)
-                    return RefineStoredPoint();
+                    return NewtonCorrectStoredPoint();
                 else
                     return SuccessCode::Success;
             }
@@ -1659,7 +1659,7 @@ namespace bertini{
 
             Copies a double-precision into the multiple-precision storage vector.
 
-            You should call Refine after this to populate the new digits with non-garbage data.
+            You should call NewtonCorrect after this to populate the new digits with non-garbage data.
 
             \param new_precision The new precision.
             \param source_point The point into which to copy to the internally stored current space point.

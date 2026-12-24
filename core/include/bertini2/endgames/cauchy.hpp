@@ -754,8 +754,8 @@ public:
             auto new_precision = this->EnsureAtUniformPrecision(times, samples);
         }
 
-        this->GetTracker().Refine(samples.front(),samples.front(),times.front(),this->FinalTolerance(),this->EndgameSettings().max_num_refinements);
-        this->GetTracker().Refine(samples.back(),samples.back(),times.back(),this->FinalTolerance(),this->EndgameSettings().max_num_refinements);
+        this->GetTracker().NewtonCorrect(samples.front(),samples.front(),times.front(),this->FinalTolerance(),this->EndgameSettings().max_num_refinements);
+        this->GetTracker().NewtonCorrect(samples.back(),samples.back(),times.back(),this->FinalTolerance(),this->EndgameSettings().max_num_refinements);
 
         if((samples.front() - samples.back()).template lpNorm<Eigen::Infinity>() < this->GetTracker().TrackingTolerance())
         {
@@ -1534,7 +1534,7 @@ public:
     //   Adaptive-numeric-type (double-first) Cauchy endgame.
     //
     //   Computes in the hardware-complex_dbl fast lane while the AMP tracker's authoritative precision
-    //   stays double, and crosses to complex_mp only when the tracker escalates a TrackPath/Refine
+    //   stays double, and crosses to complex_mp only when the tracker escalates a TrackPath/NewtonCorrect
     //   (pure-(i)).  Fixed precision never enters here -- base Run() sends it to RunImpl<BCT>.  Every
     //   method below is a member template so the explicit fixed-precision class instantiations do not
     //   force-compile them (which would std::get a complex_mp/complex_dbl slot a single-type endgame

@@ -22,7 +22,7 @@ on b2 shows how hard rank is to decide near a singular point, which is exactly w
 
 ## Decision
 
-- **One method.**  `NewtonRefine` (and `bertini.newton_refine`, and `tracker.refine`) takes any
+- **One method.**  `NewtonRefine` (and `bertini.newton_refine`, and `tracker.newton_refine`) takes any
   system with at least as many functions as variables.  A square system takes Newton's steps by
   the LU, exactly as before (bit for bit, so `BehaviorNumber` does not move).  An overdetermined one
   takes Gauss-Newton's: the least-squares solution of `J s = F` by a column-pivoted Householder QR,
@@ -38,6 +38,11 @@ on b2 shows how hard rank is to decide near a singular point, which is exactly w
   means the same thing to the caller: deflate.
 - A system with no root makes Gauss-Newton stop at a least-squares point; `function_residual`
   reports it, and the code is still `Success`, because the steps did converge.
+- **Names say which operation runs.**  `newton_refine` leads with Newton because the method is
+  often what matters.  A tracker's Python method that runs it is `tracker.newton_refine`, the
+  same name.  The C++ tracker method that runs the tracker's corrector at a fixed time, with
+  tracking's step measure and adaptive precision's verdicts, was `Tracker::Refine`, a different
+  operation under the same word; it is `Tracker::NewtonCorrect`.
 - Eigen's QR is the first implementation.  A workspace class of b2's own, like
   `linalg/lu_solver.hpp`, is expected to replace it when its cost or its allocations in multiple
   precision matter.
@@ -50,6 +55,8 @@ on b2 shows how hard rank is to decide near a singular point, which is exactly w
   the factorization cannot give stops the refinement; the remedy is deflation (coming to b2 from a
   draft implementation), not a least-squares step through a singular Jacobian.  Do not let Eigen's
   `solve` return a truncated step: check `nonzeroPivots()` first.
+- Do not name the tracker's corrector "refine" again, in C++ or Python, nor give the Python
+  `newton_refine` of a tracker another name than the free function's.
 - Do not equilibrate rows inside refinement without a decision of its own: it changes the steps.
 - A record of a Gauss-Newton refinement names the system actually refined.  Naming a deflated
   system's order and the system it was deflated from (#503) waits for deflation in b2.

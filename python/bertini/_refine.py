@@ -3,8 +3,9 @@
 ``newton_refine(system, start)`` refines against any system with at least as many functions as
 variables: by Newton's steps when it is square, by Gauss-Newton's (least squares) when it has more.
 The intended customers are DEFLATED systems at singular points, where deflation restores the
-quadratic convergence the plain system loses; they are overdetermined, and are refined as they are.  ``tracker.refine(point, time)`` is the same operation on the system a tracker
-tracks, with the tracker's tolerance and iteration limit unless you say otherwise.
+quadratic convergence the plain system loses; they are overdetermined, and are refined as they are.
+``tracker.newton_refine(point, time)`` is the same operation on the system a tracker tracks, with
+the tracker's tolerance and iteration limit unless you say otherwise.
 """
 
 import json as _json
@@ -130,7 +131,7 @@ def newton_refine(system, start, tolerance=1e-30, max_iterations=30, time=None, 
                    0 if time is None else time, directory)
 
 
-def _tracker_refine(self, point, time, tolerance=None, max_iterations=None, directory=None):
+def _tracker_newton_refine(self, point, time, tolerance=None, max_iterations=None, directory=None):
     """Refine a point by Newton's method on the system this tracker tracks, at a fixed time.
 
     The same operation as :func:`bertini.newton_refine`, with the tracker's own settings as the
