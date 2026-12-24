@@ -108,8 +108,11 @@ def dense_output(path, per_step=12):
                 s0, T0 = s[k], T[k]
             else:                                   # the step began where a step in t ended
                 s0 = np.log(t[k] - center)
-                s0 += 2j * np.pi * np.round((s1.imag - s0.imag) / (2 * np.pi))
                 T0 = T[k] * (t[k] - center)         # dx/dw = dx/dt * dt/dw, dt/dw = t - c
+            # w and w + 2 pi i are the same t, and each loop around a ring starts its w at the
+            # ring's angle again, a whole turn below where the last loop ended.  No step turns
+            # through more than pi, so the step began on the branch of w nearest where it ended.
+            s0 += 2j * np.pi * np.round((s1.imag - s0.imag) / (2 * np.pi))
         else:
             s0, s1 = t[k], t[k + 1]
             T0 = T[k] if np.isnan(c[k]) else T[k] / (t[k] - c[k])   # dx/dt = dx/dw / (t - c)
