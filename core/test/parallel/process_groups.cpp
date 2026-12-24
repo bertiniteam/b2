@@ -45,6 +45,7 @@ contain world rank 0 has a manager too (before #620 it had none, and hung).
 #include "bertini2/parallel/mpi_process_group.hpp"
 #include "bertini2/parallel/initialize_finalize.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <memory>
@@ -122,17 +123,23 @@ PathByPath Solve(MakeSystem make_system, unsigned long seed, bertini::parallel::
     return PathByPath{ zd.SolutionsInternalCoords(), zd.SolutionMetadata() };
 }
 
+// Only BOOST_CHECK here, never REQUIRE: this runs on a group's manager alone, and a REQUIRE would
+// leave the test case on that rank while the others go on to the next collective, which then never
+// matches and hangs until ctest's timeout instead of failing.
 void CheckBitIdentical(PathByPath const& expected, PathByPath const& actual)
 {
-    BOOST_REQUIRE_EQUAL(actual.endpoints.size(), expected.endpoints.size());
-    for (std::size_t i = 0; i < expected.endpoints.size(); ++i)
+    BOOST_CHECK_EQUAL(actual.endpoints.size(), expected.endpoints.size());
+    BOOST_CHECK_EQUAL(actual.metadata.size(), expected.metadata.size());
+    auto const n = std::min({expected.endpoints.size(), actual.endpoints.size(),
+                             expected.metadata.size(), actual.metadata.size()});
+    for (std::size_t i = 0; i < n; ++i)
     {
         BOOST_TEST_CONTEXT("path " << i)
         {
             auto const& a = expected.endpoints[i];
             auto const& b = actual.endpoints[i];
-            BOOST_REQUIRE_EQUAL(a.size(), b.size());
-            for (Eigen::Index j = 0; j < a.size(); ++j)
+            BOOST_CHECK_EQUAL(a.size(), b.size());
+            for (Eigen::Index j = 0; j < std::min(a.size(), b.size()); ++j)
             {
                 BOOST_CHECK_EQUAL(a(j).precision(), b(j).precision());
                 BOOST_CHECK(a(j) == b(j));
@@ -188,7 +195,7 @@ BOOST_AUTO_TEST_CASE(each_half_of_a_split_world_solves_its_own_system)
 {
     Halves halves;
     bertini::parallel::MpiProcessGroup half(halves.comm);
-    BOOST_REQUIRE_EQUAL(half.Size(), 2);
+    BOOST_REQUIRE_EQUAL(half.Size(), 2);   // the same on every rank, so every rank leaves together
 
     auto const make = [&]{ return halves.color == 0 ? TwoQuadrics() : TwoCubics(); };
     auto const serial = Solve(make, 7 + halves.color, nullptr);

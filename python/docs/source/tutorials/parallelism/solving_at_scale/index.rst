@@ -73,7 +73,8 @@ The communicator need not be the whole world.  A solve asks only its communicato
 is in charge -- its rank 0 -- so you can split the world and give each part a solve of its own,
 for instance a different system to each half::
 
-    half = comm.Split(color=comm.Get_rank() // (comm.Get_size() // 2))
+    color = 0 if comm.Get_rank() < comm.Get_size() // 2 else 1   # two halves, of 2 ranks or more
+    half = comm.Split(color=color)
     solver.solve(communicator=half)          # rank 0 of `half` is this solve's manager
 
 The :mod:`bertini.parallel` helpers -- :func:`~bertini.parallel.rank`,

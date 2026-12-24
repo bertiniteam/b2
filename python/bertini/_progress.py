@@ -73,9 +73,16 @@ def _tqdm():
     return tqdm
 
 
-def _this_rank_reports():
-    """Only the manager rank draws; a worker rank would draw over it."""
+def _this_rank_reports(communicator=None):
+    """Only the manager draws; a worker would draw over it.
+
+    The manager of a solve on a communicator is that communicator's rank 0, which in a split
+    world need not be world rank 0 (#620).  Without one, world rank 0 draws, so independent solves
+    on every rank of an ``mpirun`` do not all draw at once.
+    """
     try:
+        if communicator is not None:
+            return communicator.Get_rank() == 0
         import bertini.parallel as parallel
         return bool(parallel.is_manager())
     except Exception:
@@ -115,11 +122,14 @@ class ProgressReport(_observers.CustomObserver):
     force : bool, optional
         Draw even when the stream is not a terminal.  Off by default, which is what keeps
         a bar out of logs and captured output.
+    communicator : mpi4py communicator, optional
+        The communicator the solve runs on; only its rank 0 draws.  Without one, world rank 0.
     """
 
-    def __init__(self, solver, every=None, delay=None, stream=None, force=False):
+    def __init__(self, solver, every=None, delay=None, stream=None, force=False, communicator=None):
         super().__init__()
         self.solver = solver
+        self.reports_here = _this_rank_reports(communicator)
         self.every = every
         self.delay = DELAY_SECONDS if delay is None else delay
         self.stream = stream or _sys.stderr
@@ -173,7 +183,7 @@ class ProgressReport(_observers.CustomObserver):
             self.every = max(1, tracking // TARGET_UPDATES)
 
         tqdm = _tqdm()
-        if tqdm is None or not _this_rank_reports() or tracking == 0:
+        if tqdm is None or not self.reports_here or tracking == 0:
             return
 
         self._bar = tqdm(total=tracking, desc='paths', unit='path',
@@ -208,7 +218,7 @@ class ProgressReport(_observers.CustomObserver):
             self._bar = None
 
         # the recalled paths never reached the bar, having never been tracked
-        if self.recalled and _this_rank_reports():
+        if self.recalled and self.reports_here:
             self._say('recalled %d of %d paths from the records'
                       % (self.recalled, self.total))
 

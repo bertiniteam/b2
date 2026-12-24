@@ -57,6 +57,22 @@ void ReceiveProbed(MPI_Comm comm, MPI_Status const& probed, std::string& bytes)
 } // namespace
 
 
+std::shared_ptr<MpiProcessGroup> MpiProcessGroup::Duplicate(MPI_Comm comm)
+{
+    MPI_Comm copy = MPI_COMM_NULL;
+    MPI_Comm_dup(comm, &copy);
+    auto group = std::make_shared<MpiProcessGroup>(copy);
+    group->owned_ = true;
+    return group;
+}
+
+// Every rank drops its group when its solve ends, so the free, collective, is called by all.
+MpiProcessGroup::~MpiProcessGroup()
+{
+    if (owned_ && MpiIsRunning())
+        MPI_Comm_free(&comm_);
+}
+
 // Before MPI starts (or after it ends) the world is one process, as it is without MPI: the CLI
 // prints its splash, and Python asks bertini.parallel.rank(), before or without MPI_Init.
 int MpiProcessGroup::Rank() const
@@ -164,7 +180,8 @@ void Finalize()
 
 std::shared_ptr<ProcessGroup> FromFortranHandle(int fortran_handle)
 {
-    return std::make_shared<MpiProcessGroup>(MPI_Comm_f2c(static_cast<MPI_Fint>(fortran_handle)));
+    // A private duplicate: the caller's communicator may carry messages of its own (#620).
+    return MpiProcessGroup::Duplicate(MPI_Comm_f2c(static_cast<MPI_Fint>(fortran_handle)));
 }
 
 } // namespace

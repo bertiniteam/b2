@@ -42,8 +42,10 @@ namespace parallel {
 /**
 \brief The processes of an MPI communicator, as a ProcessGroup.
 
-Holds the communicator without owning it: the caller (MPI itself for the world, mpi4py for a
-Python communicator) keeps it alive for as long as the group is used.
+Made with a communicator, the group talks through it and does not own it: the caller keeps it alive
+for as long as the group is used.  Made with Duplicate, the group talks through a private copy,
+which it frees: the solve's messages can then never match messages of the caller's own on the
+communicator, whatever their tags.
 */
 class MpiProcessGroup : public ProcessGroup
 {
@@ -51,6 +53,15 @@ public:
     /// \brief The group of the processes of \p comm.
     /// \param comm The communicator; any, not only the world.
     explicit MpiProcessGroup(MPI_Comm comm) : comm_(comm) {}
+
+    /// \brief The group of the processes of \p comm, talking through a private duplicate of it.
+    /// Collective over \p comm.
+    /// \param comm The communicator to duplicate.
+    static std::shared_ptr<MpiProcessGroup> Duplicate(MPI_Comm comm);
+
+    ~MpiProcessGroup() override;
+    MpiProcessGroup(MpiProcessGroup const&) = delete;
+    MpiProcessGroup& operator=(MpiProcessGroup const&) = delete;
 
     /// \brief The communicator the group talks through.
     MPI_Comm Communicator() const { return comm_; }
@@ -68,6 +79,7 @@ public:
 
 private:
     MPI_Comm comm_;
+    bool owned_ = false;   ///< Whether comm_ is a duplicate this group frees.
 };
 
 namespace mpi {

@@ -711,6 +711,17 @@ install(
     COMPONENT library
 )
 
+# The MPI library beside the core, so a standalone build of the bindings, or a C++ program that
+# uses MpiProcessGroup, can link it (python_bindings/CMakeLists.txt looks for it).
+if(ENABLE_MPI)
+    install(
+        TARGETS bertini2_mpi
+        ARCHIVE DESTINATION "lib"
+        LIBRARY DESTINATION "lib"
+        COMPONENT library
+    )
+endif()
+
 install(
     FILES ${BERTINI2_EXE_HEADERS}
     DESTINATION "include/bertini2/blackbox"
@@ -1019,11 +1030,16 @@ if (ENABLE_UNIT_TESTING)
         target_link_libraries(test_process_groups ${Boost_LIBRARIES} bertini2_mpi MPI::MPI_CXX)
         target_compile_definitions(test_process_groups PRIVATE MPICH_SKIP_MPICXX OMPI_SKIP_MPICXX)
         # Open MPI refuses more processes than cores (a macOS runner has three) unless told to
-        # oversubscribe, and binds each to one core, which its two threads would then share.
+        # oversubscribe, and binds each to one core, which its two threads would then share.  Ask
+        # mpiexec what it is: FindMPI fills MPI_CXX_LIBRARY_VERSION_STRING only on request.
         set(_b2_mpiexec_flags "")
-        if(MPI_CXX_LIBRARY_VERSION_STRING MATCHES "Open MPI")
+        execute_process(COMMAND ${MPIEXEC_EXECUTABLE} --version
+                        OUTPUT_VARIABLE _b2_mpiexec_version ERROR_VARIABLE _b2_mpiexec_version
+                        RESULT_VARIABLE _b2_mpiexec_result)
+        if(_b2_mpiexec_version MATCHES "Open MPI|OpenRTE|PRRTE")
             set(_b2_mpiexec_flags --oversubscribe --bind-to none)
         endif()
+        message(STATUS "test_process_groups: ${MPIEXEC_EXECUTABLE} -n 4 ${_b2_mpiexec_flags}")
         add_test(NAME test_process_groups
                  COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${_b2_mpiexec_flags} ${MPIEXEC_PREFLAGS}
                          ${CMAKE_BINARY_DIR}/core/test_process_groups ${MPIEXEC_POSTFLAGS})

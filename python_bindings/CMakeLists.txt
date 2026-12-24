@@ -272,8 +272,15 @@ target_link_boost_python(_pybertini PUBLIC)
 # which bertini2_mpi registers.  No binding source includes MPI or depends on a definition, and the
 # module never looks for MPI itself, so it cannot disagree with the core.  The wheel builds turn MPI
 # off (CMAKE_ARGS in build_and_test.yml), so the wheels ship none.
+if(NOT TARGET bertini2_mpi AND PROJECT_IS_TOP_LEVEL)
+    # A standalone build against an installed core: MPI if the core installed bertini2_mpi.
+    find_library(Bertini2_MPI_LIBRARY NAMES bertini2_mpi PATHS "$ENV{BERTINI2_DIR}/lib" ${LIB_INSTALL_DIR})
+endif()
 if(TARGET bertini2_mpi)
     target_link_libraries(_pybertini PUBLIC bertini2_mpi)   # carries set_up_world_mpi.cpp
+elseif(Bertini2_MPI_LIBRARY)
+    find_package(MPI REQUIRED COMPONENTS CXX)
+    target_link_libraries(_pybertini PUBLIC ${Bertini2_MPI_LIBRARY} MPI::MPI_CXX ${Bertini2_LIBRARIES})
 else()
     target_sources(_pybertini PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/parallel/set_up_world_serial.cpp)
 endif()
