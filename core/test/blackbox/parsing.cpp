@@ -26,6 +26,10 @@
 #include "bertini2/io/parsing.hpp"
 #include "bertini2/io/parsing/system_parsers.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace parsing_tests {
+
 
 BOOST_AUTO_TEST_SUITE(blackbox_test)
 
@@ -169,3 +173,5 @@ BOOST_AUTO_TEST_SUITE_END() // unary_minus_precedence
 
 
 BOOST_AUTO_TEST_SUITE_END() // end the blackbox suite
+
+} // namespace parsing_tests

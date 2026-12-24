@@ -29,6 +29,10 @@ expected strings; fix the implementation.
 #include "bertini2/detail/sha256.hpp"
 #include <boost/test/unit_test.hpp>
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace sha256_test_tests {
+
 using bertini::detail::Sha256;
 using bertini::detail::Digest256;
 
@@ -91,3 +95,5 @@ BOOST_AUTO_TEST_CASE(digest_value_semantics)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace sha256_test_tests

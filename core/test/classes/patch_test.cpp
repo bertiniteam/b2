@@ -38,6 +38,10 @@
 
 #include "externs.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace patch_test_tests {
+
 
 
 
@@ -315,3 +319,5 @@ BOOST_AUTO_TEST_CASE(rescaling_aligns_the_patch_to_the_point_not_to_the_last_eva
 
 
 BOOST_AUTO_TEST_SUITE_END() // end the patch_class test suite
+
+} // namespace patch_test_tests

@@ -34,6 +34,10 @@
 #include <boost/filesystem.hpp>
 #include <boost/test/unit_test.hpp>
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace classic_parsing_test_tests {
+
 
 BOOST_AUTO_TEST_SUITE(classic_parsing)
 
@@ -1469,3 +1473,5 @@ BOOST_AUTO_TEST_CASE(a_system_with_names_that_begin_with_reserved_words_parses_b
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace classic_parsing_test_tests

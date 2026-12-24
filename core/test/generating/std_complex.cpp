@@ -29,6 +29,10 @@
 
 #include <boost/test/unit_test.hpp>
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace std_complex_tests {
+
 
 BOOST_AUTO_TEST_SUITE(complex_double_generation)
 
@@ -100,3 +104,5 @@ BOOST_AUTO_TEST_CASE(check_135_477005)
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace std_complex_tests

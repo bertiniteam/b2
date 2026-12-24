@@ -1,6 +1,10 @@
 #include <boost/test/unit_test.hpp>
 #include <boost/multiprecision/mpc.hpp>
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace boost_multiprecision_test_tests {
+
 using real_mp = boost::multiprecision::number<boost::multiprecision::mpfr_float_backend<0>, boost::multiprecision::et_on>;
 using mpz_int = boost::multiprecision::number<boost::multiprecision::backends::gmp_int, boost::multiprecision::et_on>;
 using mpq_rational = boost::multiprecision::number<boost::multiprecision::backends::gmp_rational, boost::multiprecision::et_on>;
@@ -1313,3 +1317,5 @@ BOOST_AUTO_TEST_CASE(arithmetic_precision_existing_variable_this_thread_preserve
 
 
 BOOST_AUTO_TEST_SUITE_END() // boost_multiprecision tests
+
+} // namespace boost_multiprecision_test_tests

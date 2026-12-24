@@ -35,6 +35,10 @@ internal sharing, and never change content (canonical encoding is bit-identical)
 #include "bertini2/function_tree/canonical_encoding.hpp"
 #include "bertini2/function_tree/reintern.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace reintern_test_tests {
+
 using namespace bertini::node;
 using Nd = std::shared_ptr<Node>;
 
@@ -151,3 +155,5 @@ BOOST_AUTO_TEST_CASE(every_kind_survives_reintern)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace reintern_test_tests

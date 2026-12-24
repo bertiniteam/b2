@@ -46,6 +46,10 @@ Block degree contract under test:
 #include "bertini2/system/blocks/linear_forms_block.hpp"
 #include "bertini2/system/blocks/blend_block.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace degrees_test_tests {
+
 BOOST_AUTO_TEST_SUITE(degrees_suite)
 
 using namespace bertini;
@@ -481,3 +485,5 @@ BOOST_AUTO_TEST_CASE(an_unmentioned_variable_gets_the_degree_rules_answer)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace degrees_test_tests

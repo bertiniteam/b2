@@ -40,6 +40,10 @@ commit, never silently.
 
 #include "test/utility/encoding_registry.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace config_digest_test_tests {
+
 using namespace bertini;
 using records::CanonicalEncoding;
 using records::ConfigDigest;
@@ -261,3 +265,5 @@ BOOST_AUTO_TEST_CASE(encoding_version_is_bumped_when_the_encoding_changes)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace config_digest_test_tests

@@ -31,6 +31,10 @@
 
 #include "externs.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace homogenization_test_tests {
+
 
 BOOST_AUTO_TEST_SUITE(homogenization)
 
@@ -699,3 +703,5 @@ BOOST_AUTO_TEST_CASE(variable_dependent_non_polynomial_subtrees_stay_non_polynom
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace homogenization_test_tests

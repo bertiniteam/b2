@@ -40,6 +40,10 @@ that were really written.
 
 #include "test/utility/encoding_registry.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace encoding_registry_test_tests {
+
 using bertini::testing::EncodingRegistryLine;
 using bertini::testing::EncodingRegistryProblems;
 using bertini::testing::ReleaseSeries;
@@ -156,3 +160,5 @@ BOOST_AUTO_TEST_CASE(a_dev_version_is_the_release_it_is_heading_for)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace encoding_registry_test_tests

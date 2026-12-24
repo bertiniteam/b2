@@ -25,12 +25,17 @@
 #include "bertini2/mpfr_complex.hpp"
 #include "bertini2/trackers/newton_corrector.hpp"
 
-
-
-
 extern double threshold_clearance_d;
 extern bertini::real_mp threshold_clearance_mp;
 extern unsigned TRACKING_TEST_MPFR_DEFAULT_DIGITS;
+
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace newton_correct_test_tests {
+
+
+
+
 
 
 
@@ -752,3 +757,5 @@ BOOST_AUTO_TEST_CASE(the_probe_direction_survives_a_drop_in_precision)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace newton_correct_test_tests

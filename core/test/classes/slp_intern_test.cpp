@@ -34,6 +34,10 @@ re-interning on deserialization, and SLPMemory independence of facades over one 
 #include <boost/archive/text_oarchive.hpp>
 #include <boost/archive/text_iarchive.hpp>
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace slp_intern_test_tests {
+
 using SLP = bertini::StraightLineProgram;
 
 namespace {
@@ -159,3 +163,5 @@ BOOST_AUTO_TEST_CASE(intern_table_is_weak_and_self_cleans)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace slp_intern_test_tests

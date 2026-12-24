@@ -15,6 +15,10 @@
 #include <cstdlib>
 #include <vector>
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace singular_values_test_tests {
+
 using complex_dbl = bertini::complex_dbl;
 using complex_mp  = bertini::complex_mp;
 using real_mp     = bertini::real_mp;
@@ -203,3 +207,5 @@ BOOST_AUTO_TEST_CASE(computing_allocates_nothing)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace singular_values_test_tests

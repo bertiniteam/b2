@@ -32,6 +32,10 @@
 #include "bertini2/trackers/observers.hpp"
 
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace fixed_double_cauchy_test_tests {
+
 BOOST_AUTO_TEST_SUITE(fixed_double_cauchy_endgame)
 
 
@@ -72,3 +76,5 @@ BOOST_AUTO_TEST_SUITE_END() // generic tests at some precision
 
 
 BOOST_AUTO_TEST_SUITE_END() // the overall test suite for fixed multiple
+
+} // namespace fixed_double_cauchy_test_tests

@@ -934,6 +934,16 @@ if (ENABLE_UNIT_TESTING)
         target_compile_options(b2_test_support INTERFACE ${BERTINI2_TEST_OPTIMIZATION})
     endif()
 
+    # Unity batches: the test files of one executable compile eight to a translation unit, so the
+    # headers and templates they share are parsed, instantiated and optimized once per batch rather
+    # than once per file.  Measured (#635), every test executable from clean at -j4: 449 CPU-seconds
+    # instead of 708, 116 s instead of 178; batches of 4 gave 491, and the heaviest batch peaks at
+    # 2.3 GB at either size.  On in CI, off by default: a changed test file recompiles its whole
+    # batch, which slows the loop of writing one test.  Each test file's body is in a namespace of
+    # its own (<file>_tests), so files can share a translation unit.
+    option(BERTINI2_TEST_UNITY_BUILD "Compile the C++ test files in unity batches (CI does)" OFF)
+    set(BERTINI2_TEST_UNITY_BATCH_SIZE 8 CACHE STRING "Test files per unity batch")
+
     # The Boost.Test main and the fixtures every test executable shares: one object, compiled once.
     add_library(b2_test_main OBJECT test/utility/test_main.cpp)
     target_link_libraries(b2_test_main PRIVATE b2_test_support)
@@ -954,6 +964,10 @@ if (ENABLE_UNIT_TESTING)
         cmake_parse_arguments(PARSE_ARGV 1 arg "NO_DISCOVERY" "" "SOURCES;LINK")
         add_executable(${name} ${arg_SOURCES})
         target_link_libraries(${name} PRIVATE b2_test_main b2_test_support ${arg_LINK})
+        if(BERTINI2_TEST_UNITY_BUILD)
+            set_target_properties(${name} PROPERTIES UNITY_BUILD ON
+                                  UNITY_BUILD_BATCH_SIZE ${BERTINI2_TEST_UNITY_BATCH_SIZE})
+        endif()
         if(arg_NO_DISCOVERY)
             return()
         endif()

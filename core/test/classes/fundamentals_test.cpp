@@ -19,6 +19,7 @@
 // as well as COPYING.  Bertini2 is provided with permitted
 // additional terms in the b2/licenses/ directory.
 
+#include <limits>
 #include <boost/test/unit_test.hpp>
 #include <boost/multiprecision/mpfr.hpp>
 
@@ -36,13 +37,16 @@
 
 
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace fundamentals_test_tests {
+
 BOOST_AUTO_TEST_SUITE(super_fundamentals)
 
 using real_mp = bertini::real_mp;
 using mpq_rational = bertini::mpq_rational;
 using complex_dbl = bertini::complex_dbl;
 using bertini::DefaultPrecision;
-#include <limits>
 
 
 
@@ -609,3 +613,5 @@ BOOST_AUTO_TEST_CASE(num_digits_mpfr_complex)
 
 
 BOOST_AUTO_TEST_SUITE_END() // numtraits tests
+
+} // namespace fundamentals_test_tests

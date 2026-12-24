@@ -43,6 +43,10 @@ and returned, it is simply not evidence about whether the point ran off to infin
 #include "bertini2/system/system.hpp"
 #include "bertini2/system/start_systems.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace auxiliary_coordinates_test_tests {
+
 using namespace bertini;
 using Variable = node::Variable;
 
@@ -300,3 +304,5 @@ BOOST_AUTO_TEST_CASE(making_every_coordinate_auxiliary_is_refused)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace auxiliary_coordinates_test_tests

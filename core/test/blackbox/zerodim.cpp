@@ -24,6 +24,10 @@
 #include "bertini2/blackbox/switches_zerodim.hpp"
 #include "bertini2/system/precon.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace zerodim_tests {
+
 
 BOOST_AUTO_TEST_SUITE(blackbox_test)
 
@@ -180,3 +184,5 @@ BOOST_AUTO_TEST_CASE(inferred_mhom_builds_an_mhomogeneous_zerodim,
 BOOST_AUTO_TEST_SUITE_END() // end the start_system_inference sub-suite
 
 BOOST_AUTO_TEST_SUITE_END() // end the blackbox suite
+
+} // namespace zerodim_tests

@@ -53,6 +53,10 @@ against exact rational arithmetic instead, so that not everything rests on the p
 #include "bertini2/system/start/total_degree_linear_product.hpp"
 #include "bertini2/io/parsing/system_parsers.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace interval_dbl_evaluation_test_tests {
+
 
 namespace {
 
@@ -951,3 +955,5 @@ BOOST_AUTO_TEST_CASE(evaluating_with_no_box_staged_and_with_a_box_of_the_wrong_l
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace interval_dbl_evaluation_test_tests

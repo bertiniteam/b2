@@ -47,6 +47,10 @@ check that the returned box holds it.
 #include "bertini2/system/system.hpp"
 #include "bertini2/io/parsing/system_parsers.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace krawczyk_tests {
+
 namespace {
 
 using bertini::System;
@@ -1697,3 +1701,5 @@ BOOST_AUTO_TEST_CASE(a_copy_of_the_system_gives_the_same_box)
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace krawczyk_tests

@@ -38,6 +38,10 @@
 
 #include "bertini2/system/precon.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace solver_header_and_parsed_configs_tests {
+
 
 BOOST_AUTO_TEST_SUITE(solver_header_and_parsed_configs)
 
@@ -89,3 +93,5 @@ BOOST_AUTO_TEST_CASE(an_adaptive_precision_solver_reads_its_settings_from_a_stri
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace solver_header_and_parsed_configs_tests

@@ -43,6 +43,10 @@ narrow: an interval that is the whole real line encloses everything and proves n
 
 #include "bertini2/interval_dbl.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace interval_dbl_test_tests {
+
 // FLINT blanks __attribute__ under clang-cl; the header must not let that out (see interval_mp.hpp).
 #ifdef __attribute__
 # error "interval_dbl.hpp leaves FLINT's empty __attribute__ macro defined"
@@ -1149,3 +1153,5 @@ BOOST_AUTO_TEST_CASE(an_approximate_inverse_in_double_refuses_what_it_cannot_inv
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace interval_dbl_test_tests

@@ -21,6 +21,10 @@
 #include "bertini2/system/blocks/products_of_linears_block.hpp"
 #include "bertini2/function_tree.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace products_of_linears_block_test_tests {
+
 BOOST_AUTO_TEST_SUITE(products_of_linears_block_suite)
 
 using namespace bertini;
@@ -190,3 +194,5 @@ BOOST_AUTO_TEST_CASE(a_matrix_of_the_wrong_width_is_refused)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace products_of_linears_block_test_tests

@@ -30,6 +30,10 @@
 
 #include "externs.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace start_system_test_tests {
+
 
 
 BOOST_AUTO_TEST_SUITE(system_class)
@@ -651,3 +655,5 @@ BOOST_AUTO_TEST_CASE(total_degree_start_system_coefficient_bound_degree_bound)
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace start_system_test_tests

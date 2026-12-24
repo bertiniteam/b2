@@ -8,6 +8,10 @@
 #include <vector>
 #include <functional>
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace eval_expression_test_tests {
+
 using bertini::EvalExpression;
 using bertini::node::Variable;
 using bertini::node::Integer;
@@ -331,3 +335,5 @@ BOOST_AUTO_TEST_CASE(system_slp_of_squared_monomial_is_memory_safe)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace eval_expression_test_tests

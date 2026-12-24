@@ -49,6 +49,10 @@ contain world rank 0 has a manager too (before #620 it had none, and hung).
 #include <string>
 #include <vector>
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace process_groups_tests {
+
 namespace {
 
 // MPI for the whole test program: started before the first test, ended after the last.
@@ -238,3 +242,5 @@ BOOST_AUTO_TEST_CASE(two_groups_record_into_one_directory)
         std::filesystem::remove_all(dir);
     }
 }
+
+} // namespace process_groups_tests

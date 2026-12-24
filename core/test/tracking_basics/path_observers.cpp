@@ -26,12 +26,17 @@
 #include "bertini2/trackers/amp_tracker.hpp"
 #include "bertini2/trackers/observers.hpp"
 
-
-
-
 extern double threshold_clearance_d;
 extern bertini::real_mp threshold_clearance_mp;
 extern unsigned TRACKING_TEST_MPFR_DEFAULT_DIGITS;
+
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace path_observers_tests {
+
+
+
+
 
 
 
@@ -410,3 +415,5 @@ BOOST_AUTO_TEST_CASE(owning_observer_outlives_caller_reference)
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace path_observers_tests

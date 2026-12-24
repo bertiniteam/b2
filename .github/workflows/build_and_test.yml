@@ -429,6 +429,7 @@ jobs:
             -DCMAKE_PREFIX_PATH=/tmp/boost-base \
             -DBUILD_PYTHON_BINDINGS=OFF \
             -DENABLE_UNIT_TESTING=ON \
+            -DBERTINI2_TEST_UNITY_BUILD=ON \
             -DINSTALL_DOCUMENTATION=OFF \
             -DCMAKE_DISABLE_FIND_PACKAGE_Doxygen=ON \
             -DCMAKE_BUILD_TYPE=Release \
@@ -634,6 +635,7 @@ jobs:
             -DCMAKE_PREFIX_PATH="$env:CONDA_PREFIX\Library" `
             -DBUILD_PYTHON_BINDINGS=OFF `
             -DENABLE_UNIT_TESTING=ON `
+            -DBERTINI2_TEST_UNITY_BUILD=ON `
             -DINSTALL_DOCUMENTATION=OFF `
             -DCMAKE_DISABLE_FIND_PACKAGE_Doxygen=ON `
             -DCMAKE_BUILD_TYPE=Release
@@ -1092,7 +1094,7 @@ jobs:
           if [ -f bld/CMakeCache.txt ]; then
             BUILD_DIR=bld
             # the ninja scikit-build used lived in cibuildwheel's build environment, which is gone
-            cmake -S . -B bld -DENABLE_UNIT_TESTING=ON -DENABLE_MPI=ON -DBUILD_PYTHON_BINDINGS=OFF \
+            cmake -S . -B bld -DENABLE_UNIT_TESTING=ON -DBERTINI2_TEST_UNITY_BUILD=ON -DENABLE_MPI=ON -DBUILD_PYTHON_BINDINGS=OFF \
               -DCMAKE_PREFIX_PATH="/tmp/deps-py;/opt/homebrew" -DCMAKE_MAKE_PROGRAM="$(command -v ninja)"
           else
             BUILD_DIR=build-cpp
@@ -1100,6 +1102,7 @@ jobs:
               -DCMAKE_PREFIX_PATH="/tmp/deps-py;/opt/homebrew" \
               -DBUILD_PYTHON_BINDINGS=OFF \
               -DENABLE_UNIT_TESTING=ON \
+            -DBERTINI2_TEST_UNITY_BUILD=ON \
               -DENABLE_MPI=ON \
               -DINSTALL_DOCUMENTATION=OFF \
               -DCMAKE_DISABLE_FIND_PACKAGE_Doxygen=ON \

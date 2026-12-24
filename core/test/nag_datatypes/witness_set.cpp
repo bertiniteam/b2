@@ -31,6 +31,10 @@
 #include "bertini2/nag_datatypes/witness_set.hpp"
 #include "bertini2/system/precon.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace witness_set_tests {
+
 
 
 BOOST_AUTO_TEST_SUITE(witness_set)
@@ -254,3 +258,5 @@ BOOST_AUTO_TEST_SUITE(witness_set)
 
 
 BOOST_AUTO_TEST_SUITE_END() // witness_set
+
+} // namespace witness_set_tests

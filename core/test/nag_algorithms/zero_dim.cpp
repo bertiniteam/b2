@@ -43,6 +43,10 @@
 #include <set>
 #include <typeindex>
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace zero_dim_tests {
+
 
 using Variable = bertini::node::Variable;
 
@@ -3025,3 +3029,5 @@ BOOST_AUTO_TEST_CASE(an_auxiliary_coordinate_is_not_evidence_that_a_solution_ran
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace zero_dim_tests

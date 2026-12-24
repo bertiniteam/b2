@@ -28,6 +28,10 @@
 
 #include "bertini2/pool/system.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace pool_test_tests {
+
 using Variable = bertini::node::Variable;
 
 BOOST_AUTO_TEST_SUITE(system_pool)
@@ -107,3 +111,5 @@ BOOST_AUTO_TEST_CASE(make_double_point_point)
     [[maybe_unused]] PointPool<complex_dbl> pool;
 }
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace pool_test_tests

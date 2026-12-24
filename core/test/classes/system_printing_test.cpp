@@ -29,6 +29,10 @@ debugging noise.
 #include "bertini2/system/system.hpp"
 #include "bertini2/system/blocks/block.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace system_printing_test_tests {
+
 BOOST_AUTO_TEST_SUITE(system_printing_suite)
 
 using namespace bertini;
@@ -122,3 +126,5 @@ BOOST_AUTO_TEST_CASE(moving_homotopy_blend)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace system_printing_test_tests

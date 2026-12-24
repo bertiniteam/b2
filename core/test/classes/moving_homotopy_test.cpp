@@ -27,6 +27,10 @@ own blocks (evaluated once, contributing zero to dH/dt).
 #include "bertini2/system/system.hpp"
 #include "bertini2/system/blocks/block.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace moving_homotopy_test_tests {
+
 BOOST_AUTO_TEST_SUITE(moving_homotopy_suite)
 
 using namespace bertini;
@@ -333,3 +337,5 @@ BOOST_AUTO_TEST_CASE(clone_of_moving_homotopy_reproduces_and_is_independent)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace moving_homotopy_test_tests

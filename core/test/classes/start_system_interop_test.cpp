@@ -44,6 +44,10 @@ These do NOT run a full ZeroDim solve (kept fast + hang-proof); they test the st
 #include "bertini2/system/blocks/block.hpp"
 #include "bertini2/system/blocks/blend_block.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace start_system_interop_test_tests {
+
 using System = bertini::System;
 using Variable = bertini::node::Variable;
 using Var = std::shared_ptr<Variable>;
@@ -290,3 +294,5 @@ BOOST_AUTO_TEST_CASE(total_degree_rejects_homogeneous_group)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace start_system_interop_test_tests

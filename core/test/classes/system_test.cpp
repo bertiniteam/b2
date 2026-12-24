@@ -43,6 +43,10 @@
 #include "externs.hpp"
 #include "eval_helper.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace system_test_tests {
+
 namespace utf = boost::unit_test;
 
 using Variable = bertini::node::Variable;
@@ -2130,3 +2134,5 @@ BOOST_AUTO_TEST_CASE(homogenize_refuses_a_system_containing_a_blend)
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace system_test_tests

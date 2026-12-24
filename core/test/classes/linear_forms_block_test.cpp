@@ -20,6 +20,10 @@
 #include "bertini2/system/blocks/block.hpp"
 #include "bertini2/system/blocks/linear_forms_block.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace linear_forms_block_test_tests {
+
 BOOST_AUTO_TEST_SUITE(linear_forms_block_suite)
 
 using namespace bertini;
@@ -129,3 +133,5 @@ BOOST_AUTO_TEST_CASE(eval_matches_matrix_vector_reference)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace linear_forms_block_test_tests

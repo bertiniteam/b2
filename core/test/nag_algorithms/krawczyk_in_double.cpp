@@ -45,6 +45,10 @@ exact comparisons, over sweeps of boxes: a certificate that is wrong once is wro
 #include "bertini2/system/system.hpp"
 #include "bertini2/io/parsing/system_parsers.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace krawczyk_in_double_tests {
+
 namespace {
 
 using bertini::System;
@@ -694,3 +698,5 @@ BOOST_AUTO_TEST_CASE(over_a_sweep_of_multiprecision_boxes_every_verdict_reached_
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace krawczyk_in_double_tests

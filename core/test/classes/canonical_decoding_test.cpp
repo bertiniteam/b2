@@ -43,6 +43,10 @@ are refused loudly.
 #include "bertini2/system/start_systems.hpp"
 #include "bertini2/io/parsing/system_parsers.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace canonical_decoding_test_tests {
+
 using namespace bertini;
 using namespace bertini::node;
 using Nd = std::shared_ptr<Node>;
@@ -391,3 +395,5 @@ BOOST_AUTO_TEST_CASE(damaged_text_is_refused)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace canonical_decoding_test_tests

@@ -52,6 +52,10 @@
 #include "bertini2/system/start/total_degree_linear_product.hpp"
 #include "bertini2/io/parsing/system_parsers.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace interval_evaluation_test_tests {
+
 
 namespace {
 
@@ -2281,3 +2285,5 @@ BOOST_AUTO_TEST_CASE(threads_evaluating_their_own_copies_agree_with_one_thread)
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace interval_evaluation_test_tests

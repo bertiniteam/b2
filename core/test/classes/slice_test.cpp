@@ -35,6 +35,10 @@
 #include "bertini2/system/slice.hpp"
 #include "bertini2/system/system.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace slice_test_tests {
+
 BOOST_AUTO_TEST_SUITE(linear_slicing)
 
 using namespace bertini;
@@ -530,3 +534,5 @@ BOOST_AUTO_TEST_CASE(more_forms_than_variables_is_refused)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace slice_test_tests

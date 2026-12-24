@@ -55,6 +55,10 @@ prototype's cross-impl test reads, and READS one the prototype writes when prese
 #include <windows.h>
 #endif
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace output_directory_test_tests {
+
 using bertini::records::OutputDirectory;
 namespace json = boost::json;
 namespace fs = std::filesystem;
@@ -773,3 +777,5 @@ BOOST_AUTO_TEST_CASE(annotate_convenience_appends_annotation_records)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace output_directory_test_tests

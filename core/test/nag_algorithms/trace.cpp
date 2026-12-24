@@ -29,6 +29,10 @@
 #include "bertini2/system/start_systems.hpp"
 #include <boost/test/unit_test.hpp>
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace trace_tests {
+
 BOOST_AUTO_TEST_SUITE(trace)
 
 
@@ -39,3 +43,5 @@ BOOST_AUTO_TEST_SUITE(trace)
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace trace_tests

@@ -39,6 +39,10 @@ checks the rates of convergence that say whether deflation was needed and whethe
 #include "bertini2/system/system.hpp"
 #include "bertini2/io/parsing/system_parsers.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace newton_refine_tests {
+
 using bertini::System;
 using bertini::Vec;
 using bertini::Mat;
@@ -499,3 +503,5 @@ BOOST_AUTO_TEST_CASE(a_patched_projective_overdetermined_system_converges)
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace newton_refine_tests

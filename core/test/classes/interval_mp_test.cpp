@@ -38,6 +38,10 @@
 
 #include "bertini2/interval_mp.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace interval_mp_test_tests {
+
 // FLINT blanks __attribute__ under clang-cl; the header must not let that out (see its comment).
 // With it blanked, Boost's dllimport and dllexport vanish from everything included afterwards.
 #ifdef __attribute__
@@ -1762,3 +1766,5 @@ BOOST_AUTO_TEST_CASE(away_from_its_cut_each_function_is_enclosed_tightly_and_acr
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace interval_mp_test_tests

@@ -27,6 +27,10 @@
 #include "bertini2/io/generators.hpp"
 #include <boost/test/unit_test.hpp>
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace double_tests {
+
 
 BOOST_AUTO_TEST_SUITE(double_generation)
 
@@ -90,3 +94,5 @@ BOOST_AUTO_TEST_CASE(check_135_477005)
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace double_tests

@@ -41,6 +41,10 @@ a reported huge ||J^{-1}|| reflects a genuine near-singularity, not an estimatio
 #include "bertini2/mpfr_complex.hpp"
 #include "bertini2/eigen_extensions.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace amp_jacobian_estimate_test_tests {
+
 BOOST_AUTO_TEST_SUITE(amp_jacobian_estimate)
 
 using complex_dbl = bertini::complex_dbl;
@@ -133,3 +137,5 @@ BOOST_AUTO_TEST_CASE(estimate_reflects_genuine_near_singularity)
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace amp_jacobian_estimate_test_tests

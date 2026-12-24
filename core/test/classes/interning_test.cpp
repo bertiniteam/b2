@@ -38,6 +38,10 @@ single-operand sum).
 
 #include "eval_helper.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace interning_test_tests {
+
 using Nd = std::shared_ptr<bertini::node::Node>;
 using Variable = bertini::node::Variable;
 using Integer = bertini::node::Integer;
@@ -312,3 +316,5 @@ BOOST_AUTO_TEST_CASE(multidegree_of_a_deeply_shared_dag_is_answered_and_memoized
 
 
 BOOST_AUTO_TEST_SUITE_END() // canonicalization
+
+} // namespace interning_test_tests

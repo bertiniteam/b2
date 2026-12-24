@@ -43,6 +43,10 @@ draw reproducibility.
 #include "bertini2/system/start_systems.hpp"
 #include "bertini2/io/parsing/system_parsers.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace seeded_randomness_test_tests {
+
 using namespace bertini;
 
 namespace {
@@ -434,3 +438,5 @@ BOOST_AUTO_TEST_CASE(a_state_goes_through_text_and_binary_archives)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace seeded_randomness_test_tests

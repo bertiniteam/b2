@@ -33,6 +33,10 @@ That cross-check is deterministic on every platform, unlike a heap-dirtiness-dep
 #include "bertini2/system/blocks/block.hpp"
 #include "bertini2/system/blocks/randomization_block.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace randomization_block_test_tests {
+
 BOOST_AUTO_TEST_SUITE(randomization_block_suite)
 
 using namespace bertini;
@@ -389,3 +393,5 @@ BOOST_AUTO_TEST_CASE(metadata)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace randomization_block_test_tests

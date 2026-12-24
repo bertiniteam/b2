@@ -36,6 +36,10 @@ an identical function-tree homotopy.
 #include "bertini2/system/blocks/blend_block.hpp"
 #include "bertini2/function_tree.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace expand_to_function_tree_test_tests {
+
 BOOST_AUTO_TEST_SUITE(expand_to_function_tree)
 
 using System        = bertini::System;
@@ -199,3 +203,5 @@ BOOST_AUTO_TEST_CASE(blend_block_matches)
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace expand_to_function_tree_test_tests

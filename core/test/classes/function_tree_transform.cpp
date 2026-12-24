@@ -39,6 +39,10 @@
 #include "externs.hpp"
 #include "eval_helper.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace function_tree_transform_tests {
+
 using bertini::test::EvalAt;
 
 using Nd = std::shared_ptr<bertini::node::Node>;
@@ -631,3 +635,5 @@ BOOST_AUTO_TEST_CASE(imaginary_unit_squared_is_minus_one)
 BOOST_AUTO_TEST_SUITE_END() // constant_power_folding
 
 BOOST_AUTO_TEST_SUITE_END() // function_tree
+
+} // namespace function_tree_transform_tests

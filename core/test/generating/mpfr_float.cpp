@@ -29,6 +29,10 @@
 
 #include <boost/test/unit_test.hpp>
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace mpfr_float_tests {
+
 
 
 using real_mp = bertini::real_mp;
@@ -110,3 +114,5 @@ BOOST_AUTO_TEST_CASE(precision)
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace mpfr_float_tests

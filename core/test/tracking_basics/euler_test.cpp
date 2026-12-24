@@ -26,12 +26,17 @@
 
 #include "bertini2/trackers/ode_predictors.hpp"
 
-
-
-
 extern double threshold_clearance_d;
 extern bertini::real_mp threshold_clearance_mp;
 extern unsigned TRACKING_TEST_MPFR_DEFAULT_DIGITS;
+
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace euler_test_tests {
+
+
+
+
 
 
 
@@ -702,3 +707,5 @@ BOOST_AUTO_TEST_CASE(circle_line_euler_double)
     }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace euler_test_tests

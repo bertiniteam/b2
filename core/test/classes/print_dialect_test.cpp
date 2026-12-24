@@ -37,6 +37,10 @@ no dialect set prints Classic, as every pre-existing caller expected.
 #include "bertini2/system/system.hpp"
 #include "bertini2/io/parsing/system_parsers.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace print_dialect_test_tests {
+
 using namespace bertini;
 using namespace bertini::node;
 using Nd = std::shared_ptr<Node>;
@@ -173,3 +177,5 @@ BOOST_AUTO_TEST_CASE(classic_spelling_round_trips_every_constant_kind_exactly)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace print_dialect_test_tests

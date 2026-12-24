@@ -29,6 +29,10 @@ Nothing is wired into construction yet; these just pin the predicate semantics.
 #include "bertini2/function_tree.hpp"
 #include <boost/test/unit_test.hpp>
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace structural_hash_test_tests {
+
 using Nd = std::shared_ptr<bertini::node::Node>;
 using Variable = bertini::node::Variable;
 using Integer = bertini::node::Integer;
@@ -180,3 +184,5 @@ BOOST_AUTO_TEST_CASE(interning_unifies_whole_trees_and_hash_ignores_precision)
 }
 
 BOOST_AUTO_TEST_SUITE_END() // structural_hash
+
+} // namespace structural_hash_test_tests

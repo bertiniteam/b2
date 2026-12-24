@@ -24,6 +24,10 @@
 #include "bertini2/endgames/config.hpp"
 #include "bertini2/detail/enable_permuted_arguments.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace precision_propagation_test_tests {
+
 using bertini::DefaultPrecision;
 using bertini::Precision;
 using real_mp  = bertini::real_mp;
@@ -342,3 +346,5 @@ BOOST_AUTO_TEST_CASE(slp_memory_ends_at_the_max_of_its_arguments_precisions)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace precision_propagation_test_tests

@@ -40,6 +40,10 @@
 #include "bertini2/nag_algorithms/newton_refine.hpp"
 #include "bertini2/io/parsing/system_parsers.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace evaluation_precision_test_tests {
+
 
 namespace {
 
@@ -426,3 +430,5 @@ BOOST_AUTO_TEST_CASE(the_guard_restores_the_threads_precision_and_never_writes_t
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace evaluation_precision_test_tests

@@ -14,6 +14,10 @@
 #include <atomic>
 #include <gmp.h>
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace slp_test_tests {
+
 using Variable = bertini::node::Variable;
 
 using bertini::Operation;
@@ -1302,3 +1306,5 @@ BOOST_AUTO_TEST_CASE(a_nan_input_is_always_evaluated)
 }
 
 BOOST_AUTO_TEST_SUITE_END() // SLP_evaluates_once_per_point
+
+} // namespace slp_test_tests

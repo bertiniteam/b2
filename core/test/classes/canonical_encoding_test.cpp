@@ -34,6 +34,10 @@ requires an encoding-version bump + golden-fixture update, not a test edit.
 #include "bertini2/function_tree.hpp"
 #include "bertini2/function_tree/canonical_encoding.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace canonical_encoding_test_tests {
+
 using namespace bertini::node;
 using Nd = std::shared_ptr<Node>;
 
@@ -163,3 +167,5 @@ BOOST_AUTO_TEST_CASE(context_shared_across_roots_backreferences_across_functions
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace canonical_encoding_test_tests

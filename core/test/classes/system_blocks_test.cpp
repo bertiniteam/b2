@@ -29,6 +29,10 @@
 #include "bertini2/system/blocks/linear_forms_block.hpp"
 #include "bertini2/system/blocks/blend_block.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace system_blocks_test_tests {
+
 BOOST_AUTO_TEST_SUITE(system_blocks_suite)
 
 using namespace bertini;
@@ -313,3 +317,5 @@ BOOST_AUTO_TEST_CASE(jacobian_overwrites_every_entry_of_a_reused_matrix)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace system_blocks_test_tests

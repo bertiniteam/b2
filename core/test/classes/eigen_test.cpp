@@ -34,6 +34,10 @@
 
 #include "externs.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace eigen_test_tests {
+
 
 
 
@@ -695,3 +699,5 @@ BOOST_AUTO_TEST_CASE(a_wide_real_draw_has_distinct_columns)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace eigen_test_tests
