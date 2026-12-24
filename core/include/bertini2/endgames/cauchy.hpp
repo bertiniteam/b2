@@ -24,6 +24,8 @@
 #include <memory>
 #include <optional>
 
+#include <boost/math/constants/constants.hpp>
+
 #include "bertini2/endgames/base_endgame.hpp"
 #include "bertini2/common/error.hpp"
 #include "bertini2/trackers/adaptive_precision_utilities.hpp"  // tracking::adaptive::SetPrecision, for container migration
@@ -474,7 +476,7 @@ public:
 
         using std::abs;
         using std::log;
-        double const pi = 3.141592653589793238462643383279502884;
+        double const pi = boost::math::constants::pi<double>();
         double const radial = abs(log(static_cast<double>(this->EndgameSettings().sample_factor)));
         double const half_arc = pi / static_cast<double>(this->EndgameSettings().num_sample_points);
         double const cap = std::min(radial, half_arc);
@@ -513,7 +515,6 @@ public:
     {
         using bertini::Precision;
         using RealT = typename Eigen::NumTraits<ComplexT>::Real;
-        using std::acos;
 
         ValidateConfigs();
 
@@ -555,7 +556,7 @@ public:
                                 ?
                               starting_time
                                 :
-                              polar(radius, (ii+1)*2*acos(static_cast<RealT>(-1)) / (this->EndgameSettings().num_sample_points) + angle) + target_time;
+                              polar(radius, (ii+1)*2*boost::math::constants::pi<RealT>() / (this->EndgameSettings().num_sample_points) + angle) + target_time;
             // If we are tracking to a nonzero target time we need to shift our values to track to. This is a step that may not be needed if target_time = 0
                               ;
 
@@ -564,7 +565,7 @@ public:
             // log r + i(angle + ii 2pi/n) to log r + i(angle + (ii+1) 2pi/n) (ADR-0095); the
             // angle is unwrapped, so the last arc ends a whole turn from where the loop began
             using std::log;
-            RealT const turn = 2*acos(static_cast<RealT>(-1)) / (this->EndgameSettings().num_sample_points);
+            RealT const turn = 2*boost::math::constants::pi<RealT>() / (this->EndgameSettings().num_sample_points);
             ComplexT current_w(log(radius), angle + ii*turn);
             ComplexT next_w(log(radius), angle + (ii+1)*turn);
             this->EnsureAtPrecision(current_w, Precision(current_sample));
@@ -1251,7 +1252,7 @@ public:
         RealT const orientation_test = imag(times[1] * conj(times[0]));
         RealT const orientation = (orientation_test > RealT(0)) ? RealT(1) : RealT(-1);
 
-        RealT const two_pi = RealT(2) * acos(RealT(-1));
+        RealT const two_pi = RealT(2) * boost::math::constants::pi<RealT>();
         NumErrorT mass(0);
         for (unsigned m = 1; m <= c; ++m)
         {
