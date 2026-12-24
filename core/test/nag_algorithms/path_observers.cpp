@@ -603,6 +603,21 @@ BOOST_AUTO_TEST_CASE(a_copy_that_does_the_originals_work_forwards_its_events)
     emit(copy);
     BOOST_CHECK_EQUAL(held_by_the_caller.from.size(), heard_so_far);
 
+    // when the one forwarded to is destroyed first, the forwarding ends with it
+    {
+        HearsAll short_lived_observer;
+        auto short_lived = std::make_unique<Emitter>();
+        short_lived->AddObserver(short_lived_observer);
+        Emitter forwarder;
+        forwarder.ForwardEventsTo(*short_lived);
+        BOOST_CHECK(forwarder.HasObservers());
+        short_lived.reset();
+        BOOST_CHECK(!forwarder.HasObservers());
+        forwarder.Emit(Loud{});                         // goes nowhere, and touches nothing that is gone
+        BOOST_CHECK(short_lived_observer.from.empty());
+        BOOST_CHECK_NO_THROW(forwarder.ForwardEventsTo(original));   // and it can forward elsewhere
+    }
+
     // no loops
     BOOST_CHECK_THROW(original.ForwardEventsTo(original), InvalidArgument);
     copy.ForwardEventsTo(original);
