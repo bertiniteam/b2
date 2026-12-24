@@ -44,7 +44,7 @@ def test_a_budget_no_path_can_meet_abandons_every_path_with_its_stamp():
     solver.update(max_path_wall_clock_duration=1e-9)
     solver.solve()
 
-    metas = solver.solution_metadata()
+    metas = solver.path_metadata()
     assert len(metas) == 4
     for m in metas:
         assert m.pre_endgame_success_code == pb.SuccessCode.WallClockLimitReached
@@ -58,7 +58,7 @@ def test_a_generous_budget_changes_nothing():
     solver = ZeroDimSolver(_two_quadrics())
     solver.update(max_path_wall_clock_duration=3600)
     solver.solve()
-    for m in solver.solution_metadata():
+    for m in solver.path_metadata():
         assert m.endgame_success_code == pb.SuccessCode.Success
         assert m.wall_clock_limit_seconds == 3600
     assert solver.get_config(ZeroDimConfig).max_path_wall_clock_duration == 3600
@@ -71,12 +71,12 @@ def test_a_whole_solve_budget_reads_as_an_interrupt():
     assert solver.was_stopped_early()
     assert solver.num_paths_never_started() == 4
     assert all(m.pre_endgame_success_code == pb.SuccessCode.NeverStarted
-               for m in solver.solution_metadata())
+               for m in solver.path_metadata())
 
     solver.update(max_solve_wall_clock_duration=3600)
     solver.solve()
     assert not solver.was_stopped_early()
-    assert all(m.endgame_success_code == pb.SuccessCode.Success for m in solver.solution_metadata())
+    assert all(m.endgame_success_code == pb.SuccessCode.Success for m in solver.path_metadata())
 
 
 def test_a_bare_tracker_carries_a_deadline():
@@ -104,9 +104,9 @@ def test_recall_policy_reads_an_abandonment_under_a_budget(tmp_path):
     b = solve(1e-9, RecallPolicy.Completed)         # same patience: the abandonments stand in
     assert b.num_paths_recalled() == 4
     assert all(m.pre_endgame_success_code == pb.SuccessCode.WallClockLimitReached
-               for m in b.solution_metadata())
+               for m in b.path_metadata())
     c = solve(3600, RecallPolicy.Everything)        # told to reuse regardless
     assert c.num_paths_recalled() == 4
     d = solve(3600, RecallPolicy.Completed)         # more patience: re-tracked, and they finish
     assert d.num_paths_recalled() == 0
-    assert all(m.endgame_success_code == pb.SuccessCode.Success for m in d.solution_metadata())
+    assert all(m.endgame_success_code == pb.SuccessCode.Success for m in d.path_metadata())

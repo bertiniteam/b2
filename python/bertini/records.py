@@ -258,7 +258,7 @@ class ZeroDimResult:
         finite = [Solution(all_sols[int(m.path_index)],
                            provenance=({'run': run_id, 'index': int(m.path_index)}
                                        if run_id else None))
-                  for m in solver.solution_metadata()
+                  for m in solver.path_metadata()
                   if m.is_finite and m.multiplicity_representative]
         return cls(finite=finite,
                    real=list(solver.real_solutions()),
@@ -315,7 +315,7 @@ class SolveResult:
 
     @property
     def solver(self):
-        """The underlying solver object (all_solutions, solution_metadata, ...)."""
+        """The underlying solver object (all_solutions, path_metadata, ...)."""
         return self._solver
 
     @classmethod

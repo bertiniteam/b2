@@ -181,9 +181,9 @@ struct AlgorithmMetaData
 };
 
 
-/// \brief Per-solution metadata gathered during and after a path track.
+/// \brief Per-path metadata gathered during and after a path track.
 template<typename ComplexT>
-struct SolutionMetaData
+struct PathMetaData
 {
     using SolnIndT = typename SolnCont<ComplexT>::size_type;  ///< Index type for solutions/paths.
 
@@ -277,7 +277,7 @@ struct SolutionMetaData
     std::string error_message;  ///< The message of the numerical error that ended this path; empty unless a success code is NumericalError.
 
     /// \brief Equality comparison over the identity fields (path_time_seconds is excluded).
-    bool operator==(const SolutionMetaData<ComplexT> & other){
+    bool operator==(const PathMetaData<ComplexT> & other){
         bool result =
             this->path_index == other.path_index
              && this->precision_changed == other.precision_changed
@@ -321,7 +321,7 @@ struct SolutionMetaData
 /// \brief Stream insertion: write the metadata fields one per line (used by the Python bindings).
 // this is for interoperability with vectors of these in the Python bindings, for better or for worse.
 template<typename NumT>
-std::ostream& operator<<(std::ostream & out, const SolutionMetaData<NumT> & meta){
+std::ostream& operator<<(std::ostream & out, const PathMetaData<NumT> & meta){
     out << "path_index = " << meta.path_index << std::endl;
 
     out << "precision_changed = " << meta.precision_changed << std::endl;
@@ -487,7 +487,7 @@ struct SolveReport
 Pure aggregation -- one pass, no solve state -- so it is unit-testable on synthetic metadata.
 */
 template<typename ComplexT>
-SolveReport SummarizeSolve(std::vector<SolutionMetaData<ComplexT>> const& metadata,
+SolveReport SummarizeSolve(std::vector<PathMetaData<ComplexT>> const& metadata,
                            MidpathCheckReport const& midpath)
 {
     SolveReport r;
@@ -692,7 +692,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
 
             using EGBoundaryMetaDataT = EGBoundaryMetaData<BaseComplexT>;  ///< Endgame-boundary metadata type.
-            using SolutionMetaDataT = SolutionMetaData<BaseComplexT>;      ///< Per-solution metadata type.
+            using PathMetaDataT = PathMetaData<BaseComplexT>;      ///< Per-path metadata type.
 
 
 // a few more using statements
@@ -1499,7 +1499,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     {
                         // A path that failed before or during the endgame leaves its endpoint
                         // slot default-constructed (zero coordinates); keep index alignment with
-                        // SolutionMetadata (output filters on it) by emitting an empty
+                        // PathMetadata (output filters on it) by emitting an empty
                         // placeholder rather than trying to dehomogenize an unset point.
                         if (s.size() == 0)
                             solutions_user_coords_.emplace_back();
@@ -1539,7 +1539,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                                                        bool merge_multiplicities = false) const
             {
                 auto const& sols = user_coords ? SolutionsUserCoords() : SolutionsInternalCoords();
-                auto const& md   = SolutionMetadata();
+                auto const& md   = PathMetadata();
                 SolnCont<Vec<BaseComplexT>> out;
                 for (size_t i = 0; i < md.size() && i < sols.size(); ++i)
                 {
@@ -1607,7 +1607,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             \note A path that FAILED before the endgame also leaves is_finite at its default (false) and
             so appears here; its stored point is not a meaningful solution at infinity.  Consult the
-            endgame_success_code in SolutionMetadata (or Report()) to distinguish a true divergence from a
+            endgame_success_code in PathMetadata (or Report()) to distinguish a true divergence from a
             tracking failure.  \see FiniteSolutions
             */
             SolnCont<Vec<BaseComplexT>> InfiniteSolutions(bool user_coords = true) const
@@ -1618,9 +1618,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             /**
             \brief Get the metadat associated with the final computed solutions
             */
-            const auto& SolutionMetadata() const
+            const auto& PathMetadata() const
             {
-                return solution_final_metadata_;
+                return path_metadata_;
             }
 
             /**
@@ -1658,7 +1658,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             }
 
             /**
-            \brief The metadata of the solution matching \p point -- the cluster REPRESENTATIVE (issue #302).
+            \brief The metadata of the path whose endpoint matches \p point -- the cluster REPRESENTATIVE (issue #302).
 
             Matches \p point against the solutions (user coordinates by default) with the infinity-norm
             tolerance \p tol (see IsDistinct), and returns the representative's metadata.  The return type
@@ -1677,11 +1677,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                        -- a debugging view, not the usual case.
             \see CoincidentMetadataForPoint
             */
-            SolutionMetaDataT MetadataForPoint(Vec<BaseComplexT> const& point, NumErrorT tol,
+            PathMetaDataT MetadataForPoint(Vec<BaseComplexT> const& point, NumErrorT tol,
                                                bool user_coords = true, bool representatives_only = true) const
             {
                 auto const& sols = user_coords ? SolutionsUserCoords() : SolutionsInternalCoords();
-                auto const& md   = SolutionMetadata();
+                auto const& md   = PathMetadata();
 
                 std::vector<size_t> matches;
                 for (size_t i = 0; i < md.size() && i < sols.size(); ++i)
@@ -1729,10 +1729,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \param user_coords Whether \p point is in user coordinates.
             \see MetadataForPoint
             */
-            std::vector<SolutionMetaDataT> CoincidentMetadataForPoint(Vec<BaseComplexT> const& point, NumErrorT tol, bool user_coords = true) const
+            std::vector<PathMetaDataT> CoincidentMetadataForPoint(Vec<BaseComplexT> const& point, NumErrorT tol, bool user_coords = true) const
             {
                 auto const& sols = user_coords ? SolutionsUserCoords() : SolutionsInternalCoords();
-                auto const& md   = SolutionMetadata();
+                auto const& md   = PathMetadata();
 
                 // Find the representative NEAREST the point (within tol).  Nearest, not "all within tol", so
                 // the cluster is identified unambiguously even for a coarse tol.
@@ -1750,7 +1750,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     throw InvalidArgument("metadata_for: no solution matches the given point within tol");
 
                 // Gather the whole cluster, as ComputeMultiplicities formed it.
-                std::vector<SolutionMetaDataT> out;
+                std::vector<PathMetaDataT> out;
                 for (size_t i = 0; i < md.size(); ++i)
                     if (i == rep || (i < cluster_representative_.size() && cluster_representative_[i] == rep))
                         out.push_back(md[i]);
@@ -1779,13 +1779,13 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             /**
             \brief A concise summary of the solve: how every path ended, by category, and whether any
-            path was lost.  Computed on demand from the final solution metadata and the midpath report.
+            path was lost.  Computed on demand from the final path metadata and the midpath report.
 
             \see SolveReport
             */
             SolveReport Report() const
             {
-                return SummarizeSolve(SolutionMetadata(), EndgameBoundaryMetadata());
+                return SummarizeSolve(PathMetadata(), EndgameBoundaryMetadata());
             }
 
         private:
@@ -1862,7 +1862,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 // Emptied, not only sized: a path this solve does not reach must not show what an
                 // earlier solve found for it.
-                solution_final_metadata_.assign(num_as_size_t, SolutionMetaDataT{});
+                path_metadata_.assign(num_as_size_t, PathMetaDataT{});
                 solutions_at_endgame_boundary_.assign(num_as_size_t, EGBoundaryMetaDataT{});
                 solutions_post_endgame_.assign(num_as_size_t, Vec<BaseComplexT>{});
                 path_observers_.assign(num_as_size_t, {});
@@ -1908,7 +1908,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             }
 
             /// Fold the path's precision record so far into its metadata: called after each stage.
-            static void HarvestPathPrecision(SolutionMetaData<BaseComplexT>& smd,
+            static void HarvestPathPrecision(PathMetaData<BaseComplexT>& smd,
                                              tracking::PathPrecisionRecorder<TrackerType> const& rec)
             {
                 if (rec.DidPrecisionIncrease() && !smd.precision_changed)
@@ -1950,7 +1950,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             {
                 ReseedThisThread(static_cast<uint64_t>(soln_ind));
 
-                auto& smd = solution_final_metadata_[soln_ind];
+                auto& smd = path_metadata_[soln_ind];
 
                 // The step tally spans the whole path -- this track and every sub-track the
                 // endgame will issue -- so it starts here and is read after each stage.
@@ -2044,7 +2044,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \param code The stage's outcome.
             \param time_reached The time to stamp: the tracker's own time, or the endgame's latest time on a successful endgame.
             */
-            void StampWhereThePathGotTo(SolutionMetaData<BaseComplexT>& smd, TrackerType const& tracker,
+            void StampWhereThePathGotTo(PathMetaData<BaseComplexT>& smd, TrackerType const& tracker,
                                         SuccessCode code, BaseComplexT const& time_reached) const
             {
                 using std::max;
@@ -2346,8 +2346,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // Start from empty slots: what a path reports is about this run of it, never about an
                 // earlier solve or an earlier try (ADR-0071).
                 SetThreadPrecision(this->template Get<ZeroDimConf>().initial_ambient_precision);
-                auto& smd = solution_final_metadata_[soln_ind];
-                smd = SolutionMetaDataT{};
+                auto& smd = path_metadata_[soln_ind];
+                smd = PathMetaDataT{};
                 smd.path_index     = soln_ind;
                 solutions_at_endgame_boundary_[soln_ind] = EGBoundaryMetaDataT{};
                 solutions_post_endgame_[soln_ind].resize(0);
@@ -2453,7 +2453,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             SuccessCode TrackOnePath(DuringEGContext ctx, SolnIndT soln_ind, Vec<BaseComplexT> const& start_point,
                                      std::chrono::steady_clock::time_point path_start_clock)
             {
-                auto& smd = solution_final_metadata_[soln_ind];
+                auto& smd = path_metadata_[soln_ind];
                 constexpr bool adaptive = tracking::TrackerTraits<TrackerType>::IsAdaptivePrec;
 
                 try
@@ -2494,7 +2494,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             /// \brief Give a path that an error cut short its code, in the stage it was in, and no solution.
             void EndPathWithCode(SolnIndT soln_ind, SuccessCode code)
             {
-                auto& smd = solution_final_metadata_[soln_ind];
+                auto& smd = path_metadata_[soln_ind];
                 if (smd.pre_endgame_success_code == SuccessCode::Success)
                     smd.endgame_success_code = code;
                 else
@@ -2582,12 +2582,12 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             void FlagUnresolvedCrossings(bool passed)
             {
-                for (auto& smd : solution_final_metadata_)
+                for (auto& smd : path_metadata_)
                     smd.crossing_unresolved = false;
                 if (passed)
                     return;
                 for (auto const& v : midpath_.GetCrossedPaths())
-                    solution_final_metadata_[static_cast<SolnIndT>(v.index())].crossing_unresolved = true;
+                    path_metadata_[static_cast<SolnIndT>(v.index())].crossing_unresolved = true;
             }
 
             /**
@@ -2627,8 +2627,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                       static_cast<std::int64_t>(midpath_report_.num_resolve_attempts)},
                      {"crossed_path_indices", std::move(crossed)}});
 
-                for (SolnIndT idx = 0; idx < solution_final_metadata_.size(); ++idx)
-                    if (solution_final_metadata_[idx].crossing_unresolved)
+                for (SolnIndT idx = 0; idx < path_metadata_.size(); ++idx)
+                    if (path_metadata_[idx].crossing_unresolved)
                         RecordCompletedPath(PackFullPathResult(idx));
             }
 
@@ -2644,7 +2644,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             {
                 ReseedThisThread(static_cast<uint64_t>(soln_ind) + static_cast<uint64_t>(num_start_points_));
 
-                auto& smd = solution_final_metadata_[soln_ind];
+                auto& smd = path_metadata_[soln_ind];
 
                 const auto& bdry_point = solutions_at_endgame_boundary_[soln_ind].path_point;
 
@@ -2767,7 +2767,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 for (decltype(num_start_points_) ii{0}; ii < num_start_points_; ++ii)
                 {
-                    auto& smd = solution_final_metadata_[ii];
+                    auto& smd = path_metadata_[ii];
 
                     if (smd.endgame_success_code==SuccessCode::GoingToInfinity ||
                         smd.endgame_success_code==SuccessCode::SecurityMaxNormReached)
@@ -2808,7 +2808,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 std::vector<char> eligible(num_start_points_, 0);
                 for (decltype(num_start_points_) ii{0}; ii < num_start_points_; ++ii)
                 {
-                    auto const& smd = solution_final_metadata_[ii];
+                    auto const& smd = path_metadata_[ii];
                     if (smd.endgame_success_code==SuccessCode::Success && smd.is_finite)
                     {
                         user_pts[ii] = this->TargetSystem().DehomogenizePoint(solutions_post_endgame_[ii]);
@@ -2824,7 +2824,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 for (decltype(num_start_points_) ii{0}; ii < num_start_points_; ++ii)
                 {
-                    auto& smd = solution_final_metadata_[ii];
+                    auto& smd = path_metadata_[ii];
                     smd.multiplicity = cluster_size[cluster_representative_[ii]];
                     smd.multiplicity_representative = (cluster_representative_[ii] == ii);
                 }
@@ -2844,7 +2844,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 const NumErrorT cond_threshold = this->template Get<PostProcessing>().condition_number_threshold;
                 for (decltype(num_start_points_) ii{0}; ii < num_start_points_; ++ii)
                 {
-                    auto& smd = solution_final_metadata_[ii];
+                    auto& smd = path_metadata_[ii];
                     if (smd.endgame_success_code!=SuccessCode::Success)
                         continue;
                     smd.is_singular = (smd.multiplicity > 1) || (smd.condition_number > cond_threshold);
@@ -2972,7 +2972,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 r.boundary_stepsize   = solutions_at_endgame_boundary_[idx].last_used_stepsize;
                 r.boundary_precision  = solutions_at_endgame_boundary_[idx].precision;
 
-                auto const& smd = solution_final_metadata_[idx];
+                auto const& smd = path_metadata_[idx];
                 r.endgame_success_code   = smd.endgame_success_code;
                 r.solution    = solutions_post_endgame_[idx];
                 r.function_residual = smd.function_residual;
@@ -3015,7 +3015,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     EGBoundaryMetaDataT{ r.boundary_point, r.pre_endgame_success_code, r.boundary_stepsize, r.boundary_precision };
                 solutions_post_endgame_[idx] = r.solution;
 
-                auto& smd = solution_final_metadata_[idx];
+                auto& smd = path_metadata_[idx];
                 smd.path_index          = idx;
                 smd.pre_endgame_success_code = r.pre_endgame_success_code;
                 smd.endgame_success_code     = r.endgame_success_code;
@@ -3116,7 +3116,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 if (!records_ || records_run_id_.empty())
                     return;
                 boost::json::array points;
-                for (auto const& smd : solution_final_metadata_)
+                for (auto const& smd : path_metadata_)
                     if (smd.is_finite)
                         points.push_back(boost::json::object{
                             {"run", records_run_id_},
@@ -3178,10 +3178,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 /// \brief The path's metadata.  Only the last attempt's is kept.
                 /// \throws InvalidOperation for an earlier attempt.
-                SolutionMetaDataT const& Metadata() const
+                PathMetaDataT const& Metadata() const
                 {
                     RequireLastAttempt("metadata");
-                    return solver_->solution_final_metadata_[index_];
+                    return solver_->path_metadata_[index_];
                 }
 
                 /// \brief The path's endpoint in the solver's internal coordinates; empty if it reached none.
@@ -3871,13 +3871,13 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 for (auto idx : dispatched)
                 {
-                    auto const code = solution_final_metadata_[idx].pre_endgame_success_code;
+                    auto const code = path_metadata_[idx].pre_endgame_success_code;
                     if (code == SuccessCode::NeverStarted)
                         ++num_never_started_;
                     else if (code == SuccessCode::ExternallyTerminated)
                         abandoned_any = true;
 
-                    if (solution_final_metadata_[idx].endgame_success_code
+                    if (path_metadata_[idx].endgame_success_code
                             == SuccessCode::ExternallyTerminated)
                         abandoned_any = true;
                 }
@@ -4030,7 +4030,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             SolnCont<Vec<BaseComplexT> > solutions_post_endgame_;          ///< Solution points after the endgame (internal coordinates).
             mutable SolnCont<Vec<BaseComplexT> > solutions_user_coords_; ///< lazy cache for SolutionsUserCoords; serial post-solve access assumed
             mutable bool solutions_user_coords_fresh_ = false;            ///< Whether the user-coordinate cache is up to date.
-            SolnCont<SolutionMetaDataT> solution_final_metadata_;        ///< Final per-solution metadata.
+            SolnCont<PathMetaDataT> path_metadata_;        ///< Final per-path metadata.
             std::vector<std::size_t> cluster_representative_;            ///< For each path, the path that represents its solution's cluster (see ComputeMultiplicities); empty before a solve.
 
 
@@ -4243,7 +4243,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 for (decltype(this->num_start_points_) ii{0}; ii < this->num_start_points_; ++ii)
                 {
-                    auto& smd = this->solution_final_metadata_[ii];
+                    auto& smd = this->path_metadata_[ii];
                     if (smd.endgame_success_code != SuccessCode::Success || !smd.is_finite)
                         continue;
 

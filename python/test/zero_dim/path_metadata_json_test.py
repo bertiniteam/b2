@@ -1,4 +1,4 @@
-"""A solution's metadata as exact JSON, and back (bertiniteam/b2#521): every field reads back
+"""A path's metadata as exact JSON, and back (bertiniteam/b2#521): every field reads back
 equal, so a program that keeps solutions between runs keeps what b2 knew about them."""
 import copy
 import pickle
@@ -26,7 +26,7 @@ def _metadata(mptype):
     system.add_functions([x ** 2 + y ** 2 - 1, x - y])
     solver = ZeroDimSolver(system, mptype=mptype)
     solver.solve(show_progress=False)
-    return list(solver.solution_metadata())
+    return list(solver.path_metadata())
 
 
 def _same(a, b):

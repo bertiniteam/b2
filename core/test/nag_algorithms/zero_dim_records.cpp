@@ -48,7 +48,7 @@ homotopy identical, so recalled and computed results are directly comparable.
 #include "bertini2/records/producer.hpp"
 #include "bertini2/records/solver_recording.hpp"
 #include "bertini2/records/config_encoding.hpp"
-#include "bertini2/records/solution_metadata_json.hpp"
+#include "bertini2/records/path_metadata_json.hpp"
 
 #include "test/utility/encoding_registry.hpp"
 
@@ -472,8 +472,8 @@ BOOST_AUTO_TEST_CASE(an_abandoned_path_is_recorded_with_where_it_got_to_and_reca
     b.Solve();
     BOOST_CHECK_EQUAL(b.NumPathsRecalled(), 4u);
 
-    auto const& first = a.SolutionMetadata();
-    auto const& again = b.SolutionMetadata();
+    auto const& first = a.PathMetadata();
+    auto const& again = b.PathMetadata();
     BOOST_REQUIRE_EQUAL(first.size(), again.size());
     for (std::size_t ii = 0; ii < first.size(); ++ii)
     {
@@ -512,7 +512,7 @@ BOOST_AUTO_TEST_CASE(recall_policy_decides_whether_an_abandonment_stands_in_for_
     };
     auto abandoned = [](ZD const& zd) {
         unsigned n = 0;
-        for (auto const& m : zd.SolutionMetadata())
+        for (auto const& m : zd.PathMetadata())
             if (m.pre_endgame_success_code == SuccessCode::WallClockLimitReached) ++n;
         return n;
     };
@@ -654,7 +654,7 @@ void DescribeBehavior(std::ostream& out, std::string const& name, System const& 
     zd.DefaultSetup();
     zd.Solve();
     out << name;
-    for (auto const& m : zd.SolutionMetadata())
+    for (auto const& m : zd.PathMetadata())
         out << " | " << m.num_successful_steps << ' ' << m.num_failed_steps << ' '
             << m.cycle_number.value_or(0) << ' '    // 0: the endgame estimated none
             << records::CanonicalName(m.endgame_success_code);
@@ -1159,9 +1159,9 @@ BOOST_AUTO_TEST_CASE(a_path_result_carries_its_cycle_number_or_its_absence_betwe
 BOOST_AUTO_TEST_SUITE_END()
 
 
-// ---- a solution's metadata as exact JSON, and back (bertiniteam/b2#521) ----
+// ---- a path's metadata as exact JSON, and back (bertiniteam/b2#521) ----
 
-BOOST_AUTO_TEST_SUITE(solution_metadata_json)
+BOOST_AUTO_TEST_SUITE(path_metadata_json)
 
 BOOST_AUTO_TEST_CASE(a_solves_metadata_reads_back_equal_in_every_field)
 {
@@ -1171,22 +1171,22 @@ BOOST_AUTO_TEST_CASE(a_solves_metadata_reads_back_equal_in_every_field)
     solver.DefaultSetup();
     solver.Solve();
 
-    auto const& metadata = solver.SolutionMetadata();
+    auto const& metadata = solver.PathMetadata();
     BOOST_REQUIRE_EQUAL(metadata.size(), 4u);
     for (auto m : metadata)
     {
-        auto const text = records::SolutionMetaDataToJson(m);
-        auto metadata_loaded = records::SolutionMetaDataFromJson<complex_dbl>(text);
+        auto const text = records::PathMetaDataToJson(m);
+        auto metadata_loaded = records::PathMetaDataFromJson<complex_dbl>(text);
         BOOST_CHECK(metadata_loaded == m);
         BOOST_CHECK_EQUAL(metadata_loaded.path_time_seconds, m.path_time_seconds);   // not part of ==
-        BOOST_CHECK_EQUAL(records::SolutionMetaDataToJson(metadata_loaded), text);
+        BOOST_CHECK_EQUAL(records::PathMetaDataToJson(metadata_loaded), text);
     }
 }
 
 BOOST_AUTO_TEST_CASE(multiprecision_metadata_reads_back_at_its_own_precision)
 {
     DefaultPrecision(30);
-    algorithm::SolutionMetaData<complex_mp> m;
+    algorithm::PathMetaData<complex_mp> m;
     m.path_index = 7;
     m.precision_changed = true;
     m.time_of_first_prec_increase = complex_mp(
@@ -1225,7 +1225,7 @@ BOOST_AUTO_TEST_CASE(multiprecision_metadata_reads_back_at_its_own_precision)
     m.is_nonsolution = true;
 
     auto metadata_loaded =
-        records::SolutionMetaDataFromJson<complex_mp>(records::SolutionMetaDataToJson(m));
+        records::PathMetaDataFromJson<complex_mp>(records::PathMetaDataToJson(m));
     BOOST_CHECK(metadata_loaded == m);
     BOOST_CHECK_EQUAL(metadata_loaded.path_time_seconds, m.path_time_seconds);
     BOOST_CHECK_EQUAL(metadata_loaded.time_of_first_prec_increase.precision(), 60u);
@@ -1236,20 +1236,20 @@ BOOST_AUTO_TEST_CASE(multiprecision_metadata_reads_back_at_its_own_precision)
 
 BOOST_AUTO_TEST_CASE(metadata_without_a_cycle_number_reads_back_without_one)
 {
-    algorithm::SolutionMetaData<complex_dbl> m{};
+    algorithm::PathMetaData<complex_dbl> m{};
     m.path_index = 2;
     m.endgame_success_code = SuccessCode::SecurityMaxNormReached;
-    auto const object = records::EncodeSolutionMetaData(m);
+    auto const object = records::EncodePathMetaData(m);
     BOOST_REQUIRE(object.if_contains("cycle_number"));
     BOOST_CHECK(object.at("cycle_number").is_null());
     BOOST_CHECK(!object.if_contains("solution_index"));
-    auto const loaded = records::SolutionMetaDataFromJson<complex_dbl>(records::SolutionMetaDataToJson(m));
+    auto const loaded = records::PathMetaDataFromJson<complex_dbl>(records::PathMetaDataToJson(m));
     BOOST_CHECK(!loaded.cycle_number);
 }
 
 BOOST_AUTO_TEST_CASE(text_that_is_not_such_metadata_is_refused)
 {
-    algorithm::SolutionMetaData<complex_dbl> m;
+    algorithm::PathMetaData<complex_dbl> m;
     m.path_index = 1;
     m.time_of_first_prec_increase = complex_dbl(0.5, 0);
     m.condition_number = 4.5;
@@ -1259,7 +1259,7 @@ BOOST_AUTO_TEST_CASE(text_that_is_not_such_metadata_is_refused)
     m.accuracy_estimate_user_coords = 2.5e-13;
     m.cycle_number = 1;
     m.function_residual = 3.5e-16;
-    auto const object = records::EncodeSolutionMetaData(m);
+    auto const object = records::EncodePathMetaData(m);
 
     auto with = [&object](char const* key, boost::json::value value) {
         auto changed = object;
@@ -1272,18 +1272,18 @@ BOOST_AUTO_TEST_CASE(text_that_is_not_such_metadata_is_refused)
         return boost::json::serialize(changed);
     };
 
-    BOOST_CHECK_THROW(records::SolutionMetaDataFromJson<complex_dbl>("not json"), bertini::ParseError);
-    BOOST_CHECK_THROW(records::SolutionMetaDataFromJson<complex_dbl>(with("format", "b2meta/2")),
+    BOOST_CHECK_THROW(records::PathMetaDataFromJson<complex_dbl>("not json"), bertini::ParseError);
+    BOOST_CHECK_THROW(records::PathMetaDataFromJson<complex_dbl>(with("format", "b2meta/2")),
                       bertini::ParseError);
-    BOOST_CHECK_THROW(records::SolutionMetaDataFromJson<complex_mp>(boost::json::serialize(object)),
+    BOOST_CHECK_THROW(records::PathMetaDataFromJson<complex_mp>(boost::json::serialize(object)),
                       bertini::ParseError);
-    BOOST_CHECK_THROW(records::SolutionMetaDataFromJson<complex_dbl>(without("cycle_number")),
+    BOOST_CHECK_THROW(records::PathMetaDataFromJson<complex_dbl>(without("cycle_number")),
                       bertini::ParseError);
-    BOOST_CHECK_THROW(records::SolutionMetaDataFromJson<complex_dbl>(with("cycle_number", "two")),
+    BOOST_CHECK_THROW(records::PathMetaDataFromJson<complex_dbl>(with("cycle_number", "two")),
                       bertini::ParseError);
-    BOOST_CHECK_THROW(records::SolutionMetaDataFromJson<complex_dbl>(with("is_real", "yes")),
+    BOOST_CHECK_THROW(records::PathMetaDataFromJson<complex_dbl>(with("is_real", "yes")),
                       bertini::ParseError);
-    BOOST_CHECK_THROW(records::SolutionMetaDataFromJson<complex_dbl>(
+    BOOST_CHECK_THROW(records::PathMetaDataFromJson<complex_dbl>(
                           with("endgame_success_code", "Succeeded")),
                       bertini::ParseError);
 }

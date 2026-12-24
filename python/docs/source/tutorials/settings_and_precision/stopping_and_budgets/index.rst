@@ -62,7 +62,7 @@ as you would from any Python call, and the solver is left exactly as the stop fo
         pass
     solver.was_stopped_early()          # True
     solver.all_solutions()              # what finished, one entry per path
-    solver.solution_metadata()          # which paths succeeded, were stopped, or never began
+    solver.path_metadata()          # which paths succeeded, were stopped, or never began
     solver.solve()                      # resumes: finished paths recalled, the rest tracked
 
 Nothing is destroyed by the exception.  The paths that finished are readable, the paths that
@@ -104,7 +104,7 @@ have completed:
    solver.add_observer(trigger)
    solver.solve()
 
-   codes = [m.pre_endgame_success_code for m in solver.solution_metadata()]
+   codes = [m.pre_endgame_success_code for m in solver.path_metadata()]
    print('stopped early:', solver.was_stopped_early())
    print('never started:', solver.num_paths_never_started() == codes.count(pb.SuccessCode.NeverStarted))
    print('every path accounted for:',
@@ -169,7 +169,7 @@ system from here on is two quadrics with four well-separated roots, so four path
    solver.get_tracker().get_stepping().update(max_num_steps=5)
    solver.solve()
 
-   m = solver.solution_metadata()[0]
+   m = solver.path_metadata()[0]
    print(m.pre_endgame_success_code)
    print('steps taken:', m.num_successful_steps + m.num_failed_steps)
    print('stopped short of the start at t=1:', 0 < abs(m.final_time_used) < 1)
@@ -207,9 +207,9 @@ use you would pick something like "ten times your median path time".
    solver.update(max_path_wall_clock_duration=1e-9)
    solver.solve()
 
-   print({m.pre_endgame_success_code.name for m in solver.solution_metadata()})
+   print({m.pre_endgame_success_code.name for m in solver.path_metadata()})
    print('budget recorded with each path:',
-         all(m.wall_clock_limit_seconds == 1e-9 for m in solver.solution_metadata()))
+         all(m.wall_clock_limit_seconds == 1e-9 for m in solver.path_metadata()))
    print('stopped early:', solver.was_stopped_early())
 
 .. testoutput::
@@ -226,7 +226,7 @@ budget the same paths finish:
 
    solver.update(max_path_wall_clock_duration=3600)
    solver.solve()
-   print({m.endgame_success_code.name for m in solver.solution_metadata()})
+   print({m.endgame_success_code.name for m in solver.path_metadata()})
 
 .. testoutput::
 
@@ -309,7 +309,7 @@ The default, with the seed fixed so that every solve below is the same ask:
    more = solve_with(3600)                   # more patience: re-tracked, and they finish
    print('recalled', more.num_paths_recalled(),
          ' finished', sum(m.endgame_success_code == pb.SuccessCode.Success
-                          for m in more.solution_metadata()))
+                          for m in more.path_metadata()))
 
    again = solve_with(3600)                  # now they are completed paths: reused
    print('recalled', again.num_paths_recalled())

@@ -26,7 +26,7 @@ def _one_var_solver(build_function):
 
 
 def _tally(solver):
-    succ = [m for m in solver.solution_metadata() if int(m.endgame_success_code) == OK]
+    succ = [m for m in solver.path_metadata() if int(m.endgame_success_code) == OK]
     return {
         'success': len(succ),
         'finite': sum(1 for m in succ if m.is_finite),
@@ -39,7 +39,7 @@ def test_finite_real_nonsingular():
     solver = _one_var_solver(lambda x: x * x - 1)        # roots +/- 1
     solver.solve()
     assert _tally(solver) == {'success': 2, 'finite': 2, 'real': 2, 'singular': 0}
-    assert all(m.multiplicity == 1 for m in solver.solution_metadata()
+    assert all(m.multiplicity == 1 for m in solver.path_metadata()
                if int(m.endgame_success_code) == OK)
 
 
@@ -50,7 +50,7 @@ def test_an_abandoned_path_says_where_it_got_to():
     solver.get_tracker().get_stepping().update(max_num_steps=3)
     solver.solve()
 
-    metas = solver.solution_metadata()
+    metas = solver.path_metadata()
     assert len(metas) == 2
     for m in metas:
         assert m.pre_endgame_success_code == pb.SuccessCode.MaxNumStepsTaken
@@ -63,7 +63,7 @@ def test_an_abandoned_path_says_where_it_got_to():
 def test_a_successful_path_has_no_latest_path_point_but_a_step_tally():
     solver = _one_var_solver(lambda x: x * x - 1)
     solver.solve()
-    for m in solver.solution_metadata():
+    for m in solver.path_metadata():
         assert int(m.endgame_success_code) == OK
         assert len(m.latest_path_point) == 0                   # its endpoint is the solution itself
         assert m.num_successful_steps > 0
@@ -80,7 +80,7 @@ def test_finite_complex_not_real():
 def test_singular_double_root():
     solver = _one_var_solver(lambda x: x * x)            # double root at 0
     solver.solve()
-    succ = [m for m in solver.solution_metadata() if int(m.endgame_success_code) == OK]
+    succ = [m for m in solver.path_metadata() if int(m.endgame_success_code) == OK]
     assert len(succ) >= 1
     assert all(m.is_finite for m in succ)
     assert all(m.is_singular for m in succ)             # multiple and/or ill-conditioned
@@ -92,7 +92,7 @@ def test_singular_values_are_the_spectrum_behind_condition_number():
     solver = _one_var_solver(lambda x: x * x - 1)        # two simple roots
     solver.solve()
     seen = 0
-    for m in solver.solution_metadata():
+    for m in solver.path_metadata():
         if int(m.endgame_success_code) != OK:
             continue
         seen += 1
@@ -105,7 +105,7 @@ def test_singular_values_are_the_spectrum_behind_condition_number():
 
     double = _one_var_solver(lambda x: (x - 1) * (x - 1))   # a double root: the smallest singular value collapses
     double.solve()
-    collapsed = [m for m in double.solution_metadata()
+    collapsed = [m for m in double.path_metadata()
                  if int(m.endgame_success_code) == OK and m.singular_values[1] < 1e-3 * m.singular_values[0]]
     assert collapsed
 
@@ -225,7 +225,7 @@ def test_every_path_carries_the_endgames_last_samples(endgame, mptype):
 
     serial, threaded = solve(1), solve(3)
     ends = serial.all_solutions(user_coords=False)
-    for m, other, end in zip(serial.solution_metadata(), threaded.solution_metadata(), ends):
+    for m, other, end in zip(serial.path_metadata(), threaded.path_metadata(), ends):
         times = [abs(complex(t)) for t in m.endgame_sample_times]
         assert len(times) == len(m.endgame_samples) >= 2
         assert times == sorted(times, reverse=True) and times[-1] > 0

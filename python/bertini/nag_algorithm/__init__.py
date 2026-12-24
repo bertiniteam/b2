@@ -235,12 +235,12 @@ for _ws_name in dir(_pybnalag):
 # --- to_dataframe: a ZeroDim solve as a pandas DataFrame -- the "database of solutions" ---
 #
 # One ROW per solution (per tracked path), columns = the coordinates (x0, x1, ...) followed by
-# every field of the per-solution metadata.  Once it is a DataFrame, every category and its
+# every field of the per-path metadata.  Once it is a DataFrame, every category and its
 # metadata is a one-line filter -- df[df.is_finite], df[df.is_real & ~df.is_singular],
 # df[~df.is_finite] (at infinity) -- which is what the point/category accessors give you ad hoc.
 #
 # pandas is an OPTIONAL dependency (mirrors meta_observer's collector-as-DataFrame): the point
-# accessors (all_solutions / finite_solutions / solution_metadata / ...) are the no-pandas path;
+# accessors (all_solutions / finite_solutions / path_metadata / ...) are the no-pandas path;
 # to_dataframe raises a helpful ImportError if pandas is missing.
 
 #: Every field of a path's metadata, in a fixed order: the columns of ``to_dataframe``, and the
@@ -267,7 +267,7 @@ def _zerodim_to_dataframe(self, *, user_coords=True, omit_infinite=True, merge_m
     """The solve as a pandas DataFrame -- one row per solution, the "database of solutions".
 
     Columns are ``solution`` -- the whole solution point, kept in a single cell -- then every
-    per-solution metadata field (``is_finite``, ``is_real``, ``is_singular``, ``multiplicity``,
+    per-path metadata field (``is_finite``, ``is_real``, ``is_singular``, ``multiplicity``,
     ``condition_number``, ``endgame_success_code``, ``max_precision_used``, ...), and finally ``system``,
     a reference to the (target) system these solutions satisfy (so rows accumulated from several
     solves stay identifiable).  Each category is then a one-line filter, e.g.
@@ -309,7 +309,7 @@ def _zerodim_to_dataframe(self, *, user_coords=True, omit_infinite=True, merge_m
     Notes
     -----
     ``pandas`` is an optional dependency; this raises :class:`ImportError` if it is absent.  The
-    point accessors -- :meth:`all_solutions`, :meth:`finite_solutions`, :meth:`solution_metadata`
+    point accessors -- :meth:`all_solutions`, :meth:`finite_solutions`, :meth:`path_metadata`
     -- are the no-pandas path.
     """
     try:
@@ -318,11 +318,11 @@ def _zerodim_to_dataframe(self, *, user_coords=True, omit_infinite=True, merge_m
         raise ImportError(
             "ZeroDim.to_dataframe() needs the optional 'pandas' dependency (install it, e.g. "
             "`pip install pandas`).  Without pandas, use the point accessors instead: "
-            "all_solutions(), finite_solutions(), solution_metadata()."
+            "all_solutions(), finite_solutions(), path_metadata()."
         ) from e
 
     points = self.all_solutions(user_coords)
-    metadata = self.solution_metadata()
+    metadata = self.path_metadata()
     system = self.target_system()       # the system these solutions satisfy (one shared reference)
     rows = []
     for i in range(min(len(points), len(metadata))):
@@ -389,7 +389,7 @@ def _make_group_getter(native):
         sysm = self.target_system()
         # all_solutions() holds an empty placeholder for a path that reached no endpoint (at
         # infinity, or failed); there is nothing to project, and it stays empty so the list
-        # keeps one entry per path, aligned with solution_metadata()
+        # keeps one entry per path, aligned with path_metadata()
         return [sysm.coordinates_of(p, group) if len(p) else p for p in points]
     getter.__name__ = getattr(native, '__name__', 'solutions')
     getter.__doc__ = (getattr(native, '__doc__', '') or '') + (
@@ -504,7 +504,7 @@ def _solver_repr(self):
     """
     label = _describe_solver_class(type(self).__name__)
     try:
-        md = self.solution_metadata()
+        md = self.path_metadata()
     except Exception:
         return '<{}>'.format(label)
     if not len(md):
@@ -740,7 +740,7 @@ class _HomotopySolverHolder:
 
     The underlying solver keeps *references* to the homotopy, the target system, and the start
     system, so this holder retains all three to keep them alive, and forwards every attribute
-    and method (``solve``, ``all_solutions``, ``solution_metadata``, ``get_tracker``, ...) to the
+    and method (``solve``, ``all_solutions``, ``path_metadata``, ``get_tracker``, ...) to the
     wrapped solver.
     """
 
@@ -1305,7 +1305,7 @@ def parameter_sweep(make_system, generic_parameters, target_parameters,
     -------
     list, one entry per ``target_parameters``: the solved :class:`ZeroDim` solvers, or -- if
     ``collect`` is given -- the ``collect(solver)`` values.  A solver exposes ``.all_solutions()``,
-    ``.solution_metadata()`` and ``.to_dataframe()`` (let the solver do the real/finite
+    ``.path_metadata()`` and ``.to_dataframe()`` (let the solver do the real/finite
     classification -- don't redo it by hand).
 
     Examples

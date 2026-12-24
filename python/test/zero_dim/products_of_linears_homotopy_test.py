@@ -86,7 +86,7 @@ def test_metadata_splits_real_and_complex():
     solver = nag_algorithm.user_homotopy(b, _start_points())
     solver.solve()
 
-    md = solver.solution_metadata()
+    md = solver.path_metadata()
     assert len(md) == 4
     assert all(m.is_finite for m in md)
     assert not any(m.is_singular for m in md)

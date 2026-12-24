@@ -597,7 +597,7 @@ struct PathByPath
     using ZD = bertini::algorithm::ZeroDimSolver<bertini::tracking::AMPTracker, EndgameT,
                                                  bertini::System>;
     std::vector<bertini::Vec<bertini::complex_mp>> endpoints;
-    std::vector<bertini::algorithm::SolutionMetaData<bertini::complex_mp>> metadata;
+    std::vector<bertini::algorithm::PathMetaData<bertini::complex_mp>> metadata;
 
     explicit PathByPath(unsigned num_threads)
     {
@@ -610,7 +610,7 @@ struct PathByPath
         zd.Set(cfg);
         zd.Solve();
         endpoints = zd.SolutionsInternalCoords();
-        metadata = zd.SolutionMetadata();
+        metadata = zd.PathMetadata();
     }
 };
 
@@ -710,7 +710,7 @@ void CheckMaxPrecisionUsedCoversEveryTrack()
         auto watch = zd.template ObservePaths<TrackerPrecisionWatch>("watch");
         zd.Solve();
 
-        auto const& md = zd.SolutionMetadata();
+        auto const& md = zd.PathMetadata();
         bool some_path_raised_precision = false;
         for (std::size_t i = 0; i < md.size(); ++i)
         {
@@ -817,14 +817,14 @@ BOOST_AUTO_TEST_CASE(a_numerical_error_fails_its_path_alone)
         SetUp(zd, num_threads);
         SetGlobalSeed(7);
         zd.Solve();
-        auto const undisturbed = zd.SolutionMetadata();
+        auto const undisturbed = zd.PathMetadata();
         auto const undisturbed_points = zd.SolutionsInternalCoords();
 
         FailPath(zd, 3, std::overflow_error("too big"));
         BOOST_CHECK_NO_THROW(zd.Solve());
         BOOST_CHECK(!zd.WasStoppedEarly());
 
-        auto const& md = zd.SolutionMetadata();
+        auto const& md = zd.PathMetadata();
         BOOST_REQUIRE_EQUAL(md.size(), 9u);
         for (std::size_t i = 0; i < md.size(); ++i)
         {
@@ -867,7 +867,7 @@ BOOST_AUTO_TEST_CASE(any_other_error_reaches_the_caller_and_finished_paths_are_k
         BOOST_CHECK_EQUAL(caught, 3);
         BOOST_CHECK(zd.WasStoppedEarly());
 
-        auto const& md = zd.SolutionMetadata();
+        auto const& md = zd.PathMetadata();
         for (std::size_t i = 0; i < 3; ++i)
         {
             BOOST_CHECK(md[i].endgame_success_code == SuccessCode::Success);

@@ -748,7 +748,7 @@ def test_chained_deficient_target_paths_never_junk_success(tmp_path):
     d = str(tmp_path / 'records')
     r1 = pb.solve(A, seed=42, directory=d)
     r2 = pb.solve(B, homotopy=straight_line_homotopy(B, A), start=r1, seed=42, directory=d)
-    for m in r2.solver.solution_metadata():
+    for m in r2.solver.path_metadata():
         # a path recorded successful must actually sit on a root
         assert float(m.function_residual) < 1e-6
 
@@ -887,10 +887,10 @@ def test_retrack_leaves_the_session_and_the_directory_alone(ambient_records):
 
 
 def test_the_endgames_samples_are_recorded_and_recalled(ambient_records):
-    first = pb.solve(circle_line(), seed=42).solver.solution_metadata()
+    first = pb.solve(circle_line(), seed=42).solver.path_metadata()
     again = pb.solve(circle_line(), seed=42)
     assert again.num_recalled == 2
-    for a, b in zip(first, again.solver.solution_metadata()):
+    for a, b in zip(first, again.solver.path_metadata()):
         assert len(a.endgame_samples) >= 2
         assert a.endgame_sample_times == b.endgame_sample_times
         assert all((np.asarray(p) == np.asarray(q)).all()

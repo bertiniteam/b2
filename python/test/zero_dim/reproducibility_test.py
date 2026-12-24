@@ -56,7 +56,7 @@ def _path_by_path(endgame, num_threads):
     solver.set_config(cfg)
     solver.solve()
     out = []
-    for point, md in zip(solver.all_solutions(), solver.solution_metadata()):
+    for point, md in zip(solver.all_solutions(), solver.path_metadata()):
         out.append(([repr(c) for c in point],
                     {f: repr(getattr(md, f)) for f in _FIELDS}))
     return out

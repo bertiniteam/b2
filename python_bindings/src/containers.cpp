@@ -156,13 +156,13 @@ void ExportContainers()
     .def(ListVisitor<T8>())
     ;
 
-    using T9 = std::vector<bertini::algorithm::SolutionMetaData<complex_dbl>>;
-    class_< T9 >("ListOfSolutionMetaData_DoublePrec")
+    using T9 = std::vector<bertini::algorithm::PathMetaData<complex_dbl>>;
+    class_< T9 >("ListOfPathMetaData_DoublePrec")
     .def(ListVisitor<T9>())
     ;
 
-    using T10 = std::vector<bertini::algorithm::SolutionMetaData<complex_mp>>;
-    class_< T10 >("ListOfSolutionMetaData_MultiPrec")
+    using T10 = std::vector<bertini::algorithm::PathMetaData<complex_mp>>;
+    class_< T10 >("ListOfPathMetaData_MultiPrec")
     .def(ListVisitor<T10>())
     ;
 

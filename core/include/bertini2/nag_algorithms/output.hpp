@@ -89,7 +89,7 @@ struct Classic <HomotopySolver<A,B,C>>
         for (decltype(s.size()) ii{0}; ii<n; ++ii)
         {
             // only successful endgames have a final approximation to report
-            if (zd.SolutionMetadata()[ii].endgame_success_code != SuccessCode::Success)
+            if (zd.PathMetadata()[ii].endgame_success_code != SuccessCode::Success)
                 continue;
 
             EndPointMDFull(ii, out, zd);
@@ -114,7 +114,7 @@ struct Classic <HomotopySolver<A,B,C>>
         for (decltype(zd.SolutionsInternalCoords().size()) ii{0}; ii<n; ++ii)
         {
             // only successful endgames have a final approximation to report
-            if (zd.SolutionMetadata()[ii].endgame_success_code != SuccessCode::Success)
+            if (zd.PathMetadata()[ii].endgame_success_code != SuccessCode::Success)
                 continue;
             EndPointMDRaw(ii,out,zd,"\n\n");
         }
@@ -169,7 +169,7 @@ struct Classic <HomotopySolver<A,B,C>>
     template <typename OutT>
     static void RawSolutions(OutT & out, ZDT const& zd)
     {
-        auto const& md   = zd.SolutionMetadata();
+        auto const& md   = zd.PathMetadata();
         auto const& sols = zd.SolutionsUserCoords();
         const auto m = std::min(md.size(), sols.size());
 
@@ -274,7 +274,7 @@ struct Classic <HomotopySolver<A,B,C>>
     static
     void EndPointMDFull(IndexT const& ind, OutT & out, ZDT const& zd, std::string const& additional = "\n")
     {
-        const auto& data = zd.SolutionMetadata()[ind];
+        const auto& data = zd.PathMetadata()[ind];
         // Bertini 1's main_data gives a path number and then a solution number.  b2 stores every
         // result at its path's index, so the two are the same, and the path index is written twice.
         out << data.path_index << '\n'
@@ -302,7 +302,7 @@ struct Classic <HomotopySolver<A,B,C>>
     void EndPointMDRaw(IndexT const& ind, OutT & out, ZDT const& zd, std::string const& additional = "\n")
     {
         const auto& pt = zd.SolutionsInternalCoords()[ind];
-        const auto& data = zd.SolutionMetadata()[ind];
+        const auto& data = zd.PathMetadata()[ind];
         out << data.path_index << '\n'
             << Precision(pt) << '\n';
         EndPoint(ind, out, zd);
@@ -342,7 +342,7 @@ struct NonsingularSolutions
         SampCont<BCT> solns;
 
         const auto& s = alg.SolutionsUserCoords();
-        const auto& m = alg.SolutionMetadata();
+        const auto& m = alg.PathMetadata();
         const auto n = s.size();
         for (decltype(s.size()) ii{0}; ii<n; ++ii)
         {

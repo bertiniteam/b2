@@ -160,7 +160,7 @@ def test_group_projection_keeps_placeholders_for_paths_without_an_endpoint():
     x, y = pb.variables(['x', 'y'])
     sys, solver = _solve([x * x - 1, x * y - 1], [[x, y]])
     full = solver.all_solutions()
-    md = solver.solution_metadata()
+    md = solver.path_metadata()
     assert len(full) == 4
     assert sum(1 for m in md if m.is_finite) == 2
     g0 = solver.all_solutions(group=0)

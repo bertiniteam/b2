@@ -65,7 +65,7 @@ def recovered_eigenvalues(solver):
     whose endgame succeeded and that the library calls finite (is_finite) -- no hand-rolled cutoff.
     """
     sols = solver.all_solutions()
-    md = solver.solution_metadata()
+    md = solver.path_metadata()
     return [
         complex(sols[i][len(sols[i]) - 1]).real
         for i in range(len(sols))

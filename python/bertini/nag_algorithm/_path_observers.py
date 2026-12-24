@@ -249,8 +249,8 @@ class Path:
 
     @property
     def metadata(self):
-        """The path's metadata, as in ``solver.solution_metadata()``."""
-        return self._solver.solution_metadata()[self.index]
+        """The path's metadata, as in ``solver.path_metadata()``."""
+        return self._solver.path_metadata()[self.index]
 
     @property
     def was_tracked(self):

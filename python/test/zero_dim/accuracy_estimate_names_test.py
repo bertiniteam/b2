@@ -27,7 +27,7 @@ def _solve(scale, endgame='powerseries', seed=1):
     solver = ZeroDimSolver(system, endgame=endgame)
     solver.update(max_norm=1e8)          # the roots are finite; keep the security ceiling above them
     solver.solve(show_progress=False)
-    metadata = list(solver.solution_metadata())
+    metadata = list(solver.path_metadata())
     assert [str(m.endgame_success_code) for m in metadata] == ['Success', 'Success']
     return solver, metadata
 

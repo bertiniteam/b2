@@ -86,7 +86,7 @@ def _ctrl_c():
 
 def _stopped_taxonomy(solver):
     """Count the kinds of path a stopped solve can leave behind."""
-    codes = [m.pre_endgame_success_code for m in solver.solution_metadata()]
+    codes = [m.pre_endgame_success_code for m in solver.path_metadata()]
     return {
         'never_started': sum(c == pb.SuccessCode.NeverStarted for c in codes),
         'terminated':    sum(c == pb.SuccessCode.ExternallyTerminated for c in codes),
@@ -159,7 +159,7 @@ def test_being_stopped_once_is_not_sticky():
     assert not solver.was_stopped_early()
     assert solver.num_paths_never_started() == 0
     assert all(m.pre_endgame_success_code == pb.SuccessCode.Success
-               for m in solver.solution_metadata())
+               for m in solver.path_metadata())
 
 
 def test_a_stale_request_does_not_stop_the_next_solve():

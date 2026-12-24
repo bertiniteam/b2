@@ -14,8 +14,8 @@ import bertini as pb
 from bertini import ZeroDimSolver
 from bertini.nag_algorithm import PATH_METADATA_FIELDS
 
-METADATA_CLASSES = (pb.nag_algorithm.SolutionMetaDataDoublePrec,
-                    pb.nag_algorithm.SolutionMetaDataMultiPrec)
+METADATA_CLASSES = (pb.nag_algorithm.PathMetaDataDoublePrec,
+                    pb.nag_algorithm.PathMetaDataMultiPrec)
 
 
 def _readable_fields(cls):
@@ -68,7 +68,7 @@ def _solve_with_paths_to_infinity(endgame):
 def test_a_path_has_a_cycle_number_exactly_when_its_endgame_succeeded(endgame):
     solver = _solve_with_paths_to_infinity(endgame)
     with_one = without = 0
-    for m in solver.solution_metadata():
+    for m in solver.path_metadata():
         if m.endgame_success_code == pb.SuccessCode.Success:
             assert isinstance(m.cycle_number, int) and m.cycle_number >= 1, m.path_index
             with_one += 1
@@ -81,13 +81,13 @@ def test_a_path_has_a_cycle_number_exactly_when_its_endgame_succeeded(endgame):
 def test_no_cycle_number_survives_json_and_pickling():
     import pickle
     solver = _solve_with_paths_to_infinity('cauchy')
-    m = next(m for m in solver.solution_metadata() if m.cycle_number is None)
+    m = next(m for m in solver.path_metadata() if m.cycle_number is None)
     assert type(m).from_json(m.to_json()).cycle_number is None
     assert pickle.loads(pickle.dumps(m)).cycle_number is None
 
 
 def test_the_cycle_number_can_be_set_and_cleared():
-    m = pb.nag_algorithm.SolutionMetaDataDoublePrec()
+    m = pb.nag_algorithm.PathMetaDataDoublePrec()
     assert m.cycle_number is None
     m.cycle_number = 3
     assert m.cycle_number == 3
@@ -95,9 +95,18 @@ def test_the_cycle_number_can_be_set_and_cleared():
     assert m.cycle_number is None
 
 
+def test_the_metadata_is_named_for_paths():
+    """b2#540: it describes every path, the ones that reached no solution among them."""
+    solver = _solve_with_paths_to_infinity('cauchy')
+    assert not hasattr(solver, 'solution_metadata')
+    metadata = solver.path_metadata()
+    assert len(metadata) == len(solver.paths) == len(solver.all_solutions())
+    assert type(metadata[0]).__name__ == 'PathMetaDataDoublePrec'
+
+
 def test_a_paths_index_is_its_endpoints_position_among_all_solutions():
     solver = _solve_with_paths_to_infinity('cauchy')
-    for k, m in enumerate(solver.solution_metadata()):
+    for k, m in enumerate(solver.path_metadata()):
         assert m.path_index == k
         assert solver.paths[k].metadata.path_index == k
 

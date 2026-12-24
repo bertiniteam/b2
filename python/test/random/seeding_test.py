@@ -171,7 +171,7 @@ def test_seed_zero_reproduces_a_solve_path_by_path(num_threads, monkeypatch):
         solver.solve()
         trials.append([([repr(c) for c in point], int(md.num_successful_steps),
                         int(md.num_failed_steps), bool(md.is_finite))
-                       for point, md in zip(solver.all_solutions(), solver.solution_metadata())])
+                       for point, md in zip(solver.all_solutions(), solver.path_metadata())])
     assert trials[0] == trials[1] == trials[2]
 
 

@@ -130,7 +130,7 @@ have to know the report exists:
 
 .. code-block:: python
 
-    for point, meta in zip(solver.all_solutions(), solver.solution_metadata()):
+    for point, meta in zip(solver.all_solutions(), solver.path_metadata()):
         if meta.crossing_unresolved:
             ...   # this endpoint is one the solver could not vouch for
 

@@ -110,7 +110,7 @@ def test_each_path_is_heard_the_same_on_any_number_of_threads(endgame, monkeypat
 
 
 @pytest.mark.parametrize('num_threads', THREADS)
-def test_a_path_has_its_solution_metadata_and_observers(num_threads, monkeypatch):
+def test_a_path_has_its_path_metadata_and_observers(num_threads, monkeypatch):
     solver = _solver(num_threads, monkeypatch)
     solver.observe_paths(_step_recorder(solver), name='steps')
     assert len(solver.paths) == 0       # nothing is solved yet
@@ -118,7 +118,7 @@ def test_a_path_has_its_solution_metadata_and_observers(num_threads, monkeypatch
 
     paths = solver.paths
     assert len(paths) == 24
-    solutions, metadata = solver.all_solutions(), solver.solution_metadata()
+    solutions, metadata = solver.all_solutions(), solver.path_metadata()
     for path in paths:
         assert np.array_equal(path.solution, solutions[path.index])
         assert path.metadata.path_index == path.index
