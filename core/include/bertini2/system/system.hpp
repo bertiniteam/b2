@@ -2389,7 +2389,7 @@ namespace bertini {
         void CoerceBlockOutputPrecision(Eigen::MatrixBase<Derived>& result) const
         {
             using Scalar = typename Derived::Scalar;
-            if constexpr (CarriesPrecision<Scalar>::value)
+            if constexpr (IsVariablePrecision<Scalar>::value)
             {
                 using bertini::Precision;
                 // the working precision IS the staged point's -- derived, not stored (ADR-0057).
@@ -2411,7 +2411,7 @@ namespace bertini {
         template <typename T, typename Work>
         void AtStagedPrecision(Work&& work) const
         {
-            if constexpr (!CarriesPrecision<T>::value)
+            if constexpr (!IsVariablePrecision<T>::value)
                 work();
             else
             {

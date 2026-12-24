@@ -463,7 +463,7 @@ private:
     template <typename T>
     void SyncPrecision(Vec<T> const& vars) const
     {
-        if constexpr (CarriesPrecision<T>::value)
+        if constexpr (IsVariablePrecision<T>::value)
         {
             if (vars.size() > 0)
             {
@@ -484,7 +484,7 @@ private:
     T Zero() const
     {
         T z(0);
-        if constexpr (CarriesPrecision<T>::value) z.precision(precision_);
+        if constexpr (IsVariablePrecision<T>::value) z.precision(precision_);
         return z;
     }
 
@@ -507,7 +507,7 @@ private:
     T HPower(size_t i, size_t j, Vec<T> const& vars) const
     {
         T w(1);
-        if constexpr (CarriesPrecision<T>::value) w.precision(precision_);
+        if constexpr (IsVariablePrecision<T>::value) w.precision(precision_);
         if (!homogenized_)
             return w;
         for (size_t g = 0; g < num_groups_; ++g)
@@ -526,7 +526,7 @@ private:
     {
         const int eg = Deficit(i, j, g);
         T d(eg);
-        if constexpr (CarriesPrecision<T>::value) d.precision(precision_);
+        if constexpr (IsVariablePrecision<T>::value) d.precision(precision_);
         d *= IntPow<T>(vars(hom_var_index_[g]), eg - 1);
         for (size_t g2 = 0; g2 < num_groups_; ++g2)
         {
@@ -545,7 +545,7 @@ private:
     static T IntPow(T const& base, int e)
     {
         T result(1);
-        if constexpr (CarriesPrecision<T>::value) result.precision(bertini::Precision(base));
+        if constexpr (IsVariablePrecision<T>::value) result.precision(bertini::Precision(base));
         for (int k = 0; k < e; ++k)
             result *= base;
         return result;
@@ -605,7 +605,7 @@ private:
             for (Eigen::Index c = 0; c < M.cols(); ++c)
             {
                 w(r, c) = T(M(r, c));
-                if constexpr (CarriesPrecision<T>::value)
+                if constexpr (IsVariablePrecision<T>::value)
                     w(r, c).precision(precision_);
             }
     }

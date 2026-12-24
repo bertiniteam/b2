@@ -470,7 +470,7 @@ namespace bertini{
         // temporary takes the thread's precision too, and the interval constants are produced at it.
         // The thread's precision is put back when the evaluation returns (#572): an evaluation at
         // the precision of the point it is handed is not a request to change the caller's.
-        const ThreadPrecisionWhileEvaluating<CarriesPrecision<NumT>::value> precision_while_evaluating(mem.precision_);
+        const ThreadPrecisionWhileEvaluating<IsVariablePrecision<NumT>::value> precision_while_evaluating(mem.precision_);
 
         // Re-tag a freshly written complex slot to the working precision.  Boost.Multiprecision has a
         // bug in mixed mpfr_float/mpc_complex expression templates: `real_mp / complex_mp` computes the
