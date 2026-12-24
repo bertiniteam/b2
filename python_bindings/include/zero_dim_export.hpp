@@ -80,9 +80,23 @@ void ExposeSolutionMetaData(std::string const& class_name){
     using MDT = SolutionMetaData<NumT>;
     class_<MDT>(class_name.c_str(),init<>())
     .def_readwrite("path_index",&MDT::path_index,
-        "Index of the start path that produced this solution.")
-    .def_readwrite("solution_index",&MDT::solution_index,
-        "Index of this solution in the solution list.")
+        "The path's index: the position of its start point, and of its endpoint in "
+        "all_solutions().  The filtered lists (solutions(), finite_solutions(), ...) hold fewer "
+        "points, so the index means nothing in them; find a point's metadata with metadata_for.")
+    // RETIRED, loudly, like accuracy_estimate below: it was always equal to path_index, and its
+    // name invited indexing solutions() with it, which picks the wrong root (b2#543).
+    .add_property("solution_index",
+        +[](MDT const&) -> std::size_t
+        {
+            PyErr_SetString(PyExc_RuntimeError,
+                "SolutionMetaData.solution_index was retired in bertini 5.0.  It always equaled "
+                "path_index, which is the position of the path's endpoint in all_solutions(); it "
+                "was never a position in solutions() or the other filtered lists.  Read "
+                "path_index, or use solver.paths[i].solution.");
+            boost::python::throw_error_already_set();
+            return 0;
+        },
+        "Retired in 5.0: read path_index.")
     .def_readwrite("precision_changed",&MDT::precision_changed,
         "Whether precision was increased while tracking this path (adaptive precision only).")
     .def_readwrite("time_of_first_prec_increase",&MDT::time_of_first_prec_increase,
@@ -180,8 +194,32 @@ void ExposeSolutionMetaData(std::string const& class_name){
             return 0.0;
         },
         "Retired in 4.0: read accuracy_estimate_internal_coords or accuracy_estimate_user_coords.")
-    .def_readwrite("cycle_num",&MDT::cycle_num,
-        "The cycle number used by the endgame's extrapolation.")
+    .add_property("cycle_number",
+        +[](MDT const& m) -> boost::python::object
+        {
+            return m.cycle_number ? boost::python::object(*m.cycle_number) : boost::python::object();
+        },
+        +[](MDT& m, boost::python::object const& value)
+        {
+            if (value.is_none())
+                m.cycle_number = std::nullopt;
+            else
+                m.cycle_number = boost::python::extract<unsigned>(value)();
+        },
+        "The cycle number the endgame estimated at the endpoint: the c for which the path near "
+        "its end is a power series in t^(1/c), at least 1.  None when the endgame did not succeed, "
+        "so that it estimated none.")
+    // RETIRED, loudly: it read 0 for a path with no cycle number, which is not a cycle number (b2#536).
+    .add_property("cycle_num",
+        +[](MDT const&) -> unsigned
+        {
+            PyErr_SetString(PyExc_RuntimeError,
+                "SolutionMetaData.cycle_num was retired in bertini 5.0.  Read cycle_number, "
+                "which is None (not 0) for a path whose endgame estimated no cycle number.");
+            boost::python::throw_error_already_set();
+            return 0;
+        },
+        "Retired in 5.0: read cycle_number.")
     .def_readwrite("precision_digits",&MDT::precision_digits,
         "The working precision (in digits) the endgame finished this solution in.  For an adaptive "
         "solve, this is DoublePrecision (~16) for a path that stayed in the hardware-double fast lane, "

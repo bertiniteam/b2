@@ -1259,11 +1259,11 @@ static CuspOutcome SolveCusp(int c, bertini::mpq_rational const& root, Configure
     for (std::size_t ii = 0; ii < points.size(); ++ii)
     {
         auto const& m = solver.SolutionMetadata()[ii];
-        if (m.endgame_success_code != SuccessCode::Success || m.cycle_num != static_cast<unsigned>(c))
+        if (m.endgame_success_code != SuccessCode::Success || m.cycle_number != static_cast<unsigned>(c))
         {
             std::ostringstream miss;
             miss << " [path " << ii << ": " << m.pre_endgame_success_code << "/" << m.endgame_success_code
-                 << ", cycle number " << m.cycle_num << ", t " << m.final_time_used
+                 << ", cycle number " << m.cycle_number.value_or(0) << ", t " << m.final_time_used
                  << ", precision " << m.max_precision_used << "]";
             out.misses += miss.str();
         }
@@ -1273,7 +1273,7 @@ static CuspOutcome SolveCusp(int c, bertini::mpq_rational const& root, Configure
             ++out.other;
         else
         {
-            ++(m.cycle_num == static_cast<unsigned>(c) ? out.right : out.wrong_cycle);
+            ++(m.cycle_number == static_cast<unsigned>(c) ? out.right : out.wrong_cycle);
             out.worst_error = std::max(out.worst_error, std::abs(complex_dbl(points[ii](0)) - exact));
         }
     }
@@ -2487,6 +2487,58 @@ BOOST_AUTO_TEST_CASE(finite_real_nonsingular)
     for (auto const& m : zd.SolutionMetadata())
         if (m.endgame_success_code == SuccessCode::Success)
             BOOST_CHECK_EQUAL(m.multiplicity, 1);
+}
+
+
+// b2#536: a path has a cycle number exactly when its endgame succeeded, and it is at least 1.  A
+// double root at (1, 1), a simple one at (-2, -1/2), and three paths to infinity, so that both
+// kinds of path occur.
+template <template <typename> class EndgameOf>
+void CheckCycleNumbersExactlyWhereTheEndgameSucceeded()
+{
+    using namespace bertini;
+    SetGlobalSeed(7);
+    System sys;
+    auto x = Variable::Make("x");
+    auto y = Variable::Make("y");
+    sys.AddVariableGroup(VariableGroup{x, y});
+    sys.AddFunction(pow(x - 1, 2) * (x + 2));
+    sys.AddFunction(x * y - 1);
+
+    auto zd = algorithm::ZeroDimSolver<TrackerT, EndgameOf<TrackerT>, decltype(sys)>(sys);
+    zd.DefaultSetup();
+    zd.Solve();
+
+    int with = 0, without = 0;
+    for (auto const& m : zd.SolutionMetadata())
+    {
+        bool const succeeded = m.endgame_success_code == SuccessCode::Success;
+        BOOST_CHECK_MESSAGE(m.cycle_number.has_value() == succeeded,
+            "path " << m.path_index << " ended " << m.endgame_success_code << " and "
+            << (m.cycle_number ? "has" : "has no") << " cycle number");
+        if (m.cycle_number)
+        {
+            BOOST_CHECK_GE(*m.cycle_number, 1u);
+            ++with;
+        }
+        else
+            ++without;
+    }
+    BOOST_CHECK_GT(with, 0);
+    BOOST_CHECK_GT(without, 0);
+}
+
+template <typename T> using CauchyOf = typename bertini::endgame::EndgameSelector<T>::Cauchy;
+template <typename T> using PowerSeriesOf = typename bertini::endgame::EndgameSelector<T>::PSEG;
+
+BOOST_AUTO_TEST_CASE(a_path_has_a_cycle_number_exactly_when_its_cauchy_endgame_succeeded)
+{
+    CheckCycleNumbersExactlyWhereTheEndgameSucceeded<CauchyOf>();
+}
+
+BOOST_AUTO_TEST_CASE(a_path_has_a_cycle_number_exactly_when_its_power_series_endgame_succeeded)
+{
+    CheckCycleNumbersExactlyWhereTheEndgameSucceeded<PowerSeriesOf>();
 }
 
 

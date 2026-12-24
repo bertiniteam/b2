@@ -8,11 +8,11 @@ import pytest
 import bertini as pb
 from bertini import ZeroDimSolver
 
-FIELDS = ('path_index', 'solution_index', 'precision_changed', 'time_of_first_prec_increase',
+FIELDS = ('path_index', 'precision_changed', 'time_of_first_prec_increase',
           'max_precision_used', 'path_time_seconds', 'num_successful_steps', 'num_failed_steps',
           'wall_clock_limit_seconds', 'pre_endgame_success_code', 'condition_number',
           'newton_residual', 'final_time_used', 'accuracy_estimate_internal_coords',
-          'accuracy_estimate_user_coords', 'cycle_num', 'precision_digits', 'accuracy_digits',
+          'accuracy_estimate_user_coords', 'cycle_number', 'precision_digits', 'accuracy_digits',
           'endgame_success_code', 'function_residual', 'multiplicity',
           'multiplicity_representative', 'is_real', 'is_finite', 'is_singular',
           'crossing_unresolved', 'is_nonsolution')

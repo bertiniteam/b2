@@ -173,7 +173,7 @@ def test_an_events_data_can_be_read(mptype, endgame):
             continue
         assert eg.sample_times == sorted(eg.sample_times, reverse=True)     # toward the target time
         assert eg.cycle_numbers and all(c >= 1 for c in eg.cycle_numbers)
-        assert eg.cycle_numbers[-1] == path.metadata.cycle_num
+        assert eg.cycle_numbers[-1] == path.metadata.cycle_number
         # what the endgame converged to is the path's endpoint, before it is put in your coordinates
         internal = np.array([complex(v) for v in solver.all_solutions(user_coords=False)[path.index]])
         assert np.allclose(eg.converged_to, internal)

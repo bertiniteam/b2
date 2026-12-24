@@ -278,7 +278,10 @@ boost::json::object EncodeFullPathResult(parallel::FullPathResult<ComplexT> cons
     out["final_time_used"] = EncodeComplexScalar(r.final_time_used);
     out["accuracy_estimate_internal_coords"] = ExactDoubleText(r.accuracy_estimate_internal_coords);
     out["accuracy_estimate_user_coords"] = ExactDoubleText(r.accuracy_estimate_user_coords);
-    out["cycle_num"] = static_cast<std::int64_t>(r.cycle_num);
+    if (r.cycle_number)
+        out["cycle_number"] = static_cast<std::int64_t>(*r.cycle_number);
+    else
+        out["cycle_number"] = nullptr;
     out["precision_digits"] = static_cast<std::int64_t>(r.precision_digits);
     out["accuracy_digits"] = static_cast<std::int64_t>(r.accuracy_digits);
     out["precision_changed"] = r.precision_changed;
@@ -351,7 +354,16 @@ parallel::FullPathResult<ComplexT> DecodeFullPathResult(boost::json::object cons
             : rec.at("accuracy_estimate")).as_string()));
     r.accuracy_estimate_user_coords =
         DoubleFromText(std::string(rec.at("accuracy_estimate_user_coords").as_string()));
-    r.cycle_num = static_cast<unsigned>(rec.at("cycle_num").as_int64());
+    // Records before 5.0 kept the cycle number under `cycle_num`, and wrote 0 for a path whose
+    // endgame estimated none (b2#536).  A cycle number is at least 1, so that 0 reads as none.
+    if (auto const* c = rec.if_contains("cycle_number"))
+        r.cycle_number = c->is_null() ? std::nullopt
+                                      : std::optional<unsigned>(static_cast<unsigned>(c->as_int64()));
+    else
+    {
+        auto const old = static_cast<unsigned>(rec.at("cycle_num").as_int64());
+        r.cycle_number = old == 0 ? std::nullopt : std::optional<unsigned>(old);
+    }
     r.precision_digits = static_cast<unsigned>(rec.at("precision_digits").as_int64());
     r.accuracy_digits = static_cast<unsigned>(rec.at("accuracy_digits").as_int64());
     r.precision_changed = rec.at("precision_changed").as_bool();

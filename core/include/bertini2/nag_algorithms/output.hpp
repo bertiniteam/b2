@@ -237,6 +237,18 @@ struct Classic <HomotopySolver<A,B,C>>
         out << zd.Homotopy() << additional;
     }
 
+    /**
+    \brief The cycle number as Bertini 1's output files give it, where the field is always a number.
+    \param data A path's metadata.
+    \return Its cycle number, or 0 when the endgame estimated none.
+    */
+    template <typename MetaDataT>
+    static
+    unsigned CycleNumberField(MetaDataT const& data)
+    {
+        return data.cycle_number.value_or(0);
+    }
+
     /// \brief Write one endpoint in internal (homogeneous) coordinates.
     template <typename IndexT, typename OutT>
     static
@@ -263,8 +275,10 @@ struct Classic <HomotopySolver<A,B,C>>
     void EndPointMDFull(IndexT const& ind, OutT & out, ZDT const& zd, std::string const& additional = "\n")
     {
         const auto& data = zd.SolutionMetadata()[ind];
+        // Bertini 1's main_data gives a path number and then a solution number.  b2 stores every
+        // result at its path's index, so the two are the same, and the path index is written twice.
         out << data.path_index << '\n'
-            << data.solution_index << '\n'
+            << data.path_index << '\n'
             << data.condition_number << '\n'
             << data.function_residual << '\n'
             << data.newton_residual << '\n';
@@ -274,7 +288,7 @@ struct Classic <HomotopySolver<A,B,C>>
         generators::Classic::generate(boost::spirit::ostream_iterator(out), data.time_of_first_prec_increase);
         out << '\n' << data.accuracy_estimate_internal_coords << '\n'
             << data.accuracy_estimate_user_coords << '\n'
-            << data.cycle_num << '\n'
+            << CycleNumberField(data) << '\n'
             << data.multiplicity << '\n'
             << data.pre_endgame_success_code << ' ' << data.endgame_success_code << '\n';
         out << additional;
@@ -298,7 +312,7 @@ struct Classic <HomotopySolver<A,B,C>>
         generators::Classic::generate(boost::spirit::ostream_iterator(out), data.final_time_used);
         out << '\n' << data.accuracy_estimate_internal_coords << '\n';
         generators::Classic::generate(boost::spirit::ostream_iterator(out), data.time_of_first_prec_increase);
-        out << '\n' << data.cycle_num << '\n'
+        out << '\n' << CycleNumberField(data) << '\n'
             << data.endgame_success_code << '\n'
             << additional;
     }

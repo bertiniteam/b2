@@ -453,7 +453,7 @@ apart with ``solver.event_types.endgame``, and reach the endgame itself through
     solver.solve()
 
     approach = solver.paths[4].observers.approach
-    print(approach.converged, approach.cycle_numbers[-1] == solver.paths[4].metadata.cycle_num)
+    print(approach.converged, approach.cycle_numbers[-1] == solver.paths[4].metadata.cycle_number)
     print(approach.sample_times == sorted(approach.sample_times, reverse=True))   # toward t = 0
 
 .. testoutput::
