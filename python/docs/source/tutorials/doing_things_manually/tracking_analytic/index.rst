@@ -107,9 +107,9 @@ The homotopy inherits the ``-1``: a blend of functions is polynomial only when e
 That ``gamma`` is the exact rational point :math:`(-24 + 7i)/25` on the unit circle, from the
 Pythagorean triple 7-24-25.  (A random gamma would do the same job; an exact one makes this page
 reproduce byte for byte for doctesting purposes.)
-Keeping coefficients exact matters more than usual here, because a
-decimal string becomes a binary float and any noise in a coefficient moves the singularity
-structure you are about to look at.
+Keeping coefficients exact matters more than usual here, because any noise in a coefficient
+moves the singularity structure you are about to look at.  A decimal string is exact too
+(``'0.28'`` is 7/25); a ``complex_mp`` is a binary float.
 
 You choose the start points for analytic systems
 ==================================================

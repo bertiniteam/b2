@@ -1318,6 +1318,45 @@ BOOST_AUTO_TEST_CASE(a_function_added_after_homogenizing_leaves_no_form_in_user_
 // b2#494.  A multiprecision coefficient was written with the fewest digits that read back to it at
 // its own precision.  Read back at a higher precision, that decimal is another number.  The exact
 // decimal expansion of a binary number is finite, and is what is written now.
+// #490: a decimal in an input is the number it says, as Bertini 1 reads it, at every precision.
+BOOST_AUTO_TEST_CASE(a_decimal_numeral_is_the_exact_rational_it_names)
+{
+    using bertini::node::Rational;
+    using bertini::mpq_rational;
+    BOOST_CHECK(Rational::ExactDecimal("0.37") == mpq_rational(37, 100));
+    BOOST_CHECK(Rational::ExactDecimal("0.375") == mpq_rational(3, 8));          // a leading zero is not octal
+    BOOST_CHECK(Rational::ExactDecimal("-1.5E+2") == mpq_rational(-150));
+    BOOST_CHECK(Rational::ExactDecimal("2e-3") == mpq_rational(1, 500));
+    BOOST_CHECK(Rational::ExactDecimal(".5") == mpq_rational(1, 2));
+    BOOST_CHECK(Rational::ExactDecimal("7.") == mpq_rational(7));
+    BOOST_CHECK(Rational::ExactDecimal("000") == mpq_rational(0));
+    BOOST_CHECK(Rational::ExactDecimal("0.1000000000000000055511151231257827021181583404541015625")
+                == mpq_rational(1, 10) + mpq_rational(1, boost::multiprecision::pow(bertini::mpz_int(2), 55) * 5));
+    for (std::string const bad : {"", "-", ".", "1e", "1e+", "1.2.3", "1x", "e5", "0x10"})
+        BOOST_CHECK_THROW(Rational::ExactDecimal(bad), bertini::ParseError);
+    // an exponent beyond the limit is refused at once, not computed
+    BOOST_CHECK(Rational::ExactDecimal("1e-10000") == mpq_rational(1, boost::multiprecision::pow(bertini::mpz_int(10), 10000)));
+    BOOST_CHECK_THROW(Rational::ExactDecimal("1e10001"), bertini::ParseError);
+    BOOST_CHECK_THROW(Rational::ExactDecimal("1e-999999999999999999999"), bertini::ParseError);
+}
+
+BOOST_AUTO_TEST_CASE(a_parsed_decimal_is_exact_whatever_the_precision_of_the_moment)
+{
+    using namespace bertini;
+    auto const precision_before = DefaultPrecision();
+    DefaultPrecision(16);
+    System sys("function f; variable_group x; f = 0.37*x - 08 + 2e-3;");
+    DefaultPrecision(300);
+    Vec<complex_mp> x(1);
+    x << complex_mp(1);
+    // 37/100 - 8 + 1/500 = -3814/500, exactly, read at 16 digits and evaluated at 300
+    complex_mp const value = sys.Eval(x)(0);
+    real_mp const exact = real_mp(-3814) / 500;
+    BOOST_CHECK(abs(value - complex_mp(exact)) < real_mp("1e-295"));
+    DefaultPrecision(precision_before);
+}
+
+
 BOOST_AUTO_TEST_CASE(coefficients_are_written_exactly_and_read_back_exactly_at_a_higher_precision)
 {
     using namespace bertini;

@@ -363,7 +363,7 @@ namespace bertini{
 
             \return Code indicating whether was successful or not.  Regardless, the value of new_space is overwritten with the correction result.
             */
-            SuccessCode RefineImpl(Vec<ComplexT> & new_space,
+            SuccessCode NewtonCorrectImpl(Vec<ComplexT> & new_space,
                                 Vec<ComplexT> const& start_point, ComplexT const& current_time) const
             {
                 return this->corrector_.Correct(new_space,
@@ -395,7 +395,7 @@ namespace bertini{
 
             \return Code indicating whether was successful or not.  Regardless, the value of new_space is overwritten with the correction result.
             */
-            SuccessCode RefineImpl(Vec<ComplexT> & new_space,
+            SuccessCode NewtonCorrectImpl(Vec<ComplexT> & new_space,
                                 Vec<ComplexT> const& start_point, ComplexT const& current_time,
                                 NumErrorT const& tolerance, unsigned max_iterations) const
             {

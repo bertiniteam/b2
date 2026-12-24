@@ -351,12 +351,12 @@ def _wrap_track_path(tracker_cls):
     tracker_cls.track_path = track_path
 
 
-def _refine(self, point, time, tolerance=None, max_iterations=None, directory=None):
+def _newton_refine(self, point, time, tolerance=None, max_iterations=None, directory=None):
     # bertini._refine needs names this package defines, so it is imported when called
-    from bertini._refine import _tracker_refine
-    return _tracker_refine(self, point, time, tolerance, max_iterations, directory)
+    from bertini._refine import _tracker_newton_refine
+    return _tracker_newton_refine(self, point, time, tolerance, max_iterations, directory)
 
 
 for _t in (AMPTracker, DoublePrecisionTracker, MultiplePrecisionTracker):
     _wrap_track_path(_t)
-    _t.refine = _refine
+    _t.newton_refine = _newton_refine

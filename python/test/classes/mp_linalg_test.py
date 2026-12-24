@@ -209,3 +209,47 @@ def test_no_type_iffing_one_call_site():
     Ad, bd = _double_system(complex)
     assert max(abs(complex(r)) for r in (Amp @ solve_anything(Amp, bmp) - bmp)) < 1e-18
     assert np.allclose(Ad @ solve_anything(Ad, bd) - bd, 0)
+
+
+# --- a multiprecision operand and a double one (#511) ------------------------------------------
+
+@pytest.mark.parametrize('lower', [np.array([3.0, 5.0]), np.array([3.0 + 0j, 5.0]), np.array([3, 5])])
+def test_solve_raises_a_double_right_hand_side_to_the_matrix(lower):
+    A, _ = _complex_system()
+    x = pb.linalg.solve(A, lower)
+    assert x.dtype == np.dtype(complex_mp)
+    assert np.allclose(_cmat(x), [[0.8, 1.4]])
+
+
+def test_solve_raises_a_double_matrix_to_the_right_hand_side():
+    _, b = _real_system()
+    x = pb.linalg.solve(np.array([[2.0, 1.0], [1.0, 3.0]]), b)
+    assert x.dtype == np.dtype(real_mp)
+    assert np.allclose([float(v) for v in x], [0.8, 1.4])
+
+
+def test_a_real_matrix_and_a_complex_right_hand_side_solve_in_complex():
+    A, _ = _real_system()
+    x = pb.linalg.solve(A, np.array([3j, 5.0]))
+    assert x.dtype == np.dtype(complex_mp)
+    assert np.allclose(_cmat(np.array([[2, 1], [1, 3]]) @ _cmat(x).ravel()), [[3j, 5.0]])
+
+
+def test_a_double_is_raised_exactly(precision):
+    """0.1 is not one tenth: the multiprecision solve sees the double's own value."""
+    A = np.array([[real_mp('1')]])
+    x = pb.linalg.solve(A, np.array([0.1]))
+    assert str(x[0] - real_mp('0.1')) != '0'
+    assert x[0] == real_mp('0.1000000000000000055511151231257827021181583404541015625')
+
+
+def test_a_double_is_raised_exactly_even_at_a_low_default_precision():
+    pb.default_precision(10)
+    x = pb.linalg.solve(np.array([[real_mp('1')]]), np.array([0.1]))
+    pb.default_precision(60)
+    assert x[0] == real_mp('0.1000000000000000055511151231257827021181583404541015625')
+
+
+def test_lstsq_takes_mixed_operands():
+    A = np.array([[complex_mp('1')], [complex_mp('1')]])
+    assert complex(np.asarray(pb.linalg.lstsq(A, np.array([1.0, 2.0]))).ravel()[0]) == 1.5

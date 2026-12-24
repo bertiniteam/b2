@@ -302,7 +302,7 @@ KrawczykResult<IntervalT> Evaluate(System const& S,
     // takes its precision from the first coordinate of what it is handed, so both are handed over
     // with every coordinate at that precision.  Setting an interval's precision rounds nothing.
     const unsigned digits = std::max(LargestPrecision(box), LargestPrecision(center));
-    if constexpr (CarriesPrecision<IntervalT>::value)
+    if constexpr (IsVariablePrecision<IntervalT>::value)
         SetThreadPrecision(digits);     // for every number made below; the entry point puts the caller's back
 
     Vec<IntervalT> box_at_digits(n);
@@ -538,7 +538,7 @@ KrawczykResult<IntervalT> Krawczyk(System const& S, Vec<IntervalT> const& box)
         return krawczyk_detail::NothingEvaluated<IntervalT>();
 
     const unsigned digits = krawczyk_detail::LargestPrecision(box);
-    if constexpr (CarriesPrecision<IntervalT>::value)
+    if constexpr (IsVariablePrecision<IntervalT>::value)
         SetThreadPrecision(digits);
 
     // The exact midpoint is the center, and it is in the box.  The point the Jacobian is inverted

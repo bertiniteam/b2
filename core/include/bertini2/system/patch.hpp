@@ -309,7 +309,7 @@ namespace bertini {
         template <typename T>
         void SyncPrecision(Vec<T> const& x) const
         {
-            if constexpr (CarriesPrecision<T>::value)
+            if constexpr (IsVariablePrecision<T>::value)
             {
                 if (x.size() > 0)
                 {
@@ -661,7 +661,7 @@ namespace bertini {
                         coefficients_interval[ii](jj) = T(coefficients_highest_precision_[ii](jj));
                 }
             }
-            if constexpr (CarriesPrecision<T>::value)
+            if constexpr (IsVariablePrecision<T>::value)
             {
                 for (auto& group : coefficients_interval)
                     for (Eigen::Index jj = 0; jj < group.size(); ++jj)

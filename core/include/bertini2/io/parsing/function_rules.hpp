@@ -74,6 +74,29 @@ namespace {
 
     template <typename T>
     using make_shared_ = boost::phoenix::function<MakeSharedFunctor<T> >;
+
+    // A numeral in an input is the number it says (#490): an integer is an Integer, and anything
+    // with a point or an exponent is the exact Rational it names ("0.37" is 37/100, "2e-3" is
+    // 1/500), as Bertini 1 reads it.  Never a binary float rounded at the precision of the moment.
+    struct ExactNumeralFunctor
+    {
+        template <typename... A>
+        struct result
+        {
+            typedef std::shared_ptr<bertini::node::Node> type;
+        };
+
+        std::shared_ptr<bertini::node::Node> operator()(std::string const& numeral) const
+        {
+            // Read as a decimal either way, so a leading zero is not GMP's octal ("08" is eight).
+            auto const value = bertini::node::Rational::ExactDecimal(numeral);
+            if (numeral.find_first_of(".eE") == std::string::npos)
+                return bertini::node::Integer::Make(bertini::mpz_int(boost::multiprecision::numerator(value)));
+            return bertini::node::Rational::Make(value, bertini::mpq_rational(0));
+        }
+    };
+
+    using exact_numeral_ = boost::phoenix::function<ExactNumeralFunctor>;
 }
 
 
@@ -246,9 +269,9 @@ namespace bertini {
 
                     number_.name("number_");
                     number_ =
-                    mpfr_rules_.long_number_string_ [ _val = make_shared_<Complex>()(_1) ]
+                    mpfr_rules_.long_number_string_ [ _val = exact_numeral_()(_1) ]
                     |
-                    mpfr_rules_.integer_string_ [ _val = make_shared_<Integer>()(_1) ];
+                    mpfr_rules_.integer_string_ [ _val = exact_numeral_()(_1) ];
 
 
 

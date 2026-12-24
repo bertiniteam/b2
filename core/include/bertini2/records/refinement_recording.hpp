@@ -26,7 +26,8 @@
 
 A refinement is a run with one point, so what is known about paths holds for it: its point is
 referenced as {run, 0}, a solve started from that point links back to it, and it links back to
-the point it started from.  Newton's method draws nothing at random, so its ask has no seed.
+the point it started from.  Newton's method draws nothing at random, and neither does Gauss-Newton's
+on an overdetermined system, so the ask has no seed; its method says which of the two ran.
 */
 
 #pragma once
@@ -71,7 +72,7 @@ std::string RecordRefinement(OutputDirectory& out, System const& S, Vec<ComplexT
 
     boost::json::object ask;
     ask["op"] = "refine";
-    ask["method"] = "newton";
+    ask["method"] = result.least_squares ? "gauss_newton" : "newton";   // Gauss-Newton when overdetermined
     ask["computed_by"] = ComputedBy();
     ask["system"] = system_digest;
     ask["start"] = detail::Sha256(start_text).Hex();

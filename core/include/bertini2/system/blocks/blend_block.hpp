@@ -384,7 +384,7 @@ private:
     template <typename T>
     void SyncPrecision(Vec<T> const& vars) const
     {
-        if constexpr (CarriesPrecision<T>::value)
+        if constexpr (IsVariablePrecision<T>::value)
         {
             if (vars.size() > 0)
             {

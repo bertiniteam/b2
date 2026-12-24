@@ -20,17 +20,21 @@
 
 \brief Standalone Newton refinement of a point against a System -- no tracker required.
 
-The sharpening primitive: given a square system and an approximate solution, iterate
-Newton's method until consecutive approximations agree to a requested tolerance.  The
-system may be autonomous (no path variable -- the ordinary case for deflated critical
-point systems) or carry a path variable with a caller-supplied time.
+The sharpening primitive: given a system and an approximate solution, iterate Newton's method until
+consecutive approximations agree to a requested tolerance.  The system may be autonomous (no path
+variable -- the ordinary case for deflated critical point systems) or carry a path variable with a
+caller-supplied time.
 
-The whole point of the standalone (versus the tracker-owned \c Refine) is refinement on
+The whole point of the standalone (versus the tracker's corrector, \c Tracker::NewtonCorrect) is refinement on
 DEFLATED systems at singular points: deflation restores quadratic convergence exactly
 where the tracker's own system cannot converge, and a deflated system is a plain
-autonomous System that no tracker is configured around.  Overdetermined systems are
-refused with an instructive message -- square them by randomization first, as the
-tracking layer does.
+autonomous System that no tracker is configured around.
+
+A deflated system is overdetermined by construction, and it is refined as it is (#544): with more
+functions than variables each step is Gauss-Newton's, the least-squares solution of J s = F by a
+column-pivoted QR factorization.  A square system takes Newton's steps by LU, exactly as before.
+Nothing is randomized, so the outcome, and the rate of convergence read from it, are the system's
+own and not a random combination's (ADR-0102).
 
 The iteration itself is the trackers' (trackers/newton_iteration.hpp).  It runs at the precision
 of the supplied point; lift the point before calling to sharpen beyond its current precision.
@@ -73,33 +77,44 @@ struct NewtonRefineResult
     unsigned iterations = 0;             ///< How many steps were taken.
     std::vector<NumErrorT> step_norms;   ///< The size of every step, in order, as computed (0 when a step was exactly zero).  Their decay is the order of convergence.
     unsigned precision = 0;              ///< The digits every step was computed at.
-    NumErrorT function_residual = -1;    ///< Infinity norm of the functions at `point`.  A small step says the iteration stopped moving, this says whether it stopped at a solution.
+    NumErrorT function_residual = -1;    ///< Infinity norm of the functions at `point`.  A small step says the iteration stopped moving, this says whether it stopped at a solution: a Gauss-Newton limit is a stationary point of the sum of squares, and need not be a root.
+    bool least_squares = false;          ///< Whether the steps were Gauss-Newton's (the system had more functions than variables) rather than Newton's.
 };
 
 /**
-\brief Newton-refine a point against a square System, without a tracker.
+\brief Newton-refine a point against a System, without a tracker: Newton's method when the system
+is square, Gauss-Newton's when it has more functions than variables.
 
-Takes full Newton steps until one is no larger than \p tolerance, or \p max_iterations have been
-taken.  The precision is the point's, throughout.
+Takes full steps until one is no larger than \p tolerance, or \p max_iterations have been taken.
+The precision is the point's, throughout.
 
 The size of a step is measured as every accuracy in b2 is: as a difference in the user's
 coordinates (dehomogenized, when the system is homogenized), relative to max(1, the size of the
 point).  So a tolerance of 1e-20 asks for 20 correct digits.
 
+With more functions than variables, each step is the least-squares solution of J s = F.  Patch
+equations are rows like any other.  Rows are not rescaled: a least-squares step weights each row
+by its size, so a caller whose rows differ by orders of magnitude (minors beside the original
+functions, say) should scale them first.  Gauss-Newton converges quadratically to a root at which
+the Jacobian has full column rank, linearly where it does not, and to a stationary point of the
+sum of squares when there is no root: read \c function_residual before taking the point for a
+solution, and the decay of \c step_norms for whether the Jacobian is singular there.  No rank is
+estimated: a step fails (MatrixSolveFailure) only when a pivot of its factorization is at or below
+100 epsilon times the largest, the margin at which the LU fails on a square system.
+
 \tparam ComplexT the complex number type to iterate in.
 
-\param S the system to refine against.  Must be square: \c NumTotalFunctions()
-    (user functions plus patches) equal to \c NumVariables().  Deflated systems are
-    the intended customers -- square them by randomization if overdetermined.
+\param S the system to refine against: \c NumTotalFunctions() (user functions plus patches) at
+    least \c NumVariables().
 \param start the approximate solution to refine.
-\param tolerance stop when the size of a Newton step is at or below this.
+\param tolerance stop when the size of a step is at or below this.
 \param max_iterations refuse to iterate more than this many times.
 \param time the path-variable value for non-autonomous systems; ignored otherwise.
 
 \return a NewtonRefineResult carrying the refined point and how it was reached.
 
-\throws std::runtime_error if the system is not square, with a message saying how
-    to square it.
+\throws UnsuitableSystem if the system has fewer functions than variables.
+\throws InvalidArgument if the start point's length is not the number of variables.
 */
 template <typename ComplexT>
 NewtonRefineResult<ComplexT> NewtonRefine(System const& S,
@@ -110,13 +125,12 @@ NewtonRefineResult<ComplexT> NewtonRefine(System const& S,
 {
     const auto n_funcs = S.NumTotalFunctions();
     const auto n_vars = S.NumVariables();
-    if (n_funcs != n_vars)
+    if (n_funcs < n_vars)
     {
         std::stringstream ss;
-        ss << "NewtonRefine requires a SQUARE system, but this one has "
+        ss << "NewtonRefine needs at least as many functions as variables, but this system has "
            << n_funcs << " total functions (user functions plus patches) over "
-           << n_vars << " variables.  Square an overdetermined system by "
-           << "randomization (multiply by a generic full-rank matrix) before refining.";
+           << n_vars << " variables: its solutions are not isolated points to refine to.";
         throw UnsuitableSystem(ss.str());
     }
     if (start.size() != static_cast<Eigen::Index>(n_vars))
@@ -126,25 +140,31 @@ NewtonRefineResult<ComplexT> NewtonRefine(System const& S,
            << " coordinates but the system has " << n_vars << " variables.";
         throw InvalidArgument(ss.str());
     }
+    bool const least_squares = n_funcs > n_vars;
 
     // The refinement works at the precision of the point, and leaves the caller's precision as it
     // found it.  (Nothing for double.)
     std::optional<scoped_thread_precision> working_precision;
-    if constexpr (!std::is_same<ComplexT, complex_dbl>::value)
+    if constexpr (IsVariablePrecision<ComplexT>::value)
         if (start.size() > 0)
             working_precision.emplace(Precision(start(0)));
 
     NewtonRefineResult<ComplexT> result;
     result.point = start;
     result.precision = Precision(start);
+    result.least_squares = least_squares;
 
     Vec<ComplexT> f(n_funcs);
     Mat<ComplexT> J(n_funcs, n_vars);
     Vec<ComplexT> step(n_vars);
     linalg::PartialPivLU<ComplexT> lu;
-    lu.ChangeSize(static_cast<unsigned>(n_vars));   // the LU workspace is stateful:
-                                                    // without this, Factor/Solve run
-                                                    // over a 0-dimensional system
+    Eigen::ColPivHouseholderQR<Mat<ComplexT>> qr;
+    if (least_squares)
+        qr = Eigen::ColPivHouseholderQR<Mat<ComplexT>>(n_funcs, n_vars);
+    else
+        lu.ChangeSize(static_cast<unsigned>(n_vars));   // the LU workspace is stateful:
+                                                        // without this, Factor/Solve run
+                                                        // over a 0-dimensional system
 
     auto const move_to = [&](Vec<ComplexT> const& x)
     {
@@ -169,6 +189,8 @@ NewtonRefineResult<ComplexT> NewtonRefine(System const& S,
         [&](Vec<ComplexT>& s, Vec<ComplexT> const& x)
         {
             move_to(x);
+            if (least_squares)
+                return tracking::correct::LeastSquaresNewtonStep(s, f, J, qr, S);
             return tracking::correct::SquareNewtonStep(s, f, J, lu, S);
         },
         [&](unsigned, Vec<ComplexT> const& s, Vec<ComplexT> const& x) -> std::optional<SuccessCode>
@@ -184,9 +206,8 @@ NewtonRefineResult<ComplexT> NewtonRefine(System const& S,
     {
         // A step of exactly zero says the working precision has no further step to show, not that
         // the point is exact.
-        NumErrorT const resolution = std::is_same<ComplexT, complex_dbl>::value
-            ? std::numeric_limits<double>::epsilon()
-            : std::pow(10.0, -static_cast<double>(result.precision));
+        NumErrorT const resolution =
+            static_cast<NumErrorT>(Eigen::NumTraits<ComplexT>::epsilon());   // at the point's precision, set above
         result.achieved = std::max(result.step_norms.back(), resolution);
     }
 

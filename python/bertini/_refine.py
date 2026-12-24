@@ -1,9 +1,11 @@
 """Refining a point by Newton's method: one operation, reached two ways.
 
-``newton_refine(system, start)`` refines against any square system.  The intended customers are
-DEFLATED systems at singular points, where deflation restores the quadratic convergence the plain
-system loses.  ``tracker.refine(point, time)`` is the same operation on the system a tracker
-tracks, with the tracker's tolerance and iteration limit unless you say otherwise.
+``newton_refine(system, start)`` refines against any system with at least as many functions as
+variables: by Newton's steps when it is square, by Gauss-Newton's (least squares) when it has more.
+The intended customers are DEFLATED systems at singular points, where deflation restores the
+quadratic convergence the plain system loses; they are overdetermined, and are refined as they are.
+``tracker.newton_refine(point, time)`` is the same operation on the system a tracker tracks, with
+the tracker's tolerance and iteration limit unless you say otherwise.
 """
 
 import json as _json
@@ -23,7 +25,7 @@ class NewtonRefineResult:
     """
 
     def __init__(self, point, code, achieved, iterations, step_norms, precision, function_residual,
-                 run_id=''):
+                 least_squares=False, run_id=''):
         self.point = point              #: Solution: the refined point (the last iterate, even on failure)
         self.code = code                #: SuccessCode: ``Success`` when a step came within the tolerance
         self.achieved = achieved        #: float: the size of the last step, never less than the precision can show
@@ -31,6 +33,7 @@ class NewtonRefineResult:
         self.step_norms = step_norms    #: list of float: the size of every step, in order
         self.precision = precision      #: int: the digits every step was computed at
         self.function_residual = function_residual  #: float: the infinity norm of the functions at ``point``
+        self.least_squares = least_squares  #: bool: whether the steps were Gauss-Newton's (more functions than variables)
         self.run_id = run_id            #: str: the recorded run, empty when not recording
 
     def __iter__(self):
@@ -43,8 +46,9 @@ class NewtonRefineResult:
         return tuple(self)[k]
 
     def __repr__(self):
-        return ('NewtonRefineResult(%s after %d iterations at %d digits: last step %.2g, residual %.2g)'
-                % (self.code, self.iterations, self.precision, self.achieved, self.function_residual))
+        return ('NewtonRefineResult(%s after %d %s iterations at %d digits: last step %.2g, residual %.2g)'
+                % (self.code, self.iterations, 'Gauss-Newton' if self.least_squares else 'Newton',
+                   self.precision, self.achieved, self.function_residual))
 
 
 def _lifted(point):
@@ -81,28 +85,34 @@ def _remembering(vector, original):
 
 
 def newton_refine(system, start, tolerance=1e-30, max_iterations=30, time=None, directory=None):
-    """Newton-refine a point against a square system, without a tracker.
+    """Newton-refine a point against a system, without a tracker.
 
-    Takes full Newton steps until one is no larger than ``tolerance``, or ``max_iterations``
-    have been taken.  The size of a step is a difference in your coordinates relative to the
-    size of the point (and absolute for a point smaller than 1), so ``tolerance=1e-20`` asks for
-    20 correct digits.  Every step runs at the precision of the point: lift the point (and raise
+    Takes full steps until one is no larger than ``tolerance``, or ``max_iterations`` have been
+    taken.  The size of a step is a difference in your coordinates relative to the size of the
+    point (and absolute for a point smaller than 1), so ``tolerance=1e-20`` asks for 20 correct
+    digits.  Every step runs at the precision of the point: lift the point (and raise
     ``bertini.default_precision``) to sharpen beyond its current precision.
 
-    Refining a SINGULAR point requires the system to be its deflation (else Newton
-    converges only linearly and the requested tolerance is out of reach); square an
-    overdetermined deflated system by randomization first, exactly as the tracking
-    layer does.
+    A square system takes Newton's steps.  A system with more functions than variables (a
+    deflated system, say) takes Gauss-Newton's: each step is the least-squares solution of
+    ``J dx = F``, by a QR factorization, with patch equations as rows like any other.  Nothing
+    is randomized.  Rows are not rescaled, so scale rows that differ by orders of magnitude
+    first.  The steps converge quadratically to a root where the Jacobian has full column rank;
+    read ``step_norms`` for the rate.  Linear convergence says the point is singular for this
+    system: deflate it.  Without a root, Gauss-Newton stops at a least-squares point, so read
+    ``function_residual`` before taking the result for a solution.  When the Jacobian's columns
+    are dependent at working precision there is no step, and the refinement stops with
+    ``MatrixSolveFailure``: deflate there too.
 
     Parameters
     ----------
     system : bertini.System
-        The square system to refine against (total functions, including patches,
-        equal to variables).
+        The system to refine against: at least as many total functions (including patches)
+        as variables.
     start : array_like
         The approximate solution, length equal to the system's variable count.
     tolerance : float, optional
-        Stop when the size of a Newton step is at or below this.
+        Stop when the size of a step is at or below this.
     max_iterations : int, optional
         Refuse to iterate more than this many times.
     time : complex, optional
@@ -121,7 +131,7 @@ def newton_refine(system, start, tolerance=1e-30, max_iterations=30, time=None, 
                    0 if time is None else time, directory)
 
 
-def _tracker_refine(self, point, time, tolerance=None, max_iterations=None, directory=None):
+def _tracker_newton_refine(self, point, time, tolerance=None, max_iterations=None, directory=None):
     """Refine a point by Newton's method on the system this tracker tracks, at a fixed time.
 
     The same operation as :func:`bertini.newton_refine`, with the tracker's own settings as the

@@ -376,7 +376,7 @@ private:
     template <typename T>
     void SyncPrecision(Vec<T> const& vars) const
     {
-        if constexpr (CarriesPrecision<T>::value)
+        if constexpr (IsVariablePrecision<T>::value)
         {
             if (vars.size() > 0)
             {
@@ -403,7 +403,7 @@ private:
         Vec<T> aug(static_cast<Eigen::Index>(num_vars_ + 1));
         aug.head(static_cast<Eigen::Index>(num_vars_)) = vars;
         T one(1);
-        if constexpr (CarriesPrecision<T>::value)
+        if constexpr (IsVariablePrecision<T>::value)
             one.precision(precision_);
         aug(static_cast<Eigen::Index>(num_vars_)) = one;
         return aug;
@@ -453,7 +453,7 @@ private:
                 for (Eigen::Index c = 0; c < M.cols(); ++c)
                 {
                     w[i](r, c) = T(M(r, c));
-                    if constexpr (CarriesPrecision<T>::value)
+                    if constexpr (IsVariablePrecision<T>::value)
                         w[i](r, c).precision(precision_);
                 }
         }

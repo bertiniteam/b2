@@ -199,12 +199,13 @@ reads honestly: what is here is done):
     "success_code":int, "success_code_name":<string>, "endpoint":[...], "endpoint_user":[...],
     "step_norms":[<decimal string>,...], "accuracy_estimate_user_coords":<decimal string>,
     "precision_digits":n, "function_residual":<decimal string>, "start":<provenance>}`
-  `step_norms` holds the size of every Newton step, in order; its decay is the order of
+  `step_norms` holds the size of every step, in order; its decay is the order of
   convergence.  Fields that also occur in a `path` record mean what they mean there, and a
   refined point is cited like any other, as `{run, 0}`.  The run's ask is `{"op":"refine",
-  "method":"newton", "computed_by":..., "system":<digest>, "start":<digest of the start point>, "time":...,
+  "method":"newton"|"gauss_newton", "computed_by":..., "system":<digest>, "start":<digest of the start point>, "time":...,
   "tolerance":..., "max_iterations":...}`, with no seed, because nothing is drawn.  `method`
-  leaves room for others (Gauss-Newton).
+  is `newton` for a square system and `gauss_newton` (least-squares steps) for one with more
+  functions than variables.
 
 - **`midpath`** — one run's endgame-boundary crossing check:
   `{"kind":"midpath", "run":<run id>, "passed":bool,

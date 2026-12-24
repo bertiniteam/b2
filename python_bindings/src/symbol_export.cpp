@@ -159,6 +159,11 @@ namespace bertini{
             .def("__init__", make_constructor(&Rational::template Make<std::string const&, std::string const&>))
             .def("__init__", make_constructor(&Rational::template Make<mpq_rational const&, mpq_rational const&>))
             .def(RationalVisitor<Rational>())
+            .def("from_decimal", &Rational::FromDecimal, (arg("text")),
+                "The Rational a decimal numeral names, exactly: from_decimal('0.37') is 37/100, as the "
+                "classic parser reads it.  Raises ParseError (a ValueError) for text that is not a "
+                "decimal numeral, or whose exponent is beyond 10000.")
+            .staticmethod("from_decimal")
             .def("value_real", &Rational::GetValueReal, return_value_policy<copy_const_reference>(), "the real part of the literal value this node represents")
             .def("value_imag", &Rational::GetValueImag, return_value_policy<copy_const_reference>(), "the imaginary part of the literal value this node represents")
             ;

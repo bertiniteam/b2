@@ -35,6 +35,8 @@ object is the full eigenpy decomposition (extra methods: ``matrixLU``, ``permuta
 ``matrixQR``, ...); for double arrays it is a thin numpy-backed adapter exposing the common methods.
 """
 
+from decimal import Decimal as _Decimal
+
 import numpy as _np
 
 from bertini.multiprec import complex_mp as _complex_mp, real_mp as _real_mp
@@ -68,6 +70,49 @@ def _classify(A):
     if _np.issubdtype(dt, _np.integer):
         return 'double', A.astype(float)
     raise TypeError(f"bertini.linalg does not handle dtype {dt!r}")
+
+
+def _exact_real_mp(x):
+    """The double ``x`` as a ``real_mp``, exactly (its full binary value, not a decimal near it).
+
+    At the default precision, but never fewer than 16 digits, which hold every double."""
+    from bertini import default_precision
+    return _real_mp(str(_Decimal(float(x))), max(default_precision(), 16))
+
+
+def _to_mp(array, kind):
+    """``array`` (any numeric dtype) with each entry converted exactly to ``kind``'s mp type."""
+    array = _np.asarray(array)
+    if kind == 'complex_mp':
+        if array.dtype == _np.dtype(_complex_mp):
+            return array
+        if array.dtype == _np.dtype(_real_mp):
+            return _np.array([_complex_mp(v) for v in array.ravel()]).reshape(array.shape)
+        return _np.array([_complex_mp(_exact_real_mp(complex(v).real), _exact_real_mp(complex(v).imag))
+                          for v in array.ravel()]).reshape(array.shape)
+    if array.dtype == _np.dtype(_real_mp):
+        return array
+    return _np.array([_exact_real_mp(v) for v in array.ravel()]).reshape(array.shape)
+
+
+def _in_one_scalar_family(A, b):
+    """A and b in one scalar family: when either is multiprecision, both are, complex if either is.
+
+    A double operand is raised exactly (#511): mixing a multiprecision matrix with a double
+    right-hand side, or the other way around, is an ordinary call, never a missing overload."""
+    kind_A, A = _classify(A)
+    b = _np.asarray(b)
+    kind_b, b = _classify(b)
+    if kind_A == kind_b:
+        return kind_A, A, b
+    if 'complex_mp' in (kind_A, kind_b):
+        kind = 'complex_mp'
+    elif 'real_mp' in (kind_A, kind_b):
+        other = A if kind_A == 'double' else b
+        kind = 'complex_mp' if _np.iscomplexobj(other) else 'real_mp'
+    else:
+        return 'double', A, b
+    return kind, _to_mp(A, kind), _to_mp(b, kind)
 
 
 # --- numpy-backed adapters for the double types, mirroring the eigenpy decomposition API ---------
@@ -137,10 +182,11 @@ def _require_square_system(A, b):
 def solve(A, b):
     """Solve the square system ``A x = b`` (partial-pivot LU), for mp or double A/b.
 
-    Raises ``numpy.linalg.LinAlgError`` when ``A`` is not square or ``b`` does not fit it, for
-    every dtype alike."""
-    kind, A = _classify(A)
-    b = _np.asarray(b)
+    When one operand is multiprecision and the other double (or real and complex), the other is
+    converted exactly to the first's type and the solve runs there.  Raises
+    ``numpy.linalg.LinAlgError`` when ``A`` is not square or ``b`` does not fit it, for every
+    dtype alike."""
+    kind, A, b = _in_one_scalar_family(A, b)
     _require_square_system(A, b)
     if kind == 'double':
         return _np.linalg.solve(A, b)
@@ -148,11 +194,13 @@ def solve(A, b):
 
 
 def lstsq(A, b):
-    """Least-squares solution of ``A x = b`` (A may be rectangular), for mp or double A/b."""
-    kind, A = _classify(A)
+    """Least-squares solution of ``A x = b`` (A may be rectangular), for mp or double A/b.
+
+    Mixed operands are converted as :func:`solve` converts them."""
+    kind, A, b = _in_one_scalar_family(A, b)
     if kind == 'double':
-        return _np.linalg.lstsq(A, _np.asarray(b), rcond=None)[0]
-    return qr(A).solve(_np.asarray(b))
+        return _np.linalg.lstsq(A, b, rcond=None)[0]
+    return qr(A).solve(b)
 
 
 def lu(A):

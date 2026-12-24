@@ -72,7 +72,7 @@ The straight-line program (SLP, ADR-0027) is the sole evaluator of the polynomia
 
 **The double intervals are a fourth number family** (`real_iv_dbl` / `complex_iv_dbl`, ADR-0075): register banks, `frozen_valid_iv_dbl_`, `evaluated_iv_dbl_`, and a branch wherever `Eval` names families.  Its constants are the multiprecision enclosures with their ends moved outward to doubles.  It has the field operations and integer powers only, so `Eval` throws for it at a general power, an exponential, a logarithm, a square root or a trigonometric function, an operation on constants included, and `HasTranscendentalOperation` (on the program, every block and the System) says beforehand which systems that is.  The System's members are instantiated for `complex_iv_dbl` beside the other three.  No branch cut is watched for this family: it has no operation with one.
 
-**`CarriesPrecision<T>`** (`num_traits.hpp`) says whether a number type has a working precision that can change.  Fifteen places in the SLP, the System, the patch and the blocks tested "not `complex_dbl`" to mean it, which was true while there was one family with a double's precision; there are two now.
+**`IsVariablePrecision<T>`** (`num_traits.hpp`; named `CarriesPrecision` until 2026-12-24) says whether a number type has a working precision that can change.  Fifteen places in the SLP, the System, the patch and the blocks tested "not `complex_dbl`" to mean it, which was true while there was one family with a double's precision; there are two now.
 
 **Interval storage is made by the first use of its family**, for both interval families:
 
@@ -86,6 +86,6 @@ Guardrails added by this amendment:
 
 - Do not size an interval bank in `SetupMemory` or on loading, and do not build a block's or the patch's interval copy at construction.  The tests `a_program_holds_no_interval_registers_until_it_is_evaluated_over_intervals`, `a_block_makes_the_interval_copy_of_its_coefficients_at_its_first_evaluation_over_that_family` and `a_patch_makes_the_interval_copy_of_its_coefficients_for_the_family_used` hold this.
 - A block that changes its master coefficients calls `ForgetIntervalWorking` (through `BuildWorking`): an interval copy that outlives its master encloses another system.
-- Do not write `!is_same<T, complex_dbl>` to mean "has a precision"; ask `CarriesPrecision<T>`.
+- Do not write `!is_same<T, complex_dbl>` to mean "has a precision that can change"; ask `IsVariablePrecision<T>`.
 - Do not let the double interval family evaluate an operation it has no form of by borrowing the C library's function: the throw is the correct behaviour.
-- A further number family needs: its banks, both flags, its constants, a branch in `Eval`, the System's instantiations, an interval copy in each holder of coefficients, and `CarriesPrecision` if its precision is fixed.
+- A further number family needs: its banks, both flags, its constants, a branch in `Eval`, the System's instantiations, an interval copy in each holder of coefficients, and `IsVariablePrecision` if its precision is fixed.

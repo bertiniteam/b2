@@ -105,9 +105,9 @@ from .tracking import (AMPTracker, DoublePrecisionTracker, MultiplePrecisionTrac
 from ._calculus import jacobian
 from ._randomize import randomize
 from ._refine import newton_refine, NewtonRefineResult
-from ._refine import _tracker_refine as _tr
-tracking._refine.__doc__ = _tr.__doc__
-tracking._refine.__name__ = "refine"
+from ._refine import _tracker_newton_refine as _tr
+tracking._newton_refine.__doc__ = _tr.__doc__
+tracking._newton_refine.__name__ = "newton_refine"
 del _tr
 from ._certify import certify, certify_same_root, distinct_certified_roots, Certificate, SameRootCertificate
 # dense linear algebra for the mp types (solve / LU), backed by eigenpy's decompositions

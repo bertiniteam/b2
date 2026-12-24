@@ -26,10 +26,10 @@ namespace python {
 
 namespace {
 
-// (point, code, achieved, iterations, step_norms, precision, function_residual, run id): the raw
+// (point, code, achieved, iterations, step_norms, precision, function_residual, least_squares, run id): the raw
 // material of bertini.NewtonRefineResult.  The time is taken by value (ADR-0001).
 template <typename ComplexT>
-boost::python::tuple Refine(bertini::System const& sys, Vec<ComplexT> const& start, double tolerance,
+boost::python::tuple NewtonRefineAndRecord(bertini::System const& sys, Vec<ComplexT> const& start, double tolerance,
                             unsigned max_iterations, ComplexT time, std::string const& directory,
                             std::string const& start_ref)
 {
@@ -44,7 +44,8 @@ boost::python::tuple Refine(bertini::System const& sys, Vec<ComplexT> const& sta
     for (auto const s : result.step_norms)
         step_norms.append(s);
     return boost::python::make_tuple(result.point, result.code, result.achieved, result.iterations,
-                                     step_norms, result.precision, result.function_residual, run);
+                                     step_norms, result.precision, result.function_residual,
+                                     result.least_squares, run);
 }
 
 } // namespace
@@ -54,13 +55,14 @@ void ExportNewtonRefine()
 {
     using boost::python::arg;
     char const* const doc =
-        "The native half of bertini.newton_refine and of a tracker's refine: refine `start` against "
-        "a square system, and record it in `directory` unless that is empty.  Returns (point, code, "
-        "achieved, iterations, step_norms, precision, function_residual, run id).";
-    boost::python::def("newton_refine", &Refine<complex_dbl>,
+        "Refine `start` against a system (Newton when square, Gauss-Newton when overdetermined), and "
+        "record it in `directory` unless that is empty.  Returns (point, code, achieved, iterations, "
+        "step_norms, precision, function_residual, least_squares, run id).  bertini.newton_refine "
+        "and a tracker's newton_refine call this, and turn the tuple into a NewtonRefineResult.";
+    boost::python::def("newton_refine", &NewtonRefineAndRecord<complex_dbl>,
         (arg("system"), arg("start"), arg("tolerance"), arg("max_iterations"), arg("time"),
          arg("directory") = "", arg("start_ref") = ""), doc);
-    boost::python::def("newton_refine", &Refine<complex_mp>,
+    boost::python::def("newton_refine", &NewtonRefineAndRecord<complex_mp>,
         (arg("system"), arg("start"), arg("tolerance"), arg("max_iterations"), arg("time"),
          arg("directory") = "", arg("start_ref") = ""), doc);
 }

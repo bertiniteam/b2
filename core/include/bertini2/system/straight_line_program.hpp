@@ -986,7 +986,7 @@ namespace bertini {
         void SyncPrecision(Eigen::MatrixBase<Derived> const& variable_values) const
         {
             using NumT = typename Derived::Scalar;
-            if constexpr (CarriesPrecision<NumT>::value)
+            if constexpr (IsVariablePrecision<NumT>::value)
             {
                 if (variable_values.size() > 0 && Precision(variable_values)!=memory_.precision_)
                     this->precision(Precision(variable_values));
@@ -1131,7 +1131,7 @@ namespace bertini {
             // variables have already been written into memory by the time the path variable
             // arrives, so re-tagging DOWNWARD here would truncate them.  Memory therefore
             // ends an evaluation at the max of its arguments' precisions.
-            if constexpr (CarriesPrecision<ComplexT>::value)
+            if constexpr (IsVariablePrecision<ComplexT>::value)
             {
                 if (Precision(time) > memory_.precision_)
                     this->precision(Precision(time));
@@ -1151,7 +1151,7 @@ namespace bertini {
             // precision is exact, and `time` never has more digits than the memory, by the raise above).
             // For an interval, the same box under the memory's precision (the write below changes
             // the slot's precision and never its box).
-            if constexpr (!CarriesPrecision<ComplexT>::value)
+            if constexpr (!IsVariablePrecision<ComplexT>::value)
             {
                 if (IdenticalInput(slot, time))
                     return;
@@ -1175,7 +1175,7 @@ namespace bertini {
             slot = time;
             // assigning an mp value adopts the SOURCE's precision, so a lower-precision time
             // would otherwise leave one slot out of step with the rest of memory
-            if constexpr (CarriesPrecision<ComplexT>::value)
+            if constexpr (IsVariablePrecision<ComplexT>::value)
                 Precision(slot, memory_.precision_);
             memory_.Evaluated<ComplexT>() = false;
         }
