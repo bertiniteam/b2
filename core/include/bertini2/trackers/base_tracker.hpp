@@ -1002,6 +1002,32 @@ namespace bertini{
             /// \brief Get the current space point of the track (in the derived tracker's working type).
             virtual Vec<ComplexT> CurrentPoint() const = 0;
 
+            /**
+            \brief The tangent to the path at the current point: dx/d(path variable), in the tracker's own variable.
+
+            The solution of J dx = -H_s at the current point and time, s being the tracker's path
+            variable (t, or w for a tracker in log-polar time).  A drawing joins recorded points by
+            the cubic that matches the points and these tangents (dense output); a tangent in w is
+            converted to t by dx/dt = (dx/dw) / (t - c).
+
+            Computed when asked, at the tracker's current precision: one evaluation of the homotopy
+            and one linear solve.  It evaluates at the point and time the tracker's next prediction
+            starts from, at its precision, so asking does not change what the tracker computes.
+            */
+            virtual Vec<ComplexT> CurrentTangent() const = 0;
+
+            /// \brief The tangent at a point and time of the tracked homotopy, at the numbers' own type.  \see CurrentTangent
+            /// \param point The space point.
+            /// \param time The time, in the tracker's path variable.
+            /// \return dx/d(path variable) at (point, time).
+            template<typename T>
+            Vec<T> TangentAt(Vec<T> const& point, T const& time) const
+            {
+                Mat<T> const J = GetSystem().Jacobian(point, time);
+                Vec<T> const ds = GetSystem().TimeDerivative(point, time);
+                return -(J.partialPivLu().solve(ds));
+            }
+
 
             /// \brief Get the current working precision of the tracker.
             virtual unsigned CurrentPrecision() const = 0;

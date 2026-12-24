@@ -89,6 +89,12 @@ namespace bertini{
                 return std::get<Vec<ComplexT>>(this->current_space_);
             }
 
+            /// \brief The tangent at the current point.  \see Tracker::CurrentTangent
+            Vec<ComplexT> CurrentTangent() const override
+            {
+                return this->TangentAt(std::get<Vec<ComplexT>>(this->current_space_), ComplexT(this->current_time_));
+            }
+
 
 
             void ResetCounters() const override

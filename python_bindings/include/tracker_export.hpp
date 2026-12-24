@@ -300,6 +300,7 @@ namespace bertini{
                     auto const& c = self.LogPolarCenter();
                     return c ? object(*c) : object();
                 }, (arg("self")), "the center c if this tracker's path variable is log-polar time w = log(t - c), else None")
+            .def("current_tangent", &TrackerT::CurrentTangent, (arg("self")), "the tangent to the path at the current point, dx/d(path variable), in the tracker's own variable (t, or w for a tracker in log-polar time).  Computed when asked: one evaluation and one linear solve.")
             .def("current_precision", &TrackerT::CurrentPrecision, (arg("self")), "what is the current working precision?")
 
             .def("current_stepsize", &TrackerT::CurrentStepsize, (arg("self")), "what is the current stepsize?  a real number.")

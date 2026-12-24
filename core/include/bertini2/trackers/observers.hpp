@@ -411,6 +411,14 @@ namespace bertini {
                 if (coordinates_ == Coordinates::User)
                     point = tracker.GetSystem().DehomogenizePoint(point);
 
+                if (record_tangents_)
+                {
+                    auto const tracked_tangent = tracker.CurrentTangent();
+                    Vec<complex_dbl> tangent(tracked_tangent.size());
+                    for (Eigen::Index i = 0; i < tracked_tangent.size(); ++i)
+                        tangent(i) = complex_dbl(tracked_tangent(i));
+                    tangents_.push_back(std::move(tangent));
+                }
                 times_.push_back(time);
                 points_.push_back(std::move(point));
                 condition_numbers_.push_back(static_cast<double>(tracker.LatestConditionNumber()));
@@ -420,9 +428,21 @@ namespace bertini {
 
         public:
 
-            /// \brief A collector that gives points in the given coordinates.
-            explicit PathDataCollector(Coordinates coordinates = Coordinates::Internal) : coordinates_(coordinates)
-            {}
+            /**
+            \brief A collector that gives points in the given coordinates, and the tangents if asked.
+            \param coordinates The coordinates of the recorded points.
+            \param record_tangents Whether to record the tangent at each point too (Tracker::CurrentTangent):
+            one linear solve per point.  Tangents are in the tracker's internal coordinates and its
+            own path variable, so they need internal coordinates.
+            \throws InvalidArgument if tangents are asked for in user coordinates.
+            */
+            explicit PathDataCollector(Coordinates coordinates = Coordinates::Internal, bool record_tangents = false)
+                : coordinates_(coordinates), record_tangents_(record_tangents)
+            {
+                if (record_tangents && coordinates == Coordinates::User)
+                    throw InvalidArgument("PathDataCollector: tangents are recorded in the tracker's internal coordinates; "
+                        "record the points in internal coordinates too, interpolate there, and dehomogenize what you draw");
+            }
 
             /// \brief A track starts: record where, if nothing is recorded yet.  Later tracks of the same path start where the last one ended.
             ObserveResult OnEvent(TrackingStarted<EmitterT> const& e)
@@ -466,6 +486,13 @@ namespace bertini {
             /// \brief The tracker's step size at each recorded point, in the tracker's own variable (see LogPolarCenters).
             std::vector<double> const& Stepsizes() const { return stepsizes_; }
 
+            /// \brief The tangent dx/d(path variable) at each recorded point, in internal coordinates and the
+            /// tracker's own variable (see LogPolarCenters); empty unless asked for.
+            std::vector<Vec<complex_dbl>> const& Tangents() const { return tangents_; }
+
+            /// \brief Whether tangents are recorded.
+            bool RecordsTangents() const { return record_tangents_; }
+
             /// \brief The coordinates the points are in.
             Coordinates PointCoordinates() const { return coordinates_; }
 
@@ -476,6 +503,7 @@ namespace bertini {
                 tracker_times_.clear();
                 log_polar_centers_.clear();
                 points_.clear();
+                tangents_.clear();
                 condition_numbers_.clear();
                 precisions_.clear();
                 stepsizes_.clear();
@@ -487,6 +515,8 @@ namespace bertini {
             void serialize(Archive& ar, unsigned const)
             {
                 ar & coordinates_;
+                ar & record_tangents_;
+                ar & tangents_;
                 ar & times_;
                 ar & tracker_times_;
                 ar & log_polar_centers_;
@@ -501,6 +531,8 @@ namespace bertini {
 
         private:
             Coordinates coordinates_;                 ///< The coordinates the points are recorded in.
+            bool record_tangents_ = false;            ///< Whether the tangent at each point is recorded.
+            std::vector<Vec<complex_dbl>> tangents_;  ///< The tangent at each recorded point, if recorded.
             std::vector<complex_dbl> times_;          ///< The time on the path at each recorded point.
             std::vector<complex_dbl> tracker_times_;  ///< The tracker's own time at each recorded point.
             std::vector<complex_dbl> log_polar_centers_; ///< The log-polar center at each recorded point, NaN where the tracker's time is t.

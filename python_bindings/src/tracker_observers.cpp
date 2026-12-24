@@ -146,10 +146,20 @@ void ExportSpecificObservers(std::string scope_name)
     using ComplexMatrix = Eigen::Matrix<std::complex<double>, Eigen::Dynamic, Eigen::Dynamic>;
     using RealMatrix = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic>;
     class_<Collector, std::shared_ptr<Collector>, bases<Observer<TrackerT>>, boost::noncopyable>("_PathDataCollector", no_init)
-    .def("__init__", make_constructor(+[](bool user_coordinates)
+    .def("__init__", make_constructor(+[](bool user_coordinates, bool tangents)
         {
-            return std::make_shared<Collector>(user_coordinates ? Coordinates::User : Coordinates::Internal);
-        }, default_call_policies(), (arg("user_coordinates") = false)))
+            return std::make_shared<Collector>(user_coordinates ? Coordinates::User : Coordinates::Internal, tangents);
+        }, default_call_policies(), (arg("user_coordinates") = false, arg("tangents") = false)))
+    .def("records_tangents", &Collector::RecordsTangents, "whether the tangent at each point is recorded")
+    .def("tangents", +[](Collector const& c) -> ComplexMatrix
+        {
+            auto const n = static_cast<Eigen::Index>(c.Tangents().size());
+            auto const num_coordinates = n ? c.Tangents().front().size() : Eigen::Index(0);
+            ComplexMatrix tangents(n, num_coordinates);
+            for (Eigen::Index i = 0; i < n; ++i)
+                tangents.row(i) = c.Tangents()[static_cast<std::size_t>(i)].transpose();
+            return tangents;
+        }, "the tangent dx/d(path variable) at each recorded point, a row, in internal coordinates and the tracker's own variable (t, or w where log_polar_centers is not NaN): complex, shape (num_points, number of coordinates).  Empty unless the collector was made with tangents=True.")
     .def("num_points", &Collector::NumPoints, "how many points are recorded: the start, and one for each successful step")
     .def("in_user_coordinates", +[](Collector const& c) -> bool { return c.PointCoordinates() == Coordinates::User; },
          "whether the points are in your coordinates (else the tracker's internal ones)")

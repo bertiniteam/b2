@@ -72,3 +72,61 @@ def test_the_same_path_is_heard_the_same_on_one_thread_and_two():
     assert one.keys() == two.keys()
     for index in one:
         assert np.array_equal(one[index], two[index])
+
+
+def test_a_recorded_tangent_is_the_derivative_of_the_path():
+    """On x^3 = t + 1, x(t) = (t + 1)^(1/3), so dx/dt = 1 / (3 x^2) at every recorded point."""
+    from bertini.tracking import AMPTracker, SteppingConfig, NewtonConfig, Predictor, amp_config_from
+    from bertini.multiprec import complex_mp
+    x, t = bertini.Variable("x"), bertini.Variable("t")
+    s = bertini.System()
+    group = bertini.VariableGroup()
+    group.append(x)
+    s.add_function(x**3 - t - 1)
+    s.add_path_variable(t)
+    s.add_variable_group(group)
+    tracker = AMPTracker(s)
+    tracker.setup(Predictor.RKF45, 1e-8, 1e5, SteppingConfig(), NewtonConfig())
+    tracker.precision_setup(amp_config_from(s))
+    collector = tracker.observers.PathDataCollector(tangents=True)
+    tracker.add_observer(collector)
+    end = np.array([complex_mp(0)])
+    tracker.track_path(end, complex_mp(0), complex_mp(7), np.array([complex_mp(1)]))
+    tracker.remove_observer(collector)
+
+    assert collector.records_tangents() and len(collector) > 3
+    xs = collector.points()[:, 0]
+    tangents = collector.tangents()[:, 0]
+    assert np.allclose(tangents, 1 / (3 * xs**2), rtol=1e-12, atol=0)
+
+
+def test_tangents_need_internal_coordinates():
+    from bertini.tracking.observers import amp
+    with pytest.raises(Exception, match='internal coordinates'):
+        amp.PathDataCollector(coordinates='user', tangents=True)
+
+
+def test_recording_tangents_does_not_change_the_solve():
+    """Asking the tracker for its tangent evaluates the homotopy where its next prediction starts,
+    at its precision: a solve with tangents recorded is bit for bit the one without."""
+    def solve(tangents):
+        bertini.recording(False)
+        bertini.random.set_random_seed(11)
+        x, y = bertini.variables(['x', 'y'])
+        system = bertini.System()
+        system.add_variable_group(x, y)
+        system.add([(x - 1)**3 + y**2 * x, y**3 - (x - 1)**2])
+        solver = bertini.nag_algorithm.ZeroDimSolver(system, mptype='adaptive', endgame='cauchy')
+        cfg = solver.get_config(bertini.nag_algorithm.ZeroDimConfig)
+        cfg.num_threads = 1
+        solver.set_config(cfg)
+        Collector = solver.observer_types.PathDataCollector
+        solver.observe_paths(lambda: Collector(tangents=tangents), name='steps')
+        solver.solve(show_progress=False)
+        return solver
+
+    plain, with_tangents = solve(False), solve(True)
+    for a, b in zip(plain.paths, with_tangents.paths):
+        assert np.array_equal(a.observers.steps.points(), b.observers.steps.points())
+        assert np.array_equal(a.observers.steps.times(), b.observers.steps.times())
+    assert [repr(p) for p in plain.all_solutions()] == [repr(p) for p in with_tangents.all_solutions()]
