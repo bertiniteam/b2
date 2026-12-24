@@ -1080,4 +1080,170 @@ BOOST_AUTO_TEST_CASE(one_path_variable_is_still_fine)
     BOOST_CHECK_EQUAL(sys.NumTotalFunctions(), 1u);
 }
 
+
+// b2#495.  The grammar reserves the constants pi, Pi, e, E, i and I, the declaration keywords, and
+// every name already declared.  It used to reserve every name that merely BEGINS with one of them:
+// `ex`, `energy`, `pivot` and `Iy` were refused at their declaration, a line `constantly = x;` was
+// read as the keyword `constant`, and a subfunction `fx` was read as the definition of a declared
+// function `f`.  b2 builds systems with any of these names, so its own classic text did not parse
+// back.
+namespace {
+
+/// \brief One kind of declaration, as classic text with the placeholder NAME for the name declared.
+struct DeclarationKind
+{
+    std::string kind;       ///< what is declared, for the failure message
+    std::string text;       ///< the input, with NAME where the name goes
+    bool declares_variable; ///< whether NAME is a variable the parsed system lists among its variables
+};
+
+std::vector<DeclarationKind> EveryDeclarationKind()
+{
+    return {
+        {"variable group",
+         "variable_group NAME, x;\nfunction f;\nf = NAME*x - 3/7;\n", true},
+        {"homogeneous variable group",
+         "hom_variable_group NAME, x;\nfunction f;\nf = NAME^2 - 5*x^2;\n", true},
+        {"ungrouped variable",
+         "variable NAME;\nfunction f;\nf = NAME^2 - 2/9;\n", true},
+        {"path variable",
+         "variable_group x;\npathvariable NAME;\nfunction f;\nf = x^2 - NAME*x + 4/11;\n", false},
+        {"function",
+         "variable_group x;\nfunction NAME, f;\nNAME = x^3 - 6/13;\nf = x - 2;\n", false},
+        {"constant",
+         "variable_group x;\nconstant NAME;\nfunction f;\nNAME = 0.375;\nf = NAME*x^2 - 1;\n", false},
+        {"parameter",
+         "variable_group x;\npathvariable t;\nparameter NAME;\nfunction f;\nNAME = t^2;\nf = x - NAME;\n", false},
+        {"subfunction",
+         "variable_group x;\nfunction f;\nNAME = x^2 + 2/3;\nf = NAME*x - 1;\n", false},
+    };
+}
+
+std::string WithName(std::string text, std::string const& name)
+{
+    for (auto at = text.find("NAME"); at != std::string::npos; at = text.find("NAME", at + name.size()))
+        text.replace(at, 4, name);
+    return text;
+}
+
+/// \brief The system's functions at one point, and at one time if it has a path variable.
+bertini::Vec<bertini::complex_dbl> EvalAtAPoint(bertini::System & sys)
+{
+    using bertini::complex_dbl;
+    bertini::Vec<complex_dbl> pt(sys.NumVariables());
+    for (Eigen::Index i = 0; i < pt.size(); ++i)
+        pt(i) = complex_dbl(0.3 + 0.17*i, -0.41 + 0.23*i);
+    if (sys.HavePathVariable())
+        return sys.Eval(pt, complex_dbl(0.37, -0.11));
+    return sys.Eval(pt);
+}
+
+} // unnamed namespace
+
+BOOST_AUTO_TEST_CASE(names_that_begin_with_a_reserved_word_are_declared_as_every_kind)
+{
+    // Each begins with a constant (pi, Pi, e, E, i, I), a keyword, or `x` or `f`, which every
+    // template declares (`f` as a function, so a subfunction `fx` must not be read as `f`'s
+    // definition).  `zz` begins with nothing reserved; it gives the value each must agree with.
+    std::vector<std::string> const names = {
+        "pivot", "pi0_1", "Pix", "ex", "energy", "eps1", "Eta", "imag", "Iy", "Ivar",
+        "variables", "variable_groups", "functional", "constantly", "parameters", "pathvariable2",
+        "randomness", "random_reals", "xy", "fx",
+        "e" + kAlpha,
+    };
+
+    for (auto const& kind : EveryDeclarationKind())
+    {
+        bertini::System reference{ WithName(kind.text, "zz") };
+        auto const expected = EvalAtAPoint(reference);
+
+        for (auto const& name : names)
+        {
+            BOOST_TEST_CONTEXT(kind.kind << " named " << name)
+            {
+                bertini::System sys;
+                BOOST_REQUIRE_NO_THROW(sys = bertini::System{ WithName(kind.text, name) });
+                if (kind.declares_variable)
+                    BOOST_CHECK_EQUAL(sys.VariableNameSet().count(name), 1u);
+                if (sys.HavePathVariable() && kind.text.find("pathvariable NAME") != std::string::npos)
+                    BOOST_CHECK_EQUAL(sys.GetPathVariable()->name(), name);
+
+                auto const got = EvalAtAPoint(sys);
+                BOOST_REQUIRE_EQUAL(got.size(), expected.size());
+                for (Eigen::Index i = 0; i < got.size(); ++i)
+                    BOOST_CHECK_EQUAL(got(i), expected(i));
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(the_reserved_words_themselves_are_still_refused)
+{
+    // What #495 keeps: a constant or keyword cannot be declared, nor can a name twice.
+    for (std::string const name : {"pi", "Pi", "e", "E", "i", "I",
+                                   "variable_group", "variable", "function", "constant",
+                                   "parameter", "pathvariable", "random", "random_real"})
+        BOOST_TEST_CONTEXT("variable named " << name)
+            BOOST_CHECK_THROW(bertini::System{ "variable_group " + name + ";\nfunction f;\nf = "
+                                               + name + " - 1;\n" }, std::runtime_error);
+
+    BOOST_CHECK_THROW(bertini::System{ "variable_group x, x;\nfunction f;\nf = x - 1;\n" },
+                      std::runtime_error);
+    BOOST_CHECK_THROW(bertini::System{ "variable_group x, y;\nfunction x;\nx = y - 1;\n" },
+                      std::runtime_error);
+    // random_y begins with the keyword random, and is declared: the second declaration is refused.
+    BOOST_CHECK_THROW(bertini::System{ "variable_group random_y, random_y;\nfunction f;\nf = random_y - 1;\n" },
+                      std::runtime_error);
+}
+
+// b2#545.  A parse error was printed to standard error and raised with the same text, so a caller
+// that caught it, to try another reading or to say what it had been doing, still had the message
+// on its terminal, once per attempt.  The exception is the only report.
+BOOST_AUTO_TEST_CASE(a_parse_error_is_raised_and_not_printed)
+{
+    std::ostringstream captured;
+    auto* const original = std::cerr.rdbuf(captured.rdbuf());
+
+    bool raised_with_the_message = false;
+    try
+    {
+        bertini::System{ "variable_group x;\nfunction f;\nf = x - undeclared;\n" };
+    }
+    catch (std::runtime_error const& e)
+    {
+        raised_with_the_message = std::string(e.what()).find("parse error") != std::string::npos;
+    }
+    std::cerr.rdbuf(original);
+
+    BOOST_CHECK(raised_with_the_message);
+    BOOST_CHECK_EQUAL(captured.str(), "");
+}
+
+BOOST_AUTO_TEST_CASE(a_system_with_names_that_begin_with_reserved_words_parses_back_from_its_classic_text)
+{
+    using namespace bertini;
+    auto ex = node::Variable::Make("ex");
+    auto iy = node::Variable::Make("Iy");
+    auto pix = node::Variable::Make("pix");
+    auto pivot = node::NamedExpression::Make(node::Rational::Make(1, 2, 0, 1) * ex, "pivot");
+    auto energy = node::NamedExpression::Make(ex*iy - pix, "energy");
+
+    System sys;
+    sys.AddVariableGroup(VariableGroup{ex, iy, pix});
+    sys.AddFunction(pivot * iy - 1);
+    sys.AddFunction(energy + ex);
+    sys.AddFunction(pix*pix - node::Rational::Make(3, 7, 0, 1));
+
+    std::string const emitted = classic::SystemToClassic(sys);
+    System reparsed;
+    BOOST_REQUIRE_NO_THROW(reparsed = System{ emitted });
+    BOOST_CHECK(reparsed.VariableNameSet() == sys.VariableNameSet());
+
+    auto const a = EvalAtAPoint(sys);
+    auto const b = EvalAtAPoint(reparsed);
+    BOOST_REQUIRE_EQUAL(a.size(), b.size());
+    for (Eigen::Index i = 0; i < a.size(); ++i)
+        BOOST_CHECK_SMALL(abs(a(i) - b(i)), 1e-14);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
