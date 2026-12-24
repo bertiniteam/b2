@@ -527,6 +527,93 @@ BOOST_AUTO_TEST_CASE(an_observer_with_a_serialize_member_can_be_written_and_read
 }
 
 
+// A copy of an observable has no observers.  One made to do part of the original's own work, such
+// as a tracker an endgame copies to track a path's circles, adopts the original's, and whoever
+// watches the path's tracker hears the copy too.
+BOOST_AUTO_TEST_CASE(a_copy_that_does_the_originals_work_adopts_its_observers)
+{
+    struct Emitter : public Observable
+    {
+        void Emit(AnyEvent const& e) const { this->NotifyObservers(e); }
+    };
+    struct Loud : public AnyEvent {};
+    struct Quiet : public AnyEvent {};
+    struct HearsAll : public AnyObserver
+    {
+        std::vector<Observable const*> from;
+        Observable const* now = nullptr;
+        ObserveResult Observe(AnyEvent const&) override { from.push_back(now); return ObserveResult::KeepObserving; }
+    };
+    struct HearsLoud : public HearsAll
+    {
+        std::vector<std::type_index> SubscribedEventTypes() const override { return { typeid(Loud) }; }
+    };
+    struct OfTrackers : public Observer<Amp>
+    {
+        ObserveResult Observe(AnyEvent const&) override { return ObserveResult::KeepObserving; }
+    };
+
+    Emitter original;
+    HearsAll held_by_the_caller;                      // not owned by the observable
+    auto owned = std::make_shared<HearsLoud>();       // owned by it, and subscribed to one event type
+    original.AddObserver(held_by_the_caller);
+    original.AddObserver(owned);
+
+    Emitter copy(original);
+    BOOST_CHECK(!copy.HasObservers());                // a copy starts with none
+    copy.AdoptObserversOf(original);
+    copy.AdoptObserversOf(original);                  // again: none is added twice
+    BOOST_CHECK(copy.HasObservers());
+
+    auto emit = [&](Emitter const& emitter)
+    {
+        held_by_the_caller.now = owned->now = &emitter;
+        emitter.Emit(Loud{});
+        emitter.Emit(Quiet{});
+    };
+    emit(copy);
+    BOOST_CHECK((held_by_the_caller.from == std::vector<Observable const*>{&copy, &copy}));   // both events, once each
+    BOOST_CHECK((owned->from == std::vector<Observable const*>{&copy}));                      // its one type, once
+    emit(original);                                   // the original is as it was
+    BOOST_CHECK_EQUAL(held_by_the_caller.from.size(), 4u);
+    BOOST_CHECK_EQUAL(owned->from.size(), 2u);
+
+    // one attached to the original afterwards is not followed
+    HearsAll later;
+    original.AddObserver(later);
+    emit(copy);
+    BOOST_CHECK(later.from.empty());
+
+    copy.RemoveAllObservers();
+    BOOST_CHECK(!copy.HasObservers());
+    emit(copy);
+    BOOST_CHECK_EQUAL(held_by_the_caller.from.size(), 6u);     // the two from the emit before, and no more
+    BOOST_CHECK(original.HasObservers());
+
+    // the copy keeps an owned observer alive until it lets go of it
+    std::weak_ptr<HearsLoud> const watch = owned;
+    copy.AdoptObserversOf(original);
+    original.RemoveObserver(*owned);
+    owned.reset();
+    BOOST_CHECK(!watch.expired());
+    copy.RemoveAllObservers();
+    BOOST_CHECK(watch.expired());
+
+    // an observer that cannot observe the adopter is refused, as AddObserver refuses it
+    SetGlobalSeed(7);
+    auto sys = Cyclic4();
+    ZD<Cauchy> zd(sys);
+    zd.DefaultSetup();
+    auto of_trackers = std::make_shared<OfTrackers>();
+    zd.GetTracker().AddObserver(of_trackers);
+    Amp tracker_copy(zd.GetTracker());
+    tracker_copy.AdoptObserversOf(zd.GetTracker());             // the same kind: adopted
+    BOOST_CHECK(tracker_copy.HasObservers());
+    BOOST_CHECK_THROW(copy.AdoptObserversOf(zd.GetTracker()), IncompatibleObserver);
+    zd.GetTracker().RemoveAllObservers();
+}
+
+
 // A solve does not run with observers on its own tracker or endgame.  Only a serial solve would
 // let them hear anything, and the number of threads is read when the solve starts, so it refuses
 // on any number of threads.  And it leaves none behind.

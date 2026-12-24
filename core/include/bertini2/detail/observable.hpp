@@ -157,6 +157,80 @@ namespace bertini{
         }
 
         /**
+        \brief Have this observable watched by everything that watches another, as of now.
+
+        A copy of an observable starts with no observers, so that it is safe to hand to another
+        thread.  That is wrong for a copy made to do part of the original's own work, on the same
+        thread: a tracker that an endgame copies in order to track a path's circles is still
+        tracking that path, and whoever watches the path's tracker should hear it.  The one who
+        makes such a copy calls this on it, and says so by doing it.
+
+        Each observer of `source` is added to this observable as it is held there (owned or not).
+        One already here is not added twice.  Observers attached to `source` afterwards are not
+        followed; adopt again, or add them here.  Take them off, with RemoveAllObservers or by
+        destroying this observable, before any of them that is not owned goes away, and when the
+        work they were adopted for is done (ADR-0071: what is put on for a path comes off with it).
+
+        An event from this observable carries this observable, not `source`, so an observer that
+        reads the emitter reads the copy's state.
+
+        \throws IncompatibleObserver if one of them cannot observe this observable; none after it is added.
+        */
+        void AdoptObserversOf(Observable const& source) const
+        {
+            if (&source == this)
+                return;
+
+            // Their list is read under their lock and ours changed under ours, never both at once.
+            ObserverList theirs;
+            {
+                std::lock_guard<std::recursive_mutex> lock(source.notify_mutex_);
+                auto take = [&theirs](ObserverList const& list)
+                {
+                    for (auto const& w : list)
+                        if (std::find_if(theirs.begin(), theirs.end(),
+                                         [&](Watcher const& x){ return x.raw == w.raw; }) == theirs.end())
+                            theirs.push_back(w);
+                };
+                take(source.untyped_watchers_);
+                for (auto const& kv : source.typed_watchers_)
+                    take(kv.second);
+            }
+
+            std::lock_guard<std::recursive_mutex> lock(notify_mutex_);
+            for (auto const& w : theirs)
+            {
+                RejectIfIncompatible(*w.raw);
+                EnqueueOrApplyAdd(w);
+            }
+        }
+
+        /**
+        \brief Remove every observer from this observable.
+
+        Safe during a notification, like RemoveObserver: the removals wait until it finishes.
+        */
+        void RemoveAllObservers() const
+        {
+            std::lock_guard<std::recursive_mutex> lock(notify_mutex_);
+            ObserverList all = untyped_watchers_;
+            for (auto const& kv : typed_watchers_)
+                all.insert(all.end(), kv.second.begin(), kv.second.end());
+            for (auto const& w : all)
+            {
+                if (dispatch_depth_ > 0)
+                {
+                    PendingOp op;
+                    op.kind = PendingOp::Remove;
+                    op.watcher.raw = w.raw;
+                    pending_ops_.push_back(std::move(op));
+                }
+                else
+                    RemoveWatcher(w.raw);
+            }
+        }
+
+        /**
         \brief Whether this observable may be observed as the given type.
 
         Drives the compatibility check in AddObserver.  The default accepts the
