@@ -30,7 +30,7 @@ The same tree was also tested again and again.  Landing a change through an inte
   - A merge of a PR whose base had not moved since its run has the tree the PR's run tested.
 - Tags, PRs, manual runs and calls from other workflows never skip: a release builds everything it publishes.
 
-**Branch pushes queue; PR pushes replace.**  The concurrency group cancels in progress only for `pull_request`.  On develop, main and integration branches, the run in progress finishes and the newest push waits behind it.  GitHub keeps at most one pending run per group, so a burst of merges costs two runs, not several part-runs.  To skip a branch run that is not wanted, cancel it by hand, or end the merge's commit message with the skip-CI marker.
+**Branch pushes queue; PR pushes replace.**  The concurrency group cancels in progress only for `pull_request`.  On develop, main and integration branches, the run in progress finishes and the newest push waits behind it.  GitHub keeps at most one pending run per group, so a burst of merges costs two runs, not several part-runs.  To skip a branch run that is not wanted, cancel it by hand, or type the skip-CI marker into the merge's commit message at merge time (never into the PR's title or description, which the merge commit copies).
 
 **The macOS deps tarballs build only what is missing.**  A `plan` job on Linux lists the bundles the `ci-deps` release lacks for the pinned Boost and eigenpy versions.  Only those are built, so a change to `ci-deps-versions.env` that touches no macOS version asks for no macOS runner.  A change to the recipe changes no asset name: run the workflow by hand with `force`.
 
