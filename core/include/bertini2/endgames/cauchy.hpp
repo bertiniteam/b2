@@ -227,6 +227,7 @@ protected:
     // endgame's tracker over it is made afresh at the first circle of each run.
     mutable std::shared_ptr<const System> log_polar_homotopy_; ///< H(x, c + e^w); null until the first circle after SetTracker.
     mutable std::optional<TrackerType> circle_tracker_; ///< A copy of the endgame's tracker, over log_polar_homotopy_, for the current run.
+    mutable unsigned circles_this_run_ = 0; ///< How many circles this run has started, for the CircleArcStarted event.
     mutable complex_mp log_polar_center_; ///< The center c log_polar_homotopy_ was built about.
 
 
@@ -429,6 +430,7 @@ public:
     void ResetCircleTracker() const
     {
         circle_tracker_.reset();
+        circles_this_run_ = 0;
     }
 
     /**
@@ -545,6 +547,7 @@ public:
 
         const auto num_vars = this->GetSystem().NumVariables();
 
+        unsigned const ring = circles_this_run_++;   // this circle's number in the run, retries included
         for (unsigned ii = 0; ii < this->EndgameSettings().num_sample_points; ++ii)
         {
             const Vec<ComplexT>& current_sample = circle_samples.back();
@@ -589,6 +592,9 @@ public:
             this->EnsureAtPrecision(current_w, Precision(current_sample));
             this->EnsureAtPrecision(next_w, Precision(current_sample));
 
+            if (this->HasObservers())
+                NotifyObservers(CircleArcStarted<EmitterType>(*this, ring, ii,
+                                    this->EndgameSettings().num_sample_points, BRT(radius), BCT(target_time)));
             auto const& circle_tracker = CircleTracker(AsComplexMP(target_time), static_cast<double>(radius));
             auto tracking_success = this->EndgameTrackPathOn(circle_tracker, next_sample, current_w, next_w, current_sample);
             this->GetTracker().AbsorbCumulativeStepCounts(circle_tracker);   // the path's work, wherever it was done
