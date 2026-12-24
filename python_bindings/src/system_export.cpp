@@ -79,6 +79,22 @@ namespace bertini{
                  arg("maxcrossedpathresolves") = 2u),
                 "Emit this system as a Bertini 1 classic input file (a CONFIG + INPUT string) so the same problem can be solved in Bertini 1 for cross-validation.  The system is written in user coordinates: its variable groups as declared and its functions as written, so a homogenized system is written as it was before homogenizing and a patch is not written; parse.system reads the text back to the system in user coordinates, and canonical_encoding() keeps the internal form.  Raises if functions were added after homogenizing, since the system then has no known form in user coordinates.  Every tracking knob that governs path resolution -- predictor, tolerances, and the FULL step-size cadence (maxstepsize / stepsuccessfactor / stepfailfactor / stepsforincrease) plus maxnewtonits -- is settable, so the emitted file is fully controlled against a Bertini 2 solve (defaults mirror Bertini 2's).  mptype: 0 double, 1 fixed-multiple, 2 adaptive.  odepredictor: 0 Euler, 2 RK4, 5 RKF45, 6 Cash-Karp.  AMP coeff/degree bounds are derived from the system.  Run `bertini1` on the result in a SCRATCH dir (it writes many files into its CWD).  Constants print exactly: a multiprecision float shows every digit of the binary value it holds (so 0.3 appears as 0.2999..., to its last binary digit, and reads back as the same number at any precision that holds it), while an Integer or Rational prints as itself (1/3).  A coefficient that must be exact belongs in a Rational.")
 
+            // The interval overloads are registered before every point overload, so they are
+            // tried LAST (boost::python resolves in LIFO order): an array of numbers reaches a
+            // point overload as it always has, and only an array of intervals, which converts
+            // to nothing else, arrives here.
+            .def("eval", return_Eval1_ptr<bertini::complex_iv_mp>(), (arg("self"), arg("box")),
+                "Evaluate the system over a box: a vector of complex_iv_mp, one interval per variable.  Each returned interval contains that function's value at every point of the box.  Evaluates at the precision of the box.  Raises for a patched system and for the blocks that do not evaluate over intervals yet.")
+            .def("eval", return_Eval2_ptr<bertini::complex_iv_mp>(), (arg("self"), arg("box"), arg("time")),
+                "Evaluate the system over a box and an interval of the path variable.  Each returned interval contains that function's value at every point of the box and every time in the interval.")
+            .def("eval_jacobian", return_Jac1_ptr<bertini::complex_iv_mp>(), (arg("self"), arg("box")),
+                "Evaluate the Jacobian over a box: a vector of complex_iv_mp, one interval per variable.  Each returned interval contains that partial derivative at every point of the box.")
+            .def("eval_jacobian", return_Jac2_ptr<bertini::complex_iv_mp>(), (arg("self"), arg("box"), arg("time")),
+                "Evaluate the Jacobian over a box and an interval of the path variable.")
+            .def("eval_time_derivative",
+                +[](SystemBaseT const& self, bertini::Vec<bertini::complex_iv_mp> const& v, bertini::complex_iv_mp const& t) { return self.TimeDerivative(v, t); },
+                (arg("self"), arg("box"), arg("time")), "Evaluate dH/dt over a box and an interval of the path variable.  Each returned interval contains that function's time derivative at every point of both.")
+
             // Register mpfr overloads first so complex_dbl overloads have highest priority
             // (boost::python resolves in LIFO order). Without this, a numpy int64
             // array causes eigenpy to probe Vec<mpfr> construction first; with

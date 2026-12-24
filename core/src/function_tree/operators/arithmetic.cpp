@@ -977,8 +977,10 @@ void PowerOperator::print(std::ostream & target) const
 
 std::shared_ptr<Node> PowerOperator::DifferentiateImpl(std::shared_ptr<Variable> const& v) const
 {
-    // d/dv (base^exp) = exp * base^(exp-1) * base'.  When the exponent is an integer literal, fold
-    // exp-1 to a literal Integer (e.g. 4 -> 3) instead of leaving a computed `exponent - 1` node --
+    // d/dv (base^exp) = exp * base^(exp-1) * base'  +  base^exp * log(base) * exp'.
+    //
+    // The first term, the base's.  When the exponent is an integer literal, fold exp-1 to a
+    // literal Integer (e.g. 4 -> 3) instead of leaving a computed `exponent - 1` node --
     // otherwise the derivative is base^(4-1), a power with a non-literal exponent, which the SLP
     // compiler cannot lower to multiplications and must evaluate with a general (allocation-heavy)
     // pow.  Non-integer exponents keep the symbolic exp-1.
@@ -987,11 +989,31 @@ std::shared_ptr<Node> PowerOperator::DifferentiateImpl(std::shared_ptr<Variable>
         exp_minus_one = Integer::Make(exp_as_int->GetValue() - 1);
     else
         exp_minus_one = exponent_-1;
-    return SimplifiedMult({
+    const std::shared_ptr<Node> from_the_base = SimplifiedMult({
         {base_->Differentiate(v), true},
         {exponent_, true},
         {PowerOperator::Make(base_, exp_minus_one), true}
     });
+
+    // The second term, the exponent's, present only when the exponent depends on v (2^x, x^x).
+    // An exponent whose derivative is the literal zero (every polynomial and every root) leaves
+    // the first term alone, exactly as it was.
+    auto is_literal_zero = [](std::shared_ptr<Node> const& n)
+    {
+        auto as_integer = std::dynamic_pointer_cast<Integer const>(n);
+        return as_integer && as_integer->GetValue() == 0;
+    };
+    const std::shared_ptr<Node> exponent_derivative = exponent_->Differentiate(v);
+    if (is_literal_zero(exponent_derivative))
+        return from_the_base;
+    const std::shared_ptr<Node> from_the_exponent = SimplifiedMult({
+        {exponent_derivative, true},
+        {LogOperator::Make(base_), true},
+        {PowerOperator::Make(base_, exponent_), true}
+    });
+    if (is_literal_zero(from_the_base))
+        return from_the_exponent;               // a base that does not depend on v
+    return SimplifiedSum({ {from_the_base, true}, {from_the_exponent, true} });
 }
 
 

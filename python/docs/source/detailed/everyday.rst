@@ -75,6 +75,9 @@ numbers rather than symbols).
 ``default_precision(n)``
     Get or set the global working precision (decimal digits).  **Global mutable state** -- set it
     before building the values whose precision you care about.
+``DOUBLE_PRECISION_DIGITS``
+    The precision of a double, 16 digits: what a result reached in double precision reports, such
+    as a certificate's ``precision``.  A constant; nothing switches to double precision by reading it.
 
 See :doc:`/tutorials/settings_and_precision/precision_matters/index` and :doc:`/tutorials/settings_and_precision/precision_models/index`.
 
@@ -97,6 +100,28 @@ The zero-dimensional solve and the homotopy building blocks.
 
 See :doc:`/tutorials/formulating_and_solving/zerodim_solver/index`, :doc:`/tutorials/formulating_and_solving/all_solutions/index`, and
 :doc:`/tutorials/formulating_and_solving/parameter_homotopy/index`.
+
+
+Certifying solutions
+====================
+
+Turning a numerical solution into a proof.
+
+``certify(sys, point)`` / ``sys.certify(point)``
+    Prove that there is exactly one root of ``sys`` next to ``point``.  Returns a certificate:
+    ``.is_certified``, ``.is_certified_real``, ``.is_certified_not_real``, the ``.box`` the proof is about and the
+    much smaller ``.enclosure`` of the root.  Give it a solver's ``all_solutions()`` to get one
+    certificate per solution.
+``certify_same_root(sys, a, b)``
+    Prove that two points lead to the same root, or to two different roots: ``.is_certified_same``,
+    ``.is_certified_distinct``, ``.is_undecided``.
+``distinct_certified_roots(certificates)``
+    One certificate per root proved different from the others: a proved lower bound on the number
+    of roots.
+``interval.krawczyk(sys, box)``
+    The test underneath, for a box of your own choosing.
+
+See :doc:`/tutorials/doing_things_manually/certifying_a_root/index`.
 
 
 Tracking and endgames

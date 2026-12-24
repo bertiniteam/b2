@@ -86,3 +86,11 @@ winners.
 - `extern template` does not suppress what the optimizer chooses to inline;
   gains are concentrated in the big out-of-line loop bodies, which is where
   the cost was.
+
+## Amendment (2026-12-21): the interval type joins the System's universe, not the trackers'
+
+The number types of the instantiation universe were `{dbl, mpfr_complex}`.  `System`'s evaluation members (`Eval`, `EvalInPlace`, `Jacobian`, `JacobianInPlace`, `TimeDerivative`, `TimeDerivativeInPlace`, `SetVariables`, `SetPathVariable`, `SetAndReset`) and `SLPProgram::Eval` are now also instantiated for `complex_iv_mp`, the multiprecision interval type (ADR-0075, ADR-0082), in the same two places: the instantiation in `system.cpp` / `straight_line_program.cpp` and the `extern template` block at the bottom of `system.hpp`.
+
+The trackers, endgames and ZeroDim are not instantiated for an interval type and are not meant to be: a path is tracked at points.  The universe of `endgames_eti.cpp` and `zero_dim_eti.cpp` is unchanged.
+
+A further interval type (the planned double one) is added to the same two lists, under the same rule: forgetting the instantiation is a linker error, forgetting the `extern` is a slower build.

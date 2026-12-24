@@ -26,6 +26,7 @@
 
 
 #include "mpfr_export.hpp"
+#include "python_int.hpp"
 #include "bertini2/eigen_extensions.hpp"   // bertini::IsDistinct (issue #304)
 
 #include <sstream>
@@ -334,6 +335,10 @@ namespace bertini{
                 "at its creation precision, so one minted at the working precision would pin a "
                 "path there.");
 
+            // A constant, not a function: a function by this name would read as switching to
+            // double precision.  The core's DoublePrecision() is its one source.
+            scope().attr("DOUBLE_PRECISION_DIGITS") = bertini::DoublePrecision();
+
             // is_distinct_up_to (issue #304): tolerance-based point inequality in the infinity norm.
             // Overloaded for complex_mp and real_mp vectors (points and, e.g., projection-value vectors).
             // Points are taken by const& (read-only), so the ADR-0001 writable-Ref + adjacent-scalar
@@ -397,21 +402,19 @@ namespace bertini{
 
         namespace {
 
-            // A python int is arbitrary precision, so an exact conversion goes through the
-            // decimal spelling rather than through a C integer, which would cap the value
-            // at 64 bits.  Any fractional part has already been removed by the caller; this
-            // trims a trailing ".0" left by fixed-point formatting.
+            // A python int is arbitrary precision, so an exact conversion does not go through
+            // a C integer, which would cap the value at 64 bits.  The digits are read by GMP and
+            // handed to Python as bytes (PythonIntFromMpz), not by PyLong_FromString: CPython
+            // refuses to read an int from more than 4300 decimal digits.  Any fractional part has
+            // already been removed by the caller; this trims a trailing ".0" left by fixed-point
+            // formatting.
             boost::python::object PythonIntFromDigits(std::string digits)
             {
                 auto const point = digits.find('.');
                 if (point != std::string::npos)
                     digits.erase(point);
 
-                PyObject* as_int = PyLong_FromString(digits.c_str(), nullptr, 10);
-                if (as_int == nullptr)
-                    boost::python::throw_error_already_set();
-
-                return boost::python::object(boost::python::handle<>(as_int));
+                return PythonIntFromMpz(mpz_int(digits));
             }
 
             // Truncate toward zero, as python's int() does for a float, and refuse the two
@@ -459,9 +462,13 @@ namespace bertini{
             .def(init<int>((arg("self"),arg("val")),"Construct an arbitrary-precision integer from an integer."))
             .def(init<T>((arg("self"),arg("val")),"Construct an arbitrary-precision integer from another."))
             .def(init<std::string>((arg("self"),arg("val")),"Construct an arbitrary-precision integer from a string of digits."))
+            // A Python int of any size, exactly.  Registered last, so it is tried first: the
+            // C-int constructor above refuses anything past 2^31 with an OverflowError, which is
+            // an odd thing for an arbitrary-precision integer to say.
+            .def("__init__", boost::python::make_constructor(+[](boost::python::long_ const& n) { return std::make_shared<T>(MpzFromPythonInt(n)); }, boost::python::default_call_policies(), (arg("val"))), "Construct an arbitrary-precision integer from a Python int of any size, exactly.")
 
-            .def("__int__", +[](T const& n) { return PythonIntFromDigits(n.str()); }, (arg("self")), "convert to a python int.  exact, regardless of how many digits it has: a python int is arbitrary precision too.")
-            .def("__index__", +[](T const& n) { return PythonIntFromDigits(n.str()); }, (arg("self")), "use as a sequence index or a slice bound, as any other integer.")
+            .def("__int__", +[](T const& n) { return PythonIntFromMpz(n); }, (arg("self")), "convert to a python int.  exact, regardless of how many digits it has: a python int is arbitrary precision too.")
+            .def("__index__", +[](T const& n) { return PythonIntFromMpz(n); }, (arg("self")), "use as a sequence index or a slice bound, as any other integer.")
             .def("__float__", +[](T const& n) { return PythonFloatOrOverflow(n); }, (arg("self")), "convert to a python float.  truncates to double precision, losing digits beyond the 16th, and raises OverflowError for a value too big for a double.")
             // without this, python's default applies and every value is true, zero included
             .def("__bool__", +[](T const& n) { return n != T(0); }, (arg("self")), "false for zero, true otherwise, as for any other number.")
@@ -508,11 +515,15 @@ namespace bertini{
             .def(init<std::string>((arg("self"),arg("val")),"Construct an arbitrary-precision rational number from a string, e.g. '1/3'."))
             .def_pickle(RationalStringPickle())
             .def(init<mpq_rational>((arg("self"),arg("val")),"Construct an arbitrary-precision rational number from an arbitrary-precision integer."))
+            // Python ints of any size, exactly.  Registered last, so they are tried first: the
+            // C-int constructors above refuse anything past 2^31 with an OverflowError.
+            .def("__init__", boost::python::make_constructor(+[](boost::python::long_ const& n) { return std::make_shared<T>(MpzFromPythonInt(n)); }, boost::python::default_call_policies(), (arg("val"))), "Construct an arbitrary-precision rational number from a Python int of any size, exactly.")
+            .def("__init__", boost::python::make_constructor(+[](boost::python::long_ const& n, boost::python::long_ const& d) { return std::make_shared<T>(MpzFromPythonInt(n), MpzFromPythonInt(d)); }, boost::python::default_call_policies(), (arg("numerator"), arg("denominator"))), "Construct an arbitrary-precision rational number from a pair of Python ints of any size, exactly.")
 
             .def("__float__", +[](T const& q) { return PythonFloatOrOverflow(q); }, (arg("self")), "convert to a python float.  truncates to double precision, so 1/3 comes back as the nearest double, and raises OverflowError for a value too big for a double.")
             // integer division of a boost rational's parts truncates toward zero, which is
             // what python's int() does to a Fraction
-            .def("__int__", +[](T const& q) { return PythonIntFromDigits(mpz_int(numerator(q) / denominator(q)).str()); }, (arg("self")), "convert to a python int, truncating toward zero.")
+            .def("__int__", +[](T const& q) { return PythonIntFromMpz(mpz_int(numerator(q) / denominator(q))); }, (arg("self")), "convert to a python int, truncating toward zero.")
             // without this, python's default applies and every value is true, zero included
             .def("__bool__", +[](T const& q) { return q != T(0); }, (arg("self")), "false for zero, true otherwise, as for any other number.")
 
