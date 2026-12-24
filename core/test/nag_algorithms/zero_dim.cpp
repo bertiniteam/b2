@@ -1717,9 +1717,6 @@ BOOST_AUTO_TEST_CASE(a_whole_solve_wall_clock_budget_reads_as_an_interrupt)
     BOOST_CHECK(!zd.GetTracker().MaxWallClockTime().has_value());
 }
 
-template <class TrackerT>
-
-
 BOOST_AUTO_TEST_SUITE_END()
 
 
