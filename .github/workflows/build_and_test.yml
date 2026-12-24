@@ -1175,6 +1175,23 @@ jobs:
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.set_matrix.outputs.record_as != '' }}
     runs-on: ubuntu-26.04
     steps:
+      # needs.*.result is not enough: for a matrix job GitHub reported success when some of its
+      # entries were cancelled for want of a macOS runner and the rest passed, and a tree with two
+      # wheels never built was recorded as fully tested (PR #626, 2026-12-24).  So read every job of
+      # the run, in its latest attempt, and record only if each one but this succeeded or was skipped.
+      - name: Every job of the run passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          not_passed=$(gh api --paginate "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs?filter=latest&per_page=100" \
+            -q '.jobs[] | select(.name | test("Record the tested tree") | not)
+                        | select(.conclusion != "success" and .conclusion != "skipped")
+                        | "\(.conclusion // .status) \(.name)"')
+          if [ -n "$not_passed" ]; then
+            echo "not recording: not every job passed"
+            echo "$not_passed"
+            exit 1
+          fi
       - name: Write the record
         run: |
           {
