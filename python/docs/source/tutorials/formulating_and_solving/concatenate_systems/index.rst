@@ -148,7 +148,7 @@ position:
 
    try:
        bertini.system.concatenate(one_way, other_way)
-   except RuntimeError as refusal:
+   except bertini.InvalidArgument as refusal:
        print('same variables in a different order' in str(refusal))
 
 .. testoutput::

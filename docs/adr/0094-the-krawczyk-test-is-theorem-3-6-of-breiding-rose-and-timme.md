@@ -1,4 +1,4 @@
-# ADR-0088: The Krawczyk test checks the two conditions of Theorem 3.6 of Breiding, Rose and Timme, and reports three verdicts
+# ADR-0094: The Krawczyk test checks the two conditions of Theorem 3.6 of Breiding, Rose and Timme, and reports three verdicts
 
 **Status:** Accepted
 **Date:** 2026-12-22

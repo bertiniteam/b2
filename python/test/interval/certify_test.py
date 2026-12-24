@@ -157,6 +157,46 @@ def test_what_double_cannot_do_is_done_in_multiple_precision():
     assert certificate.enclosure[0].real.contains(rational_mp('1/1' + '0' * 400))
 
 
+def test_a_root_beyond_the_range_of_a_double_is_certified():
+    # 10^400 overflows a double: the box around it is sized by measuring it in multiple precision
+    huge = system_in('x', lambda x: [x - Rational('1' + '0' * 400)])
+    certificate = certify(huge, [complex_mp("1e400", "0")])
+    assert certificate.is_certified and certificate.precision >= bertini.default_precision()
+    assert certificate.enclosure[0].real.contains(rational_mp('1' + '0' * 400))
+
+
+def test_a_root_beyond_the_range_of_a_double_is_certified_off_the_real_line_too():
+    huge = system_in('x', lambda x: [x - Rational('3' + '0' * 400) - bertini.I * Rational('4' + '0' * 400)])
+    certificate = certify(huge, [complex_mp("3e400", "4e400")])
+    assert certificate.is_certified and certificate.is_certified_not_real
+    assert certificate.enclosure[0].real.contains(rational_mp('3' + '0' * 400))
+    assert certificate.enclosure[0].imag.contains(rational_mp('4' + '0' * 400))
+
+
+def test_a_large_root_a_double_holds_is_certified_in_double():
+    # Newton's step is relative to the size of the point; the box is scaled back to the point's size
+    large = system_in('x', lambda x: [x - Rational('1' + '0' * 300)])
+    certificate = certify(large, [1e300])
+    assert certificate.is_certified and certificate.precision == bertini.DOUBLE_PRECISION_DIGITS
+    assert certificate.enclosure[0].real.contains(rational_mp('1' + '0' * 300))
+
+
+@pytest.mark.parametrize("size_exponent", [-400, -20, 0, 20, 300, 400, 5000])
+def test_the_box_around_a_point_is_sized_relative_to_the_point(size_exponent):
+    from bertini._certify import _box_radius_exponent
+    point = [complex_mp("1e%d" % size_exponent, "0")]
+    exponent = _box_radius_exponent(point, 1e-25, 30)
+    # the same rule as for a point of size 1, moved by the size of the point when it is larger
+    assert exponent == _box_radius_exponent([complex_mp("1", "0")], 1e-25, 30) + max(0, size_exponent)
+
+
+def test_the_box_around_a_point_ignores_a_coordinate_that_is_not_finite():
+    from bertini._certify import _box_radius_exponent
+    nan = complex_mp("nan", "0")
+    assert _box_radius_exponent([nan, complex_mp("1e50", "0")], 1e-25, 30) == _box_radius_exponent([complex_mp("1e50", "0")], 1e-25, 30)
+    assert _box_radius_exponent([complex_mp("0", "0")], 1e-25, 30) == _box_radius_exponent([complex_mp("1", "0")], 1e-25, 30)
+
+
 def test_a_certificate_in_double_and_one_in_multiple_precision_compare():
     in_double = certify(square_minus_three(), [1.7])
     # the same roots, through a factor the double intervals cannot evaluate
@@ -357,6 +397,33 @@ def test_initial_precision_above_a_doubles_skips_double_and_starts_there(digits)
 def test_initial_precision_of_a_double_or_less_starts_in_double(digits):
     certificate = certify(square_minus_three(), [1.7], initial_precision=digits)
     assert certificate.is_certified and certificate.precision == 16
+
+
+# ---- DOUBLE_PRECISION_DIGITS: the precision of a double, a constant ----
+
+def test_the_precision_of_a_double_is_a_constant_of_sixteen_digits():
+    assert bertini.DOUBLE_PRECISION_DIGITS == 16
+    assert type(bertini.DOUBLE_PRECISION_DIGITS) is int
+    assert not callable(bertini.DOUBLE_PRECISION_DIGITS)
+    assert bertini.multiprec.DOUBLE_PRECISION_DIGITS == bertini.DOUBLE_PRECISION_DIGITS
+    assert "DOUBLE_PRECISION_DIGITS" in bertini.__all__
+
+
+def test_reading_the_precision_of_a_double_switches_nothing():
+    before = bertini.default_precision()
+    _ = bertini.DOUBLE_PRECISION_DIGITS
+    assert bertini.default_precision() == before
+
+
+def test_a_certificate_reached_in_double_reports_the_precision_of_a_double():
+    assert certify(square_minus_three(), [1.7]).precision == bertini.DOUBLE_PRECISION_DIGITS
+
+
+def test_initial_precision_of_exactly_a_doubles_starts_in_double_and_one_more_does_not():
+    at = certify(square_minus_three(), [1.7], initial_precision=bertini.DOUBLE_PRECISION_DIGITS)
+    above = certify(square_minus_three(), [1.7], initial_precision=bertini.DOUBLE_PRECISION_DIGITS + 1)
+    assert at.is_certified and at.precision == bertini.DOUBLE_PRECISION_DIGITS
+    assert above.is_certified and above.precision == bertini.DOUBLE_PRECISION_DIGITS + 1
 
 
 def test_initial_precision_is_followed_whatever_the_precision_of_the_point():

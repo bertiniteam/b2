@@ -177,4 +177,16 @@ BOOST_AUTO_TEST_CASE(a_block_built_with_zero_constants_is_already_homogeneous)
     BOOST_CHECK(block.IsHomogeneous(VariableGroup{}));
 }
 
+// One column short used to be taken for a homogenized block, and evaluated without the constant (#593).
+BOOST_AUTO_TEST_CASE(a_matrix_of_the_wrong_width_is_refused)
+{
+    using Mats = std::vector<bertini::Mat<complex_mp>>;
+    auto ones = [](int cols) { return bertini::Mat<complex_mp>(bertini::Mat<complex_mp>::Ones(1, cols)); };
+    BOOST_CHECK_NO_THROW(ProductsOfLinearsBlock(2, Mats{ones(3), ones(3)}));
+    BOOST_CHECK_THROW(ProductsOfLinearsBlock(2, Mats{ones(2)}), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(ProductsOfLinearsBlock(2, Mats{ones(3), ones(4)}), bertini::InvalidArgument);
+    BOOST_CHECK_NO_THROW(ProductsOfLinearsBlock(2, Mats{ones(2)}, true));
+    BOOST_CHECK_THROW(ProductsOfLinearsBlock(2, Mats{ones(2), ones(3)}, true), bertini::InvalidArgument);
+}
+
 BOOST_AUTO_TEST_SUITE_END()

@@ -61,11 +61,11 @@ namespace bertini{
                 // here, before Eigen sees the operands.  (Boost.Python maps invalid_argument to
                 // ValueError; the Python wrapper checks first and raises numpy's LinAlgError.)
                 if (A.rows() != A.cols())
-                    throw std::invalid_argument("bertini.linalg.solve needs a square matrix, got "
+                    throw InvalidArgument("bertini.linalg.solve needs a square matrix, got "
                         + std::to_string(A.rows()) + " x " + std::to_string(A.cols())
                         + "; use lstsq for a rectangular system");
                 if (b.size() != A.rows())
-                    throw std::invalid_argument("bertini.linalg.solve: the right-hand side has "
+                    throw InvalidArgument("bertini.linalg.solve: the right-hand side has "
                         + std::to_string(b.size()) + " entries but the matrix has "
                         + std::to_string(A.rows()) + " rows");
                 return Vec<T>(A.partialPivLu().solve(b));

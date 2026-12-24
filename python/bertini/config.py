@@ -95,17 +95,13 @@ def _coerced_setattr(obj, key, value):
     (e.g. max_step_size="0.05", final_tolerance="1e-11"); plain Python floats
     stay rejected for the *exact* fields by policy, since 0.05 the double is not
     1/20.  The catch is that the fields have different underlying types:
-    mpq_rational / mpfr_float fields (step sizes, factors) take a multiprecision
-    Float, while NumErrorT / double fields (tolerances, AMP bounds, min_step_size)
-    take a plain double, and integer-count fields take an int.  So one string
-    spelling works for EVERY field: we try it as an exact Float first, then as a
-    plain float, then as an int, and keep the first that the field accepts.
-
-    One family of fields is stored as an exact RATIONAL rather than as a float -- a sample
-    ladder's ratio, a homotopy's times -- and those read only the fraction spelling, so
-    ``_exact_to_rational`` is among the candidates: it takes ``'1/2'`` and ``'0.5'`` alike and
-    makes the rational each one denotes.  An int is coerced for the same reason (a rational
-    field refuses a bare Python int).
+    mpq_rational fields (step sizes and factors, a sample ladder's ratio, a homotopy's
+    times) take an exact rational, NumErrorT / double fields (tolerances, AMP bounds,
+    min_step_size) take a plain double, and integer-count fields take an int.  So one
+    string spelling works for EVERY field: we try it as the exact rational it denotes
+    (``'1/2'`` and ``'0.5'`` alike), then as a multiprecision Float, a plain float and an
+    int, and keep the first that the field accepts.  An int is coerced to a rational for
+    the same reason (a rational field refuses a bare Python int).
 
     Coercion only happens for exact spellings (a float that the field rejects raises straight
     through, with a message saying why), so the float-rejection policy on the exact fields
@@ -131,7 +127,9 @@ def _coerced_setattr(obj, key, value):
 
     # A string could be any of the field types, so try them in turn; an int or a Fraction only
     # ever reaches here because the field wanted an exact rational.
-    candidates = (real_mp, _exact_to_rational, float, int) if isinstance(value, str) \
+    # The rational comes first: a field stored exactly also accepts a real_mp, and '0.1' as a
+    # real_mp is one tenth only to the session's precision.
+    candidates = (_exact_to_rational, real_mp, float, int) if isinstance(value, str) \
         else (_exact_to_rational,)
 
     last_error = None

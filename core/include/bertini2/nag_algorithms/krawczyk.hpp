@@ -95,6 +95,7 @@ simplified.
 #include "bertini2/interval_dbl.hpp"
 #include "bertini2/system/system.hpp"
 #include "bertini2/common/config.hpp"
+#include "bertini2/common/error.hpp"
 
 namespace bertini {
 namespace algorithm {
@@ -166,7 +167,7 @@ inline void RequireCertifiableSystem(System const& S, Eigen::Index box_size)
     const auto n_funcs = S.NumTotalFunctions();
     const auto n_vars = S.NumVariables();
     if (n_vars == 0)
-        throw std::runtime_error("Krawczyk: the system has no variables.");
+        throw UnsuitableSystem("Krawczyk: the system has no variables.");
     if (n_funcs != n_vars)
     {
         std::stringstream ss;
@@ -175,17 +176,17 @@ inline void RequireCertifiableSystem(System const& S, Eigen::Index box_size)
            << n_vars << " variables.  Square an overdetermined system by "
            << "randomization (multiply by a generic full-rank matrix) first; the certificate "
            << "is then about the randomized system.";
-        throw std::runtime_error(ss.str());
+        throw UnsuitableSystem(ss.str());
     }
     if (S.HavePathVariable())
-        throw std::runtime_error("Krawczyk: the system has a path variable.  The test is for a system "
+        throw NotSupported("Krawczyk: the system has a path variable.  The test is for a system "
                                  "in its variables alone; certifying a homotopy at a fixed time is not supported.");
     if (box_size != static_cast<Eigen::Index>(n_vars))
     {
         std::stringstream ss;
         ss << "Krawczyk: the box has " << box_size << " coordinates but the system has "
            << n_vars << " variables.";
-        throw std::runtime_error(ss.str());
+        throw InvalidArgument(ss.str());
     }
 }
 
@@ -201,14 +202,14 @@ constexpr bool family_has_branch_cut_operations = !std::is_same<IntervalT, compl
 ///
 /// The double intervals do polynomial and rational arithmetic only.
 /// \param S the system.
-/// \throws std::runtime_error if \p IntervalT is the double interval type and \p S has an operation it lacks.
+/// \throws UnsuitableSystem if \p IntervalT is the double interval type and \p S has an operation it lacks.
 template <typename IntervalT>
 void RequireEvaluableSystem(System const& S)
 {
     if constexpr (std::is_same<IntervalT, complex_iv_dbl>::value)
     {
         if (S.HasTranscendentalOperation())
-            throw std::runtime_error("Krawczyk: the system uses an exponential, a logarithm, a root, a trigonometric function "
+            throw UnsuitableSystem("Krawczyk: the system uses an exponential, a logarithm, a root, a trigonometric function "
                                      "or a power whose exponent is not an integer, which the double interval types do not have.  "
                                      "Test it over the multiprecision intervals (complex_iv_mp).");
     }
@@ -447,9 +448,9 @@ entries of \p center and \p Y are used as the exact numbers they hold.
     before the center is looked for in the box.  When the box meets a branch cut of the system
     the verdict is Undecided and \c undecided_due_to_branch_cut is set.
 
-\throws std::runtime_error if the system is not square, or has a path variable or no variables;
-    if a size does not match; if the box and the center are finite and the center is not in the
-    box; or if the system does not evaluate over intervals.
+\throws UnsuitableSystem if the system is not square or has no variables; NotSupported if it has a path variable;
+    InvalidArgument if a size does not match, or if the box and the center are finite and the center is not in the
+    box; NotSupported if the system does not evaluate over intervals.
 */
 template <typename IntervalT>
 KrawczykResult<IntervalT> Krawczyk(System const& S,
@@ -468,14 +469,14 @@ KrawczykResult<IntervalT> Krawczyk(System const& S,
     {
         std::stringstream ss;
         ss << "Krawczyk: the center has " << center.size() << " coordinates but the box has " << n << ".";
-        throw std::runtime_error(ss.str());
+        throw InvalidArgument(ss.str());
     }
     if (Y.rows() != n || Y.cols() != n)
     {
         std::stringstream ss;
         ss << "Krawczyk: the matrix Y is " << Y.rows() << " by " << Y.cols()
            << " but the system has " << n << " variables; it must be " << n << " by " << n << ".";
-        throw std::runtime_error(ss.str());
+        throw InvalidArgument(ss.str());
     }
 
     // A box or a center that is not finite proves nothing, and containment questions about it
@@ -492,7 +493,7 @@ KrawczykResult<IntervalT> Krawczyk(System const& S,
             std::stringstream ss;
             ss << "Krawczyk: the center is not in the box (coordinate " << ii
                << ").  The test's statements hold only for a center in the box.";
-            throw std::runtime_error(ss.str());
+            throw InvalidArgument(ss.str());
         }
 
     return krawczyk_detail::Evaluate(S, box, center, Y);
@@ -516,8 +517,8 @@ ApproximateInverse).  Neither needs to be exact for the verdict to be rigorous.
     When the box is not finite the verdict is Undecided and nothing is evaluated.  When the box
     meets a branch cut of the system the verdict is Undecided and \c undecided_due_to_branch_cut is set.
 
-\throws std::runtime_error if the system is not square, or has a path variable or no variables;
-    if the box has the wrong number of coordinates; or if the system does not evaluate over
+\throws UnsuitableSystem if the system is not square or has no variables; NotSupported if it has a path variable;
+    InvalidArgument if the box has the wrong number of coordinates; NotSupported if the system does not evaluate over
     intervals.
 */
 template <typename IntervalT>
@@ -594,8 +595,8 @@ says only that double precision did not decide: the multiprecision test of the s
     finite, when a coordinate is too large for a double, and when the system has an operation the
     double intervals lack (System::HasTranscendentalOperation).  \c undecided_due_to_branch_cut is
     never set.
-\throws std::runtime_error if the system is not square, or has a path variable or no variables,
-    or if the box has the wrong number of coordinates.
+\throws UnsuitableSystem if the system is not square or has no variables; NotSupported if it has a path variable;
+    InvalidArgument if the box has the wrong number of coordinates.
 */
 inline KrawczykResult<complex_iv_mp> KrawczykInDouble(System const& S, Vec<complex_iv_mp> const& box)
 {

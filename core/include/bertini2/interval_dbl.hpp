@@ -99,6 +99,7 @@ certainly equal (both the same single point), and `!=` its negation.
 
 #include "bertini2/mpfr_complex.hpp"
 #include "bertini2/num_traits.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/eigen_extensions.hpp"
 
 namespace bertini {
@@ -239,12 +240,12 @@ public:
     /// \brief The interval from `lower` to `upper`, both held exactly.
     /// \param lower the lower endpoint.
     /// \param upper the upper endpoint.
-    /// \throws std::invalid_argument if `lower` is greater than `upper` or either is NaN.
+    /// \throws InvalidArgument if `lower` is greater than `upper` or either is NaN.
     real_iv_dbl(double lower, double upper)
     {
         if (!(lower <= upper))
-            throw std::invalid_argument("real_iv_dbl: the lower endpoint " + std::to_string(lower)
-                                        + " is not at most the upper endpoint " + std::to_string(upper) + ".");
+            throw InvalidArgument("real_iv_dbl: the lower endpoint " + std::to_string(lower)
+                                     + " is not at most the upper endpoint " + std::to_string(upper) + ".");
         value_.a = lower;
         value_.b = upper;
     }
@@ -393,21 +394,21 @@ inline unsigned Precision(complex_iv_dbl const&) { return DoublePrecision(); }
 
 /// \brief Asked to set the precision of a double interval: accepted only for the precision it has.
 /// \param digits the precision asked for.
-/// \throws std::runtime_error if `digits` is not a double's 16.
+/// \throws InvalidArgument if `digits` is not a double's 16.
 inline void Precision(real_iv_dbl const&, unsigned digits)
 {
     if (digits != DoublePrecision())
-        throw std::runtime_error("a real_iv_dbl has the precision of a double, " + std::to_string(DoublePrecision())
-                                 + " digits, and cannot be given " + std::to_string(digits) + ".");
+        throw InvalidArgument("a real_iv_dbl has the precision of a double, " + std::to_string(DoublePrecision())
+                              + " digits, and cannot be given " + std::to_string(digits) + ".");
 }
 /// \brief Asked to set the precision of a double rectangle: accepted only for the precision it has.
 /// \param digits the precision asked for.
-/// \throws std::runtime_error if `digits` is not a double's 16.
+/// \throws InvalidArgument if `digits` is not a double's 16.
 inline void Precision(complex_iv_dbl const&, unsigned digits)
 {
     if (digits != DoublePrecision())
-        throw std::runtime_error("a complex_iv_dbl has the precision of a double, " + std::to_string(DoublePrecision())
-                                 + " digits, and cannot be given " + std::to_string(digits) + ".");
+        throw InvalidArgument("a complex_iv_dbl has the precision of a double, " + std::to_string(DoublePrecision())
+                              + " digits, and cannot be given " + std::to_string(digits) + ".");
 }
 
 
@@ -894,12 +895,12 @@ those of `B`.  It is the sum of interval products entry by entry, each step an i
 \param A the left factor.
 \param B the right factor, with as many rows as `A` has columns.
 \return the enclosure of the product, `A.rows()` by `B.cols()`.
-\throws std::invalid_argument if `A` has a different number of columns than `B` has rows.
+\throws InvalidArgument if `A` has a different number of columns than `B` has rows.
 */
 inline Mat<complex_iv_dbl> MatrixProduct(Mat<complex_iv_dbl> const& A, Mat<complex_iv_dbl> const& B)
 {
     if (A.cols() != B.rows())
-        throw std::invalid_argument("MatrixProduct: the left factor has " + std::to_string(A.cols())
+        throw InvalidArgument("MatrixProduct: the left factor has " + std::to_string(A.cols())
                                     + " columns and the right factor has " + std::to_string(B.rows()) + " rows.");
     Mat<complex_iv_dbl> result(A.rows(), B.cols());
     for (Eigen::Index jj = 0; jj < B.cols(); ++jj)
@@ -926,13 +927,13 @@ with partial pivoting (Eigen's).
 \param digits the working precision, for agreement with the multiprecision form; a double's is the only one there is.
 \return whether an inverse was computed.  It is not when an entry of `A` is not finite, or when
     an entry of the computed inverse is not finite, as for a matrix that is exactly singular.
-\throws std::invalid_argument if `A` is not square.
+\throws InvalidArgument if `A` is not square.
 */
 inline bool ApproximateInverse(Mat<complex_dbl> const& A, Mat<complex_dbl>& inverse, unsigned digits = 0)
 {
     (void)digits;
     if (A.rows() != A.cols())
-        throw std::invalid_argument("ApproximateInverse: the matrix is " + std::to_string(A.rows())
+        throw InvalidArgument("ApproximateInverse: the matrix is " + std::to_string(A.rows())
                                     + " by " + std::to_string(A.cols()) + ", not square.");
     const Eigen::Index n = A.rows();
     for (Eigen::Index ii = 0; ii < n; ++ii)

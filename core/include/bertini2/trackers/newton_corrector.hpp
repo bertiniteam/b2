@@ -10,6 +10,7 @@
 #define BERTINI_NEWTON_CORRECTOR_HPP
 
 #include "bertini2/trackers/amp_criteria.hpp"
+#include "bertini2/trackers/newton_iteration.hpp"
 #include "bertini2/trackers/config.hpp"
 #include "bertini2/system/system.hpp"
 #include "bertini2/linalg/lu_solver.hpp"
@@ -202,105 +203,59 @@ namespace bertini{
                     Vec<ComplexT>& step_ref = std::get< Vec<ComplexT> >(step_temp_);
 
                     next_space = current_space;
-                    for (unsigned ii = 0; ii < max_num_newton_iterations; ++ii)
+                    auto const compute_step = [&](Vec<ComplexT>& step, Vec<ComplexT> const& x)
                     {
-                        //Update the newton iterate by one iteration
-                        auto success_code = EvalIterationStep(step_ref, S, next_space, current_time);
-                        if(success_code != SuccessCode::Success)
-                            return success_code;
+                        S.SetAndReset<ComplexT>(x, current_time);
+                        return SquareNewtonStep(step, std::get< Vec<ComplexT> >(f_temp_),
+                                                std::get< Mat<ComplexT> >(J_temp_),
+                                                std::get< linalg::PartialPivLU<ComplexT> >(LU_), S);
+                    };
 
-                        next_space -= step_ref;  // step_ref = +J^{-1}f = -(Newton step); see EvalIterationStep
+                    // Fixed precision: cheap convergence-only loop, no norms / probe / criteria.
+                    if (AMP_config == nullptr)
+                        return IterateNewton(next_space, step_ref, max_num_newton_iterations, compute_step,
+                            [&](unsigned ii, Vec<ComplexT> const& step, Vec<ComplexT> const&) -> std::optional<SuccessCode>
+                            {
+                                if ( (step.template lpNorm<Eigen::Infinity>() < tracking_tolerance) && (ii >= (min_num_newton_iterations-1)) )
+                                    return SuccessCode::Success;
+                                return std::nullopt;
+                            });
 
-                        // Fixed precision: cheap convergence-only loop, no norms / probe / criteria.
-                        if (AMP_config == nullptr)
+                    // Adaptive precision: fill metadata + enforce AMP criteria B and C.
+                    return IterateNewton(next_space, step_ref, max_num_newton_iterations, compute_step,
+                        [&](unsigned ii, Vec<ComplexT> const& step, Vec<ComplexT> const& x) -> std::optional<SuccessCode>
                         {
-                            if ( (step_ref.template lpNorm<Eigen::Infinity>() < tracking_tolerance) && (ii >= (min_num_newton_iterations-1)) )
+                            meta.norm_delta_z = NumErrorT(step.template lpNorm<Eigen::Infinity>());
+                            linalg::FrobeniusNorm<ComplexT>& norm_ref = std::get< linalg::FrobeniusNorm<ComplexT> >(norm_);
+                            meta.norm_J = norm_ref(std::get< Mat<ComplexT> >(J_temp_));
+                            {
+                                // Reuse the FIXED probe vector generated once at setup (do NOT regenerate
+                                // per call): a fresh random probe direction every Newton step occasionally
+                                // produced an inflated ||J^{-1}|| estimate -> spurious HigherPrecisionNecessary
+                                // -> precision escalation/grind.  A single fixed direction also makes the
+                                // condition estimates comparable across steps and keeps tracking deterministic.
+                                Vec<ComplexT>& rand_ref = std::get< Vec<ComplexT> >(rand_temp_);
+                                Vec<ComplexT>& solve_ref = std::get< Vec<ComplexT> >(solve_temp_);
+                                // reuse the step's factorization
+                                std::get< linalg::PartialPivLU<ComplexT> >(LU_).Solve(rand_ref, solve_ref);
+                                meta.norm_J_inverse = norm_ref(solve_ref);
+                            }
+                            meta.condition_number_estimate = NumErrorT(meta.norm_J*meta.norm_J_inverse);
+
+                            if ( (meta.norm_delta_z < tracking_tolerance) && (ii >= (min_num_newton_iterations-1)) )
                                 return SuccessCode::Success;
-                            continue;
-                        }
 
-                        // Adaptive precision: fill metadata + enforce AMP criteria B and C.
-                        Mat<ComplexT>& J_temp_ref = std::get< Mat<ComplexT> >(J_temp_);
-                        linalg::PartialPivLU<ComplexT>& LU_ref = std::get< linalg::PartialPivLU<ComplexT> >(LU_);
+                            if (!amp::CriterionB<ComplexT>(meta.norm_J, meta.norm_J_inverse, max_num_newton_iterations - ii, tracking_tolerance, meta.norm_delta_z, *AMP_config))
+                                return SuccessCode::HigherPrecisionNecessary;
 
-                        meta.norm_delta_z = NumErrorT(step_ref.template lpNorm<Eigen::Infinity>());
-                        linalg::FrobeniusNorm<ComplexT>& norm_ref = std::get< linalg::FrobeniusNorm<ComplexT> >(norm_);
-                        meta.norm_J = norm_ref(J_temp_ref);
-                        {
-                            // Reuse the FIXED probe vector generated once at setup (do NOT regenerate
-                            // per call): a fresh random probe direction every Newton step occasionally
-                            // produced an inflated ||J^{-1}|| estimate -> spurious HigherPrecisionNecessary
-                            // -> precision escalation/grind.  A single fixed direction also makes the
-                            // condition estimates comparable across steps and keeps tracking deterministic.
-                            Vec<ComplexT>& rand_ref = std::get< Vec<ComplexT> >(rand_temp_);
-                            Vec<ComplexT>& solve_ref = std::get< Vec<ComplexT> >(solve_temp_);
-                            LU_ref.Solve(rand_ref, solve_ref);   // reuse the factorization from EvalIterationStep
-                            meta.norm_J_inverse = norm_ref(solve_ref);
-                        }
-                        meta.condition_number_estimate = NumErrorT(meta.norm_J*meta.norm_J_inverse);
-
-                        if ( (meta.norm_delta_z < tracking_tolerance) && (ii >= (min_num_newton_iterations-1)) )
-                            return SuccessCode::Success;
-
-                        if (!amp::CriterionB<ComplexT>(meta.norm_J, meta.norm_J_inverse, max_num_newton_iterations - ii, tracking_tolerance, meta.norm_delta_z, *AMP_config))
-                            return SuccessCode::HigherPrecisionNecessary;
-
-                        if (!amp::CriterionC<ComplexT>(meta.norm_J_inverse, next_space, tracking_tolerance, *AMP_config))
-                            return SuccessCode::HigherPrecisionNecessary;
-                    }
-
-                    return SuccessCode::FailedToConverge;
+                            if (!amp::CriterionC<ComplexT>(meta.norm_J_inverse, x, tracking_tolerance, *AMP_config))
+                                return SuccessCode::HigherPrecisionNecessary;
+                            return std::nullopt;
+                        });
                 }
 
 
             private:
-
-                ///////////////////////////
-                //
-                // Private Data Methods
-                //
-                ////////////////////
-
-
-                /**
-                 \brief This function computes the newton step for a system given information about the previous iteration
-
-                 \param newton_step The computed step for Newton's method
-                 \param S The system used in the computations
-                 \param current_space The space from the previous Newton iteration
-                 \param current_time The time from the previous Newton iteration
-
-                 */
-
-                template<typename ComplexT, typename Derived>
-                SuccessCode EvalIterationStep(Vec<ComplexT> & newton_step,
-                                              const System& S,
-                                              const Eigen::MatrixBase<Derived>& current_space, const ComplexT& current_time)
-                {
-                    Vec<ComplexT>& f_temp_ref = std::get< Vec<ComplexT> >(f_temp_);
-                    Mat<ComplexT>& J_temp_ref = std::get< Mat<ComplexT> >(J_temp_);
-
-                    linalg::PartialPivLU<ComplexT>& LU_ref = std::get< linalg::PartialPivLU<ComplexT> >(LU_);
-
-                    S.SetAndReset<ComplexT>(current_space, current_time);
-                    S.EvalInPlace(f_temp_ref);
-                    S.JacobianInPlace(J_temp_ref);
-                    // Factor a copy of J (J_temp_ref is read again afterward for meta.norm_J).  The health
-                    // check is folded into Factor().
-                    if (LU_ref.Factor(J_temp_ref)!=MatrixSuccessCode::Success)
-                        return SuccessCode::MatrixSolveFailure;
-
-                    // Solve J*newton_step = f (NOT -f): this lets us skip materializing the negated RHS
-                    // temporary.  newton_step therefore holds +J^{-1}f = -(true Newton step), so callers
-                    // SUBTRACT it (next_space -= newton_step).  The convergence test uses lpNorm, which is
-                    // sign-insensitive, so it is unaffected.
-                    LU_ref.Solve(f_temp_ref, newton_step);
-
-                    return SuccessCode::Success;
-
-                }
-
-
 
                 ///////////////////////////
                 //

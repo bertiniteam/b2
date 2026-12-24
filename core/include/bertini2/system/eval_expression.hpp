@@ -39,6 +39,7 @@ its own working memory at the requested point.
 #include <type_traits>
 
 #include "bertini2/system/system.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/function_tree/gather.hpp"
 
 namespace bertini {
@@ -82,7 +83,7 @@ namespace bertini {
                 for (auto const& v : vars)
                     if (v->name() == named_value.first) { appears = true; break; }
                 if (!appears)
-                    throw std::runtime_error("value supplied for '" + named_value.first +
+                    throw InvalidArgument("value supplied for '" + named_value.first +
                         "', which is not a variable of the expression being evaluated");
             }
 
@@ -92,7 +93,7 @@ namespace bertini {
         {
             auto it = variable_values.find(vars[i]->name());
             if (it == variable_values.end())
-                throw std::runtime_error("no value supplied for variable '" + vars[i]->name() +
+                throw InvalidArgument("no value supplied for variable '" + vars[i]->name() +
                     "' when evaluating an expression");
             point(static_cast<Eigen::Index>(i)) = it->second;
         }

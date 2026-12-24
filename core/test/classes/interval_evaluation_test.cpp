@@ -2043,17 +2043,17 @@ BOOST_AUTO_TEST_CASE(a_cut_function_of_a_constant_meets_no_cut_whatever_the_box)
 BOOST_AUTO_TEST_CASE(the_report_of_a_branch_cut_is_refused_until_there_is_an_evaluation_over_intervals)
 {
     const System sys = Parse("function f; variable_group x; f = log(x) - 1;");
-    BOOST_CHECK_THROW(sys.IntervalEvaluationMetBranchCut(), std::logic_error);       // never evaluated
+    BOOST_CHECK_THROW(sys.IntervalEvaluationMetBranchCut(), bertini::InvalidOperation);       // never evaluated
 
     Vec<complex_mp> point(1);
     point << complex_mp(real_mp(-2), real_mp(0));
     sys.Eval(point);
-    BOOST_CHECK_THROW(sys.IntervalEvaluationMetBranchCut(), std::logic_error);       // a point is no box
+    BOOST_CHECK_THROW(sys.IntervalEvaluationMetBranchCut(), bertini::InvalidOperation);       // a point is no box
 
     Vec<bertini::complex_dbl> double_point(1);
     double_point << bertini::complex_dbl(-2, 0);
     sys.Eval(double_point);
-    BOOST_CHECK_THROW(sys.IntervalEvaluationMetBranchCut(), std::logic_error);
+    BOOST_CHECK_THROW(sys.IntervalEvaluationMetBranchCut(), bertini::InvalidOperation);
 }
 
 BOOST_AUTO_TEST_CASE(the_report_of_a_branch_cut_is_that_of_the_enclosures_the_system_holds)
@@ -2103,7 +2103,7 @@ BOOST_AUTO_TEST_CASE(the_report_of_a_branch_cut_is_refused_after_the_precision_m
     point << complex_mp(real_mp(2), real_mp(0));
     sys.Eval(point);
     bertini::DefaultPrecision(working_digits);
-    BOOST_CHECK_THROW(sys.IntervalEvaluationMetBranchCut(), std::logic_error);
+    BOOST_CHECK_THROW(sys.IntervalEvaluationMetBranchCut(), bertini::InvalidOperation);
 
     sys.Eval(across);
     BOOST_CHECK(sys.IntervalEvaluationMetBranchCut());

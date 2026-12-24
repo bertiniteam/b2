@@ -1,7 +1,7 @@
 Automatic record keeping
 ========================
 
-By default, a solve in Bertini 2 using `bertini.solve(...)`
+With recording turned on, every solve in Bertini 2
 writes to a structured output directory: a durable, plain-text record of
 what was computed — which system, which settings, which seed, and every path's endpoint
 with its provenance.  You are free to delete it (the only consequence is recomputing),
@@ -9,7 +9,7 @@ free to ``grep`` it, and free to read it in ten years with no bertini installed:
 directory carries its own ``README.txt`` explaining the format.
 
 How to think about it: the records are ordinary program *output*, like the ``.log``
-file LaTeX writes — always produced, never precious, occasionally exactly what you
+file LaTeX writes — produced as you go, never precious, occasionally exactly what you
 need.  I hope they are not a database you need to administer.
 
 What it gains you:
@@ -17,8 +17,8 @@ What it gains you:
 * **Restartability.**  A solve is *ensure-answered*: it consults the records first,
   takes any paths already answered for the identical ask (system + settings + seed),
   and computes only the rest.  Kill a 40-hour run at hour 39 and rerunning the same
-  command finishes the last hour.  This works for the CLI and Python alike, with no
-  flags — resuming *is* rerunning.
+  command finishes the last hour.  This works for the CLI and Python alike: with
+  recording on, resuming *is* rerunning.
 * **Reproducibility.**  ``seed=42`` names the exact homotopy — same gamma, start
   points, and patch, on every machine.  Even a run where you *omitted* the
   seed records the one it drew, so accidental results remain reproducible.
@@ -34,30 +34,42 @@ What it gains you:
 Turning it on and off
 ---------------------
 
-It is on by default.  Off is one line:
+Recording is **off until you turn it on**.  One line does it, for every solve in the
+process -- :func:`bertini.solve`, :class:`~bertini.ZeroDimSolver` and
+:class:`~bertini.HomotopySolver` alike:
 
 .. testcode::
 
    import bertini as pb
-   pb.recording(False)     # solves run bare: nothing written, nothing consulted
-   pb.recording(True)      # back on
    print(pb.recording())   # ask the current state
+
+   pb.recording(True)      # solves now record, into ./bertini_output
+   print(pb.recording())
 
 .. testoutput::
 
+   False
    True
 
-For the command line interface (running ``bertini2`` from the command line, not in Python),
-disabling the recording system is setting an empty environment variable: ``BERTINI_RECORDS_DIR=""``
-(empty) runs ``bertini2`` with no records, and any non-empty value relocates them
-(eg ``BERTINI_RECORDS_DIR=~/project/records bertini2 input``).  With recording off there
-is nothing to resume from — the trade is yours to make.
+``pb.recording(False)`` turns it off again: solves run bare, with nothing written and nothing
+consulted.
 
-On the other hand, the solver classes (:class:`~bertini.ZeroDimSolver`, :class:`~bertini.HomotopySolver`)
-record *ambiently*: they join in once the ambient directory has been named, either by
-``bertini.records_dir("my_records")`` in your script (one line — see
-:doc:`../../formulating_and_solving/parameter_homotopy/index` for it in action) or by the ``BERTINI_RECORDS_DIR``
-environment variable.  Until then they run without recording.
+To choose the directory, name it.  Naming it turns recording on too:
+
+* ``bertini.records_dir("my_records")`` in your script, for every solve that follows (see
+  :doc:`../../formulating_and_solving/parameter_homotopy/index` for it in action);
+* ``directory="my_records"`` in a call to :func:`bertini.solve`, for that solve only;
+* the ``BERTINI_RECORDS_DIR`` environment variable, for a whole program.
+
+After ``bertini.recording(False)``, none of those three records anything until
+``bertini.recording(True)``.
+
+The command line program, ``bertini2``, has the environment variable as its switch::
+
+   BERTINI_RECORDS_DIR=bertini_output bertini2 input
+
+**With recording off there is nothing to resume from.**  Turn it on before a computation you
+would not want to repeat.
 
 The three verbs
 ---------------
@@ -73,8 +85,7 @@ The three verbs
    s.add_function(x - y)
 
    import tempfile, os
-   where = os.path.join(tempfile.mkdtemp(), 'records')   # a scratch spot for this tutorial;
-                                                         # normally you write NOTHING and get ./bertini_output
+   where = os.path.join(tempfile.mkdtemp(), 'records')   # a scratch spot for this tutorial
 
    sols = pb.solve(s, seed=42, directory=where)
    print(len(sols), 'solutions, recalled', sols.num_recalled)
@@ -184,6 +195,28 @@ travel with the points:
 
    pb.annotate(sols2.solutions[0], 'note', 'the positive branch', directory=where)
 
+Tracking a recorded run again
+-----------------------------
+
+Solving again *recalls* the answers.  To really track the paths again -- to watch one with an
+observer, or to check an old answer -- use :func:`bertini.records.retrack`.  It needs only the
+directory, not the script that made the run: the homotopy, start points, settings and seed are
+all in the records.
+
+.. testcode::
+
+   again = pb.records.retrack(sols.run_id, directory=where)
+   print('recalled', again.num_recalled, 'of', len(again))
+   print(all((a == b).all() for a, b in zip(again, sols)))
+
+.. testoutput::
+
+   recalled 0 of 2
+   True
+
+``paths=[1]`` tracks only that path, and ``observers=[...]`` attaches observers first.  Nothing
+is recorded.
+
 A complete runnable chain lives in ``python/examples/chained_homotopies.py``.
 
 Records directory contents
@@ -192,7 +225,8 @@ Records directory contents
 Nothing here needs bertini to read — three stores, separated by concern::
 
    README.txt      what this is, and the record format — self-contained
-   INDEX.txt       one line per run: when, what, how many paths
+   INDEX.txt       one line per run: when, what, how many paths.  Written only when you
+                   ask, by bertini.records.refresh_index()
    history/        WHAT WAS ASKED, WHEN: run headers, saved results, annotations —
                    one JSON object per line (grep / jq / pandas), every line small,
                    referring into the other two stores by id
@@ -202,15 +236,14 @@ Nothing here needs bertini to read — three stores, separated by concern::
    definitions/    WHAT THINGS ARE: the inputs, grouped by kind and named by their
                    digest -- systems/ (JSON embedding the exact canonical encoding,
                    whose sha256 IS the system's identity digest; targets and the
-                   homotopies actually tracked), configs/ (JSON), givens/ (your
-                   data, byte-exact)
+                   homotopies actually tracked), configs/ (JSON), start_points/ (where
+                   each run's paths start), givens/ (your data, byte-exact)
 
-The command line gets the same treatment: running ``bertini2`` on an input file writes
-``bertini_output`` beside your familiar Bertini 1 files (``main_data``,
-``finite_solutions``, ...), and a killed run *finishes* when you simply run the same
-command again.  Point the records somewhere else — a project directory on a cluster,
-never scratch — with the ``BERTINI_RECORDS_DIR`` environment variable (under MPI, pass
-``mpirun -x BERTINI_RECORDS_DIR``; only the manager rank writes).
+The command line gets the same treatment: with ``BERTINI_RECORDS_DIR`` naming a directory —
+a project directory on a cluster, never scratch — running ``bertini2`` on an input file
+records there, beside your familiar Bertini 1 files (``main_data``, ``finite_solutions``,
+...), and a killed run *finishes* when you simply run the same command again.  Under MPI,
+pass ``mpirun -x BERTINI_RECORDS_DIR``; only the manager rank writes.
 
 Reading records back into Bertini 2
 ------------------------------------

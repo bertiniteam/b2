@@ -49,21 +49,31 @@ def _reset_precision():
 
 
 @pytest.fixture(autouse=True)
-def _isolate_ambient_records(tmp_path, monkeypatch):
-    """Give every test its own ambient records directory.
+def _isolate_ambient_records(monkeypatch):
+    """Start every test with recording in its default state, off, whatever the shell says.
 
-    Records are ON BY DEFAULT for every solver (``ZeroDimSolver``/``HomotopySolver``
-    attach the ambient ``BERTINI_RECORDS_DIR`` with no code at all), which is right in
-    production and hazardous in tests: a bare solve would litter the runner's cwd AND
-    recall paths recorded by a previous test or a previous pytest run, silently changing
-    what a rerun exercises.  Recording stays ON (tests exercise the production default)
-    but each test gets a fresh throwaway directory; tests that care about placement pass
-    ``directory=`` or set the environment themselves, which overrides this.
+    Recording is opt-in (ADR-0091).  A ``BERTINI_RECORDS_DIR`` in the environment that runs
+    the tests would turn it on, and a solve would then recall paths recorded by a previous
+    run, silently changing what a rerun exercises.  A test that records passes
+    ``directory=`` or takes the ``ambient_records`` fixture.
     """
     import bertini.records as _records
-    monkeypatch.setenv('BERTINI_RECORDS_DIR', str(tmp_path / 'ambient_records'))
-    monkeypatch.setattr(_records, '_ambient', None)   # re-resolve from the environment
+    # set first, so that monkeypatch restores the variable even when a test (or the library,
+    # on its behalf) creates it
+    monkeypatch.setenv('BERTINI_RECORDS_DIR', 'none')
+    monkeypatch.delenv('BERTINI_RECORDS_DIR')
+    monkeypatch.setattr(_records, '_ambient', None)
+    monkeypatch.setattr(_records, '_switched_off', False)
     yield
+
+
+@pytest.fixture
+def ambient_records(tmp_path, _isolate_ambient_records):
+    """Turn recording on for the test, into a directory of its own; returns the directory."""
+    import bertini
+    where = tmp_path / 'ambient_records'
+    bertini.records_dir(where)
+    return where
 
 
 @pytest.fixture

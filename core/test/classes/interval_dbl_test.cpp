@@ -216,9 +216,9 @@ BOOST_AUTO_TEST_CASE(endpoints_are_held_exactly_and_must_be_ordered)
     BOOST_CHECK(!is_exact(x));
     BOOST_CHECK(is_exact(real_iv_dbl(2.0625, 2.0625)));
 
-    BOOST_CHECK_THROW(real_iv_dbl(2.0625, -1.375), std::invalid_argument);
-    BOOST_CHECK_THROW(real_iv_dbl(std::numeric_limits<double>::quiet_NaN(), 1.5), std::invalid_argument);
-    BOOST_CHECK_THROW(real_iv_dbl(1.5, std::numeric_limits<double>::quiet_NaN()), std::invalid_argument);
+    BOOST_CHECK_THROW(real_iv_dbl(2.0625, -1.375), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(real_iv_dbl(std::numeric_limits<double>::quiet_NaN(), 1.5), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(real_iv_dbl(1.5, std::numeric_limits<double>::quiet_NaN()), bertini::InvalidArgument);
     BOOST_CHECK_NO_THROW(real_iv_dbl(-infinity, 4.5));
 }
 
@@ -1089,7 +1089,7 @@ BOOST_AUTO_TEST_CASE(a_matrix_product_contains_the_exact_product)
             BOOST_CHECK(upper(product(i, j).imag()) - lower(product(i, j).imag()) < 1e-13);
         }
 
-    BOOST_CHECK_THROW(MatrixProduct(B, A), std::invalid_argument);
+    BOOST_CHECK_THROW(MatrixProduct(B, A), bertini::InvalidArgument);
     BOOST_CHECK_EQUAL(MatrixProduct(Mat<complex_iv_dbl>(0, 3), Mat<complex_iv_dbl>(3, 2)).rows(), 0);
 }
 
@@ -1126,7 +1126,7 @@ BOOST_AUTO_TEST_CASE(an_approximate_inverse_in_double_refuses_what_it_cannot_inv
     kept << complex_dbl(7.5, 0);
     Mat<complex_dbl> inverse = kept;
 
-    BOOST_CHECK_THROW(bertini::ApproximateInverse(Mat<complex_dbl>(2, 3), inverse), std::invalid_argument);
+    BOOST_CHECK_THROW(bertini::ApproximateInverse(Mat<complex_dbl>(2, 3), inverse), bertini::InvalidArgument);
 
     Mat<complex_dbl> with_nan(2, 2);
     with_nan << complex_dbl(1, 0), complex_dbl(2, 0), complex_dbl(std::numeric_limits<double>::quiet_NaN(), 0), complex_dbl(4, 0);

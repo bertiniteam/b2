@@ -91,6 +91,18 @@ std::string CanonicalEncoding(tracking::Predictor p);
 /// \return The canonical text.
 std::string CanonicalEncoding(tracking::TrackerConfig const& c);
 
+/**
+\brief Canonical encoding of the size at which a path is abandoned as divergent.
+
+Of TrackerConfig, a solve's settings text carries the predictor and this.  Its third field, the
+tracking tolerance, is working state during a solve (set from the solver's own tolerances for each
+stage), so it would make a solver's identity depend on whether it had already run.
+
+\param threshold TrackerConfig::path_truncation_threshold.
+\return The canonical text.
+*/
+std::string CanonicalPathTruncation(NumErrorT threshold);
+
 /// \brief Canonical encoding of endgame security (divergence-bailout) settings.
 std::string CanonicalEncoding(endgame::SecurityConfig const& c);
 /// \brief Canonical encoding of common endgame settings.

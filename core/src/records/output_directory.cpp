@@ -30,9 +30,13 @@ no new link component is required on any platform.
 #include <boost/json/src.hpp>   // header-only Boost.JSON: this TU provides the impl
 
 #include "bertini2/records/output_directory.hpp"
+#include "bertini2/common/error.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <cerrno>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -40,6 +44,8 @@ no new link component is required on any platform.
 #include <map>
 #include <sstream>
 #include <stdexcept>
+#include <system_error>
+#include <thread>
 
 #ifdef _WIN32
 #include <process.h>
@@ -97,15 +103,16 @@ LAYOUT -- three stores, separated by concern:
                   givens/   externally supplied data: start points (JSON), CLI input
                             files (byte-exact copies of what you supplied --
                             `sha256sum` reproduces their id directly).
-  INDEX.txt     derived, rebuildable: one line per run -- when, what was solved, how
-                many paths done.
+  INDEX.txt     derived, and written only when asked for (in Python,
+                bertini.records.refresh_index()): one line per run -- when, what was
+                solved, how many paths done, as of the time on its first line.
 
 RECORD FORMAT (schema b2rec/1) -- every history line is one JSON object:
   kind="run"        a solve: `ask` (what was requested: target system digest +
                     homotopy digest + config digest + seed), `run` (this run's id),
                     `when`, `num_paths`, `results_file` (where its computed paths
-                    live), and how start points arise (recorded values, or a
-                    reference to an ancestor run).  `target_digest` is the solved
+                    live), and `start_points` (the definition holding the points
+                    its paths start from).  `target_digest` is the solved
                     system's content digest; the definitions/systems/ file with that
                     id holds the system's parts and its canonical encoding
                     (dereferencing is the reader's job).
@@ -120,8 +127,9 @@ RECORD FORMAT (schema b2rec/1) -- every history line is one JSON object:
 And every results/ line: kind="results_header" (line 1), then kind="path" -- one
 continued path: `index`, `status` (success / diverged / failed), `endpoint` and
 `endpoint_user` (coordinates as [real, imaginary] decimal-string pairs, full
-precision), per-path metadata, and `start` (its provenance: a start_label, or a
-point_ref {run, index} into an ancestor run's endpoint).
+precision), per-path metadata, and `start` (its provenance: a start_label, a
+point_ref {run, index} into an ancestor run's endpoint, or a given_ref {given, index}
+into points the user supplied).
 Readers preserve records of kinds they do not recognize.  Chains of runs are walkable:
 follow path records' `start` references backward until a start_label or a given --
 that is the complete provenance of any point recorded here.
@@ -284,6 +292,51 @@ that is the complete provenance of any point recorded here.
 #endif
     }
 
+#ifdef _WIN32
+    // How long a definition's writer keeps trying to rename its finished temporary into place
+    // while nothing is there yet.  On Windows a file just closed can be held for a moment by
+    // another program (a virus scanner, the search indexer), and a rename of it then fails;
+    // POSIX has no such state.  Retrying is for that moment only, so the window is short
+    // beside any solve that writes a definition, and long beside a scan of one file.
+    constexpr auto kWindowsRenameRetryWindow = std::chrono::seconds(2);
+#endif
+
+    // Move a writer's finished temporary to `target`, never replacing a file already there.
+    // Returns false when `target` holds a file afterwards that this call did not put there:
+    // for a content-addressed definition, the same bytes, stored by another writer.
+    bool RenameIntoPlace(std::filesystem::path const& tmp, std::filesystem::path const& target)
+    {
+        std::error_code ec;
+#ifdef _WIN32
+        // Never replace a definition that is there: while Windows swaps the file, a reader
+        // finds it missing or locked.  _wrename refuses an existing target, where
+        // filesystem::rename replaces it.  It reports a refusal and a held file with the same
+        // errno, so whether the target exists tells them apart.
+        auto const deadline = std::chrono::steady_clock::now() + kWindowsRenameRetryWindow;
+        auto pause = std::chrono::milliseconds(1);
+        while (::_wrename(tmp.c_str(), target.c_str()) != 0)
+        {
+            ec = std::error_code(errno, std::generic_category());
+            if (std::filesystem::exists(target) || std::chrono::steady_clock::now() >= deadline)
+                break;
+            std::this_thread::sleep_for(pause);
+            pause = std::min(pause * 2, std::chrono::milliseconds(100));
+            ec.clear();
+        }
+#else
+        std::filesystem::rename(tmp, target, ec);   // atomic, for a reader of the old file too
+#endif
+        if (!ec)
+            return true;
+        std::error_code ignored;
+        std::filesystem::remove(tmp, ignored);
+        // losing the race to an equal definition is success: the same bytes are in place
+        if (std::filesystem::exists(target))
+            return false;
+        throw std::filesystem::filesystem_error("OutputDirectory: cannot store a definition",
+                                                tmp, target, ec);
+    }
+
 } // unnamed namespace
 
 
@@ -370,9 +423,9 @@ std::optional<std::string> AmbientRecordsPath()
 {
     char const* dir = std::getenv("BERTINI_RECORDS_DIR");
     if (dir == nullptr)
-        return std::string("bertini_output");   // records on by default (ADR-0047)
+        return std::nullopt;                    // recording is opt-in (ADR-0091)
     std::string const value(dir);
-    if (value.empty() || value == "none")       // the explicit off switch ("" is POSIX-only)
+    if (value.empty() || value == "none")       // an explicit off
         return std::nullopt;
     return value;
 }
@@ -493,27 +546,49 @@ std::string OutputDirectory::PutDefinition(std::string const& content, std::stri
                                            std::string const& label)
 {
     if (!ValidPathWord(kind, false))
-        throw std::invalid_argument("OutputDirectory: definition kind must be a lowercase "
+        throw InvalidArgument("OutputDirectory: definition kind must be a lowercase "
                                     "word ([a-z0-9_]+), got '" + kind + "'");
     if (!ValidPathWord(label, true))
-        throw std::invalid_argument("OutputDirectory: definition label must be a lowercase "
+        throw InvalidArgument("OutputDirectory: definition label must be a lowercase "
                                     "word ([a-z0-9_]*), got '" + label + "'");
     if (external_id && !ValidDefinitionId(*external_id))
-        throw std::invalid_argument("OutputDirectory: external definition id must be 64 "
+        throw InvalidArgument("OutputDirectory: external definition id must be 64 "
                                     "lowercase hex characters, got '" + *external_id + "'");
     std::string const id = external_id ? *external_id : detail::Sha256(content).Hex();
-    if (auto const existing = FindDefinition(id))
-        return id;   // idempotent: content-addressed writes never conflict
+    // idempotent: content-addressed writes never conflict.  An unlabelled definition is looked
+    // up by its one possible name, so storing it costs the same however many are stored; a
+    // labelled one may already be here under another label, which only a listing finds.
+    if (label.empty() ? HasDefinition(id, kind) : HasDefinition(id))
+        return id;
     char const* const ext = (!content.empty() && content.front() == '{') ? ".json" : ".txt";
     auto path = DefinitionPath(kind, id, label);
     path += ext;
-    std::filesystem::create_directories(path.parent_path());
-    auto const tmp = path.parent_path() / (path.filename().string() + ".tmp");
+    {
+        // writers of definitions in one new shard create it at the same moment: one of them
+        // makes it, and for the others it is simply there
+        std::error_code ec;
+        std::filesystem::create_directories(path.parent_path(), ec);
+        if (ec && !std::filesystem::is_directory(path.parent_path()))
+            throw std::filesystem::filesystem_error("OutputDirectory: cannot make a definitions folder",
+                                                    path.parent_path(), ec);
+    }
+    // the temporary's name is this writer's alone: with a shared one, two writers of the same
+    // definition wrote into one file, and whichever renamed second found it gone and threw
+    static std::atomic<unsigned long> writes{0};
+    auto const tmp = path.parent_path() / (path.filename().string() + ".tmp."
+        + std::to_string(CurrentPid()) + "." + std::to_string(writes++));
     {
         std::ofstream out(tmp, std::ios::binary);
         out.write(content.data(), static_cast<std::streamsize>(content.size()));
+        out.close();
+        if (!out)
+        {
+            std::error_code ignored;
+            std::filesystem::remove(tmp, ignored);
+            throw Error("OutputDirectory: cannot write the definition file " + tmp.string());
+        }
     }
-    std::filesystem::rename(tmp, path);   // atomic on POSIX
+    RenameIntoPlace(tmp, path);
     return id;
 }
 
@@ -521,8 +596,10 @@ std::string OutputDirectory::GetDefinition(std::string const& id) const
 {
     auto const path = FindDefinition(id);
     if (!path)
-        throw std::runtime_error("OutputDirectory: no definition with id " + id);
+        throw InvalidArgument("OutputDirectory: no definition with id " + id);
     std::ifstream in(*path, std::ios::binary);
+    if (!in)
+        throw Error("OutputDirectory: cannot read the definition at " + path->string());
     std::ostringstream contents;
     contents << in.rdbuf();
     return contents.str();
@@ -531,6 +608,20 @@ std::string OutputDirectory::GetDefinition(std::string const& id) const
 bool OutputDirectory::HasDefinition(std::string const& id) const
 {
     return FindDefinition(id).has_value();
+}
+
+bool OutputDirectory::HasDefinition(std::string const& id, std::string const& kind) const
+{
+    if (!ValidDefinitionId(id) || !ValidPathWord(kind, false))
+        return false;
+    for (char const* const ext : {".json", ".txt"})
+    {
+        auto path = DefinitionPath(kind, id, {});
+        path += ext;
+        if (std::filesystem::exists(path))
+            return true;
+    }
+    return false;
 }
 
 
@@ -569,7 +660,7 @@ void OutputDirectory::EnsureSessionFile()
         }
         suffix = std::string(1, c);
     }
-    throw std::runtime_error("OutputDirectory: could not claim a session history file");
+    throw Error("OutputDirectory: could not claim a session history file");
 }
 
 void OutputDirectory::Annotate(std::string const& run_id, std::int64_t index,
@@ -587,9 +678,8 @@ void OutputDirectory::Append(json::object const& record)
     EnsureSessionFile();
     session_ << SerializeReadable(record) << "\n";
     session_.flush();
-    auto const* kind = record.if_contains("kind");
-    if (kind && kind->is_string() && kind->get_string() == "run")
-        RefreshIndex();
+    // No view is rebuilt here.  Rebuilding INDEX.txt reads every run in the directory, so
+    // doing it per run made each solve slower than the last (ADR-0091).
 }
 
 namespace {
@@ -612,7 +702,7 @@ namespace {
             {
                 if (ii + 1 == lines.size())
                     continue;   // torn tail: the write died mid-line; replay ignores it
-                throw std::runtime_error("corrupt records file " + path.string()
+                throw ParseError("corrupt records file " + path.string()
                     + " at line " + std::to_string(ii + 1));
             }
             records.push_back(parsed.as_object());
@@ -633,6 +723,55 @@ std::vector<json::object> OutputDirectory::Scan() const
     for (auto const& path : files)
         ScanJsonlInto(path, records);
     return records;
+}
+
+bool OutputDirectory::HasRun(std::string const& run_id)
+{
+    std::lock_guard<std::mutex> lock(append_mutex_);
+    auto const history = root_ / "history";
+
+    // a history file deleted or cut short takes its runs with it: start over
+    for (auto const& known : history_read_)
+    {
+        std::error_code ec;
+        auto const size = std::filesystem::file_size(known.first, ec);
+        if (ec || size < known.second)
+        {
+            history_read_.clear();
+            runs_seen_.clear();
+            break;
+        }
+    }
+
+    for (auto const& entry : std::filesystem::directory_iterator(history))
+    {
+        if (entry.path().extension() != ".jsonl")
+            continue;
+        auto& consumed = history_read_[entry.path()];
+        // binary: the offsets are bytes, and a text stream's are not on Windows
+        std::ifstream in(entry.path(), std::ios::binary);
+        in.seekg(0, std::ios::end);
+        auto const size = static_cast<std::uintmax_t>(in.tellg());
+        if (!in || size <= consumed)
+            continue;
+        in.seekg(static_cast<std::streamoff>(consumed));
+        for (std::string line; std::getline(in, line); )
+        {
+            if (in.eof())
+                break;   // no newline yet: a torn tail, or a line still being written
+            consumed += line.size() + 1;
+            if (line.find("\"run\"") == std::string::npos)
+                continue;
+            boost::system::error_code ec;
+            auto const parsed = json::parse(line, ec);
+            if (ec || !parsed.is_object())
+                throw ParseError("corrupt records file " + entry.path().string()
+                    + " just before byte " + std::to_string(consumed));
+            if (GetString(parsed.get_object(), "kind") == "run")
+                runs_seen_.insert(GetString(parsed.get_object(), "run"));
+        }
+    }
+    return runs_seen_.count(run_id) != 0;
 }
 
 
@@ -660,10 +799,10 @@ std::filesystem::path OutputDirectory::ResultsPath(std::string const& run_id) co
     return root_ / "results" / run_id.substr(0, 2) / (run_id + ".jsonl");
 }
 
-void OutputDirectory::EnsureResultsFile(std::string const& run_id, json::object const& header)
+bool OutputDirectory::EnsureResultsFile(std::string const& run_id, json::object const& header)
 {
     if (!ValidRunId(run_id))
-        throw std::invalid_argument("OutputDirectory: invalid run id '" + run_id + "'");
+        throw InvalidArgument("OutputDirectory: invalid run id '" + run_id + "'");
     std::lock_guard<std::mutex> lock(append_mutex_);
     auto const path = ResultsPath(run_id);
     std::filesystem::create_directories(path.parent_path());
@@ -674,13 +813,15 @@ void OutputDirectory::EnsureResultsFile(std::string const& run_id, json::object 
         std::ofstream out(path, std::ios::app);
         out << SerializeReadable(header) << "\n";
         out.flush();
+        return true;
     }
+    return false;
 }
 
 void OutputDirectory::AppendResult(std::string const& run_id, json::object const& record)
 {
     if (!ValidRunId(run_id))
-        throw std::invalid_argument("OutputDirectory: invalid run id '" + run_id + "'");
+        throw InvalidArgument("OutputDirectory: invalid run id '" + run_id + "'");
     std::lock_guard<std::mutex> lock(append_mutex_);
     auto const path = ResultsPath(run_id);
     auto open = results_streams_.find(run_id);
@@ -731,7 +872,8 @@ void OutputDirectory::RefreshIndex() const
     auto const records = Scan();
 
     std::ostringstream out;
-    out << "what has been solved here (newest last; paths in results/, details in history/):\n\n";
+    out << "what has been solved here as of " << TimeStampNow()
+        << " (newest last; paths in results/, details in history/):\n\n";
     for (auto const& r : records)
     {
         if (GetString(r, "kind") != "run")

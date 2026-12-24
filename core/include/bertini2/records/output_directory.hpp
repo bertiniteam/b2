@@ -33,7 +33,7 @@ line per completed path, everything recall needs; `history/` is the narrative of
 WAS ASKED, WHEN -- run headers, result declarations, annotations -- every line small,
 referring into the other two stores by id (one date-named file per writing session,
 one writer per file, torn-final-line tolerant).  README / INDEX are derived,
-rebuildable text views.  The format contract lives in docs/records/b2rec-1.md and
+rebuildable text views (INDEX is written only on request).  The format contract lives in docs/records/b2rec-1.md and
 travels inside every directory as its README.txt.
 */
 
@@ -47,6 +47,7 @@ travels inside every directory as its README.txt.
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -140,6 +141,18 @@ public:
     /// \brief Whether a definition with this id is present (searched across all kinds).
     bool HasDefinition(std::string const& id) const;
 
+    /**
+    \brief Whether an UNLABELLED definition of this kind is present.
+
+    Looks for the one file it could be, so the cost does not grow with the directory; the
+    search across kinds lists a shard of every kind.
+
+    \param id The definition's id.
+    \param kind The kind folder to look in, e.g. "systems".
+    \return True when the definition is stored there.
+    */
+    bool HasDefinition(std::string const& id, std::string const& kind) const;
+
     // ---- history (append-only JSONL) ----
 
     /**
@@ -148,9 +161,20 @@ public:
     The file is claimed on first append with an exclusive-create, date-named
     `YYYYMMDD_HHMMSS-pid<pid>[suffix].jsonl` (one writer per file, ever); each record is
     one compact JSON line, flushed per append so a kill loses at most the line being
-    written (which Scan tolerates).  Appending a run header refreshes INDEX.txt.
+    written (which Scan tolerates).  Appending rebuilds no view: see RefreshIndex.
     */
     void Append(boost::json::object const& record);
+
+    /**
+    \brief Whether a run header for this run is in the history.
+
+    Reads only what the history gained since the last call on this instance, so asking once
+    per solve costs one reading of the history over a whole session, not one per solve.
+
+    \param run_id The run to look for.
+    \return True when some session recorded a run header with this id.
+    */
+    bool HasRun(std::string const& run_id);
 
     /**
     \brief Attach metadata to a recorded point: appends an annotation record
@@ -190,8 +214,9 @@ public:
 
     \param run_id The run id (lowercase hex; anything else is refused -- it becomes a path).
     \param header The self-description object written as line 1.
+    \return True when this call created the file: nobody has asked this before.
     */
-    void EnsureResultsFile(std::string const& run_id, boost::json::object const& header);
+    bool EnsureResultsFile(std::string const& run_id, boost::json::object const& header);
 
     /**
     \brief Append one payload record to the run's results file (flushed per record, so
@@ -220,8 +245,9 @@ public:
     // ---- derived views (rebuildable at will) ----
 
     /// \brief (Re)write INDEX.txt: one line per run — when, paths done, op, target
-    /// description, run id.  Derived from the records; never crashes a solve (defensive
-    /// against malformed records).
+    /// description, run id.  Derived from the records, and defensive against malformed ones.
+    /// Reads the whole directory, so it runs only when somebody asks: calling it from a solve
+    /// makes every solve slower than the one before (ADR-0091).
     void RefreshIndex() const;
 
     /// \brief One human line: how much is here (record/file/definition counts + path).
@@ -244,6 +270,8 @@ private:
     std::ofstream session_;             ///< This session's history file (open after first append).
     std::filesystem::path session_path_; ///< Path of the session history file (empty until claimed).
     std::mutex append_mutex_;           ///< Serializes appends: a Shared() instance may be written from several threads.
+    std::map<std::filesystem::path, std::uintmax_t> history_read_;  ///< How many bytes of each history file HasRun() has read.
+    std::set<std::string> runs_seen_;   ///< The run headers HasRun() found in those bytes.
     std::map<std::string, std::ofstream> results_streams_;  ///< Open per-run results files, keyed by run id; at most kMaxOpenResultsFiles, reopened on demand.
 
     /// \brief How many per-run results files an instance keeps open at once.  A Shared()
@@ -281,13 +309,10 @@ std::string TimeStampNow();
 \brief Resolve the ambient records directory from the environment -- the ONE place the
 `BERTINI_RECORDS_DIR` semantics live (the CLI and every solver's ambient attach use it).
 
-Records are ON BY DEFAULT for every face of bertini2 (ADR-0047): when the variable is
-unset, the resolution is `bertini_output`.  A non-empty value chooses the directory.
-The OFF switch is the value `none` -- or the empty string, which only exists on POSIX
-(Windows cannot represent an empty environment value: assigning one deletes the
-variable, which would silently flip "off" back to the default).
+Recording is OPT-IN for every face of bertini2 (ADR-0091): a non-empty value names the
+directory to record into, and turns recording on.  Unset, empty, or `none` means no records.
 
-\return The directory to record to, or nullopt when records are explicitly off.
+\return The directory to record to, or nullopt when nobody asked for records.
 */
 std::optional<std::string> AmbientRecordsPath();
 

@@ -45,6 +45,8 @@
 
 #include <boost/core/demangle.hpp>
 
+#include "bertini2/common/error.hpp"
+
 namespace bertini{
 
     /**
@@ -52,9 +54,9 @@ namespace bertini{
 
     The Python bindings translate this to a TypeError.
     */
-    struct IncompatibleObserver : public std::runtime_error
+    struct IncompatibleObserver : public Error
     {
-        using std::runtime_error::runtime_error;
+        using Error::Error;
     };
 
     /**
@@ -326,11 +328,25 @@ namespace bertini{
                 }
             };
 
-            auto it = typed_watchers_.find(std::type_index(typeid(e)));
-            if (it != typed_watchers_.end())
-                run(it->second);
-            run(untyped_watchers_);
+            try
+            {
+                auto it = typed_watchers_.find(std::type_index(typeid(e)));
+                if (it != typed_watchers_.end())
+                    run(it->second);
+                run(untyped_watchers_);
+            }
+            catch (...)
+            {
+                // An observer that throws must still end the dispatch.  Otherwise every later add and
+                // remove is deferred for good, and a removed observer is kept past its own lifetime.
+                EndDispatch();
+                throw;
+            }
+            EndDispatch();
+        }
 
+        void EndDispatch() const
+        {
             --dispatch_depth_;
             if (dispatch_depth_ == 0)
                 DrainPendingOps();

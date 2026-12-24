@@ -20,6 +20,7 @@
 // additional terms in the b2/licenses/ directory.
 
 #include "bertini2/function_tree/symbols/differential.hpp"
+#include "bertini2/common/error.hpp"
 
 
 
@@ -45,7 +46,7 @@ void Differential::print(std::ostream & target) const
 
 std::shared_ptr<Node> Differential::DifferentiateImpl(std::shared_ptr<Variable> const& /*v*/) const
 {
-    throw std::runtime_error("differentiating a differential is not correctly implemented yet");
+    throw NotSupported("differentiating a differential is not correctly implemented yet");
     return Integer::Make(0);
 }
 

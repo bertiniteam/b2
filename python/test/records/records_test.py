@@ -17,6 +17,7 @@ and ensure-answered recall.  Correctness of the seam lives in C++
 (test_nag_algorithms/zero_dim_records); these pin the Python feel."""
 
 import json
+import os
 
 import numpy as np
 import pytest
@@ -298,14 +299,14 @@ def test_tracked_homotopy_is_archived_and_self_verifies(tmp_path):
         assert header['ask']['homotopy'] != header['ask']['target']
 
 
-def test_seeded_session_of_bare_solves_replays_exactly(tmp_path):
+def test_seeded_session_of_bare_solves_replays_exactly(ambient_records):
     """The eigenvalue-tutorial regression, distilled: seed up top, build-and-solve a
     sequence of systems (same formulations twice), rerun the whole script -- the
     records must gain NOTHING but recall narrations.  Requires both fixes it found:
     a solve leaves the session as it found it (precision + RNG restored, so recall
     and compute perturb identically), and the ask's target is the USER's pristine
     system (never the per-solve-patched preparation)."""
-    d = tmp_path / 'ambient_records'      # where the conftest fixture pointed us
+    d = ambient_records
 
     def script():
         pb.random.set_random_seed(9099)   # seeded up top: the whole run is seeded
@@ -316,8 +317,9 @@ def test_seeded_session_of_bare_solves_replays_exactly(tmp_path):
     script()
     systems = sorted(f.name for f in d.glob('definitions/systems/*/*.json'))
     results = sorted(f.name for f in d.glob('results/*/*.jsonl'))
-    # 2 distinct user targets + 3 homotopies (fresh gamma per seedless solve)
-    assert len(systems) == 5 and len(results) == 3
+    # 2 distinct user targets, and per solve (a fresh gamma and patch each) the prepared
+    # target and the homotopy
+    assert len(systems) == 8 and len(results) == 3
 
     script()                              # the rerun: nothing new but the narration
     assert sorted(f.name for f in d.glob('definitions/systems/*/*.json')) == systems
@@ -363,7 +365,6 @@ def test_records_are_plain_json(tmp_path):
     pb.solve(circle_line(), seed=7, directory=str(d))
 
     assert (d / 'README.txt').exists()
-    assert (d / 'INDEX.txt').exists()
 
     kinds = []
     for journal in (d / 'history').glob('*.jsonl'):
@@ -391,25 +392,54 @@ def test_nameless_save(tmp_path):
 
 
 def test_ambient_directory_resolution(tmp_path, monkeypatch):
-    import bertini.records as records_module
-    monkeypatch.setattr(records_module, '_ambient', None)
+    assert pb.records_dir() == 'bertini_output'             # where records would go ...
+    assert pb.recording() is False                          # ... if anybody asked for them
     monkeypatch.setenv('BERTINI_RECORDS_DIR', str(tmp_path / 'ambient'))
     assert pb.records_dir() == str(tmp_path / 'ambient')
-    monkeypatch.setattr(records_module, '_ambient', None)   # don't leak
+    assert pb.recording() is True
 
 
-def test_records_dir_is_the_ambient_switch_for_bare_solvers(tmp_path, monkeypatch):
-    """bertini.records_dir(path): the one line that turns ambient recording on for the
-    bare solver classes too -- the path is exported to BERTINI_RECORDS_DIR, which the
-    solvers' ambient attach reads; recording(False) still wins."""
-    import os
-    import bertini.records as records_module
+def test_nothing_is_recorded_unless_asked(tmp_path, monkeypatch):
+    """Recording is opt-in (ADR-0091): no face of the library writes a file by default."""
+    from bertini.nag_algorithm import straight_line_homotopy
+    monkeypatch.chdir(tmp_path)
+    r = pb.solve(circle_line(), seed=42)
+    assert len(r) == 2 and not r.run_id and r.directory is None
+    assert pb.ZeroDimSolver(circle_line()).solve().run_id == ''
+    # a chained solve from raw points used to file the points even with recording off
+    A, B = circle_line_r(1), circle_line_r(4)
+    raw = [np.array([2 ** -0.5 + 0j, 2 ** -0.5 + 0j])]
+    for _ in range(2):
+        assert len(pb.solve(B, homotopy=straight_line_homotopy(B, A), start=raw, seed=7)) == 1
+        pb.recording(False)                                  # and again, explicitly off
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_recording_true_records_into_bertini_output(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    pb.recording(True)
+    assert pb.recording() is True
+    pb.solve(circle_line(), seed=42)
+    assert (tmp_path / 'bertini_output' / 'history').is_dir()
+    assert pb.solve(circle_line(), seed=42).num_recalled == 2
+
+
+def test_switching_off_and_on_keeps_the_directory_the_environment_named(tmp_path, monkeypatch):
+    monkeypatch.setenv('BERTINI_RECORDS_DIR', str(tmp_path / 'from_shell'))
+    pb.recording(False)
+    assert pb.recording() is False
+    pb.recording(True)
+    assert pb.records_dir() == str(tmp_path / 'from_shell')
+    assert os.environ['BERTINI_RECORDS_DIR'] == str(tmp_path / 'from_shell')
+
+
+def test_records_dir_is_the_ambient_switch_for_bare_solvers(tmp_path):
+    """bertini.records_dir(path): the one line that turns recording on for the bare solver
+    classes too -- the path is exported to BERTINI_RECORDS_DIR, which the solvers' ambient
+    attach reads; recording(False) still wins."""
     d = tmp_path / 'ambient_records'
-    monkeypatch.setattr(records_module, '_ambient', None)
-    monkeypatch.setattr(records_module, '_recording_enabled', True)
-    monkeypatch.delenv('BERTINI_RECORDS_DIR', raising=False)
-
     pb.records_dir(str(d))                                  # the one line
+    assert pb.recording() is True
     assert os.environ['BERTINI_RECORDS_DIR'] == str(d)
 
     solver = pb.ZeroDimSolver(circle_line(), mptype='adaptive')
@@ -417,41 +447,77 @@ def test_records_dir_is_the_ambient_switch_for_bare_solvers(tmp_path, monkeypatc
     assert (d / 'history').exists()
     assert list((d / 'results').glob('*/*.jsonl'))          # the paths landed too
 
-    # the off switch still wins ('none': Windows deletes empty-valued variables, and
-    # with records on by default a deleted variable would mean ON), and coming back
-    # restores the ambient export
+    # off holds until recording(True), which picks up the directory set in between
     pb.recording(False)
-    assert os.environ['BERTINI_RECORDS_DIR'] == 'none'
-    pb.records_dir(str(tmp_path / 'elsewhere'))             # setting while off: no export
+    pb.records_dir(str(tmp_path / 'elsewhere'))
+    assert pb.recording() is False
     assert os.environ['BERTINI_RECORDS_DIR'] == 'none'
     pb.recording(True)
     assert os.environ['BERTINI_RECORDS_DIR'] == str(tmp_path / 'elsewhere')
 
 
-def test_bare_solvers_record_by_default(tmp_path):
-    """Records are on for free: a bare ZeroDimSolver (and HomotopySolver -- same
-    engine, same seam) records to the ambient directory with ZERO setup, and an
-    identical bare rerun recalls.  recording(False) runs bare."""
-    ambient = tmp_path / 'ambient_records'   # where the conftest fixture pointed us
-
+def test_bare_solvers_record_and_recall_when_recording(ambient_records):
+    """With recording on, a bare ZeroDimSolver (and HomotopySolver -- same engine, same
+    seam) records to the ambient directory, and an identical rerun recalls."""
     pb.random.set_random_seed(4004)
     solver = pb.ZeroDimSolver(circle_line(), mptype='adaptive')
-    solver.solve()                           # nothing attached, nothing exported by us
-    assert (ambient / 'history').exists()
-    assert solver.records_path() == str(ambient)
+    solver.solve()
+    assert (ambient_records / 'history').exists()
+    assert solver.records_path() == str(ambient_records)
 
     pb.random.set_random_seed(4004)
     again = pb.ZeroDimSolver(circle_line(), mptype='adaptive')
     again.solve()
-    assert again.num_paths_recalled() == 2   # the ensure-answered default, for free
+    assert again.num_paths_recalled() == 2
 
     pb.recording(False)
-    try:
-        bare = pb.ZeroDimSolver(circle_line(), mptype='adaptive')
-        bare.solve()
-        assert bare.records_path() is None
-    finally:
-        pb.recording(True)
+    bare = pb.ZeroDimSolver(circle_line(), mptype='adaptive')
+    bare.solve()
+    assert bare.records_path() is None
+
+
+def test_start_points_that_agree_in_double_are_different_asks(tmp_path):
+    """Raw start points are identified by their exact text.  They were rounded to double
+    first, so a solve from a nearby multiprecision point was answered with the other's
+    results."""
+    from bertini.nag_algorithm import straight_line_homotopy
+    from bertini.multiprec import complex_mp
+    d = tmp_path / 'records'
+    A, B = circle_line_r(1), circle_line_r(4)
+    H = straight_line_homotopy(B, A)
+    half = '0.70710678118654752440084436210'     # 1/sqrt(2)
+    near = '0.70710678118654752440084430000'     # the same double
+    assert float(half) == float(near)
+    results = [pb.solve(B, homotopy=H, seed=7, directory=str(d),
+                        start=[np.array([complex_mp(v), complex_mp(v)], dtype=np.dtype(complex_mp))])
+               for v in (half, near)]
+    assert results[0].run_id != results[1].run_id
+    assert results[1].num_recalled == 0
+
+    # and the filed text reads back as the very points given
+    filed = [complex_mp(json.loads(p.read_text())['points'][0][0][0])
+             for p in (d / 'definitions' / 'givens').rglob('*.json')]
+    assert len(filed) == 2
+    assert complex_mp(half) in filed and complex_mp(near) in filed
+
+
+def test_an_unrecorded_solve_can_still_be_saved(tmp_path):
+    d = str(tmp_path / 'records')
+    r = pb.solve(circle_line(), seed=42)
+    assert not r.run_id
+    pb.save('kept', r, directory=d)
+    points = pb.load('kept', directory=d)['points']
+    assert len(points) == 2 and all(p['provenance'] is None for p in points)
+    saved = sorted(float(p['coordinates']['coordinate_0'][0]) for p in points)
+    assert saved == pytest.approx(sorted(float(s.real[0]) for s in r.solutions))
+
+
+def test_the_index_is_written_only_on_request(tmp_path):
+    d = tmp_path / 'records'
+    r = pb.solve(circle_line(), seed=42, directory=str(d))
+    assert not (d / 'INDEX.txt').exists()
+    assert pb.records.refresh_index(str(d)) == str(d / 'INDEX.txt')
+    assert r.run_id in (d / 'INDEX.txt').read_text()
 
 
 def test_annotate_renders_beside_the_point(tmp_path):
@@ -593,23 +659,17 @@ def test_depth_4_provenance_walk(tmp_path):
     assert resumed.num_recalled == 2      # identical ask as results[2]: pure memo
 
 
-def test_recording_off_is_one_line(tmp_path, monkeypatch):
-    """bertini.recording(False): solve runs bare -- nothing written, nothing consulted,
-    provenance honestly absent; recording(True) restores everything."""
-    import bertini.records as records_module
+def test_recording_off_wins_over_a_named_directory(tmp_path):
+    """bertini.recording(False): solve runs bare even when told where to record -- nothing
+    written, nothing consulted, provenance honestly absent."""
     d = tmp_path / 'records'
-    monkeypatch.setattr(records_module, '_recording_enabled', True)   # isolate
-
     pb.recording(False)
-    try:
-        r = pb.solve(circle_line(), seed=42, directory=str(d))
-        assert len(r) == 2
-        assert r.run_id == '' and r.solutions[0].provenance is None
-        assert not d.exists()
-    finally:
-        pb.recording(True)
+    r = pb.solve(circle_line(), seed=42, directory=str(d))
+    assert len(r) == 2
+    assert r.run_id == '' and r.solutions[0].provenance is None
+    assert not d.exists()
 
-    assert pb.recording() is True
+    pb.recording(True)
     r2 = pb.solve(circle_line(), seed=42, directory=str(d))
     assert r2.run_id and d.exists()
 
@@ -713,3 +773,179 @@ def test_archived_system_reloads_by_digest(tmp_path):
         pb.records.load_system('0' * 64, d)                  # nothing filed there
     with pytest.raises(RuntimeError):
         System.from_canonical(text.replace(text.split()[0], 'b2sysenc/999', 1))   # a version this build does not read
+
+
+# --- tracking a run again from its records alone (#385, #555) ----------------------------
+
+_RETRACK = '''
+import json, sys
+import bertini as pb
+pb.default_precision(47)                       # nothing may lean on this session's state
+r = pb.records.retrack(sys.argv[1], directory=sys.argv[2],
+                       paths=json.loads(sys.argv[3]))
+print(json.dumps([[[repr(c.real), repr(c.imag)] for c in p.tolist()] if len(p) else None
+                  for p in r.solver.all_solutions(user_coords=False)]))
+'''
+
+
+def _retrack_elsewhere(run, directory, paths=None):
+    """Retrack in a new process, given only the directory; internal endpoints as exact text."""
+    import subprocess
+    import sys
+    out = subprocess.run([sys.executable, '-c', _RETRACK, run, str(directory), json.dumps(paths)],
+                         capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout.splitlines()[-1])
+
+
+def _exact_endpoints(solver):
+    return [[[repr(c.real), repr(c.imag)] for c in p.tolist()]
+            for p in solver.all_solutions(user_coords=False)]
+
+
+def _overdetermined():
+    s = circle_line()
+    x, y = Variable('x'), Variable('y')
+    s.add_function((x - y) * (x + 3 * y - 1))      # squared by a random matrix
+    return s
+
+
+@pytest.mark.parametrize('build', [circle_line, _overdetermined])
+@pytest.mark.parametrize('mptype', ['adaptive', 'double', 'multiple'])
+@pytest.mark.parametrize('endgame', ['powerseries', 'cauchy'])
+def test_a_run_tracks_again_from_its_records_alone(tmp_path, build, mptype, endgame):
+    d = tmp_path / 'records'
+    solver = pb.ZeroDimSolver(build(), mptype=mptype, endgame=endgame,
+                              max_step_size='7/100', path_truncation_threshold=3e4, final_tolerance=1e-9)   # not the defaults
+    solver.record_to(str(d))
+    result = solver.solve()
+    expected = _exact_endpoints(solver)
+
+    assert _retrack_elsewhere(result.run_id, d) == expected
+    last = len(expected) - 1
+    only_last = _retrack_elsewhere(result.run_id, d, paths=[last])
+    assert only_last[last] == expected[last]
+    assert only_last[:last] == [None] * last
+
+
+def _homotopy_from_2(points):
+    """x^2 - 4 at t=1 to x^2 - 1 at t=0, from the given points."""
+    x, t = Variable('x'), Variable('t')
+    target = System(); target.add_variable_group([x]); target.add_function(x**2 - 1)
+    homotopy = System(); homotopy.add_variable_group([x]); homotopy.add_path_variable(t)
+    homotopy.add_function((x**2 - 1) * (1 - t) + (x**2 - 4) * t)
+    return pb.HomotopySolver(homotopy, points, target)
+
+
+def test_a_homotopy_solver_run_records_the_points_it_was_given(tmp_path):
+    from bertini.multiprec import complex_mp
+    d = tmp_path / 'records'
+    start = complex_mp('2.0000000000000000001', '1e-19')
+    solver = _homotopy_from_2([[start], [complex_mp(-2)]])
+    solver.record_to(str(d))
+    result = solver.solve()
+
+    header = next(r for r in pb.records._scan_history(d) if r['kind'] == 'run')
+    given = next(r for r in pb.records._scan_history(d) if r['kind'] == 'given')
+    assert given['source'] == header['start_points'] and given['run'] == result.run_id
+    paths = [r for r in pb.records._scan_results(d, run=result.run_id) if r['kind'] == 'path']
+    assert sorted((p['start']['kind'], p['start']['given'], p['start']['index']) for p in paths) \
+        == [('given_ref', given['source'], 0), ('given_ref', given['source'], 1)]
+    assert _retrack_elsewhere(result.run_id, d) == _exact_endpoints(solver)
+
+
+def test_the_start_points_are_filed_before_any_path_is_tracked(tmp_path):
+    """A run that dies while tracking can still be reproduced."""
+    d = tmp_path / 'records'
+    solver = _homotopy_from_2([[2], [-2]])
+    solver.record_to(str(d))
+    seen = []
+
+    class Look(pb.nag_algorithm.observers.CustomObserver):
+        def Observe(self, event):
+            if isinstance(event, pb.nag_algorithm.observers.PathStarted):
+                seen.append([r.get('start_points') for r in pb.records._scan_history(d)
+                             if r['kind'] == 'run'])
+    look = Look()
+    solver.add_observer(look)
+    solver.solve(show_progress=False)
+    assert len(seen) == 2
+    filed, = seen[0]
+    assert pb.records._directory(d).has_definition(filed)
+
+
+def test_retrack_leaves_the_session_and_the_directory_alone(ambient_records):
+    r = pb.solve(circle_line(), seed=42)
+    before = sorted((p, p.stat().st_size) for p in ambient_records.rglob('*') if p.is_file())
+    state = pb.random.get_random_state()
+    again = pb.records.retrack(r)
+    assert len(again) == 2 and again.num_recalled == 0 and not again.run_id
+    assert pb.random.get_random_state() == state
+    assert pb.recording() is True
+    assert sorted((p, p.stat().st_size) for p in ambient_records.rglob('*') if p.is_file()) == before
+
+
+def test_the_endgames_samples_are_recorded_and_recalled(ambient_records):
+    first = pb.solve(circle_line(), seed=42).solver.solution_metadata()
+    again = pb.solve(circle_line(), seed=42)
+    assert again.num_recalled == 2
+    for a, b in zip(first, again.solver.solution_metadata()):
+        assert len(a.endgame_samples) >= 2
+        assert a.endgame_sample_times == b.endgame_sample_times
+        assert all((np.asarray(p) == np.asarray(q)).all()
+                   for p, q in zip(a.endgame_samples, b.endgame_samples))
+
+
+def test_retrack_says_what_is_missing(tmp_path):
+    d = tmp_path / 'records'
+    r = pb.solve(circle_line(), seed=42, directory=str(d))
+    with pytest.raises(KeyError):
+        pb.records.retrack('0123456789abcdef', directory=d)
+    with pytest.raises(FileNotFoundError):
+        pb.records.retrack(r.run_id, directory=tmp_path / 'nowhere')
+    with pytest.raises((IndexError, RuntimeError)):
+        pb.records.retrack(r, paths=[99])
+    for journal in (d / 'history').glob('*.jsonl'):          # as an earlier version wrote it
+        journal.write_text(journal.read_text().replace('"start_points"', '"unknown"'))
+    with pytest.raises(ValueError, match='before start points were kept'):
+        pb.records.retrack(r)
+
+
+# --- refinements are recorded too (#503) --------------------------------------------------
+
+def test_a_refinement_is_recorded_and_belongs_to_the_chain(ambient_records):
+    sys = circle_line()
+    solved = pb.solve(sys, seed=42)
+    r = pb.newton_refine(sys, solved.solutions[0], tolerance=1e-25)
+    assert r.run_id and r.point.provenance == {'run': r.run_id, 'index': 0}
+
+    (rec,) = [x for x in pb.records._scan_results(run=r.run_id) if x['kind'] == 'refine']
+    assert [float(s) for s in rec['step_norms']] == r.step_norms
+    assert rec['success_code_name'] == 'Success' and rec['precision_digits'] == r.precision
+    header = next(x for x in pb.records._scan_history() if x.get('run') == r.run_id)
+    assert header['op'] == 'refine' and 'seed' not in header['ask']
+    assert pb.records.load_system(header['ask']['system']).is_same(sys)
+
+    # the walk back passes through the refinement to the solve, and to its start system
+    hops = pb.provenance(r.point)
+    assert [h.get('run') for h in hops[:2]] == [r.run_id, solved.run_id]
+    assert hops[-1]['kind'] == 'start_label'
+    (cold,) = pb.solutions_of(r.run_id)
+    assert (np.asarray(cold) == np.asarray(r.point)).all()
+
+    # the same question is one run, and says nothing twice
+    before = sum(1 for x in pb.records._scan_history())
+    assert pb.newton_refine(sys, solved.solutions[0], tolerance=1e-25).run_id == r.run_id
+    assert sum(1 for x in pb.records._scan_history()) == before
+    assert pb.newton_refine(sys, solved.solutions[0], tolerance=1e-24).run_id != r.run_id
+    with pytest.raises(ValueError, match='refinement'):
+        pb.records.retrack(r.run_id)
+
+
+def test_a_refinement_records_nothing_unless_asked(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    r = pb.newton_refine(circle_line(), [0.7, 0.7], tolerance=1e-25)
+    assert r.run_id == '' and r.point.provenance is None
+    assert list(tmp_path.iterdir()) == []
+    r = pb.newton_refine(circle_line(), [0.7, 0.7], tolerance=1e-25, directory=str(tmp_path / 'd'))
+    assert pb.provenance(r.point, directory=tmp_path / 'd')[-1]['kind'] == 'given_ref'

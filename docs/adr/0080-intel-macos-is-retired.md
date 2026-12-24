@@ -23,5 +23,5 @@ Intel macOS is not built or tested.  `macos-15-intel` leaves the build matrix of
 
 - Do not put `macos-15-intel` (or another Intel macOS runner) back into the matrix with dependencies from Homebrew: it compiles them from source and starves the other macOS jobs of runners.
 - A way back that compiles nothing would take the Intel libraries from conda-forge's osx-64 builds (prebuilt, and built for an older macOS than Homebrew's), with a prebuilt bundle like arm64's; that is its own project, with its own decision record.
-- The README already lists Intel macOS as not supported; the 4.1.0 changelog records the removal.
+- The README already lists Intel macOS as not supported; the 5.0.0 changelog records the removal.
 - The workflow still names both Homebrew prefixes (`/opt/homebrew`, `/usr/local`); the missing one is skipped, so that needs no change.

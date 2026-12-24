@@ -259,6 +259,22 @@ BOOST_AUTO_TEST_CASE(plain_polynomial_systems_round_trip)
     CheckSystemRoundTrip(Parse("function f; hom_variable_group x,y,z; f = x^2 + y*z;"));
 }
 
+// The encoding does not say that such a block is homogenized: its width does, and the decoder has to
+// tell the constructor, which otherwise refuses a block without a constant column (#593).
+BOOST_AUTO_TEST_CASE(homogenized_products_of_linears_round_trip)
+{
+    using bertini::complex_mp;
+    auto x = bertini::node::Variable::Make("x"), y = bertini::node::Variable::Make("y");
+    bertini::System sys;
+    sys.AddVariableGroup({x, y});
+    bertini::Mat<complex_mp> factors(2, 3);
+    factors << complex_mp(1), complex_mp(2), complex_mp(3), complex_mp(4), complex_mp(5), complex_mp(6);
+    sys.AddBlock(bertini::blocks::ProductsOfLinearsBlock(2, std::vector<bertini::Mat<complex_mp>>{factors}));
+    CheckSystemRoundTrip(sys);
+    sys.Homogenize();
+    CheckSystemRoundTrip(sys);
+}
+
 BOOST_AUTO_TEST_CASE(homogenized_and_patched_systems_round_trip)
 {
     PinnedCanonicalization const pin;

@@ -20,6 +20,7 @@
 // additional terms in the b2/licenses/ directory.
 
 #include "bertini2/system/start/total_degree_linear_product.hpp"
+#include "bertini2/common/error.hpp"
 
 #include "bertini2/system/blocks/block.hpp"
 #include "bertini2/random.hpp"
@@ -74,19 +75,19 @@ namespace bertini {
         void TotalDegreeLinearProduct::SanityChecks(System const& s)
         {
             if (s.NumHomVariableGroups() > 0)
-                throw std::runtime_error("a homogeneous variable group is present.  currently unallowed");
+                throw UnsuitableSystem("a homogeneous variable group is present.  currently unallowed");
 
             if (s.NumTotalFunctions() != s.NumVariables())
-                throw std::runtime_error("attempting to construct total degree start system from non-square target system");
+                throw UnsuitableSystem("attempting to construct total degree start system from non-square target system");
 
             if (s.HavePathVariable())
-                throw std::runtime_error("attempting to construct total degree start system, but target system has path varible declared already");
+                throw UnsuitableSystem("attempting to construct total degree start system, but target system has path varible declared already");
 
             if (s.NumVariableGroups() != 1)
-                throw std::runtime_error("more than one affine variable group.  currently unallowed");
+                throw UnsuitableSystem("more than one affine variable group.  currently unallowed");
 
             if (!s.IsPolynomial())
-                throw std::runtime_error("attempting to construct total degree start system from non-polynomial target system");
+                throw UnsuitableSystem("attempting to construct total degree start system from non-polynomial target system");
         }
 
 

@@ -52,6 +52,7 @@ plus per-type working copies, with Precision() recasting the mpfr copy.  bertini
 #include <tuple>
 
 #include "bertini2/num_traits.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/eigen_extensions.hpp"
 #include "bertini2/interval_mp.hpp"
 #include "bertini2/interval_dbl.hpp"
@@ -76,15 +77,11 @@ public:
     (the trailing column multiplies the augmenting 1 -- the constant term of each form).
     \param coefficients The augmented coefficient matrix: one row per function, shape
     (number-of-functions) x (num_vars + 1).
+    \throws InvalidArgument if the matrix has another number of columns.
     */
     LinearFormsBlock(size_t num_vars, Mat<complex_mp> coefficients)
-        : num_vars_(num_vars), coefficients_highest_precision_(std::move(coefficients)),
-          precision_(DefaultPrecision())
-    {
-        assert(static_cast<size_t>(coefficients_highest_precision_.cols()) == num_vars_ + 1 &&
-               "a linear-forms coefficient matrix must have num_vars+1 columns");
-        BuildWorking();
-    }
+        : LinearFormsBlock(num_vars, std::move(coefficients), false)
+    {}
 
     /**
     \brief Construct a block in a stated homogenization state -- for a loader restoring an
@@ -103,7 +100,7 @@ public:
     {
         homogeneous_ = homogenized;
         if (static_cast<size_t>(coefficients_highest_precision_.cols()) != num_vars_ + (homogenized ? 0 : 1))
-            throw std::invalid_argument("LinearFormsBlock: the coefficient matrix has "
+            throw InvalidArgument("LinearFormsBlock: the coefficient matrix has "
                 + std::to_string(coefficients_highest_precision_.cols()) + " columns, but a block on "
                 + std::to_string(num_vars_) + " variables that " + (homogenized ? "is" : "is not")
                 + " homogenized needs " + std::to_string(num_vars_ + (homogenized ? 0 : 1)));
@@ -145,7 +142,7 @@ public:
     void Homogenize(VariableGroup const& /*group*/, std::shared_ptr<node::Variable> const& /*hom_var*/)
     {
         if (homogeneous_)
-            throw std::runtime_error("LinearFormsBlock::Homogenize: block is already homogenized "
+            throw NotSupported("LinearFormsBlock::Homogenize: block is already homogenized "
                 "(multiple affine variable groups are not yet supported for linear-forms blocks)");
         const auto& M = coefficients_highest_precision_;
         Mat<complex_mp> Mh(M.rows(), M.cols());                                   // same #cols: n+1
@@ -262,6 +259,7 @@ public:
     template <typename T>
     void EvalInPlace(Eigen::Ref<Vec<T>> result, Vec<T> const& vars, T const& /*path_value*/) const
     {
+        RequireOneValuePerVariable(vars);
         SyncPrecision(vars);
         // affine: f(x) = W * [x ; 1] (the trailing 1 carries each row's constant in the last
         // column).  homogeneous (post-Homogenize): every column is a variable column, so it is
@@ -286,6 +284,7 @@ public:
     template <typename T>
     void JacobianInPlace(Eigen::Ref<Mat<T>> J, Vec<T> const& vars, T const& /*path_value*/) const
     {
+        RequireOneValuePerVariable(vars);
         SyncPrecision(vars);
         // homogeneous: every column is d f / d x.  affine: drop the trailing constant column.
         if (homogeneous_)
@@ -305,6 +304,15 @@ public:
     }
 
 private:
+    /// A block for another number of variables than its system has would read past the point (#593).
+    template <typename T>
+    void RequireOneValuePerVariable(Vec<T> const& vars) const
+    {
+        if (static_cast<size_t>(vars.size()) != num_vars_)
+            throw InvalidArgument("LinearFormsBlock: a block on " + std::to_string(num_vars_)
+                + " variables cannot be evaluated at a point of " + std::to_string(vars.size()));
+    }
+
     /// Materialize the working coefficients at the precision of the point being evaluated.
     /// Every evaluable type self-aligns this way (blend_block established the pattern), so no
     /// caller and no owning System has to fan a precision out beforehand -- ADR-0057.

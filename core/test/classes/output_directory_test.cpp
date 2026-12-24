@@ -26,8 +26,11 @@ WRITES an example directory (into the ctest working directory) that the Python
 prototype's cross-impl test reads, and READS one the prototype writes when present.
 */
 
+#include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
+#include <string>
 #include <cstdio>
 #include <cstdlib>
 #include <thread>
@@ -36,8 +39,10 @@ prototype's cross-impl test reads, and READS one the prototype writes when prese
 #include <boost/test/unit_test.hpp>
 #include <boost/json.hpp>
 
+#include "bertini2/common/error.hpp"
 #include "bertini2/records/output_directory.hpp"
 #include "bertini2/detail/sha256.hpp"
+#include "bertini2/io/json_writer.hpp"
 
 using bertini::records::OutputDirectory;
 namespace json = boost::json;
@@ -197,8 +202,8 @@ BOOST_AUTO_TEST_CASE(results_files_are_per_run_self_describing_and_torn_tolerant
     BOOST_CHECK(out.ResultsOf("beef00").empty());
 
     // hostile run ids are refused outright: they become filesystem paths
-    BOOST_CHECK_THROW(out.AppendResult("../../evil", {{"kind", "path"}}), std::invalid_argument);
-    BOOST_CHECK_THROW(out.EnsureResultsFile("ABC123", {}), std::invalid_argument);  // not lowercase hex
+    BOOST_CHECK_THROW(out.AppendResult("../../evil", {{"kind", "path"}}), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(out.EnsureResultsFile("ABC123", {}), bertini::InvalidArgument);  // not lowercase hex
     BOOST_CHECK(out.ResultsOf("../../../etc/passwd").empty());
 }
 
@@ -217,6 +222,10 @@ BOOST_AUTO_TEST_CASE(index_renders_from_history_and_results)
                 {"run", "abc123"}, {"op", "solve"}, {"target_digest", target_id},
                 {"target_rendering", "function f;\nvariable_group x, y;\nf = x^2+4*y^2-4;\n"},
                 {"num_paths", 1}});
+
+    // recording a run does not build the view; asking for it does (ADR-0091)
+    BOOST_CHECK(!fs::exists(dir / "INDEX.txt"));
+    out.RefreshIndex();
 
     std::ifstream index(dir / "INDEX.txt");
     std::string index_text((std::istreambuf_iterator<char>(index)), std::istreambuf_iterator<char>());
@@ -460,11 +469,11 @@ BOOST_AUTO_TEST_CASE(hostile_ids_kinds_and_labels_are_refused)
     // able to write outside definitions/ or smuggle separators into filenames
     auto const dir = FreshDir("hostile");
     OutputDirectory out(dir);
-    BOOST_CHECK_THROW(out.PutDefinition("x", "systems", "../../evil"), std::invalid_argument);
-    BOOST_CHECK_THROW(out.PutDefinition("x", "systems", std::string(64, 'Z')), std::invalid_argument);
-    BOOST_CHECK_THROW(out.PutDefinition("x", "../escape"), std::invalid_argument);
-    BOOST_CHECK_THROW(out.PutDefinition("x", "systems", std::nullopt, "a/b"), std::invalid_argument);
-    BOOST_CHECK_THROW(out.PutDefinition("x", ""), std::invalid_argument);
+    BOOST_CHECK_THROW(out.PutDefinition("x", "systems", "../../evil"), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(out.PutDefinition("x", "systems", std::string(64, 'Z')), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(out.PutDefinition("x", "../escape"), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(out.PutDefinition("x", "systems", std::nullopt, "a/b"), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(out.PutDefinition("x", ""), bertini::InvalidArgument);
     // and a hostile directory's RECORDS cannot point resolution outside definitions/
     BOOST_CHECK(!out.HasDefinition("../../../etc/passwd"));
     BOOST_CHECK(!out.HasDefinition(".."));
@@ -553,9 +562,8 @@ BOOST_AUTO_TEST_CASE(views_survive_dangling_and_garbage_references)
     BOOST_CHECK(index_text.find("(unknown target)") != std::string::npos);
 }
 
-// The ONE place the BERTINI_RECORDS_DIR semantics live: unset = records on by
-// default at ./bertini_output; a value = that directory; `none` (portable) or the
-// empty string (POSIX-only: Windows deletes empty-valued variables) = off.
+// The ONE place the BERTINI_RECORDS_DIR semantics live: recording is opt-in (ADR-0091), so
+// unset, `none` and the empty string are all off, and a value is the directory to record into.
 BOOST_AUTO_TEST_CASE(ambient_records_path_resolution)
 {
     auto set_env = [](char const* value) {
@@ -571,9 +579,7 @@ BOOST_AUTO_TEST_CASE(ambient_records_path_resolution)
 #else
     unsetenv("BERTINI_RECORDS_DIR");
 #endif
-    auto const unset = bertini::records::AmbientRecordsPath();
-    BOOST_REQUIRE(unset.has_value());
-    BOOST_CHECK_EQUAL(*unset, "bertini_output");
+    BOOST_CHECK(!bertini::records::AmbientRecordsPath().has_value());
 
     set_env("my_records");
     auto const chosen = bertini::records::AmbientRecordsPath();
@@ -584,12 +590,104 @@ BOOST_AUTO_TEST_CASE(ambient_records_path_resolution)
     BOOST_CHECK(!bertini::records::AmbientRecordsPath().has_value());
 
 #ifndef _WIN32
-    setenv("BERTINI_RECORDS_DIR", "", 1);   // the POSIX-only empty-string off switch
+    setenv("BERTINI_RECORDS_DIR", "", 1);   // exists on POSIX only
     BOOST_CHECK(!bertini::records::AmbientRecordsPath().has_value());
     unsetenv("BERTINI_RECORDS_DIR");        // leave the environment as we found it
 #else
     _putenv("BERTINI_RECORDS_DIR=");
 #endif
+}
+
+BOOST_AUTO_TEST_CASE(has_run_follows_the_history_as_it_changes)
+{
+    auto const dir = FreshDir("has_run");
+    OutputDirectory out(dir);
+    BOOST_CHECK(!out.HasRun("aa11"));
+    out.Append({{"kind", "run"}, {"run", "aa11"}});
+    BOOST_CHECK(out.HasRun("aa11"));
+    out.Append({{"kind", "recall"}, {"run", "bb22"}});   // only a run HEADER counts
+    BOOST_CHECK(!out.HasRun("bb22"));
+
+    // another session's file, whose last line is still being written
+    auto const other = dir / "history" / "20200101_000000-pid1.jsonl";
+    {
+        std::ofstream f(other, std::ios::binary);
+        f << R"({"kind":"run","run":"cc33"})" << "\n" << R"({"kind":"run","run":"dd)";
+    }
+    BOOST_CHECK(out.HasRun("cc33"));
+    BOOST_CHECK(!out.HasRun("dd44"));
+    {
+        std::ofstream f(other, std::ios::binary | std::ios::app);
+        f << R"(44"})" << "\n";                          // ... and now it is finished
+    }
+    BOOST_CHECK(out.HasRun("dd44"));
+
+    fs::remove(other);                                   // its runs go with it
+    BOOST_CHECK(!out.HasRun("cc33"));
+    BOOST_CHECK(out.HasRun("aa11"));
+}
+
+// Two writers of one definition shared a temporary file, and the one that renamed second found
+// it gone and threw.  Separate instances, because one instance per process never races itself.
+// On Windows one pair in a few hundred still failed (#596), so the race runs long enough to
+// show a rare failure, and the first one says where it happened.
+BOOST_AUTO_TEST_CASE(writers_of_the_same_definition_do_not_collide)
+{
+    auto const dir = FreshDir("same_definition");
+    OutputDirectory(dir).Describe();                     // the skeleton exists before the race
+    std::atomic<int> failures{0};
+    std::mutex first_mutex;
+    std::string first;                                   // where the first failure happened
+    auto const fail = [&](std::string const& what) {
+        ++failures;
+        std::lock_guard<std::mutex> lock(first_mutex);
+        if (first.empty())
+            first = what;
+    };
+    for (int round = 0; round < 250; ++round)
+    {
+        auto const content = "definition " + std::to_string(round) + std::string(20000, 'x');
+        std::vector<std::thread> writers;
+        for (int w = 0; w < 4; ++w)
+            writers.emplace_back([&]{
+                char const* stage = "opening the directory";
+                try
+                {
+                    OutputDirectory out(dir);
+                    stage = "storing";
+                    auto const id = out.PutDefinition(content, "givens");
+                    stage = "reading back";
+                    if (out.GetDefinition(id) != content)
+                        fail("reading back: the content differs");
+                }
+                catch (std::exception const& e) { fail(std::string(stage) + ": " + e.what()); }
+            });
+        for (auto& w : writers)
+            w.join();
+    }
+    BOOST_CHECK_MESSAGE(failures.load() == 0,
+                        failures.load() << " of 1000 failed; the first, " << first);
+    for (auto const& entry : fs::recursive_directory_iterator(dir))
+        BOOST_CHECK_MESSAGE(entry.path().filename().string().find(".tmp") == std::string::npos,
+                            "left behind: " << entry.path());
+}
+
+BOOST_AUTO_TEST_CASE(a_nested_product_renders_in_bounded_text)
+{
+    // written out in full this expression has more than 2^60 terms, so the test finishing at
+    // all is the point: printing has to stop, not only the text be cut afterwards
+    auto const x = bertini::node::Variable::Make("x");
+    auto const y = bertini::node::Variable::Make("y");
+    std::shared_ptr<bertini::node::Node> e = x + y;
+    for (int i = 0; i < 60; ++i)
+        e = (e + (i + 2) * x) * (e - (i + 3) * y);
+    auto const text = bertini::io::BoundedExpressionText(*e, 500);
+    BOOST_CHECK_EQUAL(text.size(), 504u);
+    BOOST_CHECK_EQUAL(text.substr(500), " ...");
+
+    auto const brief = bertini::io::BoundedExpressionText(*(x + y), 500);
+    BOOST_CHECK(brief.find("...") == std::string::npos);
+    BOOST_CHECK(brief.find("x") != std::string::npos);
 }
 
 BOOST_AUTO_TEST_CASE(annotate_convenience_appends_annotation_records)

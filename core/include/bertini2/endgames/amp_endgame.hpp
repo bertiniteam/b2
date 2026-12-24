@@ -28,6 +28,7 @@
 */
 
 #include "bertini2/trackers/amp_tracker.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/trackers/adaptive_precision_utilities.hpp"
 
 #include "bertini2/endgames/config.hpp"
@@ -61,7 +62,7 @@ public:
     void EnsureAtPrecision(double & /*obj*/, unsigned prec)
     {
         if (prec!=DoublePrecision())
-            throw std::runtime_error("attempting to adjust precision of double to non-double precision");
+            throw InternalError("attempting to adjust precision of double to non-double precision");
     }
 
     /// \brief No-op precision check for a std::complex<double> (throws if asked for non-double precision).
@@ -69,7 +70,7 @@ public:
     void EnsureAtPrecision(std::complex<double> & /*obj*/, unsigned prec)
     {
         if (prec!=DoublePrecision())
-            throw std::runtime_error("attempting to adjust precision of std::complex<double> to non-double precision");
+            throw InternalError("attempting to adjust precision of std::complex<double> to non-double precision");
     }
 
     /// \brief Set a multiprecision real to the given precision.

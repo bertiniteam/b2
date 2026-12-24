@@ -54,6 +54,7 @@ as you would from any Python call, and the solver is left exactly as the stop fo
 
 .. code-block:: python
 
+    bertini.recording(True)             # so that what finishes is kept
     solver = bertini.ZeroDimSolver(sys)
     try:
         solver.solve()
@@ -66,9 +67,9 @@ as you would from any Python call, and the solver is left exactly as the stop fo
 
 Nothing is destroyed by the exception.  The paths that finished are readable, the paths that
 were in flight are marked ``ExternallyTerminated``, and the paths not yet begun stay
-``NeverStarted``.  Because every finished path is on record (see
-:doc:`../../record_keeping/automatic_record_keeping/index`), solving again picks up where you
-left off.
+``NeverStarted``.  With recording on, every finished path is on record (see
+:doc:`../../record_keeping/automatic_record_keeping/index`), so solving again picks up where
+you left off.  Recording is off unless you turn it on, and without it solving again starts over.
 
 The same stop can be requested from code.  :func:`bertini.request_stop` sets the flag that
 Ctrl-C sets, and the solve returns normally instead of raising.  A signal cannot be delivered
@@ -116,6 +117,11 @@ have completed:
    stopped early: True
    never started: True
    every path accounted for: True
+
+An exception raised by an observer stops a solve in the same way.  ``solve()`` raises it, on any
+number of threads, and the finished paths are kept.  An error in one path's own arithmetic, an
+overflow for example, does not stop the solve: that path ends as ``NumericalError``, with the
+message in its ``error_message`` and in ``solver.report()``.
 
 How many paths were in flight when the stop landed, versus not yet begun, depends on how many
 threads were running, which is why the tutorial prints the invariants and not the counts.

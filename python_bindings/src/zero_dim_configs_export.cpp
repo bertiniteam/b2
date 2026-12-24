@@ -95,20 +95,20 @@ namespace bertini{
             // One ZeroDimConfig for every precision model -- the homotopy times are stored precision-free
             // (mpq_rational) and converted to the tracking type at use, so the config is no longer
             // templated on the complex type.  The times are real (the solve tracks the real t-axis);
-            // they are exposed as real_mp and round-trip exactly, the same way SteppingConfig exposes
-            // its mpq_rational step sizes.
+            // they read as real_mp and are set from an exact rational or a real_mp, as
+            // SteppingConfig's step sizes are.
             class_<ZeroDimConfig>("ZeroDimConfig", init<>())
             .add_property("start_time",
                 +[](ZeroDimConfig const& c) -> real_mp { return real_mp(c.start_time); },
-                +[](ZeroDimConfig& c, real_mp const& v) { c.start_time = mpq_rational(v); },
+                +[](ZeroDimConfig& c, object const& v) { c.start_time = ExactRationalFrom(v); },
                 "The time value at which the homotopy starts (where the start solutions live).")
             .add_property("target_time",
                 +[](ZeroDimConfig const& c) -> real_mp { return real_mp(c.target_time); },
-                +[](ZeroDimConfig& c, real_mp const& v) { c.target_time = mpq_rational(v); },
+                +[](ZeroDimConfig& c, object const& v) { c.target_time = ExactRationalFrom(v); },
                 "The time value the homotopy tracks to (where the solutions of interest live).")
             .add_property("endgame_boundary",
                 +[](ZeroDimConfig const& c) -> real_mp { return real_mp(c.endgame_boundary); },
-                +[](ZeroDimConfig& c, real_mp const& v) { c.endgame_boundary = mpq_rational(v); },
+                +[](ZeroDimConfig& c, object const& v) { c.endgame_boundary = ExactRationalFrom(v); },
                 "The time value at which tracking stops and the endgame takes over.")
             .def_readwrite("initial_ambient_precision", &ZeroDimConfig::initial_ambient_precision,
                 "The working precision (digits) each path starts at.  Read at the start of every path, "
@@ -240,6 +240,13 @@ namespace bertini{
                     return out;
                 },
                 "Dict {SuccessCode: count} of how the failed paths ended.")
+            .add_property("numerical_errors",
+                +[](SolveReport const& r){
+                    boost::python::dict out;
+                    for (auto const& kv : r.numerical_errors) out[kv.first] = kv.second;
+                    return out;
+                },
+                "Dict {message: count} of the numerical errors that ended paths.")
             .def("__str__",  +[](SolveReport const& r){ std::ostringstream s; s << r; return s.str(); })
             .def("__repr__", +[](SolveReport const& r){ std::ostringstream s; s << r; return s.str(); })
             ;

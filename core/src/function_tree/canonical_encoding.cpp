@@ -28,6 +28,7 @@ of the system-encoding header plus a golden-fixture update in the same commit.
 */
 
 #include "bertini2/function_tree/canonical_encoding.hpp"
+#include "bertini2/common/error.hpp"
 
 #include "bertini2/function_tree.hpp"
 #include "bertini2/detail/visitor.hpp"
@@ -234,7 +235,7 @@ namespace {
 void EncodeCanonical(std::shared_ptr<Node> const& root, std::ostream& out, EncodingContext& ctx)
 {
     if (!root)
-        throw std::invalid_argument("EncodeCanonical: null root");
+        throw InvalidArgument("EncodeCanonical: null root");
     CanonicalEncoder encoder(out, ctx);
     encoder.Encode(root);
 }
@@ -250,7 +251,7 @@ std::string CanonicalEncoding(std::shared_ptr<Node> const& root)
 std::string ShallowCanonicalEncoding(std::shared_ptr<Node> const& root)
 {
     if (!root)
-        throw std::invalid_argument("ShallowCanonicalEncoding: null root");
+        throw InvalidArgument("ShallowCanonicalEncoding: null root");
     std::ostringstream out;
     EncodingContext ctx;
     CanonicalEncoder encoder(out, ctx, true);
