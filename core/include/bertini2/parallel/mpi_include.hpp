@@ -26,9 +26,12 @@ default, and they fail to build under modern C++ (notably clang) -- so the proje
 OpenMPI but not Homebrew MPICH on macOS.
 
 Defining `MPICH_SKIP_MPICXX` / `OMPI_SKIP_MPICXX` before `<mpi.h>` pulls in only the C API.  These are
-also defined on the compile command line by CMake (`ENABLE_MPI` block); having them here too is belt
-and suspenders, so the guard holds even if the build-system definition fails to reach a translation
+also defined on `bertini2_mpi`'s compile command line by CMake; having them here too is belt and
+suspenders, so the guard holds even if the build-system definition fails to reach a translation
 unit.  Always include this header instead of `<mpi.h>` directly.
+
+Only the sources of `bertini2_mpi`, and a test that uses MPI itself, include it (#620): everything
+else talks to other processes through parallel::ProcessGroup, which includes no MPI.
 */
 
 #pragma once

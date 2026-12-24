@@ -729,14 +729,17 @@ jobs:
               make -j2 install
             fi
           CIBW_BEFORE_BUILD: "pip install scikit-build-core numpy"
+          # -DENABLE_MPI=OFF in both CMAKE_ARGS below: the wheels carry no MPI (#620).  The Linux image
+          # has OpenMPI, which CMake would otherwise find; a private copy bundled into a wheel is not the
+          # MPI that mpi4py starts under mpirun.  Python MPI comes from a source build (bertini2_mpi).
           # Compile parallelism is memory-bound: 4 jobs x a ~4 GB peak TU fills the 16 GB x86_64
           # runner with no margin.  The same 4 on the 16 GB arm runner was killed (exit 143, and
           # "runner lost communication") in three of five cold wheel builds, so arm compiles 3 at
           # a time.  Only a cold build feels this; a warm one is mostly ccache hits.  ADR-0004.
-          CIBW_ENVIRONMENT_LINUX: "LD_LIBRARY_PATH=/opt/deps/current/lib:/opt/deps/current/lib64:$LD_LIBRARY_PATH CMAKE_PREFIX_PATH=/opt/deps/current CXXFLAGS=-w CMAKE_BUILD_PARALLEL_LEVEL=${{ runner.arch == 'ARM64' && 3 || 4 }} CCACHE_DIR=/ccache-host CCACHE_MAXSIZE=400M CMAKE_ARGS='-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache'"
+          CIBW_ENVIRONMENT_LINUX: "LD_LIBRARY_PATH=/opt/deps/current/lib:/opt/deps/current/lib64:$LD_LIBRARY_PATH CMAKE_PREFIX_PATH=/opt/deps/current CXXFLAGS=-w CMAKE_BUILD_PARALLEL_LEVEL=${{ runner.arch == 'ARM64' && 3 || 4 }} CCACHE_DIR=/ccache-host CCACHE_MAXSIZE=400M CMAKE_ARGS='-DENABLE_MPI=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache'"
           # the homebrew prefix differs by architecture (/opt/homebrew on apple silicon,
           # /usr/local on intel), so both are named; the one that is not there is ignored
-          CIBW_ENVIRONMENT_MACOS: "MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET CMAKE_PREFIX_PATH=/tmp/deps-py:/opt/homebrew:/usr/local DYLD_FALLBACK_LIBRARY_PATH=/tmp/deps-py/lib:/opt/homebrew/lib:/usr/local/lib CCACHE_DIR=$GITHUB_WORKSPACE/.ccache CCACHE_MAXSIZE=400M CMAKE_ARGS='-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache'"
+          CIBW_ENVIRONMENT_MACOS: "MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET CMAKE_PREFIX_PATH=/tmp/deps-py:/opt/homebrew:/usr/local DYLD_FALLBACK_LIBRARY_PATH=/tmp/deps-py/lib:/opt/homebrew/lib:/usr/local/lib CCACHE_DIR=$GITHUB_WORKSPACE/.ccache CCACHE_MAXSIZE=400M CMAKE_ARGS='-DENABLE_MPI=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache'"
           # Full pytest suite, restored 2026-06-08 now that the uninitialized-numpy-slot
           # crash is fixed in the bindings (see ADR-0006).  The build image is
           # manylinux_2_34 (AlmaLinux 9, MPFR 4.1; set via CIBW_MANYLINUX_X86_64_IMAGE
@@ -822,7 +825,7 @@ jobs:
           CCACHE_MAXSIZE: 400M
         run: |
           set -euo pipefail
-          brew install gmp mpfr libmpc flint eigen@3 open-mpi ccache
+          brew install gmp mpfr libmpc flint eigen@3 open-mpi ccache ninja
           # The wheel build leaves the bundle in /tmp/deps-py; if it stopped before unpacking one,
           # fetch the bundle for this runner's Python 3.14 (the same asset the wheel asks for).
           if ! ls /tmp/deps-py/lib/libboost_unit_test_framework* >/dev/null 2>&1; then
@@ -831,17 +834,33 @@ jobs:
             curl -fsSL -o /tmp/deps-cpp.tgz "https://github.com/${{ github.repository }}/releases/download/ci-deps/${ASSET}"
             tar xzf /tmp/deps-cpp.tgz -C /tmp
           fi
-          cmake -B build-cpp \
-            -DCMAKE_PREFIX_PATH="/tmp/deps-py;/opt/homebrew" \
-            -DBUILD_PYTHON_BINDINGS=OFF \
-            -DENABLE_UNIT_TESTING=ON \
-            -DINSTALL_DOCUMENTATION=OFF \
-            -DCMAKE_DISABLE_FIND_PACKAGE_Doxygen=ON \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          # Reuse the wheel's build in bld/ (#620, ADR-0098): the core library compiles to the same
+          # commands with MPI and the tests on as in the wheel, so this compiles only the test
+          # executables and bertini2_mpi, and relinks the CLI.  Bindings off: the wheel is built, and
+          # cibuildwheel's Python is gone.  If the wheel build stopped before configuring, start fresh.
+          if [ -f bld/CMakeCache.txt ]; then
+            BUILD_DIR=bld
+            # the ninja scikit-build used lived in cibuildwheel's build environment, which is gone
+            cmake -S . -B bld -DENABLE_UNIT_TESTING=ON -DENABLE_MPI=ON -DBUILD_PYTHON_BINDINGS=OFF \
+              -DCMAKE_PREFIX_PATH="/tmp/deps-py;/opt/homebrew" -DCMAKE_MAKE_PROGRAM="$(command -v ninja)"
+          else
+            BUILD_DIR=build-cpp
+            cmake -G Ninja -B build-cpp \
+              -DCMAKE_PREFIX_PATH="/tmp/deps-py;/opt/homebrew" \
+              -DBUILD_PYTHON_BINDINGS=OFF \
+              -DENABLE_UNIT_TESTING=ON \
+              -DENABLE_MPI=ON \
+              -DINSTALL_DOCUMENTATION=OFF \
+              -DCMAKE_DISABLE_FIND_PACKAGE_Doxygen=ON \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+              -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          fi
+          echo "BUILD_DIR=$BUILD_DIR" >> "$GITHUB_ENV"
+          # What has to compile: with the wheel's tree, the tests and bertini2_mpi, not the core.
+          ninja -C "$BUILD_DIR" -n | grep -c 'Building CXX' || true
           # The 3-core/7 GB macOS runner compiles two at a time.  See ADR-0004.
-          cmake --build build-cpp --parallel 2
+          cmake --build "$BUILD_DIR" --parallel 2
           ccache -s || true
 
       # Saved here, not in a post step a failed job skips: what compiled is worth keeping when a
@@ -858,7 +877,7 @@ jobs:
         shell: bash
         env:
           DYLD_LIBRARY_PATH: /tmp/deps-py/lib
-        run: tools/ci_cpp_tests.sh build-cpp
+        run: tools/ci_cpp_tests.sh "$BUILD_DIR"
 
   # Like the unix wheel build, this is an independent full compile that shares no
   # artifacts with the Windows C++ test job -- so it does NOT `needs` test_cpp_windows
@@ -936,6 +955,8 @@ jobs:
           # scikit-build-core splits CMAKE_ARGS as a POSIX shell would: forward slashes, quoted.
           $msvcTools = & "${{ github.workspace }}\tools\msvc_link_tools.ps1"
           $env:CMAKE_ARGS = ($msvcTools.GetEnumerator() | ForEach-Object { "-D$($_.Key)=`"$($_.Value.Replace('\', '/'))`"" }) -join ' '
+          # The wheels carry no MPI (#620): under mpirun a bundled private MPI is not the one mpi4py runs.
+          $env:CMAKE_ARGS = "-DENABLE_MPI=OFF $env:CMAKE_ARGS"
           Write-Host "CMAKE_ARGS=$env:CMAKE_ARGS"
           Get-Command cmake, ninja, clang-cl, ccache | ForEach-Object { "$($_.Name) = $($_.Source)" }
           cd ${{ github.workspace }}

@@ -15,7 +15,7 @@ Usage:
 
 Requirements:
     - mpirun must be on PATH
-    - bertini2 must be compiled with MPI support (BERTINI2_HAVE_MPI)
+    - bertini2 must be compiled with MPI support (ENABLE_MPI, which builds bertini2_mpi)
     - BERTINI_NUM_THREADS controls threads per MPI rank (the script sets it per run)
 """
 

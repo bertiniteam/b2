@@ -278,8 +278,13 @@ set(nag_datatypes_common_headers
 set(parallel_headers
     include/bertini2/parallel/initialize_finalize.hpp
     include/bertini2/parallel/path_result.hpp
+    include/bertini2/parallel/process_group.hpp
     include/bertini2/parallel/manager.hpp
     include/bertini2/parallel/worker.hpp
+    include/bertini2/parallel/thread_pool.hpp
+    include/bertini2/parallel/mpi_include.hpp
+    include/bertini2/parallel/mpi_process_group.hpp
+    include/bertini2/parallel/set_up_world.hpp
 )
 
 set(parallel_rootinclude_HEADERS
@@ -398,6 +403,7 @@ set(function_tree_sources
 set(parallel_sources
     src/parallel/parallel.cpp
     src/parallel/initialize_finalize.cpp
+    src/parallel/process_group.cpp
 )
 
 set(system_source_files
@@ -560,16 +566,25 @@ else()
     message(STATUS "bertini2: multiprecision allocator = system (BERTINI2_FAST_ALLOC=OFF)")
 endif()
 
+# MPI is a library of its own, bertini2_mpi, and nothing else (#620).  bertini2 itself, the Python
+# bindings and the ordinary tests include no MPI and carry no MPI definition, so they compile to
+# the same code with or without MPI, and turning MPI on builds only bertini2_mpi and relinks the
+# CLI.  Do not add BERTINI2_HAVE_MPI or MPI::MPI_CXX to bertini2 again: every file would then
+# depend on whether MPI is on, and MPI and non-MPI builds would share no object and no cache entry.
 if(ENABLE_MPI)
+    # set_up_world_mpi.cpp is here, not in the programs that call it, so that no source outside this
+    # library includes <mpi.h>: MPI's include path and definitions are PRIVATE, and a program that
+    # links bertini2_mpi gets only its link line.
+    add_library(bertini2_mpi STATIC src/parallel/mpi_process_group.cpp src/parallel/set_up_world_mpi.cpp)
+    add_library(bertini2::bertini2_mpi ALIAS bertini2_mpi)
+    set_target_properties(bertini2_mpi PROPERTIES POSITION_INDEPENDENT_CODE ON)
     # We use only the MPI C API.  Including <mpi.h> from C++ otherwise pulls in the deprecated
     # MPI C++ bindings (the MPI:: namespace / mpicxx.h), which MPICH compiles in by default and
     # which fail to build under modern C++ (clang especially) -- so the project compiled with
     # OpenMPI but not MPICH.  These macros tell both implementations to skip the C++ bindings.
-    # PUBLIC + on the compile command line, so they are defined before any <mpi.h> include, and
-    # propagate to everything linking bertini2 (python bindings, blackbox).
-    target_compile_definitions(bertini2 PUBLIC BERTINI2_HAVE_MPI MPICH_SKIP_MPICXX OMPI_SKIP_MPICXX)
-    target_link_libraries(bertini2 PUBLIC MPI::MPI_CXX)
-    message(STATUS "bertini2 built with plain C MPI support (no Boost.MPI)")
+    target_compile_definitions(bertini2_mpi PRIVATE MPICH_SKIP_MPICXX OMPI_SKIP_MPICXX)
+    target_link_libraries(bertini2_mpi PUBLIC bertini2 PRIVATE MPI::MPI_CXX)
+    message(STATUS "bertini2_mpi: plain C MPI support (no Boost.MPI)")
 endif()
 
 
@@ -580,6 +595,13 @@ endif(SUFFIX_SO_VERSION)
 add_executable(bertini2_exe)
 target_sources(bertini2_exe PUBLIC ${BERTINI2_EXE_SOURCES} ${BERTINI2_EXE_HEADERS})
 target_link_libraries(bertini2_exe ${Boost_LIBRARIES} bertini2)
+# One of two sources says whether the CLI's world is MPI (#620); no compile definition does.
+# The Python module chooses the same way (python_bindings/CMakeLists.txt).
+if(ENABLE_MPI)
+    target_link_libraries(bertini2_exe bertini2_mpi)
+else()
+    target_sources(bertini2_exe PRIVATE src/parallel/set_up_world_serial.cpp)
+endif()
 set_target_properties(bertini2_exe PROPERTIES OUTPUT_NAME bertini2)
 # On MSVC/lld-link, linking an executable with OUTPUT_NAME matching the static library
 # (bertini2) causes lld-link to write bertini2.lib as an import library, overwriting
@@ -985,6 +1007,28 @@ if (ENABLE_UNIT_TESTING)
     target_include_directories(test_nag_algorithms PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(test_nag_algorithms ${Boost_LIBRARIES} bertini2)
     add_test(NAME test_nag_algorithms COMMAND ${CMAKE_BINARY_DIR}/core/test_nag_algorithms)
+
+    # Solves on process groups, the whole world and each half of a split one (#620).  Only with
+    # MPI, on four processes; each runs its paths on two threads, so the threaded worker is used.
+    # Not on Windows: there bertini2_mpi is built against MS-MPI, but no MPI program has been run
+    # in CI, as the CLI's MPI identity test is not (tools/ci_cpp_tests.sh runs on Linux and macOS).
+    if(ENABLE_MPI AND NOT WIN32)
+        add_executable(test_process_groups test/parallel/process_groups.cpp)
+        target_include_directories(test_process_groups PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+        # the one test that uses MPI itself (it splits the world), so it takes MPI directly
+        target_link_libraries(test_process_groups ${Boost_LIBRARIES} bertini2_mpi MPI::MPI_CXX)
+        target_compile_definitions(test_process_groups PRIVATE MPICH_SKIP_MPICXX OMPI_SKIP_MPICXX)
+        # Open MPI refuses more processes than cores (a macOS runner has three) unless told to
+        # oversubscribe, and binds each to one core, which its two threads would then share.
+        set(_b2_mpiexec_flags "")
+        if(MPI_CXX_LIBRARY_VERSION_STRING MATCHES "Open MPI")
+            set(_b2_mpiexec_flags --oversubscribe --bind-to none)
+        endif()
+        add_test(NAME test_process_groups
+                 COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${_b2_mpiexec_flags} ${MPIEXEC_PREFLAGS}
+                         ${CMAKE_BINARY_DIR}/core/test_process_groups ${MPIEXEC_POSTFLAGS})
+        set_tests_properties(test_process_groups PROPERTIES ENVIRONMENT "BERTINI_NUM_THREADS=2" TIMEOUT 600)
+    endif()
 
     set(B2_NAG_DATATYPES_TEST
         test/nag_datatypes/witness_set.cpp

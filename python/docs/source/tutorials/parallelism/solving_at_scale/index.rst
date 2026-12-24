@@ -62,6 +62,20 @@ every CPU it may run on, and ``BERTINI_NUM_THREADS=1`` makes it serial.  The min
     if pb.parallel.is_manager():             # only rank 0 has the collected solutions
         print(len(solver.all_solutions()), "solutions")
 
+.. note::
+
+   A distributed solve needs a bertini2 built from source against the same MPI that mpi4py uses;
+   :func:`~bertini.parallel.have_mpi` says whether yours was.  The wheels on PyPI carry no MPI:
+   a private copy bundled into a wheel is not the MPI that ``mpirun`` starts, so it could not join
+   the other ranks.  Without MPI, ``solve(communicator=...)`` raises :class:`~bertini.InvalidOperation`.
+
+The communicator need not be the whole world.  A solve asks only its communicator's processes who
+is in charge -- its rank 0 -- so you can split the world and give each part a solve of its own,
+for instance a different system to each half::
+
+    half = comm.Split(color=comm.Get_rank() // (comm.Get_size() // 2))
+    solver.solve(communicator=half)          # rank 0 of `half` is this solve's manager
+
 The :mod:`bertini.parallel` helpers -- :func:`~bertini.parallel.rank`,
 :func:`~bertini.parallel.size`, :func:`~bertini.parallel.is_manager`,
 :func:`~bertini.parallel.is_worker` -- let each rank know its role.  Only the manager ends up

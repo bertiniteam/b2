@@ -41,12 +41,8 @@ via Phase2Task<ComplexT>::sentinel().
 
 #pragma once
 
-#ifdef BERTINI2_HAVE_MPI
-
 #include "bertini2/parallel/path_result.hpp"
-#include "bertini2/parallel/mpi_utils.hpp"
-
-#include "bertini2/parallel/mpi_include.hpp"
+#include "bertini2/parallel/process_group.hpp"
 
 #include <exception>
 #include <functional>
@@ -73,7 +69,7 @@ struct RoundError
 /**
 \brief Run the manager side of a single tracking phase.
 
-\param comm     MPI communicator (WorldComm()).
+\param group    The processes of the solve; this one is its manager.
 \param tasks    Queue of TaskT items to distribute; consumed by this call.
 \param store_fn Called on rank 0 with each received ResultT.
 \return The round's error, if it had one.
@@ -82,17 +78,15 @@ An error on a worker rank, or from store_fn, ends the round early (ADR-0092): no
 sent, the tasks already sent are waited for and their results stored, and the workers are released.
 Of several errors, one from store_fn is returned first, then the one on the lowest path index.
 
-All worker ranks must simultaneously be running RunWorkerLoop<TaskT, ResultT>().
+All other ranks of the group must simultaneously be running RunWorkerLoop<TaskT, ResultT>().
 */
 template<typename TaskT, typename ResultT>
 RoundError RunManagerLoop(
-    MPI_Comm comm,
+    ProcessGroup& group,
     std::queue<TaskT>& tasks,
     std::function<void(ResultT const&)> store_fn)
 {
-    int world_size = 0;
-    MPI_Comm_size(comm, &world_size);
-    const int num_workers = world_size - 1;
+    const int num_workers = group.Size() - 1;
     RoundError round_error;
     if (num_workers <= 0)
         return round_error;
@@ -105,9 +99,8 @@ RoundError RunManagerLoop(
     for (int ii = 0; ii < num_workers; ++ii)
     {
         int cap = 0;
-        MPI_Status status;
-        MPI_Recv(&cap, 1, MPI_INT, MPI_ANY_SOURCE, TAG_CAPACITY, comm, &status);
-        capacity[status.MPI_SOURCE] = (cap >= 1) ? cap : 1;
+        int const source = group.ReceiveFromAny(TAG_CAPACITY, cap);
+        capacity[source] = (cap >= 1) ? cap : 1;
     }
 
     std::map<int, int> outstanding;  // rank -> tasks dispatched but not yet returned
@@ -121,12 +114,12 @@ RoundError RunManagerLoop(
         for (int ii = 0; ii < cap && !tasks.empty(); ++ii)
         {
             TaskT task = tasks.front(); tasks.pop();
-            mpi_send_serialized(comm, rank, TAG_WORK_ITEM, task);
+            group.Send(rank, TAG_WORK_ITEM, task);
             ++outstanding[rank];
         }
         if (outstanding[rank] == 0)
         {
-            mpi_send_serialized(comm, rank, TAG_WORK_ITEM, sentinel_value);
+            group.Send(rank, TAG_WORK_ITEM, sentinel_value);
             --active_workers;
         }
     }
@@ -136,7 +129,7 @@ RoundError RunManagerLoop(
     while (active_workers > 0)
     {
         TaskOutcome<ResultT> outcome;
-        int worker = mpi_recv_serialized_any(comm, TAG_RESULT, outcome);
+        int worker = group.ReceiveFromAny(TAG_RESULT, outcome);
         --outstanding[worker];
 
         if (outcome.has_result)
@@ -162,12 +155,12 @@ RoundError RunManagerLoop(
         if (!tasks.empty())
         {
             TaskT task = tasks.front(); tasks.pop();
-            mpi_send_serialized(comm, worker, TAG_WORK_ITEM, task);
+            group.Send(worker, TAG_WORK_ITEM, task);
             ++outstanding[worker];
         }
         else if (outstanding[worker] == 0)
         {
-            mpi_send_serialized(comm, worker, TAG_WORK_ITEM, sentinel_value);
+            group.Send(worker, TAG_WORK_ITEM, sentinel_value);
             --active_workers;
         }
     }
@@ -176,5 +169,3 @@ RoundError RunManagerLoop(
 
 } // namespace parallel
 } // namespace bertini
-
-#endif // BERTINI2_HAVE_MPI

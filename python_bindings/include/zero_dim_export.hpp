@@ -44,9 +44,7 @@
 
 #include <boost/python/stl_iterator.hpp>
 
-#ifdef BERTINI2_HAVE_MPI
-#include "bertini2/parallel/mpi_include.hpp"
-#endif
+#include "bertini2/parallel/process_group.hpp"
 
 
 
@@ -318,20 +316,14 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
                     boost::python::throw_error_already_set();
                 }
             }
-#ifdef BERTINI2_HAVE_MPI
             else {
-                // Extract the communicator with the GIL held, then release it for RunParallel.
-                MPI_Comm c = MPI_Comm_f2c(boost::python::extract<MPI_Fint>(comm.attr("py2f")()));
+                // The mpi4py communicator's Fortran handle, an integer, with the GIL held; the group
+                // comes from bertini2_mpi, if this build has it, and otherwise this throws (#620).
+                int const handle = boost::python::extract<int>(comm.attr("py2f")());
+                auto const group = bertini::parallel::GroupFromFortranHandle(handle);
                 bertini::python::ScopedGILRelease unlock_gil;
-                self.RunParallel(c);
+                self.RunParallel(*group);
             }
-#else
-            else {
-                PyErr_SetString(PyExc_RuntimeError,
-                    "solve(communicator=...) requires a bertini2 built with MPI; this build has none.");
-                boost::python::throw_error_already_set();
-            }
-#endif
         },
         (boost::python::arg("communicator") = boost::python::object()),
         "Run the zero-dim algorithm. Pass an mpi4py communicator for parallel execution.  A numerical "

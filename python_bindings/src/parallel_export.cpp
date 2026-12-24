@@ -22,6 +22,8 @@
 //  python_bindings/src/parallel_export.cpp:  source file for exposing MPI/parallel utilities to python.
 
 #include "parallel_export.hpp"
+#include "bertini2/parallel/set_up_world.hpp"
+#include "bertini2/parallel/process_group.hpp"
 
 namespace bertini{
     namespace python{
@@ -33,6 +35,9 @@ namespace bertini{
             new_submodule_name.append(".parallel");
             object new_submodule(borrowed(PyImport_AddModule(new_submodule_name.c_str())));
             current_scope.attr("parallel") = new_submodule;
+
+            // With MPI built in, the module's world is the MPI world (#620).
+            bertini::parallel::SetUpWorld();
 
             scope new_submodule_scope = new_submodule;
             new_submodule_scope.attr("__doc__") = "MPI parallelism support (requires MPI_Comm passed from mpi4py)";
@@ -49,6 +54,8 @@ namespace bertini{
                 "Initialize MPI (or no-op if already initialized). Safe to call with mpi4py pre-init.");
             def("finalize", &bertini::parallel::Finalize,
                 "Finalize MPI (or no-op if already finalized).");
+            def("have_mpi", &bertini::parallel::HaveMpi,
+                "Return True if this bertini2 was built with MPI, so solve(communicator=...) can run on an mpi4py communicator.");
         }
     }
 }

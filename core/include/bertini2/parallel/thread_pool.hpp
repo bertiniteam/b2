@@ -53,11 +53,9 @@ Example:
 
 #pragma once
 
-// NOTE: this header is intentionally NOT gated behind BERTINI2_HAVE_MPI.  The thread pool is
-// pure <thread>/<mutex>/<condition_variable> with no MPI dependency; it backs both the
-// MPI+threads hybrid worker AND the MPI-less shared-memory threaded solve.  See ADR / the
-// "MPI-less threading" plan: threading must be available in builds (and wheels) compiled
-// without any MPI installation.
+// NOTE: the thread pool is pure <thread>/<mutex>/<condition_variable> with no MPI dependency; it
+// backs both the threaded worker of a solve on several processes AND the shared-memory threaded
+// solve, so threading is available in builds (and wheels) compiled without any MPI installation.
 
 #if defined(__linux__)
 #include <sched.h>   // sched_getaffinity, CPU_COUNT (AvailableCpuCount)
