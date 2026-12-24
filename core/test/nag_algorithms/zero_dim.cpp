@@ -42,6 +42,7 @@
 #include <random>
 #include <set>
 #include <typeindex>
+#include "test/utility/scoped_precision.hpp"
 #include "test/utility/scratch_dir.hpp"
 
 // This file's helpers and tests, in a namespace of their own so that test files can share a
@@ -51,9 +52,109 @@ namespace zero_dim_tests {
 
 using Variable = bertini::node::Variable;
 
-BOOST_AUTO_TEST_SUITE(zero_dim, * boost::unit_test::label("ambient_threads") * boost::unit_test::label("slow"))
-
+// Shared by the zero_dim_* suites below.
 using TrackerT = bertini::tracking::DoublePrecisionTracker;
+
+// The cyclic-5 roots system: 120 total-degree paths, 70 of them to finite solutions.
+static bertini::System Cyclic5()
+{
+    using namespace bertini;
+    const int N = 5;
+
+    VariableGroup x;
+    for (int i = 0; i < N; ++i)
+        x.push_back(node::Variable::Make("x" + std::to_string(i)));
+
+    System sys;
+    // f_k = sum_i prod_{j=0}^{k-1} x_{(i+j) mod N},  for k = 1 .. N-1
+    for (int k = 1; k < N; ++k)
+    {
+        std::shared_ptr<node::Node> f;
+        for (int i = 0; i < N; ++i)
+        {
+            std::shared_ptr<node::Node> term = x[i];
+            for (int j = 1; j < k; ++j)
+                term = term * x[(i + j) % N];
+            f = (i == 0) ? term : (f + term);
+        }
+        sys.AddFunction(f);
+    }
+    // closing relation: (prod_i x_i) - 1
+    std::shared_ptr<node::Node> prod = x[0];
+    for (int i = 1; i < N; ++i)
+        prod = prod * x[i];
+    sys.AddFunction(prod - 1);
+    sys.AddVariableGroup(x);
+    return sys;
+}
+
+// Every path to the root of (x-root)^c has cycle number c.  The start points are the c-th roots of
+// unity, so with a root near 1 the first path starts beside it, and hardly moves until t is tiny
+// (#578).  The homotopy is fixed: nothing here depends on a random draw but the patch and the probes.
+struct CuspOutcome { unsigned right = 0; unsigned wrong_cycle = 0; unsigned too_high = 0; unsigned other = 0; double worst_error = 0; std::string misses; };
+
+template<typename EndgameT, typename ConfigureT>
+static CuspOutcome SolveCusp(int c, bertini::mpq_rational const& root, ConfigureT configure)
+{
+    using namespace bertini;
+    using AMPTracker = tracking::AMPTracker;
+
+    auto x = node::Variable::Make("x");
+    auto t = node::Variable::Make("t");
+    auto a = node::Rational::Make(root, mpq_rational(0));
+    auto gamma = node::Rational::Make(mpq_rational(3,5), mpq_rational(4,5));   // on the unit circle
+
+    System target;
+    target.AddFunction(pow(x-a, c));
+    target.AddVariableGroup(VariableGroup{x});
+
+    System homotopy;
+    homotopy.AddPathVariable(t);
+    homotopy.AddVariableGroup(VariableGroup{x});
+    homotopy.AddFunction((1-t)*pow(x-a, c) + gamma*t*(pow(x, c) - 1));
+
+    SampCont<complex_mp> starts;
+    for (int k = 0; k < c; ++k)
+    {
+        real_mp const angle = 2*acos(real_mp(-1))*k/c;
+        starts.push_back(Vec<complex_mp>::Constant(1, complex_mp(cos(angle), sin(angle))));
+    }
+
+    auto user_start = start_system::User(target, starts);
+    auto solver = algorithm::HomotopySolver<AMPTracker, EndgameT, System>(target, user_start, homotopy);
+    solver.DefaultSetup();
+    configure(solver);
+    solver.Solve();
+
+    CuspOutcome out;
+    double const exact = static_cast<double>(root);
+    auto const& points = solver.SolutionsUserCoords();
+    for (std::size_t ii = 0; ii < points.size(); ++ii)
+    {
+        auto const& m = solver.PathMetadata()[ii];
+        if (m.endgame_success_code != SuccessCode::Success || m.cycle_number != static_cast<unsigned>(c))
+        {
+            std::ostringstream miss;
+            miss << " [path " << ii << ": " << m.pre_endgame_success_code << "/" << m.endgame_success_code
+                 << ", cycle number " << m.cycle_number.value_or(0) << ", t " << m.final_time_used
+                 << ", precision " << m.max_precision_used << "]";
+            out.misses += miss.str();
+        }
+        if (m.endgame_success_code == SuccessCode::CycleNumTooHigh)
+            ++out.too_high;
+        else if (m.endgame_success_code != SuccessCode::Success)
+            ++out.other;
+        else
+        {
+            ++(m.cycle_number == static_cast<unsigned>(c) ? out.right : out.wrong_cycle);
+            out.worst_error = std::max(out.worst_error, std::abs(complex_dbl(points[ii](0)) - exact));
+        }
+    }
+    return out;
+}
+using CuspEndgames = bertini::endgame::EndgameSelector<bertini::tracking::AMPTracker>;
+
+BOOST_AUTO_TEST_SUITE(zero_dim, * boost::unit_test::label("ambient_threads"))
 
 
 
@@ -98,7 +199,6 @@ BOOST_AUTO_TEST_CASE(can_run_griewank_osborn)
 
 
 
-
 BOOST_AUTO_TEST_CASE(can_run_change_some_settings)
 {
 
@@ -119,7 +219,6 @@ BOOST_AUTO_TEST_CASE(can_run_change_some_settings)
     zd.ObservePaths<GoryDetailLogger<TrackerT>>("log", log_only);
 
 
-
     auto tols = zd.Get<Tolerances>();
     tols.newton_before_endgame = 1e-4;
     tols.newton_during_endgame = 1e-4;
@@ -131,7 +230,6 @@ BOOST_AUTO_TEST_CASE(can_run_change_some_settings)
 
     bertini::algorithm::output::Classic<decltype(zd)>::All(std::cout, zd);
 }
-
 
 
 /**
@@ -163,7 +261,6 @@ BOOST_AUTO_TEST_CASE(reference_managed_systems_GO_nonhom)
 
     bertini::algorithm::output::Classic<decltype(zd)>::All(std::cout, zd);
 }
-
 
 
 
@@ -327,7 +424,6 @@ BOOST_AUTO_TEST_CASE(mhom_solves_two_variable_group_system)
 
 
 
-
 // The decisive block-vs-function-tree check on the ACTUAL problematic homotopy: take the seed-6
 // MHom blend homotopy (a BlendBlock of the homogenized target's polynomial block and the
 // products-of-linears start), build its pure-function-tree twin via ExpandToFunctionTree(), and
@@ -389,8 +485,8 @@ BOOST_AUTO_TEST_CASE(mhom_homotopy_block_matches_function_tree)
         compare(H.Jacobian(p, t), He.Jacobian(p, t), 1e-11);
     }
 
-    // mpfr at 80 digits
-    DefaultPrecision(80);
+    // mpfr at 80 digits, for this test only
+    bertini::test::ScopedDefaultPrecision at_80_digits(80);
     for (int trial = 0; trial < 5; ++trial)
     {
         Vec<complex_mp> p = RandomOfUnits<complex_mp>(static_cast<unsigned int>(n));
@@ -399,6 +495,10 @@ BOOST_AUTO_TEST_CASE(mhom_homotopy_block_matches_function_tree)
         compare(H.Jacobian(p, t), He.Jacobian(p, t), 1e-70);
     }
 }
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(zero_dim_solve_report, * boost::unit_test::label("ambient_threads"))
 
 
 // SolveReport: the end-of-solve diagnostic summary.  SummarizeSolve is pure aggregation, so unit-test
@@ -508,38 +608,10 @@ BOOST_AUTO_TEST_CASE(solve_report_from_a_real_solve)
     BOOST_CHECK(!oss.str().empty());
 }
 
-// The cyclic-5 roots system: 120 total-degree paths, 70 of them to finite solutions.
-static bertini::System Cyclic5()
-{
-    using namespace bertini;
-    const int N = 5;
 
-    VariableGroup x;
-    for (int i = 0; i < N; ++i)
-        x.push_back(node::Variable::Make("x" + std::to_string(i)));
+BOOST_AUTO_TEST_SUITE_END()
 
-    System sys;
-    // f_k = sum_i prod_{j=0}^{k-1} x_{(i+j) mod N},  for k = 1 .. N-1
-    for (int k = 1; k < N; ++k)
-    {
-        std::shared_ptr<node::Node> f;
-        for (int i = 0; i < N; ++i)
-        {
-            std::shared_ptr<node::Node> term = x[i];
-            for (int j = 1; j < k; ++j)
-                term = term * x[(i + j) % N];
-            f = (i == 0) ? term : (f + term);
-        }
-        sys.AddFunction(f);
-    }
-    // closing relation: (prod_i x_i) - 1
-    std::shared_ptr<node::Node> prod = x[0];
-    for (int i = 1; i < N; ++i)
-        prod = prod * x[i];
-    sys.AddFunction(prod - 1);
-    sys.AddVariableGroup(x);
-    return sys;
-}
+BOOST_AUTO_TEST_SUITE(zero_dim_precision, * boost::unit_test::label("ambient_threads") * boost::unit_test::label("slow"))
 
 // ADR-0038 regression: AMP Criterion B in the tracker cost model must use the latest Newton residual
 // (norm_delta_z), NOT size_proportion.  size_proportion = err_est/|dt|^(p+1) blows up to ~1e51 in the
@@ -590,6 +662,10 @@ BOOST_AUTO_TEST_CASE(precision_metadata_sees_increases_made_between_endgame_trac
     }
     BOOST_CHECK_GT(above_double, 0u);   // otherwise this test exercises nothing
 }
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(zero_dim_endpoints, * boost::unit_test::label("ambient_threads"))
 
 // The filtered-solution convenience accessors, on the same x^2-1, y^2-1 solve: all four roots
 // (+-1, +-1) are finite, real, and nonsingular.
@@ -1220,71 +1296,10 @@ BOOST_AUTO_TEST_CASE(final_tolerance_bounds_the_error_in_user_coordinates)
     }
 }
 
-// Every path to the root of (x-root)^c has cycle number c.  The start points are the c-th roots of
-// unity, so with a root near 1 the first path starts beside it, and hardly moves until t is tiny
-// (#578).  The homotopy is fixed: nothing here depends on a random draw but the patch and the probes.
-struct CuspOutcome { unsigned right = 0; unsigned wrong_cycle = 0; unsigned too_high = 0; unsigned other = 0; double worst_error = 0; std::string misses; };
 
-template<typename EndgameT, typename ConfigureT>
-static CuspOutcome SolveCusp(int c, bertini::mpq_rational const& root, ConfigureT configure)
-{
-    using namespace bertini;
-    using AMPTracker = tracking::AMPTracker;
+BOOST_AUTO_TEST_SUITE_END()
 
-    auto x = node::Variable::Make("x");
-    auto t = node::Variable::Make("t");
-    auto a = node::Rational::Make(root, mpq_rational(0));
-    auto gamma = node::Rational::Make(mpq_rational(3,5), mpq_rational(4,5));   // on the unit circle
-
-    System target;
-    target.AddFunction(pow(x-a, c));
-    target.AddVariableGroup(VariableGroup{x});
-
-    System homotopy;
-    homotopy.AddPathVariable(t);
-    homotopy.AddVariableGroup(VariableGroup{x});
-    homotopy.AddFunction((1-t)*pow(x-a, c) + gamma*t*(pow(x, c) - 1));
-
-    SampCont<complex_mp> starts;
-    for (int k = 0; k < c; ++k)
-    {
-        real_mp const angle = 2*acos(real_mp(-1))*k/c;
-        starts.push_back(Vec<complex_mp>::Constant(1, complex_mp(cos(angle), sin(angle))));
-    }
-
-    auto user_start = start_system::User(target, starts);
-    auto solver = algorithm::HomotopySolver<AMPTracker, EndgameT, System>(target, user_start, homotopy);
-    solver.DefaultSetup();
-    configure(solver);
-    solver.Solve();
-
-    CuspOutcome out;
-    double const exact = static_cast<double>(root);
-    auto const& points = solver.SolutionsUserCoords();
-    for (std::size_t ii = 0; ii < points.size(); ++ii)
-    {
-        auto const& m = solver.PathMetadata()[ii];
-        if (m.endgame_success_code != SuccessCode::Success || m.cycle_number != static_cast<unsigned>(c))
-        {
-            std::ostringstream miss;
-            miss << " [path " << ii << ": " << m.pre_endgame_success_code << "/" << m.endgame_success_code
-                 << ", cycle number " << m.cycle_number.value_or(0) << ", t " << m.final_time_used
-                 << ", precision " << m.max_precision_used << "]";
-            out.misses += miss.str();
-        }
-        if (m.endgame_success_code == SuccessCode::CycleNumTooHigh)
-            ++out.too_high;
-        else if (m.endgame_success_code != SuccessCode::Success)
-            ++out.other;
-        else
-        {
-            ++(m.cycle_number == static_cast<unsigned>(c) ? out.right : out.wrong_cycle);
-            out.worst_error = std::max(out.worst_error, std::abs(complex_dbl(points[ii](0)) - exact));
-        }
-    }
-    return out;
-}
-using CuspEndgames = bertini::endgame::EndgameSelector<bertini::tracking::AMPTracker>;
+BOOST_AUTO_TEST_SUITE(zero_dim_endgame_boundary, * boost::unit_test::label("ambient_threads") * boost::unit_test::label("slow"))
 
 // #578: both endgames accepted the path that starts beside the root as converged, at t = 1e-2, with
 // cycle number 1 and an endpoint wrong by the distance it started at.  Its samples move apart, which
@@ -1323,6 +1338,10 @@ BOOST_AUTO_TEST_CASE(a_path_that_never_moves_succeeds)
     }
 }
 
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(zero_dim_cycle_numbers, * boost::unit_test::label("ambient_threads"))
+
 // #539, ADR-0085: cycle numbers past the routine search are found, and the ones within it are not
 // disturbed.
 BOOST_AUTO_TEST_CASE(powerseries_finds_cycle_numbers_past_the_routine_search)
@@ -1359,6 +1378,10 @@ BOOST_AUTO_TEST_CASE(powerseries_reports_a_cycle_number_past_the_limit)
     BOOST_CHECK_EQUAL(past_limit.wrong_cycle, 0u);
     BOOST_CHECK_EQUAL(past_limit.too_high, 9u);
 }
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(zero_dim_precision, * boost::unit_test::label("ambient_threads") * boost::unit_test::label("slow"))
 
 // Regression: a fixed-multiple (MultiplePrecisionTracker) zero-dim solve used to throw at the start
 // of tracking -- "start point ... differing precision from default (20!=16)" -- because the tracker
@@ -1500,6 +1523,10 @@ BOOST_AUTO_TEST_CASE(max_precision_used_is_recorded_on_failed_endgames)
     BOOST_CHECK_GE(failed_after_escalating, 1u);   // the scenario must actually occur
 }
 
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(zero_dim_stopping, * boost::unit_test::label("ambient_threads"))
+
 /**
 A stop request asked before a solve begins means no path is tracked, and the solver says it
 was cut short rather than presenting an empty answer as a complete one.
@@ -1508,6 +1535,7 @@ This is the coarse half of the contract.  Stopping a solve MID-flight is what th
 bindings do with a signal handler, and there is no portable way to raise a signal partway
 through a C++ test; what is testable here is that the request is honoured, that the taxonomy
 of outcomes is right, and that the solver reports being cut short.
+
 */
 BOOST_AUTO_TEST_CASE(a_stop_request_stops_a_solve_and_the_solver_says_so)
 {
@@ -1723,7 +1751,6 @@ BOOST_AUTO_TEST_CASE(a_whole_solve_wall_clock_budget_reads_as_an_interrupt)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
-
 
 
 // Path-crossing (midpath) detection and the re-track machinery (RunMidpathResolution).
@@ -2406,7 +2433,7 @@ BOOST_AUTO_TEST_CASE(the_midpath_checker_reads_the_solvers_config)
 
     auto make_solver = [](){
         auto sys = system::Precon::GriewankOsborn();
-        using Tk = zero_dim::TrackerT;
+        using Tk = TrackerT;
         auto zd = algorithm::ZeroDimSolver<Tk,
                       bertini::endgame::EndgameSelector<Tk>::PSEG, decltype(sys)>(sys);
         zd.DefaultSetup();
@@ -2436,7 +2463,6 @@ BOOST_AUTO_TEST_CASE(the_midpath_checker_reads_the_solvers_config)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
-
 
 
 // Solution-metadata classification (is_finite / is_real / is_singular / multiplicity) and the
