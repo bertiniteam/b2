@@ -62,6 +62,21 @@ every CPU it may run on, and ``BERTINI_NUM_THREADS=1`` makes it serial.  The min
     if pb.parallel.is_manager():             # only rank 0 has the collected solutions
         print(len(solver.all_solutions()), "solutions")
 
+.. note::
+
+   A distributed solve needs a bertini2 built from source against the same MPI that mpi4py uses;
+   :func:`~bertini.parallel.have_mpi` says whether yours was.  The wheels on PyPI carry no MPI:
+   a private copy bundled into a wheel is not the MPI that ``mpirun`` starts, so it could not join
+   the other ranks.  Without MPI, ``solve(communicator=...)`` raises :class:`~bertini.InvalidOperation`.
+
+The communicator need not be the whole world.  A solve asks only its communicator's processes who
+is in charge -- its rank 0 -- so you can split the world and give each part a solve of its own,
+for instance a different system to each half::
+
+    color = 0 if comm.Get_rank() < comm.Get_size() // 2 else 1   # two halves, of 2 ranks or more
+    half = comm.Split(color=color)
+    solver.solve(communicator=half)          # rank 0 of `half` is this solve's manager
+
 The :mod:`bertini.parallel` helpers -- :func:`~bertini.parallel.rank`,
 :func:`~bertini.parallel.size`, :func:`~bertini.parallel.is_manager`,
 :func:`~bertini.parallel.is_worker` -- let each rank know its role.  Only the manager ends up
@@ -208,7 +223,8 @@ Using both threads and processes
 
 Each worker rank can itself track several paths concurrently, one per thread, set with the
 ``BERTINI_NUM_THREADS`` environment variable.  Unset, a rank uses one thread per CPU it may run on,
-the same default OpenMP uses.  This stacks with MPI: ``R`` worker ranks of ``T`` threads each give
+the same default OpenMP uses.  A solver whose ``num_threads`` setting is not 0 uses that many
+instead: a count the program chose wins over the environment.  This stacks with MPI: ``R`` worker ranks of ``T`` threads each give
 ``R × T`` paths in flight.
 
 Set ``BERTINI_NUM_THREADS`` whenever you run more than one rank on a machine.  How many CPUs a rank

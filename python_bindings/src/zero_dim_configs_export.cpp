@@ -125,10 +125,11 @@ namespace bertini{
                 "How many times to re-track crossed paths (with tightened settings) at the endgame "
                 "boundary before giving up. 0 = detect and report only, do not re-track. Default 2.")
             .def_readwrite("num_threads", &ZeroDimConfig::num_threads,
-                "Worker threads tracking paths, in a standalone solve and on each MPI rank. 0 = auto "
-                "(every CPU this process may run on), 1 = serial (no thread pool), N = N threads. The "
-                "BERTINI_NUM_THREADS environment variable overrides this. Threading needs no MPI and "
-                "no free-threaded Python: the heavy tracking runs in C++ with the GIL released.")
+                "Worker threads tracking paths, in a standalone solve and on each MPI rank. 0 (the default) "
+                "= not set: the BERTINI_NUM_THREADS environment variable if set, else every CPU this process "
+                "may run on. 1 = serial (no thread pool), N = N threads; a value set here wins over "
+                "BERTINI_NUM_THREADS. Threading needs no MPI and no free-threaded Python: the heavy tracking "
+                "runs in C++ with the GIL released.")
             .def_readwrite("max_path_wall_clock_duration", &ZeroDimConfig::max_path_wall_clock_duration,
                 "Wall-clock budget for EACH path, in seconds; 0 (the default) means none.  A path that "
                 "has not finished when its budget runs out is abandoned between steps with "

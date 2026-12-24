@@ -48,7 +48,6 @@ def _cyclic(n):
 
 def _solver(num_threads, monkeypatch, endgame='cauchy', seed=7):
     """cyclic-4: 24 paths, singular endpoints, precision that moves."""
-    monkeypatch.delenv('BERTINI_NUM_THREADS', raising=False)     # it would override num_threads
     pb.random.set_random_seed(seed)
     solver = ZeroDimSolver(_cyclic(4), mptype='adaptive', endgame=endgame, startsystem='binomial')
     cfg = solver.get_config(pb.nag_algorithm.ZeroDimConfig)

@@ -172,9 +172,9 @@ author = 'Bertini Team'
 # The version info shown as |version| / |release| (furo prints `release` in the sidebar header).
 # This MUST be the actual package version -- never a commit hash -- and must be defined in every
 # build path.  Prefer the installed distribution's metadata: the docs are built against the built
-# wheel, so this matches it exactly and is well-defined for wheel installs.  Fall back to the
-# top-level VERSION file (the single source of truth, per pyproject/CMake) for a source-tree build
-# with nothing installed.  Never leave a commit hash or the literal 'unknown' on the front page.
+# wheel, so this matches it exactly and is well-defined for wheel installs.  Fall back to
+# tools/b2_version.py (the VERSION file and git) for a source-tree build with nothing installed.
+# Never leave a commit hash or the literal 'unknown' on the front page.
 from pathlib import Path as _Path
 release = ''
 try:
@@ -184,9 +184,15 @@ except Exception:
     release = ''
 if not release:
     try:
-        release = (_Path(__file__).resolve().parents[3] / 'VERSION').read_text().strip()
+        import sys as _sys
+        _sys.path.insert(0, str(_Path(__file__).resolve().parents[3] / 'tools'))
+        import b2_version as _b2_version
+        release = _b2_version.version()
     except Exception:
         release = ''
+# A build's version names its commit after a '+' (5.0.0.dev13+geac889280, #623); the commit is in
+# the footer, so the header shows the public part only.
+release = release.split('+', 1)[0]
 version = release  # furo shows `release`; keep them identical so the header is never blank/truncated
 
 # Build provenance (commit + date) is kept OUT of the version string and shown only in the footer

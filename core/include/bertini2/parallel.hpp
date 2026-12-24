@@ -33,7 +33,8 @@
 // standalone threaded solve and the MPI+threads hybrid, so it is always available.
 #include "bertini2/parallel/thread_pool.hpp"
 
-#ifdef BERTINI2_HAVE_MPI
+// The processes of a solve, and the manager/worker rounds over them (#620).  No MPI: that is in
+// `bertini2_mpi` (bertini2/parallel/mpi_process_group.hpp).
+#include "bertini2/parallel/process_group.hpp"
 #include "bertini2/parallel/manager.hpp"
 #include "bertini2/parallel/worker.hpp"
-#endif

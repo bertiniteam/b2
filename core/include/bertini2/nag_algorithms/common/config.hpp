@@ -216,8 +216,9 @@ struct ZeroDimConfig
     unsigned max_num_crossed_path_resolve_attempts = 2; ///< The maximum number of times to attempt to re-solve crossed paths at the endgame boundary.
 
     /// Number of worker threads tracking paths, in a standalone solve and on each MPI rank.
-    /// 0 = auto (every CPU this process may run on, as OpenMP's default); 1 = serial (no
-    /// thread pool).  Overridden by the BERTINI_NUM_THREADS environment variable when set.
+    /// 0 (the default) = not set: the BERTINI_NUM_THREADS environment variable if it is set, else
+    /// every CPU this process may run on (as OpenMP's default).  Any other value is this solve's
+    /// own choice and wins over the variable; 1 = serial (no thread pool).  ADR-0100, #532.
     /// See parallel::EffectiveThreadCount.
     unsigned num_threads = 0;
 

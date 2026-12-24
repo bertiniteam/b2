@@ -1,0 +1,243 @@
+//This file is part of Bertini 2.
+//
+//test/parallel/process_groups.cpp is free software: you can redistribute it and/or modify
+//it under the terms of the GNU General Public License as published by
+//the Free Software Foundation, either version 3 of the License, or
+//(at your option) any later version.
+//
+//test/parallel/process_groups.cpp is distributed in the hope that it will be useful,
+//but WITHOUT ANY WARRANTY; without even the implied warranty of
+//MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//GNU General Public License for more details.
+//
+//You should have received a copy of the GNU General Public License
+//along with test/parallel/process_groups.cpp.  If not, see <http://www.gnu.org/licenses/>.
+//
+// Copyright(C) Bertini2 Development Team
+//
+// See <http://www.gnu.org/licenses/> for a copy of the license,
+// as well as COPYING.  Bertini2 is provided with permitted
+// additional terms in the b2/licenses/ directory.
+
+
+
+/**
+\file test/parallel/process_groups.cpp
+
+\brief Solves on process groups (#620): on the whole world and on each part of a split one.
+
+Built only with MPI (it links `bertini2_mpi`), and run by ctest under `mpirun -n 4`.  The contract
+is ADR-0071's: a path's result depends on the systems, the settings, the seed and its index, so a
+solve on any group of processes is bit-identical, path by path, to the same solve on one process.
+And a solve asks only its own group who is in charge: the half of a split world that does not
+contain world rank 0 has a manager too (before #620 it had none, and hung).
+*/
+
+#define BOOST_ALL_DYN_LINK 1
+#define BOOST_TEST_MODULE "Bertini 2 solves on process groups"
+#include <boost/test/unit_test.hpp>
+
+// The solver first: Eigen's serialization plugin must be defined before anything includes Eigen.
+#include "bertini2/nag_algorithms/zero_dim_solve.hpp"
+#include "bertini2/endgames.hpp"
+#include "bertini2/random.hpp"
+#include "bertini2/system/start_systems.hpp"
+#include "bertini2/parallel/mpi_process_group.hpp"
+#include "bertini2/parallel/initialize_finalize.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace {
+
+// MPI for the whole test program: started before the first test, ended after the last.
+struct MpiForTheTests
+{
+    MpiForTheTests()
+    {
+        bertini::parallel::mpi::Register();
+        bertini::parallel::Initialize();
+    }
+    ~MpiForTheTests()
+    {
+        bertini::parallel::Finalize();
+    }
+};
+
+using Variable = bertini::node::Variable;
+using Amp = bertini::tracking::AMPTracker;
+using Solver = bertini::algorithm::ZeroDimSolver<Amp, bertini::endgame::EndgameSelector<Amp>::PSEG, bertini::System>;
+
+// {x^2 - 1, y^2 - 4}: 4 paths.
+bertini::System TwoQuadrics()
+{
+    using namespace bertini;
+    auto x = Variable::Make("x");
+    auto y = Variable::Make("y");
+    System sys;
+    sys.AddFunction(pow(x, 2) - 1);
+    sys.AddFunction(pow(y, 2) - 4);
+    sys.AddVariableGroup(VariableGroup{x, y});
+    return sys;
+}
+
+// {x^3 - x, y^3 - y + x}: 9 paths, more than the processes of a group.
+bertini::System TwoCubics()
+{
+    using namespace bertini;
+    auto x = Variable::Make("x");
+    auto y = Variable::Make("y");
+    System sys;
+    sys.AddFunction(pow(x, 3) - x);
+    sys.AddFunction(pow(y, 3) - y + x);
+    sys.AddVariableGroup(VariableGroup{x, y});
+    return sys;
+}
+
+// Every path's endpoint and metadata, as a group's manager holds them after its solve.
+struct PathByPath
+{
+    std::vector<bertini::Vec<bertini::complex_mp>> endpoints;
+    std::vector<bertini::algorithm::SolutionMetaData<bertini::complex_mp>> metadata;
+};
+
+// The solve of \p make_system with \p seed: on \p group if given, else on this process alone.
+template<typename MakeSystem>
+PathByPath Solve(MakeSystem make_system, unsigned long seed, bertini::parallel::ProcessGroup* group,
+                 std::filesystem::path const& records = {})
+{
+    bertini::SetGlobalSeed(seed);
+    auto sys = make_system();
+    Solver zd(sys);
+    zd.DefaultSetup();
+    if (!records.empty() && (!group || group->IsManager()))
+        zd.RecordTo(bertini::records::OutputDirectory::Shared(records));
+    if (group)
+        zd.RunParallel(*group);
+    else
+        zd.Solve();
+    return PathByPath{ zd.SolutionsInternalCoords(), zd.SolutionMetadata() };
+}
+
+// Only BOOST_CHECK here, never REQUIRE: this runs on a group's manager alone, and a REQUIRE would
+// leave the test case on that rank while the others go on to the next collective, which then never
+// matches and hangs until ctest's timeout instead of failing.
+void CheckBitIdentical(PathByPath const& expected, PathByPath const& actual)
+{
+    BOOST_CHECK_EQUAL(actual.endpoints.size(), expected.endpoints.size());
+    BOOST_CHECK_EQUAL(actual.metadata.size(), expected.metadata.size());
+    auto const n = std::min({expected.endpoints.size(), actual.endpoints.size(),
+                             expected.metadata.size(), actual.metadata.size()});
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        BOOST_TEST_CONTEXT("path " << i)
+        {
+            auto const& a = expected.endpoints[i];
+            auto const& b = actual.endpoints[i];
+            BOOST_CHECK_EQUAL(a.size(), b.size());
+            for (Eigen::Index j = 0; j < std::min(a.size(), b.size()); ++j)
+            {
+                BOOST_CHECK_EQUAL(a(j).precision(), b(j).precision());
+                BOOST_CHECK(a(j) == b(j));
+            }
+            auto md = expected.metadata[i];   // operator== is not const
+            BOOST_CHECK_MESSAGE(md == actual.metadata[i],
+                                "metadata differs:\n" << expected.metadata[i] << "\nversus\n" << actual.metadata[i]);
+        }
+    }
+}
+
+// The world split in two halves, ranks {0, 1} and {2, 3} of four; the half this process is in.
+struct Halves
+{
+    MPI_Comm comm = MPI_COMM_NULL;
+    int color = 0;
+
+    Halves()
+    {
+        int world_rank = 0;
+        MPI_Comm_rank(MPI_COMM_WORLD, &world_rank);
+        color = world_rank / 2;
+        MPI_Comm_split(MPI_COMM_WORLD, color, world_rank, &comm);
+    }
+    ~Halves() { MPI_Comm_free(&comm); }
+};
+
+} // namespace
+
+BOOST_TEST_GLOBAL_FIXTURE(MpiForTheTests);
+
+
+BOOST_AUTO_TEST_CASE(the_test_runs_on_four_processes)
+{
+    BOOST_REQUIRE_EQUAL(bertini::parallel::World().Size(), 4);
+}
+
+/// A solve on the whole world is bit-identical to the solve on one process.
+BOOST_AUTO_TEST_CASE(a_solve_on_the_world_matches_its_serial_solve)
+{
+    auto& world = bertini::parallel::World();
+    auto const serial = Solve(TwoCubics, 20261224, nullptr);
+    auto const parallel = Solve(TwoCubics, 20261224, &world);
+    if (world.IsManager())
+        CheckBitIdentical(serial, parallel);
+}
+
+/**
+Each half of a split world solves a different system at the same time, and each matches its solve
+on one process.  The half {2, 3} has no world rank 0 in it: it has a manager anyway, its own rank 0.
+*/
+BOOST_AUTO_TEST_CASE(each_half_of_a_split_world_solves_its_own_system)
+{
+    Halves halves;
+    bertini::parallel::MpiProcessGroup half(halves.comm);
+    BOOST_REQUIRE_EQUAL(half.Size(), 2);   // the same on every rank, so every rank leaves together
+
+    auto const make = [&]{ return halves.color == 0 ? TwoQuadrics() : TwoCubics(); };
+    auto const serial = Solve(make, 7 + halves.color, nullptr);
+    auto const parallel = Solve(make, 7 + halves.color, &half);
+    if (half.IsManager())
+    {
+        BOOST_TEST_CONTEXT("half " << halves.color)
+        {
+            BOOST_CHECK_EQUAL(parallel.endpoints.size(), halves.color == 0 ? 4u : 9u);
+            CheckBitIdentical(serial, parallel);
+        }
+    }
+    BOOST_CHECK(bertini::parallel::World().AllTrue(true));   // every half has finished
+}
+
+/// Both halves record into one directory at once, each through its own manager, and both runs are there.
+BOOST_AUTO_TEST_CASE(two_groups_record_into_one_directory)
+{
+    auto& world = bertini::parallel::World();
+    std::string dir_name;
+    if (world.IsManager())
+        dir_name = (std::filesystem::temp_directory_path()
+                    / ("b2-process-groups-" + std::to_string(bertini::GetGlobalSeed()) + "-"
+                       + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()))).string();
+    world.Broadcast(dir_name);
+    std::filesystem::path const dir(dir_name);
+
+    {
+        Halves halves;
+        bertini::parallel::MpiProcessGroup half(halves.comm);
+        auto const make = [&]{ return halves.color == 0 ? TwoQuadrics() : TwoCubics(); };
+        Solve(make, 11, &half, dir);
+    }
+    world.AllTrue(true);   // both halves have written
+
+    if (world.IsManager())
+    {
+        unsigned runs = 0;
+        for (auto const& rec : bertini::records::OutputDirectory(dir).Scan())
+            if (std::string(rec.at("kind").as_string()) == "run")
+                ++runs;
+        BOOST_CHECK_EQUAL(runs, 2u);
+        std::filesystem::remove_all(dir);
+    }
+}

@@ -32,7 +32,7 @@ dependencies:
   - python
   - wheel
   - python-build
-  - scikit-build-core
+  - scikit-build-core>=1.2   # the standard [[tool.dynamic-metadata]] table (ADR-0101)
   - pkg-config
   - msmpi
   - mpi4py

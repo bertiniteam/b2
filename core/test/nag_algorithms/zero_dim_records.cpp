@@ -701,7 +701,7 @@ BOOST_AUTO_TEST_CASE(what_computed_an_answer_is_part_of_the_ask)
     ZD zd(sys);
     zd.DefaultSetup();
     BOOST_CHECK_EQUAL(std::string(zd.RecordsAsk().at("computed_by").as_string()),
-                      records::ProducerVersion() + "/" + std::to_string(records::BehaviorNumber));
+                      records::ReleaseLine() + "/" + std::to_string(records::BehaviorNumber));
 }
 
 BOOST_AUTO_TEST_CASE(the_path_truncation_threshold_is_part_of_the_ask)

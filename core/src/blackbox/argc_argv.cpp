@@ -51,20 +51,20 @@ ParsedArgs ParseArgcArgv(int argc, char** argv)
                 "  --help, -h          print this message and exit\n"
                 "  --version           print version and exit\n"
                 "\n"
-                "Parallelism:\n"
-#ifdef BERTINI2_HAVE_MPI
+                "Parallelism:\n";
+            if (bertini::parallel::HaveMpi())
+                std::cout <<
                 "  MPI ranks:    mpirun -n N bertini2 [input_file]\n"
                 "  Threads/rank: BERTINI_NUM_THREADS=T mpirun --bind-to none -n N bertini2 [input_file]\n"
                 "    Total capacity = N ranks x T threads.  Unset, each rank uses every CPU it\n"
                 "    may run on, which depends on how mpirun binds it; with several ranks on\n"
                 "    one machine, set BERTINI_NUM_THREADS so they do not start more threads\n"
-                "    than the machine has cores.\n"
-#else
+                "    than the machine has cores.\n";
+            else
+                std::cout <<
                 "  This build was compiled without MPI. Rebuild with MPI present for\n"
                 "  multi-rank parallelism (it is auto-detected at configure time).\n"
-                "  Thread count: BERTINI_NUM_THREADS (default: every CPU this process may run on).\n"
-#endif
-                ;
+                "  Thread count: BERTINI_NUM_THREADS (default: every CPU this process may run on).\n";
             std::exit(0);
         }
         else if (arg == "--version")

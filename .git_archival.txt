@@ -1,0 +1,2 @@
+# Filled in by git archive (and GitHub's source downloads): the commit, for tools/b2_version.py.
+node: $Format:%H$

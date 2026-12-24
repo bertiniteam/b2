@@ -523,7 +523,7 @@ def _make_solve_returning_result(native_solve):
             self.set(**combined)
 
         from bertini._progress import watching
-        with watching(self, show_progress):
+        with watching(self, show_progress, communicator=communicator):
             native_solve(self, communicator)
         return self.result()
     solve.__name__ = 'solve'

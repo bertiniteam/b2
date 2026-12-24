@@ -7,10 +7,11 @@ build=$(cd "$1" && pwd)
 repo=$(cd "$(dirname "$0")/.." && pwd)
 jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
 
-# Run the suite under BOTH thread settings.  BERTINI_NUM_THREADS overrides the requested per-solve
-# thread count (parallel::EffectiveThreadCount), so the serial and threaded code paths genuinely
-# differ; running both on every platform catches threading bugs (e.g. clone-per-thread) that a
-# single setting would hide.  `--parallel` is ctest's *process* parallelism (independent of the
+# Run the suite under BOTH thread settings.  BERTINI_NUM_THREADS is the thread count of every solve
+# that does not choose its own (num_threads = 0; parallel::EffectiveThreadCount, ADR-0100), so the
+# serial and threaded code paths genuinely differ; running both on every platform catches threading
+# bugs (e.g. clone-per-thread) that a single setting would hide.  A test that sets num_threads gets
+# that count in both legs.  `--parallel` is ctest's *process* parallelism (independent of the
 # per-solve thread count), so each leg still runs the test executables concurrently.
 cd "$build"
 echo "::group::ctest with BERTINI_NUM_THREADS unset (per-solve threading on)"
