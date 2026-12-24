@@ -27,6 +27,7 @@
 
 #include "mpfr_export.hpp"
 #include "python_int.hpp"
+#include "matrix_to_numpy.hpp"
 #include "bertini2/eigen_extensions.hpp"   // bertini::IsDistinct (issue #304)
 
 #include <sstream>
@@ -671,7 +672,7 @@ namespace bertini{
 
 
             eigenpy::EigenToPyConverter<Vec<T>>::registration();
-            eigenpy::EigenToPyConverter<Mat<T>>::registration();
+            bertini::python::RegisterMatrixToNumpy<T>();   // matrices stay 2-D (#566, ADR-0104)
             eigenpy::EigenFromPyConverter<Vec<T>>::registration();
             eigenpy::EigenFromPyConverter<Mat<T>>::registration();
         }
@@ -783,7 +784,7 @@ namespace bertini{
             // IMPLICITLY_CONVERTIBLE(double,T);
 
             eigenpy::EigenToPyConverter<Vec<T>>::registration();
-            eigenpy::EigenToPyConverter<Mat<T>>::registration();
+            bertini::python::RegisterMatrixToNumpy<T>();   // matrices stay 2-D (#566, ADR-0104)
             eigenpy::EigenFromPyConverter<Vec<T>>::registration();
             eigenpy::EigenFromPyConverter<Mat<T>>::registration();
 

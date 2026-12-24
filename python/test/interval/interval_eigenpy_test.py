@@ -145,9 +145,9 @@ def test_a_matrix_survives_the_round_trip_entry_for_entry(kind, shape):
     m = matrix(kind, *shape)
     back = np.asarray(native.precision(m, HEAP_DIGITS))
     assert back.dtype == np.dtype(kind)
-    if 1 in shape:
-        # eigenpy hands a matrix with one row or one column back as a 1-D array
-        assert back.size == m.size
+    if shape[1] == 1:
+        # eigenpy takes a one-column array for a vector, so the vector comes back
+        assert back.shape == (shape[0],)
         back = back.reshape(shape)
     assert back.shape == shape
     for i in range(shape[0]):
@@ -182,20 +182,22 @@ def test_a_matrix_in_any_layout_arrives_with_rows_and_columns_in_place(kind):
 
 
 @pytest.mark.parametrize("kind", KINDS)
-def test_a_matrix_with_one_row_keeps_its_entries_whatever_shape_eigenpy_returns(kind):
-    """eigenpy hands a one-row matrix back as a 1-D array.  The entries and their order are what
-    matter here; the public precision() restores the shape."""
+def test_a_matrix_with_one_row_or_one_column_keeps_its_shape(kind):
+    """A matrix comes back 2-D whatever its size (#566, ADR-0104).  A one-column array is taken for
+    a vector on the way in, so it comes back a vector from the native function; the public
+    precision() gives it its column back."""
     row = matrix(kind, 1, 4)
-    back = np.asarray(native.precision(row, HEAP_DIGITS))
-    assert back.size == 4 and same_entries(back, row)
+    back = native.precision(row, HEAP_DIGITS)
+    assert back.shape == (1, 4) and same_entries(back, row)
     assert interval.precision(row, HEAP_DIGITS).shape == (1, 4)
 
     column = matrix(kind, 4, 1)
     back = np.asarray(native.precision(column, HEAP_DIGITS))
-    assert back.size == 4 and same_entries(back, column)
+    assert back.shape == (4,) and same_entries(back, column)
     assert interval.precision(column, HEAP_DIGITS).shape == (4, 1)
 
-    one = matrix(kind, 1, 1)
+    one = matrix(kind, 1, 1)                      # one column too
+    assert np.asarray(native.precision(one, HEAP_DIGITS)).shape == (1,)
     assert same_entries(native.precision(one, HEAP_DIGITS), one)
     assert interval.precision(one, HEAP_DIGITS).shape == (1, 1)
 

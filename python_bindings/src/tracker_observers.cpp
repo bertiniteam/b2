@@ -24,6 +24,7 @@
 
 #include "tracker_observers.hpp"
 #include "generic_observer.hpp"
+#include "matrix_to_numpy.hpp"
 
 namespace bertini{
     namespace python{
@@ -159,7 +160,7 @@ void ExportSpecificObservers(std::string scope_name)
             for (Eigen::Index i = 0; i < n; ++i)
                 tangents.row(i) = c.Tangents()[static_cast<std::size_t>(i)].transpose();
             return tangents;
-        }, "the tangent dx/d(path variable) at each recorded point, a row, in internal coordinates and the tracker's own variable (t, or w where log_polar_centers is not NaN): complex, shape (num_points, number of coordinates).  Empty unless the collector was made with tangents=True.")
+        }, return_value_policy<MatrixAsArray>(), "the tangent dx/d(path variable) at each recorded point, a row, in internal coordinates and the tracker's own variable (t, or w where log_polar_centers is not NaN): complex, shape (num_points, number of coordinates).  Empty unless the collector was made with tangents=True.")
     .def("num_points", &Collector::NumPoints, "how many points are recorded: the start, and one for each successful step")
     .def("in_user_coordinates", +[](Collector const& c) -> bool { return c.PointCoordinates() == Coordinates::User; },
          "whether the points are in your coordinates (else the tracker's internal ones)")
@@ -192,7 +193,7 @@ void ExportSpecificObservers(std::string scope_name)
             for (std::size_t i = 0; i < c.NumPoints(); ++i)
                 points.row(static_cast<Eigen::Index>(i)) = c.Points()[i].transpose();
             return points;
-        }, "each recorded point, a row: complex, shape (num_points, number of coordinates)")
+        }, return_value_policy<MatrixAsArray>(), "each recorded point, a row: complex, shape (num_points, number of coordinates)")
     .def("diagnostics", +[](Collector const& c) -> RealMatrix
         {
             RealMatrix diagnostics(static_cast<Eigen::Index>(c.NumPoints()), 4);
@@ -205,7 +206,7 @@ void ExportSpecificObservers(std::string scope_name)
                 diagnostics(row, 3) = c.Stepsizes()[i];
             }
             return diagnostics;
-        }, "|t|, condition number, precision and step size at each recorded point: float, shape (num_points, 4).  The step size is in the tracker's own variable (see log_polar_centers).")
+        }, return_value_policy<MatrixAsArray>(), "|t|, condition number, precision and step size at each recorded point: float, shape (num_points, 4).  The step size is in the tracker's own variable (see log_polar_centers).")
     .def(SendableObserverVisitor<Collector>())
     ;
 

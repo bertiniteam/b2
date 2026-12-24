@@ -517,6 +517,5 @@ def test_witness_set_pickle_roundtrip():
     pt = _mpvec(1, 1, 1)
     v = w2.get_system().eval(pt)
     assert abs(complex(v[0]) - 2) < 1e-12     # 1 + 1 + 1 - 1 = 2
-    # a 1-function Jacobian comes back from eigenpy as a 1-D array (see other tests); the point is
-    # that differentiating the deserialized system works at all -- load() restored it.
-    assert np.atleast_2d(np.asarray(w2.get_system().eval_jacobian(pt))).shape == (1, 3)
+    # differentiating the deserialized system works at all -- load() restored it.
+    assert w2.get_system().eval_jacobian(pt).shape == (1, 3)

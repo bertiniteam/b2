@@ -41,8 +41,7 @@ def _eval(s, pt, time=None):
 def _jac(s, pt, time=None):
     s.differentiate()
     j = s.eval_jacobian(pt) if time is None else s.eval_jacobian(pt, time)
-    # eval_jacobian returns a 1-D gradient for a single-function system and a 2-D matrix otherwise;
-    # ravel() flattens both.  Clone and original share a shape, so a flat compare is valid.
+    # ravel(): clone and original share a shape, so a flat compare is valid.
     return [complex(z) for z in np.asarray(j).ravel()]
 
 

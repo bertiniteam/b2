@@ -146,7 +146,7 @@ def random_matrix(rows, cols, real=False, units=False, orthonormal=True, symboli
             draw = _pybrand.real_bounded_modulus if real else _pybrand.complex_bounded_modulus
         M = _np.array([[draw() for _ in range(cols)] for _ in range(rows)], dtype=object)
 
-    # eigenpy collapses a single-row matrix to 1-D; keep the (rows, cols) shape predictable.
+    # a list of no rows says nothing of the columns: (0, cols) has to be given
     M = M.reshape(rows, cols)
 
     if symbolic:

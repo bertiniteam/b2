@@ -338,7 +338,7 @@ def precision(x, digits=None):
     if digits is None:
         return x.flat[0].precision
     if x.ndim in (1, 2):
-        # through Eigen; the reshape undoes eigenpy's habit of flattening a one-row matrix
+        # through Eigen; eigenpy takes a one-column array for a vector, so the reshape gives it its column back
         return _np.asarray(_native.precision(x, digits)).reshape(x.shape)
     return _elementwise(lambda e: precision(e, digits), x.dtype, x)
 

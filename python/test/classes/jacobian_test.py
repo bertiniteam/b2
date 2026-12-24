@@ -132,9 +132,8 @@ def _assert_symbolic_matches_numeric(S, **point):
     order = [v.name for g in S.variable_groups() for v in g]
     vec = np.array([complex(point[name]) for name in order], dtype=complex)
     J = S.jacobian(usercoordinates=True)
-    # numeric eval_jacobian collapses to 1-D for a single-function system; our symbolic Jacobian is
-    # always 2-D, so reshape the numeric one to compare element-for-element.
-    Jn = np.array(S.eval_jacobian(vec)).reshape(J.shape)
+    Jn = np.array(S.eval_jacobian(vec))
+    assert Jn.shape == J.shape
     for i in range(J.shape[0]):
         for j in range(J.shape[1]):
             got = complex(eval_at(J[i, j], **point))

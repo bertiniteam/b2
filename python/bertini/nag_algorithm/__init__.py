@@ -58,9 +58,9 @@ _enhance_owners(_pybnalag)
 # accessor), never an emergent property of the form count -- which is exactly the eigenpy 1-D
 # "collapse" footgun we are insulating callers from.  See docs/adr for the eigenpy shape rule.
 
-# eigenpy collapses a 1-row Eigen matrix to a 1-D numpy array, so the bound coefficients() is 1-D for
-# a single-form slice and 2-D otherwise -- a data-dependent shape.  Wrap it to ALWAYS return 2-D,
-# reshaped to (num_forms, num_variables+1) using the dimensions we know in C++ (orientation-correct).
+# The bound coefficients() is 2-D for every slice (b2 converts matrices itself, ADR-0104), but the
+# 2-D shape is this accessor's contract (ADR-0033): the wrapper reshapes to (num_forms,
+# num_variables+1) from the dimensions known in C++, so it holds whatever the binding library does.
 _slice_coefficients_native = _pybnalag.Slice.coefficients if hasattr(_pybnalag, 'Slice') else None
 
 
@@ -68,10 +68,9 @@ def _slice_coefficients(self):
     """The augmented coefficient matrix of the slice's linear forms -- **always 2-D**.
 
     Shape ``(num_forms, num_variables + 1)``: one row per linear form, the trailing column carrying
-    each form's constant term.  This holds even for a single-form slice, where the underlying
-    binding library would otherwise hand back a 1-D array (eigenpy collapses a one-row matrix).  The
-    2-D shape is part of *this* accessor's contract -- ours, not the binding's -- so it is stable
-    across binding libraries; see ``docs/adr/0033``.  For one form's coefficient *vector*, index an
+    each form's constant term.  This holds for a single-form slice too.  The 2-D shape is part of
+    *this* accessor's contract -- ours, not the binding's -- so it is stable across binding
+    libraries; see ``docs/adr/0033``.  For one form's coefficient *vector*, index an
     element: ``slice[i]``.
 
     Examples

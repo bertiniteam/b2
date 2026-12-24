@@ -50,6 +50,28 @@ from bertini._pybertini.linalg import (
     JacobiSVD, JacobiSVDReal,
 )
 
+
+def _vector_in_vector_out(native_solve):
+    """Wrap a decomposition's native ``solve`` so a 1-D right-hand side gives a 1-D solution.
+
+    eigenpy binds ``solve`` for a matrix right-hand side, and Boost.Python takes a 1-D array for
+    one, as a column; the solution then comes back as that column, shape ``(n, 1)``, since b2
+    returns every matrix 2-D (ADR-0104).  ``numpy.linalg.solve`` and the double adapters below
+    return ``(n,)`` for a 1-D ``b``, and so does this."""
+    def solve(self, b):
+        """Solve with the factored matrix: ``x`` with ``A x = b``, or the least-squares ``x``
+        for a QR or SVD.  ``b`` is a vector, shape ``(n,)``, giving ``x`` of shape ``(m,)``; or a
+        matrix of right-hand sides, shape ``(n, k)``, giving ``x`` of shape ``(m, k)``."""
+        x = native_solve(self, b)
+        return x.reshape(-1) if _np.ndim(b) == 1 else x
+    return solve
+
+
+for _decomposition in (PartialPivLU, PartialPivLUReal, HouseholderQR, HouseholderQRReal,
+                       ColPivHouseholderQR, ColPivHouseholderQRReal, JacobiSVD, JacobiSVDReal):
+    _decomposition.solve = _vector_in_vector_out(_decomposition.solve)
+del _decomposition
+
 # Eigen decomposition options (Eigen/src/Core/util/Constants.h), for JacobiSVD's U/V computation.
 _COMPUTE_THIN_U = 0x08
 _COMPUTE_THIN_V = 0x20

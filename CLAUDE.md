@@ -248,6 +248,17 @@ SuccessCode wrap(Eigen::Ref<Vec<ComplexT>> result,
 
 Single-argument bindings and read-only `Vec<T> const&` bindings are unaffected. See `docs/adr/0001-eigenpy-writable-ref-scalar-by-value.md`.
 
+### A matrix returns 2-D: double matrices take `MatrixAsArray` (ADR-0104)
+
+eigenpy's converter turns a matrix of one row or one column into a 1-D array (#566); b2 converts
+matrices itself (`python_bindings/include/matrix_to_numpy.hpp`).  The multiprecision and interval
+types get it by registration (`RegisterMatrixToNumpy<T>()`, before `eigenpy::exposeType<T>()`), so
+nothing more is needed for them.  eigenpy owns the `complex128`/`float64` registrations, so **a
+binding that returns a double matrix adds `return_value_policy<MatrixAsArray>()`**; without it, a
+one-row or one-column result comes back 1-D.  Do not overwrite eigenpy's registry entry instead
+(a source build shares it with other modules), and do not reshape results in Python to undo a
+collapse.
+
 ### A numpy-dtype scalar class defines what it refuses (ADR-0082)
 
 Registering a class as a numpy dtype (`eigenpy::registerNewType`) makes it inherit from `numpy.generic`, and the inherited `float()`, `complex()`, `int()`, `byteswap` and ordering operators reach for casts and ufunc loops the dtype may not have: they segfault or recurse until the stack overflows (issues #348, #389; `a < b` on two intervals did the latter).  Every such class binds each of them explicitly, to convert or to raise `TypeError`.  The interval types (`python_bindings/src/interval_export.cpp`) raise for all of them, and for the reflected power and the truth value, and have no hash: an interval is a set, with no ordering and no conversion to a number.  `==` falls through to numpy's default (False) for any operand type it is not bound for, so bind it for each exact type and raise for a float.  numpy uses any registered cast for an assignment, so an "unsafe" cast from float is a silent one (`a[0] = np.float64(0.1)`): the interval dtypes register none.  Give every method that takes a typed argument a last-resort overload taking `object`, registered first, that raises a `TypeError` in a sentence; without one the caller sees Boost.Python's list of C++ signatures.  A new dtype also takes the hardening of `eigenpy_interaction.hpp` (owned-copy `getitem`, `HardenSetitem`, `HardenDotfunc`, `HardenCopyswap`, `slot_write` in every ufunc loop) whenever its values can own heap memory.

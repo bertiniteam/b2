@@ -88,21 +88,19 @@ A slice behaves like a **Python sequence of its linear forms**, with the usual l
    # the whole matrix: always 2-D, (num_forms, num_variables + 1)
    assert s.coefficients().shape == (2, 3)
 
-The "always 2-D" is the important guarantee. The underlying linear algebra binding library
-(eigenpy today) returns
-a *one-row* matrix to Python as a **1-D** array -- a data-dependent shape that silently breaks code
-written for the many-row case. This bites constantly in practice: a **curve** (dimension 1) has a
-**single-form** slice, so its coefficient matrix is exactly the one that would collapse.
+The "always 2-D" is the important guarantee.  A shape that depends on the data silently breaks code
+written for the many-row case, and a **curve** (dimension 1) has a **single-form** slice, so its
+coefficient matrix has exactly one row.  Every matrix Bertini returns keeps its two dimensions,
+however few rows or columns it has.
 
-Bertini owns the shape in this part of the software,
-so you do not have to think about it: ``coefficients()`` is **always** 2-D,
+So you do not have to think about it: ``coefficients()`` is **always** 2-D,
 even for one form, and the 1-D "vector" view is something you *ask for* by indexing an element
 (``s[i]``) -- never something the form count hands you by surprise.
 
 .. testcode::
 
    one_form = Slice.from_coefficients([[2, 3, 1]], [x, y])
-   assert one_form.coefficients().shape == (1, 3)     # NOT (3,) -- it never collapses
+   assert one_form.coefficients().shape == (1, 3)     # one row, still a matrix
    assert np.asarray(one_form[0]).shape == (3,)       # the vector view is explicit
 
 
