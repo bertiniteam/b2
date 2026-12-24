@@ -527,6 +527,41 @@ BOOST_AUTO_TEST_CASE(an_observer_with_a_serialize_member_can_be_written_and_read
 }
 
 
+// An event is a type for each emitter type, and an observer for the wrong one attaches and hears
+// nothing.  TypedObserver refuses such an observer when it is compiled; this is the rule it uses.
+BOOST_AUTO_TEST_CASE(a_typed_observer_for_an_event_its_observable_never_emits_does_not_compile)
+{
+    using Double = tracking::DoublePrecisionTracker;
+    using Multiple = tracking::MultiplePrecisionTracker;
+    using DoubleEmitsAs = tracking::TrackerTraits<Double>::EventEmitterType;
+
+    // a fixed-precision tracker emits as the base it shares, not as itself: the trap
+    static_assert(!std::is_same<DoubleEmitsAs, Double>::value, "the premise");
+    static_assert(CanEmitAs<Double, DoubleEmitsAs>, "the right spelling is accepted");
+    static_assert(!CanEmitAs<Double, Double>, "SuccessfulStep<DoublePrecisionTracker> is refused");
+    static_assert(CanEmitAs<Multiple, tracking::TrackerTraits<Multiple>::EventEmitterType>, "");
+    static_assert(!CanEmitAs<Multiple, Multiple>, "");
+    static_assert(!CanEmitAs<Double, tracking::TrackerTraits<Multiple>::EventEmitterType>, "another tracker's events are refused");
+
+    // an adaptive tracker emits as itself
+    static_assert(CanEmitAs<Amp, Amp>, "");
+    static_assert(!CanEmitAs<Amp, DoubleEmitsAs>, "");
+
+    // an endgame emits as itself, and its precision policy, a base of it, emits too
+    static_assert(CanEmitAs<Cauchy, Cauchy>, "");
+    static_assert(CanEmitAs<Cauchy, endgame::AMPEndgame>, "");
+    static_assert(!CanEmitAs<Cauchy, PowerSeries>, "");
+
+    // every zero-dim solver emits as the base they share
+    static_assert(CanEmitAs<ZD<Cauchy>, algorithm::AnyZeroDim>, "");
+    static_assert(CanEmitAs<algorithm::AnyZeroDim, algorithm::AnyZeroDim>, "");
+
+    // and the observers b2 ships are written the right way, or this file would not have compiled
+    tracking::PathDataCollector<Double> collector;
+    BOOST_CHECK_EQUAL(collector.SubscribedEventTypes().size(), 2u);
+}
+
+
 // A copy of an observable has no observers.  One made to do part of the original's own work, such
 // as a tracker an endgame copies to track a path's circles, forwards its events to the original's
 // observers, and whoever watches the path's tracker hears the copy too.
