@@ -89,31 +89,6 @@ void SetUp(ZD<EndgameT>& zd, unsigned num_threads)
     zd.Set(cfg);
 }
 
-// The environment variable would override num_threads, so a test that chooses its thread count
-// runs without it.
-struct WithoutThreadsVariable
-{
-    std::string old;
-    bool had = false;
-    WithoutThreadsVariable()
-    {
-        if (char const* v = std::getenv("BERTINI_NUM_THREADS")) { had = true; old = v; }
-#ifdef _WIN32
-        _putenv_s("BERTINI_NUM_THREADS", "");
-#else
-        unsetenv("BERTINI_NUM_THREADS");
-#endif
-    }
-    ~WithoutThreadsVariable()
-    {
-#ifdef _WIN32
-        _putenv_s("BERTINI_NUM_THREADS", had ? old.c_str() : "");
-#else
-        if (had) setenv("BERTINI_NUM_THREADS", old.c_str(), 1);
-#endif
-    }
-};
-
 // A tracker observer, written as any other: the time and precision of every successful step, and
 // the highest precision it saw.
 struct Steps : public Observer<Amp>
@@ -198,7 +173,6 @@ struct Seen
 template<typename EndgameT>
 Seen SolveAndSee(unsigned num_threads)
 {
-    WithoutThreadsVariable const no_variable;
     SetGlobalSeed(20261223);
     auto sys = Cyclic4();
     ZD<EndgameT> zd(sys);
@@ -299,7 +273,6 @@ BOOST_AUTO_TEST_CASE(a_second_solve_stores_the_same_again)
 {
     for (unsigned num_threads : {1u, 3u})
     {
-        WithoutThreadsVariable const no_variable;
         SetGlobalSeed(7);
         auto sys = Cyclic4();
         ZD<Cauchy> zd(sys);
@@ -327,7 +300,6 @@ BOOST_AUTO_TEST_CASE(selection_and_storing_are_the_solvers_and_a_missing_observe
 {
     for (unsigned num_threads : {1u, 4u})
     {
-        WithoutThreadsVariable const no_variable;
         SetGlobalSeed(7);
         auto sys = Cyclic4();
         ZD<Cauchy> zd(sys);
@@ -389,7 +361,6 @@ BOOST_AUTO_TEST_CASE(on_path_complete_gets_each_path_and_then_the_observer_is_re
 {
     for (unsigned num_threads : {1u, 4u})
     {
-        WithoutThreadsVariable const no_variable;
         SetGlobalSeed(7);
         auto sys = Cyclic4();
         ZD<Cauchy> zd(sys);
@@ -434,7 +405,6 @@ BOOST_AUTO_TEST_CASE(an_error_in_on_path_complete_ends_the_solve)
 {
     for (unsigned num_threads : {1u, 4u})
     {
-        WithoutThreadsVariable const no_variable;
         SetGlobalSeed(7);
         auto sys = Cyclic4();
         ZD<Cauchy> zd(sys);
@@ -669,7 +639,6 @@ BOOST_AUTO_TEST_CASE(a_solve_refuses_observers_on_its_own_tracker_and_endgame)
 {
     for (unsigned num_threads : {1u, 4u})
     {
-        WithoutThreadsVariable const no_variable;
         SetGlobalSeed(7);
         auto sys = Cyclic4();
         ZD<Cauchy> zd(sys);

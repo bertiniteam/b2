@@ -91,10 +91,6 @@ find_package(Python REQUIRED COMPONENTS Interpreter Development.Module NumPy)
 
 find_package(Eigen3 REQUIRED NO_MODULE)
 
-find_package(MPI COMPONENTS CXX)
-if(MPI_CXX_FOUND)
-    message(STATUS "MPI found: ${MPI_CXX_COMPILER}")
-endif()
 
 if (PROJECT_IS_TOP_LEVEL)
     find_package(bertini2 REQUIRED)
@@ -271,9 +267,22 @@ target_link_libraries(_pybertini PUBLIC eigenpy::eigenpy)
 target_link_libraries(_pybertini PUBLIC ${Boost_LIBRARIES})
 target_link_boost_python(_pybertini PUBLIC)
 
-if(MPI_CXX_FOUND)
-    target_link_libraries(_pybertini PUBLIC MPI::MPI_CXX)
-    target_compile_definitions(_pybertini PUBLIC BERTINI2_HAVE_MPI)
+# The module has MPI exactly when the core built bertini2_mpi (#620): one of two sources makes its
+# world MPI or not, and solve(communicator=...) reaches MPI through parallel::GroupFromFortranHandle,
+# which bertini2_mpi registers.  No binding source includes MPI or depends on a definition, and the
+# module never looks for MPI itself, so it cannot disagree with the core.  The wheel builds turn MPI
+# off (CMAKE_ARGS in build_and_test.yml), so the wheels ship none.
+if(NOT TARGET bertini2_mpi AND PROJECT_IS_TOP_LEVEL)
+    # A standalone build against an installed core: MPI if the core installed bertini2_mpi.
+    find_library(Bertini2_MPI_LIBRARY NAMES bertini2_mpi PATHS "$ENV{BERTINI2_DIR}/lib" ${LIB_INSTALL_DIR})
+endif()
+if(TARGET bertini2_mpi)
+    target_link_libraries(_pybertini PUBLIC bertini2_mpi)   # carries set_up_world_mpi.cpp
+elseif(Bertini2_MPI_LIBRARY)
+    find_package(MPI REQUIRED COMPONENTS CXX)
+    target_link_libraries(_pybertini PUBLIC ${Bertini2_MPI_LIBRARY} MPI::MPI_CXX ${Bertini2_LIBRARIES})
+else()
+    target_sources(_pybertini PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/parallel/set_up_world_serial.cpp)
 endif()
 
 # eigenpy's own templates (e.g. numpy-allocator.hpp's npy_intp->int) emit

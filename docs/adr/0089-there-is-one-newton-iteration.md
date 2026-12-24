@@ -18,7 +18,7 @@ Gauss-Newton, for overdetermined systems, is wanted next (#544) and would have b
   precision's criteria among them; `NewtonRefine` passes a tolerance and keeps every step's size.
   Gauss-Newton is another way to compute a step, not another loop.
 - **Refining a point is `NewtonRefine`, whoever asks.**  In Python `newton_refine(system, start)`
-  and `tracker.refine(point, time)` (renamed `tracker.newton_refine` with ADR-0099) run it and return a `NewtonRefineResult`; the tracker supplies
+  and `tracker.refine(point, time)` (renamed `tracker.newton_refine` with ADR-0102) run it and return a `NewtonRefineResult`; the tracker supplies
   its system and default settings.  The result says nothing that only holds for a square system.
 - **A step's size is the relative difference in the user's coordinates**, as an accuracy is
   everywhere else in b2.  The corrector keeps its own absolute measure, because adaptive
@@ -31,7 +31,7 @@ Gauss-Newton, for overdetermined systems, is wanted next (#544) and would have b
 
 - **Do not write another Newton loop.**  Pass `IterateNewton` a different step or stopping rule.
 - The corrector's results are unchanged bit for bit by sharing the loop, and must stay so.
-- The C++ `Tracker::Refine` (renamed `Tracker::NewtonCorrect` with ADR-0099) stays: endgames use it, and need adaptive precision's verdict
+- The C++ `Tracker::Refine` (renamed `Tracker::NewtonCorrect` with ADR-0102) stays: endgames use it, and need adaptive precision's verdict
   (`HigherPrecisionNecessary`), which a refinement at one precision does not give.
 - `tracker.refine(result, point, time)`, which fills an argument, is gone from Python without a
   deprecation, since no call to it ever succeeded.

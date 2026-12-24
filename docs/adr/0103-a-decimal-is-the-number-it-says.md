@@ -1,4 +1,4 @@
-# ADR-0100: A decimal is the number it says
+# ADR-0103: A decimal is the number it says
 
 **Status:** Accepted
 **Date:** 2026-12-24

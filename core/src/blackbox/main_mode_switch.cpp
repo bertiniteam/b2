@@ -39,9 +39,7 @@
 #include <fstream>
 #include <iostream>
 
-#ifdef BERTINI2_HAVE_MPI
-#include "bertini2/parallel/mpi_include.hpp"
-#endif
+#include "bertini2/parallel/process_group.hpp"
 
 
 namespace bertini{
@@ -55,18 +53,15 @@ int RunZeroDim(std::string const& config_str, std::string const& input_str)
 
     // In the classic format randomseed 0, the default, means "draw from entropy", as in
     // Bertini 1; to the library API 0 is an ordinary seed (ADR-0072).
-#ifdef BERTINI2_HAVE_MPI
     // Manager sets the seed (possibly from entropy), then broadcasts the effective seed to
-    // workers so all ranks share identical per-path streams.
-    if (parallel::IsManager())
+    // workers so all ranks share identical per-path streams.  One process: no broadcast.
+    auto& world = parallel::World();
+    if (world.IsManager())
         ApplyClassicRandomSeed(rand_cfg.random_seed);
     unsigned long effective_seed = GetGlobalSeed();
-    MPI_Bcast(&effective_seed, 1, MPI_UNSIGNED_LONG, 0, MPI_COMM_WORLD);
-    if (!parallel::IsManager())
+    world.Broadcast(effective_seed);
+    if (!world.IsManager())
         SetGlobalSeed(effective_seed);
-#else
-    ApplyClassicRandomSeed(rand_cfg.random_seed);
-#endif
 
     std::cout << "bertini: random seed = " << GetGlobalSeed() << "\n";
 
@@ -164,33 +159,25 @@ int MainModeSwitch(ParsedArgs const& args)
 {
     std::string config_str, input_str;
 
-#ifdef BERTINI2_HAVE_MPI
     // Rank 0 reads the input file, then broadcasts both strings to all ranks so
     // every rank builds an identical algorithm object from the same source text.
-    if (parallel::IsManager())
+    auto& world = parallel::World();
+    if (world.IsManager())
     {
         try {
             std::tie(config_str, input_str) = parsing::classic::SplitIntoConfigAndInput(args.input_file);
         } catch (std::exception const& e) {
             std::cerr << "error reading input file '" << args.input_file.string() << "': " << e.what() << "\n";
             // Broadcast empty strings so workers don't hang waiting for broadcast.
-            parallel::mpi_broadcast_string(parallel::WorldComm(), config_str, 0);
-            parallel::mpi_broadcast_string(parallel::WorldComm(), input_str,  0);
+            world.Broadcast(config_str);
+            world.Broadcast(input_str);
             return 1;
         }
     }
-    parallel::mpi_broadcast_string(parallel::WorldComm(), config_str, 0);
-    parallel::mpi_broadcast_string(parallel::WorldComm(), input_str,  0);
+    world.Broadcast(config_str);
+    world.Broadcast(input_str);
     if (config_str.empty() && input_str.empty())
         return 1;  // rank 0 failed to read; workers bail out cleanly
-#else
-    try {
-        std::tie(config_str, input_str) = parsing::classic::SplitIntoConfigAndInput(args.input_file);
-    } catch (std::exception const& e) {
-        std::cerr << "error reading input file '" << args.input_file.string() << "': " << e.what() << "\n";
-        return 1;
-    }
-#endif
 
     using AlgoChoice = algorithm::classic::AlgoChoice;
     auto choice = parsing::classic::FillConfigStruct<AlgoChoice>(config_str);

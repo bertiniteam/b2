@@ -22,10 +22,9 @@
 /**
 \file producer.cpp
 
-\brief Producer identification for run records.  The version comes from the
-BERTINI2_VERSION_FULL compile definition (the VERSION file); the commit from a
-build-time generated header (cmake/GenerateProducerInfo.cmake), so it tracks the
-actual source state, not the last cmake configure.
+\brief Producer identification for run records.  The version, the release line and the commit
+come from a build-time generated header (cmake/GenerateProducerInfo.cmake), so they track the
+actual source state, not the last cmake configure, and only this file and version.cpp include it.
 */
 
 #include "bertini2/records/producer.hpp"
@@ -37,11 +36,12 @@ namespace records {
 
 std::string ProducerVersion()
 {
-#ifdef BERTINI2_VERSION_FULL
-    return BERTINI2_VERSION_FULL;
-#else
-    return "unknown";
-#endif
+    return BERTINI2_BUILD_VERSION;
+}
+
+std::string ReleaseLine()
+{
+    return BERTINI2_RELEASE_LINE;
 }
 
 std::string ProducerCommit()
@@ -56,7 +56,7 @@ boost::json::object ProducerInfo()
 
 std::string ComputedBy()
 {
-    return ProducerVersion() + "/" + std::to_string(BehaviorNumber);
+    return ReleaseLine() + "/" + std::to_string(BehaviorNumber);
 }
 
 } // namespace records

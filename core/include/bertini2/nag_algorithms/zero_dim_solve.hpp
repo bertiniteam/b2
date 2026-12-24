@@ -712,12 +712,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 target_system_ = std::cref(target);
             }
 
-#ifdef BERTINI2_HAVE_MPI
             // Hook: install rank 0's authoritative systems on every rank before a distributed solve.
             // A user-supplied homotopy (plain HomotopySolver) is the user's responsibility across
             // ranks, so this is a no-op here; ZeroDimSolver, which owns its systems, overrides it.
-            virtual void DistributeSystems(MPI_Comm /*comm*/) {}
-#endif
+            /// \brief Before a distributed solve, make every rank's systems rank 0's (here, nothing).
+            virtual void DistributeSystems(parallel::ProcessGroup& /*group*/) {}
 
         public:
             /// \return The target system being solved.
@@ -792,17 +791,14 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // accessible via the concrete type's member arrays or WriteMainData().
                 // Resolve when designing Python bindings; the right approach depends on whether
                 // Python holds AnyZeroDim or the concrete ZeroDim<...> type directly.
-#ifdef BERTINI2_HAVE_MPI
-                if (parallel::Size() > 1)
+                if (parallel::World().Size() > 1)
                 {
-                    RunParallel(parallel::WorldComm());
+                    RunParallel(parallel::World());
                     return;
                 }
-#endif
                 Solve();
             }
 
-#ifdef BERTINI2_HAVE_MPI
             /// \brief What the manager tells the workers after each round of paths.
             enum class AfterRound : int
             {
@@ -812,14 +808,16 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             };
 
             /**
-            \brief Manager-worker parallel solve using plain C MPI.
+            \brief Manager-worker parallel solve on a group of processes (#620).
 
             If an error that is not numerical happens on any rank, every rank throws: the rank it
             happened on throws the error itself, the others a bertini::Error with its message, the
             rank and the path.  Rank 0 keeps the paths that finished (ADR-0092).
 
-            All ranks must have already constructed an identical ZeroDim from the same input.
-            Rank 0 acts as manager; ranks 1..P-1 are workers.
+            All ranks of \p group must have already constructed an identical ZeroDim from the same
+            input.  The group's rank 0 acts as manager; its ranks 1..P-1 are workers.  Everything the
+            solve needs to know about processes comes from \p group, never the world, so a solve can
+            run on any group, for instance on each part of a split world at once.
 
             Phase 1: workers track paths to the endgame boundary.
                      Manager gathers results, runs EGBoundaryAction (midpath check).
@@ -827,11 +825,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                      Workers run the endgame, send final solutions back.
             Manager runs PostEGAction (multiplicities, same-point detection).
             */
-            void RunParallel(MPI_Comm comm)
+            /// \param group The processes that run this solve.
+            void RunParallel(parallel::ProcessGroup& group)
             {
-                int num_ranks = 1;
-                MPI_Comm_size(comm, &num_ranks);
-                if (num_ranks == 1)
+                if (group.Size() == 1)
                 {
                     Solve();    // no workers to send paths to
                     return;
@@ -842,7 +839,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 // before anything is sent: an observer that is stored with its path has to be able
                 // to travel from the rank that runs the path, and every rank must ask for the same
-                CheckPathObserversCanCrossRanks(comm);
+                CheckPathObserversCanCrossRanks(group);
 
                 ScopedSessionState const session_state_guard{};   // a solve leaves the session as it found it
 
@@ -861,15 +858,15 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // 0's RNG seed so any randomness drawn later (e.g. in the endgame) is consistent; the
                 // per-path tracking RNG is already deterministic in the path index (ReseedThisThread).
                 {
-                    unsigned long seed = parallel::IsManager() ? GetGlobalSeed() : 0ul;
-                    MPI_Bcast(&seed, 1, MPI_UNSIGNED_LONG, 0, comm);
+                    unsigned long seed = group.IsManager() ? GetGlobalSeed() : 0ul;
+                    group.Broadcast(seed);
                     SetGlobalSeed(seed);
 
                     // Install rank 0's authoritative systems on every rank.  The plain engine over a
                     // user-supplied homotopy does nothing here (the user owns cross-rank consistency);
                     // ZeroDimSolver, which owns its systems, overrides DistributeSystems to broadcast
                     // rank 0's target / start / homotopy and re-seat the engine's references.
-                    DistributeSystems(comm);
+                    DistributeSystems(group);
 
                     num_start_points_ = StartSystem().NumStartPoints();
                     GetTracker().SetSystem(Homotopy());
@@ -887,7 +884,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // (pre-endgame + endgame) by a worker.  Round 0 is every path; later rounds re-run
                 // only the crossed paths with escalated settings -- the re-track is path-independent,
                 // so it rides the same demand-driven worker pool (no idle-manager bottleneck).
-                if (parallel::IsManager())
+                if (group.IsManager())
                 {
                     // The workers are in a round from here on, waiting for this rank.  So an error
                     // here is noted, the round is still run (with nothing to do) to release them, and
@@ -903,7 +900,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     };
                     auto run_round = [&](std::queue<Task>& q)
                     {
-                        auto const round_error = parallel::RunManagerLoop<Task, Result>(comm, q,
+                        auto const round_error = parallel::RunManagerLoop<Task, Result>(group, q,
                             [this](Result const& r){ StoreSentPathResult(r); });
                         if (!error.happened)
                             error = round_error;
@@ -974,7 +971,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         if (error.happened)
                             what_next = AfterRound::Failed;
                         int what_next_as_int = static_cast<int>(what_next);
-                        MPI_Bcast(&what_next_as_int, 1, MPI_INT, 0, comm);
+                        group.Broadcast(what_next_as_int);
                         if (what_next != AfterRound::AnotherRound)
                             break;
 
@@ -1003,7 +1000,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                             ? "the solve was stopped by an error on rank 0: " + ErrorMessage(error.local)
                             : "the solve was stopped by an error on path " + std::to_string(error.path_index)
                               + ", tracked by rank " + std::to_string(error.rank) + ": " + error.message;
-                        parallel::mpi_broadcast_string(comm, message, 0);
+                        group.Broadcast(message);
                         KeepFinishedPaths();
                         try { this->NotifyObservers(AlgorithmComplete<AnyZeroDim>(*this)); } catch (...) {}
                         if (error.local)
@@ -1040,7 +1037,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                             // Single-threaded worker: execute whole paths on the rank's member
                             // tracker/endgame directly, from rank 0's authoritative start point.
                             std::optional<PathObserverSet> made;    // the path's observers, between tracking it and packing it
-                            return parallel::RunWorkerLoop<Task, Result>(comm,
+                            return parallel::RunWorkerLoop<Task, Result>(group,
                                 [this, &made](Task const& task){ made = ExecuteOnePath(MemberDuringEGContext(), static_cast<SolnIndT>(task.path_index), task.start_point); },
                                 [this, &made](Task const& task) -> Result { return PackToSend(static_cast<SolnIndT>(task.path_index), made); });
                         }
@@ -1072,7 +1069,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                             };
 
                             return parallel::RunWorkerLoopThreaded<Task, Result>(
-                                comm, state_factory, track_fn, n_threads);
+                                group, state_factory, track_fn, n_threads);
                         }
                     }; // run_worker_round
 
@@ -1081,12 +1078,12 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         auto const error_here = run_worker_round();
 
                         int what_next = 0;
-                        MPI_Bcast(&what_next, 1, MPI_INT, 0, comm);
+                        group.Broadcast(what_next);
                         if (what_next == static_cast<int>(AfterRound::Failed))
                         {
                             // every rank throws: the one the error happened on throws the error itself
                             std::string message;
-                            parallel::mpi_broadcast_string(comm, message, 0);
+                            group.Broadcast(message);
                             if (error_here)
                                 std::rethrow_exception(error_here);
                             throw Error(message);
@@ -1102,7 +1099,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     }
                 }
             }
-#endif // BERTINI2_HAVE_MPI
 
             // Definitions are out-of-line at the bottom of this file, after
             // output.hpp is included (avoiding a circular-include chicken-and-egg).
@@ -1400,9 +1396,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 }
                 KeepOnlyRequestedPaths(indices_to_run);
 
-                // num_threads: 0 = auto (every CPU this process may run on), 1 = serial, N = N
-                // threads; BERTINI_NUM_THREADS overrides.  n_threads <= 1 takes the pool-free
-                // serial path.
+                // num_threads: 0 = not set (BERTINI_NUM_THREADS if set, else every CPU this process
+                // may run on), 1 = serial, N = N threads, whatever the variable says (ADR-0100).
+                // n_threads <= 1 takes the pool-free serial path.
                 const unsigned n_threads =
                     parallel::EffectiveThreadCount(this->template Get<ZeroDimConf>().num_threads);
 
@@ -2132,7 +2128,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 StorePathObservers(idx, std::move(made));
             }
 
-#ifdef BERTINI2_HAVE_MPI
             /**
             \brief Before an MPI solve: no rank may have observers on its own tracker or endgame,
             every rank must have the same requests for observers on each path, and every one that
@@ -2143,7 +2138,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             \throws InvalidOperation on every rank, if any rank finds a fault.
             */
-            void CheckPathObserversCanCrossRanks(MPI_Comm comm) const
+            /// \param group The processes that run the solve.
+            void CheckPathObserversCanCrossRanks(parallel::ProcessGroup& group) const
             {
                 std::string mine;
                 std::string fault = WhyNotWithMemberObservers();
@@ -2156,19 +2152,16 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                                 "store = false if it need not be read afterwards";
                 }
                 std::string managers = mine;
-                parallel::mpi_broadcast_string(comm, managers, 0);
+                group.Broadcast(managers);
                 if (fault.empty() && managers != mine)
                     fault = "this rank was asked for different observers on each path than rank 0: every rank of an MPI solve "
                             "must make the same requests, in the same order";
 
-                int ok_here = fault.empty() ? 1 : 0, ok_everywhere = 0;
-                MPI_Allreduce(&ok_here, &ok_everywhere, 1, MPI_INT, MPI_LAND, comm);
-                if (!ok_everywhere)
+                if (!group.AllTrue(fault.empty()))
                     throw InvalidOperation(fault.empty()
                         ? "another rank cannot run this MPI solve with the observers asked for on each path; see its error"
                         : fault);
             }
-#endif // BERTINI2_HAVE_MPI
 
             struct PathThreadState
             {
@@ -2954,7 +2947,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
 
         ///////
-        //  MPI pack/store helpers (only compiled when BERTINI2_HAVE_MPI is defined)
+        //  pack/store helpers for paths that cross processes or threads
         ///////
 
             // Pack everything computed for one whole path into a single result value.  Used as the
@@ -3490,7 +3483,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             void MaybeAttachAmbientRecords()
             {
-                if (records_ || !parallel::IsManager())
+                if (records_)
                     return;
                 if (auto const dir = records::AmbientRecordsPath())
                     records_ = records::OutputDirectory::Shared(*dir);
@@ -4266,19 +4259,19 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 }
             }
 
-#ifdef BERTINI2_HAVE_MPI
             // Broadcast rank 0's authoritative owned systems to every rank, then re-seat the engine's
             // references and let the caller (RunParallel) re-point the tracker at the homotopy.
-            void DistributeSystems(MPI_Comm comm) override
+            /// \brief Before a distributed solve, broadcast rank 0's target, start system and homotopy to every rank of \p group.
+            /// \param group The processes that run the solve.
+            void DistributeSystems(parallel::ProcessGroup& group) override
             {
-                parallel::mpi_broadcast_serialized(comm, this->owned_target_,   0);
+                group.Broadcast(this->owned_target_);
                 // the OWNING shared_ptr<StartSystem> carries the concrete derived type polymorphically
                 // (BOOST_CLASS_EXPORT); a base reference would serialize only the System slice.
-                parallel::mpi_broadcast_serialized(comm, this->owned_start_,    0);
-                parallel::mpi_broadcast_serialized(comm, this->owned_homotopy_, 0);
+                group.Broadcast(this->owned_start_);
+                group.Broadcast(this->owned_homotopy_);
                 this->ResetSystems(this->owned_homotopy_, *this->owned_start_, this->owned_target_);
             }
-#endif
         };
 
     } // ns algo

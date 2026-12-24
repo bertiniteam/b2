@@ -15,12 +15,14 @@ concurrency:
 
 jobs:
   check_version:
-    name: Check VERSION file matches tag
+    name: Check the tag is this build's version
     runs-on: ubuntu-26.04
     outputs:
       is_prerelease: ${{ steps.check.outputs.is_prerelease }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # tools/b2_version.py reads the tags and the history
       - name: Check version matches tag
         id: check
         run: |
@@ -31,14 +33,15 @@ jobs:
             exit 1
           fi
           TAG_VERSION="${TAG#v}"
-          # The version is dynamic in pyproject.toml; its single source of truth
-          # is the top-level VERSION file (read by scikit-build-core and CMake).
-          FILE_VERSION=$(tr -d '[:space:]' < VERSION)
-          if [ "$TAG_VERSION" != "$FILE_VERSION" ]; then
-            echo "Error: tag '$TAG' does not match VERSION file '$FILE_VERSION'"
+          # The version is dynamic in pyproject.toml: tools/b2_version.py, from the VERSION file and
+          # git (#623).  At a tag of a release or a pre-release of VERSION's release it is the tag's
+          # own version; anything else (a tag of another release, VERSION not yet moved) differs.
+          BUILD_VERSION=$(python3 tools/b2_version.py)
+          if [ "$TAG_VERSION" != "$BUILD_VERSION" ]; then
+            echo "Error: tag '$TAG' is not this build's version '$BUILD_VERSION' (VERSION file: '$(tr -d '[:space:]' < VERSION)')"
             exit 1
           fi
-          echo "OK: tag '$TAG' matches VERSION file '$FILE_VERSION'"
+          echo "OK: tag '$TAG' is this build's version '$BUILD_VERSION'"
           # Prerelease iff the tag carries a PEP 440 pre/dev suffix.  Note only `.dev` takes a
           # leading dot; `a`/`b`/`rc` attach directly (3.0.0rc1), so the alternation must mirror the
           # validation regex above -- a naive `\.(dev|a|b|rc)` would misread rc1 as a FINAL release

@@ -34,32 +34,34 @@
 #include "bertini2/logging.hpp"
 #include "bertini2/io/splash.hpp"
 
-#ifdef BERTINI2_HAVE_MPI
-#include "bertini2/parallel/mpi_include.hpp"
-#endif
-
 namespace bertini{
 
     namespace parallel{
 
-    /// \brief Finalize the parallel (MPI) environment.
-    void Finalize();
-    /// \brief Initialize the parallel (MPI) environment.
+    /// \brief Start the program's parallel environment: with MPI, MPI itself and the world group;
+    /// without, nothing.  Does nothing if mpi4py or another library already started MPI.
     void Initialize();
+    /// \brief End the program's parallel environment.
+    void Finalize();
 
-#ifdef BERTINI2_HAVE_MPI
-    MPI_Comm WorldComm();
-#endif
+    /// \brief The functions that start and end MPI, which `bertini2_mpi` registers.
+    using StartStopFn = void (*)();
+    /**
+    \brief Register what Initialize and Finalize do (called by `bertini2_mpi`).
+    \param initialize Starts MPI and installs the world group.
+    \param finalize Ends MPI.
+    */
+    void SetInitializeFinalize(StartStopFn initialize, StartStopFn finalize);
 
-    // These work in both serial and parallel builds.
-    // In serial builds (no MPI) they return constants matching a single-rank world.
-    /// \brief Get this process's rank (0 in serial builds).
+    // The program's world, as parallel::World() reports it: 0 and 1 when there is no MPI.  An
+    // algorithm asks the ProcessGroup it was given instead (#620).
+    /// \brief This process's rank in the program's world.
     int  Rank();
-    /// \brief Get the number of ranks (1 in serial builds).
+    /// \brief The number of processes in the program's world.
     int  Size();
-    /// \brief Query whether this rank is the manager (rank 0).
+    /// \brief Query whether this process is the world's manager (rank 0).
     bool IsManager();   // true iff Rank() == 0
-    /// \brief Query whether this rank is a worker (rank != 0).
+    /// \brief Query whether this process is a worker of the world (rank != 0).
     bool IsWorker();    // true iff Rank() != 0
 
     }

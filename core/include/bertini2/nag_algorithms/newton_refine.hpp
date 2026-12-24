@@ -34,7 +34,7 @@ A deflated system is overdetermined by construction, and it is refined as it is 
 functions than variables each step is Gauss-Newton's, the least-squares solution of J s = F by a
 column-pivoted QR factorization.  A square system takes Newton's steps by LU, exactly as before.
 Nothing is randomized, so the outcome, and the rate of convergence read from it, are the system's
-own and not a random combination's (ADR-0099).
+own and not a random combination's (ADR-0102).
 
 The iteration itself is the trackers' (trackers/newton_iteration.hpp).  It runs at the precision
 of the supplied point; lift the point before calling to sharpen beyond its current precision.

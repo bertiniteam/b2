@@ -79,6 +79,24 @@ jobs:
       - name: Lint Python docstrings
         run: python tools/py_doclint.py
 
+  # The tests of the tools themselves (tools/test_*.py): the version of a build (#623), the release
+  # notes check, the docs assembly, the docstring lint.  Seconds, no build; nothing else runs them.
+  tools_tests:
+    name: Tests of tools/
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Run them
+        run: |
+          pip install pytest
+          python -m pytest tools/ -q
+
   # Runs in parallel with the two above.  Pure stdlib, no build, no pip deps; the one
   # rule is in .editorconfig, and `python tools/whitespace_lint.py --fix` applies it.
   whitespace_lint:

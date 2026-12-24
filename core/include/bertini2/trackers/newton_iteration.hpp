@@ -114,7 +114,7 @@ equal columns leave a pivot of a few roundoffs, not zero, and whether that falls
 cutoff (\c nonzeroPivots(), at one roundoff, where \c solve() would silently truncate) depended on
 whether the compiler fused multiply-adds.  Whether J is singular at the limit is read from how the
 steps decay (quadratically at a root where J has full column rank, linearly where it does not),
-not from a cutoff on the pivots (ADR-0099).
+not from a cutoff on the pivots (ADR-0102).
 
 \param[out] step The step to subtract.
 \param[out] f The functions' values.

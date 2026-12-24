@@ -331,11 +331,14 @@ BOOST_AUTO_TEST_CASE(effective_thread_count_is_sane)
     BOOST_CHECK_GE(bertini::parallel::AvailableCpuCount(), 1u);
 }
 
-BOOST_AUTO_TEST_CASE(bertini_num_threads_overrides_the_configured_count)
+// A solve's own thread count wins over BERTINI_NUM_THREADS; the variable is the default for a
+// solve that sets none (#532, ADR-0100).
+BOOST_AUTO_TEST_CASE(a_solves_own_thread_count_wins_over_bertini_num_threads)
 {
     using bertini::parallel::EffectiveThreadCount;
     ScopedEnv two("BERTINI_NUM_THREADS", "2");
-    BOOST_CHECK_EQUAL(EffectiveThreadCount(3), 2u);
+    BOOST_CHECK_EQUAL(EffectiveThreadCount(3), 3u);
+    BOOST_CHECK_EQUAL(EffectiveThreadCount(1), 1u);
     BOOST_CHECK_EQUAL(EffectiveThreadCount(0), 2u);
 }
 
@@ -537,18 +540,8 @@ BOOST_AUTO_TEST_CASE(event_tracker_is_member_tracker_when_serial)
 BOOST_AUTO_TEST_CASE(event_tracker_is_a_clone_when_threaded)
 {
     using namespace bertini;
-    // BERTINI_NUM_THREADS overrides the requested thread count (parallel::EffectiveThreadCount), so
-    // under BERTINI_NUM_THREADS=1 a "threaded" solve actually runs serially on the member tracker,
-    // and the clone-per-thread expectation below does not hold.  CI runs the test suite both with
-    // and without BERTINI_NUM_THREADS=1; the threaded path is exercised in the non-serial leg, so
-    // skip here when the environment forces serial.
-    if (parallel::EffectiveThreadCount(4) <= 1)
-    {
-        BOOST_TEST_MESSAGE("event_tracker_is_a_clone_when_threaded: skipped -- BERTINI_NUM_THREADS "
-                           "forces a serial run (threaded clone behavior is covered by the "
-                           "BERTINI_NUM_THREADS!=1 CI leg).");
-        return;
-    }
+    // The solve asks for 4 threads, which no BERTINI_NUM_THREADS overrides (#532), so this runs
+    // threaded in every CI leg.
     auto sys = TwoCubics();
     using ZD = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy,
                                   System>;

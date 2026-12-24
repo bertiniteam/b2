@@ -1,4 +1,4 @@
-# ADR-0099: An overdetermined system is refined as it is, by Gauss-Newton, and refinement judges no rank
+# ADR-0102: An overdetermined system is refined as it is, by Gauss-Newton, and refinement judges no rank
 
 **Status:** Accepted
 **Date:** 2026-12-24

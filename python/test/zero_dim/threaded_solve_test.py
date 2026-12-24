@@ -149,21 +149,30 @@ def _threads_that_ran_paths(num_threads):
     return threads
 
 
-def test_bertini_num_threads_one_overrides_a_threaded_config(monkeypatch):
-    """BERTINI_NUM_THREADS=1 wins over num_threads=4: every path runs on the calling thread."""
-    import threading
-    monkeypatch.setenv('BERTINI_NUM_THREADS', '1')
-    assert _threads_that_ran_paths(4) == {threading.get_ident()}
-
-
-def test_bertini_num_threads_overrides_a_serial_config(monkeypatch):
-    """BERTINI_NUM_THREADS=3 wins over num_threads=1: the paths run on at most three pool threads,
-    none of them the calling thread."""
+def test_a_serial_config_wins_over_bertini_num_threads(monkeypatch):
+    """num_threads=1 wins over BERTINI_NUM_THREADS=3 (#532, ADR-0100): every path runs on the
+    calling thread."""
     import threading
     monkeypatch.setenv('BERTINI_NUM_THREADS', '3')
-    threads = _threads_that_ran_paths(1)
+    assert _threads_that_ran_paths(1) == {threading.get_ident()}
+
+
+def test_a_threaded_config_wins_over_bertini_num_threads_one(monkeypatch):
+    """num_threads=3 wins over BERTINI_NUM_THREADS=1: the paths run on at most three pool threads,
+    none of them the calling thread."""
+    import threading
+    monkeypatch.setenv('BERTINI_NUM_THREADS', '1')
+    threads = _threads_that_ran_paths(3)
     assert threading.get_ident() not in threads
     assert 1 <= len(threads) <= 3
+
+
+def test_bertini_num_threads_sets_a_solve_that_sets_nothing(monkeypatch):
+    """num_threads=0, the default, follows BERTINI_NUM_THREADS: with it at 1, every path runs on
+    the calling thread."""
+    import threading
+    monkeypatch.setenv('BERTINI_NUM_THREADS', '1')
+    assert _threads_that_ran_paths(0) == {threading.get_ident()}
 
 
 def test_omp_num_threads_does_not_reach_bertini(monkeypatch):

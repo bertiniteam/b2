@@ -34,13 +34,9 @@ Each tracking thread owns its state (System copy + Tracker copy) built by state_
 
 #pragma once
 
-#ifdef BERTINI2_HAVE_MPI
-
 #include "bertini2/parallel/path_result.hpp"
-#include "bertini2/parallel/mpi_utils.hpp"
+#include "bertini2/parallel/process_group.hpp"
 #include "bertini2/parallel/thread_pool.hpp"
-
-#include "bertini2/parallel/mpi_include.hpp"
 
 #include "bertini2/common/numerical_error.hpp"
 
@@ -59,27 +55,27 @@ namespace parallel {
 /**
 \brief Run the worker side of a single tracking phase (single-threaded).
 
-\param comm      MPI communicator.
+\param group     The processes of the solve; its manager sends the tasks.
 \param track_fn  Called with each TaskT; performs tracking (stores results locally).
 \param pack_fn   Called with each TaskT after track_fn; returns a ResultT to send.
 \return The exception that stopped this rank's work, or null.  It has been reported to the manager.
 */
 template<typename TaskT, typename ResultT>
 std::exception_ptr RunWorkerLoop(
-    MPI_Comm comm,
+    ProcessGroup& group,
     std::function<void(TaskT const&)> track_fn,
     std::function<ResultT(TaskT const&)> pack_fn)
 {
     // Announce capacity: a serial worker can have exactly one task in flight.
     int capacity = 1;
-    MPI_Send(&capacity, 1, MPI_INT, 0, TAG_CAPACITY, comm);
+    group.Send(0, TAG_CAPACITY, capacity);
 
     std::exception_ptr error;
     TaskOutcome<ResultT> outcome;
     while (true)
     {
         TaskT task;
-        mpi_recv_serialized(comm, 0, TAG_WORK_ITEM, task);
+        group.Receive(0, TAG_WORK_ITEM, task);
 
         if (detail::is_sentinel(task))
             break;
@@ -101,7 +97,7 @@ std::exception_ptr RunWorkerLoop(
                 outcome.error_path_index = task.path_index;
             }
         }
-        mpi_send_serialized(comm, 0, TAG_RESULT, outcome);
+        group.Send(0, TAG_RESULT, outcome);
     }
     return error;
 }
@@ -128,7 +124,7 @@ covers the defensive case regardless).
 
 All MPI calls occur on this (main) thread — compatible with MPI_THREAD_FUNNELED.
 
-\param comm           MPI communicator.
+\param group          The processes of the solve; its manager sends the tasks.
 \param state_factory  Callable () -> StateT: called once per thread at startup to build
                       a self-contained tracking state (e.g. {System copy, Tracker copy}).
 \param track_fn       Callable (StateT&, TaskT const&) -> ResultT: tracks one path.
@@ -137,13 +133,13 @@ All MPI calls occur on this (main) thread — compatible with MPI_THREAD_FUNNELE
 */
 template<typename TaskT, typename ResultT, typename StateFactory, typename TrackFn>
 std::exception_ptr RunWorkerLoopThreaded(
-    MPI_Comm comm,
+    ProcessGroup& group,
     StateFactory state_factory,
     TrackFn track_fn,
     int n_threads)
 {
     int capacity = n_threads;
-    MPI_Send(&capacity, 1, MPI_INT, 0, TAG_CAPACITY, comm);
+    group.Send(0, TAG_CAPACITY, capacity);
 
     WorkerThreadPool<TaskT, ResultT, StateFactory, TrackFn> pool(n_threads, state_factory, track_fn);
 
@@ -170,7 +166,7 @@ std::exception_ptr RunWorkerLoopThreaded(
                 outcome.error = ErrorMessage(failure.error);
                 outcome.error_path_index = submitted_path_indices[failure.task_number];
             }
-            mpi_send_serialized(comm, 0, TAG_RESULT, outcome);
+            group.Send(0, TAG_RESULT, outcome);
             --in_flight;
             did_work = true;
         }
@@ -178,13 +174,10 @@ std::exception_ptr RunWorkerLoopThreaded(
         // Non-blocking check for an incoming task (or the sentinel).
         if (!got_sentinel)
         {
-            int flag = 0;
-            MPI_Status status;
-            MPI_Iprobe(0, TAG_WORK_ITEM, comm, &flag, &status);
-            if (flag)
+            if (group.HasMessage(0, TAG_WORK_ITEM))
             {
                 TaskT task;
-                mpi_recv_serialized(comm, 0, TAG_WORK_ITEM, task);
+                group.Receive(0, TAG_WORK_ITEM, task);
 
                 if (detail::is_sentinel(task))
                     got_sentinel = true;
@@ -211,5 +204,3 @@ std::exception_ptr RunWorkerLoopThreaded(
 
 } // namespace parallel
 } // namespace bertini
-
-#endif // BERTINI2_HAVE_MPI
