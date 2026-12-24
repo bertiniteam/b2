@@ -66,7 +66,7 @@ struct Configs
 
     /// Algorithm-stage configuration types.
     template<typename T>
-    using Algorithm = detail::TypeList<TolerancesConfig, MidPathConfig, AutoRetrackConfig, SharpeningConfig, RegenerationConfig, PostProcessingConfig, ZeroDimConfig, classic::AlgoChoice, classic::EndgameChoiceConfig, RandomConfig>;
+    using Algorithm = detail::TypeList<TolerancesConfig, MidPathConfig, AutoRetrackConfig, SharpeningConfig, RegenerationConfig, PostProcessingConfig, ZeroDimConfig, algorithm::classic::AlgoChoice, algorithm::classic::EndgameChoiceConfig, RandomConfig>;
 
     /// All configuration types (Tracking + Endgame + Algorithm) concatenated.
     template<typename T>
