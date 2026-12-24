@@ -31,6 +31,7 @@
 
 #include <bertini2/io/parsing/function_parsers.hpp>
 #include <bertini2/io/parsing/system_parsers.hpp>
+#include <bertini2/io/parsing/system_rules.hpp>
 
 
 #include <type_traits>

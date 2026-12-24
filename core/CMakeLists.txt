@@ -426,6 +426,11 @@ set(tracking_source_files
     src/tracking/explicit_predictors.cpp
 )
 
+# parsing a system from text: the Spirit grammar, instantiated once (#635)
+set(io_source_files
+    src/io/parsing/system_parsers.cpp
+)
+
 # explicit template instantiation TUs: the one home for the heavy
 # endgame/zerodim instantiations (see ADR-0014); consumers get extern
 # declarations from the umbrella headers and just link.
@@ -441,6 +446,7 @@ set(BERTINI2_LIBRARY_SOURCES
     ${parallel_sources}
     ${system_source_files}
     ${tracking_source_files}
+    ${io_source_files}
     ${eti_source_files}
 )
 
