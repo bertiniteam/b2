@@ -24,14 +24,6 @@
 //
 // additionally authored by silviana amethyst, University of Wisconsin - Eau Claire
 
-//TODO: make the DYN_LINK change depending on the targeted architecture.  some need it, others don't.
-//if used, this BOOST_TEST_DYN_LINK appear before #include <boost/test/unit_test.hpp>
-#define BOOST_TEST_DYN_LINK
-
-//this #define MUST appear before #include <boost/test/unit_test.hpp>
-#define BOOST_TEST_MODULE "Bertini 2 Settings Testing"
-
-#define BERTINI_TEST_MODULE "pools"
 
 #include <boost/test/unit_test.hpp>
 
@@ -52,7 +44,6 @@
 
 #include <boost/spirit/include/qi.hpp>
 
-#include "test/utility/enable_logging.hpp"
 
 using mpfr = bertini::complex_mp;
 using real_mp = bertini::real_mp;
@@ -74,7 +65,6 @@ BOOST_AUTO_TEST_CASE(read_mptype)
     std::string configStr = inputfile.Config();
 
 
-
     std::string::const_iterator iter = configStr.begin();
     std::string::const_iterator end = configStr.end();
 
@@ -94,7 +84,6 @@ BOOST_AUTO_TEST_CASE(read_mptype)
     configStr = inputfile.Config();
 
 
-
     iter = configStr.begin();
     end = configStr.end();
 
@@ -107,7 +96,6 @@ BOOST_AUTO_TEST_CASE(read_mptype)
 }
 
 
-
 BOOST_AUTO_TEST_CASE(read_predictor)
 {
     using namespace bertini::parsing::classic;
@@ -116,7 +104,6 @@ BOOST_AUTO_TEST_CASE(read_predictor)
 
 
     std::string configStr = inputfile.Config();
-
 
 
     std::string::const_iterator iter = configStr.begin();
@@ -132,12 +119,10 @@ BOOST_AUTO_TEST_CASE(read_predictor)
     BOOST_CHECK(predictor == Predictor::RKNorsett34);
 
 
-
     inputfile = ParseInputFile("Config \n heLlo: 9 \n MPType: 0; \n  ODEPredictor : -1; end;  \n iNpUt % \n  \n variable x; \n ENd;");
 
 
     configStr = inputfile.Config();
-
 
 
     iter = configStr.begin();
@@ -157,7 +142,6 @@ BOOST_AUTO_TEST_CASE(read_predictor)
     configStr = inputfile.Config();
 
 
-
     iter = configStr.begin();
     end = configStr.end();
 
@@ -172,7 +156,6 @@ BOOST_AUTO_TEST_CASE(read_predictor)
 }
 
 
-
 BOOST_AUTO_TEST_CASE(read_security)
 {
     using namespace bertini::parsing::classic;
@@ -183,7 +166,6 @@ BOOST_AUTO_TEST_CASE(read_security)
 
 
     std::string configStr = inputfile.Config();
-
 
 
     std::string::const_iterator iter = configStr.begin();
@@ -234,7 +216,6 @@ BOOST_AUTO_TEST_CASE(read_security)
     BOOST_CHECK(abs(settings.max_norm - 2.34) < tol);
 
 
-
     inputfile = ParseInputFile("Config \n heLlo: 9 \n  SecurityLevel: 1;end;  \n iNpUt % \n  \n variable x; \n ENd;");
 
 
@@ -266,9 +247,6 @@ BOOST_AUTO_TEST_CASE(read_security)
     BOOST_CHECK(settings.max_norm == 10000);
 
 }
-
-
-
 
 
 BOOST_AUTO_TEST_CASE(read_tolerances)
@@ -337,7 +315,6 @@ BOOST_AUTO_TEST_CASE(classic_settings_land_in_the_config_that_owns_them)
 }
 
 
-
 BOOST_AUTO_TEST_CASE(read_postprocessing)
 {
     using namespace bertini::parsing::classic;
@@ -382,7 +359,6 @@ BOOST_AUTO_TEST_CASE(read_postprocessing)
 }
 
 
-
 BOOST_AUTO_TEST_CASE(read_stepping)
 {
     using namespace bertini::parsing::classic;
@@ -416,9 +392,6 @@ BOOST_AUTO_TEST_CASE(read_stepping)
 
 
 }
-
-
-
 
 
 BOOST_AUTO_TEST_CASE(read_newton)
@@ -464,10 +437,6 @@ BOOST_AUTO_TEST_CASE(read_newton)
 }
 
 
-
-
-
-
 BOOST_AUTO_TEST_CASE(read_endgame)
 {
     using namespace bertini::parsing::classic;
@@ -498,9 +467,6 @@ BOOST_AUTO_TEST_CASE(read_endgame)
 
 
 }
-
-
-
 
 
 BOOST_AUTO_TEST_CASE(read_powerseries)
@@ -546,8 +512,6 @@ BOOST_AUTO_TEST_CASE(read_powerseries)
 }
 
 
-
-
 BOOST_AUTO_TEST_CASE(read_cauchy)
 {
     using namespace bertini::parsing::classic;
@@ -584,12 +548,10 @@ BOOST_AUTO_TEST_CASE(read_cauchy)
 }
 
 
-
 BOOST_AUTO_TEST_CASE(read_meta)
 {
     using namespace bertini::parsing::classic;
     using namespace bertini::algorithm;
-
 
 
     SplitInputFile inputfile = ParseInputFile("Config \n TrackType: 5; \n end;  \n iNpUt % \n  \n variable x; \n ENd;");
@@ -626,7 +588,6 @@ BOOST_AUTO_TEST_CASE(read_meta)
     BOOST_CHECK(tt == bertini::algorithm::classic::AlgoChoice::ZeroDim);
 
 }
-
 
 
 BOOST_AUTO_TEST_CASE(all_config_settings)

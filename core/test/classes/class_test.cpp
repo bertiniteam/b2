@@ -19,24 +19,12 @@
 // as well as COPYING.  Bertini2 is provided with permitted
 // additional terms in the b2/licenses/ directory.
 
-// class_test.cpp:  main source file for class testing executable for Bertini2
+// class_test.cpp:  the globals and the precision fixture that the test files of the core
+// classes share (externs.hpp declares them), linked into each of their executables.
 
 
-
-
-
-
-//TODO: make the DYN_LINK change depending on the targeted architecture.  some need it, others don't.
-//if used, BOOST_TEST_DYN_LINK must appear before #include <boost/test/unit_test.hpp>
-//#define BOOST_TEST_DYN_LINK
-
-//this #define MUST appear before #include <boost/test/unit_test.hpp>
-#define BOOST_TEST_MODULE "Bertini 2 Class Testing"
 #include <boost/test/unit_test.hpp>
 
-
-#define BERTINI_TEST_MODULE "classes"
-//#include "test/utility/enable_logging.hpp"
 
 #include "bertini2/num_traits.hpp"
 
@@ -64,7 +52,6 @@ const std::string bstr_real = "-0.2";
 const std::string bstr_imag = "-2.1";
 const std::string pstr_real = "0.8";
 const std::string pstr_imag = "-1.7";
-
 
 
 const complex_dbl xnum_dbl(std::stod(xstr_real), std::stod(xstr_imag));
@@ -110,4 +97,4 @@ struct ClassTestInit{
 BOOST_GLOBAL_FIXTURE( ClassTestInit );
 
 
-// the bottom of this file is intentionally blank.  this is the 'main' .cpp file for the built boost unit test suite for bertini 2 classes.
+// The Boost.Test main is test/utility/test_main.cpp.

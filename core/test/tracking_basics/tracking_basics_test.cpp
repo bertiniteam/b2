@@ -19,18 +19,9 @@
 // as well as COPYING.  Bertini2 is provided with permitted
 // additional terms in the b2/licenses/ directory.
 
-#define BOOST_TEST_DYN_LINK
-//this #define MUST appear before #include <boost/test/unit_test.hpp>
-#define BOOST_TEST_MODULE "Bertini 2 Tracking Basics Testing"
 #include <boost/test/unit_test.hpp>
 
 #include "bertini2/mpfr_extensions.hpp"
-
-#define BERTINI_TEST_MODULE "tracking_basics"
-#include "test/utility/enable_logging.hpp"
-
-
-
 
 
 double threshold_clearance_d(1e-15);
@@ -38,6 +29,4 @@ bertini::real_mp threshold_clearance_mp("1e-28");
 unsigned TRACKING_TEST_MPFR_DEFAULT_DIGITS(30);
 
 
-
-
-// deliberately left blank.  link other files with this one.
+// The globals the tracking tests share.  The Boost.Test main is test/utility/test_main.cpp.

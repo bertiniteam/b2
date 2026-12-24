@@ -81,7 +81,7 @@ System TwoQuadrics()
 
 } // unnamed namespace
 
-BOOST_AUTO_TEST_SUITE(zero_dim_records)
+BOOST_AUTO_TEST_SUITE(zero_dim_records, * boost::unit_test::label("ambient_threads"))
 
 BOOST_AUTO_TEST_CASE(recording_solve_then_full_recall)
 {
@@ -1161,7 +1161,7 @@ BOOST_AUTO_TEST_SUITE_END()
 
 // ---- a path's metadata as exact JSON, and back (bertiniteam/b2#521) ----
 
-BOOST_AUTO_TEST_SUITE(path_metadata_json)
+BOOST_AUTO_TEST_SUITE(path_metadata_json, * boost::unit_test::label("ambient_threads"))
 
 BOOST_AUTO_TEST_CASE(a_solves_metadata_reads_back_equal_in_every_field)
 {

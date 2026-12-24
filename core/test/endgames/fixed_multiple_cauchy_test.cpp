@@ -32,7 +32,7 @@
 #include "bertini2/trackers/observers.hpp"
 
 
-BOOST_AUTO_TEST_SUITE(fixed_multiple_cauchy_endgame)
+BOOST_AUTO_TEST_SUITE(fixed_multiple_cauchy_endgame, * boost::unit_test::label("slow"))
 
 
 

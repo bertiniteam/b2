@@ -44,7 +44,7 @@ is run (ADR-0095, #530, #507).
 #include "bertini2/endgames.hpp"
 #include "bertini2/system/start_systems.hpp"
 
-BOOST_AUTO_TEST_SUITE(path_observers)
+BOOST_AUTO_TEST_SUITE(path_observers, * boost::unit_test::label("slow"))
 
 namespace {
 

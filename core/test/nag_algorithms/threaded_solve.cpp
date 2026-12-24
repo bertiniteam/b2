@@ -360,7 +360,7 @@ BOOST_AUTO_TEST_SUITE_END()  // thread_pool
 // Threaded ZeroDim solve == serial ZeroDim solve (the correctness contract)
 // ---------------------------------------------------------------------------
 
-BOOST_AUTO_TEST_SUITE(threaded_solve)
+BOOST_AUTO_TEST_SUITE(threaded_solve, * boost::unit_test::label("slow"))
 
 namespace {
 

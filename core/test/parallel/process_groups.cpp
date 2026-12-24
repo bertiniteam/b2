@@ -20,7 +20,6 @@
 // additional terms in the b2/licenses/ directory.
 
 
-
 /**
 \file test/parallel/process_groups.cpp
 
@@ -33,8 +32,6 @@ And a solve asks only its own group who is in charge: the half of a split world 
 contain world rank 0 has a manager too (before #620 it had none, and hung).
 */
 
-#define BOOST_ALL_DYN_LINK 1
-#define BOOST_TEST_MODULE "Bertini 2 solves on process groups"
 #include <boost/test/unit_test.hpp>
 
 // The solver first: Eigen's serialization plugin must be defined before anything includes Eigen.

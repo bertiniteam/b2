@@ -31,8 +31,6 @@
 //     from a ball round outward, and a complex rectangle of them encloses Arb's evaluation of
 //     the same polynomial, the double interval type's design.
 
-#define BOOST_TEST_DYN_LINK
-#define BOOST_TEST_MODULE "Bertini 2 FLINT"
 
 #include <boost/test/unit_test.hpp>
 

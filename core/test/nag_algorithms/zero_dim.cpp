@@ -46,7 +46,7 @@
 
 using Variable = bertini::node::Variable;
 
-BOOST_AUTO_TEST_SUITE(zero_dim)
+BOOST_AUTO_TEST_SUITE(zero_dim, * boost::unit_test::label("ambient_threads") * boost::unit_test::label("slow"))
 
 using TrackerT = bertini::tracking::DoublePrecisionTracker;
 
@@ -1737,7 +1737,7 @@ BOOST_AUTO_TEST_SUITE_END()
 // system (see python/test/zero_dim/crossed_paths_test.py), where a cyclic builder exists and the
 // phenomenon is documented (ADR-0017); the C++ wiring case below just confirms a clean solve
 // reports no crossings and the new accessors work.
-BOOST_AUTO_TEST_SUITE(crossed_paths)
+BOOST_AUTO_TEST_SUITE(crossed_paths, * boost::unit_test::label("ambient_threads"))
 
 using bertini::complex_dbl;
 using bertini::Vec;
@@ -2441,7 +2441,7 @@ BOOST_AUTO_TEST_SUITE_END()
 // is a multiple endpoint or its condition number exceeds condition_number_threshold; and two
 // endpoints are the same when their dehomogenized coordinates agree to
 // final_tolerance * same_point_tolerance_multiplier (infinity norm).
-BOOST_AUTO_TEST_SUITE(zero_dim_path_metadata)
+BOOST_AUTO_TEST_SUITE(zero_dim_path_metadata, * boost::unit_test::label("ambient_threads"))
 
 using TrackerT = bertini::tracking::DoublePrecisionTracker;
 using PostProcessing = bertini::algorithm::PostProcessingConfig;
