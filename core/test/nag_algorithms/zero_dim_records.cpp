@@ -51,6 +51,7 @@ homotopy identical, so recalled and computed results are directly comparable.
 #include "bertini2/records/path_metadata_json.hpp"
 
 #include "test/utility/encoding_registry.hpp"
+#include "test/utility/scratch_dir.hpp"
 
 // This file's helpers and tests, in a namespace of their own so that test files can share a
 // translation unit (unity batches, ADR-0106).
@@ -66,7 +67,7 @@ namespace {
 
 fs::path FreshDir(std::string const& name)
 {
-    auto path = fs::temp_directory_path() / ("b2_records_seam_" + name);
+    auto path = bertini::test::ScratchRoot() / ("b2_records_seam_" + name);
     fs::remove_all(path);
     return path;
 }
@@ -807,30 +808,41 @@ BOOST_AUTO_TEST_CASE(bare_solvers_record_nothing_when_env_unset)
 {
     auto const sandbox = FreshDir("default_off");
     fs::create_directories(sandbox);
-    auto const old_cwd = fs::current_path();
-    fs::current_path(sandbox);
+
+    // the module's hermeticity sentinel comes back before the checks, and however this test ends
+    struct RecordsOffAgain
+    {
+        void Restore() const
+        {
+#ifdef _WIN32
+            _putenv_s("BERTINI_RECORDS_DIR", "none");
+#else
+            setenv("BERTINI_RECORDS_DIR", "none", 1);
+#endif
+        }
+        ~RecordsOffAgain() { Restore(); }
+    } records_off_again;
 #ifdef _WIN32
     _putenv("BERTINI_RECORDS_DIR=");   // assigning empty DELETES the variable on Windows
 #else
     unsetenv("BERTINI_RECORDS_DIR");
 #endif
 
-    SetGlobalSeed(11);
-    auto sys = TwoQuadrics();
-    ZD zd(sys);
-    zd.DefaultSetup();
-    zd.Solve();
+    {
+        bertini::test::ScopedCurrentPath in_sandbox(sandbox);
+        SetGlobalSeed(11);
+        auto sys = TwoQuadrics();
+        ZD zd(sys);
+        zd.DefaultSetup();
+        zd.Solve();
 
-    // restore the module's hermeticity sentinel and the cwd before asserting
-#ifdef _WIN32
-    _putenv_s("BERTINI_RECORDS_DIR", "none");
-#else
-    setenv("BERTINI_RECORDS_DIR", "none", 1);
-#endif
-    fs::current_path(old_cwd);
+        // restore the module's hermeticity sentinel and the cwd before asserting
+        records_off_again.Restore();
+        in_sandbox.Restore();
 
-    BOOST_CHECK(zd.Records() == nullptr);
-    BOOST_CHECK(zd.RecordsRunId().empty());
+        BOOST_CHECK(zd.Records() == nullptr);
+        BOOST_CHECK(zd.RecordsRunId().empty());
+    }
     BOOST_CHECK(fs::is_empty(sandbox));
 }
 

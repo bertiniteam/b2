@@ -39,6 +39,13 @@ definitions its targets carry; no test source says it either.
 #include <string>
 
 #include "bertini2/logging.hpp"
+#include "test/utility/scratch_dir.hpp"
+
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -108,3 +115,45 @@ struct RecordsOffInTests
 };
 
 BOOST_TEST_GLOBAL_FIXTURE(RecordsOffInTests);
+
+namespace {
+
+/// The scratch directory's path for this process, whether or not it exists yet.
+std::filesystem::path ScratchPath()
+{
+#ifdef _WIN32
+    auto const pid = _getpid();
+#else
+    auto const pid = getpid();
+#endif
+    return std::filesystem::temp_directory_path() / ("b2_tests_" + std::to_string(pid));
+}
+
+} // namespace
+
+std::filesystem::path bertini::test::ScratchRoot()
+{
+    static std::filesystem::path const root = [] {
+        auto const path = ScratchPath();
+        std::filesystem::remove_all(path);   // a directory left by an earlier process with this pid
+        std::filesystem::create_directories(path);
+        return path;
+    }();
+    return root;
+}
+
+/// Removes this process's scratch directory when its tests end (see scratch_dir.hpp).
+struct RemoveScratchAtExit
+{
+    /// Nothing to set up: the directory is made on first use.
+    RemoveScratchAtExit() = default;
+
+    /// Remove the directory, if a test made it; a file still open (on Windows) leaves it be.
+    ~RemoveScratchAtExit()
+    {
+        std::error_code ignored;
+        std::filesystem::remove_all(ScratchPath(), ignored);
+    }
+};
+
+BOOST_TEST_GLOBAL_FIXTURE(RemoveScratchAtExit);

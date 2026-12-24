@@ -45,6 +45,8 @@ prototype's cross-impl test reads, and READS one the prototype writes when prese
 #include "bertini2/detail/sha256.hpp"
 #include "bertini2/io/json_writer.hpp"
 
+#include "test/utility/scratch_dir.hpp"
+
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -67,7 +69,7 @@ namespace {
 
 fs::path FreshDir(std::string const& name)
 {
-    auto path = fs::temp_directory_path() / ("b2_outdir_test_" + name);
+    auto path = bertini::test::ScratchRoot() / ("b2_outdir_test_" + name);
     fs::remove_all(path);
     return path;
 }
@@ -317,8 +319,8 @@ BOOST_AUTO_TEST_CASE(a_relative_directory_is_one_session_from_its_first_solve)
     // absolute path: the first solve of every process got a session file to itself.
     auto const cwd = FreshDir("relative_cwd");
     fs::create_directories(cwd);
-    auto const restore = fs::current_path();
-    fs::current_path(cwd);
+    bertini::test::ScopedCurrentPath in_cwd(cwd);
+    auto const restore = in_cwd.Previous();
 
     OutputDirectory::Shared("relative_records")->Append({{"kind", "probe"}, {"n", 1}});
     OutputDirectory::Shared("relative_records")->Append({{"kind", "probe"}, {"n", 2}});
@@ -327,7 +329,7 @@ BOOST_AUTO_TEST_CASE(a_relative_directory_is_one_session_from_its_first_solve)
 
     // the instance keeps its absolute path: a later chdir does not move its writes
     auto const held = OutputDirectory::Shared("relative_records");
-    fs::current_path(restore);
+    in_cwd.Restore();
     held->Append({{"kind", "probe"}, {"n", 3}});
     BOOST_CHECK_EQUAL(OutputDirectory::Shared(cwd / "relative_records").get(), held.get());
     BOOST_CHECK_EQUAL(held->Scan().size(), 3u);
@@ -363,12 +365,12 @@ BOOST_AUTO_TEST_CASE(many_directories_hold_no_idle_file_handles)
 
     // and each directory still got exactly its own records
     {
-        auto const out = OutputDirectory::Shared(fs::temp_directory_path() / "b2_outdir_test_many_dirs_7");
+        auto const out = OutputDirectory::Shared(bertini::test::ScratchRoot() / "b2_outdir_test_many_dirs_7");
         BOOST_CHECK_EQUAL(out->Scan().size(), 1u);
         BOOST_CHECK_EQUAL(out->ResultsOf(run).size(), 2u);
     }
     for (int i = 0; i < dirs; ++i)
-        fs::remove_all(fs::temp_directory_path() / ("b2_outdir_test_many_dirs_" + std::to_string(i)));
+        fs::remove_all(bertini::test::ScratchRoot() / ("b2_outdir_test_many_dirs_" + std::to_string(i)));
 }
 
 BOOST_AUTO_TEST_CASE(a_finished_directory_can_be_deleted_while_the_process_lives)

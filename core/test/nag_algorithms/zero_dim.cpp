@@ -42,6 +42,7 @@
 #include <random>
 #include <set>
 #include <typeindex>
+#include "test/utility/scratch_dir.hpp"
 
 // This file's helpers and tests, in a namespace of their own so that test files can share a
 // translation unit (unity batches, ADR-0106).
@@ -2046,7 +2047,7 @@ namespace {
 // A records directory of its own for each test here, emptied first so a rerun starts clean.
 std::filesystem::path FreshCrossingRecords(std::string const& name)
 {
-    auto path = std::filesystem::temp_directory_path() / ("b2_crossing_records_" + name);
+    auto path = bertini::test::ScratchRoot() / ("b2_crossing_records_" + name);
     std::filesystem::remove_all(path);
     return path;
 }
