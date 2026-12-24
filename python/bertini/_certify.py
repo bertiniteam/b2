@@ -271,6 +271,17 @@ def _reality(system, box, enclosure, in_double=False):
 _DOUBLE_DIGITS = 16
 
 
+def _refine(system, start, tolerance, max_newton_iterations, time):
+    """Newton-refine ``start`` (complex128 or ``complex_mp``, as ``time`` is); the point and the last step.
+
+    The native refinement, never recorded: these are steps inside a certification, not runs of
+    their own.
+    """
+    refined, _code, last_step, *_ = _pybertini.newton_refine(system, start, float(tolerance),
+                                                              int(max_newton_iterations), time)
+    return refined, last_step
+
+
 def _certify_in_double(system, point, digits, max_newton_iterations):
     """A certificate reached in double precision arithmetic, or ``None`` when double precision does not decide.
 
@@ -284,13 +295,12 @@ def _certify_in_double(system, point, digits, max_newton_iterations):
     precision is tried next.
     """
     from bertini import interval
-    from bertini._pybertini import newton_refine_in_double
 
     start = _np.array([complex(entry) for entry in point], dtype=_np.complex128)
     if not _np.all(_np.isfinite(start)):
         return None                     # a coordinate no double holds
 
-    refined, _, last_step, _ = newton_refine_in_double(system, start, 10.0 ** -(_DOUBLE_DIGITS - 4), int(max_newton_iterations))
+    refined, last_step = _refine(system, start, 10.0 ** -(_DOUBLE_DIGITS - 4), max_newton_iterations, complex(0))
     refined = _np.asarray(refined).reshape(-1)
     if not _np.all(_np.isfinite(refined)):
         return None
@@ -322,7 +332,6 @@ def _require_precision(value, name):
 def _certify_one(system, point, initial_precision, max_precision, max_newton_iterations):
     import bertini
     from bertini import interval
-    from bertini._refine import newton_refine
 
     initial_precision = _require_precision(initial_precision, "initial_precision")
     max_precision = _require_precision(max_precision, "max_precision")
@@ -360,8 +369,8 @@ def _certify_one(system, point, initial_precision, max_precision, max_newton_ite
         while True:
             bertini.default_precision(digits)
             current = _at_precision(current, digits)
-            refined, _, last_step, _ = newton_refine(system, current, tolerance=10.0 ** -(digits - 4),
-                                                     max_iterations=max_newton_iterations)
+            refined, last_step = _refine(system, current, 10.0 ** -(digits - 4), max_newton_iterations,
+                                         _complex_mp(0))
             refined = _at_precision(refined, digits)
             exponent = _box_radius_exponent(refined, float(last_step), digits)
             box = interval.box(refined, f"1e{exponent}")

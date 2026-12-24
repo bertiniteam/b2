@@ -49,6 +49,7 @@ the historical API unchanged.
 #include <tuple>
 
 #include "bertini2/mpfr_complex.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/mpfr_extensions.hpp"
 #include "bertini2/interval_mp.hpp"
 #include "bertini2/interval_dbl.hpp"
@@ -564,7 +565,7 @@ namespace bertini {
         /// functions that may jump inside the box.
         ///
         /// \param mem the memory the program was evaluated against.
-        /// \throws std::logic_error if \p mem holds no outputs of an evaluation over intervals at
+        /// \throws InvalidOperation if \p mem holds no outputs of an evaluation over intervals at
         ///     the boxes and the precision now set (it was never evaluated over intervals, or a box
         ///     or the precision changed since): there is then nothing to report, and "no" would be
         ///     a wrong answer to a question asked for safety.  An evaluation at a point, in double
@@ -863,7 +864,7 @@ namespace bertini {
 
         /// \brief Whether the evaluation over intervals whose outputs are in memory met a branch cut
         /// (SLPProgram::IntervalEvaluationMetBranchCut).
-        /// \throws std::logic_error if memory holds no outputs of an evaluation over intervals at
+        /// \throws InvalidOperation if memory holds no outputs of an evaluation over intervals at
         ///     the boxes and the precision now set.
         bool IntervalEvaluationMetBranchCut() const { return program_->IntervalEvaluationMetBranchCut(memory_); }
 
@@ -1137,7 +1138,7 @@ namespace bertini {
             }
 
             if (!this->HavePathVariable())
-                throw std::runtime_error("calling Eval with path variable, but this StraightLineProgram doesn't have one.");
+                throw InvalidOperation("calling Eval with path variable, but this StraightLineProgram doesn't have one.");
             // then actually copy the path variable into where it goes in memory
 
             if constexpr (IsInterval<ComplexT>::value)

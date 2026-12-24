@@ -20,6 +20,7 @@
 // additional terms in the b2/licenses/ directory.
 
 #include "bertini2/system/straight_line_program.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/system/system.hpp"
 #include "bertini2/system/blocks/polynomial_block.hpp"
 
@@ -59,7 +60,7 @@ namespace bertini{
         case Assign: return "Assign";
         case IntPower: return "IntPower";
         }
-        throw std::runtime_error("unrecognized operation in OpcodeToString");
+        throw InternalError("unrecognized operation in OpcodeToString");
     }
 
 
@@ -77,7 +78,7 @@ namespace bertini{
             case Kind::Pi:       return complex_dbl(boost::math::constants::pi<double>(), 0);
             case Kind::E:        return complex_dbl(exp(1.0), 0.0);
         }
-        throw std::runtime_error("unrecognized ConstantRecipe kind in Produce<complex_dbl>");
+        throw InternalError("unrecognized ConstantRecipe kind in Produce<complex_dbl>");
     }
 
     template<>
@@ -90,7 +91,7 @@ namespace bertini{
             case Kind::Pi:       return complex_mp(boost::math::constants::pi<real_mp>());
             case Kind::E:        return complex_mp(real_mp(exp(real_mp(1))));
         }
-        throw std::runtime_error("unrecognized ConstantRecipe kind in Produce<complex_mp>");
+        throw InternalError("unrecognized ConstantRecipe kind in Produce<complex_mp>");
     }
 
     // Real companion of Produce (ADR-0034): the real value of a constant whose slot was inferred
@@ -105,7 +106,7 @@ namespace bertini{
             case Kind::Pi:       return boost::math::constants::pi<double>();
             case Kind::E:        return exp(1.0);
         }
-        throw std::runtime_error("unrecognized ConstantRecipe kind in ProduceReal<real_dbl>");
+        throw InternalError("unrecognized ConstantRecipe kind in ProduceReal<real_dbl>");
     }
 
     template<>
@@ -117,7 +118,7 @@ namespace bertini{
             case Kind::Pi:       return boost::math::constants::pi<real_mp>();
             case Kind::E:        return real_mp(exp(real_mp(1)));
         }
-        throw std::runtime_error("unrecognized ConstantRecipe kind in ProduceReal<real_mp>");
+        throw InternalError("unrecognized ConstantRecipe kind in ProduceReal<real_mp>");
     }
 
     // The interval forms ENCLOSE the constant rather than round it.  An integer is a point.  A
@@ -143,7 +144,7 @@ namespace bertini{
             case Kind::Pi:       return complex_iv_mp(PiInterval(digits));
             case Kind::E:        return complex_iv_mp(EInterval(digits));
         }
-        throw std::runtime_error("unrecognized ConstantRecipe kind in Produce<complex_iv_mp>");
+        throw InternalError("unrecognized ConstantRecipe kind in Produce<complex_iv_mp>");
     }
 
     template<>
@@ -164,7 +165,7 @@ namespace bertini{
             case Kind::Pi:       return PiInterval(digits);
             case Kind::E:        return EInterval(digits);
         }
-        throw std::runtime_error("unrecognized ConstantRecipe kind in ProduceReal<real_iv_mp>");
+        throw InternalError("unrecognized ConstantRecipe kind in ProduceReal<real_iv_mp>");
     }
 
 
@@ -487,7 +488,7 @@ namespace bertini{
         if constexpr (is_mp)
         {
             if (Precision(cplx[0])!=mem.precision_)
-                throw std::runtime_error("memory and SLP are out-of-sync WRT precision");
+                throw InternalError("memory and SLP are out-of-sync WRT precision");
         }
 #endif
 
@@ -527,7 +528,7 @@ namespace bertini{
 
         const size_t loop_start = frozen_valid ? first_live_instruction_ : 0;
 
-        // Branch cuts, for an evaluation over intervals (ADR-0088, #575).  Over a box that meets
+        // Branch cuts, for an evaluation over intervals (ADR-0094, #575).  Over a box that meets
         // the cut of a logarithm, a square root, a power or an inverse trigonometric function, the
         // enclosure is a finite box holding both sides of the cut, and the enclosure of the
         // derivative is that of the function continued across it: nothing in the numbers says the
@@ -621,7 +622,7 @@ namespace bertini{
         // with an exponent that is not an integer.  A program with one, among its constants
         // included, is not evaluated over them (HasTranscendentalOperation says which programs).
         auto no_double_interval_form = [](const char* operation){
-            throw std::runtime_error(std::string("the straight-line program applies ") + operation
+            throw UnsuitableSystem(std::string("the straight-line program applies ") + operation
                 + ", which the double interval types do not have; evaluate over the multiprecision intervals (complex_iv_mp)");
         };
         (void)no_double_interval_form;
@@ -631,6 +632,27 @@ namespace bertini{
             //binary: by 4
 
             const size_t opw = instructions_[ii];                        // opcode + packed bank bits
+
+            // In double, the arithmetic of a polynomial system takes this short path: Add, Subtract,
+            // Multiply, Assign and Negate with every operand and the result in the complex bank (no bank
+            // bits set, so the word is the bare opcode).  The arithmetic is the general switch's, so the
+            // values are the same bit for bit; the short path only keeps the transcendental functions and
+            // the real-bank variants out of the loop the common instructions run in, which takes about a
+            // third off an evaluation in double.
+            if constexpr (std::is_same<NumT,complex_dbl>::value)
+            {
+                const size_t* const w = instructions_.data() + ii;
+                switch (opw)
+                {
+                    case Add:      cplx[w[3]] = cplx[w[1]] + cplx[w[2]]; ii += 4; continue;
+                    case Subtract: cplx[w[3]] = cplx[w[1]] - cplx[w[2]]; ii += 4; continue;
+                    case Multiply: cplx[w[3]] = cplx[w[1]] * cplx[w[2]]; ii += 4; continue;
+                    case Assign:   cplx[w[2]] = cplx[w[1]];              ii += 3; continue;
+                    case Negate:   cplx[w[2]] = -cplx[w[1]];             ii += 3; continue;
+                    default: break;
+                }
+            }
+
             const Operation op = static_cast<Operation>(opw & kOpcodeMask);
             const bool r0 = opw & kArg0Real;   // first operand in real bank
             const bool r1 = opw & kArg1Real;   // second operand in real bank (binary, non-IntPower)
@@ -790,7 +812,7 @@ namespace bertini{
     }
 
     // The live segment only: an operation in the frozen prologue acts on constants, and a constant
-    // is one value on whichever branch it is.  See ADR-0088 for why the certificate needs this.
+    // is one value on whichever branch it is.  See ADR-0094 for why the certificate needs this.
     bool SLPProgram::HasBranchCutOperation() const
     {
         return TapeHasOperationIn(instructions_, first_live_instruction_, Power | Log | Sqrt | Asin | Acos | Atan);
@@ -799,7 +821,7 @@ namespace bertini{
     bool SLPProgram::IntervalEvaluationMetBranchCut(SLPMemory const& mem) const
     {
         if (!mem.Evaluated<complex_iv_mp>())
-            throw std::logic_error("SLPProgram::IntervalEvaluationMetBranchCut asked of a program that has not been "
+            throw InvalidOperation("SLPProgram::IntervalEvaluationMetBranchCut asked of a program that has not been "
                                    "evaluated over intervals at the values now set");
         return mem.met_branch_cut_;
     }
@@ -1193,7 +1215,7 @@ namespace bertini{
         // reaching this Visit means a function references a variable that is not in the system's
         // variable ordering.  That is unsupported: to bake a constant into a function, build it with
         // a literal (Complex / Integer / Rational), not a variable removed from the ordering.
-        throw std::runtime_error("SLP compile: a function references the variable '" + n.name() +
+        throw InvalidOperation("SLP compile: a function references the variable '" + n.name() +
             "', which is not in the system's variable ordering");
     }
 
@@ -1230,7 +1252,7 @@ namespace bertini{
 
 
     void SLPCompiler::Visit(node::Differential const& /*n*/){
-        throw std::runtime_error("unimplemented visit to node of type Differential");
+        throw NotSupported("unimplemented visit to node of type Differential");
     }
 
 

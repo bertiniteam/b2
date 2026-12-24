@@ -33,12 +33,15 @@ serialization for Eigen vectors and arbitrary-precision types.
 
 #include <deque>
 #include <limits>
+#include <string>
 
 #include "bertini2/num_traits.hpp"
 #include "bertini2/eigen_extensions.hpp"   // defines Vec<T> and sets up Eigen serialization plugin
 #include "bertini2/mpfr_extensions.hpp"    // Boost.Serialization for real_mp, mpc_complex
 #include "bertini2/common/config.hpp"      // SuccessCode (needs Vec<T> and <deque> first)
 
+#include <boost/serialization/deque.hpp>
+#include <boost/serialization/string.hpp>
 #include <boost/serialization/vector.hpp>
 
 namespace bertini {
@@ -136,12 +139,16 @@ struct FullPathResult
     unsigned      num_successful_steps           = 0;  ///< Successful predictor-corrector steps over the whole path.
     unsigned      num_failed_steps               = 0;  ///< Failed predictor-corrector steps over the whole path.
     Vec<ComplexT> latest_path_point;  ///< The last point the tracker reached on a path that did not succeed; empty otherwise.
+    SampCont<ComplexT> endgame_samples;       ///< The endgame's last samples of the approach, oldest first; empty when the path never reached the endgame.
+    TimeCont<ComplexT> endgame_sample_times;  ///< The time of each of endgame_samples.
     double        wall_clock_limit_seconds       = 0;  ///< The per-path wall-clock budget in force when the path ran, seconds; 0 = none.
 
     // the endgame-boundary crossing verdict.  Unlike everything above it, this is not known when
     // the path finishes -- whether a path crossed another is only decidable once every path has
     // reached the boundary -- so the manager writes it afterwards and the path is reported again.
     bool          crossing_unresolved            = false;  ///< Whether a crossing involving this path was detected at the endgame boundary and never resolved, so its endpoint cannot be vouched for.
+
+    std::string   error_message;  ///< The message of the numerical error that ended this path; empty unless a success code is NumericalError.
 
     /// \cond PATH_RESULT_SERIALIZATION
     template<class Archive>
@@ -171,8 +178,37 @@ struct FullPathResult
         ar & num_successful_steps;
         ar & num_failed_steps;
         ar & latest_path_point;
+        ar & endgame_samples;
+        ar & endgame_sample_times;
         ar & wall_clock_limit_seconds;
         ar & crossing_unresolved;
+        ar & error_message;
+    }
+    /// \endcond
+};
+
+/**
+\brief What a worker rank sends back for one task: the result, or why there is none.
+
+A task has no result when an error that is not numerical stopped the rank's work (ADR-0092).
+\tparam ResultT The result type.
+*/
+template<typename ResultT>
+struct TaskOutcome
+{
+    bool        has_result = false;    ///< Whether `result` holds the task's result.
+    ResultT     result;                ///< The result, when there is one.
+    std::size_t error_path_index = 0;  ///< The path the rank's error happened on, when there is no result.
+    std::string error;                 ///< The rank's error message, when there is no result.
+
+    /// \cond PATH_RESULT_SERIALIZATION
+    template<class Archive>
+    void serialize(Archive& ar, unsigned const)
+    {
+        ar & has_result;
+        ar & result;
+        ar & error_path_index;
+        ar & error;
     }
     /// \endcond
 };

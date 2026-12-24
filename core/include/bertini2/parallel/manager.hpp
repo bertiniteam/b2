@@ -48,13 +48,26 @@ via Phase2Task<ComplexT>::sentinel().
 
 #include "bertini2/parallel/mpi_include.hpp"
 
+#include <exception>
 #include <functional>
 #include <limits>
 #include <map>
 #include <queue>
+#include <string>
 
 namespace bertini {
 namespace parallel {
+
+
+/// \brief What stopped a round of distributed work, as the manager knows it.
+struct RoundError
+{
+    std::exception_ptr local;            ///< The exception, if it was thrown on the manager itself.
+    std::size_t        path_index = 0;   ///< The path a worker rank's error happened on.
+    int                rank = 0;         ///< The worker rank it happened on.
+    std::string        message;          ///< The worker rank's message.
+    bool               happened = false; ///< Whether there was an error at all.
+};
 
 
 /**
@@ -63,11 +76,16 @@ namespace parallel {
 \param comm     MPI communicator (WorldComm()).
 \param tasks    Queue of TaskT items to distribute; consumed by this call.
 \param store_fn Called on rank 0 with each received ResultT.
+\return The round's error, if it had one.
+
+An error on a worker rank, or from store_fn, ends the round early (ADR-0092): no further task is
+sent, the tasks already sent are waited for and their results stored, and the workers are released.
+Of several errors, one from store_fn is returned first, then the one on the lowest path index.
 
 All worker ranks must simultaneously be running RunWorkerLoop<TaskT, ResultT>().
 */
 template<typename TaskT, typename ResultT>
-void RunManagerLoop(
+RoundError RunManagerLoop(
     MPI_Comm comm,
     std::queue<TaskT>& tasks,
     std::function<void(ResultT const&)> store_fn)
@@ -75,8 +93,9 @@ void RunManagerLoop(
     int world_size = 0;
     MPI_Comm_size(comm, &world_size);
     const int num_workers = world_size - 1;
+    RoundError round_error;
     if (num_workers <= 0)
-        return;
+        return round_error;
 
     TaskT sentinel_value = detail::make_sentinel(TaskT{});
 
@@ -116,11 +135,29 @@ void RunManagerLoop(
     // once the queue is empty and its last outstanding task has come back.
     while (active_workers > 0)
     {
-        ResultT result;
-        int worker = mpi_recv_serialized_any(comm, TAG_RESULT, result);
-
-        store_fn(result);
+        TaskOutcome<ResultT> outcome;
+        int worker = mpi_recv_serialized_any(comm, TAG_RESULT, outcome);
         --outstanding[worker];
+
+        if (outcome.has_result)
+        {
+            try { store_fn(outcome.result); }
+            catch (...)
+            {
+                if (!round_error.local)
+                    round_error.local = std::current_exception();
+                round_error.happened = true;
+            }
+        }
+        else if (round_error.message.empty() || outcome.error_path_index < round_error.path_index)
+        {
+            round_error.path_index = outcome.error_path_index;
+            round_error.rank = worker;
+            round_error.message = outcome.error;
+            round_error.happened = true;
+        }
+        if (round_error.happened)
+            tasks = std::queue<TaskT>{};    // send nothing more
 
         if (!tasks.empty())
         {
@@ -134,6 +171,7 @@ void RunManagerLoop(
             --active_workers;
         }
     }
+    return round_error;
 }
 
 } // namespace parallel

@@ -38,6 +38,7 @@
 
 
 #include "bertini2/detail/typelist.hpp"
+#include "bertini2/common/error.hpp"
 
 #include "bertini2/io/parsing/settings_parsers/tracking.hpp"
 #include "bertini2/io/parsing/settings_parsers/endgames.hpp"
@@ -78,7 +79,7 @@ namespace bertini {
                         remaining = remaining.substr(0, 60) + "...";
                     if (remaining.empty())
                         remaining = "<end of input>";
-                    throw std::runtime_error(
+                    throw ParseError(
                         std::string("[config] parser did not consume entire input; "
                         "unparsed remainder: \"") + remaining + "\"");
                 }

@@ -28,6 +28,7 @@
 #pragma once
 
 #include "bertini2/num_traits.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/eigen_extensions.hpp"   // bertini::IsDistinct (issues #302, #304)
 #include "bertini2/linalg/singular_values.hpp"
 
@@ -50,9 +51,11 @@
 #include "bertini2/records/config_encoding.hpp"
 #include "bertini2/io/classic_writer.hpp"
 #include "bertini2/io/json_writer.hpp"
+#include <set>
 #include <algorithm>
 #include <chrono>
 
+#include "bertini2/common/numerical_error.hpp"
 #include "bertini2/common/stop_request.hpp"
 #include <cstdlib>
 #include <limits>
@@ -200,6 +203,14 @@ struct SolutionMetaData
     /// real segment to the target.
     Vec<ComplexT> latest_path_point;
 
+    /// The endgame's last samples of the path on its way to the target, and the times they were
+    /// taken at, oldest first, for every path that reached the endgame, converged or not.  Each
+    /// is at the precision it was computed in, in the solver's internal coordinates.  They are the
+    /// approach itself -- the Cauchy endgame's are the points where its circles start, not the
+    /// circles -- and cannot be recomputed from the endpoint.
+    SampCont<ComplexT> endgame_samples;
+    TimeCont<ComplexT> endgame_sample_times;   ///< The time of each of endgame_samples.
+
     ///// things computed in pre-endgame only
     SuccessCode pre_endgame_success_code = SuccessCode::NeverStarted;     ///< Success code of the pre-endgame track.
 
@@ -256,6 +267,8 @@ struct SolutionMetaData
     // Load-bearing for the regeneration cascade, which must identify and discard nonsolutions.
     bool is_nonsolution = false;  ///< Whether this finite, successful endpoint is not a solution of the actual target system (an extraneous root from squaring up an over-determined system).
 
+    std::string error_message;  ///< The message of the numerical error that ended this path; empty unless a success code is NumericalError.
+
     /// \brief Equality comparison over the identity fields (path_time_seconds is excluded).
     bool operator==(const SolutionMetaData<ComplexT> & other){
         bool result =
@@ -282,12 +295,15 @@ struct SolutionMetaData
              && this->is_singular == other.is_singular
              && this->is_nonsolution == other.is_nonsolution
              && this->crossing_unresolved == other.crossing_unresolved
+             && this->error_message == other.error_message
              && this->num_successful_steps == other.num_successful_steps
              && this->num_failed_steps == other.num_failed_steps
              && this->wall_clock_limit_seconds == other.wall_clock_limit_seconds
              && this->singular_values.size() == other.singular_values.size()
              && (this->singular_values.size() == 0
                  || (this->singular_values.array() == other.singular_values.array()).all())
+             && this->endgame_samples == other.endgame_samples
+             && this->endgame_sample_times == other.endgame_sample_times
              && this->latest_path_point.size() == other.latest_path_point.size()
              && (this->latest_path_point.size() == 0
                  || (this->latest_path_point.array() == other.latest_path_point.array()).all())
@@ -311,6 +327,9 @@ std::ostream& operator<<(std::ostream & out, const SolutionMetaData<NumT> & meta
     out << "num_failed_steps = " << meta.num_failed_steps << std::endl;
     out << "wall_clock_limit_seconds = " << meta.wall_clock_limit_seconds << std::endl;
     out << "latest_path_point = " << meta.latest_path_point.transpose() << std::endl;
+    for (std::size_t ii = 0; ii < meta.endgame_samples.size(); ++ii)
+        out << "endgame sample at " << meta.endgame_sample_times[ii] << " = "
+            << meta.endgame_samples[ii].transpose() << std::endl;
 
     out << "pre_endgame_success_code = " << meta.pre_endgame_success_code << std::endl;
 
@@ -334,6 +353,7 @@ std::ostream& operator<<(std::ostream & out, const SolutionMetaData<NumT> & meta
     out << "is_singular = " << meta.is_singular << std::endl;
     out << "is_nonsolution = " << meta.is_nonsolution << std::endl;
     out << "crossing_unresolved = " << meta.crossing_unresolved << std::endl;
+    out << "error_message = " << meta.error_message << std::endl;
 
     return out;
 }
@@ -444,7 +464,8 @@ struct SolveReport
     unsigned long long num_singular = 0;         ///< finite solutions flagged singular (multiple / ill-conditioned)
     unsigned long long num_real = 0;             ///< finite solutions flagged real
     unsigned long long num_nonsolutions = 0;     ///< finite endpoints that are NOT solutions of the target (nonsolutions of an over-determined, squared-up system)
-    std::map<SuccessCode, unsigned long long> failures_by_reason; ///< histogram of the failed paths' SuccessCodes
+    std::map<SuccessCode, unsigned long long> failures_by_reason; ///< histogram of the failed paths' SuccessCodes: the endgame's, or the pre-endgame track's for a path that never reached its endgame
+    std::map<std::string, unsigned long long> numerical_errors;   ///< messages of the numerical errors that ended paths, each with how many paths it ended
     double max_condition_number = 0;             ///< largest condition number among finite solutions
     unsigned max_precision_used = 0;             ///< highest working precision any path needed (digits)
     MidpathCheckReport midpath;                  ///< the path-crossing check outcome
@@ -497,7 +518,10 @@ SolveReport SummarizeSolve(std::vector<SolutionMetaData<ComplexT>> const& metada
         else if (m.endgame_success_code != SuccessCode::Success)   // neither a solution nor a clean divergence
         {
             ++r.num_failed;
-            ++r.failures_by_reason[m.endgame_success_code];
+            ++r.failures_by_reason[m.endgame_success_code == SuccessCode::NeverStarted ? m.pre_endgame_success_code
+                                                                                       : m.endgame_success_code];
+            if (!m.error_message.empty())
+                ++r.numerical_errors[m.error_message];
         }
     }
     r.num_finite_solutions = static_cast<unsigned long long>(finite_distinct + 0.5);
@@ -523,7 +547,10 @@ std::ostream& operator<<(std::ostream & out, const SolveReport & r)
             first = false;
         }
     }
-    out << "\n  ----\n";
+    out << "\n";
+    for (auto const& kv : r.numerical_errors)
+        out << "    numerical error   " << kv.second << " x " << kv.first << "\n";
+    out << "  ----\n";
     out << "  singular solutions  " << r.num_singular << "\n";
     out << "  real solutions      " << r.num_real << "\n";
     if (r.num_nonsolutions)
@@ -772,8 +799,20 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             }
 
 #ifdef BERTINI2_HAVE_MPI
+            /// \brief What the manager tells the workers after each round of paths.
+            enum class AfterRound : int
+            {
+                Done = 0,      ///< The tracking is over.
+                AnotherRound,  ///< Crossed paths are tracked again, with escalated settings.
+                Failed,        ///< An error stopped the solve; its message follows, and every rank throws.
+            };
+
             /**
             \brief Manager-worker parallel solve using plain C MPI.
+
+            If an error that is not numerical happens on any rank, every rank throws: the rank it
+            happened on throws the error itself, the others a bertini::Error with its message, the
+            rank and the path.  Rank 0 keeps the paths that finished (ADR-0092).
 
             All ranks must have already constructed an identical ZeroDim from the same input.
             Rank 0 acts as manager; ranks 1..P-1 are workers.
@@ -786,6 +825,14 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             void RunParallel(MPI_Comm comm)
             {
+                int num_ranks = 1;
+                MPI_Comm_size(comm, &num_ranks);
+                if (num_ranks == 1)
+                {
+                    Solve();    // no workers to send paths to
+                    return;
+                }
+
                 using Result = parallel::FullPathResult<BaseComplexT>;
                 using Task   = parallel::StartPointTask<BaseComplexT>;
 
@@ -834,53 +881,89 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // so it rides the same demand-driven worker pool (no idle-manager bottleneck).
                 if (parallel::IsManager())
                 {
-                    // Rank 0 computes every start point once, authoritatively, and ships each to the
-                    // worker that tracks it.  Cached so re-track rounds reuse the identical points.
-                    std::vector<Vec<BaseComplexT>> start_points(num_start_points_);
-                    for (decltype(num_start_points_) ii{0}; ii < num_start_points_; ++ii)
-                        start_points[ii] = ComputeStartPoint(static_cast<SolnIndT>(ii));
-
+                    // The workers are in a round from here on, waiting for this rank.  So an error
+                    // here is noted, the round is still run (with nothing to do) to release them, and
+                    // every rank throws at the end (ADR-0092).
+                    parallel::RoundError error;
+                    auto note_error_here = [&error]()
+                    {
+                        if (!error.happened)
+                        {
+                            error.local = std::current_exception();
+                            error.happened = true;
+                        }
+                    };
                     auto run_round = [&](std::queue<Task>& q)
                     {
-                        parallel::RunManagerLoop<Task, Result>(comm, q,
+                        auto const round_error = parallel::RunManagerLoop<Task, Result>(comm, q,
                             [this](Result const& r){ StoreFullPathResult(r); });
+                        if (!error.happened)
+                            error = round_error;
                     };
 
-                    // the records seam (ADR-0046): the manager is the sole writer; recall what
-                    // is already recorded and dispatch only the rest
-                    MaybeAttachAmbientRecords();
+                    std::vector<Vec<BaseComplexT>> start_points(num_start_points_);
                     std::vector<SolnIndT> indices_to_run;
-                    for (decltype(num_start_points_) ii{0}; ii < num_start_points_; ++ii)
-                        indices_to_run.push_back(static_cast<SolnIndT>(ii));
-                    if (records_)
-                    {
-                        EnsureRunRecorded();
-                        indices_to_run = RecallRecordedPaths(indices_to_run);
-                    }
-
                     std::queue<Task> queue;
-                    for (auto idx : indices_to_run)
-                        queue.push(Task{ idx, start_points[idx] });
+                    try
+                    {
+                        // Rank 0 computes every start point once, authoritatively, and ships each to the
+                        // worker that tracks it.  Cached so re-track rounds reuse the identical points.
+                        for (decltype(num_start_points_) ii{0}; ii < num_start_points_; ++ii)
+                            start_points[ii] = ComputeStartPoint(static_cast<SolnIndT>(ii));
+
+                        // the records seam (ADR-0046): the manager is the sole writer; recall what
+                        // is already recorded and dispatch only the rest
+                        MaybeAttachAmbientRecords();
+                        for (decltype(num_start_points_) ii{0}; ii < num_start_points_; ++ii)
+                            indices_to_run.push_back(static_cast<SolnIndT>(ii));
+                        if (records_)
+                        {
+                            EnsureRunRecorded(start_points);
+                            indices_to_run = RecallRecordedPaths(indices_to_run);
+                        }
+                        KeepOnlyRequestedPaths(indices_to_run);
+
+                        for (auto idx : indices_to_run)
+                            queue.push(Task{ idx, start_points[idx] });
+                    }
+                    catch (...)
+                    {
+                        note_error_here();
+                        queue = std::queue<Task>{};
+                    }
                     run_round(queue);
 
                     // Midpath/crossing check on the collected boundary points, then bounded parallel
                     // resolve rounds.  A continue/stop flag is broadcast to the workers each round so
-                    // they know whether to run again (and escalate their settings first).
-                    auto passed = midpath_.Check(solutions_at_endgame_boundary_, StartSystem());
+                    // they know whether to run again (and escalate their settings first), or to throw.
+                    // The check compares paths with each other, so it needs all of them.
+                    bool passed = true;
                     midpath_report_ = MidpathCheckReport{};
-                    midpath_report_.passed = passed;
-                    for (auto const& v : midpath_.GetCrossedPaths())
-                        midpath_report_.crossed_path_indices.push_back(v.index());
-                    midpath_report_.num_crossings_detected =
-                        static_cast<unsigned>(midpath_report_.crossed_path_indices.size());
+                    try
+                    {
+                        if (!error.happened && paths_to_track_.empty())
+                        {
+                            passed = midpath_.Check(solutions_at_endgame_boundary_, StartSystem());
+                            midpath_report_.passed = passed;
+                            for (auto const& v : midpath_.GetCrossedPaths())
+                                midpath_report_.crossed_path_indices.push_back(v.index());
+                            midpath_report_.num_crossings_detected =
+                                static_cast<unsigned>(midpath_report_.crossed_path_indices.size());
+                        }
+                    }
+                    catch (...) { note_error_here(); }
 
                     const auto max_attempts = this->template Get<ZeroDimConf>().max_num_crossed_path_resolve_attempts;
                     unsigned num_resolve_attempts = 0;
                     while (true)
                     {
-                        int keep_going = (!passed && num_resolve_attempts < max_attempts) ? 1 : 0;
-                        MPI_Bcast(&keep_going, 1, MPI_INT, 0, comm);
-                        if (!keep_going)
+                        auto what_next = (!passed && num_resolve_attempts < max_attempts) ? AfterRound::AnotherRound
+                                                                                          : AfterRound::Done;
+                        if (error.happened)
+                            what_next = AfterRound::Failed;
+                        int what_next_as_int = static_cast<int>(what_next);
+                        MPI_Bcast(&what_next_as_int, 1, MPI_INT, 0, comm);
+                        if (what_next != AfterRound::AnotherRound)
                             break;
 
                         std::queue<Task> redo;
@@ -892,13 +975,36 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                             }
                         run_round(redo);
 
-                        passed = midpath_.Check(solutions_at_endgame_boundary_, StartSystem());
+                        try
+                        {
+                            if (!error.happened)
+                                passed = midpath_.Check(solutions_at_endgame_boundary_, StartSystem());
+                        }
+                        catch (...) { note_error_here(); }
                         ++num_resolve_attempts;
                     }
+
+                    TallyStoppedSolve(indices_to_run, error.happened);
+                    if (error.happened)
+                    {
+                        std::string message = error.local
+                            ? "the solve was stopped by an error on rank 0: " + ErrorMessage(error.local)
+                            : "the solve was stopped by an error on path " + std::to_string(error.path_index)
+                              + ", tracked by rank " + std::to_string(error.rank) + ": " + error.message;
+                        parallel::mpi_broadcast_string(comm, message, 0);
+                        KeepFinishedPaths();
+                        if (error.local)
+                            std::rethrow_exception(error.local);
+                        throw Error(message);
+                    }
+
                     midpath_report_.num_resolve_attempts = num_resolve_attempts;
                     midpath_report_.passed = passed;
-                    FlagUnresolvedCrossings(passed);
-                    RecordMidpathOutcome();
+                    if (paths_to_track_.empty())
+                    {
+                        FlagUnresolvedCrossings(passed);
+                        RecordMidpathOutcome();
+                    }
                     if (!passed)
                         std::cerr << "warning: " << midpath_report_.num_crossings_detected
                                   << " path crossing(s) detected at the endgame boundary remained unresolved "
@@ -912,13 +1018,13 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 }
                 else // worker
                 {
-                    auto run_worker_round = [&]()
+                    auto run_worker_round = [&]() -> std::exception_ptr
                     {
                         if (n_threads <= 1)
                         {
                             // Single-threaded worker: execute whole paths on the rank's member
                             // tracker/endgame directly, from rank 0's authoritative start point.
-                            parallel::RunWorkerLoop<Task, Result>(comm,
+                            return parallel::RunWorkerLoop<Task, Result>(comm,
                                 [this](Task const& task){ ExecuteOnePath(MemberDuringEGContext(), static_cast<SolnIndT>(task.path_index), task.start_point); },
                                 [this](Task const& task) -> Result { return PackFullPathResult(static_cast<SolnIndT>(task.path_index)); });
                         }
@@ -949,18 +1055,27 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                                 return PackFullPathResult(idx);
                             };
 
-                            parallel::RunWorkerLoopThreaded<Task, Result>(
+                            return parallel::RunWorkerLoopThreaded<Task, Result>(
                                 comm, state_factory, track_fn, n_threads);
                         }
                     }; // run_worker_round
 
                     while (true)
                     {
-                        run_worker_round();
+                        auto const error_here = run_worker_round();
 
-                        int keep_going = 0;
-                        MPI_Bcast(&keep_going, 1, MPI_INT, 0, comm);
-                        if (!keep_going)
+                        int what_next = 0;
+                        MPI_Bcast(&what_next, 1, MPI_INT, 0, comm);
+                        if (what_next == static_cast<int>(AfterRound::Failed))
+                        {
+                            // every rank throws: the one the error happened on throws the error itself
+                            std::string message;
+                            parallel::mpi_broadcast_string(comm, message, 0);
+                            if (error_here)
+                                std::rethrow_exception(error_here);
+                            throw Error(message);
+                        }
+                        if (what_next == static_cast<int>(AfterRound::Done))
                             break;
 
                         // Match the escalation the serial RunMidpathResolution applies between
@@ -1263,10 +1378,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 std::vector<SolnIndT> indices_to_run = all_indices;
                 if (records_)
                 {
-                    EnsureRunRecorded();
+                    EnsureRunRecorded(start_points);
                     // which recorded outcomes are reused is RecallPolicy's business, applied inside
                     indices_to_run = RecallRecordedPaths(all_indices);
                 }
+                KeepOnlyRequestedPaths(indices_to_run);
 
                 // num_threads: 0 = auto (every CPU this process may run on), 1 = serial, N = N
                 // threads; BERTINI_NUM_THREADS overrides.  n_threads <= 1 takes the pool-free
@@ -1274,24 +1390,31 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 const unsigned n_threads =
                     parallel::EffectiveThreadCount(this->template Get<ZeroDimConf>().num_threads);
 
-                if (n_threads <= 1)
+                // An error that is not about one path's numbers ends the solve, but only after the
+                // finished paths are kept: it is held here and thrown at the end (ADR-0092).
+                std::exception_ptr error;
+                try
                 {
-                    for (auto idx : indices_to_run)
+                    if (n_threads <= 1)
                     {
-                        if (StopRequested() || SolveDeadlinePassed())
-                            break;          // ExecuteOnePath would no-op; this just stops asking
-                        ExecuteOnePath(MemberDuringEGContext(), idx, start_points[idx]);
-                        // the serial path installs results directly (no StoreFullPathResult),
-                        // so emit its record here
-                        RecordCompletedPath(PackFullPathResult(idx));
+                        for (auto idx : indices_to_run)
+                        {
+                            if (StopRequested() || SolveDeadlinePassed())
+                                break;          // ExecuteOnePath would no-op; this just stops asking
+                            ExecuteOnePath(MemberDuringEGContext(), idx, start_points[idx]);
+                            // the serial path installs results directly (no StoreFullPathResult),
+                            // so emit its record here
+                            RecordCompletedPath(PackFullPathResult(idx));
+                        }
+                    }
+                    else
+                    {
+                        RunPathsThreaded(indices_to_run, start_points, n_threads);
                     }
                 }
-                else
-                {
-                    RunPathsThreaded(indices_to_run, start_points, n_threads);
-                }
+                catch (...) { error = std::current_exception(); }
 
-                TallyStoppedSolve(indices_to_run);
+                TallyStoppedSolve(indices_to_run, bool(error));
 
                 // Crossed-path re-tracks run on the main thread against the (escalated) member
                 // tracker.  They are typically rare (often none); running them in parallel too is a
@@ -1301,11 +1424,29 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // against each other at the endgame boundary, and a set where an arbitrary
                 // number of paths never ran has nothing meaningful to compare.  Re-tracking
                 // under a standing stop request would also just abandon each path again.
-                if (!stopped_early_)
-                    RunMidpathResolution([this, &start_points](SolnIndT idx){
-                        ExecuteOnePath(MemberDuringEGContext(), idx, start_points[idx]);
-                        RecordCompletedPath(PackFullPathResult(idx));   // a re-track appends a fresh record (last wins)
-                    });
+                // A solve asked for only some of its paths cannot compare them all either.
+                if (!stopped_early_ && paths_to_track_.empty())
+                {
+                    try
+                    {
+                        RunMidpathResolution([this, &start_points](SolnIndT idx){
+                            ExecuteOnePath(MemberDuringEGContext(), idx, start_points[idx]);
+                            RecordCompletedPath(PackFullPathResult(idx));   // a re-track appends a fresh record (last wins)
+                        });
+                    }
+                    catch (...)
+                    {
+                        error = std::current_exception();
+                        TallyStoppedSolve(indices_to_run, true);
+                    }
+                }
+
+                if (error)
+                {
+                    KeepFinishedPaths();
+                    try { this->NotifyObservers(AlgorithmComplete<AnyZeroDim>(*this)); } catch (...) {}
+                    std::rethrow_exception(error);
+                }
 
                 PostEGAction();
 
@@ -1532,7 +1673,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 }
 
                 if (matches.empty())
-                    throw std::runtime_error("metadata_for: no solution matches the given point within tol");
+                    throw InvalidArgument("metadata_for: no solution matches the given point within tol");
 
                 // More than one representative among the matches => tol grouped two distinct clusters.
                 // With representatives_only (the default) and the default tol this cannot happen -- distinct
@@ -1543,7 +1684,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     if (md[i].multiplicity_representative)
                         reps.push_back(i);
                 if (reps.size() > 1)
-                    throw std::runtime_error("metadata_for: the point matches more than one distinct solution cluster; reduce tol");
+                    throw InvalidArgument("metadata_for: the point matches more than one distinct solution cluster; reduce tol");
                 if (reps.size() == 1)
                     return md[reps.front()];
                 // No representative matched (only reachable with representatives_only=false, when the point
@@ -1586,7 +1727,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     if (d <= tol && d < best) { best = d; rep = i; }
                 }
                 if (rep == md.size())
-                    throw std::runtime_error("metadata_for: no solution matches the given point within tol");
+                    throw InvalidArgument("metadata_for: no solution matches the given point within tol");
 
                 // Gather the whole cluster, as ComputeMultiplicities formed it.
                 std::vector<SolutionMetaDataT> out;
@@ -1635,7 +1776,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             void PreSolveChecks() const
             {
                 if (num_start_points_ > solutions_at_endgame_boundary_.max_size())
-                    throw std::runtime_error("start system has more solutions than container for results.  I refuse to continue until this has been addressed.");
+                    throw NotSupported("start system has more solutions than container for results.  I refuse to continue until this has been addressed.");
             }
 
 
@@ -1668,9 +1809,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 auto num_as_size_t = static_cast<SolnIndT>(num_start_points_);
 
-                solution_final_metadata_.resize(num_as_size_t);
-                solutions_at_endgame_boundary_.resize(num_as_size_t);
-                solutions_post_endgame_.resize(num_as_size_t);
+                // Emptied, not only sized: a path this solve does not reach must not show what an
+                // earlier solve found for it.
+                solution_final_metadata_.assign(num_as_size_t, SolutionMetaDataT{});
+                solutions_at_endgame_boundary_.assign(num_as_size_t, EGBoundaryMetaDataT{});
+                solutions_post_endgame_.assign(num_as_size_t, Vec<BaseComplexT>{});
 
                 SetMidpathRetrackTol(this->template Get<Tolerances>().newton_before_endgame);
 
@@ -1756,8 +1899,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 ReseedThisThread(static_cast<uint64_t>(soln_ind));
 
                 auto& smd = solution_final_metadata_[soln_ind];
-                smd.path_index    = soln_ind;
-                smd.solution_index = soln_ind;
 
                 // The step tally spans the whole path -- this track and every sub-track the
                 // endgame will issue -- so it starts here and is read after each stage.
@@ -1939,8 +2080,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \brief Track a set of whole paths across a shared-memory thread pool (no MPI).
 
             Each worker thread owns a PathThreadState clone; this (the main) thread submits all the
-            given path indices, then collects exactly that many results and installs each serially via
-            StoreFullPathResult.  `start_points` is indexed by global path index, so a subset of
+            given path indices, then collects exactly that many outcomes and installs each result serially via
+            StoreFullPathResult.  An error that is not numerical is thrown from here once every path in
+            flight has finished and been installed; see WorkerThreadPool for which error that is.  `start_points` is indexed by global path index, so a subset of
             `indices` (e.g. crossed paths) reuses the identical authoritative start points.
             */
             void RunPathsThreaded(std::vector<SolnIndT> const& indices,
@@ -1959,10 +2101,27 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 for (auto idx : indices)
                     pool.submit(Task{ static_cast<std::size_t>(idx), start_points[idx] });
 
+                std::exception_ptr store_error;
                 for (std::size_t k = 0; k < indices.size(); ++k)
-                    StoreFullPathResult(pool.collect());
-
+                {
+                    auto const result = pool.collect();
+                    if (!result)
+                        continue;   // this path threw, or was not begun because another did
+                    try { StoreFullPathResult(*result); }
+                    catch (...)
+                    {
+                        // it installs before it records, so what failed is the record; keep the rest
+                        if (!store_error)
+                            store_error = std::current_exception();
+                        pool.Stop();
+                    }
+                }
                 pool.shutdown();
+
+                if (store_error)
+                    std::rethrow_exception(store_error);
+                if (auto const failure = pool.FirstError(); failure.error)
+                    std::rethrow_exception(failure.error);
             }
 
             /**
@@ -2003,6 +2162,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             The pre-endgame tracking tolerance is `midpath_retrack_tolerance_` (== newton_before_endgame
             on the first pass, tightened on re-track passes by EscalateRetrackSettings); the endgame
             uses newton_during_endgame.
+
+            \throws Any error that is not numerical.  The path is then marked ExternallyTerminated,
+            and the tracker is as fit for the next path as after any other.
             */
             void ExecuteOnePath(DuringEGContext ctx, SolnIndT soln_ind, Vec<BaseComplexT> const& start_point)
             {
@@ -2019,50 +2181,117 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 if (StopRequested() || SolveDeadlinePassed())
                     return;
 
-                // wall-clock the whole path (pre-endgame + endgame).  steady_clock: monotonic, safe on
-                // the worker thread; written to this path's own metadata slot, so no cross-path race.
-                auto const path_start_clock = std::chrono::steady_clock::now();
-                auto stamp_path_time = [&]{
-                    solution_final_metadata_[soln_ind].path_time_seconds =
+                // Start from empty slots: what a path reports is about this run of it, never about an
+                // earlier solve or an earlier try (ADR-0071).
+                SetThreadPrecision(this->template Get<ZeroDimConf>().initial_ambient_precision);
+                auto& smd = solution_final_metadata_[soln_ind];
+                smd = SolutionMetaDataT{};
+                smd.path_index     = soln_ind;
+                smd.solution_index = soln_ind;
+                solutions_at_endgame_boundary_[soln_ind] = EGBoundaryMetaDataT{};
+                solutions_post_endgame_[soln_ind].resize(0);
+
+                bool finished = false;
+                try
+                {
+                    // wall-clock the whole path (pre-endgame + endgame).  steady_clock: monotonic, safe on
+                    // the worker thread; written to this path's own metadata slot, so no cross-path race.
+                    auto const path_start_clock = std::chrono::steady_clock::now();
+
+                    this->NotifyObservers(PathStarted<AnyZeroDim>(*this, static_cast<std::size_t>(soln_ind), exec_tracker));
+
+                    auto const code = TrackOnePath(ctx, soln_ind, start_point, path_start_clock);
+                    LeaveTrackerAsFound(ctx);
+                    smd.path_time_seconds =
                         std::chrono::duration<double>(std::chrono::steady_clock::now() - path_start_clock).count();
-                };
+                    finished = true;
 
-                this->NotifyObservers(PathStarted<AnyZeroDim>(*this, static_cast<std::size_t>(soln_ind), exec_tracker));
+                    this->NotifyObservers(PathComplete<AnyZeroDim>(*this, static_cast<std::size_t>(soln_ind), exec_tracker, code));
+                }
+                catch (...)
+                {
+                    // Not this path's fault, so not its failure: it reads as interrupted, which a
+                    // later solve of the same ask tracks again.
+                    LeaveTrackerAsFound(ctx);
+                    if (!finished)
+                        EndPathWithCode(soln_ind, SuccessCode::ExternallyTerminated);
+                    throw;
+                }
+            }
 
-                // One precision record for the whole path, across the track to the boundary and
-                // every endgame sub-track: started here, read after each stage, detached at the end.
+            /**
+            \brief Track one path through both stages, and turn a numerical error into the path's failure.
+
+            An overflow, say, is about this path's numbers, so it ends this path only, as
+            SuccessCode::NumericalError with the error's message.  Any other error passes through and
+            ends the solve (ADR-0092).
+
+            \return The code the path ended with: the endgame's, or the pre-endgame track's if that failed.
+            */
+            SuccessCode TrackOnePath(DuringEGContext ctx, SolnIndT soln_ind, Vec<BaseComplexT> const& start_point,
+                                     std::chrono::steady_clock::time_point path_start_clock)
+            {
+                auto& smd = solution_final_metadata_[soln_ind];
                 constexpr bool adaptive = tracking::TrackerTraits<TrackerType>::IsAdaptivePrec;
-                if (adaptive)
-                {
-                    ctx.path_prec.Reset();
-                    ctx.tracker.AddObserver(ctx.path_prec);
-                }
 
-                ctx.tracker.SetTrackingTolerance(midpath_retrack_tolerance_);
-                ExecuteBeforeEG(BeforeEGContext{ ctx.tracker, ctx.path_prec }, soln_ind, start_point);
-
-                ReadSolveTimeoutAsAnInterrupt(solution_final_metadata_[soln_ind].pre_endgame_success_code, path_start_clock);
-                if (solution_final_metadata_[soln_ind].pre_endgame_success_code != SuccessCode::Success)
+                try
                 {
+                    // One precision record for the whole path, across the track to the boundary and
+                    // every endgame sub-track: started here, read after each stage, detached at the end.
                     if (adaptive)
-                        ctx.tracker.RemoveObserver(ctx.path_prec);
-                    ctx.tracker.ClearMaxWallClockTime();
-                    stamp_path_time();
-                    this->NotifyObservers(PathComplete<AnyZeroDim>(*this, static_cast<std::size_t>(soln_ind), exec_tracker,
-                                                                   solution_final_metadata_[soln_ind].pre_endgame_success_code));
-                    return;
+                    {
+                        ctx.path_prec.Reset();
+                        ctx.tracker.AddObserver(ctx.path_prec);
+                    }
+
+                    ctx.tracker.SetTrackingTolerance(midpath_retrack_tolerance_);
+                    ExecuteBeforeEG(BeforeEGContext{ ctx.tracker, ctx.path_prec }, soln_ind, start_point);
+                    ReadSolveTimeoutAsAnInterrupt(smd.pre_endgame_success_code, path_start_clock);
+                    if (smd.pre_endgame_success_code != SuccessCode::Success)
+                        return smd.pre_endgame_success_code;
+
+                    ctx.tracker.SetTrackingTolerance(this->template Get<Tolerances>().newton_during_endgame);
+                    ExecuteDuringEG(ctx, soln_ind);
+                    ReadSolveTimeoutAsAnInterrupt(smd.endgame_success_code, path_start_clock);
+                    return smd.endgame_success_code;
+                }
+                catch (std::exception const& e)
+                {
+                    if (!IsNumericalError(e))
+                        throw;
+                    smd.error_message = e.what();
                 }
 
-                ctx.tracker.SetTrackingTolerance(this->template Get<Tolerances>().newton_during_endgame);
-                ExecuteDuringEG(ctx, soln_ind);
+                EndPathWithCode(soln_ind, SuccessCode::NumericalError);
+                StampWhereThePathGotTo(smd, ctx.tracker, SuccessCode::NumericalError, ctx.tracker.CurrentTime());
                 if (adaptive)
-                    ctx.tracker.RemoveObserver(ctx.path_prec);
+                    HarvestPathPrecision(smd, ctx.path_prec);
+                return SuccessCode::NumericalError;
+            }
 
-                ReadSolveTimeoutAsAnInterrupt(solution_final_metadata_[soln_ind].endgame_success_code, path_start_clock);
+            /// \brief Give a path that an error cut short its code, in the stage it was in, and no solution.
+            void EndPathWithCode(SolnIndT soln_ind, SuccessCode code)
+            {
+                auto& smd = solution_final_metadata_[soln_ind];
+                if (smd.pre_endgame_success_code == SuccessCode::Success)
+                    smd.endgame_success_code = code;
+                else
+                {
+                    smd.pre_endgame_success_code = code;
+                    solutions_at_endgame_boundary_[soln_ind].success_code = code;
+                }
+                solutions_post_endgame_[soln_ind].resize(0);
+            }
+
+            /// \brief Take off the tracker what was put on it for one path, however the path ended.
+            void LeaveTrackerAsFound(DuringEGContext ctx)
+            {
+                if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
+                {
+                    ctx.tracker.RemoveObserver(ctx.path_prec);
+                    ctx.tracker.SetStartPrecision(std::nullopt);    // an error may have come before it was cleared
+                }
                 ctx.tracker.ClearMaxWallClockTime();   // the budget was this path's; do not carry it to the next
-                stamp_path_time();
-                this->NotifyObservers(PathComplete<AnyZeroDim>(*this, static_cast<std::size_t>(soln_ind), exec_tracker,
-                                                               solution_final_metadata_[soln_ind].endgame_success_code));
             }
 
 
@@ -2221,6 +2450,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     solutions_post_endgame_[soln_ind].resize(0);
 
                 smd.endgame_success_code = eg_success;
+                // whatever the outcome: how a path that failed was approaching is the evidence
+                ctx.endgame.CopyLatestSamples(smd.endgame_samples, smd.endgame_sample_times);
                 StampWhereThePathGotTo(smd, ctx.tracker, eg_success,
                                        eg_success == SuccessCode::Success ? ctx.endgame.LatestTime()
                                                                           : ctx.tracker.CurrentTime());
@@ -2539,12 +2770,15 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 r.num_successful_steps = smd.num_successful_steps;
                 r.num_failed_steps     = smd.num_failed_steps;
                 r.latest_path_point           = smd.latest_path_point;
+                r.endgame_samples      = smd.endgame_samples;
+                r.endgame_sample_times = smd.endgame_sample_times;
                 r.wall_clock_limit_seconds = smd.wall_clock_limit_seconds;
                 // Always false while paths are being tracked -- FlagUnresolvedCrossings runs after
                 // the last resolve round -- so a re-track never carries an earlier round's verdict
                 // back out.  It is set here for the amending record that reports a flagged path
                 // once the check is finally over.
                 r.crossing_unresolved = smd.crossing_unresolved;
+                r.error_message = smd.error_message;
                 return r;
             }
 
@@ -2581,10 +2815,13 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 smd.num_successful_steps = r.num_successful_steps;
                 smd.num_failed_steps     = r.num_failed_steps;
                 smd.latest_path_point           = r.latest_path_point;
+                smd.endgame_samples      = r.endgame_samples;
+                smd.endgame_sample_times = r.endgame_sample_times;
                 smd.wall_clock_limit_seconds = r.wall_clock_limit_seconds;
                 // a recalled path brings its archived crossing verdict back with it; a freshly
                 // tracked one carries false, which is what a path mid-solve is
                 smd.crossing_unresolved = r.crossing_unresolved;
+                smd.error_message = r.error_message;
 
                 // the records seam (ADR-0046): every topology installs completed paths here on
                 // the main/manager thread, so emission is single-writer by construction
@@ -2650,8 +2887,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             }
 
             /**
-            \brief Auto-declare this run's finite solutions as a `result` record and render
-            the derived views -- "what were my solutions?" answered by every recording solve,
+            \brief Auto-declare this run's finite solutions as a `result` record -- "what were my solutions?" answered by every recording solve,
             CLI and Python alike.  Called after post-processing; no-op when not recording.
             */
             void DeclareFiniteSolutionsResult()
@@ -2671,7 +2907,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 result["description"] = "auto-declared by the solver after post-processing";
                 result["points"] = points;
                 records_->Append(result);
-                records_->RefreshIndex();
             }
 
             /// \brief The attached output directory (null when not recording).
@@ -2690,7 +2925,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \brief Was the last Solve() stopped before it finished?
 
             True when somebody asked the process to stop (see bertini2/common/stop_request.hpp)
-            while this solve was running.  The results are then a PARTIAL set: paths in flight
+            while this solve was running, or an error that was not one path's ended it.  The results are then a PARTIAL set: paths in flight
             were abandoned and carry `SuccessCode::ExternallyTerminated`, paths not yet begun
             are still `NeverStarted`, and every count derived from them -- how many solutions,
             how many at infinity -- describes only what was tracked.  Anything reporting on a
@@ -2701,6 +2936,34 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             /// \brief How many paths the last Solve() never began, because it was stopped.
             unsigned long long NumPathsNeverStarted() const { return num_never_started_; }
 
+            /**
+            \brief Track only these paths in the solves that follow; an empty list means all.
+
+            A path tracked this way is the same computation as in a full solve, because a path
+            depends on the systems, settings, seed and its index, not on the paths before it
+            (ADR-0071).  What a full solve does to paths *together* is left out: the crossing
+            check at the endgame boundary, and so any re-track it would have asked for.  The
+            other paths read NeverStarted.
+
+            \param indices The path indices to track, each below the number of start points.
+            */
+            void SetPathsToTrack(std::vector<SolnIndT> indices)
+            {
+                for (auto const idx : indices)
+                    if (static_cast<unsigned long long>(idx) >= num_start_points_)
+                        throw std::out_of_range("SetPathsToTrack: there is no path "
+                            + std::to_string(static_cast<unsigned long long>(idx)) + "; this solve has "
+                            + std::to_string(num_start_points_));
+                paths_to_track_ = std::set<SolnIndT>(indices.begin(), indices.end());
+            }
+
+            /// \brief The digest of this solver's settings, as a records ask carries it: SHA-256
+            /// of CanonicalSettingsText().
+            std::string SettingsDigestHex() const
+            {
+                return detail::Sha256(CanonicalSettingsText()).Hex();
+            }
+
             /// \brief This solve's run id in the records (empty when not recording).
             std::string const& RecordsRunId() const { return records_run_id_; }
 
@@ -2708,12 +2971,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \brief Attach the ambient output directory (manager rank only; workers never
             touch the records).
 
-            Records are ON BY DEFAULT for every solver, matching the CLI and
-            `bertini.solve` (ADR-0047): the resolution -- unset `BERTINI_RECORDS_DIR`
-            means `./bertini_output`, a value chooses the directory, `none` (or the
-            POSIX-only empty string) means explicitly no records -- lives in
-            `records::AmbientRecordsPath`.  An explicit `RecordTo(...)` always wins
-            over the ambient resolution.
+            Recording is OPT-IN for every solver, the CLI and `bertini.solve` alike
+            (ADR-0091): `BERTINI_RECORDS_DIR` names the directory, and without it nothing
+            is recorded.  The resolution lives in `records::AmbientRecordsPath`.  An
+            explicit `RecordTo(...)` always wins over the ambient resolution.
             */
             void MaybeAttachAmbientRecords()
             {
@@ -2756,7 +3017,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             The order is the contract (fixed per solver kind): version line; ZeroDimConf,
             Tolerances, AutoRetrack, PostProcessing; the tracker's Stepping, Newton,
             Predictor, and precision config (fixed or adaptive); then the endgame's configs
-            in its AlgoTraits::NeededConfigs declaration order; then MidPath.  One encoding
+            in its AlgoTraits::NeededConfigs declaration order; then MidPath; then the
+            tracker's path truncation threshold (missing until b2cfgenc/5).  One encoding
             per line, trailing newline.  The settings digest is SHA-256 over exactly this text.
 
             MidPath sits last because the order is extended by APPENDING, never by inserting
@@ -2782,13 +3044,15 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                      << records::CanonicalEncoding(GetTracker().template Get<PrecisionConfig>()) << "\n";
                 AppendEndgameConfigEncodings(text,
                     typename endgame::AlgoTraits<EndgameType>::NeededConfigs{});
-                text << records::CanonicalEncoding(this->template Get<MidPathConfig>()) << "\n";
+                text << records::CanonicalEncoding(this->template Get<MidPathConfig>()) << "\n"
+                     << records::CanonicalPathTruncation(GetTracker().InfiniteTruncationTolerance()) << "\n";
                 return text.str();
             }
 
             /**
-            \brief The ask identity of this solve: op + tracker/endgame kind (stable record
-            names, never typeid) + target digest + settings digest + seed.
+            \brief The ask identity of this solve: op + what computes it (records::ComputedBy) +
+            tracker/endgame kind (stable record names, never typeid) + target digest + settings
+            digest + seed.
 
             The settings digest is SHA-256 over CanonicalSettingsText() -- ALL the
             configs the solve reads, algorithm + tracker + endgame, in that method's
@@ -2798,9 +3062,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             boost::json::object RecordsAsk() const
             {
-                auto const settings = detail::Sha256(CanonicalSettingsText());
                 boost::json::object ask;
                 ask["op"] = "zerodim";
+                // recall promises what THIS build would compute (#420)
+                ask["computed_by"] = records::ComputedBy();
                 ask["tracker"] = tracking::TrackerTraits<TrackerType>::kRecordName;
                 ask["endgame"] = endgame::AlgoTraits<EndgameType>::kRecordName;
                 ask["target"] = RecordsTargetSystem().ContentDigest().Hex();
@@ -2816,7 +3081,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     ? records_start_identity_ : StartSystem().GivenStartIdentity();
                 if (!start_identity.empty())
                     ask["start"] = start_identity;
-                ask["config"] = settings.Hex();
+                ask["config"] = SettingsDigestHex();
                 ask["seed"] = static_cast<std::int64_t>(GetGlobalSeed());
                 return ask;
             }
@@ -2839,8 +3104,13 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             /**
             \brief Ensure this solve's run header is on record (appending it if absent) and
             set the run id.  Requires an attached directory; call after PreSolveSetup.
+
+            Everything needed to track the run again is on disk when this returns, before any
+            path is tracked, so a run that throws or is killed can still be reproduced (#555).
+
+            \param start_points The points the paths start from, in path-index order.
             */
-            void EnsureRunRecorded()
+            void EnsureRunRecorded(std::vector<Vec<BaseComplexT>> const& start_points)
             {
                 auto const ask = RecordsAsk();
                 records_run_id_ = detail::Sha256(boost::json::serialize(ask)).Hex().substr(0, 16);
@@ -2848,25 +3118,32 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // the run's results file (the payload store) is created BEFORE anything
                 // refers to it: line 1 is its self-description, so a wandering results
                 // file says what run and ask it answers.  Idempotent on resume.
-                records_->EnsureResultsFile(records_run_id_,
+                bool const never_asked = records_->EnsureResultsFile(records_run_id_,
                     {{"kind", "results_header"},
                      {"schema", records::RecordSchemaVersion},
                      {"run", records_run_id_},
                      {"ask", ask}});
 
-                records_run_resumed_ = false;
-                for (auto const& rec : records_->Scan())
-                    if (auto const* k = rec.if_contains("kind");
-                        k && k->is_string() && k->get_string() == "run"
-                        && rec.if_contains("run") && rec.at("run").is_string()
-                        && rec.at("run").as_string() == records_run_id_)
-                    {
-                        // header already on record: this ask was asked before.  The
-                        // recall event narrating THIS session lands after recall runs
-                        // (RecallRecordedPaths knows the counts).
-                        records_run_resumed_ = true;
-                        return;
-                    }
+                // A results file nobody had made means a new ask, so the history is not read
+                // at all.  When the file was there the run header usually is too, but a kill
+                // between the two leaves the file alone, and then the header is still owed.
+                // The recall event narrating a re-ask lands after recall runs
+                // (RecallRecordedPaths knows the counts).
+                records_run_resumed_ = !never_asked && records_->HasRun(records_run_id_);
+
+                // points somebody gave us are cited by every path's record, so their id is
+                // wanted on a re-ask too; points the start system made are cited by label
+                bool const cites_start_points = records_start_refs_.empty()
+                                                && !StartSystem().GivenStartIdentity().empty();
+                records_given_id_.clear();
+                std::string start_points_id;
+                if (!records_run_resumed_ || cites_start_points)
+                    start_points_id = records_->PutDefinition(records::StartPointsAsJson(start_points),
+                                                              "start_points");
+                if (cites_start_points)
+                    records_given_id_ = start_points_id;
+                if (records_run_resumed_)
+                    return;
 
                 // the archived system is a JSON document (like the configs): a
                 // structured "system" parts view (variable groups, functions, ...) and
@@ -2875,37 +3152,44 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // syntax appears nowhere (an input/compat format, not an output one).
                 // The encoding is the digest PREIMAGE, so the definition id EQUALS
                 // target_digest and a copied-out file verifies itself (hash .encoding).
-                auto const target_digest_hex = RecordsTargetSystem().ContentDigest().Hex();
-                records_->PutDefinition(
-                    records::SystemEncodingAsJson(RecordsTargetSystem().CanonicalEncodingText(),
-                                                  target_digest_hex,
-                                                  io::SystemPartsJson(RecordsTargetSystem())),
-                    "systems", target_digest_hex);
+                // A system already stored is not rendered again: a sweep solves one target
+                // many times.
+                auto const archive_system = [this](SystemType const& system, std::string const& digest_hex)
+                {
+                    if (records_->HasDefinition(digest_hex, "systems"))
+                        return;
+                    records_->PutDefinition(
+                        records::SystemEncodingAsJson(system.CanonicalEncodingText(), digest_hex,
+                                                      io::SystemPartsJson(system)),
+                        "systems", digest_hex);
+                };
+                std::string const target_digest_hex(ask.at("target").as_string());
+                archive_system(RecordsTargetSystem(), target_digest_hex);
                 // the homotopy ACTUALLY TRACKED is archived too: its exact coefficients
                 // (gamma, start-system constants, blend structure) are what the paths
                 // followed, and for user homotopies (chained solves, the engine driven
                 // directly) the archived encoding is the ONLY complete record -- no
                 // seed can rebuild a homotopy constructed before this solve began.
-                auto const homotopy_digest_hex = Homotopy().ContentDigest().Hex();
-                records_->PutDefinition(
-                    records::SystemEncodingAsJson(Homotopy().CanonicalEncodingText(),
-                                                  homotopy_digest_hex,
-                                                  io::SystemPartsJson(Homotopy())),
-                    "systems", homotopy_digest_hex);
+                archive_system(Homotopy(), std::string(ask.at("homotopy").as_string()));
+                // the target as the solver used it -- squared, homogenized, patched -- judges
+                // the endpoints (residual, finiteness), so a re-track needs that one.  For the
+                // bare engine it is the target already stored.
+                auto const tracked_target_digest_hex = TargetSystem().ContentDigest().Hex();
+                archive_system(TargetSystem(), tracked_target_digest_hex);
                 // the settings, reconstructible: the SAME canonical text the digest is over
-                std::string const config_text = CanonicalSettingsText();
-                records_->PutDefinition(
-                    records::ConfigTextAsJson(config_text, std::string(ask.at("config").as_string())),
-                    "configs",
-                    std::string(ask.at("config").as_string()));
+                std::string const config_digest_hex(ask.at("config").as_string());
+                if (!records_->HasDefinition(config_digest_hex, "configs"))
+                    records_->PutDefinition(
+                        records::ConfigTextAsJson(CanonicalSettingsText(), config_digest_hex),
+                        "configs", config_digest_hex);
                 boost::json::object header;
                 header["kind"] = "run";
                 header["schema"] = records::RecordSchemaVersion;
                 header["when"] = records::TimeStampNow();
                 header["run"] = records_run_id_;
                 header["op"] = "zerodim";
-                // which software wrote this -- descriptive only, NEVER part of the ask
-                // identity (a newer build answering the same ask must still recall)
+                // which software wrote this, commit included -- descriptive; what decides
+                // recall is the ask's computed_by
                 header["producer"] = records::ProducerInfo();
                 header["ask"] = ask;
                 // the field holds a DIGEST -- dereferencing it to the definitions/
@@ -2932,10 +3216,29 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 }
                 // (the settings digest lives in ask.config; deref is the reader's job)
                 header["num_paths"] = static_cast<std::int64_t>(num_start_points_);
+                // what it takes to track this run again, beside the ask's homotopy, config, seed
+                header["tracked_target"] = tracked_target_digest_hex;
+                header["start_points"] = start_points_id;
                 // where this run's computed paths live: history refers, results/ holds
                 header["results_file"] = "results/" + records_run_id_.substr(0, 2)
                                          + "/" + records_run_id_ + ".jsonl";
                 records_->Append(header);
+                if (cites_start_points)
+                    records_->Append({{"kind", "given"},
+                                      {"source", start_points_id},
+                                      {"role", "start_points"},
+                                      {"run", records_run_id_},
+                                      {"when", records::TimeStampNow()}});
+            }
+
+            /// \brief Drop the paths SetPathsToTrack did not ask for (nothing, when it asked for all).
+            void KeepOnlyRequestedPaths(std::vector<SolnIndT>& indices) const
+            {
+                if (paths_to_track_.empty())
+                    return;
+                indices.erase(std::remove_if(indices.begin(), indices.end(),
+                                             [this](SolnIndT idx){ return paths_to_track_.count(idx) == 0; }),
+                              indices.end());
             }
 
             /**
@@ -3047,8 +3350,12 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             `ExternallyTerminated`, and one not yet reached is still `NeverStarted`.  Either is
             enough; both are counted, because "we abandoned four and never reached nine hundred"
             is a more useful thing to be told than "we stopped".
+
+            \param dispatched The paths the solve was to track.
+            \param ended_by_error Whether an error ended the solve, which always cuts it short: even
+            if every path was tracked, what follows the tracking was not done.
             */
-            void TallyStoppedSolve(std::vector<SolnIndT> const& dispatched)
+            void TallyStoppedSolve(std::vector<SolnIndT> const& dispatched, bool ended_by_error)
             {
                 num_never_started_ = 0;
                 bool abandoned_any = false;
@@ -3066,7 +3373,20 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         abandoned_any = true;
                 }
 
-                stopped_early_ = abandoned_any || num_never_started_ > 0;
+                stopped_early_ = ended_by_error || abandoned_any || num_never_started_ > 0;
+            }
+
+            /**
+            \brief After an error stopped the solve: classify and declare the paths that did finish, as
+            after an interrupt.
+
+            That may fail too, often for the same reason.  The caller is about to throw the first
+            error, which is the one worth having, so a later one is dropped.
+            */
+            void KeepFinishedPaths()
+            {
+                try { PostEGAction(); } catch (...) {}
+                try { DeclareFiniteSolutionsResult(); } catch (...) {}
             }
 
             /**
@@ -3104,10 +3424,13 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         this->TargetSystem().DehomogenizePoint(r.solution));
                 // a chained/given start carries its true provenance; otherwise the
                 // canonical start-system label (provenance bottoms out here)
-                record["start"] = (r.path_index < records_start_refs_.size())
-                    ? records_start_refs_[r.path_index]
-                    : boost::json::object{{"kind", "start_label"},
-                                          {"index", static_cast<std::int64_t>(r.path_index)}};
+                auto const index = static_cast<std::int64_t>(r.path_index);
+                if (r.path_index < records_start_refs_.size())
+                    record["start"] = records_start_refs_[r.path_index];
+                else if (!records_given_id_.empty())
+                    record["start"] = {{"kind", "given_ref"}, {"given", records_given_id_}, {"index", index}};
+                else
+                    record["start"] = {{"kind", "start_label"}, {"index", index}};
                 records_->AppendResult(records_run_id_, record);
             }
 
@@ -3124,6 +3447,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             std::string records_run_id_;      ///< This solve's run id in the records (ask hash prefix).
             std::vector<boost::json::object> records_start_refs_;  ///< Per-path start provenance (point_ref/given_ref); empty = canonical start labels.
             std::string records_start_identity_;  ///< Identity of externally supplied start data (joins the ask); empty = starts derive from target+seed.
+            std::string records_given_id_;    ///< The definition holding this run's given start points; empty when the start system made them or the caller declared refs.
+            std::set<SolnIndT> paths_to_track_;  ///< The paths SetPathsToTrack asked for; empty = all.
             bool recalling_ = false;          ///< True while replaying recorded paths (suppresses re-emission).
             bool records_run_resumed_ = false; ///< True when this ask's run header pre-existed (a re-ask: emit a recall event).
             unsigned long long num_recalled_ = 0;  ///< Paths recalled from records in the last Solve().
@@ -3266,7 +3591,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             void ConsistencyCheck() const
             {
                 if (owned_target_.HavePathVariable())
-                    throw std::runtime_error("unable to perform zero dim solve on target system -- has path variable, use a HomotopySolver instead.");
+                    throw UnsuitableSystem("unable to perform zero dim solve on target system -- has path variable, use a HomotopySolver instead.");
 
                 // A square zero-dim system needs one equation per dimension.  Each projective
                 // (homogeneous) variable group of size k spans P^{k-1}: its k coordinates carry only
@@ -3275,10 +3600,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // UNDER-determined system has a positive-dimensional solution set, so no isolated
                 // solutions to compute -- raise a helpful error rather than tracking garbage.
                 if (owned_target_.NumVariables() - owned_target_.NumHomVariableGroups() > owned_target_.NumTotalFunctions())
-                    throw std::runtime_error("unable to perform zero dim solve on target system -- it is under-determined (fewer equations than variables), so its solution set is positive-dimensional, not zero-dimensional.  ZeroDimSolver computes isolated solutions only; add equations, or use a positive-dimensional method.");
+                    throw UnsuitableSystem("unable to perform zero dim solve on target system -- it is under-determined (fewer equations than variables), so its solution set is positive-dimensional, not zero-dimensional.  ZeroDimSolver computes isolated solutions only; add equations, or use a positive-dimensional method.");
 
                 if (!owned_target_.IsPolynomial())
-                    throw std::runtime_error("unable to perform zero dim solve on target system -- system is non-polynomial, use a HomotopySolver instead.");
+                    throw UnsuitableSystem("unable to perform zero dim solve on target system -- system is non-polynomial, use a HomotopySolver instead.");
             }
 
             /**
@@ -3323,7 +3648,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 Eigen::FullPivLU<Mat<complex_dbl>> lu(J);
                 lu.setThreshold(1e-10);
                 if (lu.rank() < n)
-                    throw std::runtime_error("unable to perform zero dim solve on target system -- the Jacobian is rank-deficient at a generic point, so the solution set is positive-dimensional, not zero-dimensional.  ZeroDimSolver computes isolated solutions only.");
+                    throw UnsuitableSystem("unable to perform zero dim solve on target system -- the Jacobian is rank-deficient at a generic point, so the solution set is positive-dimensional, not zero-dimensional.  ZeroDimSolver computes isolated solutions only.");
             }
 
             /// \brief Homogenize and auto-patch the (already square) target system in place.

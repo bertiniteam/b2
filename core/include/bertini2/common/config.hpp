@@ -65,7 +65,8 @@ namespace bertini
         SecurityMaxNormReached,
         CycleNumTooHigh,
         FailedToSelectPrecisionAndStepsize,
-        WallClockLimitReached,   ///< The tracker's wall-clock deadline passed between steps; the path was abandoned where it was.  Append new values AFTER this one: the integers are part of the b2rec record contract.
+        WallClockLimitReached,   ///< The tracker's wall-clock deadline passed between steps; the path was abandoned where it was.
+        NumericalError,          ///< Arithmetic on this path raised an error (an overflow, say); its message is kept with the path's metadata.  Append new values AFTER this one: the integers are part of the b2rec record contract.
 
     };
 

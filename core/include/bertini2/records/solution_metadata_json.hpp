@@ -40,6 +40,7 @@ format, `b2meta/1`, and its numeric type, and a reader refuses any other.
 #include <boost/json.hpp>
 
 #include "bertini2/nag_algorithms/zero_dim_solve.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/records/solver_recording.hpp"
 
 namespace bertini {
@@ -66,10 +67,10 @@ inline SuccessCode SuccessCodeFromName(std::string const& name)
                       SuccessCode::SingularStartPoint, SuccessCode::ExternallyTerminated,
                       SuccessCode::MinTrackTimeReached, SuccessCode::SecurityMaxNormReached,
                       SuccessCode::CycleNumTooHigh, SuccessCode::FailedToSelectPrecisionAndStepsize,
-                      SuccessCode::WallClockLimitReached})
+                      SuccessCode::WallClockLimitReached, SuccessCode::NumericalError})
         if (CanonicalName(code) == name)
             return code;
-    throw std::invalid_argument("no success code is named \"" + name + "\"");
+    throw ParseError("no success code is named \"" + name + "\"");
 }
 
 /// \brief The name of a solution's numeric type in its metadata's text.
@@ -106,6 +107,8 @@ boost::json::object EncodeSolutionMetaData(algorithm::SolutionMetaData<ComplexT>
     out["num_failed_steps"] = static_cast<std::uint64_t>(m.num_failed_steps);
     out["wall_clock_limit_seconds"] = ExactDoubleText(m.wall_clock_limit_seconds);
     out["latest_path_point"] = EncodePoint(m.latest_path_point);
+    out["endgame_samples"] = EncodePoints(m.endgame_samples);
+    out["endgame_sample_times"] = EncodeTimes(m.endgame_sample_times);
     out["pre_endgame_success_code"] = CanonicalName(m.pre_endgame_success_code);
     out["condition_number"] = ExactDoubleText(m.condition_number);
     {
@@ -130,6 +133,7 @@ boost::json::object EncodeSolutionMetaData(algorithm::SolutionMetaData<ComplexT>
     out["is_singular"] = m.is_singular;
     out["crossing_unresolved"] = m.crossing_unresolved;
     out["is_nonsolution"] = m.is_nonsolution;
+    out["error_message"] = m.error_message;
     return out;
 }
 
@@ -145,17 +149,17 @@ algorithm::SolutionMetaData<ComplexT> DecodeSolutionMetaData(boost::json::object
 {
     auto const* format = in.if_contains("format");
     if (!format || !format->is_string() || format->as_string() != SolutionMetaDataFormat)
-        throw std::invalid_argument(std::string("not a ") + SolutionMetaDataFormat
+        throw ParseError(std::string("not a ") + SolutionMetaDataFormat
                                     + " solution metadata object");
     auto const* numeric = in.if_contains("numeric_type");
     if (!numeric || !numeric->is_string() || numeric->as_string() != NumericTypeName<ComplexT>())
-        throw std::invalid_argument(std::string("solution metadata of another numeric type; this "
+        throw ParseError(std::string("solution metadata of another numeric type; this "
                                                 "reader reads ") + NumericTypeName<ComplexT>());
 
     auto field = [&in](char const* name) -> boost::json::value const& {
         auto const* v = in.if_contains(name);
         if (!v)
-            throw std::invalid_argument(std::string(SolutionMetaDataFormat)
+            throw ParseError(std::string(SolutionMetaDataFormat)
                                         + " solution metadata lacks the field " + name);
         return *v;
     };
@@ -179,6 +183,8 @@ algorithm::SolutionMetaData<ComplexT> DecodeSolutionMetaData(boost::json::object
         m.num_failed_steps = static_cast<unsigned>(number("num_failed_steps"));
         m.wall_clock_limit_seconds = real("wall_clock_limit_seconds");
         m.latest_path_point = DecodePoint<ComplexT>(field("latest_path_point").as_array());
+        m.endgame_samples = DecodePoints<ComplexT>(field("endgame_samples").as_array());
+        m.endgame_sample_times = DecodeTimes<ComplexT>(field("endgame_sample_times").as_array());
         m.pre_endgame_success_code = SuccessCodeFromName(text("pre_endgame_success_code"));
         m.condition_number = real("condition_number");
         auto const& values = field("singular_values").as_array();
@@ -202,15 +208,16 @@ algorithm::SolutionMetaData<ComplexT> DecodeSolutionMetaData(boost::json::object
         m.is_singular = field("is_singular").as_bool();
         m.crossing_unresolved = field("crossing_unresolved").as_bool();
         m.is_nonsolution = field("is_nonsolution").as_bool();
+        m.error_message = text("error_message");
     }
-    catch (std::invalid_argument const&)
+    catch (ParseError const&)
     {
         throw;
     }
     catch (std::exception const& e)
     {
         // boost::json's accessors throw system_error for a value of the wrong kind
-        throw std::invalid_argument(std::string(SolutionMetaDataFormat)
+        throw ParseError(std::string(SolutionMetaDataFormat)
                                     + " solution metadata has a field of the wrong kind: " + e.what());
     }
     return m;
@@ -240,7 +247,7 @@ algorithm::SolutionMetaData<ComplexT> SolutionMetaDataFromJson(std::string const
     boost::system::error_code error;
     auto const value = boost::json::parse(text, error);
     if (error || !value.is_object())
-        throw std::invalid_argument(std::string("not a ") + SolutionMetaDataFormat
+        throw ParseError(std::string("not a ") + SolutionMetaDataFormat
                                     + " solution metadata text: not a JSON object");
     return DecodeSolutionMetaData<ComplexT>(value.as_object());
 }

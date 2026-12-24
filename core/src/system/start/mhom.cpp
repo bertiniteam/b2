@@ -20,6 +20,7 @@
 // additional terms in the b2/licenses/ directory.
 
 #include "bertini2/system/start/mhom.hpp"
+#include "bertini2/common/error.hpp"
 
 #include "bertini2/system/blocks/block.hpp"
 #include "bertini2/random.hpp"
@@ -49,13 +50,13 @@ namespace bertini
             // systems and for homogenized+patched systems, but is also correct for raw systems
             // that carry projective variable groups.
             if (s.NumNaturalFunctions() != s.NumNaturalVariables() - s.NumHomVariableGroups())
-                throw std::runtime_error("attempting to construct multi homogeneous start system from non-square target system");
+                throw UnsuitableSystem("attempting to construct multi homogeneous start system from non-square target system");
 
             if (s.HavePathVariable())
-                throw std::runtime_error("attempting to construct multi homogeneous start system, but target system has path varible declared already");
+                throw UnsuitableSystem("attempting to construct multi homogeneous start system, but target system has path varible declared already");
 
             if (!s.IsPolynomial())
-                throw std::runtime_error("attempting to construct multi homogeneous start system from non-polynomial target system");
+                throw UnsuitableSystem("attempting to construct multi homogeneous start system from non-polynomial target system");
 
 
             CreateDegreeMatrix(s);
@@ -260,7 +261,7 @@ namespace bertini
                 if(degs == zero_column_vector)
                 {
                     //check for zero column in degree matrix.
-                    throw std::runtime_error("zero column in degree matrix for m-homogeneous start system!");
+                    throw UnsuitableSystem("zero column in degree matrix for m-homogeneous start system!");
                 }
 
                 for(size_t ii = 0; ii < degs.size(); ++ii)
@@ -278,7 +279,7 @@ namespace bertini
 
                 if(degree_matrix_.row(ii) == zero_row_vector.transpose())//transpose to make comparison work correctly.
                 {
-                    throw std::runtime_error("zero row in degree matrix for m-homogeneous start system!");
+                    throw UnsuitableSystem("zero row in degree matrix for m-homogeneous start system!");
                 }
             }
 
@@ -432,7 +433,7 @@ namespace bertini
         void MHomogeneous::GenerateStartPointT(Vec<T>& start_point, unsigned long long index) const
         {
             if(valid_partitions_.size() <= 0)
-                throw std::runtime_error("Trying to generate MHom start points before determining valid partitions.");
+                throw InternalError("Trying to generate MHom start points before determining valid partitions.");
 
 
 
@@ -453,7 +454,7 @@ namespace bertini
             }
 
             if(partition_ii == -1)
-                throw std::runtime_error("attempted to generate mhom start point, but index not valid");
+                throw std::out_of_range("attempted to generate mhom start point, but index not valid");
 
 
             // Using partition ii, create dimension vector.  Then find the subscript.

@@ -48,6 +48,7 @@ recasting the mpfr copy.
 #include <boost/serialization/vector.hpp>
 
 #include "bertini2/num_traits.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/eigen_extensions.hpp"
 #include "bertini2/interval_mp.hpp"
 #include "bertini2/interval_dbl.hpp"
@@ -72,15 +73,36 @@ public:
     (the trailing entry multiplies the augmenting 1 -- the constant / homogenizing term).
     \param factors One augmented coefficient matrix per function; matrix i has shape
     (number-of-factors_i) x (num_vars + 1).
+    \throws InvalidArgument if a matrix has another number of columns.
     */
     ProductsOfLinearsBlock(size_t num_vars, std::vector<Mat<complex_mp>> factors)
+        : ProductsOfLinearsBlock(num_vars, std::move(factors), false)
+    {}
+
+    /**
+    \brief Construct a block in a stated homogenization state -- for a loader restoring an
+    archived block as it was, without re-running Homogenize.
+
+    \param num_vars The number of variables the block reads (the homogenizing variable
+           included when `homogenized`).
+    \param factors One coefficient matrix per function, exactly as the block held them:
+           `num_vars + 1` columns when affine, `num_vars` when homogenized.
+    \param homogenized Whether the constant column has already been folded onto a
+           homogenizing variable.
+    \throws InvalidArgument if a matrix has another number of columns.
+    */
+    ProductsOfLinearsBlock(size_t num_vars, std::vector<Mat<complex_mp>> factors, bool homogenized)
         : num_vars_(num_vars), factors_highest_precision_(std::move(factors)), precision_(DefaultPrecision())
     {
-#ifndef NDEBUG
-        for (auto const& M : factors_highest_precision_)
-            assert(static_cast<size_t>(M.cols()) == num_vars_ + 1 &&
-                   "every products-of-linears coefficient matrix must have num_vars+1 columns");
-#endif
+        // the width also tells the block whether it is homogenized (IsHomogenized), so one column too
+        // few would be taken for a homogenized block and evaluated without its constants (#593)
+        auto const needed = num_vars_ + (homogenized ? 0 : 1);
+        for (size_t ii = 0; ii < factors_highest_precision_.size(); ++ii)
+            if (static_cast<size_t>(factors_highest_precision_[ii].cols()) != needed)
+                throw InvalidArgument("ProductsOfLinearsBlock: the coefficient matrix of function "
+                    + std::to_string(ii) + " has " + std::to_string(factors_highest_precision_[ii].cols())
+                    + " columns, but a block on " + std::to_string(num_vars_) + " variables that "
+                    + (homogenized ? "is" : "is not") + " homogenized needs " + std::to_string(needed));
         BuildWorking();
     }
 
@@ -119,7 +141,7 @@ public:
     void Homogenize(VariableGroup const& /*group*/, std::shared_ptr<node::Variable> const& /*hom_var*/)
     {
         if (IsHomogenized())
-            throw std::runtime_error("ProductsOfLinearsBlock::Homogenize: block is already homogenized "
+            throw NotSupported("ProductsOfLinearsBlock::Homogenize: block is already homogenized "
                 "(multiple affine variable groups are not yet supported for products-of-linears blocks)");
         const Eigen::Index n = static_cast<Eigen::Index>(num_vars_);
         for (auto& M : factors_highest_precision_)
@@ -249,6 +271,7 @@ public:
     template <typename T>
     void EvalInPlace(Eigen::Ref<Vec<T>> result, Vec<T> const& vars, T const& /*path_value*/) const
     {
+        RequireOneValuePerVariable(vars);
         SyncPrecision(vars);
         const auto& W = Working<T>();
         // aug = [vars ; 1].  The trailing 1 lets each coefficient row carry its constant
@@ -279,6 +302,7 @@ public:
     template <typename T>
     void JacobianInPlace(Eigen::Ref<Mat<T>> J, Vec<T> const& vars, T const& /*path_value*/) const
     {
+        RequireOneValuePerVariable(vars);
         SyncPrecision(vars);
         const auto& W = Working<T>();
         const Vec<T> aug = Augment<T>(vars);          // [vars ; 1]; see EvalInPlace
@@ -335,6 +359,15 @@ public:
     }
 
 private:
+    /// A block for another number of variables than its system has would read past the point (#593).
+    template <typename T>
+    void RequireOneValuePerVariable(Vec<T> const& vars) const
+    {
+        if (static_cast<size_t>(vars.size()) != num_vars_)
+            throw InvalidArgument("ProductsOfLinearsBlock: a block on " + std::to_string(num_vars_)
+                + " variables cannot be evaluated at a point of " + std::to_string(vars.size()));
+    }
+
     /// Materialize the working coefficients at the precision of the point being evaluated.
     /// Every evaluable type self-aligns this way (blend_block established the pattern), so no
     /// caller and no owning System has to fan a precision out beforehand -- ADR-0057.

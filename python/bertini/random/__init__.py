@@ -7,11 +7,11 @@ from bertini._pybertini.random import *
 
 
 def derive_solve_seed():
-    """The former name of :func:`advance_solve_seed`, which read as a derivative; removed in 5.0.
+    """The former name of :func:`advance_solve_seed`, which read as a derivative; removed in 6.0.
 
     Returns what :func:`advance_solve_seed` returns, and warns with a ``DeprecationWarning``.
     """
-    _warnings.warn("derive_solve_seed is advance_solve_seed; the old name is removed in 5.0",
+    _warnings.warn("derive_solve_seed is advance_solve_seed; the old name is removed in 6.0",
                    DeprecationWarning, stacklevel=2)
     return _pybrand.advance_solve_seed()
 

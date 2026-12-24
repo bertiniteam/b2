@@ -237,7 +237,7 @@ BOOST_AUTO_TEST_CASE(a_decimal_string_is_enclosed)
 
 BOOST_AUTO_TEST_CASE(a_string_that_is_not_a_number_throws)
 {
-    BOOST_CHECK_THROW(real_iv_mp("seven"), std::invalid_argument);
+    BOOST_CHECK_THROW(real_iv_mp("seven"), bertini::ParseError);
 }
 
 BOOST_AUTO_TEST_CASE(an_interval_from_bounds_encloses_both_bounds)
@@ -248,7 +248,7 @@ BOOST_AUTO_TEST_CASE(an_interval_from_bounds_encloses_both_bounds)
     BOOST_CHECK(contains(x, hi));
     BOOST_CHECK(lower(x) <= lo);
     BOOST_CHECK(upper(x) >= hi);
-    BOOST_CHECK_THROW(real_iv_mp(hi, lo), std::invalid_argument);
+    BOOST_CHECK_THROW(real_iv_mp(hi, lo), bertini::InvalidArgument);
 }
 
 
@@ -548,9 +548,9 @@ BOOST_AUTO_TEST_CASE(bounds_that_are_not_numbers_are_refused)
 {
     const real_mp nan = real_mp(0) / real_mp(0);
     BOOST_REQUIRE(nan != nan);
-    BOOST_CHECK_THROW(real_iv_mp(nan, real_mp(1)), std::invalid_argument);
-    BOOST_CHECK_THROW(real_iv_mp(real_mp(1), nan), std::invalid_argument);
-    BOOST_CHECK_THROW(real_iv_mp(nan, nan), std::invalid_argument);
+    BOOST_CHECK_THROW(real_iv_mp(nan, real_mp(1)), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(real_iv_mp(real_mp(1), nan), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(real_iv_mp(nan, nan), bertini::InvalidArgument);
 
     // equal bounds are a point
     const real_iv_mp point(real_mp("1.5"), real_mp("1.5"));
@@ -713,7 +713,7 @@ BOOST_AUTO_TEST_CASE(a_stored_precision_of_zero_follows_the_thread_precision_as_
 BOOST_AUTO_TEST_CASE(strings_at_the_edges)
 {
     for (std::string const& bad : {std::string(""), std::string("1.2.3"), std::string("0x10"), std::string("one"), std::string("[1 +/- "), std::string(" ")})
-        BOOST_CHECK_THROW((real_iv_mp(bad)), std::invalid_argument);
+        BOOST_CHECK_THROW((real_iv_mp(bad)), bertini::ParseError);
 
     const real_iv_mp huge("1e999999999999");
     BOOST_CHECK(is_finite(huge));
@@ -728,7 +728,7 @@ BOOST_AUTO_TEST_CASE(strings_at_the_edges)
 
     BOOST_CHECK(!is_finite(real_iv_mp("nan")));
     BOOST_CHECK(!is_finite(real_iv_mp("inf")));
-    BOOST_CHECK_THROW((complex_iv_mp(std::string("1"), std::string("i"))), std::invalid_argument);
+    BOOST_CHECK_THROW((complex_iv_mp(std::string("1"), std::string("i"))), bertini::ParseError);
 }
 
 BOOST_AUTO_TEST_CASE(serialization_round_trips_what_is_not_finite_and_what_is_huge)
@@ -1259,9 +1259,9 @@ BOOST_AUTO_TEST_CASE(matrix_product_multiplies_complex_entries_as_complex_number
 
 BOOST_AUTO_TEST_CASE(matrix_product_refuses_factors_whose_sizes_do_not_fit)
 {
-    BOOST_CHECK_THROW(MatrixProduct(EnclosingMatrix(2, 3), EnclosingMatrix(2, 3)), std::invalid_argument);
-    BOOST_CHECK_THROW(MatrixProduct(EnclosingMatrix(3, 1), EnclosingMatrix(3, 1)), std::invalid_argument);
-    BOOST_CHECK_THROW(MatrixProduct(EnclosingMatrix(2, 2), IvMat(0, 2)), std::invalid_argument);
+    BOOST_CHECK_THROW(MatrixProduct(EnclosingMatrix(2, 3), EnclosingMatrix(2, 3)), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(MatrixProduct(EnclosingMatrix(3, 1), EnclosingMatrix(3, 1)), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(MatrixProduct(EnclosingMatrix(2, 2), IvMat(0, 2)), bertini::InvalidArgument);
     BOOST_CHECK_NO_THROW(MatrixProduct(EnclosingMatrix(2, 3), EnclosingMatrix(3, 2)));
 }
 
@@ -1541,9 +1541,9 @@ BOOST_AUTO_TEST_CASE(approximate_inverse_of_a_matrix_with_an_entry_that_is_not_f
 BOOST_AUTO_TEST_CASE(approximate_inverse_refuses_a_matrix_that_is_not_square)
 {
     PointMat X;
-    BOOST_CHECK_THROW(ApproximateInverse(PointMat::Zero(2, 3), X, working_digits), std::invalid_argument);
-    BOOST_CHECK_THROW(ApproximateInverse(PointMat::Zero(3, 1), X, working_digits), std::invalid_argument);
-    BOOST_CHECK_THROW(ApproximateInverse(PointMat::Zero(0, 2), X, working_digits), std::invalid_argument);
+    BOOST_CHECK_THROW(ApproximateInverse(PointMat::Zero(2, 3), X, working_digits), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(ApproximateInverse(PointMat::Zero(3, 1), X, working_digits), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(ApproximateInverse(PointMat::Zero(0, 2), X, working_digits), bertini::InvalidArgument);
 }
 
 BOOST_AUTO_TEST_CASE(approximate_inverse_of_a_matrix_without_entries_is_one_without_entries)

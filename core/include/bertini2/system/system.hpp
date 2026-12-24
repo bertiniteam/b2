@@ -45,6 +45,7 @@
 #include <boost/type_index.hpp>
 
 #include "bertini2/mpfr_complex.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/mpfr_extensions.hpp"
 #include "bertini2/eigen_extensions.hpp"
 
@@ -217,7 +218,7 @@ namespace bertini {
             {
                 std::stringstream ss;
                 ss << "trying to evaluate system in-place, but number length of vector into which to write the values (" << function_values.size() << ") doesn't match number of system user-defined functions plus patches ( " << NumNaturalFunctions() << "+" << NumPatches() << ") = " << NumTotalFunctions() << ").  Use System.NumTotalFunctions() to make the container for in-place evaluation";
-                throw std::runtime_error(ss.str());
+                throw InvalidArgument(ss.str());
             }
 
             if (!is_differentiated_)
@@ -276,10 +277,10 @@ namespace bertini {
             {
                 std::stringstream ss;
                 ss << "trying to evaluate system, but number of input variables (" << variable_values.size() << ") doesn't match number of system variables (" << NumVariables() << ").";
-                throw std::runtime_error(ss.str());
+                throw InvalidArgument(ss.str());
             }
             if (have_path_variable_)
-                throw std::runtime_error("not using a time value for evaluation of system, but path variable IS defined.");
+                throw InvalidOperation("not using a time value for evaluation of system, but path variable IS defined.");
 
             SetVariables(variable_values.eval());
             EvalInPlace(function_values);
@@ -346,9 +347,9 @@ namespace bertini {
             static_assert(std::is_same<typename Derived::Scalar, T>::value, "scalar types must be the same");
 
             if (variable_values.size()!=static_cast<Eigen::Index>(NumVariables()))
-                throw std::runtime_error("trying to evaluate system, but number of variables doesn't match.");
+                throw InvalidArgument("trying to evaluate system, but number of variables doesn't match.");
             if (!have_path_variable_)
-                throw std::runtime_error("trying to use a time value for evaluation of system, but no path variable defined.");
+                throw InvalidOperation("trying to use a time value for evaluation of system, but no path variable defined.");
 
             SetVariables(variable_values.eval());
             SetPathVariable(path_variable_value);
@@ -419,7 +420,7 @@ namespace bertini {
 
             if(J.rows() != static_cast<Eigen::Index>(NumTotalFunctions()) || J.cols() != static_cast<Eigen::Index>(NumVariables()))
             {
-                throw std::runtime_error("trying to evaluate jacobian of system in place, but input J doesn't have right number of columns or rows");
+                throw InvalidArgument("trying to evaluate jacobian of system in place, but input J doesn't have right number of columns or rows");
             }
 
             if (!is_differentiated_)
@@ -473,10 +474,10 @@ namespace bertini {
         {
 
             if (variable_values.size()!=static_cast<Eigen::Index>(NumVariables()))
-                throw std::runtime_error("trying to evaluate jacobian, but number of variables doesn't match.");
+                throw InvalidArgument("trying to evaluate jacobian, but number of variables doesn't match.");
 
             if (HavePathVariable())
-                throw std::runtime_error("not using a time value for computation of jacobian, but a path variable is defined.");
+                throw InvalidOperation("not using a time value for computation of jacobian, but a path variable is defined.");
 
             SetAndReset(variable_values);
 
@@ -500,10 +501,10 @@ namespace bertini {
         Mat<T> Jacobian(const Vec<T> & variable_values) const
         {
             if (variable_values.size()!=static_cast<Eigen::Index>(NumVariables()))
-                throw std::runtime_error("trying to evaluate jacobian, but number of variables doesn't match.");
+                throw InvalidArgument("trying to evaluate jacobian, but number of variables doesn't match.");
 
             if (HavePathVariable())
-                throw std::runtime_error("not using a time value for computation of jacobian, but a path variable is defined.");
+                throw InvalidOperation("not using a time value for computation of jacobian, but a path variable is defined.");
 
             Mat<T> J(NumTotalFunctions(), NumVariables());
             JacobianInPlace(J,variable_values);
@@ -530,10 +531,10 @@ namespace bertini {
             static_assert(std::is_same<typename Derived::Scalar, T>::value, "scalar types must be the same");
 
             if (variable_values.size()!=static_cast<Eigen::Index>(NumVariables()))
-                throw std::runtime_error("trying to evaluate jacobian, but number of variables doesn't match.");
+                throw InvalidArgument("trying to evaluate jacobian, but number of variables doesn't match.");
 
             if (!HavePathVariable())
-                throw std::runtime_error("trying to use a time value for computation of jacobian, but no path variable defined.");
+                throw InvalidOperation("trying to use a time value for computation of jacobian, but no path variable defined.");
 
             SetVariables(variable_values.eval());
             SetPathVariable(path_variable_value);
@@ -561,10 +562,10 @@ namespace bertini {
             static_assert(std::is_same<typename Derived::Scalar, T>::value, "scalar types must be the same");
 
             if (variable_values.size()!=NumVariables())
-                throw std::runtime_error("trying to evaluate jacobian, but number of variables doesn't match.");
+                throw InvalidArgument("trying to evaluate jacobian, but number of variables doesn't match.");
 
             if (!HavePathVariable())
-                throw std::runtime_error("trying to use a time value for computation of jacobian, but no path variable defined.");
+                throw InvalidOperation("trying to use a time value for computation of jacobian, but no path variable defined.");
 
             Mat<T> J(NumTotalFunctions(), NumVariables());
             JacobianInPlace(J,variable_values, path_variable_value);
@@ -584,10 +585,10 @@ namespace bertini {
         Mat<T> Jacobian(const Vec<T> & variable_values, const T & path_variable_value) const
         {
             if (variable_values.size()!=static_cast<Eigen::Index>(NumVariables()))
-                throw std::runtime_error("trying to evaluate jacobian, but number of variables doesn't match.");
+                throw InvalidArgument("trying to evaluate jacobian, but number of variables doesn't match.");
 
             if (!HavePathVariable())
-                throw std::runtime_error("using a time value for computation of jacobian, but no path variable is defined.");
+                throw InvalidOperation("using a time value for computation of jacobian, but no path variable is defined.");
 
             Mat<T> J(NumTotalFunctions(), NumVariables());
             JacobianInPlace(J,variable_values,path_variable_value);
@@ -701,11 +702,11 @@ namespace bertini {
             {
                 std::stringstream ss;
                 ss << "trying to evaluate system in place, but number of input functions (" << ds_dt.size() << ") doesn't match number of system functions (" << NumNaturalFunctions() << ").";
-                throw std::runtime_error(ss.str());
+                throw InvalidArgument(ss.str());
             }
 
             if (!HavePathVariable())
-                throw std::runtime_error("computing time derivative of system with no path variable defined");
+                throw InvalidOperation("computing time derivative of system with no path variable defined");
 
             if (!is_differentiated_)
                 Differentiate();
@@ -738,7 +739,7 @@ namespace bertini {
         Vec<T> TimeDerivative() const
         {
             if (!HavePathVariable())
-                throw std::runtime_error("computing time derivative of system with no path variable defined");
+                throw InvalidOperation("computing time derivative of system with no path variable defined");
 
             Vec<T> ds_dt(NumTotalFunctions());
             TimeDerivativeInPlace(ds_dt);
@@ -804,7 +805,7 @@ namespace bertini {
         Over a box that meets the cut of a logarithm, a square root, a power with an exponent that is not a fixed integer, or an inverse trigonometric function, the enclosures are finite and correct, and the function is not analytic on the box.  When this is false, the functions and derivatives the system computed are analytic on the box wherever their enclosures are finite, which is what an interval certificate of a root needs (the Krawczyk test asks, after evaluating the Jacobian over its box).
 
         \return true if some block's evaluation met a cut.
-        \throws std::logic_error if the system holds no evaluation over intervals at the boxes and the precision now set (it was never evaluated over intervals, or the precision changed since): there is then nothing to report, and "no" would be a wrong answer to a question asked for safety.  An evaluation at a point, in double or at the same precision in multiple precision, leaves the interval enclosures and this report as they were.
+        \throws InvalidOperation if the system holds no evaluation over intervals at the boxes and the precision now set (it was never evaluated over intervals, or the precision changed since): there is then nothing to report, and "no" would be a wrong answer to a question asked for safety.  An evaluation at a point, in double or at the same precision in multiple precision, leaves the interval enclosures and this report as they were.
         */
         bool IntervalEvaluationMetBranchCut() const;
 
@@ -932,7 +933,7 @@ namespace bertini {
         {
             if (new_values.size()!= static_cast<Eigen::Index>(NumVariables()))
             {
-                throw std::runtime_error("variable vector of different length from system-owned variables in SetVariables");
+                throw InvalidArgument("variable vector of different length from system-owned variables in SetVariables");
             }
 
             // ALIGN to the incoming point rather than refusing it (#377).  A System's
@@ -978,7 +979,7 @@ namespace bertini {
         void SetPathVariable(T const& new_value) const
         {
             if (!have_path_variable_)
-                throw std::runtime_error("trying to set the value of the path variable, but one is not defined for this system");
+                throw InvalidOperation("trying to set the value of the path variable, but one is not defined for this system");
 
             // Store the path value in the System's own per-thread buffer, NOT the shared node.
             // Blocks are value-in and receive the path value as an argument (see EvalBlocksInPlace /
@@ -1453,7 +1454,7 @@ namespace bertini {
                     message << x.size();
                     message << " but system expects ";
                     message << NumVariables();
-                    throw std::runtime_error(message.str());
+                    throw InvalidArgument(message.str());
                 }
 
                 if (!have_ordering_)
@@ -1647,7 +1648,7 @@ namespace bertini {
                     message << x.size();
                     message << " but system expects ";
                     message << NumNaturalVariables();
-                    throw std::runtime_error(message.str());
+                    throw InvalidArgument(message.str());
                 }
 
                 if (!have_ordering_)
@@ -1762,13 +1763,13 @@ namespace bertini {
                     case VariableGroupType::Affine:      match = (variable_groups_[affine_counter++] == g); break;
                     case VariableGroupType::Homogeneous: match = (hom_variable_groups_[hom_counter++] == g); break;
                     case VariableGroupType::Ungrouped:   break;
-                    default: throw std::runtime_error("unacceptable VariableGroupType in FIFOIndexOfGroup");
+                    default: throw InternalError("unacceptable VariableGroupType in FIFOIndexOfGroup");
                 }
                 if (match)
                     return fifo_i;
                 ++fifo_i;
             }
-            throw std::runtime_error("FIFOIndexOfGroup: the given variable group is not a group of this system");
+            throw InvalidArgument("FIFOIndexOfGroup: the given variable group is not a group of this system");
         }
 
 
@@ -1792,7 +1793,7 @@ namespace bertini {
         {
             auto const span = SpanOfGroup(group_fifo_index);
             if (span.first + span.second > static_cast<unsigned>(user_point.size()))
-                throw std::runtime_error("CoordinatesOfGroup: point is shorter than the system's variable structure implies");
+                throw InvalidArgument("CoordinatesOfGroup: point is shorter than the system's variable structure implies");
             return user_point.segment(span.first, span.second);
         }
 
@@ -1818,7 +1819,7 @@ namespace bertini {
                     case VariableGroupType::Affine:      group_size = static_cast<unsigned>(variable_groups_[affine_counter++].size()); break;
                     case VariableGroupType::Homogeneous: group_size = static_cast<unsigned>(hom_variable_groups_[hom_counter++].size()); break;
                     case VariableGroupType::Ungrouped:   group_size = 1; break;
-                    default: throw std::runtime_error("unacceptable VariableGroupType in SpanOfGroup");
+                    default: throw InternalError("unacceptable VariableGroupType in SpanOfGroup");
                 }
                 if (fifo_i == group_fifo_index)
                     return {offset, group_size};
@@ -2184,7 +2185,7 @@ namespace bertini {
                     }
                     default:
                     {
-                        throw std::runtime_error("unacceptable VariableGroupType in FIFOVariableOrdering");
+                        throw InternalError("unacceptable VariableGroupType in FIFOVariableOrdering");
                     }
                 }
             }
@@ -2243,7 +2244,7 @@ namespace bertini {
                     }
                     default:
                     {
-                        throw std::runtime_error("unacceptable VariableGroupType in HomogenizePointFIFO");
+                        throw InternalError("unacceptable VariableGroupType in HomogenizePointFIFO");
                     }
                 }
             }
@@ -2377,14 +2378,14 @@ namespace bertini {
         void RequireStagedPoint() const
         {
             if (std::get<Vec<T> >(current_variable_values_).size() != static_cast<Eigen::Index>(NumVariables()))
-                throw std::runtime_error("no point has been set for this number type: pass the variable values to the evaluation, or call SetVariables first");
+                throw InvalidOperation("no point has been set for this number type: pass the variable values to the evaluation, or call SetVariables first");
         }
 
         /// \brief Refuse to evaluate a block over an interval type it does not evaluate over.
         template <typename B>
         [[noreturn]] static void ThrowBlockNotOverIntervals(B const& b)
         {
-            throw std::runtime_error(std::string("interval evaluation is not yet supported for a ")
+            throw NotSupported(std::string("interval evaluation is not yet supported for a ")
                 + blocks::BlockName(b) + " block");
         }
 

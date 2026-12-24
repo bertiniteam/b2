@@ -46,6 +46,7 @@ variable, functions, and derivatives this block owns (see SLPCompiler::Compile).
 #include <boost/serialization/vector.hpp>
 #include <boost/serialization/shared_ptr.hpp>
 
+#include "bertini2/common/error.hpp"
 #include "bertini2/num_traits.hpp"
 #include "bertini2/eigen_extensions.hpp"
 #include "bertini2/function_tree.hpp"
@@ -141,11 +142,11 @@ public:
     /// Reads the compiled program, so the owning System differentiates first
     /// (System::HasBranchCutOperation does); a block that is not compiled has no program to read,
     /// and "no" would be a wrong answer to a question asked for safety.
-    /// \throws std::logic_error if the block has not been differentiated.
+    /// \throws InvalidOperation if the block has not been differentiated.
     bool HasBranchCutOperation() const
     {
         if (!is_differentiated_)
-            throw std::logic_error("PolynomialBlock::HasBranchCutOperation asked of a block whose program is not "
+            throw InvalidOperation("PolynomialBlock::HasBranchCutOperation asked of a block whose program is not "
                                    "compiled; ask the System, which differentiates first");
         return slp_.Program()->HasBranchCutOperation();
     }
@@ -154,25 +155,25 @@ public:
     /// among its constants included (SLPProgram::HasTranscendentalOperation).  The double interval
     /// types evaluate a block only when this is false.  Reads the compiled program, as
     /// HasBranchCutOperation does.
-    /// \throws std::logic_error if the block has not been differentiated.
+    /// \throws InvalidOperation if the block has not been differentiated.
     bool HasTranscendentalOperation() const
     {
         if (!is_differentiated_)
-            throw std::logic_error("PolynomialBlock::HasTranscendentalOperation asked of a block whose program is not "
+            throw InvalidOperation("PolynomialBlock::HasTranscendentalOperation asked of a block whose program is not "
                                    "compiled; ask the System, which differentiates first");
         return slp_.Program()->HasTranscendentalOperation();
     }
     /// \brief Query whether the block's evaluation over intervals, the one whose enclosures it
     /// holds, met a branch cut (SLPProgram::IntervalEvaluationMetBranchCut).  A block without
     /// functions has nothing that could.
-    /// \throws std::logic_error if the block has functions and holds no evaluation over
+    /// \throws InvalidOperation if the block has functions and holds no evaluation over
     ///     intervals at the boxes and the precision now set.
     bool IntervalEvaluationMetBranchCut() const
     {
         if (functions_.empty())
             return false;
         if (!is_differentiated_)
-            throw std::logic_error("PolynomialBlock::IntervalEvaluationMetBranchCut asked of a block that has not "
+            throw InvalidOperation("PolynomialBlock::IntervalEvaluationMetBranchCut asked of a block that has not "
                                    "been evaluated");
         return slp_.IntervalEvaluationMetBranchCut();
     }

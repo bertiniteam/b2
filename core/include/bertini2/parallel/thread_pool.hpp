@@ -63,10 +63,13 @@ Example:
 #include <sched.h>   // sched_getaffinity, CPU_COUNT (AvailableCpuCount)
 #endif
 
+#include <atomic>
 #include <condition_variable>
 #include <cstdlib>   // std::getenv, std::atoi
 #include <deque>
+#include <exception>
 #include <functional>
+#include <limits>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -182,11 +185,19 @@ public:
 struct PoolShutdownSentinel {};
 
 
-/**
-\brief Thread pool for parallel path tracking within a single MPI worker rank.
+/// \brief The first error of a pool's work, in the order the tasks were submitted.
+struct PoolError
+{
+    std::size_t        task_number = 0;  ///< Which task threw, counting submissions from 0.
+    std::exception_ptr error;            ///< What it threw; null if nothing did.
+};
 
-\tparam TaskT         Task type received from the MPI manager.
-\tparam ResultT       Result type sent back after tracking.
+
+/**
+\brief Thread pool for parallel path tracking within a single process.
+
+\tparam TaskT         Task type.
+\tparam ResultT       Result type of tracking one task.
 \tparam StateFactory  Callable () -> StateT: constructs a per-thread state struct
                       (e.g. containing a System copy + Tracker copy) once at thread startup.
 \tparam TrackFn       Callable (StateT&, TaskT const&) -> ResultT: tracks one path using
@@ -194,17 +205,78 @@ struct PoolShutdownSentinel {};
 
 The StateFactory approach sidesteps the "tracker holds a reference to an external System"
 issue: each thread owns its state struct, so System and Tracker lifetimes are co-managed.
+
+**Errors** (ADR-0092).  An exception never leaves a worker thread, where it would end the process.
+When a task throws, tasks submitted after it that have not begun are skipped, tasks already begun
+are finished, and FirstError() gives the exception to the thread that owns the pool.  Every task
+still produces exactly one outcome, a result or nothing, so a caller that collects one per task
+never waits for ever.  Tasks begin in the order they were submitted, and one submitted before the
+failed task is never skipped, so the error reported is the one a serial loop would have met first,
+whatever the number of threads.
 */
 template<typename TaskT, typename ResultT, typename StateFactory, typename TrackFn>
 class WorkerThreadPool
 {
     using StateT   = std::invoke_result_t<StateFactory>;
-    using WorkItem = std::variant<TaskT, PoolShutdownSentinel>;
 
-    ThreadSafeQueue<WorkItem>  task_queue_;
-    ThreadSafeQueue<ResultT>   result_queue_;
-    std::vector<std::thread>   threads_;
-    int                        n_threads_;
+    struct NumberedTask
+    {
+        std::size_t number;
+        TaskT       task;
+    };
+    using WorkItem = std::variant<NumberedTask, PoolShutdownSentinel>;
+
+    ThreadSafeQueue<WorkItem>                 task_queue_;
+    ThreadSafeQueue<std::optional<ResultT>>   result_queue_;
+    std::vector<std::thread>                  threads_;
+    std::size_t                               num_submitted_ = 0;
+
+    // tasks numbered at or above this are skipped
+    std::atomic<std::size_t>  skip_from_{std::numeric_limits<std::size_t>::max()};
+    mutable std::mutex        error_mutex_;
+    PoolError                 first_error_;
+
+    void SkipFrom(std::size_t number)
+    {
+        auto current = skip_from_.load();
+        while (number < current && !skip_from_.compare_exchange_weak(current, number)) {}
+    }
+
+    // Keep the exception being handled, if it is the earliest so far.
+    void KeepError(std::size_t number)
+    {
+        {
+            std::lock_guard<std::mutex> lock(error_mutex_);
+            if (!first_error_.error || number < first_error_.task_number)
+                first_error_ = PoolError{number, std::current_exception()};
+        }
+        SkipFrom(number);
+    }
+
+    void Work(StateFactory& state_factory, TrackFn& track_fn)
+    {
+        // Build thread-local state once (System copy + Tracker copy).
+        std::optional<StateT> state;
+        try { state.emplace(state_factory()); }
+        catch (...) { KeepError(0); }   // no thread can be trusted to have what it needs
+
+        while (true)
+        {
+            WorkItem item = task_queue_.pop();
+
+            if (std::holds_alternative<PoolShutdownSentinel>(item))
+                break;
+
+            NumberedTask const& work = std::get<NumberedTask>(item);
+            std::optional<ResultT> result;
+            if (state && work.number < skip_from_.load())
+            {
+                try { result.emplace(track_fn(*state, work.task)); }
+                catch (...) { KeepError(work.number); }
+            }
+            result_queue_.push(std::move(result));
+        }
+    }
 
 public:
     /// \brief Construct the pool and start n_threads worker threads, each with its own state.
@@ -212,58 +284,78 @@ public:
     /// \param state_factory Callable building each thread's per-thread state.
     /// \param track_fn Callable tracking one path using the thread-local state.
     WorkerThreadPool(int n_threads, StateFactory state_factory, TrackFn track_fn)
-        : n_threads_(n_threads)
     {
         threads_.reserve(static_cast<size_t>(n_threads));
-        for (int i = 0; i < n_threads; ++i)
+        try
         {
-            threads_.emplace_back([this, state_factory, track_fn]() mutable
+            for (int i = 0; i < n_threads; ++i)
             {
+                threads_.emplace_back([this, state_factory, track_fn]() mutable
                 {
-                    // Build thread-local state once (System copy + Tracker copy).
-                    StateT state = state_factory();
+                    Work(state_factory, track_fn);
 
-                    while (true)
-                    {
-                        WorkItem item = task_queue_.pop();
-
-                        if (std::holds_alternative<PoolShutdownSentinel>(item))
-                            break;
-
-                        TaskT const& task = std::get<TaskT>(item);
-                        ResultT result = track_fn(state, task);
-                        result_queue_.push(std::move(result));
-                    }
-                }
-
-                // Last, with the state gone and this thread's TLS still alive (ADR-0079).
-                ReleaseThreadMpfrCaches();
-            });
+                    // Last, with the state gone and this thread's TLS still alive (ADR-0079).
+                    ReleaseThreadMpfrCaches();
+                });
+            }
+        }
+        catch (...)     // the system would not start another thread
+        {
+            shutdown();
+            throw;
         }
     }
+
+    /// \brief Skip the tasks that have not begun, finish those that have, and join the threads.
+    // Destroying a running std::thread ends the process, and an exception on the owning thread
+    // destroys the pool without anyone having called shutdown().
+    ~WorkerThreadPool()
+    {
+        Stop();
+        shutdown();
+    }
+
+    WorkerThreadPool(WorkerThreadPool const&) = delete;             ///< Non-copyable.
+    WorkerThreadPool& operator=(WorkerThreadPool const&) = delete;  ///< Non-assignable.
 
     /// \brief Submit a task to be tracked by a worker thread.
     void submit(TaskT task)
     {
-        task_queue_.push(WorkItem{std::move(task)});
+        task_queue_.push(WorkItem{NumberedTask{num_submitted_++, std::move(task)}});
     }
 
-    /// \brief Block until one result is available, then return it.
-    ResultT collect()
+    /// \brief Block until one task's outcome is available, then return it.
+    /// \return The task's result; empty if the task threw or was skipped.
+    std::optional<ResultT> collect()
     {
         return result_queue_.pop();
     }
 
-    /// \brief Return a result if one is ready, otherwise std::nullopt (non-blocking).
-    std::optional<ResultT> try_collect()
+    /// \brief Return one task's outcome if one is ready, without waiting.
+    /// \return Nothing if no outcome is ready; otherwise the outcome, as collect() gives it.
+    std::optional<std::optional<ResultT>> try_collect()
     {
         return result_queue_.try_pop();
     }
 
-    /// \brief Signal all threads to exit and join (call only after all results are collected).
+    /// \brief Skip every task that has not begun.  Each still produces an (empty) outcome.
+    void Stop()
+    {
+        SkipFrom(0);
+    }
+
+    /// \brief The first error among the tasks, in submission order; its `error` is null if there was none.
+    /// Final once every task's outcome has been collected.
+    PoolError FirstError() const
+    {
+        std::lock_guard<std::mutex> lock(error_mutex_);
+        return first_error_;
+    }
+
+    /// \brief Signal all threads to exit once the submitted tasks are done, and join them.  Does nothing the second time.
     void shutdown()
     {
-        for (int i = 0; i < n_threads_; ++i)
+        for (std::size_t i = 0; i < threads_.size(); ++i)
             task_queue_.push(WorkItem{PoolShutdownSentinel{}});
         for (auto& t : threads_)
             t.join();

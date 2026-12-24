@@ -98,6 +98,7 @@ certainly equal (both the same single point), and `!=` its negation, not certain
 
 #include "bertini2/mpfr_complex.hpp"
 #include "bertini2/num_traits.hpp"
+#include "bertini2/common/error.hpp"
 
 // Eigen comes through eigen_extensions.hpp and never directly: that header defines the plugin
 // that makes every Eigen matrix archivable before it includes Eigen.  A translation unit whose
@@ -213,7 +214,7 @@ namespace interval_detail {
     inline void ArfToMpfr(mpfr_ptr out, arf_srcptr x)
     {
         if (arf_get_mpfr(out, x, MPFR_RNDN) != 0)
-            throw std::range_error("an interval bound or midpoint does not fit MPFR's exponent range");
+            throw NumericalError("an interval bound or midpoint does not fit MPFR's exponent range");
     }
 
     /// \brief An `arf` as a `real_mp` with at least `min_digits` digits and enough to hold it exactly.
@@ -238,7 +239,7 @@ namespace interval_detail {
     inline void LoadArb(arb_ptr x, std::string const& text)
     {
         if (arb_load_str(x, text.c_str()) != 0)
-            throw std::invalid_argument("not an Arb ball dump: " + text);
+            throw ParseError("not an Arb ball dump: " + text);
     }
 
     /// \brief Arb's decimal rendering of a real ball, `[mid +/- rad]`, to `digits` digits.
@@ -338,13 +339,13 @@ public:
     /**
     \brief A ball enclosing the interval [lower, upper], at the larger of the two precisions.
 
-    \throws std::invalid_argument if lower > upper, or either is NaN.
+    \throws InvalidArgument if lower > upper, or either is NaN.
     */
     real_iv_mp(real_mp const& lower, real_mp const& upper) : digits_(std::max(lower.precision(), upper.precision()))
     {
         arb_init(value_);
         if (!(lower <= upper))
-            throw std::invalid_argument("an interval's lower bound must not exceed its upper bound");
+            throw InvalidArgument("an interval's lower bound must not exceed its upper bound");
         interval_detail::ScopedArf a(lower.backend().data()), b(upper.backend().data());
         arb_set_interval_arf(value_, a.value, b.value, bits());
     }
@@ -354,13 +355,13 @@ public:
 
     Accepts what `arb_set_str` accepts: a decimal such as "0.1" or "-2.5e-30", or a ball "[1.5 +/- 0.25]".
 
-    \throws std::invalid_argument if the string does not parse.
+    \throws ParseError if the string does not parse.
     */
     explicit real_iv_mp(std::string const& decimal, unsigned digits = 0) : digits_(interval_detail::ResolveDigits(digits))
     {
         arb_init(value_);
         if (arb_set_str(value_, decimal.c_str(), bits()) != 0)
-            throw std::invalid_argument("not a decimal number or ball: " + decimal);
+            throw ParseError("not a decimal number or ball: " + decimal);
     }
 
     /// \brief The working precision in digits.
@@ -539,7 +540,7 @@ public:
     /**
     \brief The rectangle enclosing the numbers two decimal strings name, at `digits` of precision (0: the thread's).
 
-    \throws std::invalid_argument if either string does not parse.
+    \throws ParseError if either string does not parse.
     */
     complex_iv_mp(std::string const& re, std::string const& im, unsigned digits = 0)
         : complex_iv_mp(real_iv_mp(re, digits), real_iv_mp(im, digits))
@@ -1387,12 +1388,12 @@ The result is at the largest precision among the entries of `A` and `B`.
 \param A the left factor.
 \param B the right factor, with as many rows as `A` has columns.
 \return the enclosure of the product, `A.rows()` by `B.cols()`.
-\throws std::invalid_argument if `A` has a different number of columns than `B` has rows.
+\throws InvalidArgument if `A` has a different number of columns than `B` has rows.
 */
 inline Mat<complex_iv_mp> MatrixProduct(Mat<complex_iv_mp> const& A, Mat<complex_iv_mp> const& B)
 {
     if (A.cols() != B.rows())
-        throw std::invalid_argument("MatrixProduct: the left factor has " + std::to_string(A.cols())
+        throw InvalidArgument("MatrixProduct: the left factor has " + std::to_string(A.cols())
                                     + " columns and the right factor has " + std::to_string(B.rows()) + " rows.");
 
     unsigned digits = 0;
@@ -1440,12 +1441,12 @@ solve, in Arb's floating point numbers at the bits of `digits`.
 \return whether an inverse was computed.  It is not when an entry of `A` is not finite, or when
     the elimination meets a column with no nonzero pivot: a matrix that is exactly singular.  A
     matrix that is singular only up to rounding is inverted, into very large numbers.
-\throws std::invalid_argument if `A` is not square.
+\throws InvalidArgument if `A` is not square.
 */
 inline bool ApproximateInverse(Mat<complex_mp> const& A, Mat<complex_mp>& inverse, unsigned digits)
 {
     if (A.rows() != A.cols())
-        throw std::invalid_argument("ApproximateInverse: the matrix is " + std::to_string(A.rows())
+        throw InvalidArgument("ApproximateInverse: the matrix is " + std::to_string(A.rows())
                                     + " by " + std::to_string(A.cols()) + ", not square.");
     digits = interval_detail::ResolveDigits(digits);
     const Eigen::Index n = A.rows();

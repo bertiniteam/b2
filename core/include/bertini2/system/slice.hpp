@@ -44,6 +44,7 @@ needs.
 #include <vector>
 
 #include "bertini2/function_tree.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/function_tree/reintern.hpp"
 #include "bertini2/num_traits.hpp"
 #include "bertini2/eigen_extensions.hpp"
@@ -110,9 +111,9 @@ namespace bertini {
         static Slice ThroughPoint(VariableGroup const& v, Mat<complex_mp> const& coefficients, Vec<complex_mp> const& point)
         {
             if (static_cast<size_t>(coefficients.cols()) != v.size())
-                throw std::runtime_error("Slice::ThroughPoint coefficient block must have num_variables columns (it is not augmented)");
+                throw InvalidArgument("Slice::ThroughPoint coefficient block must have num_variables columns (it is not augmented)");
             if (static_cast<size_t>(point.size()) != v.size())
-                throw std::runtime_error("Slice::ThroughPoint point must have num_variables entries");
+                throw InvalidArgument("Slice::ThroughPoint point must have num_variables entries");
 
             return FromCoefficients(v, AugmentAffineThroughPoint(coefficients, point), /*homogeneous=*/false);
         }
@@ -177,15 +178,15 @@ namespace bertini {
             // more forms than variables cannot be independent: the orthonormalization below would
             // hand back dependent rows without a word, and the slice would cut nothing new (b2#380)
             if (dim > num_vars)
-                throw std::invalid_argument("Slice: " + std::to_string(dim) + " linear forms on "
+                throw InvalidArgument("Slice: " + std::to_string(dim) + " linear forms on "
                     + std::to_string(num_vars) + " variables; a slice cannot have more forms than variables");
             if (homogeneous && through_point && dim + 1 > num_vars)
-                throw std::invalid_argument("Slice: " + std::to_string(dim) + " homogeneous linear forms through a point on "
+                throw InvalidArgument("Slice: " + std::to_string(dim) + " homogeneous linear forms through a point on "
                     + std::to_string(num_vars) + " variables; the forms live in the point's orthogonal complement, which has "
                     + std::to_string(num_vars - 1) + " dimensions");
 
             if (through_point && static_cast<unsigned>(through_point->size()) != num_vars)
-                throw std::runtime_error("Slice: through_point must have num_variables entries");
+                throw InvalidArgument("Slice: through_point must have num_variables entries");
 
             Mat<complex_mp> coeffs(dim, num_vars); // the variable coefficients (one row per form)
 
@@ -317,7 +318,7 @@ namespace bertini {
         Slice Concatenate(Slice const& other) const
         {
             if (NumVariables() != other.NumVariables())
-                throw std::runtime_error("Slice::Concatenate requires both slices to be on the same number of variables");
+                throw InvalidArgument("Slice::Concatenate requires both slices to be on the same number of variables");
 
             Mat<complex_mp> const& A = Coefficients();
             Mat<complex_mp> const& B = other.Coefficients();
@@ -335,7 +336,7 @@ namespace bertini {
         Slice Head(unsigned m) const
         {
             if (m > Dimension())
-                throw std::runtime_error("Slice::Head asked for more forms than the slice has");
+                throw InvalidArgument("Slice::Head asked for more forms than the slice has");
             return FromCoefficients(sliced_vars_, Coefficients().topRows(m), is_homogeneous_);
         }
 
@@ -345,7 +346,7 @@ namespace bertini {
         Slice Tail(unsigned m) const
         {
             if (m > Dimension())
-                throw std::runtime_error("Slice::Tail asked for more forms than the slice has");
+                throw InvalidArgument("Slice::Tail asked for more forms than the slice has");
             return FromCoefficients(sliced_vars_, Coefficients().bottomRows(m), is_homogeneous_);
         }
 
@@ -359,7 +360,7 @@ namespace bertini {
             for (size_t ii = 0; ii < indices.size(); ++ii)
             {
                 if (indices[ii] >= Dimension())
-                    throw std::runtime_error("Slice::Rows asked for a form index outside the slice");
+                    throw InvalidArgument("Slice::Rows asked for a form index outside the slice");
                 sub.row(static_cast<Eigen::Index>(ii)) = C.row(indices[ii]);
             }
             return FromCoefficients(sliced_vars_, sub, is_homogeneous_);
@@ -476,7 +477,7 @@ namespace bertini {
 
             real_mp p_norm_sq = p.squaredNorm();            // pbar.p = ||p||^2, real-positive for p != 0
             if (p_norm_sq == real_mp(0))
-                throw std::runtime_error("Slice: a homogeneous slice through a point needs a nonzero point");
+                throw InvalidArgument("Slice: a homogeneous slice through a point needs a nonzero point");
 
             // project every row into p's orthogonal complement (bilinear a.p = 0): subtract the
             // rank-one correction (A*p) pbar^T / ||p||^2.

@@ -726,6 +726,38 @@ BOOST_AUTO_TEST_CASE(real_tier_mixed_eval_correct_mp)
     BOOST_CHECK(abs(f(0) - complex_mp(2, 6)) < 1e-40);
 }
 
+// In double, Add, Subtract, Multiply, Assign and Negate on complex slots take a short path in the
+// evaluation loop, and every other instruction the general switch.  This system needs both in one
+// evaluation: f1 and f2 are complex arithmetic only, 2*x and x/2 - 1 have a real operand.  The point
+// has dyadic parts, so every value is exact in double and is checked for equality.
+BOOST_AUTO_TEST_CASE(short_path_and_general_switch_evaluate_exactly_together_double)
+{
+    auto slp = SLP(ParseSLPSys("function f1, f2, f3, f4; variable_group x, y, z;"
+                               "f1 = x*y - z; f2 = -x + y*z; f3 = 2*x + y; f4 = x/2 - 1;"));
+    BOOST_REQUIRE_GT(slp.NumRealSlots(), size_t(0));
+
+    Vec<complex_dbl> v(3);
+    v << complex_dbl(1.5, 2), complex_dbl(-0.5, 0.25), complex_dbl(3, -1);
+    slp.Eval(v);
+    auto f = slp.GetFuncVals<complex_dbl>();
+    auto J = slp.GetJacobian<complex_dbl>();
+
+    BOOST_CHECK_EQUAL(f(0), complex_dbl(-4.25, 0.375));   // x*y - z
+    BOOST_CHECK_EQUAL(f(1), complex_dbl(-2.75, -0.75));   // -x + y*z
+    BOOST_CHECK_EQUAL(f(2), complex_dbl(2.5, 4.25));      // 2*x + y
+    BOOST_CHECK_EQUAL(f(3), complex_dbl(-0.25, 1));       // x/2 - 1
+
+    Mat<complex_dbl> expected(4, 3);
+    expected << complex_dbl(-0.5, 0.25), complex_dbl(1.5, 2), complex_dbl(-1, 0),
+                complex_dbl(-1, 0),      complex_dbl(3, -1),  complex_dbl(-0.5, 0.25),
+                complex_dbl(2, 0),       complex_dbl(1, 0),   complex_dbl(0, 0),
+                complex_dbl(0.5, 0),     complex_dbl(0, 0),   complex_dbl(0, 0);
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 3; ++j)
+            BOOST_CHECK_MESSAGE(J(i, j) == expected(i, j),
+                                "J(" << i << "," << j << ") = " << J(i, j) << ", expected " << expected(i, j));
+}
+
 // Regression: the tier dispatch builds complex temporaries when promoting a real operand to complex
 // (Power/sqrt/log/...).  Boost inits a fresh mpc at the thread-default precision, which on the eval
 // path is not guaranteed to be the working precision -- if it is 0, mpc_init2 aborts.  Eval pins the

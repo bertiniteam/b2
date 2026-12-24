@@ -42,11 +42,15 @@ Each tracking thread owns its state (System copy + Tracker copy) built by state_
 
 #include "bertini2/parallel/mpi_include.hpp"
 
+#include "bertini2/common/numerical_error.hpp"
+
 #include <chrono>
+#include <exception>
 #include <functional>
 #include <limits>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace bertini {
 namespace parallel {
@@ -58,9 +62,10 @@ namespace parallel {
 \param comm      MPI communicator.
 \param track_fn  Called with each TaskT; performs tracking (stores results locally).
 \param pack_fn   Called with each TaskT after track_fn; returns a ResultT to send.
+\return The exception that stopped this rank's work, or null.  It has been reported to the manager.
 */
 template<typename TaskT, typename ResultT>
-void RunWorkerLoop(
+std::exception_ptr RunWorkerLoop(
     MPI_Comm comm,
     std::function<void(TaskT const&)> track_fn,
     std::function<ResultT(TaskT const&)> pack_fn)
@@ -69,6 +74,8 @@ void RunWorkerLoop(
     int capacity = 1;
     MPI_Send(&capacity, 1, MPI_INT, 0, TAG_CAPACITY, comm);
 
+    std::exception_ptr error;
+    TaskOutcome<ResultT> outcome;
     while (true)
     {
         TaskT task;
@@ -77,11 +84,26 @@ void RunWorkerLoop(
         if (detail::is_sentinel(task))
             break;
 
-        track_fn(task);
-
-        ResultT result = pack_fn(task);
-        mpi_send_serialized(comm, 0, TAG_RESULT, result);
+        // The manager waits for one outcome per task, so an error is one too (ADR-0092).
+        outcome.has_result = false;
+        if (!error)
+        {
+            try
+            {
+                track_fn(task);
+                outcome.result = pack_fn(task);
+                outcome.has_result = true;
+            }
+            catch (...)
+            {
+                error = std::current_exception();
+                outcome.error = ErrorMessage(error);
+                outcome.error_path_index = task.path_index;
+            }
+        }
+        mpi_send_serialized(comm, 0, TAG_RESULT, outcome);
     }
+    return error;
 }
 
 
@@ -111,9 +133,10 @@ All MPI calls occur on this (main) thread — compatible with MPI_THREAD_FUNNELE
                       a self-contained tracking state (e.g. {System copy, Tracker copy}).
 \param track_fn       Callable (StateT&, TaskT const&) -> ResultT: tracks one path.
 \param n_threads      Number of tracking threads. Must be >= 1.
+\return The exception that stopped this rank's work, or null.  It has been reported to the manager.
 */
 template<typename TaskT, typename ResultT, typename StateFactory, typename TrackFn>
-void RunWorkerLoopThreaded(
+std::exception_ptr RunWorkerLoopThreaded(
     MPI_Comm comm,
     StateFactory state_factory,
     TrackFn track_fn,
@@ -126,6 +149,7 @@ void RunWorkerLoopThreaded(
 
     int  in_flight    = 0;      // tasks submitted to the pool but not yet collected
     bool got_sentinel = false;
+    std::vector<std::size_t> submitted_path_indices;    // to name the path an error happened on
 
     while (!got_sentinel || in_flight > 0)
     {
@@ -134,7 +158,19 @@ void RunWorkerLoopThreaded(
         // Forward all completed results to the manager.
         while (auto opt = pool.try_collect())
         {
-            mpi_send_serialized(comm, 0, TAG_RESULT, *opt);
+            TaskOutcome<ResultT> outcome;
+            if (*opt)
+            {
+                outcome.result = std::move(**opt);
+                outcome.has_result = true;
+            }
+            else
+            {
+                auto const failure = pool.FirstError();
+                outcome.error = ErrorMessage(failure.error);
+                outcome.error_path_index = submitted_path_indices[failure.task_number];
+            }
+            mpi_send_serialized(comm, 0, TAG_RESULT, outcome);
             --in_flight;
             did_work = true;
         }
@@ -154,6 +190,7 @@ void RunWorkerLoopThreaded(
                     got_sentinel = true;
                 else
                 {
+                    submitted_path_indices.push_back(task.path_index);
                     pool.submit(std::move(task));
                     ++in_flight;
                 }
@@ -168,6 +205,7 @@ void RunWorkerLoopThreaded(
     }
 
     pool.shutdown();
+    return pool.FirstError().error;
 }
 
 

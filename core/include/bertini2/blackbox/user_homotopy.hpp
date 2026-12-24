@@ -33,6 +33,7 @@
 
 
 #include "bertini2/system.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/nag_algorithms/zero_dim_solve.hpp"
 #include "bertini2/endgames.hpp"
 
@@ -66,7 +67,7 @@ std::unique_ptr<algorithm::AnyZeroDim> UserHomSpecifyEndgame(ZeroDimRT const& rt
         case type::Endgame::Cauchy:
             return UserHomSpecifyComplete<TrackerType, typename endgame::EndgameSelector<TrackerType>::Cauchy>(ts...);
     }
-    throw std::runtime_error("unrecognized endgame type in UserHomSpecifyEndgame");
+    throw InternalError("unrecognized endgame type in UserHomSpecifyEndgame");
 }
 
 template <typename ... ConstTs>
@@ -81,7 +82,7 @@ std::unique_ptr<algorithm::AnyZeroDim> UserHomSpecifyTracker(ZeroDimRT const& rt
         case type::Tracker::Adaptive:
             return UserHomSpecifyEndgame<tracking::AMPTracker>(rt, ts...);
     }
-    throw std::runtime_error("unrecognized tracker type in UserHomSpecifyTracker");
+    throw InternalError("unrecognized tracker type in UserHomSpecifyTracker");
 }
 
 template <typename ... ConstTs>

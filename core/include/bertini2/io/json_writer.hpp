@@ -39,12 +39,73 @@ its canonical encoding (`b2sysenc`, ADR-0042); this view is derived and regenera
 #include "bertini2/system/system.hpp"
 #include "bertini2/function_tree/find.hpp"
 
-#include <sstream>
+#include <ostream>
+#include <streambuf>
 #include <string>
 #include <variant>
 
 namespace bertini{
     namespace io{
+
+        /// \brief The most characters SystemPartsJson writes for one expression.
+        constexpr std::size_t kMaxRenderedExpression = 2000;
+
+        /**
+        \brief An expression as text, cut off (and marked `...`) after a number of characters.
+
+        Printing writes a shared subexpression out at every place it is used, so the text of a
+        nested product or a determinant can be exponentially longer than the expression.  The
+        printing itself stops at the limit, so the time is bounded too, not only the length.
+
+        \param n The expression to render.
+        \param limit The most characters of the expression to keep.
+        \return The text, ending in ` ...` when it was cut.
+        */
+        inline std::string BoundedExpressionText(node::Node const& n, std::size_t limit = kMaxRenderedExpression)
+        {
+            struct LimitReached {};
+            class BoundedBuffer : public std::streambuf
+            {
+            public:
+                explicit BoundedBuffer(std::size_t limit) : limit_(limit) {}
+                std::string text;   // what was written, up to the limit
+            protected:
+                int_type overflow(int_type c) override
+                {
+                    if (traits_type::eq_int_type(c, traits_type::eof()))
+                        return traits_type::not_eof(c);
+                    char const one = traits_type::to_char_type(c);
+                    xsputn(&one, 1);
+                    return c;
+                }
+                std::streamsize xsputn(char const* s, std::streamsize count) override
+                {
+                    auto const room = limit_ - text.size();
+                    if (static_cast<std::size_t>(count) > room)
+                    {
+                        text.append(s, room);
+                        throw LimitReached{};
+                    }
+                    text.append(s, static_cast<std::size_t>(count));
+                    return count;
+                }
+            private:
+                std::size_t limit_;
+            };
+
+            BoundedBuffer buffer(limit);
+            std::ostream out(&buffer);
+            out.exceptions(std::ios::badbit);   // let LimitReached out of the insertion operators
+            try
+            {
+                out << n;
+            }
+            catch (LimitReached const&)
+            {
+                return buffer.text + " ...";
+            }
+            return buffer.text;
+        }
 
         /**
         \brief A System's structure as a JSON object with fields for its parts.
@@ -56,8 +117,9 @@ namespace bertini{
         (the polynomial functions as expression strings), `blocks` (one
         `{"kind", "num_functions"}` per evaluation block, in order -- so randomized,
         sliced, and blended systems say so), and `is_patched` (with `num_patches`
-        when patched).  Exact block coefficients live in the canonical encoding, not
-        here.
+        when patched).  An expression longer than kMaxRenderedExpression characters is cut
+        off.  Exact block coefficients, and whole expressions, live in the canonical encoding,
+        not here.
 
         \param sys The system to render.
         \return The parts as a boost::json object (presentation only, never identity).
@@ -101,9 +163,7 @@ namespace bertini{
                                                                      functions.end());
                 for (auto const& ne : node::Find<node::NamedExpression>(roots))
                 {
-                    std::ostringstream expr;
-                    expr << *(ne->EntryNode());
-                    named[ne->name()] = expr.str();
+                    named[ne->name()] = BoundedExpressionText(*(ne->EntryNode()));
                 }
                 if (!named.empty())
                     parts["named_subexpressions"] = named;
@@ -112,9 +172,7 @@ namespace bertini{
                 json::array function_texts;
                 for (auto const& f : functions)
                 {
-                    std::ostringstream expr;
-                    expr << *f;
-                    function_texts.push_back(json::value(expr.str()));
+                    function_texts.push_back(json::value(BoundedExpressionText(*f)));
                 }
                 parts["functions"] = function_texts;
             }

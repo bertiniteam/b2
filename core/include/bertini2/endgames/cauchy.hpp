@@ -22,6 +22,7 @@
 #pragma once
 
 #include "bertini2/endgames/base_endgame.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/trackers/adaptive_precision_utilities.hpp"  // tracking::adaptive::SetPrecision, for container migration
 
 
@@ -334,6 +335,24 @@ public:
         return GetPSEGTimes<BCT>().back();
     }
 
+    /**
+    \brief Copy out the samples of the approach the endgame ended with, oldest first.
+
+    \param[out] samples The points, each at the precision it was computed in.
+    \param[out] times The time of each point.
+    */
+    void CopyLatestSamples(SampCont<BCT>& samples, TimeCont<BCT>& times) const
+    {
+        // as in LatestTimeImpl: an adaptive run that stayed in double has the BCT slot empty
+        if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
+            if (this->template GetPSEGTimes<BCT>().empty())
+            {
+                this->CopySamplesAs(samples, times, this->template GetPSEGSamples<complex_dbl>(), this->template GetPSEGTimes<complex_dbl>());
+                return;
+            }
+        this->CopySamplesAs(samples, times, this->template GetPSEGSamples<BCT>(), this->template GetPSEGTimes<BCT>());
+    }
+
 
     /**
     \brief Setter for the specific settings in tracking_conifg.hpp under Cauchy.
@@ -373,7 +392,7 @@ public:
         {
             std::stringstream err_msg;
             err_msg << "ERROR: The number of sample points " << this->EndgameSettings().num_sample_points << " for circle tracking must be >= 3";
-            throw std::runtime_error(err_msg.str());
+            throw InvalidArgument(err_msg.str());
         }
     }
 
@@ -421,7 +440,7 @@ public:
             if (Precision(current_time)!=Precision(current_sample)){
                 std::stringstream err_msg;
                 err_msg << "current time and sample for circle track must be of same precision.  respective precisions: " << Precision(current_time) << " " << Precision(current_sample) << std::endl;
-                throw std::runtime_error(err_msg.str());
+                throw InternalError(err_msg.str());
             }
 #endif
 
@@ -904,7 +923,7 @@ public:
         {
             std::stringstream err_msg;
             err_msg << "to compute cauchy approximation, cau_samples must be of size " << this->CycleNumber() * this->EndgameSettings().num_sample_points+1 << " but is of size " << cau_samples.size() << '\n';
-            throw std::runtime_error(err_msg.str());
+            throw InternalError(err_msg.str());
         }
 
 
@@ -1196,14 +1215,14 @@ public:
         {
             std::stringstream err_msg;
             err_msg << "number of variables in start point for CauchyEG, " << start_point.size() << ", must match the number of variables in the system, " << this->GetSystem().NumVariables();
-            throw std::runtime_error(err_msg.str());
+            throw InvalidArgument(err_msg.str());
         }
 
         if (Precision(start_time)!=Precision(start_point))
         {
             std::stringstream ss;
             ss << "CauchyEG Run time and point must be of matching precision. (" << Precision(start_time) << "!=" << Precision(start_point) << ")";
-            throw std::runtime_error(ss.str());
+            throw InvalidArgument(ss.str());
         }
 
         using RealT = typename Eigen::NumTraits<ComplexT>::Real;
@@ -1401,7 +1420,7 @@ public:
         {
             std::stringstream err_msg;
             err_msg << "number of variables in start point for CauchyEG, " << start_point.size() << ", must match the number of variables in the system, " << this->GetSystem().NumVariables();
-            throw std::runtime_error(err_msg.str());
+            throw InvalidArgument(err_msg.str());
         }
 
         // Arm the escalation hooks in the shared phase methods (CircleTrack / AdvanceTime / refine);

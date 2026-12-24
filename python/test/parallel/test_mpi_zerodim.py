@@ -220,3 +220,64 @@ def test_distributed_mhom_eigenvalues_match_known_count():
 
     if pb.parallel.is_manager():
         assert _distinct_finite(solver) == n   # all n distinct eigenvalues recovered
+
+
+def test_a_communicator_of_one_rank_solves(circle_intersection_solver):
+    """With no worker ranks the manager has nobody to send paths to; it used to return a solve
+    in which no path had been tracked."""
+    solver = circle_intersection_solver
+    solver.solve(communicator=MPI.COMM_SELF)
+    assert _distinct_finite(solver) == 2
+
+
+class _RaisesOnPath(pb.nag_algorithm.observers.CustomObserver):
+    def __init__(self, path):
+        super().__init__()
+        self.path = path
+
+    def Observe(self, event):
+        if type(event).__name__ == 'PathStarted' and event.path_index() == self.path:
+            raise ValueError('path %d' % self.path)
+
+
+@pytest.mark.parametrize('num_threads', [1, 3])
+def test_an_error_on_one_rank_is_raised_on_every_rank(num_threads, monkeypatch):
+    """No rank is left waiting: the rank it happened on raises the error itself, the others say
+    what it was and where, and rank 0 keeps the paths that finished (ADR-0092)."""
+    monkeypatch.delenv('BERTINI_NUM_THREADS', raising=False)
+    solver = ZeroDimSolver(_cyclic_system(3))
+    cfg = solver.get_config(pb.nag_algorithm.ZeroDimConfig)
+    cfg.num_threads = num_threads
+    solver.set_config(cfg)
+    trouble = _RaisesOnPath(4)
+    solver.add_observer(trouble)
+
+    with pytest.raises((ValueError, RuntimeError), match='path 4') as caught:
+        solver.solve(communicator=MPI.COMM_WORLD)
+    types = MPI.COMM_WORLD.allgather(type(caught.value).__name__)
+    assert types.count('ValueError') == 1
+    if pb.parallel.is_manager():
+        done = [m.endgame_success_code == pb.SuccessCode.Success for m in solver.solution_metadata()]
+        assert all(done[:4]) and not done[4]
+
+    # and the ranks are still in step: the next solve works
+    solver.remove_observer(trouble)
+    solver.solve(communicator=MPI.COMM_WORLD)
+    if pb.parallel.is_manager():
+        assert _distinct_finite(solver) == 6
+
+
+def test_an_error_on_the_manager_is_raised_on_every_rank(tmp_path):
+    """Rank 0 fails before any path is sent, while the workers wait for one."""
+    not_a_directory = tmp_path / 'file'
+    not_a_directory.write_text('in the way')
+    solver = ZeroDimSolver(_cyclic_system(3))
+    if pb.parallel.is_manager():
+        monkey = pytest.MonkeyPatch()
+        monkey.setenv('BERTINI_RECORDS_DIR', str(not_a_directory / 'records'))
+    try:
+        with pytest.raises(RuntimeError):
+            solver.solve(communicator=MPI.COMM_WORLD)
+    finally:
+        if pb.parallel.is_manager():
+            monkey.undo()

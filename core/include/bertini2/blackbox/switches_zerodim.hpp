@@ -33,6 +33,7 @@
 
 
 #include "bertini2/system.hpp"
+#include "bertini2/common/error.hpp"
 #include "bertini2/nag_algorithms/zero_dim_solve.hpp"
 #include "bertini2/endgames.hpp"
 
@@ -134,7 +135,7 @@ std::unique_ptr<algorithm::AnyZeroDim> ZeroDimSpecifyEndgame(ZeroDimRT const& rt
             return ZeroDimSpecifyComplete<TrackerType,
                     typename endgame::EndgameSelector<TrackerType>::Cauchy>(ts...);
     }
-    throw std::runtime_error("unrecognized endgame type in ZeroDimSpecifyEndgame");
+    throw InternalError("unrecognized endgame type in ZeroDimSpecifyEndgame");
 }
 
 /**
@@ -157,7 +158,7 @@ std::unique_ptr<algorithm::AnyZeroDim> ZeroDimSpecifyTracker(ZeroDimRT const& rt
         case type::Tracker::Adaptive:
             return ZeroDimSpecifyEndgame<tracking::AMPTracker>(rt, ts...);
     }
-    throw std::runtime_error("unrecognized tracker type in ZeroDimSpecifyTracker");
+    throw InternalError("unrecognized tracker type in ZeroDimSpecifyTracker");
 }
 
 /**
@@ -184,9 +185,9 @@ std::unique_ptr<algorithm::AnyZeroDim> ZeroDimSpecifyStart(ZeroDimRT const& rt, 
         case type::Start::MHom:
             return ZeroDimSpecifyTracker(rt, ts..., start_system::MakeStartFactory<start_system::MHomogeneous>());
         case type::Start::User:
-            throw std::runtime_error("trying to use generic zero dim with user homotopy.  use the specific UserBlaBla instead");
+            throw InternalError("trying to use generic zero dim with user homotopy.  use the specific UserBlaBla instead");
     }
-    throw std::runtime_error("unrecognized start system type in ZeroDimSpecifyStart");
+    throw InternalError("unrecognized start system type in ZeroDimSpecifyStart");
 }
 
 /**

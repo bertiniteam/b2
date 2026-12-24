@@ -33,6 +33,12 @@ from .. import tracking as _tracking
 
 # config structs gain update()/repr/to_dict/...; algorithm classes gain configure().
 from ..config import _enhance_all, _enhance_owners
+from .._pybertini import (InvalidArgument as _InvalidArgument, InvalidOperation as _InvalidOperation,
+                          NotSupported as _NotSupported, UnsuitableSystem as _UnsuitableSystem)
+
+# what homogenizing and patching a system raise when it cannot be written projectively; an
+# InternalError is a bug and is not among them
+_CANNOT_BE_PROJECTIVE = (_InvalidArgument, _InvalidOperation, _NotSupported, _UnsuitableSystem)
 _enhance_all(_pybnalag)
 _enhance_owners(_pybnalag)
 
@@ -249,6 +255,8 @@ _SOLUTION_METADATA_FIELDS = (
     'precision_changed', 'max_precision_used', 'time_of_first_prec_increase',
     'path_time_seconds',
     'num_successful_steps', 'num_failed_steps', 'latest_path_point', 'wall_clock_limit_seconds',
+    'endgame_samples', 'endgame_sample_times',
+    'error_message',
 )
 
 
@@ -858,7 +866,7 @@ def HomotopySolver(homotopy, start_points, target=None, *, mptype='adaptive', pr
             projective_target.homogenize()
             projective_target.copy_patches(homotopy)
             target = projective_target
-        except RuntimeError:
+        except _CANNOT_BE_PROJECTIVE:
             pass        # cannot be written projectively; the consistency check below will speak
 
     n_vars = homotopy.num_variables()
@@ -971,7 +979,7 @@ def _projectivize_operands(systems):
     try:
         for s in clones:
             s.homogenize()
-    except RuntimeError:
+    except _CANNOT_BE_PROJECTIVE:
         return list(systems)    # this family cannot be written projectively; build it as authored
 
     clones[0].auto_patch()

@@ -29,6 +29,7 @@
 #define BERTINI_PATCH_HPP
 
 #include "bertini2/mpfr_complex.hpp"
+#include "bertini2/common/error.hpp"
 
 #include "bertini2/mpfr_extensions.hpp"
 #include "bertini2/num_traits.hpp"
@@ -207,7 +208,7 @@ namespace bertini {
             : variable_group_sizes_(sizes), precision_(DefaultPrecision())
         {
             if (coefficients.size() != sizes.size())
-                throw std::invalid_argument("Patch: " + std::to_string(coefficients.size())
+                throw InvalidArgument("Patch: " + std::to_string(coefficients.size())
                     + " coefficient vectors for " + std::to_string(sizes.size()) + " variable groups");
 
             std::vector<Vec<complex_mp> >& coefficients_mpfr = std::get<std::vector<Vec<complex_mp> > >(coefficients_working_);
@@ -220,7 +221,7 @@ namespace bertini {
             for (size_t ii=0; ii<sizes.size(); ++ii)
             {
                 if (static_cast<size_t>(coefficients[ii].size()) != sizes[ii])
-                    throw std::invalid_argument("Patch: group " + std::to_string(ii) + " has "
+                    throw InvalidArgument("Patch: group " + std::to_string(ii) + " has "
                         + std::to_string(coefficients[ii].size()) + " coefficients for "
                         + std::to_string(sizes[ii]) + " variables");
 
@@ -382,7 +383,7 @@ namespace bertini {
             {
                 std::stringstream ss;
                 ss << "container for function values must be of length at least as long as the number of variable groups.  the input vector into which to write is of length " << function_values.size();
-                throw std::runtime_error(ss.str());
+                throw InvalidArgument(ss.str());
             }
             // Formerly an assert that the input's precision MATCHED the patch's -- disabled long
             // ago because it could not be honoured.  A patch is an evaluable type, so it now

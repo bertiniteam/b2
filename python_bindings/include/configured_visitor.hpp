@@ -36,6 +36,30 @@
 namespace bertini{
     namespace python{
 
+
+/**
+\brief The exact rational a Python value denotes, for a setting stored as an mpq_rational.
+
+Takes a rational_mp as it is, and a real_mp as the exact value it holds.  A real_mp rounds
+('0.1' is one tenth only to its precision), so the rational spelling is the one that keeps a
+setting, and with it a recorded run's identity, independent of the session's precision.
+
+\param value The value given in Python.
+\return The rational.  Anything else raises TypeError, a Python float included.
+*/
+inline mpq_rational ExactRationalFrom(boost::python::object const& value)
+{
+    boost::python::extract<mpq_rational const&> as_rational(value);
+    if (as_rational.check())
+        return as_rational();
+    boost::python::extract<real_mp const&> as_real(value);
+    if (as_real.check())
+        return mpq_rational(as_real());
+    PyErr_SetString(PyExc_TypeError, "this setting is stored exactly: give it a rational_mp or a real_mp");
+    boost::python::throw_error_already_set();
+    return {};
+}
+
         namespace config_detail{
 
             // The boost.python class object registered for the C++ type C, or None
