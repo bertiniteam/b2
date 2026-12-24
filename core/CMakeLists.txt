@@ -1038,21 +1038,17 @@ if (ENABLE_UNIT_TESTING)
         # the one test that uses MPI itself (it splits the world), so it takes MPI directly
         target_link_libraries(test_process_groups ${Boost_LIBRARIES} bertini2_mpi MPI::MPI_CXX)
         target_compile_definitions(test_process_groups PRIVATE MPICH_SKIP_MPICXX OMPI_SKIP_MPICXX)
-        # Open MPI refuses more processes than cores (a macOS runner has three) unless told to
-        # oversubscribe, and binds each to one core, which its two threads would then share.  Ask
-        # mpiexec what it is: FindMPI fills MPI_CXX_LIBRARY_VERSION_STRING only on request.
-        set(_b2_mpiexec_flags "")
-        execute_process(COMMAND ${MPIEXEC_EXECUTABLE} --version
-                        OUTPUT_VARIABLE _b2_mpiexec_version ERROR_VARIABLE _b2_mpiexec_version
-                        RESULT_VARIABLE _b2_mpiexec_result)
-        if(_b2_mpiexec_version MATCHES "Open MPI|OpenRTE|PRRTE")
-            set(_b2_mpiexec_flags --oversubscribe --bind-to none)
-        endif()
-        message(STATUS "test_process_groups: ${MPIEXEC_EXECUTABLE} -n 4 ${_b2_mpiexec_flags}")
         add_test(NAME test_process_groups
-                 COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${_b2_mpiexec_flags} ${MPIEXEC_PREFLAGS}
+                 COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
                          ${CMAKE_BINARY_DIR}/core/test_process_groups ${MPIEXEC_POSTFLAGS})
-        set_tests_properties(test_process_groups PROPERTIES ENVIRONMENT "BERTINI_NUM_THREADS=2" TIMEOUT 600)
+        # Open MPI refuses more processes than it counts cores (a macOS runner has three, an x86_64
+        # Linux runner two physical cores behind four vCPUs) unless told to oversubscribe, and binds
+        # each to a core its two threads would then share.  Said through Open MPI's environment
+        # variables -- 5's (PRTE_MCA_*) and 4's (OMPI_MCA_*) -- which MPICH ignores, rather than by
+        # detecting the MPI and adding flags: detection from `mpiexec --version` missed Ubuntu's
+        # Open MPI 5, and the test failed to launch there.
+        set_tests_properties(test_process_groups PROPERTIES TIMEOUT 600 ENVIRONMENT
+            "BERTINI_NUM_THREADS=2;PRTE_MCA_rmaps_default_mapping_policy=:oversubscribe;PRTE_MCA_hwloc_default_binding_policy=none;OMPI_MCA_rmaps_base_oversubscribe=1;OMPI_MCA_hwloc_base_binding_policy=none")
     endif()
 
     set(B2_NAG_DATATYPES_TEST
