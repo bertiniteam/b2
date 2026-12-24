@@ -791,7 +791,7 @@ BOOST_AUTO_TEST_CASE(mp_promotion_paths_evaluate_correctly)
 // no time to normal runs.  Builds the SAME real-coefficient-heavy system twice -- once with tiers
 // forced off (all-complex baseline) and once on -- and times N evaluations of function + Jacobian at
 // high mpfr precision, where mpfr-complex arithmetic dominates.  Run with:
-//   BERTINI_SLP_BENCH=1 ./build/core/test_classes --run_test=SLP_tiered_numtype/tier_speedup_benchmark
+//   BERTINI_SLP_BENCH=1 ./build/core/test_system --run_test=SLP_tiered_numtype/tier_speedup_benchmark
 BOOST_AUTO_TEST_CASE(tier_speedup_benchmark)
 {
     if (!std::getenv("BERTINI_SLP_BENCH")) { BOOST_CHECK(true); return; }
