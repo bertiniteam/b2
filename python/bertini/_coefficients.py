@@ -19,36 +19,33 @@
 #  as well as COPYING.  Bertini2 is provided with permitted
 #  additional terms in the b2/licenses/ directory.
 
-"""Exact-coefficient coercion for building systems.
+"""Exact numbers into expressions: :func:`to_symbolic`, and the one rule behind it.
 
-The single home for turning exact values into function-tree coefficient *nodes*
-(:func:`coefficient` / :func:`coefficients`) and into multiprecision coefficient *matrices* (the
-private ``_exact_to_mpfr`` / ``_coerce_mpfr_matrix`` used by the ``System`` block methods).
+The single home for turning exact values into function-tree *nodes* (:func:`to_symbolic`, and
+through it the elementary functions and the arithmetic operators of a node) and into
+multiprecision coefficient *matrices* (the private ``_exact_to_mpfr`` / ``_coerce_mpfr_matrix``
+used by the ``System`` block methods).
 
-**Coefficients must be exact.**  Python ints (including numpy integers) and bertini nodes work
-directly inside numpy arithmetic, so an *integer* matrix needs nothing special.  For any other
-coefficient use :func:`coefficient` / :func:`coefficients`, which accept ``fractions.Fraction``,
-exact strings (``'2.5'`` decimal or ``'3/4'`` rational), and bertini multiprecision values.  Python
-``float`` and ``complex`` are **refused**: a 64-bit float literal would inject only ~16 correct
-digits into the arbitrary-precision function tree, silently capping downstream precision.
+**Every float is refused** (ADR-0105).  Python ints (including numpy integers) and bertini nodes
+work directly inside numpy arithmetic, so an *integer* matrix needs nothing special.  For any other
+number use :func:`to_symbolic`, which accepts ``fractions.Fraction``, exact strings (``'2.5'``
+decimal or ``'3/4'`` rational), and bertini multiprecision values.  A Python or numpy ``float``
+or ``complex`` is refused, even one that holds its number exactly, in a sentence that names an
+exact spelling of the number it most likely stands for.
 """
 
+import math
 import re
-
-import numpy as np
+from decimal import Decimal
 from fractions import Fraction
 
-from bertini.symbolics import Integer, Rational, Complex
+import numpy as np
+
+# the node classes come from the extension module, not from bertini.symbolics: symbolics builds its
+# elementary functions and its operators on this module, so it imports this one, not the reverse
+from bertini._pybertini.function_tree.symbol import Integer, Rational, Complex
 from bertini import multiprec as _mp
 from bertini._pybertini.function_tree import AbstractNode as _AbstractNode
-
-# bertini multiprecision value types (not function-tree nodes) that we accept as exact
-# coefficients by wrapping them in a Complex node.
-_MP_VALUE_TYPES = tuple(
-    t for t in (getattr(_mp, n, None) for n in ('real_mp', 'complex_mp', 'int_mp', 'rational_mp'))
-    if isinstance(t, type)
-)
-
 
 _INTEGER = re.compile(r'[+-]?\d+')
 
@@ -60,44 +57,125 @@ def _read_decimal(text):
     return Rational.from_decimal(text.strip())
 
 
-def coefficient(value):
-    """Coerce a single exact value into a function-tree coefficient node.
+_FLOAT_TYPES = (float, complex, np.floating, np.complexfloating)
 
-    Accepts bertini nodes (returned unchanged), ``int`` / numpy integers,
-    ``fractions.Fraction``, exact strings (``'2.5'`` or ``'3/4'``), and bertini
-    multiprecision values.  Raises ``TypeError`` for Python ``float`` / ``complex`` (and
-    numpy floating types) -- a floating-point literal would cap precision.
 
-    There are four ways to spell an *exact* non-integer coefficient::
+def _is_float(value):
+    """Is ``value`` a binary floating-point number -- a Python or numpy float or complex?"""
+    return isinstance(value, _FLOAT_TYPES)
 
-        >>> from fractions import Fraction
-        >>> import bertini
-        >>> from bertini import multiprec
-        >>> _ = bertini.coefficient('2.5')                      # exact decimal string
-        >>> _ = bertini.coefficient('3/4')                      # exact rational string
-        >>> _ = bertini.coefficient(Fraction(3, 4))             # a fractions.Fraction
-        >>> _ = bertini.coefficient(multiprec.complex_mp('0.1'))   # a full-precision multiprec value
 
-    A Python ``float`` is refused: ``bertini.coefficient(0.1)`` raises ``TypeError``.  An exact
-    *complex* coefficient is a ``symbolics.Rational`` with real and imaginary parts,
-    ``bertini.symbolics.Rational('3/5', '4/5')``; a ``multiprec.complex_mp`` gives a binary one,
-    ``bertini.coefficient(multiprec.complex_mp('0.6', '0.8'))``.
+def _shown(x):
+    """``x`` as Python prints it: ``0.1``, not numpy's ``np.float64(0.1)``."""
+    return repr(complex(x) if isinstance(x, (complex, np.complexfloating)) else float(x))
 
-    A decimal string is the number it says: ``'0.37'`` is the ``Rational`` 37/100 (and
-    ``'2.5e-3'`` is 1/400), exact at every precision, as Bertini 1 and the classic parser read
-    it.  It is never a binary float rounded at whatever precision was current when it was made
-    (b2#490).  A multiprecision value is the binary number it holds, at its own precision; printed,
-    it shows every digit of what is actually stored (``complex_mp('0.3')`` prints as
-    ``0.2999...``, to its last binary digit).
+
+def _decimal_text(x):
+    """The shortest decimal that reads back as the double ``x`` -- what Python prints for it."""
+    return repr(float(x))
+
+
+def _holds_its_decimal(x):
+    """Does the double ``x`` hold exactly the decimal it prints as (0.5 does, 0.1 does not)?"""
+    return Fraction(_decimal_text(x)) == Fraction(float(x))
+
+
+def _real_spellings(x, text_ok=True):
+    """Exact spellings of a finite real double ``x``, as ``(spelling, what it means)`` pairs.
+    Without ``text_ok`` (an operand of an operator, where a string is not a number), the decimal
+    string is spelled through :func:`to_symbolic`."""
+    x = float(x)
+    if x == math.pi:
+        return [('bertini.Pi', 'pi')]
+    if x == math.e:
+        return [('bertini.E', 'e')]
+    if x.is_integer():
+        return [(str(int(x)), None)]
+    text = _decimal_text(x)
+    exact = Fraction(text)
+    out = [(f"'{text}'" if text_ok else f"bertini.to_symbolic('{text}')", None)]
+    if exact.denominator <= 1000:
+        out.append((f"Fraction({exact.numerator}, {exact.denominator})", None))
+    # a short fraction that rounds to this double, as 1/3 rounds to 0.3333333333333333
+    nearby = Fraction(x).limit_denominator(1000)
+    if nearby != exact and float(nearby) == x:
+        out.append((f"Fraction({nearby.numerator}, {nearby.denominator})", str(nearby)))
+    return out
+
+
+def _complex_spelling(z):
+    """An exact spelling of the finite complex double ``z``."""
+    re_, im = float(z.real), float(z.imag)
+    if re_.is_integer() and im.is_integer():
+        re_, im = int(re_), int(im)
+        if im == 0:
+            return str(re_)
+        i_term = {1: 'bertini.I', -1: '-bertini.I'}.get(im, f'{im}*bertini.I')
+        if re_ == 0:
+            return i_term
+        sign, i_term = ('-', i_term[1:]) if i_term.startswith('-') else ('+', i_term)
+        return f'{re_} {sign} {i_term}'
+    parts = [str(Fraction(_decimal_text(p))) for p in (re_, im)]
+    return f"bertini.symbolics.Rational('{parts[0]}', '{parts[1]}')"
+
+
+def _float_refusal(value, where, text_ok=True):
+    """The ``TypeError`` for a float met ``where`` an exact value is wanted, in a sentence that
+    says why, and names an exact spelling of the number the float most likely stands for.
+
+    bertini refuses every float, with no exception for those that hold their number exactly
+    (``2.0``, ``0.5``, ``1j``): one rule with no exceptions is the same on every machine and
+    for every computed value, which a rule about exactness is not (see ADR-0105).
     """
+    is_complex = isinstance(value, (complex, np.complexfloating))
+    kind = type(value).__name__
+    kind = f'numpy {kind}' if isinstance(value, np.generic) else f'Python {kind}'
+    head = f"refusing the {kind} {_shown(value)} {where}"
+
+    parts = [complex(value).real, complex(value).imag] if is_complex else [float(value)]
+    if not all(math.isfinite(p) for p in parts):
+        return TypeError(f"{head}: it is not a finite number.")
+
+    if is_complex:
+        exact = all(_holds_its_decimal(p) for p in parts)
+        fix = f"Write {_complex_spelling(complex(value))} instead."
+    else:
+        x = float(value)
+        exact = _holds_its_decimal(x)
+        spellings = _real_spellings(x, text_ok)
+        plain = [s for s, meaning in spellings if meaning is None]
+        meant = [(s, m) for s, m in spellings if m is not None]
+        if exact or x in (math.pi, math.e):
+            fix = f"Write {' or '.join(plain or [s for s, _ in meant])} instead."
+        else:
+            fix = f"Write {' or '.join(plain)} to mean {_decimal_text(x)} exactly"
+            fix += ''.join(f", or {s} to mean {m}" for s, m in meant) + "."
+
+    if exact:
+        why = ("bertini refuses every float, even one like this that holds its number exactly, "
+               "so that one rule covers them all")
+    elif not is_complex and float(value) in (math.pi, math.e):
+        why = (f"a float holds only 53 binary digits of {'pi' if float(value) == math.pi else 'e'}, "
+               "and would cap the precision of everything computed from it")
+    else:
+        inexact = next(p for p in parts if not _holds_its_decimal(p))
+        digits = f"{Decimal(inexact):.25g}"
+        why = (f"a float is a binary number, and {_decimal_text(inexact)} is really "
+               f"{digits}..., so bertini cannot know which number you meant")
+    return TypeError(f"{head}: {why}.  {fix}")
+
+
+def _to_symbolic(value, where):
+    """The exact function-tree node for ``value``, or a ``TypeError`` that says ``where`` it was
+    refused.  The rule behind :func:`to_symbolic`, the elementary functions and the operators."""
     if isinstance(value, _AbstractNode):
         return value
     if isinstance(value, bool):
         # bool is a subclass of int; refuse it explicitly rather than coercing True -> 1.
-        raise TypeError("a bool is not a valid coefficient")
-    if isinstance(value, (int, np.integer)):
+        raise TypeError(f"refusing the bool {value!r} {where}: a bool is not a number")
+    if isinstance(value, (int, np.integer, _mp.int_mp)):
         return Integer(int(value))
-    if isinstance(value, Fraction):
+    if isinstance(value, (Fraction, _mp.rational_mp)):
         return Rational(str(value))            # 'p/q', or 'p' when the denominator is 1
     if isinstance(value, str):
         if '/' in value:
@@ -110,37 +188,54 @@ def coefficient(value):
             raise ValueError(f"cannot read {value!r} as an exact number ({e}); write a decimal "
                              "('0.37'), a fraction ('37/100'), or a complex_mp for a complex "
                              "value") from None
-    if _MP_VALUE_TYPES and isinstance(value, _MP_VALUE_TYPES):
+    if isinstance(value, (_mp.real_mp, _mp.complex_mp)):
         return Complex(value)
-    if isinstance(value, (float, complex, np.floating, np.complexfloating)):
-        raise TypeError(
-            f"refusing to use the Python {type(value).__name__} {value!r} as a coefficient: "
-            "a floating-point literal carries only ~16 digits and would cap the precision of "
-            "the arbitrary-precision function tree.  Pass an exact value instead -- an int, a "
-            "fractions.Fraction, an exact string such as '2.5' or '3/4', or a "
-            "bertini.multiprec value."
-        )
-    raise TypeError(f"cannot use {type(value).__name__} as a coefficient")
+    if _is_float(value):
+        raise _float_refusal(value, where)
+    raise TypeError(f"cannot use {type(value).__name__} {where}: it is not a number")
 
 
-def coefficients(array_like):
-    """Coerce an array (or nested list) of exact values to an object array of coefficient nodes.
+def to_symbolic(value):
+    """The exact symbolic form of a number, or of an array of numbers: a node, or an object array
+    of nodes.
 
-    Use this to bring a non-integer matrix or vector into the function tree::
+    Given an expression, returns it unchanged.  Given a number, returns its exact node:
 
-        A = bertini.coefficients([['5/2', '1'], ['0', '3']])     # exact rationals
-        A = bertini.coefficients(fraction_matrix)                # fractions.Fraction entries
+    * an ``int`` (numpy integers included) or ``int_mp`` -> ``Integer``;
+    * a ``fractions.Fraction`` or ``rational_mp`` -> ``Rational``;
+    * an exact string -> ``Integer`` or ``Rational``: ``'7'``, ``'3/4'``, or a decimal, which is the
+      number it says (``'0.37'`` is 37/100 and ``'2.5e-3'`` is 1/400, exact at every precision, as
+      Bertini 1 and the classic parser read it; b2#490);
+    * a ``real_mp`` or ``complex_mp`` -> ``Complex``, the binary number it holds, at its own
+      precision (printed, it shows every digit stored: ``complex_mp('0.3')`` prints as
+      ``0.2999...``).
 
-    Integer arrays do not need this: numpy ``int * Variable`` already builds ``Integer``
-    coefficients.  Refuses Python floats (see :func:`coefficient`).
+    Given a numpy array or a (nested) list, returns an object array of the same shape, one node
+    per entry -- the way to bring a non-integer matrix into the function tree::
+
+        >>> from fractions import Fraction
+        >>> import bertini
+        >>> _ = bertini.to_symbolic('2.5')                         # exact decimal string
+        >>> _ = bertini.to_symbolic(Fraction(3, 4))                # a fractions.Fraction
+        >>> _ = bertini.to_symbolic(bertini.complex_mp('0.1'))     # a multiprecision value
+        >>> A = bertini.to_symbolic([['5/2', 1], [0, 3]])          # a matrix of nodes
+        >>> A.shape
+        (2, 2)
+
+    Integer arrays do not need it: numpy ``int * Variable`` already builds ``Integer`` nodes.
+    An exact *complex* number is a ``symbolics.Rational`` with real and imaginary parts,
+    ``bertini.symbolics.Rational('3/5', '4/5')``, or ``3 + 4*bertini.I``.
+
+    A Python or numpy ``float`` or ``complex`` is refused with ``TypeError``, even ``2.0``, and
+    the message names an exact spelling (ADR-0105).
     """
-    arr = np.array(array_like, dtype=object)
-    out = np.empty(arr.shape, dtype=object)
-    flat_in = arr.reshape(-1)
-    flat_out = out.reshape(-1)
-    for i in range(flat_in.size):
-        flat_out[i] = coefficient(flat_in[i])
-    return out
+    if isinstance(value, (np.ndarray, list, tuple)):
+        arr = np.asarray(value, dtype=object)
+        out = np.empty(arr.shape, dtype=object)
+        for i, v in np.ndenumerate(arr):
+            out[i] = _to_symbolic(v, "by to_symbolic")
+        return out
+    return _to_symbolic(value, "by to_symbolic")
 
 
 def _exact_to_rational(value):
@@ -160,7 +255,7 @@ def _exact_to_rational(value):
         return value
     if isinstance(value, bool):
         raise TypeError("a bool is not a valid exact value")
-    if isinstance(value, (int, np.integer)):
+    if isinstance(value, (int, np.integer, _mp.int_mp)):
         return rational_mp(str(int(value)))
     if isinstance(value, (Fraction, str)):
         try:
@@ -173,26 +268,21 @@ def _exact_to_rational(value):
                 "('1/2'), a decimal ('0.5'), or an int"
             ) from e
         return rational_mp(f"{frac.numerator}/{frac.denominator}")
-    if isinstance(value, (float, np.floating)):
-        raise TypeError(
-            f"refusing to use the Python {type(value).__name__} {value!r} where an exact value "
-            "is wanted: 0.1 the double is not one tenth.  Pass an exact value -- an int, a "
-            "fractions.Fraction, an exact string ('1/10' or '0.1'), or a bertini.multiprec "
-            "rational_mp."
-        )
+    if _is_float(value):
+        raise _float_refusal(value, "where an exact rational is wanted")
     raise TypeError(f"cannot use {type(value).__name__} as an exact rational")
 
 
 def _exact_to_mpfr(value):
     """Convert a single exact value to a multiprec.complex_mp (refusing Python floats).
 
-    Mirrors :func:`coefficient`'s exact-only rule, but produces a multiprecision *value*
+    Mirrors :func:`to_symbolic`'s exact-only rule, but produces a multiprecision *value*
     (for a coefficient matrix) rather than a function-tree node.  Accepts the same exact
-    spellings as :func:`coefficient`, including a bertini constant *node* -- e.g. a
-    ``symbolics.Complex`` -- so a value good enough for :func:`coefficient` is good enough
+    spellings as :func:`to_symbolic`, including a bertini constant *node* -- e.g. a
+    ``symbolics.Complex`` -- so a value good enough for :func:`to_symbolic` is good enough
     here too (issue #326).
     """
-    # A function-tree constant node (as coefficient() / Complex() / Integer() / Rational()
+    # A function-tree constant node (as to_symbolic() / Complex() / Integer() / Rational()
     # produce): accept it, the symmetric partner to the complex_mp case below.  A Complex node
     # carries a full-precision complex_mp directly; any other constant node is evaluated (it
     # holds no variables).  This closes the gap where a complex_mp was accepted but the Complex
@@ -207,26 +297,22 @@ def _exact_to_mpfr(value):
                 "cannot use a non-constant node as a coefficient (it still contains "
                 f"variables): {value!r}"
             ) from e
-    if _MP_VALUE_TYPES and isinstance(value, _MP_VALUE_TYPES):
+    if isinstance(value, (_mp.real_mp, _mp.complex_mp)):
         return _mp.complex_mp(value)
     if isinstance(value, bool):
         raise TypeError("a bool is not a valid coefficient")
-    if isinstance(value, (int, np.integer)):
+    if isinstance(value, (int, np.integer, _mp.int_mp)):
         return _mp.complex_mp(str(int(value)))
-    if isinstance(value, Fraction):
+    if isinstance(value, (Fraction, _mp.rational_mp)):
+        value = Fraction(str(value))
         return _mp.complex_mp(str(value.numerator)) / _mp.complex_mp(str(value.denominator))
     if isinstance(value, str):
         if '/' in value:
             num, den = value.split('/')
             return _mp.complex_mp(num) / _mp.complex_mp(den)
         return _mp.complex_mp(value)
-    if isinstance(value, (float, complex, np.floating, np.complexfloating)):
-        raise TypeError(
-            f"refusing to use the Python {type(value).__name__} {value!r} as a coefficient: "
-            "a floating-point literal would cap the precision of the block.  Pass an exact "
-            "value -- an int, a fractions.Fraction, an exact string, or a bertini.multiprec "
-            "value."
-        )
+    if _is_float(value):
+        raise _float_refusal(value, "as a coefficient")
     raise TypeError(f"cannot use {type(value).__name__} as a coefficient")
 
 

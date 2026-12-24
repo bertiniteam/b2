@@ -32,7 +32,7 @@ def _curve():
 def _criticality_system(x, y, z, f, g, pi):
     """The 6x6 nullvector criticality system for the projection with coefficient row ``pi``."""
     J = pb.jacobian([f, g], [x, y, z])                       # 2 x 3 symbolic
-    M = np.vstack([J, pb.coefficients(pi)])           # 3 x 3: J_f over the projection gradient
+    M = np.vstack([J, pb.to_symbolic(pi)])           # 3 x 3: J_f over the projection gradient
     v = np.array(pb.variables('v', 3), dtype=object)                       # the null-vector unknowns
 
     sys = pb.System()

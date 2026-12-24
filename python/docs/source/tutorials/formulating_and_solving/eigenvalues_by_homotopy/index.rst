@@ -59,7 +59,7 @@ is just ``A @ x - lam*x``:
    ``bertini`` deliberately refuses plain Python ``float`` entries -- a 64-bit float
    would cap the precision of the whole arbitrary-precision computation at ~16 digits.  For
    non-integer coefficients pass exact values
-   (``bertini.coefficients([['5/2', '1'], ...])`` accepts fractions, exact decimal
+   (``bertini.to_symbolic([['5/2', '1'], ...])`` accepts fractions, exact decimal
    strings, and bertini multiprecision values).
 
 Two ways to make it zero-dimensional

@@ -30,9 +30,10 @@ into a :class:`System`.
     The polynomial system.  Add to it with ``sys.add_function(f)``, ``sys.add(grp, f, g)``, and the
     block builders ``sys.add_functions(...)``, ``sys.add_linear(...)``,
     ``sys.add_products_of_linears(...)``, ``sys.randomize(...)``.
-``coefficient(v)`` / ``coefficients(A)``
-    Turn exact values (ints, ``fractions.Fraction``, exact strings, multiprec numbers) into
-    coefficient nodes -- refuses Python floats, which would cap precision.
+``to_symbolic(v)``
+    The exact node for a number (an int, a ``fractions.Fraction``, an exact string such as
+    ``'0.1'`` or ``'1/3'``, a multiprecision number), or an object array of nodes for a matrix of
+    them.  Every float is refused, with a message that names an exact spelling.
 ``jacobian([f, g], [x, y])``
     The symbolic Jacobian, as a numpy object array of expressions.
 ``random_matrix(m, n)``
@@ -52,7 +53,10 @@ The math vocabulary for *building* expressions on variables.  These are at the t
 ``E``, ``Pi``, ``I``
     The symbolic constants (``I`` is the imaginary unit).
 ``sin cos tan asin acos atan exp log sqrt``
-    Elementary functions that build expression nodes, e.g. ``sin(x) + Pi*y``.
+    Elementary functions that always build expression nodes, e.g. ``sin(x) + Pi*y``.  An exact
+    number becomes its node first, so ``sqrt(2)/2`` is exact; a float is refused.  To evaluate one
+    at a number, use numpy, which keeps every digit of a multiprecision number:
+    ``np.sin(real_mp('0.5'))``.
 ``bertini.symbolics``
     The full, flat symbolic namespace -- ``symbolics.Variable``, ``symbolics.Complex``,
     ``symbolics.NamedExpression``, the operator node types (``symbolics.Sum``, ``symbolics.Power``,
@@ -66,9 +70,8 @@ The math vocabulary for *building* expressions on variables.  These are at the t
 Numbers and precision
 =====================
 
-Arbitrary-precision numbers, usable directly and as numpy dtypes.  Also in
-:mod:`bertini.multiprec` (which additionally carries the numeric ``sin``/``cos``/... that act on
-numbers rather than symbols).
+Arbitrary-precision numbers, usable directly and as numpy dtypes, so numpy's own functions
+compute with them (``np.sin``, ``np.exp``, ...).  Also in :mod:`bertini.multiprec`.
 
 ``complex_mp`` / ``real_mp`` / ``int_mp`` / ``rational_mp``
     Arbitrary-precision complex / real / integer / rational number types.

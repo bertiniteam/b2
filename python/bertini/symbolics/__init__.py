@@ -29,7 +29,10 @@ directly here, with no ``.symbol`` / ``.operator`` / ``.root`` sub-levels:
   inspecting/walking expression trees)
 * roots -- :class:`NamedExpression`
 
-plus :func:`variables`, :func:`sqrt`, and :class:`VariableGroup`.
+plus :func:`variables` and :class:`VariableGroup`, and the elementary functions :func:`sin`,
+:func:`cos`, :func:`tan`, :func:`asin`, :func:`acos`, :func:`atan`, :func:`exp`, :func:`log` and
+:func:`sqrt`, which always build nodes (an exact number becomes its node first; a float is
+refused).  The same functions are ``bertini.sin`` and so on.
 """
 
 from bertini._pybertini import function_tree as _pybft
@@ -55,12 +58,130 @@ for _n in _HIDDEN:
     globals().pop(_n, None)
 del _n
 
+import numpy as _np
+from fractions import Fraction as _Fraction
+
 from bertini._pybertini.function_tree.operator import Sqrt as _Sqrt
+from bertini import _coefficients
+from bertini import multiprec as _mp
 
 
-def sqrt(x):
-    """Symbolic square-root operator."""
-    return _Sqrt(x)
+# --- the elementary functions: always symbolic (#537) ------------------------------------------
+# Each builds a node.  An exact number becomes its exact node first (#528), so sqrt(2) is the
+# exact square root of two, and a float is refused with the coefficient rule's message.  To
+# evaluate a number, use numpy: np.sqrt(real_mp(2)), np.sin(mp_array).  ADR-0105.
+
+def _elementary(name, build, meaning):
+    where = f"as the argument of {name}"
+
+    def f(x):
+        if isinstance(x, AbstractNode):
+            return build(x)
+        if isinstance(x, (_np.ndarray, list, tuple)):
+            a = _np.asarray(x, dtype=object)
+            out = _np.empty(a.shape, dtype=object)
+            for i, v in _np.ndenumerate(a):
+                out[i] = f(v)
+            return out
+        return build(_coefficients._to_symbolic(x, where))
+
+    f.__name__ = f.__qualname__ = name
+    f.__module__ = __name__
+    f.__doc__ = f"""The symbolic {meaning} of ``x``: always a node, never a number.
+
+    ``x`` is an expression, or an exact number, which becomes its exact node first: an ``int``,
+    a ``fractions.Fraction``, an exact string such as ``'0.5'`` or ``'1/3'``, or a bertini
+    multiprecision number (``int_mp``, ``rational_mp``, ``real_mp``, ``complex_mp``).  A numpy
+    array or a list gives an object array of nodes, one per entry.  A Python or numpy float is
+    refused, as everywhere an expression is built.
+
+    To evaluate it at a number instead, use numpy, which keeps the multiprecision types:
+    ``np.{_NUMPY_NAMES.get(name, name)}(bertini.real_mp('0.5'))``.
+    """
+    return f
+
+
+_NUMPY_NAMES = {'asin': 'arcsin', 'acos': 'arccos', 'atan': 'arctan'}
+
+sin = _elementary('sin', _pybft.sin, 'sine')
+cos = _elementary('cos', _pybft.cos, 'cosine')
+tan = _elementary('tan', _pybft.tan, 'tangent')
+asin = _elementary('asin', _pybft.asin, 'arcsine')
+acos = _elementary('acos', _pybft.acos, 'arccosine')
+atan = _elementary('atan', _pybft.atan, 'arctangent')
+exp = _elementary('exp', _pybft.exp, 'exponential, base e,')
+log = _elementary('log', _pybft.log, 'natural logarithm')
+sqrt = _elementary('sqrt', _Sqrt, 'square root')
+
+
+# --- the arithmetic operators: exact operands, floats refused in a sentence ---------------------
+# The bindings take a node, an int, a rational_mp and a real_mp or complex_mp.  Here the other exact
+# numbers join them (an int_mp is its int, a Fraction its Rational, and x / rational_mp works), and
+# a float is refused with the coefficient rule's message instead of Python's bare "unsupported
+# operand type(s)".  Everything else reaches the binding as before.
+
+def _operand(other, symbol):
+    if isinstance(other, (_np.integer, _mp.int_mp)) and not isinstance(other, bool):
+        return int(other)
+    if isinstance(other, (_Fraction, _mp.rational_mp)):
+        exact = _Fraction(str(other))
+        if symbol == '**' and exact.denominator == 1:
+            return int(exact)         # x**Fraction(4, 2) is x**2, the polynomial IntegerPower
+        return Rational(str(exact))
+    if _coefficients._is_float(other):
+        where = "as an exponent" if symbol == '**' else f"as an operand of {symbol}"
+        raise _coefficients._float_refusal(other, where, text_ok=False)
+    return other
+
+
+def _symbolic_operands(name, symbol):
+    bound = AbstractNode.__dict__[name]
+    # the bindings have no reflected node-with-node operator (node + node is the forward one), so
+    # a reflected operand that becomes a node is put on the left of the forward operator
+    forward = AbstractNode.__dict__[name.replace('__r', '__', 1)] if name.startswith('__r') else None
+
+    def op(self, other):
+        if type(other) is int or isinstance(other, AbstractNode):
+            return bound(self, other)
+        other = _operand(other, symbol)
+        if forward is not None and isinstance(other, AbstractNode):
+            return forward(other, self)
+        return bound(self, other)
+
+    op.__name__ = op.__qualname__ = name
+    op.__doc__ = bound.__doc__
+    return op
+
+
+def _symbolic_in_place(name, symbol):
+    # The in-place bindings take only a node (so `x += 1` was a C++ signature error), and they
+    # build a different node from the binary operator's (s += x extends the sum s; s + x nests
+    # it), so they are kept, and an exact number becomes its node first.
+    bound = AbstractNode.__dict__[name]
+    where = f"as an operand of {symbol}="
+
+    def op(self, other):
+        if isinstance(other, AbstractNode):
+            return bound(self, other)
+        if isinstance(other, str):
+            return NotImplemented     # as for the binary operators: a string is not a number
+        if _coefficients._is_float(other):
+            raise _coefficients._float_refusal(other, where, text_ok=False)
+        return bound(self, _coefficients._to_symbolic(other, where))
+
+    op.__name__ = op.__qualname__ = name
+    op.__doc__ = bound.__doc__
+    return op
+
+
+for _name, _symbol in [('__add__', '+'), ('__radd__', '+'), ('__sub__', '-'), ('__rsub__', '-'),
+                       ('__mul__', '*'), ('__rmul__', '*'),
+                       ('__truediv__', '/'), ('__rtruediv__', '/'), ('__pow__', '**')]:
+    setattr(AbstractNode, _name, _symbolic_operands(_name, _symbol))
+for _name, _symbol in [('__iadd__', '+'), ('__isub__', '-'), ('__imul__', '*'),
+                       ('__itruediv__', '/')]:
+    setattr(AbstractNode, _name, _symbolic_in_place(_name, _symbol))
+del _name, _symbol
 
 
 def random_real():
@@ -94,11 +215,11 @@ def _variablegroup_matmul(self, coefficients):
     """``vg @ coeffs`` -- the single linear-combination node sum_i vg[i]*coeffs[i].
 
     ``coeffs`` is a length-``len(vg)`` 1-D iterable/array of exact values (see
-    :func:`bertini.coefficient`; Python floats are refused) or function-tree nodes.  Handy for a
+    :func:`bertini.to_symbolic`; Python floats are refused) or function-tree nodes.  Handy for a
     projection / linear functional: ``pi = vg @ bertini.random_vector(len(vg), real=True)``.
     """
     import numpy as _np
-    from bertini._coefficients import coefficient as _coefficient
+    from bertini._coefficients import to_symbolic as _to_symbolic
     from bertini._pybertini.function_tree import AbstractNode as _AbstractNode
 
     c = _np.asarray(coefficients, dtype=object).ravel()
@@ -106,7 +227,7 @@ def _variablegroup_matmul(self, coefficients):
         raise ValueError(
             "vg @ coeffs: expected {} coefficients (one per variable) but got {}"
             .format(len(self), c.size))
-    terms = [var * (coef if isinstance(coef, _AbstractNode) else _coefficient(coef))
+    terms = [var * (coef if isinstance(coef, _AbstractNode) else _to_symbolic(coef))
              for var, coef in zip(self, c)]
     result = terms[0]
     for t in terms[1:]:
@@ -164,4 +285,5 @@ __all__ = list(dict.fromkeys(
     + [n for n in dir(_pybft.symbol) if n not in _HIDDEN]
     + [n for n in dir(_pybft.operator) if n not in _HIDDEN]
     + [n for n in dir(_pybft.root) if n not in _HIDDEN]
-    + ['VariableGroup', 'variables', 'sqrt', 'random_real', 'random_complex']))
+    + ['VariableGroup', 'variables', 'random_real', 'random_complex',
+       'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'exp', 'log', 'sqrt']))

@@ -1,10 +1,13 @@
 """Vectorized mp helpers (#298, #301): real/imag/abs/conj/round/sum/norm/is_real stay mp-native over
 a scalar / list / numpy array, so values do not collapse to float64."""
 
+import builtins
+
 import numpy as np
 import pytest
 
 import bertini as pb
+import bertini.multiprec as mp
 from bertini.multiprec import real_mp, complex_mp
 
 
@@ -61,3 +64,31 @@ def test_helpers_work_on_scalars_too():
     assert isinstance(pb.real(complex_mp(1, 2)), real_mp)
     assert isinstance(pb.abs(complex_mp(3, 4)), real_mp)
     assert abs(float(pb.abs(complex_mp(3, 4))) - 5.0) < 1e-12
+
+
+def test_components_on_arrays():
+    w = np.array([complex_mp(1, 2), complex_mp(3, 4)])
+    assert [str(t) for t in pb.real(w)] == ['1', '3']
+    assert [str(t) for t in pb.imag(w)] == ['2', '4']
+    assert str(pb.abs(np.array([complex_mp(3, 4)]))[0]) == '5'
+    assert pb.arg(w)[0] == mp.arg(w[0])
+    assert complex(pb.conj(w)[1]) == complex(3, -4)
+
+
+def test_arg_on_scalars_and_reals():
+    assert pb.arg(complex_mp(0, 1)) == mp.arg(complex_mp(0, 1))
+    # arg of a negative real is pi
+    assert mp.abs(pb.arg(np.array([real_mp(-2)]))[0] - mp.arg(complex_mp(-2))) == 0
+    # plain python numbers give floats
+    assert pb.arg(1j) == pytest.approx(np.pi / 2)
+
+
+def test_round_stays_decimal():
+    assert str(pb.round(real_mp('2.34567'), 2)) == '2.35'
+
+
+def test_builtin_fallback_on_plain_python():
+    # the names that shadow builtins still behave sanely on plain python input
+    assert pb.abs(-3) == 3
+    assert pb.sum([1, 2, 3]) == 6
+    assert pb.round(2.345, 1) == builtins.round(2.345, 1)

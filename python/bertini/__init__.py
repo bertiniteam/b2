@@ -115,8 +115,8 @@ from . import linalg
 from .random import random_matrix
 from .random import random_vector, random_real, random_complex
 
-# exact-coefficient coercion at the top level (was bertini.linalg.coefficient / as_coefficients)
-from ._coefficients import coefficient, coefficients
+# exact numbers (and arrays of them) into nodes; floats refused (ADR-0105)
+from ._coefficients import to_symbolic
 
 # the casual records surface: solve / save / load over the structured output directory
 from .records import (solve, save, load, annotate, solutions_of, provenance,
@@ -191,14 +191,10 @@ abs = _numpy_helpers.abs        # noqa: A001  (bertini.abs; not exported via *)
 round = _numpy_helpers.round    # noqa: A001
 sum = _numpy_helpers.sum        # noqa: A001
 
-# --- the one-stop math vocabulary ---------------------------------------------------------------
-# `from bertini.operators import *` gives sin/cos/.../abs/arg/real/imag/... that work on symbolic
-# expressions AND numbers AND numpy containers alike, dispatching per argument.  The top-level
-# elementary functions are rebound to the polymorphic versions (a strict superset of the symbolic
-# ones bound above): bertini.sin(x) works for a Variable, a real_mp, or an array.
+# --- the symbolic math vocabulary ----------------------------------------------------------------
+# bertini.sin and the rest (bound from symbolics above) always build nodes; numbers are evaluated
+# with numpy.  `from bertini.operators import *` gives them with E, Pi and I.  ADR-0105.
 from . import operators
-from .operators import (sin, cos, tan, asin, acos, atan, exp, log, sqrt,   # noqa: F811
-                        sinh, cosh, tanh, asinh, acosh, atanh)
 
 
 
@@ -206,7 +202,7 @@ from .operators import (sin, cos, tan, asin, acos, atan, exp, log, sqrt,   # noq
 # "a list of strings defining what symbols in a module will be exported when from <module> import * is used on the module"
 __all__ = ['solve','save','load','annotate','solutions_of','provenance','recording','records_dir','runs','tracks','crossing_checks','provenance_graph','plot_chain','Solution','SolveResult','ZeroDimResult','records',
            'Variable','variables','gather_variables','VariableGroup','Named','system','System',
-           'jacobian','randomize','linalg','random_matrix','random_vector','random_real','random_complex','coefficient','coefficients',
+           'jacobian','randomize','linalg','random_matrix','random_vector','random_real','random_complex','to_symbolic',
            'complex_mp','real_mp','int_mp','rational_mp',
            'complex_iv_mp','real_iv_mp','interval',
            'nag_algorithm','default_precision','max_precision','DOUBLE_PRECISION_DIGITS','precision','is_distinct_up_to',
@@ -224,5 +220,4 @@ __all__ = ['solve','save','load','annotate','solutions_of','provenance','recordi
            # symbolic constants
            'E','Pi','I',
            'sin','cos','tan','asin','acos','atan','exp','log','sqrt',
-           'sinh','cosh','tanh','asinh','acosh','atanh',
            'canonicalize','monomial_order']

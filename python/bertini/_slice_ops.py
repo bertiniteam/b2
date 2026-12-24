@@ -37,7 +37,7 @@ def from_coefficients(cls, coefficients, variables, homogeneous=False):
     """Build a :class:`Slice` from an exact augmented coefficient matrix.
 
     ``coefficients`` is an ``(m x n+1)`` array/list of EXACT values (see
-    :func:`bertini.coefficient`; Python floats are refused) -- one row per linear form, the trailing
+    :func:`bertini.to_symbolic`; Python floats are refused) -- one row per linear form, the trailing
     column being each form's constant term (give ``0`` there for a homogeneous slice).
     ``variables`` is the length-``n`` vector of variables the slice is over (a plain list/iterable of
     :class:`~bertini.Variable`, or a :class:`~bertini.VariableGroup`).
@@ -63,7 +63,7 @@ def through_point(cls, variables, point, dim=1, coefficients=None, real=False,
 
     ``variables`` is the vector of variables the slice is over (a :class:`~bertini.VariableGroup`
     or a flat list of :class:`~bertini.Variable`).  ``point`` is the point every linear form must
-    vanish at -- a length-``num_variables`` vector of EXACT values (see :func:`bertini.coefficient`;
+    vanish at -- a length-``num_variables`` vector of EXACT values (see :func:`bertini.to_symbolic`;
     Python floats are refused).
 
     With ``coefficients=None`` (the default) a random block of ``dim`` linear forms is generated

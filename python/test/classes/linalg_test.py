@@ -1,6 +1,6 @@
 """The linear-algebra layer: vectors/matrices of variables and exact coefficients.
 
-The System.add_* methods, together with bertini.variables / bertini.coefficient(s), let you
+The System.add_* methods, together with bertini.variables / bertini.to_symbolic(s), let you
 write conditions over vectors and matrices of variables with ordinary numpy operators
 (A @ x - lam*x), with the hard rule that coefficients stay
 exact -- Python floats are refused so they cannot poison the arbitrary-precision tree.
@@ -34,12 +34,12 @@ def test_coefficient_accepts_exact_values():
     # ints (python and numpy), Fractions, exact strings, and bertini multiprecision values
     for v in [2, np.int64(2), Fraction(3, 4), '2.5', '3/4',
               mp.complex_mp('1.5', '2.5'), mp.real_mp('1.5')]:
-        node = pb.coefficient(v)
+        node = pb.to_symbolic(v)
         # the result is a usable function-tree node: it combines with a variable
         _ = node * pb.Variable('z')
     # an existing node passes through unchanged
     z = pb.Variable('z')
-    assert pb.coefficient(z) is z
+    assert pb.to_symbolic(z) is z
 
 
 @pytest.mark.parametrize("text, exact", [('0.37', '37/100'), ('2.5e-3', '1/400'), (' -1.5E+2 ', '-150/1'),
@@ -48,28 +48,28 @@ def test_a_decimal_string_is_the_exact_rational_it_names(text, exact):
     """b2#490: '0.37' is 37/100, as Bertini 1 and the classic parser read it, never a binary float
     rounded at the precision current when it was made."""
     pb.default_precision(16)
-    assert pb.coefficient(text) == pb.coefficient(exact)      # interned: the very same node
+    assert pb.to_symbolic(text) == pb.to_symbolic(exact)      # interned: the very same node
 
 
 def test_an_integer_string_is_the_integer_an_int_gives():
     """As the classic parser reads it: '7' and 7 are one node, so a system written either way
     has one digest.  ('7.0' is a Rational, as in the parser.)"""
-    assert pb.coefficient('7') == pb.coefficient(7)
-    assert pb.coefficient('08') == pb.coefficient(8)
-    assert type(pb.coefficient('7')) is type(pb.coefficient(7))
+    assert pb.to_symbolic('7') == pb.to_symbolic(7)
+    assert pb.to_symbolic('08') == pb.to_symbolic(8)
+    assert type(pb.to_symbolic('7')) is type(pb.to_symbolic(7))
 
 
 def test_a_huge_exponent_is_refused_at_once():
     with pytest.raises(ValueError, match='exponent'):
-        pb.coefficient('1e999999999999')
+        pb.to_symbolic('1e999999999999')
     with pytest.raises(ValueError, match='exponent'):
-        pb.coefficient('1e-10001')
-    assert str(pb.coefficient('1e-10000')) == '1/1' + '0' * 10000      # the limit itself is fine
+        pb.to_symbolic('1e-10001')
+    assert str(pb.to_symbolic('1e-10000')) == '1/1' + '0' * 10000      # the limit itself is fine
 
 
 def test_a_string_that_is_not_a_number_is_refused():
     with pytest.raises(ValueError, match='exact number'):
-        pb.coefficient('zero point three')
+        pb.to_symbolic('zero point three')
 
 
 @pytest.mark.parametrize("bad", [2.5, -0.1, np.float64(2.5), 1 + 2j, np.complex128(1j), True])
@@ -77,11 +77,11 @@ def test_coefficient_refuses_floats_and_bools(bad):
     # the whole point: a 64-bit float (or a bool masquerading as 1) must not silently
     # enter the arbitrary-precision tree.
     with pytest.raises(TypeError):
-        pb.coefficient(bad)
+        pb.to_symbolic(bad)
 
 
 def test_as_coefficients_matrix_of_exact_strings():
-    A = pb.coefficients([['5/2', '1'], ['0', '3']])
+    A = pb.to_symbolic([['5/2', '1'], ['0', '3']])
     assert A.shape == (2, 2)
     x = np.array(pb.variables('x', 2), dtype=object)
     eqs = A @ x                                  # builds two linear expressions
@@ -90,7 +90,7 @@ def test_as_coefficients_matrix_of_exact_strings():
 
 def test_as_coefficients_refuses_a_float_anywhere():
     with pytest.raises(TypeError):
-        pb.coefficients([[2, 1], [0, 3.0]])   # the lone 3.0 is rejected
+        pb.to_symbolic([[2, 1], [0, 3.0]])   # the lone 3.0 is rejected
 
 
 def test_integer_matrix_times_variable_vector_needs_no_coercion():

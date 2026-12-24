@@ -1197,7 +1197,7 @@ def straight_line_homotopy(target, start, *, fixed=None, path_variable='t', gamm
     gamma : node, int or None
         The gamma coefficient.  ``None`` (default) draws a random one -- the gamma trick, which
         is what makes the path generic, so leave it alone unless you have a reason.  Pass an exact
-        node (from :func:`bertini.coefficient`) off the real axis for a reproducible path.
+        node (from :func:`bertini.to_symbolic`) off the real axis for a reproducible path.
 
         Pass ``1`` for a **coefficient-parameter homotopy**, where the deformation is a path in
         parameter space and no gamma belongs in it: then ``start`` is a generic member of the
@@ -1247,7 +1247,7 @@ def straight_line_homotopy(target, start, *, fixed=None, path_variable='t', gamm
         was = _b2.default_precision()
         try:
             _b2.default_precision(_b2.max_precision())
-            gamma = _b2.coefficient(_b2.random.complex_unit())
+            gamma = _b2.to_symbolic(_b2.random.complex_unit())
         finally:
             _b2.default_precision(was)
 

@@ -30,7 +30,7 @@ def _solve(fixed, start_moving, end_moving, start_points, nvars):
     # out of dH/dt -- and projectivizing (the builder's default, b2#382) would add a patch row and
     # a homogenizing coordinate to every count below without changing what is under test
     b = na.straight_line_homotopy(end_moving, start_moving, fixed=fixed,
-                                  gamma=pb.coefficient(GAMMA), projectivize=False)
+                                  gamma=pb.to_symbolic(GAMMA), projectivize=False)
     solver = na.user_homotopy(b.homotopy, start_points, b.target)
     solver.solve()
     return b.homotopy, _roots(solver.all_solutions(), nvars)
@@ -107,7 +107,7 @@ def test_the_builder_projectivizes_by_default():
     end_moving = pb.System(); end_moving.add_variable_group(_vg(x, y)); end_moving.add_function(y - x)
 
     b = na.straight_line_homotopy(end_moving, start_moving, fixed=fixed,
-                                  gamma=pb.coefficient(GAMMA))
+                                  gamma=pb.to_symbolic(GAMMA))
 
     assert b.homotopy.is_homogeneous()
     assert b.homotopy.num_variables() == 3         # x, y, and the homogenizing coordinate
@@ -131,7 +131,7 @@ def test_projectivize_false_builds_the_homotopy_as_written():
     sm = pb.System(); sm.add_variable_group(_vg(x, y)); sm.add_function(y)
     em = pb.System(); em.add_variable_group(_vg(x, y)); em.add_function(y - x)
 
-    b = na.straight_line_homotopy(em, sm, fixed=fixed, gamma=pb.coefficient(GAMMA),
+    b = na.straight_line_homotopy(em, sm, fixed=fixed, gamma=pb.to_symbolic(GAMMA),
                                   projectivize=False)
 
     assert b.homotopy.num_variables() == 2
@@ -177,7 +177,7 @@ def test_rows_may_be_given_as_lists_of_functions():
     x, y = pb.Variable('x'), pb.Variable('y')
     fixed = pb.System(); fixed.add_variable_group(_vg(x, y)); fixed.add_function(x*x + y*y - 1)
 
-    b = na.straight_line_homotopy([y - x], [y], fixed=fixed, gamma=pb.coefficient(GAMMA))
+    b = na.straight_line_homotopy([y - x], [y], fixed=fixed, gamma=pb.to_symbolic(GAMMA))
 
     assert b.target.num_functions() == b.homotopy.num_functions()
     assert b.start.num_functions() == b.homotopy.num_functions()
@@ -201,7 +201,7 @@ def test_the_start_system_is_what_you_solve_for_start_points():
     x, y = pb.Variable('x'), pb.Variable('y')
     fixed = pb.System(); fixed.add_variable_group(_vg(x, y)); fixed.add_function(x*x + y*y - 1)
 
-    b = na.straight_line_homotopy([y - x], [y], fixed=fixed, gamma=pb.coefficient(GAMMA))
+    b = na.straight_line_homotopy([y - x], [y], fixed=fixed, gamma=pb.to_symbolic(GAMMA))
 
     pts = na.ZeroDimSolver(b.start).solve().solutions          # circle meets y = 0
     assert len(pts) == 2
