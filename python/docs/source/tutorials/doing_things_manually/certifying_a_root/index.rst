@@ -179,7 +179,15 @@ Precision takes care of itself
 
 ``certify`` tries double precision first.  Newton's method, the box and the Krawczyk test are all carried out in double precision arithmetic, with the rounding of every interval operation accounted for, and that is enough for most roots of polynomial and rational systems.  When it is not, ``certify`` goes on in multiple precision, starting from your default precision and doubling it.  Double precision is not enough for roots close together or nearly singular, for points with coordinates too large or too small for a double, and for systems with ``exp``, ``log``, ``sqrt``, a trigonometric function or a power whose exponent is not an integer, which double precision interval arithmetic does not have.
 
-The certificate is the same object whichever arithmetic decided: its ``box`` and ``enclosure`` are arrays of ``complex_iv_mp``, and a certificate from double precision compares with one from multiple precision.  The difference is in ``precision``, and in the size of ``enclosure``, which is about as small as the precision allows.
+The certificate is the same object whichever arithmetic decided: its ``box`` and ``enclosure`` are arrays of ``complex_iv_mp``, and a certificate from double precision compares with one from multiple precision.  The difference is in ``precision``, and in the size of ``enclosure``, which is about as small as the precision allows.  A certificate from double precision has the precision of a double, which is the constant ``bertini.DOUBLE_PRECISION_DIGITS``:
+
+.. testcode::
+
+    print(certificate.precision == bertini.DOUBLE_PRECISION_DIGITS)
+
+.. testoutput::
+
+    True
 
 To start higher, say where, as a solve's ``initial_ambient_precision`` does.  This skips double precision, and gives an enclosure tight to as many digits:
 

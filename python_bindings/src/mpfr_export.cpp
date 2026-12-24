@@ -335,6 +335,10 @@ namespace bertini{
                 "at its creation precision, so one minted at the working precision would pin a "
                 "path there.");
 
+            // A constant, not a function: a function by this name would read as switching to
+            // double precision.  The core's DoublePrecision() is its one source.
+            scope().attr("DOUBLE_PRECISION_DIGITS") = bertini::DoublePrecision();
+
             // is_distinct_up_to (issue #304): tolerance-based point inequality in the infinity norm.
             // Overloaded for complex_mp and real_mp vectors (points and, e.g., projection-value vectors).
             // Points are taken by const& (read-only), so the ADR-0001 writable-Ref + adjacent-scalar

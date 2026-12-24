@@ -75,6 +75,9 @@ numbers rather than symbols).
 ``default_precision(n)``
     Get or set the global working precision (decimal digits).  **Global mutable state** -- set it
     before building the values whose precision you care about.
+``DOUBLE_PRECISION_DIGITS``
+    The precision of a double, 16 digits: what a result reached in double precision reports, such
+    as a certificate's ``precision``.  A constant; nothing switches to double precision by reading it.
 
 See :doc:`/tutorials/settings_and_precision/precision_matters/index` and :doc:`/tutorials/settings_and_precision/precision_models/index`.
 

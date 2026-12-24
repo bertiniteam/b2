@@ -73,6 +73,7 @@ Named = symbolics.NamedExpression            # Named(expr, "a"): a user-named su
 System = system.System
 default_precision = multiprec.default_precision
 max_precision = multiprec.max_precision
+DOUBLE_PRECISION_DIGITS = multiprec.DOUBLE_PRECISION_DIGITS  # the digits of a double: what a result reached in double precision reports
 precision = multiprec.precision                   # get/set the precision of a whole vector/matrix
 is_distinct_up_to = multiprec.is_distinct_up_to   # tolerance point-inequality, infinity norm (#304)
 
@@ -207,7 +208,7 @@ __all__ = ['solve','save','load','annotate','solutions_of','provenance','recordi
            'jacobian','randomize','linalg','random_matrix','random_vector','random_real','random_complex','coefficient','coefficients',
            'complex_mp','real_mp','int_mp','rational_mp',
            'complex_iv_mp','real_iv_mp','interval',
-           'nag_algorithm','default_precision','max_precision','precision','is_distinct_up_to',
+           'nag_algorithm','default_precision','max_precision','DOUBLE_PRECISION_DIGITS','precision','is_distinct_up_to',
            'request_stop','clear_stop_request','stop_requested','ProgressReport',
            'Error','InvalidArgument','InvalidOperation','UnsuitableSystem','ParseError',
            'NotSupported','InternalError','NumericalError','IncompatibleObserver',

@@ -37,7 +37,7 @@ import math as _math
 import numpy as _np
 
 from bertini import _pybertini
-from bertini._pybertini.multiprec import complex_mp as _complex_mp
+from bertini._pybertini.multiprec import complex_mp as _complex_mp, DOUBLE_PRECISION_DIGITS
 from bertini._pybertini.system import System as _System
 
 __all__ = ['certify', 'certify_same_root', 'distinct_certified_roots', 'Certificate', 'SameRootCertificate']
@@ -225,6 +225,19 @@ def _at_precision(point, digits):
     return lifted
 
 
+def _log10_size(entry):
+    """The base-10 logarithm of ``|entry|``: ``-inf`` for zero, and finite for any finite nonzero
+    entry, however large or small, since a ``complex_mp`` is measured in multiple precision and
+    never converted to a double first."""
+    if isinstance(entry, _complex_mp):
+        size = abs(entry)
+        if size == 0:
+            return -_math.inf
+        return float(_pybertini.multiprec.log(size).real) / _math.log(10)   # log of a real_mp comes back complex
+    size = abs(complex(entry))
+    return _math.log10(size) if size > 0 else -_math.inf
+
+
 def _box_radius_exponent(point, last_newton_step, digits):
     """The power of ten to use as the half-width of the box around a refined point.
 
@@ -233,16 +246,21 @@ def _box_radius_exponent(point, last_newton_step, digits):
     what the precision resolves, is replaced by the roundoff at the size of the point.  And the
     enlargement is not allowed to take the radius past the square root of the step, so that a
     point Newton has not finished with gets a box of a size related to how far it still moved.
+
+    ``last_newton_step`` is relative, as ``newton_refine`` measures a step: its size divided by
+    ``max(1, |point|)``.  The rule is applied to it, and the result is scaled by that same size,
+    which is measured as a logarithm, so a point beyond the range of a double gets a box of its
+    own size.
     """
-    finite = [abs(complex(entry)) for entry in point]
-    scale = max([1.0] + [size for size in finite if _math.isfinite(size)])
-    roundoff = _math.log10(scale) - digits
+    sizes = [_log10_size(entry) for entry in point]
+    log_scale = max([0.0] + [size for size in sizes if _math.isfinite(size)])
+    roundoff = -digits
     if last_newton_step > 0 and _math.isfinite(last_newton_step):
         step = _math.log10(last_newton_step)
         enlarged = min(step + digits / 4, max(step / 2, step))
     else:
         enlarged = -_math.inf
-    return _math.ceil(max(enlarged, roundoff + digits / 4))
+    return _math.ceil(log_scale + max(enlarged, roundoff + digits / 4))
 
 
 def _reality(system, box, enclosure, in_double=False):
@@ -265,10 +283,6 @@ def _reality(system, box, enclosure, in_double=False):
     if in_double and _krawczyk_in_double(system, real_part_of_box).is_certified_unique_root:
         return True, False
     return krawczyk(system, real_part_of_box).is_certified_unique_root, False
-
-
-#: The precision, in digits, a certificate reached in double precision arithmetic reports.
-_DOUBLE_DIGITS = 16
 
 
 def _refine(system, start, tolerance, max_newton_iterations, time):
@@ -300,21 +314,21 @@ def _certify_in_double(system, point, digits, max_newton_iterations):
     if not _np.all(_np.isfinite(start)):
         return None                     # a coordinate no double holds
 
-    refined, last_step = _refine(system, start, 10.0 ** -(_DOUBLE_DIGITS - 4), max_newton_iterations, complex(0))
+    refined, last_step = _refine(system, start, 10.0 ** -(DOUBLE_PRECISION_DIGITS - 4), max_newton_iterations, complex(0))
     refined = _np.asarray(refined).reshape(-1)
     if not _np.all(_np.isfinite(refined)):
         return None
 
     # A double is held exactly by a complex_mp of 17 digits or more.
     center = _at_precision(refined, max(digits, 20))
-    exponent = _box_radius_exponent(center, float(last_step), _DOUBLE_DIGITS)
+    exponent = _box_radius_exponent(center, float(last_step), DOUBLE_PRECISION_DIGITS)
     box = interval.box(center, f"1e{exponent}")
     result = interval._krawczyk_in_double(system, box)
     if not result.is_certified_unique_root:
         return None
 
     is_certified_real, is_certified_not_real = _reality(system, box, result.image, in_double=True)
-    return Certificate(True, is_certified_real, is_certified_not_real, box, result.image, center, _DOUBLE_DIGITS,
+    return Certificate(True, is_certified_real, is_certified_not_real, box, result.image, center, DOUBLE_PRECISION_DIGITS,
                        result.verdict, result.contraction_bound, False)
 
 
@@ -335,7 +349,7 @@ def _certify_one(system, point, initial_precision, max_precision, max_newton_ite
 
     initial_precision = _require_precision(initial_precision, "initial_precision")
     max_precision = _require_precision(max_precision, "max_precision")
-    in_double_first = initial_precision is None or initial_precision <= _DOUBLE_DIGITS
+    in_double_first = initial_precision is None or initial_precision <= DOUBLE_PRECISION_DIGITS
 
     saved_precision = bertini.default_precision()
     if in_double_first:
@@ -416,9 +430,9 @@ def certify(system, point, *, initial_precision=None, max_precision=None, max_ne
         ``float`` or ``complex``).  Or several: a list of such points, or a two-dimensional array
         with one point per row, as a solver's ``all_solutions()`` returns.
     initial_precision : int, optional
-        The number of digits to start at.  Left out, or 16 or fewer, it starts in double precision
+        The number of digits to start at.  Left out, or at most ``bertini.DOUBLE_PRECISION_DIGITS`` (16), it starts in double precision
         and goes on in multiple precision from the larger of the default precision and the
-        precision of the point.  17 or more skips double precision and starts at that many digits,
+        precision of the point.  More skips double precision and starts at that many digits,
         whatever the precision of the point, as a solve's ``initial_ambient_precision`` does.  A
         tighter enclosure of the root, or a root that double precision will not certify, are
         reasons to start higher; starting higher is slower.
@@ -432,7 +446,7 @@ def certify(system, point, *, initial_precision=None, max_precision=None, max_ne
     -------
     Certificate or list of Certificate
         One certificate for one point; for several points, a list with one certificate per point,
-        in order.  ``certificate.precision`` is 16 when double precision certified it.
+        in order.  ``certificate.precision`` is ``bertini.DOUBLE_PRECISION_DIGITS`` when double precision certified it.
 
     Raises
     ------
