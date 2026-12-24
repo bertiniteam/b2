@@ -123,8 +123,8 @@ class EventLog(_AnyObserver):
 
     def format(self, first=None, last=None):
         """The log as text, one event to a line; ``first`` and ``last`` bound the positions shown."""
-        lines = ['{:>6}  {:<8}{:<36}{:>12}  {:>5}  {:>10}  {}'.format(
-            '#', 'from', 'event', '|t|', 'prec', 'stepsize', '')]
+        lines = ['{:>6}  {:<8}{:<36}{:>12}  {:>5}  {:>10}'.format(
+            '#', 'from', 'event', '|t|', 'prec', 'stepsize')]
         for i, entry in list(enumerate(self.entries))[first:last]:
             lines.append('{:>6}  {:<8}{:<36}{:>12}  {:>5}  {:>10}  {}'.format(
                 i, entry.source, entry.name,

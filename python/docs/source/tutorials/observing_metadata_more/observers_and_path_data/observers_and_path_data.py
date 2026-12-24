@@ -242,18 +242,11 @@ def debug_one_path(which=4):
     sys.add_function(z**6 - 2*z**2 + 2)
     solver = ZeroDimSolver(sys, mptype='adaptive')
 
-    class EventNames(solver.observer_types.tracker.CustomObserver):
-        def __init__(self):
-            super().__init__()
-            self.heard = []
-
-        def Observe(self, event):
-            self.heard.append(type(event).__name__)
-
-    solver.observe_paths(EventNames, name='log', paths=[which])
+    # EventLog records every event of the path, from its tracker and its endgame, in order
+    solver.observe_paths(bertini.EventLog, name='log', paths=[which])
     solver.set_paths_to_track([which])
     solver.solve()
-    return solver.paths[which].observers.log.heard
+    return solver.paths[which].observers.log
 
 
 # --- A 3-D system, coloured by condition number -------------------------------------------------
@@ -375,7 +368,8 @@ def main():
 
     # the everyday way: an observer on each path, and one path run alone to debug it
     observe_each_path()
-    assert 'TrackingStarted' in debug_one_path()
+    log = debug_one_path()
+    assert log.count('TrackingStarted') >= 1 and log.count('Converged') == 1
 
     # cyclic-3 in 3-D coloured by condition number (figure 2)
     c3_solver, c3_A, COND = solve_cyclic3()

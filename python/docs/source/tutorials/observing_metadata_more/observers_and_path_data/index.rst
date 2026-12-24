@@ -23,7 +23,8 @@ Writing an observer in Python
 .. note::
 
     Using fully-written-in-Python observers can add significant time cost
-    to path tracking.  There are some specific observers written in C++, and their functionality
+    to path tracking.  There are some specific observers written in C++ -- ``PathDataCollector``
+    and ``SampleSequenceCollector`` among them -- and their functionality
     is tied at C++ compile time to the events they watch for, so they're rather
     performance-neutral to path tracking.  In contrast, a Python-only observer
     triggers the event dispatch and filtration with every event emission, which is expensive.
@@ -207,7 +208,9 @@ Plotting the paths
 
 Each tracked point lives in the homogenized coordinates the start system works in (column 0 is
 the homogenizing coordinate), so we divide it out to get the affine :math:`z`, then draw each
-path in the complex plane:
+path in the complex plane.  (A collector records what the tracker has.  To have it record in your
+coordinates instead, ask for it so:
+``solver.observe_paths(lambda: solver.observer_types.PathDataCollector(coordinates='user'), name='steps')``.)
 
 .. testcode::
 
@@ -417,6 +420,57 @@ Your own observer works the same way:
 
     True
 
+The endgame has events too
+--------------------------
+
+Everything so far watched the tracker.  An endgame emits events of its own -- it starts, computes
+a sample point, goes around a circle, approximates the root, converges -- and an observer of the
+endgame hears those.  Write it on ``solver.observer_types.endgame.CustomObserver``, tell the events
+apart with ``solver.event_types.endgame``, and reach the endgame itself through
+``event.endgame()``:
+
+.. testcode::
+
+    endgame_events = solver.event_types.endgame
+
+    class Approach(solver.observer_types.endgame.CustomObserver):
+        """The cycle number at each approximation of the root, and the times of the samples."""
+        def __init__(self):
+            super().__init__()
+            self.sample_times, self.cycle_numbers, self.converged = [], [], False
+
+        def Observe(self, event):
+            if isinstance(event, endgame_events.ComputedSamplePoint):
+                self.sample_times.append(abs(complex(event.new_time())))
+            elif isinstance(event, endgame_events.SamplesRecomputedAtHigherPrecision):
+                self.sample_times.clear()       # the endgame starts its samples again
+            elif isinstance(event, endgame_events.ApproximatedRoot):
+                self.cycle_numbers.append(event.endgame().cycle_number())
+            elif isinstance(event, endgame_events.Converged):
+                self.converged = True
+
+    solver.observe_paths(Approach, name='approach')
+    solver.solve()
+
+    approach = solver.paths[4].observers.approach
+    print(approach.converged, approach.cycle_numbers[-1] == solver.paths[4].metadata.cycle_num)
+    print(approach.sample_times == sorted(approach.sample_times, reverse=True))   # toward t = 0
+
+.. testoutput::
+
+    True True
+    True
+
+Because the observer belongs to the path, there is nothing to match up afterwards: path 4's
+endgame is what ``solver.paths[4].observers.approach`` heard.  A path that fails before the endgame
+boundary runs no endgame, and its observer is there and has heard nothing.
+
+A name that both a tracker and an endgame have -- ``Initializing``, ``PrecisionChanged``,
+``CustomObserver`` -- has to be reached through ``.tracker`` or ``.endgame``; the rest can be
+reached directly, as ``solver.event_types.Converged``.  The ready-made
+``solver.observer_types.SampleSequenceCollector`` gathers an endgame's samples, approximations and
+cycle numbers for you, in C++.
+
 Some paths, and observers you do not keep
 -----------------------------------------
 
@@ -474,27 +528,50 @@ the full solve, because a path depends on the systems, the settings, the seed an
 on the paths before it.  ``observe_paths`` then puts whatever you like on it.  So: run path 4
 alone, and read everything it did.
 
+What to put on it is ready-made: :class:`bertini.EventLog` records every event of a path, from its
+tracker *and* from its endgame, in the order they happened.
+
 .. testcode::
 
-    class EventNames(solver.observer_types.tracker.CustomObserver):
-        def __init__(self):
-            super().__init__()
-            self.heard = []
-
-        def Observe(self, event):
-            self.heard.append(type(event).__name__)
-
-    solver.observe_paths(EventNames, name='log', paths=[4])
+    solver.observe_paths(bertini.EventLog, name='log', paths=[4])
     solver.set_paths_to_track([4])
     solver.solve()
 
-    log = solver.paths[4].observers.log.heard
-    print('TrackingStarted' in log, 'SuccessfulStep' in log, len(log) > 10)
+    log = solver.paths[4].observers.log
+    print(log.format(first=0, last=6))
     solver.set_paths_to_track([])       # back to every path
 
 .. testoutput::
+    :options: +NORMALIZE_WHITESPACE
 
-    True True True
+         #  from    event                                        |t|   prec    stepsize
+         0  tracker Initializing                          1.0000e+00                     from t = (1+0j) to t = (0.1+0j)
+         1  tracker TrackingStarted                       1.0000e+00     16   1.000e-01
+         2  tracker NewStep                               1.0000e+00     16   1.000e-01
+         3  tracker SuccessfulPredict                     1.0000e+00     16   1.000e-01
+         4  tracker SuccessfulCorrect                     1.0000e+00     16   1.000e-01
+         5  tracker SuccessfulStep                        9.0000e-01     16   1.000e-01
+
+``print(log)`` gives all of it.  Each line is an event: where it came from, the time, the tracker's
+precision and step size, and a note -- a track's start and end time, a change of precision, the
+cycle number when the endgame approximates the root.  So you can read the path's story off it: the
+track to the endgame boundary, the endgame starting, each of its tracks, and how it ended.
+
+.. testcode::
+
+    print(log.count('SuccessfulStep') == solver.paths[4].metadata.num_successful_steps)
+    print(log.where('Converged')[0][1].note.startswith('cycle number'))
+    print(dict(log.summary())['TrackingStarted'] == log.count('TrackingStarted'))
+
+.. testoutput::
+
+    True
+    True
+    True
+
+``entries`` holds them as tuples, ``where(name, source)`` finds some, and ``summary()`` counts them.
+An ``EventLog`` is written in Python and hears *every* event, so keep it to the paths you are
+looking at.
 
 What a solve refuses
 --------------------
@@ -522,10 +599,14 @@ nothing to do about it: each path's observer is made, used and put away by the o
 runs the path, and no two threads ever touch it.
 
 There is a cost to know about.  An observer **written in Python** is called with the GIL held,
-once for every event it hears, so the threads queue up behind it.  On one thread that costs almost
-nothing; on eight threads, an observer of every tracker step roughly doubles the solve's time.
-b2's own observers in ``solver.observer_types`` that are written in C++ do not pay it.  If a
-Python observer is all that will do, ``paths=`` keeps the cost to the paths you care about.
+once for every event it hears, so the threads queue up behind it.  Measured on cyclic-5 (120
+paths, adaptive precision): a solve that takes 0.72 s on eight threads takes 5.2 s when a Python
+observer copies out the point at every step -- several times the solve -- and 7.8 s against 4.8 s
+on one thread.
+
+``PathDataCollector`` and ``SampleSequenceCollector`` do not pay it: they collect in C++, and the
+same solve takes 0.72 s with a ``PathDataCollector`` on every path.  So reach for those first.
+When only a Python observer will do, ``paths=`` keeps the cost to the paths you care about.
 
 An observer of the solve *as a whole* -- attached with ``solver.add_observer``, like
 the progress display -- hears ``PathStarted`` and ``PathComplete``
@@ -542,9 +623,12 @@ manager with the path's result, so after ``solver.solve(communicator=comm)`` ran
 
 What that asks of an observer is that it can be sent.
 
+* ``PathDataCollector`` and ``SampleSequenceCollector`` can be sent, and so can
+  :class:`bertini.EventLog`.
 * An observer written in Python is sent by pickling what it holds (its ``__dict__``, or what its
   ``__getstate__`` gives), and reading that into a fresh one on the manager.  Keep what it gathers
-  in plain attributes.
+  in plain attributes.  A Python class derived from one of b2's collectors sends both what the
+  collector holds and its own attributes.
 * If a stored observer cannot be sent, ``solve`` says so at its start, on every rank, before any
   path runs.  ``store=False`` observers are never sent and have no such requirement.
 * Every rank must ask for the same observers, in the same order -- which is what happens when
