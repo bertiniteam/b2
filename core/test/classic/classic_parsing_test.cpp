@@ -28,6 +28,8 @@
 #include <bertini2/io/classic_writer.hpp>
 #include <string>
 #include <set>
+#include <regex>
+#include <algorithm>
 #include <fstream>
 #include <boost/filesystem.hpp>
 #include <boost/test/unit_test.hpp>
@@ -1311,6 +1313,70 @@ BOOST_AUTO_TEST_CASE(a_function_added_after_homogenizing_leaves_no_form_in_user_
     sys.AddFunction(node::Variable::Make("x") - 2);
     BOOST_CHECK_THROW(classic::SystemToClassic(sys), InvalidOperation);
     BOOST_CHECK_THROW(sys.NaturalFunctionsInUserCoordinates(), InvalidOperation);
+}
+
+// b2#494.  A multiprecision coefficient was written with the fewest digits that read back to it at
+// its own precision.  Read back at a higher precision, that decimal is another number.  The exact
+// decimal expansion of a binary number is finite, and is what is written now.
+BOOST_AUTO_TEST_CASE(coefficients_are_written_exactly_and_read_back_exactly_at_a_higher_precision)
+{
+    using namespace bertini;
+    auto const precision_before = DefaultPrecision();
+
+    for (unsigned const digits : {16u, 30u, 50u})
+    {
+        DefaultPrecision(digits);
+        auto x = node::Variable::Make("x");
+        System sys;
+        sys.AddVariableGroup(VariableGroup{x});
+        sys.AddFunction(node::Complex::Make(real_mp(1)/3) * x
+                        - node::Complex::Make(sqrt(real_mp(2)), real_mp(-5)/7));
+        sys.AddFunction(node::Complex::Make(real_mp(1)/3 * pow(real_mp(10), -40)) * x*x
+                        + node::Complex::Make(real_mp(7)/3 * pow(real_mp(10), 40)));
+        std::string const text = classic::SystemToClassic(sys);
+
+        // Each number in a system, written exactly, in sorted order.  Exact decimals name their
+        // values, so equal lists are equal numbers.  (Whole texts are not compared: the order of
+        // the factors in im*I depends on the precision the number was read at.)
+        auto numbers = [](System const& s){
+            std::string const written = classic::SystemToClassic(s);
+            std::regex const number(R"([0-9]+(\.[0-9]*)?(e[-+]?[0-9]+)?)");
+            std::vector<std::string> out;
+            for (std::sregex_iterator it(written.begin(), written.end(), number), end; it != end; ++it)
+                out.push_back(it->str());
+            std::sort(out.begin(), out.end());
+            return out;
+        };
+
+        // the numbers of a system read at the coefficients' own precision ...
+        auto const reference = numbers(System{ text });
+        BOOST_REQUIRE(!reference.empty());
+
+        // ... and of one read at a higher precision: the same
+        for (unsigned const higher : {digits + 1, 2*digits, 100u})
+        {
+            DefaultPrecision(higher);
+            BOOST_TEST_CONTEXT("written at " << digits << " digits, read at " << higher)
+            {
+                auto const got = numbers(System{ text });
+                BOOST_CHECK_EQUAL_COLLECTIONS(got.begin(), got.end(), reference.begin(), reference.end());
+            }
+        }
+    }
+
+    DefaultPrecision(precision_before);
+}
+
+// An exponent may carry a plus sign, as Boost and C write large numbers: 1.5e+3 is 1.5e3.  The
+// grammar took only a minus, so text holding a large coefficient written with str(0) did not parse.
+BOOST_AUTO_TEST_CASE(an_exponent_with_a_plus_sign_parses)
+{
+    bertini::System with_plus{ "variable_group x;\nfunction f;\nf = x - 1.5e+3 + 2.25E+2*x^2;\n" };
+    bertini::System without{ "variable_group x;\nfunction f;\nf = x - 1.5e3 + 2.25e2*x^2;\n" };
+    auto const a = EvalAtAPoint(with_plus);
+    auto const b = EvalAtAPoint(without);
+    BOOST_REQUIRE_EQUAL(a.size(), b.size());
+    BOOST_CHECK_EQUAL(a(0), b(0));
 }
 
 // b2#545.  A parse error was printed to standard error and raised with the same text, so a caller

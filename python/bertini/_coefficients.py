@@ -73,7 +73,7 @@ def coefficient(value):
     Prefer the rational spellings whenever the value is rational.  A decimal string or a
     multiprecision value becomes a binary float at the working precision, which holds
     ``'2.5'`` exactly but not ``'0.1'`` or ``'0.333333333333333333333333333333'``; printed,
-    such a value shows every digit of what is actually stored (``0.2999...96``).  A
+    such a value shows every digit of what is actually stored (``'0.3'`` prints as ``0.2999...``, to its last binary digit).  A
     ``Rational`` (``'1/10'``, ``'1/3'``, a ``Fraction``) is exact in every arithmetic and prints
     as itself -- and when a coefficient decides a singularity structure, exact is the point.
     """
