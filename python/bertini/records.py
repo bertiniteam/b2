@@ -736,12 +736,26 @@ def runs(directory=None):
     return pd.DataFrame(rows)
 
 
+def _recorded_cycle_number(rec):
+    """A path record's cycle number, or None when its endgame estimated none.
+
+    Records before 5.0 kept it under ``cycle_num`` and wrote 0 for none; a cycle number is at
+    least 1, so that 0 reads as None (b2#536).
+    """
+    if 'cycle_number' in rec:
+        return rec['cycle_number']
+    old = rec.get('cycle_num')
+    return old if old else None
+
+
 def tracks(run=None, directory=None, coordinates=False):
     """One row per tracked path (newest record per (run, index)), as a DataFrame.
 
     Columns: ``run``, ``index``, ``status``, ``outcome`` (the endgame verdict's name),
     ``crossing_unresolved``, ``start_kind``, ``start_run``, ``start_index``,
-    ``cycle_num``, ``path_time_seconds``.  Pass ``run=`` to restrict to one run.
+    ``cycle_number``, ``path_time_seconds``.  Pass ``run=`` to restrict to one run.
+
+    ``cycle_number`` is None for a path whose endgame estimated none: one that did not succeed.
 
     ``crossing_unresolved`` is True for a path whose crossing at the endgame boundary the
     solver detected and could not resolve; its ``status`` and ``outcome`` still read as
@@ -772,7 +786,7 @@ def tracks(run=None, directory=None, coordinates=False):
             'start_kind': start.get('kind'),
             'start_run': start.get('run'),
             'start_index': start.get('index'),
-            'cycle_num': rec.get('cycle_num'),
+            'cycle_number': _recorded_cycle_number(rec),
             'path_time_seconds': (float(rec['path_time_seconds'])
                                   if 'path_time_seconds' in rec else None),
         }
@@ -781,7 +795,10 @@ def tracks(run=None, directory=None, coordinates=False):
             row['endpoint_user'] = tuple(complex(float(c[0]), float(c[1]))
                                          for c in endpoint)
         rows.append(row)
-    return pd.DataFrame(rows)
+    frame = pd.DataFrame(rows)
+    if 'cycle_number' in frame.columns:
+        frame['cycle_number'] = frame['cycle_number'].astype('Int64')   # whole numbers, none as <NA>
+    return frame
 
 
 def crossing_checks(run=None, directory=None):

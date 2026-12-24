@@ -38,6 +38,8 @@ homotopy identical, so recalled and computed results are directly comparable.
 #include <vector>
 
 #include <boost/test/unit_test.hpp>
+#include <boost/archive/text_iarchive.hpp>
+#include <boost/archive/text_oarchive.hpp>
 
 #include "bertini2/nag_algorithms/zero_dim_solve.hpp"
 #include "bertini2/system/start_systems.hpp"
@@ -653,7 +655,8 @@ void DescribeBehavior(std::ostream& out, std::string const& name, System const& 
     zd.Solve();
     out << name;
     for (auto const& m : zd.SolutionMetadata())
-        out << " | " << m.num_successful_steps << ' ' << m.num_failed_steps << ' ' << m.cycle_num << ' '
+        out << " | " << m.num_successful_steps << ' ' << m.num_failed_steps << ' '
+            << m.cycle_number.value_or(0) << ' '    // 0: the endgame estimated none
             << records::CanonicalName(m.endgame_success_code);
     out << '\n';
 }
@@ -1098,6 +1101,61 @@ BOOST_AUTO_TEST_CASE(the_accuracy_estimates_are_recorded_under_names_that_say_th
     BOOST_CHECK_EQUAL(from_earlier.accuracy_estimate_user_coords, 7.25e-8);
 }
 
+// b2#536: a path record holds a cycle number only when the endgame estimated one, and a record
+// written before 5.0, which kept it under `cycle_num` with 0 for none, reads the same way.
+BOOST_AUTO_TEST_CASE(a_path_record_holds_a_cycle_number_only_when_the_endgame_estimated_one)
+{
+    parallel::FullPathResult<complex_dbl> result;
+    result.path_index = 3;
+    result.solution = Vec<complex_dbl>::Zero(1);
+    result.boundary_point = Vec<complex_dbl>::Zero(1);
+
+    result.cycle_number = 3;
+    auto const with_one = records::EncodeFullPathResult(result);
+    BOOST_CHECK(!with_one.if_contains("cycle_num"));               // the old key is not written
+    BOOST_CHECK(records::DecodeFullPathResult<complex_dbl>(with_one, 3).cycle_number == 3u);
+
+    result.cycle_number = std::nullopt;
+    auto const with_none = records::EncodeFullPathResult(result);
+    BOOST_REQUIRE(with_none.if_contains("cycle_number"));
+    BOOST_CHECK(with_none.at("cycle_number").is_null());
+    BOOST_CHECK(!records::DecodeFullPathResult<complex_dbl>(with_none, 3).cycle_number);
+
+    auto earlier = [&with_none](std::int64_t old_value) {
+        auto record = with_none;
+        record.erase("cycle_number");
+        record["cycle_num"] = old_value;
+        return records::DecodeFullPathResult<complex_dbl>(record, 3).cycle_number;
+    };
+    BOOST_CHECK(!earlier(0));
+    BOOST_CHECK(earlier(2) == 2u);
+}
+
+// The same result travels between ranks of a distributed solve; its cycle number, or the absence
+// of one, arrives as it left.
+BOOST_AUTO_TEST_CASE(a_path_result_carries_its_cycle_number_or_its_absence_between_ranks)
+{
+    for (std::optional<unsigned> const sent : {std::optional<unsigned>(4), std::optional<unsigned>()})
+    {
+        parallel::FullPathResult<complex_dbl> result;
+        result.path_index = 5;
+        result.cycle_number = sent;
+
+        std::stringstream wire;
+        {
+            boost::archive::text_oarchive out(wire);
+            out << result;
+        }
+        parallel::FullPathResult<complex_dbl> received;
+        received.cycle_number = 9;                  // overwritten, whether a value arrives or not
+        {
+            boost::archive::text_iarchive in(wire);
+            in >> received;
+        }
+        BOOST_CHECK(received.cycle_number == sent);
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 
@@ -1130,7 +1188,6 @@ BOOST_AUTO_TEST_CASE(multiprecision_metadata_reads_back_at_its_own_precision)
     DefaultPrecision(30);
     algorithm::SolutionMetaData<complex_mp> m;
     m.path_index = 7;
-    m.solution_index = 5;
     m.precision_changed = true;
     m.time_of_first_prec_increase = complex_mp(
         real_mp("0.123456789012345678901234567890123456789012345678901234567", 60),
@@ -1154,7 +1211,7 @@ BOOST_AUTO_TEST_CASE(multiprecision_metadata_reads_back_at_its_own_precision)
     m.final_time_used.precision(60);
     m.accuracy_estimate_internal_coords = 1.990268618987469e-12;
     m.accuracy_estimate_user_coords = 7.25e-8;
-    m.cycle_num = 2;
+    m.cycle_number = 2;
     m.precision_digits = 60;
     m.accuracy_digits = 11;
     m.endgame_success_code = SuccessCode::CycleNumTooHigh;
@@ -1177,18 +1234,30 @@ BOOST_AUTO_TEST_CASE(multiprecision_metadata_reads_back_at_its_own_precision)
     BOOST_CHECK_EQUAL(metadata_loaded.latest_path_point(1).precision(), 60u);
 }
 
+BOOST_AUTO_TEST_CASE(metadata_without_a_cycle_number_reads_back_without_one)
+{
+    algorithm::SolutionMetaData<complex_dbl> m{};
+    m.path_index = 2;
+    m.endgame_success_code = SuccessCode::SecurityMaxNormReached;
+    auto const object = records::EncodeSolutionMetaData(m);
+    BOOST_REQUIRE(object.if_contains("cycle_number"));
+    BOOST_CHECK(object.at("cycle_number").is_null());
+    BOOST_CHECK(!object.if_contains("solution_index"));
+    auto const loaded = records::SolutionMetaDataFromJson<complex_dbl>(records::SolutionMetaDataToJson(m));
+    BOOST_CHECK(!loaded.cycle_number);
+}
+
 BOOST_AUTO_TEST_CASE(text_that_is_not_such_metadata_is_refused)
 {
     algorithm::SolutionMetaData<complex_dbl> m;
     m.path_index = 1;
-    m.solution_index = 1;
     m.time_of_first_prec_increase = complex_dbl(0.5, 0);
     m.condition_number = 4.5;
     m.newton_residual = 1.5e-15;
     m.final_time_used = complex_dbl(0, 0);
     m.accuracy_estimate_internal_coords = 2.5e-13;
     m.accuracy_estimate_user_coords = 2.5e-13;
-    m.cycle_num = 1;
+    m.cycle_number = 1;
     m.function_residual = 3.5e-16;
     auto const object = records::EncodeSolutionMetaData(m);
 
@@ -1208,7 +1277,9 @@ BOOST_AUTO_TEST_CASE(text_that_is_not_such_metadata_is_refused)
                       bertini::ParseError);
     BOOST_CHECK_THROW(records::SolutionMetaDataFromJson<complex_mp>(boost::json::serialize(object)),
                       bertini::ParseError);
-    BOOST_CHECK_THROW(records::SolutionMetaDataFromJson<complex_dbl>(without("cycle_num")),
+    BOOST_CHECK_THROW(records::SolutionMetaDataFromJson<complex_dbl>(without("cycle_number")),
+                      bertini::ParseError);
+    BOOST_CHECK_THROW(records::SolutionMetaDataFromJson<complex_dbl>(with("cycle_number", "two")),
                       bertini::ParseError);
     BOOST_CHECK_THROW(records::SolutionMetaDataFromJson<complex_dbl>(with("is_real", "yes")),
                       bertini::ParseError);

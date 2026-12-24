@@ -24,6 +24,8 @@ nag_algorithms
 """
 
 
+import numpy as _np
+
 from bertini._pybertini import nag_algorithms as _pybnalag
 from bertini._pybertini.nag_algorithms import *
 
@@ -241,17 +243,17 @@ for _ws_name in dir(_pybnalag):
 # accessors (all_solutions / finite_solutions / solution_metadata / ...) are the no-pandas path;
 # to_dataframe raises a helpful ImportError if pandas is missing.
 
-# The metadata columns, in a fixed order (so the DataFrame's shape is stable across solves and
-# precision models).  Mirrors the fields exposed on SolutionMetaData (see zero_dim_export.hpp);
-# the classification flags come first since they are what you filter on.
-_SOLUTION_METADATA_FIELDS = (
-    'path_index', 'solution_index',
+#: Every field of a path's metadata, in a fixed order: the columns of ``to_dataframe``, and the
+#: list to read when capturing all of a path's metadata.  The classification flags come first,
+#: since they are what you filter on.  A test holds it equal to the fields the metadata class has.
+PATH_METADATA_FIELDS = (
+    'path_index',
     'is_finite', 'is_real', 'is_singular', 'is_nonsolution', 'crossing_unresolved',
     'multiplicity', 'multiplicity_representative',
-    'condition_number', 'function_residual', 'newton_residual',
+    'condition_number', 'singular_values', 'function_residual', 'newton_residual',
     'accuracy_estimate_internal_coords', 'accuracy_estimate_user_coords',
     'precision_digits', 'accuracy_digits',
-    'cycle_num', 'endgame_success_code', 'pre_endgame_success_code', 'final_time_used',
+    'cycle_number', 'endgame_success_code', 'pre_endgame_success_code', 'final_time_used',
     'precision_changed', 'max_precision_used', 'time_of_first_prec_increase',
     'path_time_seconds',
     'num_successful_steps', 'num_failed_steps', 'latest_path_point', 'wall_clock_limit_seconds',
@@ -338,12 +340,20 @@ def _zerodim_to_dataframe(self, *, user_coords=True, omit_infinite=True, merge_m
         if group is not None:
             sol = system.coordinates_of(sol, group)   # project onto one variable group (Cluster G)
         row = {'solution': sol}
-        for field in _SOLUTION_METADATA_FIELDS:
-            row[field] = getattr(m, field)
+        for field in PATH_METADATA_FIELDS:
+            value = getattr(m, field)
+            if isinstance(value, (_np.ndarray, list)):
+                value = value.copy()    # a vector field, snapshotted for the same reason as sol
+            row[field] = value
         row['system'] = system          # a reference, so rows from different solves stay identifiable
         rows.append(row)
 
-    return pd.DataFrame(rows)
+    frame = pd.DataFrame(rows)
+    # Whole numbers, some of them absent (a path with no cycle number): pandas' own nullable integer
+    # type keeps them integers, where a plain column would turn them into floats with NaN.
+    if 'cycle_number' in frame.columns:
+        frame['cycle_number'] = frame['cycle_number'].astype('Int64')
+    return frame
 
 
 def _attach_to_dataframe():
@@ -1432,6 +1442,7 @@ _HIDDEN = tuple(n for n in dir(_pybnalag)
 __all__ = [n for n in dir(_pybnalag) if n not in _HIDDEN]
 __all__.append('ZeroDimSolver')
 __all__.append('HomotopySolver')
+__all__.append('PATH_METADATA_FIELDS')
 __all__.append('user_homotopy')
 __all__.append('straight_line_homotopy')
 __all__.append('parameter_sweep')

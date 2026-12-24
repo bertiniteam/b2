@@ -699,6 +699,7 @@ def test_runs_and_tracks_dataframes(tmp_path):
 
     t = pb.tracks(directory=d)
     assert len(t) == 6 and (t['status'] == 'success').all()
+    assert str(t['cycle_number'].dtype) == 'Int64' and (t['cycle_number'] >= 1).all()
     kinds = t.groupby('run')['start_kind'].agg(set)
     assert kinds[results[0].run_id] == {'start_label'}
     assert kinds[results[1].run_id] == {'point_ref'}

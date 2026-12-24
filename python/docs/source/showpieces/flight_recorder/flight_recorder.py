@@ -179,7 +179,7 @@ def record_hard_path(m=7, n=5, final_tolerance=1e-24, seed=2):
                 affine=dense[:, 1:] / dense[:, 0:1], dense_abs_t=np.abs(dense_t),
                 abs_t=dgn[:, 0], condition=dgn[:, 1], precision=dgn[:, 2],
                 relative_step=relative_step, on_circle=on_circle,
-                cycle=int(md.cycle_num), multiplicity=int(md.multiplicity),
+                cycle=md.cycle_number, multiplicity=int(md.multiplicity),
                 precision_digits=int(md.precision_digits), accuracy_digits=int(md.accuracy_digits))
 
 def record_convergence(m=7, n=5, seed=2):

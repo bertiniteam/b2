@@ -33,6 +33,7 @@ serialization for Eigen vectors and arbitrary-precision types.
 
 #include <deque>
 #include <limits>
+#include <optional>
 #include <string>
 
 #include "bertini2/num_traits.hpp"
@@ -123,7 +124,7 @@ struct FullPathResult
     ComplexT      final_time_used;  ///< The time value the endgame finished at.
     double        accuracy_estimate_internal_coords = 0;  ///< Estimated accuracy in the solver's internal coordinates (homogenized, on the patch).
     double        accuracy_estimate_user_coords  = 0;  ///< Estimated accuracy in the user's coordinates.
-    unsigned      cycle_num                      = 0;  ///< The estimated cycle number at the endpoint.
+    std::optional<unsigned> cycle_number;  ///< The cycle number the endgame estimated at the endpoint; empty when the endgame did not succeed.
     unsigned      precision_digits             = 0;   ///< Digits the endgame finished in (= solution point's precision).
     unsigned      accuracy_digits              = 0;   ///< Trustworthy digit count, from the convergence agreement.
 
@@ -168,7 +169,16 @@ struct FullPathResult
         ar & final_time_used;
         ar & accuracy_estimate_internal_coords;
         ar & accuracy_estimate_user_coords;
-        ar & cycle_num;
+        {
+            // an optional travels as whether it holds a value, then the value
+            bool has_cycle_number = cycle_number.has_value();
+            unsigned cycle_number_value = cycle_number.value_or(0);
+            ar & has_cycle_number;
+            ar & cycle_number_value;
+            if (Archive::is_loading::value)
+                cycle_number = has_cycle_number ? std::optional<unsigned>(cycle_number_value)
+                                                : std::nullopt;
+        }
         ar & precision_digits;
         ar & accuracy_digits;
         ar & precision_changed;

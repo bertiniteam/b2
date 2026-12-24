@@ -43,7 +43,7 @@ def _cyclic(n):
 _FIELDS = ('endgame_success_code', 'pre_endgame_success_code', 'num_successful_steps',
            'num_failed_steps', 'max_precision_used', 'precision_changed',
            'time_of_first_prec_increase', 'final_time_used', 'condition_number',
-           'accuracy_estimate_internal_coords', 'accuracy_estimate_user_coords', 'cycle_num',
+           'accuracy_estimate_internal_coords', 'accuracy_estimate_user_coords', 'cycle_number',
            'function_residual', 'newton_residual', 'multiplicity', 'is_finite', 'is_real',
            'is_singular')
 

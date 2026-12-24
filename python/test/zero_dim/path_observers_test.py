@@ -417,7 +417,7 @@ def test_the_event_log_of_one_path_run_alone(endgame, monkeypatch):
 
     assert log.count('Converged') == 1
     converged = log.where('Converged')[0][1]
-    assert converged.note.startswith('cycle number {}, approximate error'.format(path.metadata.cycle_num))
+    assert converged.note.startswith('cycle number {}, approximate error'.format(path.metadata.cycle_number))
     assert log.count('SuccessfulStep') == path.metadata.num_successful_steps
     assert log.count('FailedStep') == path.metadata.num_failed_steps
     if endgame == 'cauchy':

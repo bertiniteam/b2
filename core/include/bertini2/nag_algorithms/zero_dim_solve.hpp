@@ -187,9 +187,10 @@ struct SolutionMetaData
 {
     using SolnIndT = typename SolnCont<ComplexT>::size_type;  ///< Index type for solutions/paths.
 
-    // only vaguely metadata.  artifacts of randomness or ordering
-    SolnIndT path_index;            ///< Path number of the solution.
-    SolnIndT solution_index;        ///< Solution number.
+    /// The path's index: the position of its start point, and of its endpoint among all the
+    /// solutions.  There is no separate solution number: every result is stored at its path's
+    /// index however the results arrive, so the two numbers could not differ (b2#543).
+    SolnIndT path_index;
 
     ///// things computed across all of the solve
     bool precision_changed = false;          ///< Whether the working precision changed during the path.
@@ -237,7 +238,9 @@ struct SolutionMetaData
     // `accuracy_estimate`: a reader takes that to be in their own coordinates, and it was not.
     NumErrorT accuracy_estimate_internal_coords;    ///< Distance between the endgame's last two approximations, in the solver's internal coordinates (homogenized, on the patch).  It does not grow with the scale of the solution, and it is not the accuracy of the point you receive.
     NumErrorT accuracy_estimate_user_coords;    ///< Distance between the endgame's last two approximations after each is dehomogenized: the absolute error in the units of the user's variables.  For a finite solution, at most final_tolerance * max(1, size of the solution).
-    unsigned cycle_num;                         ///< Cycle number used in extrapolations.
+    /// The cycle number the endgame estimated at the endpoint, at least 1; empty when the
+    /// endgame did not succeed, so that it estimated none (b2#536).
+    std::optional<unsigned> cycle_number;
     // Honest precision/accuracy of the computed solution, as DIGIT COUNTS.  precision_digits is the
     // working precision the endgame actually finished in (DoublePrecision() ~16 for a path that stayed in
     // the adaptive-numeric-type endgame's hardware-double fast lane; the mpfr precision for one that
@@ -277,7 +280,6 @@ struct SolutionMetaData
     bool operator==(const SolutionMetaData<ComplexT> & other){
         bool result =
             this->path_index == other.path_index
-             && this->solution_index == other.solution_index
              && this->precision_changed == other.precision_changed
              && this->time_of_first_prec_increase == other.time_of_first_prec_increase
              && this->max_precision_used == other.max_precision_used
@@ -287,7 +289,7 @@ struct SolutionMetaData
              && this->final_time_used == other.final_time_used
              && this->accuracy_estimate_internal_coords == other.accuracy_estimate_internal_coords
              && this->accuracy_estimate_user_coords == other.accuracy_estimate_user_coords
-             && this->cycle_num == other.cycle_num
+             && this->cycle_number == other.cycle_number
              && this->precision_digits == other.precision_digits
              && this->accuracy_digits == other.accuracy_digits
              && this->endgame_success_code == other.endgame_success_code
@@ -321,7 +323,6 @@ struct SolutionMetaData
 template<typename NumT>
 std::ostream& operator<<(std::ostream & out, const SolutionMetaData<NumT> & meta){
     out << "path_index = " << meta.path_index << std::endl;
-    out << "solution_index = " << meta.solution_index << std::endl;
 
     out << "precision_changed = " << meta.precision_changed << std::endl;
     out << "time_of_first_prec_increase = " << meta.time_of_first_prec_increase << std::endl;
@@ -345,7 +346,12 @@ std::ostream& operator<<(std::ostream & out, const SolutionMetaData<NumT> & meta
     out << "accuracy_estimate_user_coords = " << meta.accuracy_estimate_user_coords << std::endl;
     out << "precision_digits = " << meta.precision_digits << std::endl;
     out << "accuracy_digits = " << meta.accuracy_digits << std::endl;
-    out << "cycle_num = " << meta.cycle_num << std::endl;
+    out << "cycle_number = ";
+    if (meta.cycle_number)
+        out << *meta.cycle_number;
+    else
+        out << "none";
+    out << std::endl;
     out << "endgame_success_code = " << meta.endgame_success_code << std::endl;
 
     out << "function_residual = " << meta.function_residual << std::endl;
@@ -2343,7 +2349,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 auto& smd = solution_final_metadata_[soln_ind];
                 smd = SolutionMetaDataT{};
                 smd.path_index     = soln_ind;
-                smd.solution_index = soln_ind;
                 solutions_at_endgame_boundary_[soln_ind] = EGBoundaryMetaDataT{};
                 solutions_post_endgame_[soln_ind].resize(0);
 
@@ -2700,7 +2705,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 smd.accuracy_estimate_user_coords =
                     static_cast<NumErrorT>( (ctx.target_sys.DehomogenizePoint(solutions_post_endgame_[soln_ind]) -
                     ctx.target_sys.DehomogenizePoint(ctx.endgame.template PreviousApproximation<BaseComplexT>())).template lpNorm<Eigen::Infinity>() );
-                smd.cycle_num = ctx.endgame.CycleNumber();
+                smd.cycle_number = ctx.endgame.CycleNumber();
 
                 // Honest precision/accuracy of this solution, as digit counts.  precision_digits is the
                 // precision the endgame actually finished in -- which is exactly the precision of the
@@ -2977,7 +2982,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 r.final_time_used   = smd.final_time_used;
                 r.accuracy_estimate_internal_coords = smd.accuracy_estimate_internal_coords;
                 r.accuracy_estimate_user_coords = smd.accuracy_estimate_user_coords;
-                r.cycle_num         = smd.cycle_num;
+                r.cycle_number      = smd.cycle_number;
                 r.precision_digits = smd.precision_digits;
                 r.accuracy_digits  = smd.accuracy_digits;
                 r.precision_changed = smd.precision_changed;
@@ -3012,7 +3017,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 auto& smd = solution_final_metadata_[idx];
                 smd.path_index          = idx;
-                smd.solution_index      = idx;
                 smd.pre_endgame_success_code = r.pre_endgame_success_code;
                 smd.endgame_success_code     = r.endgame_success_code;
                 smd.function_residual   = r.function_residual;
@@ -3022,7 +3026,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 smd.final_time_used     = r.final_time_used;
                 smd.accuracy_estimate_internal_coords = r.accuracy_estimate_internal_coords;
                 smd.accuracy_estimate_user_coords = r.accuracy_estimate_user_coords;
-                smd.cycle_num           = r.cycle_num;
+                smd.cycle_number        = r.cycle_number;
                 smd.precision_digits  = r.precision_digits;
                 smd.accuracy_digits   = r.accuracy_digits;
                 smd.precision_changed   = r.precision_changed;

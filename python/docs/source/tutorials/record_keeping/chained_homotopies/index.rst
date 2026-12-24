@@ -81,7 +81,7 @@ start for more tracking — and only the two finite lineages are carried forward
 after run, to the final member.  ``solve(start=...)`` does that filtering for you: it chains a result's
 *finite solutions*.  The same discipline applies to points you would rather not
 continue for other reasons (a singular endpoint, say, spotted by its
-``cycle_num``/condition number in :func:`bertini.tracks` or ``is_singular`` in the
+``cycle_number``/condition number in :func:`bertini.tracks` or ``is_singular`` in the
 solver's metadata): what you pass as ``start=`` is what gets carried, and the graph
 records exactly what you chose.
 

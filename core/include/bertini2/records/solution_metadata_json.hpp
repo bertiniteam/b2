@@ -98,7 +98,6 @@ boost::json::object EncodeSolutionMetaData(algorithm::SolutionMetaData<ComplexT>
     out["format"] = SolutionMetaDataFormat;
     out["numeric_type"] = NumericTypeName<ComplexT>();
     out["path_index"] = static_cast<std::uint64_t>(m.path_index);
-    out["solution_index"] = static_cast<std::uint64_t>(m.solution_index);
     out["precision_changed"] = m.precision_changed;
     out["time_of_first_prec_increase"] = EncodeComplexScalar(m.time_of_first_prec_increase);
     out["max_precision_used"] = static_cast<std::uint64_t>(m.max_precision_used);
@@ -121,7 +120,10 @@ boost::json::object EncodeSolutionMetaData(algorithm::SolutionMetaData<ComplexT>
     out["final_time_used"] = EncodeComplexScalar(m.final_time_used);
     out["accuracy_estimate_internal_coords"] = ExactDoubleText(m.accuracy_estimate_internal_coords);
     out["accuracy_estimate_user_coords"] = ExactDoubleText(m.accuracy_estimate_user_coords);
-    out["cycle_num"] = static_cast<std::uint64_t>(m.cycle_num);
+    if (m.cycle_number)
+        out["cycle_number"] = static_cast<std::uint64_t>(*m.cycle_number);
+    else
+        out["cycle_number"] = nullptr;
     out["precision_digits"] = static_cast<std::uint64_t>(m.precision_digits);
     out["accuracy_digits"] = static_cast<std::uint64_t>(m.accuracy_digits);
     out["endgame_success_code"] = CanonicalName(m.endgame_success_code);
@@ -173,7 +175,6 @@ algorithm::SolutionMetaData<ComplexT> DecodeSolutionMetaData(boost::json::object
     try
     {
         m.path_index = number("path_index");
-        m.solution_index = number("solution_index");
         m.precision_changed = field("precision_changed").as_bool();
         m.time_of_first_prec_increase =
             DecodeComplexScalar<ComplexT>(field("time_of_first_prec_increase").as_array());
@@ -196,7 +197,10 @@ algorithm::SolutionMetaData<ComplexT> DecodeSolutionMetaData(boost::json::object
         m.final_time_used = DecodeComplexScalar<ComplexT>(field("final_time_used").as_array());
         m.accuracy_estimate_internal_coords = real("accuracy_estimate_internal_coords");
         m.accuracy_estimate_user_coords = real("accuracy_estimate_user_coords");
-        m.cycle_num = static_cast<unsigned>(number("cycle_num"));
+        if (field("cycle_number").is_null())
+            m.cycle_number = std::nullopt;
+        else
+            m.cycle_number = static_cast<unsigned>(number("cycle_number"));
         m.precision_digits = static_cast<unsigned>(number("precision_digits"));
         m.accuracy_digits = static_cast<unsigned>(number("accuracy_digits"));
         m.endgame_success_code = SuccessCodeFromName(text("endgame_success_code"));
