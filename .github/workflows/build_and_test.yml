@@ -395,13 +395,14 @@ jobs:
         with:
           environment-name: b2-mpi
           cache-environment: true
+          # Unquoted: micromamba receives each word as written, quotes included.
           create-args: >-
             python=3.13 numpy scipy tqdm pytest pytest-timeout
             cmake ninja ccache gxx_linux-64 pkg-config
             gmp mpfr mpc libflint eigen eigenpy
             libboost-devel libboost-python-devel
             openmpi mpi4py
-            "scikit-build-core>=1.2"
+            scikit-build-core>=1.2
 
       - name: Cache ccache
         uses: actions/cache@v5
