@@ -142,14 +142,17 @@ jobs:
       tree: ${{ steps.matrix.outputs.tree }}
       record_as: ${{ steps.matrix.outputs.record_as }}
     steps:
-      # Only for the tree hash: the tested tree is what a run records and a push looks up.
+      # For the tree hash (the tested tree is what a run records and a push looks up), and for a
+      # pull request's changed files: depth 2 holds the test merge's parents.
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.ref || github.ref }}
+          fetch-depth: 2
       - name: Set OS matrix
         id: matrix
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
           # Intel macOS (macos-15-intel) is retired, 2026-12-21: Homebrew no longer bottles the
           # current formulae for Intel (cmake 4.5.1 and gcc 16.2 had none), so every Intel job
@@ -221,10 +224,34 @@ jobs:
             fi
           fi
 
+          # Less for a pull request that cannot need it (#629):
+          # - every changed file under python/bertini/ or python/test/: the C++ cannot have changed,
+          #   so no C++ test job runs; the wheels, their Python suites and the Python MPI job do;
+          # - the label `ci:linux` runs Linux only, `ci:no-macos` everything but macOS: for a quick
+          #   loop while iterating, taken off before the run that is meant to count.
+          # Neither records the tree as tested, so the merge's run on develop still tests it whole.
+          PYTHON_ONLY=false
+          NARROWED=false
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            CHANGED=$(git diff --name-only HEAD^1 HEAD 2>/dev/null || true)
+            if [[ -n "$CHANGED" ]] && ! grep -qvE '^python/(bertini|test)/' <<<"$CHANGED"; then
+              PYTHON_ONLY=true
+              echo "::notice::only Python changed: no C++ test job runs"
+            fi
+            if jq -e 'index("ci:linux") != null' <<<"${PR_LABELS:-[]}" >/dev/null; then
+              OS=$(jq -c '[.[] | select(startswith("ubuntu"))]' <<<"$OS"); NARROWED=true
+              echo "::notice::label ci:linux: Linux only"
+            elif jq -e 'index("ci:no-macos") != null' <<<"${PR_LABELS:-[]}" >/dev/null; then
+              OS=$(jq -c '[.[] | select(startswith("macos") | not)]' <<<"$OS"); NARROWED=true
+              echo "::notice::label ci:no-macos: no macOS"
+            fi
+          fi
+
           # What this run, if it succeeds, may claim to have tested.  Only the whole tier counts:
-          # not the minimal build, a manual run narrowed to some OSes, or a PR's one-platform subset.
+          # not the minimal build, a manual run narrowed to some OSes, a PR's one-platform subset,
+          # a run narrowed by a label, or one that skipped the C++ tests.
           RECORD_AS=''
-          if [[ "${{ inputs.minimal }}" != "true" && ( "${{ inputs.os }}" == "" || "${{ inputs.os }}" == "all" ) && "$OS" == "$FULL_OS" ]]; then
+          if [[ "${{ inputs.minimal }}" != "true" && ( "${{ inputs.os }}" == "" || "${{ inputs.os }}" == "all" ) && "$OS" == "$FULL_OS" && "$PYTHON_ONLY" == "false" && "$NARROWED" == "false" ]]; then
             case "$TIER" in full|rest) RECORD_AS=full ;; pr) RECORD_AS=pr ;; esac
           fi
 
@@ -238,6 +265,7 @@ jobs:
             windows)      OS='[]' ;;   # no unix jobs; only the Windows jobs run
           esac
           [[ "${{ inputs.minimal }}" == "true" ]] && WINDOWS=false
+          if jq -e 'index("ci:linux") != null' <<<"${PR_LABELS:-[]}" >/dev/null; then WINDOWS=false; fi
           [[ "$TIER" == "skip" ]] && { OS='[]'; WINDOWS=false; }
 
           # Each wheel entry: os, python-version (the Pythons it builds, space-separated), label
@@ -294,13 +322,15 @@ jobs:
             CPP_OS='[]'; CPP_WINDOWS=false
           fi
           [[ "${{ inputs.minimal }}" == "true" ]] && CPP_OS='[]'
+          if [[ "$PYTHON_ONLY" == "true" ]]; then CPP_OS='[]'; CPP_WINDOWS=false; fi
           # docs_gate installs the x86_64 Linux 3.11 wheel, which a PR's run has already tested.
           DOCS=false
           if [[ "${{ inputs.minimal }}" != "true" && "$TIER" != "rest" ]] && jq -e 'any(.[]; .os == "ubuntu-26.04" and ."python-version" == "3.11")' <<<"$WHEELS" >/dev/null; then
             DOCS=true
           fi
 
-          echo "tree=$TREE tier=$TIER record_as=$RECORD_AS cpp_os=$CPP_OS cpp_windows=$CPP_WINDOWS docs=$DOCS"
+          if [[ "$PYTHON_ONLY" == "true" ]]; then WHEELS=$(jq -c 'map(.cpp = false)' <<<"$WHEELS"); fi
+          echo "tree=$TREE tier=$TIER record_as=$RECORD_AS python_only=$PYTHON_ONLY narrowed=$NARROWED cpp_os=$CPP_OS cpp_windows=$CPP_WINDOWS docs=$DOCS"
           echo "wheels=$WHEELS"
           echo "windows=$WINDOWS_PY"
           {

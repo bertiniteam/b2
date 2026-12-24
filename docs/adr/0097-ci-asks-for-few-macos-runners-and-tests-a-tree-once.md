@@ -52,4 +52,7 @@ The same tree was also tested again and again.  Landing a change through an inte
 - **The Linux C++ jobs cache the Boost they build**, keyed on the Boost version, the runner and `gcc -dumpfullversion`: 3+ minutes a run.
 - **A weekly full run of develop** (Sundays 03:17 UTC, `schedule`).  A push whose tree a PR run tested builds only the other Pythons' wheels, so without it develop never saves the macOS 3.14 wheel's or the macOS C++ tests' caches, and caches expire after 7 days unused.  Weekly, not nightly: it asks for three macOS runners.
 - **The tested-tree record reads every job of the run** (its latest attempt), not `needs.*.result`.  For a matrix job GitHub reported success when two entries were cancelled for want of a runner and the rest passed, and a tree was recorded as fully tested with two macOS wheel pairs never built (PR #626).
+- **A pull request that changed only `python/bertini/` or `python/test/` runs no C++ test job** (Linux, macOS or Windows): the C++ cannot have changed.  Its wheels, their Python suites, the Python MPI job and the docs still run.
+- **The labels `ci:linux` (Linux only) and `ci:no-macos` (everything but macOS)** narrow a PR's runs for a quick loop while iterating.  A label is read on the PR's next push.
+- **Neither writes a tested-tree record**, so the merge's run on develop tests the tree whole.  Do not let a run that skipped or narrowed anything record its tree.
 - Do not put the Python version back into a compiler-cache key, and do not let every wheel job save.
