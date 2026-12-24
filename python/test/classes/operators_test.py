@@ -318,15 +318,47 @@ class TestIntegersOfAnySize:
         assert z == x + big
 
     def test_the_classic_parser_agrees(self):
-        # the parser reads integers exactly; Python's spellings of the same numbers agree with it.
-        # (The parser and the operators build differently shaped trees for the same sum at every
-        # size, so the comparison is of the exact text and the value, not of the nodes.)
+        # the parser reads integers exactly, and builds the node Python builds (#639)
         x = pb.Variable('x')
         parsed = pb.parse.system(
             "variable_group x;\nfunction f;\nf = 33000000000*x^2 - 1000000000000;\n").function(0)
-        for built in (33000000000 * x**2 - 10**12,
-                      pb.to_symbolic('33000000000') * x**2 - pb.to_symbolic('1000000000000')):
-            assert built.to_classic() == parsed.to_classic()
-            values = [built.eval(x=7), parsed.eval(x=7)]
-            assert [int(v.real) for v in values] == [33000000000 * 49 - 10**12] * 2
-            assert [int(v.imag) for v in values] == [0, 0]
+        assert parsed == 33000000000 * x**2 - 10**12
+        assert parsed == pb.to_symbolic('33000000000') * x**2 - pb.to_symbolic('1000000000000')
+
+
+class TestTheParserAndPythonBuildOneTree:
+    """The same expression is one node whether the classic parser read it or Python built it
+    (#639): the parser made x^2 a general Power, Python an IntegerPower, so the two systems had
+    different digests and neither recalled the other's records."""
+
+    @pytest.mark.parametrize("text, python", [
+        ("x^2", "x**2"), ("3*x^2", "3*x**2"), ("x^2 - 7", "x**2 - 7"), ("x^2*y", "x**2*y"),
+        ("x^2 + y^2", "x**2 + y**2"), ("x^3*y^2 - 2*x*y + 1", "x**3*y**2 - 2*x*y + 1"),
+        ("(x + y)^2", "(x + y)**2"), ("x^0", "x**0"), ("x^(2)", "x**2"),
+        ("2^x", "2**x"), ("x^y", "x**y"), ("x - 7", "x - 7"), ("x/2", "x/2"), ("-x", "-x"),
+    ])
+    def test_one_node(self, text, python):
+        x, y = pb.variables(['x', 'y'])
+        parsed = pb.parse.system(f"variable_group x, y;\nfunction f;\nf = {text};\n").function(0)
+        assert parsed == eval(python), (text, repr(parsed))
+
+    def test_one_digest(self):
+        x = pb.Variable('x')
+        parsed = pb.parse.system("variable_group x;\nfunction f;\nf = x^2 - 7;\n")
+        built = pb.System()
+        built.add_variable_group(pb.VariableGroup([x]))
+        built.add_function(x**2 - 7)
+        assert parsed.content_digest() == built.content_digest()
+
+    def test_an_integer_node_exponent_is_an_integer_power(self):
+        x = pb.Variable('x')
+        assert isinstance(x ** Integer(2), IntegerPower)
+        assert x ** Integer(2) == x ** 2
+        assert not isinstance(x ** Integer(2**40), IntegerPower)    # too big for an int: a Power
+
+    def test_a_number_raised_to_an_expression(self):
+        x = pb.Variable('x')
+        assert isinstance(2 ** x, AbstractNode)
+        assert Fraction(1, 2) ** x == Rational('1/2') ** x
+        with pytest.raises(TypeError, match="as the base of"):
+            2.0 ** x

@@ -457,7 +457,9 @@ BOOST_AUTO_TEST_CASE(degree_visits_each_shared_subexpression_once)
 BOOST_AUTO_TEST_CASE(an_unmentioned_variable_gets_the_degree_rules_answer)
 {
     Var x = Variable::Make("x"), y = Variable::Make("y"), z = Variable::Make("z");
-    auto inverse_square = pow(x, Integer::Make(-2));      // a generic power, not an integer power
+    auto inverse_square = pow(x, Integer::Make(-2));      // an integer power (#639), as pow(x, -2)
+    BOOST_CHECK(std::dynamic_pointer_cast<bertini::node::IntegerPowerOperator>(inverse_square));
+    BOOST_CHECK_EQUAL(pow(x, -2)->Degree(z), -1);       // the same node, whichever way it is made
     BOOST_CHECK_EQUAL(inverse_square->Degree(x), -1);
     BOOST_CHECK_EQUAL(inverse_square->Degree(z), -1);     // z is not in it
     auto md = inverse_square->MultiDegree(VariableGroup{x, y, z});

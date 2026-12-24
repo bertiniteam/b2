@@ -1329,8 +1329,14 @@ std::shared_ptr<Node> IntegerPowerOperator::DifferentiateImpl(std::shared_ptr<Va
 }
 
 
+// A negative exponent is not a polynomial, so it answers -1 in every variable, one it does not
+// contain included, as PowerOperator does for a negative constant exponent.  It answered
+// exponent * degree: -2 for x^-2 in x, and 0 in any other variable, as if it were a polynomial
+// there.  pow(x, Integer(-2)) builds this node now, as pow(x, -2) always did (#639).
 int IntegerPowerOperator::DegreeImpl(std::shared_ptr<Variable> const& v) const
 {
+    if (exponent_ < 0)
+        return -1;
     auto base_deg = operand_->Degree(v);
     if (base_deg<0)
         return base_deg;
@@ -1347,6 +1353,8 @@ int IntegerPowerOperator::DegreeImpl(std::shared_ptr<Variable> const& v) const
 // genuinely homogeneous function (a homogenized (y-1)^2 term) look inhomogeneous.
 int IntegerPowerOperator::Degree(VariableGroup const& vars) const
 {
+    if (exponent_ < 0)
+        return -1;   // not a polynomial; see DegreeImpl
     auto base_deg = operand_->Degree(vars);
     if (base_deg<0)
         return base_deg;

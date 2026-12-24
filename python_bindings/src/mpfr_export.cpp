@@ -30,7 +30,9 @@
 #include "matrix_to_numpy.hpp"
 #include "bertini2/eigen_extensions.hpp"   // bertini::IsDistinct (issue #304)
 
+#include <limits>
 #include <sstream>
+#include <type_traits>
 #include <boost/archive/text_oarchive.hpp>
 #include <boost/archive/text_iarchive.hpp>
 
@@ -455,6 +457,146 @@ namespace bertini{
         }
 
 
+        /**
+        \brief Arithmetic and comparison of a multiprecision number with a Python int of any size.
+
+        The other visitors take an int as a C `int`, which a Python int of 2**31 or more overflows
+        (OverflowError), and int_mp and rational_mp had no arithmetic with an int at all.  Defined
+        after them, these overloads are tried first for a Python int, which is the only thing a
+        `long_` matches.  An int that fits a C `int` takes the operation it always took, so no
+        result changes; a larger one is an `mpz_int`, exactly.  Comparisons are the exact mixed
+        comparisons of the number type, never a rounding of the int.
+
+        \tparam T The number type.
+        \tparam Field Whether T divides (all but int_mp).
+        \tparam Ordered Whether T is ordered (all but complex_mp).
+        \tparam Pow Whether T has `**` with an integer exponent (all but rational_mp).
+        */
+        template<typename T, bool Field, bool Ordered, bool Pow>
+        class PythonIntVisitor: public def_visitor<PythonIntVisitor<T, Field, Ordered, Pow>>
+        {
+            friend class ::boost::python::def_visitor_access;
+            using Int = boost::python::long_;
+
+            /// Whether `n` fits a C `int`, and its value if it does.
+            static bool FitsInt(Int const& n, int& value)
+            {
+                int overflow = 0;
+                const long long v = PyLong_AsLongLongAndOverflow(n.ptr(), &overflow);
+                if (!overflow && v == -1 && PyErr_Occurred())
+                    boost::python::throw_error_already_set();
+                if (overflow || v < std::numeric_limits<int>::min() || v > std::numeric_limits<int>::max())
+                    return false;
+                value = static_cast<int>(v);
+                return true;
+            }
+
+            /// `f` applied to `n`, as a C `int` when it fits and as an `mpz_int` otherwise.
+            template<typename F>
+            static auto WithInt(Int const& n, F&& f) -> decltype(f(0))
+            {
+                int small = 0;
+                if (FitsInt(n, small))
+                    return f(small);
+                return f(MpzFromPythonInt(n));
+            }
+
+            static T Add(T const& a, Int const& n) { return WithInt(n, [&](auto i) { return T(a + i); }); }    ///< a + n
+            static T RAdd(T const& a, Int const& n) { return WithInt(n, [&](auto i) { return T(i + a); }); }   ///< n + a
+            static T IAdd(T& a, Int const& n) { WithInt(n, [&](auto i) { a += i; }); return a; }               ///< a += n
+            static T Sub(T const& a, Int const& n) { return WithInt(n, [&](auto i) { return T(a - i); }); }    ///< a - n
+            static T RSub(T const& a, Int const& n) { return WithInt(n, [&](auto i) { return T(i - a); }); }   ///< n - a
+            static T ISub(T& a, Int const& n) { WithInt(n, [&](auto i) { a -= i; }); return a; }               ///< a -= n
+            static T Mul(T const& a, Int const& n) { return WithInt(n, [&](auto i) { return T(a * i); }); }    ///< a * n
+            static T RMul(T const& a, Int const& n) { return WithInt(n, [&](auto i) { return T(i * a); }); }   ///< n * a
+            static T IMul(T& a, Int const& n) { WithInt(n, [&](auto i) { a *= i; }); return a; }               ///< a *= n
+            static T Div(T const& a, Int const& n) { return WithInt(n, [&](auto i) { return T(a / i); }); }    ///< a / n
+            static T RDiv(T const& a, Int const& n) { return WithInt(n, [&](auto i) { return T(i / a); }); }   ///< n / a
+            static T IDiv(T& a, Int const& n) { WithInt(n, [&](auto i) { a /= i; }); return a; }               ///< a /= n
+
+            /**
+            \brief Compare a with n exactly, and say whether the comparison `holds` of the sign of a - n.
+
+            boost's mixed comparison of a floating-point number with an `mpz_int` rounds the integer
+            to the current precision first, so real_mp(2**70) == 2**70 + 1 at 16 digits; MPFR's
+            `mpfr_cmp_z` compares exactly.  A NaN compares false with everything (`mpfr_cmp_z`
+            would call it equal).  A complex number is compared through its real part, and only
+            when its imaginary part is zero (the caller asks only for equality).
+            */
+            template<typename Holds>
+            static bool Compare(T const& a, Int const& n, Holds holds)
+            {
+                return WithInt(n, [&](auto i) -> bool {
+                    if constexpr (std::is_same<T, real_mp>::value || std::is_same<T, complex_mp>::value)
+                    {
+                        mpfr_srcptr re;
+                        if constexpr (std::is_same<T, complex_mp>::value)
+                        {
+                            if (!(a.imag() == 0))
+                                return holds(1) && holds(-1);     // unequal and unordered: only != holds
+                            re = mpc_realref(a.backend().data());
+                        }
+                        else
+                            re = a.backend().data();
+                        if (mpfr_nan_p(re))
+                            return holds(1) && holds(-1);
+                        if constexpr (std::is_same<decltype(i), int>::value)
+                            return holds(mpfr_cmp_si(re, i));
+                        else
+                            return holds(mpfr_cmp_z(re, i.backend().data()));
+                    }
+                    else
+                        return holds(a < i ? -1 : (a > i ? 1 : 0));   // mpz and mpq compare exactly
+                });
+            }
+
+            static bool Eq(T const& a, Int const& n) { return Compare(a, n, [](int c) { return c == 0; }); } ///< a == n, exactly
+            static bool Ne(T const& a, Int const& n) { return !Eq(a, n); }                                   ///< a != n, exactly
+            static bool Lt(T const& a, Int const& n) { return Compare(a, n, [](int c) { return c < 0; }); }  ///< a < n, exactly
+            static bool Le(T const& a, Int const& n) { return Compare(a, n, [](int c) { return c <= 0; }); } ///< a <= n, exactly
+            static bool Gt(T const& a, Int const& n) { return Compare(a, n, [](int c) { return c > 0; }); }  ///< a > n, exactly
+            static bool Ge(T const& a, Int const& n) { return Compare(a, n, [](int c) { return c >= 0; }); } ///< a >= n, exactly
+
+            /// a ** n: a C `int` exponent as before; a larger one as a number of T (an int_mp refuses it)
+            static T PowInt(T const& a, Int const& n)
+            {
+                using std::pow;
+                using boost::multiprecision::pow;
+                int small = 0;
+                if (FitsInt(n, small))
+                    return T(pow(a, small));
+                if constexpr (std::is_same<T, mpz_int>::value)
+                {
+                    PyErr_SetString(PyExc_OverflowError, "an int_mp exponent must fit a C int; the power would not fit in memory");
+                    boost::python::throw_error_already_set();
+                    return a;
+                }
+                else
+                    return T(pow(a, T(MpzFromPythonInt(n))));
+            }
+
+        public:
+            /// Define the operators on the class.
+            /// \param cl The class being exposed.
+            template<class PyClass>
+            void visit(PyClass& cl) const
+            {
+                cl
+                .def("__add__", &Add).def("__radd__", &RAdd).def("__iadd__", &IAdd)
+                .def("__sub__", &Sub).def("__rsub__", &RSub).def("__isub__", &ISub)
+                .def("__mul__", &Mul).def("__rmul__", &RMul).def("__imul__", &IMul)
+                .def("__eq__", &Eq).def("__ne__", &Ne)
+                ;
+                if constexpr (Field)
+                    cl.def("__truediv__", &Div).def("__rtruediv__", &RDiv).def("__itruediv__", &IDiv);
+                if constexpr (Ordered)
+                    cl.def("__lt__", &Lt).def("__le__", &Le).def("__gt__", &Gt).def("__ge__", &Ge);
+                if constexpr (Pow)
+                    cl.def("__pow__", &PowInt);
+            }
+        };
+
+
         void ExposeInt()
         {
             using T = mpz_int;
@@ -484,6 +626,7 @@ namespace bertini{
             .def(EqualityVisitor<T, int>())
 
             .def(RealFreeVisitor<T>())
+            .def(PythonIntVisitor<T, false, true, true>())     // last: tried first for a Python int
             ;
         }
 
@@ -542,6 +685,7 @@ namespace bertini{
             .def(EqualityVisitor<T, mpz_int>())
 
             .def(RealFreeVisitor<T>())
+            .def(PythonIntVisitor<T, true, true, false>())     // last: tried first for a Python int
             ;
         }
 
@@ -626,6 +770,7 @@ namespace bertini{
             .def(EqualityVisitor<T, mpz_int>())
 
             .def(RealFreeVisitor<T>())
+            .def(PythonIntVisitor<T, true, true, true>())      // last: tried first for a Python int
             ;
 
 
@@ -747,6 +892,7 @@ namespace bertini{
             .def(EqualitySelfVisitor<T>())
             .def(EqualityVisitor<T, real_mp>())
             .def(EqualityVisitor<T, int>())
+            .def(PythonIntVisitor<T, true, false, true>())     // last: tried first for a Python int
             ;
 
 

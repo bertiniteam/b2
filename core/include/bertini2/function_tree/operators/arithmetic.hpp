@@ -31,6 +31,7 @@
 #ifndef BERTINI_OPERATOR_ARITHMETIC_HPP
 #define BERTINI_OPERATOR_ARITHMETIC_HPP
 
+#include <limits>
 #include <vector>
 #include <string>
 
@@ -1041,9 +1042,22 @@ namespace node{
         return LogOperator::Make(N);
     }
 
-    /// \brief Build a power expression-tree node.
+    /**
+    \brief Build a power expression-tree node.
+
+    An exponent that is an `Integer` node small enough for an `int` gives the `IntegerPowerOperator`
+    that `pow(N, int)` gives, so `x^2` is one node however it was written: by the classic parser,
+    which reads the exponent as a node, by Python's `x**2`, or by `pow(x, Integer::Make(2))`
+    (#639).  Any other exponent gives a `PowerOperator`.
+    */
     inline std::shared_ptr<Node> pow(const std::shared_ptr<Node> & N, const std::shared_ptr<Node> & p)
     {
+        if (auto as_integer = std::dynamic_pointer_cast<Integer>(p))
+        {
+            mpz_int const& e = as_integer->GetValue();
+            if (e >= std::numeric_limits<int>::min() && e <= std::numeric_limits<int>::max())
+                return IntegerPowerOperator::Make(N, e.convert_to<int>());
+        }
         return PowerOperator::Make(N,p);
     }
 

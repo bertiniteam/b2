@@ -189,6 +189,20 @@ for _name, _symbol in [('__iadd__', '+'), ('__isub__', '-'), ('__imul__', '*'),
 del _name, _symbol
 
 
+def _rpow(self, other):
+    """``other ** self``: a number raised to an expression, as the classic parser reads ``2^x``.
+    The base is an exact number made into its node (a float is refused); there was no reflected
+    power, so ``2**x`` was a TypeError (#639)."""
+    if isinstance(other, str):
+        return NotImplemented
+    if _coefficients._is_float(other):
+        raise _coefficients._float_refusal(other, "as the base of **", text_ok=False)
+    return _coefficients._to_symbolic(other, "as the base of **") ** self
+
+
+AbstractNode.__rpow__ = _rpow
+
+
 def random_real():
     """A random real number as a constant node (a real :class:`Complex` leaf, imaginary part 0).
 
