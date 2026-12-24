@@ -439,10 +439,22 @@ public:
     At a given time it is the same polynomial in x, so the copy keeps the tracker's settings,
     adaptive-precision bounds included.  Built at the first circle of a run.
 
+    Step sizes in w are relative: a step of h in w moves t by about h|t - c|, in any direction.
+    So the tracker's step in w is set from what the endgame already knows, with no setting of
+    its own (ADR-0094):
+    - its largest step is min(|log sample_factor|, pi/n), for n sample points: no longer than the
+      radial move between samples, which is |log sample_factor| in w, and short enough that
+      consecutive samples, 2 pi/n apart, have at least one step between them;
+    - its first step is the endgame tracker's latest step converted to w, step/r: the path is
+      holomorphic in w, so a step the error control accepted going inward serves going around;
+    - after that it keeps its own step from arc to arc and ring to ring, since in w every ring
+      of the endgame looks like the last.
+
     \param center The center c of the circles.
+    \param radius The radius of the first circle, to convert the endgame tracker's step.
     \return The circle tracker.
     */
-    TrackerType const& CircleTracker(complex_mp const& center) const
+    TrackerType const& CircleTracker(complex_mp const& center, double radius) const
     {
         System const& homotopy = this->GetSystem();
         if (circle_tracker_ && log_polar_source_ == &homotopy && log_polar_center_ == center)
@@ -456,6 +468,19 @@ public:
         circle_tracker_.emplace(this->GetTracker());
         circle_tracker_->SetSystem(*log_polar_homotopy_);
         circle_tracker_->ResetCumulativeStepCounts();   // the copy carries the path's steps so far; they are counted already
+
+        using std::abs;
+        using std::log;
+        double const pi = 3.141592653589793238462643383279502884;
+        double const radial = abs(log(static_cast<double>(this->EndgameSettings().sample_factor)));
+        double const half_arc = pi / static_cast<double>(this->EndgameSettings().num_sample_points);
+        double const cap = std::min(radial, half_arc);
+        auto stepping = circle_tracker_->template Get<tracking::SteppingConfig>();
+        stepping.max_step_size = mpq_rational(cap);
+        circle_tracker_->template Set<tracking::SteppingConfig>(stepping);
+        circle_tracker_->ReinitializeInitialStepSize(false);
+        double const converted = static_cast<double>(this->GetTracker().CurrentStepsize()) / radius;
+        circle_tracker_->SetStepSize(BRT(std::min(converted, cap)));
         log_polar_source_ = &homotopy;
         log_polar_center_ = center;
         return *circle_tracker_;
@@ -541,7 +566,7 @@ public:
             this->EnsureAtPrecision(current_w, Precision(current_sample));
             this->EnsureAtPrecision(next_w, Precision(current_sample));
 
-            auto const& circle_tracker = CircleTracker(AsComplexMP(target_time));
+            auto const& circle_tracker = CircleTracker(AsComplexMP(target_time), static_cast<double>(radius));
             auto tracking_success = this->EndgameTrackPathOn(circle_tracker, next_sample, current_w, next_w, current_sample);
             this->GetTracker().AbsorbCumulativeStepCounts(circle_tracker);   // the path's work, wherever it was done
             if (tracking_success != SuccessCode::Success)
@@ -556,7 +581,7 @@ public:
             // for fixed precision (and shields GetCurrentPrecision(), which fixed trackers lack).
             if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
                 if (this->adaptive_numeric_type_active_ &&
-                    CircleTracker(AsComplexMP(target_time)).GetCurrentPrecision() > this->current_endgame_precision_)
+                    CircleTracker(AsComplexMP(target_time), static_cast<double>(radius)).GetCurrentPrecision() > this->current_endgame_precision_)
                     return SuccessCode::HigherPrecisionNecessary;
 
             // CircleAdvanced carries the new point/time at BaseComplexT.  The fixed/mpfr lane emits exactly
