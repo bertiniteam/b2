@@ -53,29 +53,46 @@ namespace bertini{
         named subexpressions (as `name = expr;` subfunctions, defined before the functions that use
         them), and the functions (`function f0,f1,...;` then `f0 = ...;`).
 
+        The system is written in user coordinates (ADR-0096): its variable groups in the order they
+        were declared, so the text parses back with the same variable ordering, and its functions as
+        the user wrote them.  A homogenized system is written as it was before homogenizing, without
+        its homogenizing variables, and a patch is not written: both belong to the internal
+        coordinates a solver works in, which classic syntax does not express.  Parsing the text back
+        gives the system in user coordinates; `System::CanonicalEncodingText` keeps the internal form.
+
         No `INPUT`/`END;` wrapper -- WriteClassicInput adds that.  Functions are named `f0, f1, ...`
         positionally (Bertini 2 functions carry no user name after parsing).
+
+        \throws InvalidOperation if functions were added after the system was homogenized, so that
+        its form in user coordinates is not known.  \see System::NaturalFunctionsInUserCoordinates.
         */
         inline void EmitSystem(std::ostream& out, System const& sys)
         {
-            auto emit_groups = [&out](char const* keyword, auto const& groups){
-                for (auto const& grp : groups)
-                {
-                    out << keyword << " ";
-                    for (size_t i = 0; i < grp.size(); ++i)
-                        out << (i ? ", " : "") << *grp[i];
-                    out << ";\n";
-                }
+            auto const functions = sys.NaturalFunctionsInUserCoordinates();
+
+            auto emit_group = [&out](char const* keyword, VariableGroup const& grp){
+                out << keyword << " ";
+                for (size_t i = 0; i < grp.size(); ++i)
+                    out << (i ? ", " : "") << *grp[i];
+                out << ";\n";
             };
-            emit_groups("variable_group", sys.VariableGroups());
-            emit_groups("hom_variable_group", sys.HomVariableGroups());
+            size_t affine = 0, projective = 0, ungrouped = 0;
+            for (auto const kind : sys.VariableGroupDeclarationOrder())
+                switch (kind)
+                {
+                    case VariableGroupType::Affine:
+                        emit_group("variable_group", sys.VariableGroups()[affine++]); break;
+                    case VariableGroupType::Homogeneous:
+                        emit_group("hom_variable_group", sys.HomVariableGroups()[projective++]); break;
+                    case VariableGroupType::Ungrouped:
+                        out << "variable " << *sys.UngroupedVariables()[ungrouped++] << ";\n"; break;
+                }
 
             // a homotopy is a system too: its path variable must be declared, or the functions that
             // use it do not parse back and the file does not round-trip (b2#366)
             if (sys.HavePathVariable())
                 out << "pathvariable " << *sys.GetPathVariable() << ";\n";
 
-            auto functions = sys.NaturalFunctionsAsNodes();
 
             // Named subexpressions are not stored separately; they are discovered inside the function
             // trees (nested ones included).  Emit each as `name = expr;` before the functions, the way

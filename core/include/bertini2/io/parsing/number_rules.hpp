@@ -149,7 +149,7 @@ namespace bertini{
                      qi::lit('E')[_val += "e"] // get an opening 'e'
                      )
                     >>
-                    -(qi::lit('-')[_val += "-"]) // then an optional minus sign
+                    -(qi::lit('-')[_val += "-"] | qi::lit('+')) // then an optional sign: 1e+40 is 1e40
                     >>
                     +(qi::char_(L'0',L'9')[_val += _1]) // then at least one number
                     ); // finish the rule off

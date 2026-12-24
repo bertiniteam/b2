@@ -180,15 +180,22 @@ namespace bertini {
                     variables_.name("variables_"); hom_variable_group_.name("hom_variable_group_"); variable_group_.name("variable_group_"); implicit_parameters_.name("implicit_parameters_");
 
 
-                    variables_          = "variable" > genericvargp_ > ';';
-                    hom_variable_group_ = "hom_variable_group" > genericvargp_ > ';';
-                    variable_group_     = "variable_group" > genericvargp_ > ';';
-                    implicit_parameters_ = "implicit_parameter" > genericvargp_ > ';';
+                    // A keyword is a whole word: `constantly = x;` defines a subfunction, and is not
+                    // the keyword `constant` followed by a declaration of `ly` (b2#495).
+                    auto keyword = [](char const* word)
+                    {
+                        return qi::copy(lexeme[ lit(word) >> utf8_ident_boundary_parser() ]);
+                    };
+
+                    variables_          = keyword("variable") > genericvargp_ > ';';
+                    hom_variable_group_ = keyword("hom_variable_group") > genericvargp_ > ';';
+                    variable_group_     = keyword("variable_group") > genericvargp_ > ';';
+                    implicit_parameters_ = keyword("implicit_parameter") > genericvargp_ > ';';
 
 
 
                     path_variable_.name("path_variable_");
-                    path_variable_ = "pathvariable" > new_variable_ > ';';
+                    path_variable_ = keyword("pathvariable") > new_variable_ > ';';
 
 
 
@@ -205,9 +212,9 @@ namespace bertini {
 
                     functions_.name("functions_"); constants_.name("constants_"); parameters_.name("parameters_");
 
-                    functions_ = "function" > genericfuncgp_ > ';';
-                    constants_ = "constant" > genericfuncgp_ > ';';
-                    parameters_ = "parameter" > genericfuncgp_ > ';';
+                    functions_ = keyword("function") > genericfuncgp_ > ';';
+                    constants_ = keyword("constant") > genericfuncgp_ > ';';
+                    parameters_ = keyword("parameter") > genericfuncgp_ > ';';
 
 
                     genericfuncgp_.name("genericfuncgp_");
@@ -223,10 +230,16 @@ namespace bertini {
 
 
 
-                    // this rule gets a string.
+                    // A name that is not a keyword, a constant, or a name already declared.  A symbol
+                    // table matches a prefix, so each table is followed by the identifier boundary:
+                    // `e` blocks the name `e`, not `ex` (b2#495).  The guard goes on each table, not
+                    // on their alternative: once the keyword table has matched `random` inside
+                    // `random_y`, Spirit does not try the declared names, and a second `random_y`
+                    // would be accepted.
                     unencountered_symbol_.name("unencountered_symbol_");
-                    unencountered_symbol_ = valid_variable_name_ - lexeme[( declarative_symbols_ | encountered_symbols_ )];
-                    // i am unsure about the use of lexeme in the above rule (unencountered_symbol).
+                    unencountered_symbol_ = valid_variable_name_
+                                            - lexeme[ (declarative_symbols_ >> utf8_ident_boundary_parser())
+                                                    | (encountered_symbols_ >> utf8_ident_boundary_parser()) ];
 
 
 
@@ -242,7 +255,9 @@ namespace bertini {
 
 
                     definition_.name("definition_");
-                    definition_ = (encountered_functions_ > '=' > function_parser_ > ';') [phx::bind( [this](std::string const& name, const Nd & expr)
+                    // The declared name is matched whole, so that with `f` declared the line
+                    // `fx = ...;` falls through to subfunction_ rather than failing after `f` (b2#495).
+                    definition_ = (lexeme[encountered_functions_ >> utf8_ident_boundary_parser()] > '=' > function_parser_ > ';') [phx::bind( [this](std::string const& name, const Nd & expr)
                                                                                                      {
                                                                                                          this->DefineNamed(name, expr);
                                                                                                      },_1, _2)] ;

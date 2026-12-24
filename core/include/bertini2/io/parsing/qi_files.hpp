@@ -196,7 +196,14 @@ inline std::string FormatParseError(
     return oss.str();
 }
 
-/// \brief Report a parse error (via FormatParseError) to the log, for use in a Spirit on_error handler.
+/**
+\brief Report a parse error, for use in a Spirit on_error handler: throw a ParseError whose message
+FormatParseError writes.
+
+The exception is the only report.  The message is not also printed: a caller that catches the
+error, to try another reading or to say what it was doing, decides what its user sees, and a caller
+that does not catch it prints it already (b2#545).
+*/
 inline void ReportParseError(
     std::string::const_iterator begin,
     std::string::const_iterator end,
@@ -204,9 +211,7 @@ inline void ReportParseError(
     boost::spirit::info const& what,
     std::string const& parser_name)
 {
-    auto msg = FormatParseError(begin, end, err_pos, what, parser_name);
-    std::cerr << msg;
-    throw ParseError(msg);
+    throw ParseError(FormatParseError(begin, end, err_pos, what, parser_name));
 }
 
 } // namespace classic

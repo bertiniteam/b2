@@ -28,6 +28,8 @@
 #include <bertini2/io/classic_writer.hpp>
 #include <string>
 #include <set>
+#include <regex>
+#include <algorithm>
 #include <fstream>
 #include <boost/filesystem.hpp>
 #include <boost/test/unit_test.hpp>
@@ -1078,6 +1080,353 @@ BOOST_AUTO_TEST_CASE(one_path_variable_is_still_fine)
     BOOST_REQUIRE_NO_THROW(sys = bertini::System{input});
     BOOST_CHECK(sys.HavePathVariable());
     BOOST_CHECK_EQUAL(sys.NumTotalFunctions(), 1u);
+}
+
+
+// b2#495.  The grammar reserves the constants pi, Pi, e, E, i and I, the declaration keywords, and
+// every name already declared.  It used to reserve every name that merely BEGINS with one of them:
+// `ex`, `energy`, `pivot` and `Iy` were refused at their declaration, a line `constantly = x;` was
+// read as the keyword `constant`, and a subfunction `fx` was read as the definition of a declared
+// function `f`.  b2 builds systems with any of these names, so its own classic text did not parse
+// back.
+namespace {
+
+/// \brief One kind of declaration, as classic text with the placeholder NAME for the name declared.
+struct DeclarationKind
+{
+    std::string kind;       ///< what is declared, for the failure message
+    std::string text;       ///< the input, with NAME where the name goes
+    bool declares_variable; ///< whether NAME is a variable the parsed system lists among its variables
+};
+
+std::vector<DeclarationKind> EveryDeclarationKind()
+{
+    return {
+        {"variable group",
+         "variable_group NAME, x;\nfunction f;\nf = NAME*x - 3/7;\n", true},
+        {"homogeneous variable group",
+         "hom_variable_group NAME, x;\nfunction f;\nf = NAME^2 - 5*x^2;\n", true},
+        {"ungrouped variable",
+         "variable NAME;\nfunction f;\nf = NAME^2 - 2/9;\n", true},
+        {"path variable",
+         "variable_group x;\npathvariable NAME;\nfunction f;\nf = x^2 - NAME*x + 4/11;\n", false},
+        {"function",
+         "variable_group x;\nfunction NAME, f;\nNAME = x^3 - 6/13;\nf = x - 2;\n", false},
+        {"constant",
+         "variable_group x;\nconstant NAME;\nfunction f;\nNAME = 0.375;\nf = NAME*x^2 - 1;\n", false},
+        {"parameter",
+         "variable_group x;\npathvariable t;\nparameter NAME;\nfunction f;\nNAME = t^2;\nf = x - NAME;\n", false},
+        {"subfunction",
+         "variable_group x;\nfunction f;\nNAME = x^2 + 2/3;\nf = NAME*x - 1;\n", false},
+    };
+}
+
+std::string WithName(std::string text, std::string const& name)
+{
+    for (auto at = text.find("NAME"); at != std::string::npos; at = text.find("NAME", at + name.size()))
+        text.replace(at, 4, name);
+    return text;
+}
+
+/// \brief The system's functions at one point, and at one time if it has a path variable.
+bertini::Vec<bertini::complex_dbl> EvalAtAPoint(bertini::System & sys)
+{
+    using bertini::complex_dbl;
+    bertini::Vec<complex_dbl> pt(sys.NumVariables());
+    for (Eigen::Index i = 0; i < pt.size(); ++i)
+        pt(i) = complex_dbl(0.3 + 0.17*i, -0.41 + 0.23*i);
+    if (sys.HavePathVariable())
+        return sys.Eval(pt, complex_dbl(0.37, -0.11));
+    return sys.Eval(pt);
+}
+
+} // unnamed namespace
+
+BOOST_AUTO_TEST_CASE(names_that_begin_with_a_reserved_word_are_declared_as_every_kind)
+{
+    // Each begins with a constant (pi, Pi, e, E, i, I), a keyword, or `x` or `f`, which every
+    // template declares (`f` as a function, so a subfunction `fx` must not be read as `f`'s
+    // definition).  `zz` begins with nothing reserved; it gives the value each must agree with.
+    std::vector<std::string> const names = {
+        "pivot", "pi0_1", "Pix", "ex", "energy", "eps1", "Eta", "imag", "Iy", "Ivar",
+        "variables", "variable_groups", "functional", "constantly", "parameters", "pathvariable2",
+        "randomness", "random_reals", "xy", "fx",
+        "e" + kAlpha,
+    };
+
+    for (auto const& kind : EveryDeclarationKind())
+    {
+        bertini::System reference{ WithName(kind.text, "zz") };
+        auto const expected = EvalAtAPoint(reference);
+
+        for (auto const& name : names)
+        {
+            BOOST_TEST_CONTEXT(kind.kind << " named " << name)
+            {
+                bertini::System sys;
+                BOOST_REQUIRE_NO_THROW(sys = bertini::System{ WithName(kind.text, name) });
+                if (kind.declares_variable)
+                    BOOST_CHECK_EQUAL(sys.VariableNameSet().count(name), 1u);
+                if (sys.HavePathVariable() && kind.text.find("pathvariable NAME") != std::string::npos)
+                    BOOST_CHECK_EQUAL(sys.GetPathVariable()->name(), name);
+
+                auto const got = EvalAtAPoint(sys);
+                BOOST_REQUIRE_EQUAL(got.size(), expected.size());
+                for (Eigen::Index i = 0; i < got.size(); ++i)
+                    BOOST_CHECK_EQUAL(got(i), expected(i));
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(the_reserved_words_themselves_are_still_refused)
+{
+    // What #495 keeps: a constant or keyword cannot be declared, nor can a name twice.
+    for (std::string const name : {"pi", "Pi", "e", "E", "i", "I",
+                                   "variable_group", "variable", "function", "constant",
+                                   "parameter", "pathvariable", "random", "random_real"})
+        BOOST_TEST_CONTEXT("variable named " << name)
+            BOOST_CHECK_THROW(bertini::System{ "variable_group " + name + ";\nfunction f;\nf = "
+                                               + name + " - 1;\n" }, std::runtime_error);
+
+    BOOST_CHECK_THROW(bertini::System{ "variable_group x, x;\nfunction f;\nf = x - 1;\n" },
+                      std::runtime_error);
+    BOOST_CHECK_THROW(bertini::System{ "variable_group x, y;\nfunction x;\nx = y - 1;\n" },
+                      std::runtime_error);
+    // random_y begins with the keyword random, and is declared: the second declaration is refused.
+    BOOST_CHECK_THROW(bertini::System{ "variable_group random_y, random_y;\nfunction f;\nf = random_y - 1;\n" },
+                      std::runtime_error);
+}
+
+// b2#545, ADR-0096.  Classic text is the system in user coordinates.  A homogenized system was
+// written with functions that used HOM_VAR_0 and declarations that did not declare it, so its text
+// did not parse.  It is now written as it was before homogenizing, and a patch is not written.
+namespace {
+
+/// \brief x^2 + y^2 - c, x*y - 1 and a named subexpression, in one affine group.
+bertini::System AffineCircleAndHyperbola()
+{
+    using namespace bertini;
+    auto x = node::Variable::Make("x");
+    auto y = node::Variable::Make("y");
+    auto r = node::NamedExpression::Make(x*x + y*y, "radius_squared");
+    System sys;
+    sys.AddVariableGroup(VariableGroup{x, y});
+    sys.AddFunction(r - node::Rational::Make(706, 100, 0, 1));
+    sys.AddFunction(x*y - node::Complex::Make("0.375") * x - 1);
+    return sys;
+}
+
+} // unnamed namespace
+
+BOOST_AUTO_TEST_CASE(a_homogenized_system_is_written_as_it_was_before_homogenizing)
+{
+    using namespace bertini;
+    System const original = AffineCircleAndHyperbola();
+    std::string const text = classic::SystemToClassic(original);
+
+    System homogenized = original;
+    homogenized.Homogenize();
+    BOOST_CHECK_EQUAL(classic::SystemToClassic(homogenized), text);
+
+    homogenized.AutoPatch();
+    std::string const patched_text = classic::SystemToClassic(homogenized);
+    BOOST_CHECK_EQUAL(patched_text, text);
+    BOOST_CHECK(patched_text.find("HOM_VAR") == std::string::npos);
+
+    System reparsed;
+    BOOST_REQUIRE_NO_THROW(reparsed = System{ patched_text });
+    BOOST_CHECK_EQUAL(reparsed.NumVariables(), original.NumVariables());
+    BOOST_CHECK(!reparsed.IsPatched());
+
+    System original_copy = original;
+    auto const a = EvalAtAPoint(original_copy);
+    auto const b = EvalAtAPoint(reparsed);
+    BOOST_REQUIRE_EQUAL(a.size(), b.size());
+    for (Eigen::Index i = 0; i < a.size(); ++i)
+        BOOST_CHECK_EQUAL(a(i), b(i));
+}
+
+BOOST_AUTO_TEST_CASE(a_patched_projective_group_is_written_without_its_patch)
+{
+    using namespace bertini;
+    auto x = node::Variable::Make("x");
+    auto y = node::Variable::Make("y");
+    auto z = node::Variable::Make("z");
+    System sys;
+    sys.AddHomVariableGroup(VariableGroup{x, y, z});
+    sys.AddFunction(x*x - node::Rational::Make(5, 3, 0, 1)*y*z);
+    sys.AddFunction(x*y + z*z);
+    std::string const text = classic::SystemToClassic(sys);
+
+    sys.AutoPatch();
+    BOOST_REQUIRE(sys.IsPatched());
+    BOOST_CHECK_EQUAL(classic::SystemToClassic(sys), text);
+
+    System reparsed{ text };
+    BOOST_CHECK(!reparsed.IsPatched());
+    BOOST_CHECK_EQUAL(reparsed.NumTotalFunctions(), 2u);
+}
+
+BOOST_AUTO_TEST_CASE(variable_groups_are_written_in_the_order_they_were_declared)
+{
+    // A projective group declared before an affine one, and an ungrouped variable last: the text
+    // used to put every affine group first and leave the ungrouped variable out, so it parsed back
+    // with another variable ordering, or not at all.
+    using namespace bertini;
+    auto a = node::Variable::Make("a");
+    auto b = node::Variable::Make("b");
+    auto x = node::Variable::Make("x");
+    auto u = node::Variable::Make("u");
+    System sys;
+    sys.AddHomVariableGroup(VariableGroup{a, b});
+    sys.AddVariableGroup(VariableGroup{x});
+    sys.AddUngroupedVariable(u);
+    sys.AddFunction(a*x - b*u);
+    sys.AddFunction(a*a - node::Rational::Make(2, 7, 0, 1)*b*b);
+    sys.AddFunction(x*u - 3);
+
+    System reparsed{ classic::SystemToClassic(sys) };
+
+    auto names = [](System const& s){
+        std::vector<std::string> out;
+        for (auto const& v : s.Variables())
+            out.push_back(v->name());
+        return out;
+    };
+    auto const expected = names(sys);
+    auto const got = names(reparsed);
+    BOOST_CHECK_EQUAL_COLLECTIONS(got.begin(), got.end(), expected.begin(), expected.end());
+
+    auto const fa = EvalAtAPoint(sys);
+    auto const fb = EvalAtAPoint(reparsed);
+    BOOST_REQUIRE_EQUAL(fa.size(), fb.size());
+    for (Eigen::Index i = 0; i < fa.size(); ++i)
+        BOOST_CHECK_EQUAL(fa(i), fb(i));
+}
+
+BOOST_AUTO_TEST_CASE(a_function_added_after_homogenizing_leaves_no_form_in_user_coordinates)
+{
+    using namespace bertini;
+    System sys = AffineCircleAndHyperbola();
+    sys.Homogenize();
+    sys.AddFunction(node::Variable::Make("x") - 2);
+    BOOST_CHECK_THROW(classic::SystemToClassic(sys), InvalidOperation);
+    BOOST_CHECK_THROW(sys.NaturalFunctionsInUserCoordinates(), InvalidOperation);
+}
+
+// b2#494.  A multiprecision coefficient was written with the fewest digits that read back to it at
+// its own precision.  Read back at a higher precision, that decimal is another number.  The exact
+// decimal expansion of a binary number is finite, and is what is written now.
+BOOST_AUTO_TEST_CASE(coefficients_are_written_exactly_and_read_back_exactly_at_a_higher_precision)
+{
+    using namespace bertini;
+    auto const precision_before = DefaultPrecision();
+
+    for (unsigned const digits : {16u, 30u, 50u})
+    {
+        DefaultPrecision(digits);
+        auto x = node::Variable::Make("x");
+        System sys;
+        sys.AddVariableGroup(VariableGroup{x});
+        sys.AddFunction(node::Complex::Make(real_mp(1)/3) * x
+                        - node::Complex::Make(sqrt(real_mp(2)), real_mp(-5)/7));
+        sys.AddFunction(node::Complex::Make(real_mp(1)/3 * pow(real_mp(10), -40)) * x*x
+                        + node::Complex::Make(real_mp(7)/3 * pow(real_mp(10), 40)));
+        std::string const text = classic::SystemToClassic(sys);
+
+        // Each number in a system, written exactly, in sorted order.  Exact decimals name their
+        // values, so equal lists are equal numbers.  (Whole texts are not compared: the order of
+        // the factors in im*I depends on the precision the number was read at.)
+        auto numbers = [](System const& s){
+            std::string const written = classic::SystemToClassic(s);
+            std::regex const number(R"([0-9]+(\.[0-9]*)?(e[-+]?[0-9]+)?)");
+            std::vector<std::string> out;
+            for (std::sregex_iterator it(written.begin(), written.end(), number), end; it != end; ++it)
+                out.push_back(it->str());
+            std::sort(out.begin(), out.end());
+            return out;
+        };
+
+        // the numbers of a system read at the coefficients' own precision ...
+        auto const reference = numbers(System{ text });
+        BOOST_REQUIRE(!reference.empty());
+
+        // ... and of one read at a higher precision: the same
+        for (unsigned const higher : {digits + 1, 2*digits, 100u})
+        {
+            DefaultPrecision(higher);
+            BOOST_TEST_CONTEXT("written at " << digits << " digits, read at " << higher)
+            {
+                auto const got = numbers(System{ text });
+                BOOST_CHECK_EQUAL_COLLECTIONS(got.begin(), got.end(), reference.begin(), reference.end());
+            }
+        }
+    }
+
+    DefaultPrecision(precision_before);
+}
+
+// An exponent may carry a plus sign, as Boost and C write large numbers: 1.5e+3 is 1.5e3.  The
+// grammar took only a minus, so text holding a large coefficient written with str(0) did not parse.
+BOOST_AUTO_TEST_CASE(an_exponent_with_a_plus_sign_parses)
+{
+    bertini::System with_plus{ "variable_group x;\nfunction f;\nf = x - 1.5e+3 + 2.25E+2*x^2;\n" };
+    bertini::System without{ "variable_group x;\nfunction f;\nf = x - 1.5e3 + 2.25e2*x^2;\n" };
+    auto const a = EvalAtAPoint(with_plus);
+    auto const b = EvalAtAPoint(without);
+    BOOST_REQUIRE_EQUAL(a.size(), b.size());
+    BOOST_CHECK_EQUAL(a(0), b(0));
+}
+
+// b2#545.  A parse error was printed to standard error and raised with the same text, so a caller
+// that caught it, to try another reading or to say what it had been doing, still had the message
+// on its terminal, once per attempt.  The exception is the only report.
+BOOST_AUTO_TEST_CASE(a_parse_error_is_raised_and_not_printed)
+{
+    std::ostringstream captured;
+    auto* const original = std::cerr.rdbuf(captured.rdbuf());
+
+    bool raised_with_the_message = false;
+    try
+    {
+        bertini::System{ "variable_group x;\nfunction f;\nf = x - undeclared;\n" };
+    }
+    catch (std::runtime_error const& e)
+    {
+        raised_with_the_message = std::string(e.what()).find("parse error") != std::string::npos;
+    }
+    std::cerr.rdbuf(original);
+
+    BOOST_CHECK(raised_with_the_message);
+    BOOST_CHECK_EQUAL(captured.str(), "");
+}
+
+BOOST_AUTO_TEST_CASE(a_system_with_names_that_begin_with_reserved_words_parses_back_from_its_classic_text)
+{
+    using namespace bertini;
+    auto ex = node::Variable::Make("ex");
+    auto iy = node::Variable::Make("Iy");
+    auto pix = node::Variable::Make("pix");
+    auto pivot = node::NamedExpression::Make(node::Rational::Make(1, 2, 0, 1) * ex, "pivot");
+    auto energy = node::NamedExpression::Make(ex*iy - pix, "energy");
+
+    System sys;
+    sys.AddVariableGroup(VariableGroup{ex, iy, pix});
+    sys.AddFunction(pivot * iy - 1);
+    sys.AddFunction(energy + ex);
+    sys.AddFunction(pix*pix - node::Rational::Make(3, 7, 0, 1));
+
+    std::string const emitted = classic::SystemToClassic(sys);
+    System reparsed;
+    BOOST_REQUIRE_NO_THROW(reparsed = System{ emitted });
+    BOOST_CHECK(reparsed.VariableNameSet() == sys.VariableNameSet());
+
+    auto const a = EvalAtAPoint(sys);
+    auto const b = EvalAtAPoint(reparsed);
+    BOOST_REQUIRE_EQUAL(a.size(), b.size());
+    for (Eigen::Index i = 0; i < a.size(); ++i)
+        BOOST_CHECK_SMALL(abs(a(i) - b(i)), 1e-14);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

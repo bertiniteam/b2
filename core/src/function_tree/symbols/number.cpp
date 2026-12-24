@@ -58,12 +58,45 @@ void Integer::print(std::ostream & target) const
 
 namespace {
 
-    // str(0) prints EVERY digit the stored value carries: streaming the number directly
-    // would use the ostream's default precision (6 significant digits), silently truncating
-    // every printed system -- a coefficient must round-trip exactly.
+    // The number of significant decimal digits in v's exact value, which is finite: v = z * 2^e
+    // with z odd, so v is the integer z * 2^e when e >= 0, and z * 5^-e * 10^e otherwise, and the
+    // digits are those of that integer.  May be one too many (mpz_sizeinbase), never too few.
+    // Zero, an infinity and a NaN have no digits to count; for them it returns 0.
+    std::streamsize ExactSignificantDigits(real_mp const& v)
+    {
+        mpfr_srcptr x = v.backend().data();
+        if (!mpfr_number_p(x) || mpfr_zero_p(x))
+            return 0;
+
+        mpz_t z;
+        mpz_init(z);
+        mpfr_exp_t e = mpfr_get_z_2exp(z, x);
+        auto const twos = mpz_scan1(z, 0);
+        mpz_tdiv_q_2exp(z, z, twos);
+        e += static_cast<mpfr_exp_t>(twos);
+        if (e >= 0)
+            mpz_mul_2exp(z, z, static_cast<mp_bitcnt_t>(e));
+        else
+        {
+            mpz_t five_power;
+            mpz_init(five_power);
+            mpz_ui_pow_ui(five_power, 5, static_cast<unsigned long>(-e));
+            mpz_mul(z, z, five_power);
+            mpz_clear(five_power);
+        }
+        auto const digits = static_cast<std::streamsize>(mpz_sizeinbase(z, 10));
+        mpz_clear(z);
+        return digits;
+    }
+
+    // Every digit of the binary value v holds: its exact decimal expansion (b2#494).  Streaming the
+    // number would use the stream's precision, 6 digits by default, and str(0) gives the fewest
+    // digits that read back to v at v's own precision; read back at a higher precision, either is
+    // another number.  The exact expansion reads back to v at any precision at which v is
+    // representable, and is correctly rounded at any lower one.
     std::string AllDigits(real_mp const& v)
     {
-        return v.str(0);
+        return v.str(ExactSignificantDigits(v));
     }
 
     // A multiprecision real in the exact Python dialect: bare when a Python literal holds it
