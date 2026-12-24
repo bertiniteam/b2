@@ -10,16 +10,16 @@ no longer enough and raises its working precision.  It builds directly on
 The idea
 ========
 
-We solve cyclic-5 with the adaptive-precision Cauchy solver, with an attached
-``SolutionPathCollector``.  That meta-observer attaches a fresh ``PathDataCollector`` to whichever
-tracker actually runs each path, and harvests the whole journey toward :math:`t \to 0` (endgame
-included) into one pandas DataFrame per path.  Each row is one accepted step, with the time, the
+We solve cyclic-5 with the adaptive-precision Cauchy solver, asking it for a
+``PathDataCollector`` on each path (``observe_paths``).  Each one watches the tracker that actually
+runs its path, and we turn the whole journey toward :math:`t \to 0` (endgame included) into one
+pandas DataFrame per path.  Each row is one accepted step, with the time, the
 space point, and the per-step diagnostics ``condition_number`` and ``precision``.
 
 .. literalinclude:: amp_precision_plot.py
    :language: python
    :start-after: from bertini.tracking import observers
-   :end-at: return [s.as_dataframe() for s in collector.series if len(s) > 0]
+   :end-at: return [p.observers.steps.as_dataframe() for p in solver.paths if len(p.observers.steps) > 0]
 
 Each path's DataFrame carries everything the picture needs::
 

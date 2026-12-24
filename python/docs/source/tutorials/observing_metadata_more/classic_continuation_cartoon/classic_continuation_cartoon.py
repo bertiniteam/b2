@@ -20,7 +20,7 @@ Run (needs matplotlib):
 """
 
 import bertini as pb
-from bertini.nag_algorithm import ZeroDimSolver, observers as nobs
+from bertini.nag_algorithm import ZeroDimSolver
 
 ENDGAME_BOUNDARY = 0.1
 HOMVAR_INDEX = 0   # homogenize() prepends the homogenizing coordinate; affine coord = z[k]/z[0]
@@ -84,15 +84,14 @@ def collect(seed=SEED):
     # generically separated -- unlike the binomial total-degree start's scaled roots of unity, which
     # can land on top of each other under the height projection.
     zd = ZeroDimSolver(target_system(), mptype="adaptive", startsystem="linearproduct")
-    coll = nobs.SolutionPathCollector()
-    zd.add_observer(coll)
+    zd.observe_paths(zd.observer_types.PathDataCollector, name='steps')
     zd.solve()
-    md = zd.solution_metadata()
     out = []
-    for series in coll.series:
+    for path in zd.paths:
+        series = path.observers.steps
         if len(series) == 0:
             continue
-        out.append((classify(md[series.path_index]), series.as_dataframe()))
+        out.append((classify(path.metadata), series.as_dataframe()))
     return out
 
 

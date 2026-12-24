@@ -180,6 +180,9 @@ namespace bertini{
             .def("get_tracker", &EndgameT::GetTracker, return_internal_reference<>(),arg("self"),"Get the tracker used in this endgame.  This is the same tracker as you feed the endgame object when you make it.  This is a reference variable")
             .def("get_system",  &EndgameT::GetSystem,  return_internal_reference<>(),arg("self"),"Get the tracked system.  This is a reference to the internal system.")
 
+            .def("latest_time", +[](EndgameT const& self) -> BCT { return self.LatestTime(); }, arg("self"),
+                "The time of the endgame's most recent sample: how far the run has got toward the target time.")
+
             .def("final_approximation", &return_final_approximation<BCT>,arg("self"),"Get the current approximation of the root, in the ambient numeric type for the tracker being used")
 
             .def("previous_approximation", &return_previous_approximation<BCT>,arg("self"),

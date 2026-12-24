@@ -22,7 +22,7 @@ def _force_serial(solver):
     The default solve is multi-threaded, where each path runs on a thread-local tracker clone --
     so an observer attached to the solver's MEMBER tracker sees nothing.  Tests that exercise the
     member-tracker attachment pattern force serial; threaded collection is covered separately via
-    SolutionPathCollector / event.tracker() in threaded_solve_test.py.
+    observe_paths in path_observers_test.py.
     """
     cfg = solver.get_config(pb.nag_algorithm.ZeroDimConfig)
     cfg.num_threads = 1
@@ -208,7 +208,8 @@ def test_solution_path_collector_one_series_per_solution_path():
     sys = _circle_meets_line()
     solver = ZeroDimSolver(sys, mptype='amp')
 
-    a = SolutionPathCollector()
+    with pytest.warns(DeprecationWarning, match='observe_paths'):
+        a = SolutionPathCollector()
     solver.add_observer(a)
     solver.solve()
 
@@ -242,24 +243,20 @@ def test_solution_path_collector_captures_more_than_the_main_track():
 
     sys = _circle_meets_line()
 
-    # Pin serial: this attaches a collector directly to the solver's MEMBER tracker, which only
-    # runs the paths in serial mode.  The default solve is threaded, where paths run on
-    # thread-local clones -- see threaded_solve_test.py for the threaded path, which collects
-    # via event.tracker().
     solver = ZeroDimSolver(sys, mptype='amp')
-    _force_serial(solver)
 
-    a = SolutionPathCollector()
+    with pytest.warns(DeprecationWarning, match='observe_paths'):
+        a = SolutionPathCollector()
     solver.add_observer(a)
 
-    # tracker-level collector, on the same solver: it keeps only the main tracks (|t| start > 0.5)
-    b = tk.observers.amp.PathCollectionObserver()
-    solver.get_tracker().add_observer(b)
+    # a collector of each path's tracks, on the same solver: the first track of a path is the one
+    # to the endgame boundary, and the rest are the endgame's
+    solver.observe_paths(solver.observer_types.PathCollectionObserver, name='tracks')
 
     solver.solve()
 
     whole_path_steps = sum(len(p) for p in a.series)
-    main_only_steps = sum(len(s) for s in b.series if abs(s.start_time) > 0.5)
+    main_only_steps = sum(len(path.observers.tracks.series[0]) for path in solver.paths)
 
     assert whole_path_steps >= main_only_steps > 0
 
@@ -267,19 +264,16 @@ def test_solution_path_collector_captures_more_than_the_main_track():
 def test_zerodim_solve_collects_all_paths():
     sys = _circle_meets_line()
     solver = ZeroDimSolver(sys, mptype='amp')
-    # Attaching to the solver's member tracker collects only in serial mode; the default solve is
-    # threaded (paths run on clones).  For threaded collection use SolutionPathCollector /
-    # event.tracker() -- see threaded_solve_test.py.
-    _force_serial(solver)
-
-    a = tk.observers.amp.PathCollectionObserver()
-    solver.get_tracker().add_observer(a)
+    solver.observe_paths(solver.observer_types.PathCollectionObserver, name='tracks')
     solver.solve()
 
     assert len(solver.all_solutions()) == 2
 
-    # The solver reuses one tracker for both the homotopy paths AND the endgame
-    # sub-tracks, so we collect more than two series ...
+    class a:    # every track of every path, in path order, as one collector on a serial solve's tracker gave them
+        series = [track for path in solver.paths for track in path.observers.tracks.series]
+
+    # A path's tracker runs both the homotopy path AND the endgame sub-tracks, so we collect more
+    # than two series ...
     assert len(a.series) >= 2
 
     # ... but the *main* homotopy paths are exactly those that start at the

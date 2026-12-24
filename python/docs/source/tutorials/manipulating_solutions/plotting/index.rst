@@ -38,7 +38,7 @@ conjugate pair with :math:`x` purely imaginary.
 .. testcode::
 
    import bertini
-   from bertini import ZeroDimSolver, SolutionPathCollector
+   from bertini import ZeroDimSolver
 
    bertini.recording(False)          # so the solve really tracks, rather than recalling
    bertini.random.set_random_seed(2)
@@ -50,9 +50,9 @@ conjugate pair with :math:`x` purely imaginary.
    system.add_function(y - x*x)
 
    solver = ZeroDimSolver(system, mptype='adaptive')
-   paths = SolutionPathCollector()
-   solver.add_observer(paths)
+   solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
    solver.solve()
+   paths = [path.observers.steps for path in solver.paths]
 
    solutions = solver.all_solutions()
    assert len(solutions) == 4
@@ -140,11 +140,11 @@ included, because these really are numpy's own complex numbers:
 
 .. testcode::
 
-   points = paths.series[0].points()
+   points = paths[0].points()
    assert points.dtype == np.dtype('complex128')
 
    fig, ax = plt.subplots()
-   for path in paths.series:
+   for path in paths:
        pts = path.points()
        affine = pts[:, 1] / pts[:, 0]        # dehomogenize the first coordinate
        ax.plot(affine.real, affine.imag, lw=1.3)

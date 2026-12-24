@@ -13,6 +13,7 @@ import pytest
 import bertini as pb
 import bertini.tracking as tk
 from bertini import ZeroDimSolver, SolutionPathCollector
+import pytest
 
 
 def _two_cubics():
@@ -178,13 +179,15 @@ def test_omp_num_threads_does_not_reach_bertini(monkeypatch):
 
 def test_solution_path_collector_under_threads():
     """The two-level meta-observer collects exactly one series per path under threading, because
-    it now attaches to event.tracker() (the clone that actually runs the path)."""
+    it now attaches to event.tracker() (the clone that actually runs the path).  It is deprecated
+    (observe_paths replaces it), and still works until it is removed."""
     solver = ZeroDimSolver(_two_cubics(), mptype='amp')
     cfg = solver.get_config(pb.nag_algorithm.ZeroDimConfig)
     cfg.num_threads = 4
     solver.set_config(cfg)
 
-    collector = SolutionPathCollector()
+    with pytest.warns(DeprecationWarning, match='observe_paths'):
+        collector = SolutionPathCollector()
     solver.add_observer(collector)
     solver.solve()
 

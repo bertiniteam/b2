@@ -80,8 +80,8 @@ How it is captured
 ==================
 
 Everything above is real, streamed from the path's own tracker.  Solve with a
-:class:`~bertini.SolutionPathCollector` attached (it puts a
-:class:`~bertini.tracking.observers.amp.PathDataCollector` on every path's tracker), pick the
+:class:`~bertini.tracking.observers.amp.PathDataCollector` asked for on every path
+(``solver.observe_paths``), pick the
 singular path that escalates precision the most, and read off its trajectory and its diagnostics —
 :math:`|t|`, condition number, precision, and step size at every step:
 

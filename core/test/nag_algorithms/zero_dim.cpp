@@ -27,6 +27,7 @@
 #include "bertini2/nag_algorithms/zero_dim_solve.hpp"
 #include "bertini2/endgames.hpp"
 #include "bertini2/system/start_systems.hpp"
+#include <functional>
 #include <boost/test/unit_test.hpp>
 #include "bertini2/nag_algorithms/output.hpp"
 #include "bertini2/trackers/observers.hpp"
@@ -69,9 +70,10 @@ BOOST_AUTO_TEST_CASE(can_run_griewank_osborn)
     tols.newton_during_endgame = 1e-6;
     zd.Set(tols);
 
-    auto& tr = zd.GetTracker();
-    GoryDetailLogger<TrackerT> logger;
-    tr.AddObserver(logger);
+    // a logger on each path's tracker; it only logs, so it is not stored
+    decltype(zd)::PathObserverOptions log_only;
+    log_only.store = false;
+    zd.ObservePaths<GoryDetailLogger<TrackerT>>("log", log_only);
 
 
     zd.Set(tols);
@@ -106,9 +108,10 @@ BOOST_AUTO_TEST_CASE(can_run_change_some_settings)
 
     zd.DefaultSetup();
 
-    auto& tr = zd.GetTracker();
-    GoryDetailLogger<TrackerT> logger;
-    tr.AddObserver(logger);
+    // a logger on each path's tracker; it only logs, so it is not stored
+    decltype(zd)::PathObserverOptions log_only;
+    log_only.store = false;
+    zd.ObservePaths<GoryDetailLogger<TrackerT>>("log", log_only);
 
 
 
@@ -188,9 +191,10 @@ BOOST_AUTO_TEST_CASE(reference_managed_systems_GO)
 
     zd.DefaultSetup();
 
-    auto& tr = zd.GetTracker();
-    GoryDetailLogger<TrackerT> logger;
-    tr.AddObserver(logger);
+    // a logger on each path's tracker; it only logs, so it is not stored
+    decltype(zd)::PathObserverOptions log_only;
+    log_only.store = false;
+    zd.ObservePaths<GoryDetailLogger<TrackerT>>("log", log_only);
 
     zd.Solve();
 
@@ -1886,7 +1890,8 @@ struct PlantedCrossing
     std::unique_ptr<SolverT> solver;
 
     explicit PlantedCrossing(unsigned resolve_attempts,
-                             std::shared_ptr<bertini::records::OutputDirectory> records = nullptr)
+                             std::shared_ptr<bertini::records::OutputDirectory> records = nullptr,
+                             std::function<void(SolverT&)> before_solving = nullptr)
     {
         using namespace bertini;
         using namespace bertini::node;
@@ -1934,6 +1939,9 @@ struct PlantedCrossing
         if (records)
             solver->RecordTo(std::move(records));
 
+        if (before_solving)
+            before_solving(*solver);
+
         solver->Solve();
     }
 };
@@ -1963,6 +1971,72 @@ BOOST_AUTO_TEST_CASE(unresolved_crossing_is_flagged_on_the_affected_paths)
     if (report2.passed)                                       // ... and, once resolved, nobody is flagged
         for (auto const& m : md2)
             BOOST_CHECK(!m.crossing_unresolved);
+}
+
+
+// A path that is tracked again after a crossing has the observers of every attempt at it, oldest
+// first, and Get gives the last attempt's: the one its solution came from (ADR-0095).
+BOOST_AUTO_TEST_CASE(a_path_tracked_again_keeps_the_observers_of_every_attempt)
+{
+    using TrackerT = PlantedCrossing::TrackerT;
+    struct CountsSteps : public bertini::Observer<TrackerT>
+    {
+        unsigned steps = 0;
+        bertini::ObserveResult Observe(bertini::AnyEvent const& e) override
+        {
+            using EmitterT = bertini::tracking::TrackerTraits<TrackerT>::EventEmitterType;
+            if (dynamic_cast<bertini::tracking::SuccessfulStep<EmitterT> const*>(&e))
+                ++steps;
+            return bertini::ObserveResult::KeepObserving;
+        }
+    };
+
+    // (the first pass runs on these threads unless BERTINI_NUM_THREADS says otherwise; a path is
+    // tracked again on the solving thread)
+    for (unsigned num_threads : {1u, 3u})
+    {
+        bertini::algorithm::PathObserverKey<CountsSteps> key;
+        PlantedCrossing resolved(2, nullptr, [&key, num_threads](PlantedCrossing::SolverT& solver)
+        {
+            auto cfg = solver.Get<bertini::algorithm::ZeroDimConfig>();
+            cfg.num_threads = num_threads;
+            solver.Set(cfg);
+            key = solver.ObservePaths<CountsSteps>("steps");
+        });
+
+        auto const& solver = *resolved.solver;
+        auto const& report = solver.EndgameBoundaryMetadata();
+        BOOST_REQUIRE(report.num_crossings_detected > 0u);
+        BOOST_REQUIRE(report.num_resolve_attempts > 0u);
+
+        std::set<std::size_t> crossed(report.crossed_path_indices.begin(), report.crossed_path_indices.end());
+        bool some_path_was_tracked_again = false;
+        for (std::size_t i = 0; i < solver.SolutionMetadata().size(); ++i)
+        {
+            BOOST_TEST_CONTEXT(num_threads << " thread(s), path " << i)
+            {
+                auto const path = solver.Path(i);
+                BOOST_REQUIRE_GE(path.NumAttempts(), 1u);
+                if (crossed.count(i) == 0)
+                    BOOST_CHECK_EQUAL(path.NumAttempts(), 1u);
+                some_path_was_tracked_again = some_path_was_tracked_again || path.NumAttempts() > 1;
+
+                // each attempt has an observer of its own, which heard that attempt
+                for (std::size_t k = 0; k < path.NumAttempts(); ++k)
+                    BOOST_CHECK_GT(path.Attempt(k).Get(key).steps, 0u);
+                // the path's observer is the last attempt's, and that attempt gave the metadata
+                BOOST_CHECK_EQUAL(&path.Get(key), &path.Attempt(path.NumAttempts() - 1).Get(key));
+                BOOST_CHECK_NO_THROW(path.Attempt(path.NumAttempts() - 1).Metadata());
+                if (path.NumAttempts() > 1)
+                {
+                    BOOST_CHECK_NE(&path.Attempt(0).Get(key), &path.Get(key));
+                    BOOST_CHECK_THROW(path.Attempt(0).Metadata(), bertini::InvalidOperation);
+                }
+                BOOST_CHECK_THROW(path.Attempt(path.NumAttempts()), bertini::InvalidArgument);
+            }
+        }
+        BOOST_CHECK(some_path_was_tracked_again);
+    }
 }
 
 

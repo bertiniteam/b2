@@ -406,6 +406,52 @@ def _attach_group_kwarg():
 _attach_group_kwarg()
 
 
+# --- observers on each path: observe_paths, observer_types, paths ----------------------------
+from . import _path_observers
+from ._path_observers import Path, Paths, Attempt, ObserverTypes, EventTypes
+
+
+def _solver_observer_types(self):
+    """The observer classes that go with this solver's tracker and endgame, for ``observe_paths``."""
+    from .._event_log import EventLog
+    return ObserverTypes(tracker=type(self.get_tracker())._observers_module,
+                         endgame=type(self.get_endgame())._observers_module,
+                         of_both={'EventLog': EventLog})
+
+
+def _solver_event_types(self):
+    """The event classes this solver's tracker and endgame emit, for telling events apart in an observer."""
+    return EventTypes(tracker=type(self.get_tracker())._observers_module,
+                      endgame=type(self.get_endgame())._observers_module)
+
+
+def _solver_paths(self):
+    """The paths of the last solve: ``solver.paths[i]`` has ``.solution``, ``.metadata``,
+    ``.observers`` and ``.attempts``."""
+    return Paths(self)
+
+
+def _attach_path_observers():
+    """Give every solver class observe_paths, stop_observing_paths, observer_types, event_types and paths (idempotent)."""
+    for name in dir(_pybnalag):
+        if not name.startswith(('ZeroDimSolver', 'HomotopySolver')):
+            continue
+        cls = getattr(_pybnalag, name)
+        if not isinstance(cls, type) or getattr(cls, '_b2_has_path_observers', False):
+            continue
+        cls.observe_paths = _path_observers._observe_paths
+        cls.observe_paths.__name__ = 'observe_paths'
+        cls.stop_observing_paths = _path_observers._stop_observing_paths
+        cls.stop_observing_paths.__name__ = 'stop_observing_paths'
+        cls.observer_types = property(_solver_observer_types)
+        cls.event_types = property(_solver_event_types)
+        cls.paths = property(_solver_paths)
+        cls._b2_has_path_observers = True
+
+
+_attach_path_observers()
+
+
 # --- solve() returns a SolveResult; result() re-derives it -----------------------------------
 #
 # The solver records ITSELF (record_to / the ambient directory), so it can hand back the same
@@ -1311,9 +1357,20 @@ def parameter_sweep(make_system, generic_parameters, target_parameters,
 # collector captures the *whole* journey to t -> 0 -- one clean series per solution path,
 # endgame included (no start-time filtering needed).
 class SolutionPathCollector(_pybnalag.observers.CustomObserver):
-    """Collects each solution path of a ZeroDim solve into its own time series.
+    """Deprecated: collects each solution path of a ZeroDim solve into its own time series.
 
-    Usage::
+    Use ``observe_paths`` instead; this is removed in 6.0::
+
+        solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
+        solver.solve()
+        for path in solver.paths:
+            t, z = path.observers.steps.times(), path.observers.steps.points()
+
+    This collector does the per-path work by hand, from the solver's events, and so collects
+    nothing on rank 0 of an MPI solve, where the paths run in other processes.  ``observe_paths``
+    gives the same in a serial, a threaded and an MPI solve, keyed by path (ADR-0095).
+
+    Old usage::
 
         a = SolutionPathCollector()
         solver.add_observer(a)
@@ -1324,6 +1381,10 @@ class SolutionPathCollector(_pybnalag.observers.CustomObserver):
     """
 
     def __init__(self):
+        import warnings
+        warnings.warn("SolutionPathCollector is deprecated and removed in 6.0: it collects nothing on rank 0 "
+                      "of an MPI solve.  Use solver.observe_paths(solver.observer_types.PathDataCollector, "
+                      "name='steps') and read solver.paths[i].observers.steps", DeprecationWarning, stacklevel=2)
         super().__init__()
         self.series = []        # finished PathDataCollector per solution path, in completion order
         self._active = {}       # path_index -> (tracker, collector)
@@ -1348,6 +1409,16 @@ class SolutionPathCollector(_pybnalag.observers.CustomObserver):
                 tracker, collector = entry
                 tracker.remove_observer(collector)
                 self.series.append(collector)
+        elif isinstance(event, obs.AlgorithmComplete):
+            # A path that an error cut short never completed, and its collector is still attached.
+            # In a serial solve that is to the solver's own tracker, and the next solve would
+            # refuse to run with an observer left on it, so take it off.  Ask the solver's tracker,
+            # not the one kept from the event: in a threaded solve that was a copy, which is gone,
+            # and taking off an observer that is not on is harmless.
+            members_tracker = event.solver().get_tracker()
+            for _, collector in self._active.values():
+                members_tracker.remove_observer(collector)
+            self._active.clear()
 
 
 _pybnalag.observers.SolutionPathCollector = SolutionPathCollector
@@ -1366,6 +1437,7 @@ __all__.append('straight_line_homotopy')
 __all__.append('parameter_sweep')
 __all__.append('moving_homotopy')
 __all__.append('SolutionPathCollector')
+__all__ += ['Path', 'Paths', 'Attempt', 'ObserverTypes', 'EventTypes']
 
 
 # DoublePrecisionTotalDegree = bertini._pybertini.nag_algorithms.ZeroDimCauchyDoublePrecisionTotalDegree

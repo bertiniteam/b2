@@ -32,6 +32,7 @@
 #define BERTINI_DETAIL_OBSERVER_HPP
 
 #include <tuple>
+#include <type_traits>
 #include <typeindex>
 #include <utility>
 #include <vector>
@@ -170,6 +171,36 @@ namespace bertini{
 
 
     /**
+    \brief The type an observable of type ObservedT emits its events as.
+
+    An event is a type for each emitter type: `SuccessfulStep<EmitterT>`.  Most observables emit
+    as themselves.  Some emit as a base they share with others, so that one event type serves
+    them all: a fixed-precision tracker emits as `FixedPrecisionTracker<TrackerT>`.  Those say so
+    by specializing this.
+
+    It is what lets TypedObserver refuse, when it is compiled, an observer that listens for an
+    event its observable never emits.  `SuccessfulStep<DoublePrecisionTracker>` is a type, and an
+    observer for it attaches to a double-precision tracker without complaint, and hears nothing.
+    */
+    template<class ObservedT>
+    struct EventEmitterOf
+    {
+        using type = ObservedT;  ///< The emitter type.
+    };
+
+    /**
+    \brief Whether an observable of type ObservedT can emit an event whose emitter type is EmitterT.
+
+    It can if that is the type it emits as, or a base of it other than itself, which is how a
+    part shared by several observables emits (an adaptive endgame's precision policy, the base
+    every zero-dim solver emits as).
+    */
+    template<class ObservedT, class EmitterT>
+    constexpr bool CanEmitAs =
+        std::is_same<EmitterT, typename EventEmitterOf<ObservedT>::type>::value
+        || (std::is_base_of<EmitterT, ObservedT>::value && !std::is_same<EmitterT, ObservedT>::value);
+
+    /**
     \brief CRTP base that turns an observer into a set of typed Observe() overloads.
 
     Instead of writing one `Observe(AnyEvent const&)` body full of `dynamic_cast`s
@@ -202,6 +233,11 @@ namespace bertini{
     public:
         std::vector<std::type_index> SubscribedEventTypes() const override
         {
+            static_assert((CanEmitAs<ObservedT, std::remove_cv_t<std::remove_reference_t<typename ConcreteEvents::HeldT>>> && ...),
+                          "This observer listens for an event that the type it observes never emits, so it would hear "
+                          "nothing: an event is a type for each emitter type, and this one's emitter type is not the one "
+                          "ObservedT emits as.  For a tracker, write the event as "
+                          "SuccessfulStep<typename TrackerTraits<TrackerT>::EventEmitterType>, not SuccessfulStep<TrackerT>.");
             return { std::type_index(typeid(ConcreteEvents))... };
         }
 
