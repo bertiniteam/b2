@@ -528,9 +528,9 @@ BOOST_AUTO_TEST_CASE(an_observer_with_a_serialize_member_can_be_written_and_read
 
 
 // A copy of an observable has no observers.  One made to do part of the original's own work, such
-// as a tracker an endgame copies to track a path's circles, adopts the original's, and whoever
-// watches the path's tracker hears the copy too.
-BOOST_AUTO_TEST_CASE(a_copy_that_does_the_originals_work_adopts_its_observers)
+// as a tracker an endgame copies to track a path's circles, forwards its events to the original's
+// observers, and whoever watches the path's tracker hears the copy too.
+BOOST_AUTO_TEST_CASE(a_copy_that_does_the_originals_work_forwards_its_events)
 {
     struct Emitter : public Observable
     {
@@ -548,10 +548,6 @@ BOOST_AUTO_TEST_CASE(a_copy_that_does_the_originals_work_adopts_its_observers)
     {
         std::vector<std::type_index> SubscribedEventTypes() const override { return { typeid(Loud) }; }
     };
-    struct OfTrackers : public Observer<Amp>
-    {
-        ObserveResult Observe(AnyEvent const&) override { return ObserveResult::KeepObserving; }
-    };
 
     Emitter original;
     HearsAll held_by_the_caller;                      // not owned by the observable
@@ -560,57 +556,59 @@ BOOST_AUTO_TEST_CASE(a_copy_that_does_the_originals_work_adopts_its_observers)
     original.AddObserver(owned);
 
     Emitter copy(original);
-    BOOST_CHECK(!copy.HasObservers());                // a copy starts with none
-    copy.AdoptObserversOf(original);
-    copy.AdoptObserversOf(original);                  // again: none is added twice
-    BOOST_CHECK(copy.HasObservers());
+    BOOST_CHECK(!copy.HasObservers());                // a copy starts with none, and forwards to nobody
+    copy.ForwardEventsTo(original);
+    BOOST_CHECK(copy.HasObservers());                 // so an emitter does not skip building its events
 
+    HearsAll* listening[] = { &held_by_the_caller, owned.get() };
     auto emit = [&](Emitter const& emitter)
     {
-        held_by_the_caller.now = owned->now = &emitter;
+        for (auto* observer : listening)
+            observer->now = &emitter;
         emitter.Emit(Loud{});
         emitter.Emit(Quiet{});
     };
     emit(copy);
     BOOST_CHECK((held_by_the_caller.from == std::vector<Observable const*>{&copy, &copy}));   // both events, once each
     BOOST_CHECK((owned->from == std::vector<Observable const*>{&copy}));                      // its one type, once
-    emit(original);                                   // the original is as it was
+    emit(original);                                   // the original is as it was, and does not forward back
     BOOST_CHECK_EQUAL(held_by_the_caller.from.size(), 4u);
     BOOST_CHECK_EQUAL(owned->from.size(), 2u);
 
-    // one attached to the original afterwards is not followed
+    // nothing was copied: one attached to the original later is heard, and one removed is not
     HearsAll later;
     original.AddObserver(later);
-    emit(copy);
-    BOOST_CHECK(later.from.empty());
-
-    copy.RemoveAllObservers();
-    BOOST_CHECK(!copy.HasObservers());
-    emit(copy);
-    BOOST_CHECK_EQUAL(held_by_the_caller.from.size(), 6u);     // the two from the emit before, and no more
-    BOOST_CHECK(original.HasObservers());
-
-    // the copy keeps an owned observer alive until it lets go of it
-    std::weak_ptr<HearsLoud> const watch = owned;
-    copy.AdoptObserversOf(original);
     original.RemoveObserver(*owned);
-    owned.reset();
-    BOOST_CHECK(!watch.expired());
-    copy.RemoveAllObservers();
-    BOOST_CHECK(watch.expired());
+    later.now = &copy;
+    emit(copy);
+    BOOST_CHECK_EQUAL(later.from.size(), 2u);
+    BOOST_CHECK_EQUAL(owned->from.size(), 2u);
 
-    // an observer that cannot observe the adopter is refused, as AddObserver refuses it
-    SetGlobalSeed(7);
-    auto sys = Cyclic4();
-    ZD<Cauchy> zd(sys);
-    zd.DefaultSetup();
-    auto of_trackers = std::make_shared<OfTrackers>();
-    zd.GetTracker().AddObserver(of_trackers);
-    Amp tracker_copy(zd.GetTracker());
-    tracker_copy.AdoptObserversOf(zd.GetTracker());             // the same kind: adopted
-    BOOST_CHECK(tracker_copy.HasObservers());
-    BOOST_CHECK_THROW(copy.AdoptObserversOf(zd.GetTracker()), IncompatibleObserver);
-    zd.GetTracker().RemoveAllObservers();
+    // the copy's own observers hear it first, and the original's events do not reach them
+    HearsAll of_the_copy;
+    copy.AddObserver(of_the_copy);
+    of_the_copy.now = &copy;
+    emit(copy);
+    emit(original);
+    BOOST_CHECK_EQUAL(of_the_copy.from.size(), 2u);
+
+    // a copy of a forwarding observable does not forward
+    Emitter copy_of_the_copy(copy);
+    BOOST_CHECK(!copy_of_the_copy.HasObservers());
+
+    copy.RemoveObserver(of_the_copy);
+    copy.StopForwardingEvents();
+    BOOST_CHECK(!copy.HasObservers());
+    auto const heard_so_far = held_by_the_caller.from.size();
+    emit(copy);
+    BOOST_CHECK_EQUAL(held_by_the_caller.from.size(), heard_so_far);
+
+    // no loops
+    BOOST_CHECK_THROW(original.ForwardEventsTo(original), InvalidArgument);
+    copy.ForwardEventsTo(original);
+    BOOST_CHECK_THROW(original.ForwardEventsTo(copy), InvalidArgument);
+    copy_of_the_copy.ForwardEventsTo(copy);
+    BOOST_CHECK_THROW(original.ForwardEventsTo(copy_of_the_copy), InvalidArgument);
 }
 
 
