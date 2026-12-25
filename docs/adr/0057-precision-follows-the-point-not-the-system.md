@@ -1,6 +1,6 @@
 # ADR-0057: Precision follows the point, not the System
 
-**Status:** Accepted
+**Status:** Accepted (amended by ADR-0111: the polynomial block aligns itself too, and `SyncPrecision` is part of the block contract)
 **Date:** 2026-08-27
 
 ## Context
