@@ -731,29 +731,47 @@ public:
 
 
     /**
-        \brief Function that determines if we have closed a loop after calling CircleTrack().
+    \brief Whether the last circle closed the loop: whether its last sample is back at its first.
 
+    The two ends are compared in the internal coordinates, which is fine, since both are on the same
+    patch, but relative to their size, as everything since ADR-0084 is: within the tracking tolerance
+    times max(1, |first sample|).  An absolute comparison judged the same closure 1000 times more
+    strictly on a patch where the internal point had size 1000 (b2#649).
 
-        ## Input:
-                None: all data needed are class data members
+    If the ends do not agree as tracked, both are refined at their time, to the tolerance the
+    endgame's samples are refined to (SampleRefinementTolerance), and compared again: the refinement
+    makes the comparison accurate.  The refinement follows the model of the samples' (ADR-0108): it
+    measures Newton's steps, and a step that converges is the evidence the precision sufficed.  When
+    Newton falls short:
+    - in adaptive precision, the precision must rise.  The check reports HigherPrecisionNecessary,
+      and the driver (RunImplAMP) raises the precision of every sample together and tracks the
+      circle again.  Escalating in place here would leave the circle's two ends at a precision of
+      their own.
+    - in fixed precision, no more digits are to be had, and a Newton iteration that falls short of
+      the samples' tolerance is still far more accurate than the tracking tolerance the comparison
+      uses.  The ends are compared as Newton left them; a failed refinement never ends the path.
 
-        ## Output:
-                true: if we have closed the loop
-                false: if we have not closed the loop
-
-        ##Details:
-                \tparam ComplexT The complex number type
+    \tparam ComplexT The complex number type.
+    \param[out] closed Whether the loop closed.  Meaningful only when Success is returned.
+    \return Success, or HigherPrecisionNecessary in adaptive precision when a refinement fell short.
     */
     template<typename ComplexT>
-    bool CheckClosedLoop()
+    SuccessCode CheckClosedLoop(bool & closed)
     {
+        using std::max;
         auto& times = std::get<TimeCont<ComplexT> >(cauchy_times_);
         auto& samples = std::get<SampCont<ComplexT> >(cauchy_samples_);
 
-        if((samples.front() - samples.back()).template lpNorm<Eigen::Infinity>() < this->GetTracker().TrackingTolerance())
+        auto ends_agree = [&samples, this]()
         {
-            return true;
-        }
+            auto const size = static_cast<NumErrorT>(samples.front().template lpNorm<Eigen::Infinity>());
+            auto const gap = static_cast<NumErrorT>((samples.front() - samples.back()).template lpNorm<Eigen::Infinity>());
+            return gap < this->GetTracker().TrackingTolerance() * max(NumErrorT(1), size);
+        };
+
+        closed = ends_agree();
+        if (closed)
+            return SuccessCode::Success;
 
         if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
         {
@@ -761,15 +779,23 @@ public:
             auto new_precision = this->EnsureAtUniformPrecision(times, samples);
         }
 
-        this->GetTracker().RefineAtTime(samples.front(),samples.front(),times.front(),this->FinalTolerance(),this->EndgameSettings().max_num_refinements);
-        this->GetTracker().RefineAtTime(samples.back(),samples.back(),times.back(),this->FinalTolerance(),this->EndgameSettings().max_num_refinements);
-
-        if((samples.front() - samples.back()).template lpNorm<Eigen::Infinity>() < this->GetTracker().TrackingTolerance())
+        for (bool front : {true, false})
         {
-            return true;
+            auto& sample = front ? samples.front() : samples.back();
+            auto const& time = front ? times.front() : times.back();
+            auto const refine_code = this->GetTracker().RefineAtTime(sample, sample, time,
+                                        this->SampleRefinementTolerance(sample),
+                                        this->EndgameSettings().max_num_refinements);
+            if (refine_code == SuccessCode::Success)
+                continue;
+            if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
+                if (this->adaptive_numeric_type_active_ && this->MayNeedMorePrecision(refine_code))
+                    return SuccessCode::HigherPrecisionNecessary;
+            // fixed precision: compare the ends as Newton left them
         }
-        return false;
 
+        closed = ends_agree();
+        return SuccessCode::Success;
     }//end CheckClosedLoop
 
 
@@ -885,7 +911,11 @@ public:
             { // then we believe we are in the EG operating zone, since the path is relatively flat.  i still disbelieve this is a good test (dab 20160310)
                 while (true)
                 {
-                    if (CheckClosedLoop<ComplexT>())
+                    bool closed = false;
+                    auto const closure_code = CheckClosedLoop<ComplexT>(closed);
+                    if (closure_code != SuccessCode::Success)
+                        return closure_code;
+                    if (closed)
                     {//error is small enough, exit the loop with success.
                         NotifyObservers(ClosedLoop<EmitterType>(*this));
                         initial_cauchy_loop_success = SuccessCode::Success;
@@ -1161,13 +1191,14 @@ public:
             this->IncrementCycleNumber(1);
 
             if(tracking_success != SuccessCode::Success)
-            {
                 return tracking_success;
-            }
-            else if(CheckClosedLoop<ComplexT>())
-            {
+
+            bool closed = false;
+            auto const closure_code = CheckClosedLoop<ComplexT>(closed);
+            if (closure_code != SuccessCode::Success)
+                return closure_code;
+            if (closed)
                 return SuccessCode::Success;
-            }
         }
         NotifyObservers(CycleNumTooHigh<EmitterType>(*this));
         return SuccessCode::CycleNumTooHigh;

@@ -212,7 +212,12 @@ namespace bertini{
                             // that legitimately share a start point do not.  NOTE: this comparison
                             // was historically inverted (>), which flipped rerun and meant genuine
                             // crossings were never re-tracked.
-                            bool same_start = (diff_start.template lpNorm<Eigen::Infinity>() < SamePointTol());
+                            //
+                            // Relative to the start point's size, as the endpoints above are compared
+                            // (b2#649).  Written multiplied out, so two equal start points at the origin
+                            // of an unpatched system are the same, rather than 0/0.
+                            bool same_start = (diff_start.template lpNorm<Eigen::Infinity>()
+                                               <= SamePointTol() * start_ii.template lpNorm<Eigen::Infinity>());
 
 
                             // Check if path has already been stored in crossed_paths_
