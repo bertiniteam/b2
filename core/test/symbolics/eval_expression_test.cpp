@@ -326,7 +326,7 @@ BOOST_AUTO_TEST_CASE(system_slp_of_squared_monomial_is_memory_safe)
     bertini::Vec<complex_mp> point(2);
     point << complex_mp(bertini::real_mp("0.6"), bertini::real_mp("-0.2")),
              complex_mp(bertini::real_mp("-1.1"), bertini::real_mp("0.4"));
-    slp.precision(30);
+    slp.Precision(30);
     slp.Eval(point);
     auto fv = slp.GetFuncVals<complex_mp>();
     BOOST_CHECK(abs(fv(0) - complex_mp(bertini::real_mp("-0.256"), bertini::real_mp("0.392"))) < 1e-25);

@@ -49,7 +49,8 @@ public:
     using TrackerT = tracking::AMPTracker;  ///< The path-tracker type.
     using EmitterType = AMPEndgame;  ///< The event-emitter type.
 
-    /// \brief Bring a set of values to a common (highest) precision.
+    /// \brief The endgames' precision hook: bring a set of values to the highest precision among them
+    /// (and the thread's precision with them), and return it.
     template<typename... T>
     static
     unsigned EnsureAtUniformPrecision(T& ...args)
@@ -57,7 +58,8 @@ public:
         return tracking::adaptive::EnsureAtUniformPrecision(args...);
     }
 
-    /// \brief No-op precision check for a double (throws if asked for non-double precision).
+    /// \brief The endgames' precision hook: afterwards \p obj has precision \p prec.  A double has one
+    /// precision, so this throws if asked for another.
     static
     void EnsureAtPrecision(double & /*obj*/, unsigned prec)
     {
@@ -65,7 +67,8 @@ public:
             throw InternalError("attempting to adjust precision of double to non-double precision");
     }
 
-    /// \brief No-op precision check for a std::complex<double> (throws if asked for non-double precision).
+    /// \brief The endgames' precision hook: afterwards \p obj has precision \p prec.  A complex double has
+    /// one precision, so this throws if asked for another.
     static
     void EnsureAtPrecision(std::complex<double> & /*obj*/, unsigned prec)
     {
@@ -73,7 +76,7 @@ public:
             throw InternalError("attempting to adjust precision of std::complex<double> to non-double precision");
     }
 
-    /// \brief Set a multiprecision real to the given precision.
+    /// \brief The endgames' precision hook: afterwards \p obj has precision \p prec (rounded in place).
     static
     void EnsureAtPrecision(real_mp & obj, unsigned prec)
     {
@@ -81,7 +84,7 @@ public:
         Precision(obj,prec);
     }
 
-    /// \brief Set a multiprecision complex to the given precision.
+    /// \brief The endgames' precision hook: afterwards \p obj has precision \p prec (rounded in place).
     static
     void EnsureAtPrecision(complex_mp & obj, unsigned prec)
     {
@@ -115,7 +118,7 @@ public:
 
         using std::max;
         auto& TR = this->GetTracker();
-        TR.ChangePrecision(Precision(current_time));
+        TR.Precision(Precision(current_time));
 
         auto refinement_success = this->GetTracker().RefineAtTime(result,current_sample,current_time,
                                     tol,
@@ -131,8 +134,8 @@ public:
             // neither read nor write the global default precision.
             auto prev_precision = ThreadPrecision();
             auto higher_precision = max(prev_precision,LowestMultiplePrecision())+ PrecisionIncrement();
-            SetThreadPrecision(higher_precision);
-            this->GetTracker().ChangePrecision(higher_precision);
+            ThreadPrecision(higher_precision);
+            this->GetTracker().Precision(higher_precision);
 
             NotifyObservers(PrecisionChanged<EmitterType>(*this, prev_precision, higher_precision));
 
@@ -198,7 +201,7 @@ public:
     unsigned NextEscalatedPrecision() const
     {
         using std::max;
-        unsigned from_tracker = this->GetTracker().GetCurrentPrecision();
+        unsigned from_tracker = this->GetTracker().Precision();
         unsigned newprec = max(static_cast<unsigned>(LowestMultiplePrecision()), from_tracker);
         if (newprec <= current_endgame_precision_)
             newprec = current_endgame_precision_ + PrecisionIncrement();
@@ -218,7 +221,7 @@ public:
         to.clear();
         for (auto const& t : from) to.push_back(complex_mp(t));
         from.clear();
-        tracking::adaptive::SetPrecision(to, newprec);
+        bertini::Precision(to, newprec);
     }
 
     /// \brief Widen a samples container's complex_dbl slot into the complex_mp slot at the new precision.
@@ -235,7 +238,7 @@ public:
             to.push_back(std::move(w));
         }
         from.clear();
-        tracking::adaptive::SetPrecision(to, newprec);
+        bertini::Precision(to, newprec);
     }
 
     /// \brief Widen a vector container's complex_dbl slot into the complex_mp slot at the new precision.

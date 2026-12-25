@@ -38,6 +38,7 @@
 #include <boost/serialization/split_member.hpp>
 
 #include <string>
+#include <exception>
 #include <assert.h>
 
 
@@ -68,122 +69,23 @@ using bmp::backends::mpc_complex_backend;
 
 
 
-    /// \brief RAII guard setting the multiprecision variable-precision options for the current thread, restoring on scope exit.
-    // shamelessly adapted from the documentation for variable precision in Boost.Multiprecision.
-    // see https://www.boost.org/doc/libs/1_82_0/libs/multiprecision/doc/html/boost_multiprecision/tut/variable.html
-    struct scoped_mpfr_precision_options_this_thread
-    {
-       boost::multiprecision::variable_precision_options saved_options;  ///< The options to restore on destruction.
-
-       /// \brief Save the current thread options and set the given ones.
-       scoped_mpfr_precision_options_this_thread(boost::multiprecision::variable_precision_options opts) : saved_options(real_mp::thread_default_variable_precision_options())
-       {
-          real_mp::thread_default_variable_precision_options(opts);
-       }
-
-       ~scoped_mpfr_precision_options_this_thread()
-       {
-          real_mp::thread_default_variable_precision_options(saved_options);
-       }
-
-       /// \brief Set the thread options again (without changing what will be restored).
-       void reset(boost::multiprecision::variable_precision_options opts)
-       {
-          real_mp::thread_default_variable_precision_options(opts);
-       }
-
-    };
-
-
-
-    /// \brief RAII guard for arithmetic whose operands all have one precision.  For real_mp and
-    /// complex_mp on the current thread it sets the precision to that one and Boost's
-    /// variable-precision policy to assume_uniform_precision, and restores both on scope exit.
-    ///
-    /// Under that policy Boost does not read the precision of every operand of every operation
-    /// (under b2's usual preserve_related_precision it does, and in an LU factorization those reads
-    /// cost about 15% of the time); each result is made at the thread precision.  So use it only
-    /// where every operand has the given precision: there, the results are the same as under
-    /// preserve_related_precision.
-    struct scoped_uniform_precision_this_thread
-    {
-       unsigned saved_real_precision;     ///< real_mp's thread precision (digits), restored on destruction.
-       unsigned saved_complex_precision;  ///< complex_mp's thread precision (digits), restored on destruction.
-       boost::multiprecision::variable_precision_options saved_real_options;     ///< real_mp's thread policy, restored on destruction.
-       boost::multiprecision::variable_precision_options saved_complex_options;  ///< complex_mp's thread policy, restored on destruction.
-
-       /// \brief Save the thread's precisions and policies, and set the given precision and assume_uniform_precision.
-       /// \param digits The precision every operand has, in decimal digits.
-       explicit scoped_uniform_precision_this_thread(unsigned digits) :
-            saved_real_precision(real_mp::thread_default_precision()),
-            saved_complex_precision(complex_mp::thread_default_precision()),
-            saved_real_options(real_mp::thread_default_variable_precision_options()),
-            saved_complex_options(complex_mp::thread_default_variable_precision_options())
-       {
-          real_mp::thread_default_precision(digits);
-          complex_mp::thread_default_precision(digits);
-          real_mp::thread_default_variable_precision_options(bmp::variable_precision_options::assume_uniform_precision);
-          complex_mp::thread_default_variable_precision_options(bmp::variable_precision_options::assume_uniform_precision);
-       }
-
-       ~scoped_uniform_precision_this_thread()
-       {
-          real_mp::thread_default_variable_precision_options(saved_real_options);
-          complex_mp::thread_default_variable_precision_options(saved_complex_options);
-          real_mp::thread_default_precision(saved_real_precision);
-          complex_mp::thread_default_precision(saved_complex_precision);
-       }
-
-       scoped_uniform_precision_this_thread(scoped_uniform_precision_this_thread const&) = delete;
-       scoped_uniform_precision_this_thread& operator=(scoped_uniform_precision_this_thread const&) = delete;
-    };
-
-
-
-    /// \brief RAII guard setting the multiprecision variable-precision options for all threads, restoring on scope exit.
-    struct scoped_mpfr_precision_options_all_threads
-    {
-       boost::multiprecision::variable_precision_options saved_options_all_threads;  ///< The all-thread options to restore.
-       boost::multiprecision::variable_precision_options saved_options_this_thread;  ///< The current-thread options to restore.
-
-       /// \brief Save the current global and thread options and set the given ones for both.
-       scoped_mpfr_precision_options_all_threads(boost::multiprecision::variable_precision_options opts) :
-            saved_options_all_threads(real_mp::default_variable_precision_options()),
-            saved_options_this_thread(real_mp::default_variable_precision_options())
-       {
-          real_mp::default_variable_precision_options(opts);
-          real_mp::thread_default_variable_precision_options(opts);
-       }
-
-       ~scoped_mpfr_precision_options_all_threads()
-       {
-          real_mp::default_variable_precision_options(saved_options_all_threads);
-          real_mp::thread_default_variable_precision_options(saved_options_this_thread);
-       }
-
-       /// \brief Set both the global and thread options again (without changing what will be restored).
-       void reset(boost::multiprecision::variable_precision_options opts)
-       {
-          real_mp::default_variable_precision_options(opts);
-          real_mp::thread_default_variable_precision_options(opts);
-       }
-
-    };
-
-
-
-
-
-
-    /// \brief Get the global default precision (digits) for multiprecision numbers.
-    inline auto DefaultPrecision()
+    /// \brief Get the global default precision (digits): what a multiprecision number made on a thread
+    /// that has set no precision of its own gets.
+    inline unsigned DefaultPrecision()
     {
         auto p = real_mp::default_precision();
         assert(p==complex_mp::default_precision() && "precision of real and complex multiprecision numbers have drifted...");
-        return p;
+        return static_cast<unsigned>(p);
     }
 
-    /// \brief Set the global default precision (digits) for multiprecision numbers, on this thread and globally.
+    /**
+    \brief Set the default precision (digits) for multiprecision numbers made from now on: the global
+    default, and this thread's.
+
+    Both, because what this thread makes follows its own precision, not the global one: setting only
+    the global default would change nothing here, and other threads, the thread pool's workers among
+    them, start from the global one.  To change only this thread's, use ThreadPrecision(unsigned).
+    */
     inline void DefaultPrecision(unsigned prec)
     {
         real_mp::default_precision(prec);
@@ -213,53 +115,212 @@ using bmp::backends::mpc_complex_backend;
 #endif
     }
 
-    // Sets thread-local precision only — does NOT write the global default_precision.
-    // Safe to call concurrently from multiple std::thread workers tracking at different
-    // precisions. Use instead of DefaultPrecision() inside per-thread tracking loops.
-    /// \brief Set the precision (digits) for the current thread only (does not touch the global default).
-    inline void SetThreadPrecision(unsigned prec)
+    /// \brief Get this thread's precision (digits): what a multiprecision number made on this thread gets.
+    inline unsigned ThreadPrecision()
+    {
+        auto p = real_mp::thread_default_precision();
+        assert(p==complex_mp::thread_default_precision() && "thread precision of real and complex multiprecision numbers have drifted...");
+        return static_cast<unsigned>(p);
+    }
+
+    /**
+    \brief Set this thread's precision (digits), leaving the global default alone.
+
+    Safe to call concurrently from several threads working at different precisions: use it, not
+    DefaultPrecision(unsigned), in per-thread work.
+    */
+    inline void ThreadPrecision(unsigned prec)
     {
         real_mp::thread_default_precision(prec);
         complex_mp::thread_default_precision(prec);
     }
 
-    /// \brief Get the current thread's precision (digits).
-    inline unsigned ThreadPrecision()
-    {
-        return static_cast<unsigned>(real_mp::thread_default_precision());
-    }
-
     /**
-    \brief RAII guard: work at a precision on this thread, and put back the precision the thread had.
+    \brief RAII guard for this thread's precision: on leaving the scope, however it is left, the thread
+    has the precision it had on entering.
 
-    For anything that computes at a precision of its own choosing (an evaluation at the precision of
-    the point it is handed, an algorithm at the precision of its inputs) and must leave the caller's
-    precision as it found it.  Only the thread's precision is touched, never the process-wide default.
+    Two uses.  Constructed with a precision, it works at that precision for the scope, and the scope
+    is expected to leave it there: a debug build checks on exit that nothing inside changed the
+    thread's precision without putting it back.  Constructed with none, it only restores, and the
+    scope may change the thread's precision as often as it likes (an algorithm that escalates).
+
+    A guard governs the numbers made inside it, not the numbers that exist: each keeps its own
+    precision.  And it governs this thread only.
 
     A thread that had no precision yet (0: a thread that has made no multiprecision number, on a
     Boost where the thread default does not start from the global one) is left at the working
     precision: 0 is a state in which default construction aborts, and is not worth restoring.
+
+    Name the guard (`ScopedThreadPrecision at_fifty(50);`): an unnamed one is destroyed at once.
     */
-    struct scoped_thread_precision
+    class ScopedThreadPrecision
     {
-        unsigned saved;  ///< The thread's precision on entry, restored on scope exit.
+    public:
+        /// \brief Save this thread's precision, to be restored on scope exit; the scope may change it freely.
+        ScopedThreadPrecision() : saved_(ThreadPrecision()), working_(0), exceptions_(std::uncaught_exceptions()) {}
 
-        /// \brief Save the thread's precision and set it to \p digits.
+        /// \brief Save this thread's precision and set it to \p digits for the scope.
         /// \param digits the precision to work at, in digits.
-        explicit scoped_thread_precision(unsigned digits) : saved(ThreadPrecision())
+        explicit ScopedThreadPrecision(unsigned digits) : saved_(ThreadPrecision()), working_(digits), exceptions_(std::uncaught_exceptions())
         {
-            if (saved != digits)
-                SetThreadPrecision(digits);
+            if (saved_ != digits)
+                ThreadPrecision(digits);
         }
 
-        ~scoped_thread_precision()
+        ~ScopedThreadPrecision()
         {
-            if (saved != 0 && ThreadPrecision() != saved)
-                SetThreadPrecision(saved);
+            // not checked while an exception leaves the scope: whatever was mid-way is abandoned
+            assert((working_ == 0 || std::uncaught_exceptions() > exceptions_ || ThreadPrecision() == working_)
+                && "the thread's precision was changed inside a ScopedThreadPrecision and not put back");
+            if (saved_ != 0 && ThreadPrecision() != saved_)
+                ThreadPrecision(saved_);
         }
 
-        scoped_thread_precision(scoped_thread_precision const&) = delete;
-        scoped_thread_precision& operator=(scoped_thread_precision const&) = delete;
+        ScopedThreadPrecision(ScopedThreadPrecision const&) = delete;
+        ScopedThreadPrecision& operator=(ScopedThreadPrecision const&) = delete;
+
+    private:
+        unsigned saved_;    ///< The thread's precision on entry, restored on scope exit.
+        unsigned working_;  ///< The precision the scope works at; 0 for a guard that only restores.
+        int exceptions_;    ///< Exceptions in flight on entry: more on exit means the scope is being unwound.
+    };
+
+    /**
+    \brief RAII guard for the default precision, global and this thread's, as DefaultPrecision(unsigned)
+    sets them: on leaving the scope, however it is left, both are as they were on entering.
+
+    The two uses of ScopedThreadPrecision: with a precision, work at it and (in a debug build) check
+    on exit that the scope left it there; with none, only restore.  Unlike a ScopedThreadPrecision,
+    this reaches threads started inside the scope, which take the global default.
+
+    Name the guard (`ScopedDefaultPrecision at_fifty(50);`): an unnamed one is destroyed at once.
+    */
+    class ScopedDefaultPrecision
+    {
+    public:
+        /// \brief Save the default precisions, to be restored on scope exit; the scope may change them freely.
+        ScopedDefaultPrecision() : saved_default_(DefaultPrecision()), saved_thread_(ThreadPrecision()), working_(0), exceptions_(std::uncaught_exceptions()) {}
+
+        /// \brief Save the default precisions and set both to \p digits for the scope.
+        /// \param digits the precision to work at, in digits.
+        explicit ScopedDefaultPrecision(unsigned digits) : saved_default_(DefaultPrecision()), saved_thread_(ThreadPrecision()), working_(digits), exceptions_(std::uncaught_exceptions())
+        {
+            DefaultPrecision(digits);
+        }
+
+        ~ScopedDefaultPrecision()
+        {
+            // not checked while an exception leaves the scope: whatever was mid-way is abandoned
+            assert((working_ == 0 || std::uncaught_exceptions() > exceptions_ || (DefaultPrecision() == working_ && ThreadPrecision() == working_))
+                && "the default precision was changed inside a ScopedDefaultPrecision and not put back");
+            real_mp::default_precision(saved_default_);
+            complex_mp::default_precision(saved_default_);
+            if (saved_thread_ != 0)
+                ThreadPrecision(saved_thread_);
+        }
+
+        ScopedDefaultPrecision(ScopedDefaultPrecision const&) = delete;
+        ScopedDefaultPrecision& operator=(ScopedDefaultPrecision const&) = delete;
+
+    private:
+        unsigned saved_default_;  ///< The global default on entry, restored on scope exit.
+        unsigned saved_thread_;   ///< This thread's precision on entry, restored on scope exit.
+        unsigned working_;        ///< The precision the scope works at; 0 for a guard that only restores.
+        int exceptions_;          ///< Exceptions in flight on entry: more on exit means the scope is being unwound.
+    };
+
+    /**
+    \brief RAII guard setting Boost's variable-precision policy for real_mp and complex_mp on this
+    thread, and restoring it on scope exit.
+    */
+    // shamelessly adapted from the documentation for variable precision in Boost.Multiprecision.
+    // see https://www.boost.org/doc/libs/1_82_0/libs/multiprecision/doc/html/boost_multiprecision/tut/variable.html
+    class ScopedThreadPrecisionOptions
+    {
+    public:
+        /// \brief Save this thread's policies and set \p opts for both number types.
+        /// \param opts the policy for the scope.
+        explicit ScopedThreadPrecisionOptions(bmp::variable_precision_options opts) :
+            saved_real_(real_mp::thread_default_variable_precision_options()),
+            saved_complex_(complex_mp::thread_default_variable_precision_options())
+        {
+            real_mp::thread_default_variable_precision_options(opts);
+            complex_mp::thread_default_variable_precision_options(opts);
+        }
+
+        ~ScopedThreadPrecisionOptions()
+        {
+            real_mp::thread_default_variable_precision_options(saved_real_);
+            complex_mp::thread_default_variable_precision_options(saved_complex_);
+        }
+
+        ScopedThreadPrecisionOptions(ScopedThreadPrecisionOptions const&) = delete;
+        ScopedThreadPrecisionOptions& operator=(ScopedThreadPrecisionOptions const&) = delete;
+
+    private:
+        bmp::variable_precision_options saved_real_;     ///< real_mp's thread policy on entry.
+        bmp::variable_precision_options saved_complex_;  ///< complex_mp's thread policy on entry.
+    };
+
+    /**
+    \brief RAII guard setting Boost's variable-precision policy for real_mp and complex_mp globally and
+    on this thread, and restoring both on scope exit.
+    */
+    class ScopedPrecisionOptions
+    {
+    public:
+        /// \brief Save the global and this thread's policies and set \p opts for all of them.
+        /// \param opts the policy for the scope.
+        explicit ScopedPrecisionOptions(bmp::variable_precision_options opts) :
+            saved_real_(real_mp::default_variable_precision_options()),
+            saved_complex_(complex_mp::default_variable_precision_options()),
+            this_thread_(opts)
+        {
+            real_mp::default_variable_precision_options(opts);
+            complex_mp::default_variable_precision_options(opts);
+        }
+
+        ~ScopedPrecisionOptions()
+        {
+            real_mp::default_variable_precision_options(saved_real_);
+            complex_mp::default_variable_precision_options(saved_complex_);
+        }
+
+        ScopedPrecisionOptions(ScopedPrecisionOptions const&) = delete;
+        ScopedPrecisionOptions& operator=(ScopedPrecisionOptions const&) = delete;
+
+    private:
+        bmp::variable_precision_options saved_real_;     ///< real_mp's global policy on entry.
+        bmp::variable_precision_options saved_complex_;  ///< complex_mp's global policy on entry.
+        ScopedThreadPrecisionOptions this_thread_;       ///< This thread's policies, set and restored with the global ones.
+    };
+
+    /// \brief RAII guard for arithmetic whose operands all have one precision.  For real_mp and
+    /// complex_mp on the current thread it sets the precision to that one and Boost's
+    /// variable-precision policy to assume_uniform_precision, and restores both on scope exit.
+    ///
+    /// Under that policy Boost does not read the precision of every operand of every operation
+    /// (under b2's usual preserve_related_precision it does, and in an LU factorization those reads
+    /// cost about 15% of the time); each result is made at the thread precision.  So use it only
+    /// where every operand has the given precision: there, the results are the same as under
+    /// preserve_related_precision.
+    class ScopedUniformThreadPrecision
+    {
+    public:
+        /// \brief Save the thread's precision and policies, and set the given precision and assume_uniform_precision.
+        /// \param digits The precision every operand has, in decimal digits.
+        explicit ScopedUniformThreadPrecision(unsigned digits) :
+            precision_(digits),
+            options_(bmp::variable_precision_options::assume_uniform_precision)
+        {}
+
+        ScopedUniformThreadPrecision(ScopedUniformThreadPrecision const&) = delete;
+        ScopedUniformThreadPrecision& operator=(ScopedUniformThreadPrecision const&) = delete;
+
+    private:
+        // destroyed in reverse: the policy is restored first, then the precision
+        ScopedThreadPrecision precision_;          ///< The thread's precision, set and restored.
+        ScopedThreadPrecisionOptions options_;     ///< The thread's policies, set and restored.
     };
 
 }
@@ -331,6 +392,14 @@ namespace bertini{
         // parts' precisions differ, and then both parts are rounded.
         if (mpc_get_prec(num.backend().data()) != static_cast<mpfr_prec_t>(bmp::detail::digits10_2_2(prec)))
             num.precision(prec);
+    }
+
+    /// \brief A copy of a complex number at a precision, rounded once from the original; the original is unchanged.
+    /// \param num the number to copy
+    /// \param prec the copy's precision, in digits
+    inline complex_mp AtPrecision(complex_mp const& num, unsigned prec)
+    {
+        return complex_mp(num, prec);
     }
 
     /// \brief Query whether either component of a multiprecision complex number is NaN.

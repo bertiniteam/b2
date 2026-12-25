@@ -208,7 +208,7 @@ namespace bertini
     }
 
     /**
-    For complex doubles, throw if the requested precision is not DoublePrecision.
+    \brief A double's precision cannot change: throw unless the requested precision is DoublePrecision.
     */
     inline
     void Precision(double, unsigned prec)
@@ -233,7 +233,7 @@ namespace bertini
     }
 
     /**
-    For complex doubles, throw if the requested precision is not DoublePrecision.
+    \brief A complex double's precision cannot change: throw unless the requested precision is DoublePrecision.
     */
     inline
     void Precision(complex_dbl, unsigned prec)
@@ -244,6 +244,22 @@ namespace bertini
             err_msg << "trying to change precision of a double to " << prec;
             throw InvalidArgument(err_msg.str());
         }
+    }
+
+    /// \brief A copy of a double at a precision: the double itself, since its precision cannot change.
+    /// \throws InvalidArgument unless \p prec is DoublePrecision.
+    inline double AtPrecision(double x, unsigned prec)
+    {
+        Precision(x, prec);
+        return x;
+    }
+
+    /// \brief A copy of a complex double at a precision: the number itself, since its precision cannot change.
+    /// \throws InvalidArgument unless \p prec is DoublePrecision.
+    inline complex_dbl AtPrecision(complex_dbl const& x, unsigned prec)
+    {
+        Precision(x, prec);
+        return x;
     }
 
     /// \brief Get a random double-precision complex number (not unit modulus; see RandomUnit).

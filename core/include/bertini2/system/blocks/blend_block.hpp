@@ -314,7 +314,9 @@ public:
     /// \brief Get the block's current working precision.
     unsigned Precision() const { return precision_; }
 
-    /// \brief Set the block's working precision (propagated to the operand systems).
+    /// \brief Set the block's working precision.  The block holds no multiprecision values of its
+    /// own: the operand systems and the coefficient sub-system align themselves to each point they
+    /// are evaluated at (ADR-0057), so this sets the tag only.
     void Precision(unsigned new_precision) const
     {
         // short-circuit when already materialized here.  Each holder of mp values keeps its
@@ -378,9 +380,9 @@ public:
     }
 
 private:
-    /// Bring the operand systems to the precision of the evaluation point, so their
-    /// SetVariables precision checks pass as the adaptive tracker changes precision.
-    /// (No-op for double.)
+public:
+    /// Align the block's tag to the precision of the evaluation point, as every evaluable type
+    /// does (ADR-0057).  The operand systems align themselves.  (No-op for double.)
     template <typename T>
     void SyncPrecision(Vec<T> const& vars) const
     {
@@ -394,6 +396,8 @@ private:
             }
         }
     }
+
+private:
 
     /// Build (once) a small System whose functions are the coefficients c_i(t) followed by
     /// the derivative coefficients c_i'(t), with the path variable t as their sole variable.

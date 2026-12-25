@@ -2249,7 +2249,7 @@ BOOST_AUTO_TEST_CASE(threads_evaluating_their_own_copies_agree_with_one_thread)
     for (int k = 0; k < num_threads; ++k)
         threads.emplace_back([&, k]
         {
-            bertini::SetThreadPrecision(working_digits);
+            bertini::ThreadPrecision(working_digits);
             {
                 const System mine = sys;                     // its own memory
                 for (int repeat = 0; repeat < 100; ++repeat)

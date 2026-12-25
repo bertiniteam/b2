@@ -671,7 +671,7 @@ BOOST_AUTO_TEST_CASE(circle_line_euler_double)
         delta_t.precision(50);
         Precision(predicted,50); assert(predicted(0).precision()==50);
         Precision(euler_prediction_result,50);  assert(euler_prediction_result(0).precision()==50);
-        predictor->ChangePrecision(50);
+        predictor->Precision(50);
 
         // Starting point in spacetime step
         current_space << mpfr("2.3","0.2"), mpfr("1.1", "1.87");

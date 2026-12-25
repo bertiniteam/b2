@@ -329,7 +329,18 @@ def _looks_like_config(cls):
     return (isinstance(cls, type)
             and not _is_owner(cls)
             and not _is_bound_enum(cls)
+            and not _pickles_itself(cls)
             and len(writable_fields(cls)) > 0)
+
+
+def _pickles_itself(cls):
+    """True for a bound class that brings its own pickling (Boost.Python's ``def_pickle`` marks it).
+
+    Such a class is an object with state of its own, not a struct of fields: a writable property on
+    it (a Slice's ``precision``, say) is one setting among its state, and rebuilding it from its
+    writable properties, as a config is rebuilt, would lose the rest.
+    """
+    return bool(getattr(cls, "__safe_for_unpickling__", False))
 
 
 def _is_bound_enum(cls):

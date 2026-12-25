@@ -411,6 +411,23 @@ inline void Precision(complex_iv_dbl const&, unsigned digits)
                               + " digits, and cannot be given " + std::to_string(digits) + ".");
 }
 
+/// \brief Asked to set the working precision of a double interval: accepted only for the precision it has.
+/// \param x the interval.
+/// \param digits the precision asked for.
+/// \throws InvalidArgument if `digits` is not a double's 16.
+inline void WorkingPrecision(real_iv_dbl const& x, unsigned digits) { Precision(x, digits); }
+/// \brief Asked to set the working precision of a double rectangle: accepted only for the precision it has.
+/// \param x the rectangle.
+/// \param digits the precision asked for.
+/// \throws InvalidArgument if `digits` is not a double's 16.
+inline void WorkingPrecision(complex_iv_dbl const& x, unsigned digits) { Precision(x, digits); }
+/// \brief A copy of a double interval at a precision: the interval itself.
+/// \throws InvalidArgument if `digits` is not a double's 16.
+inline real_iv_dbl AtPrecision(real_iv_dbl const& x, unsigned digits) { Precision(x, digits); return x; }
+/// \brief A copy of a double rectangle at a precision: the rectangle itself.
+/// \throws InvalidArgument if `digits` is not a double's 16.
+inline complex_iv_dbl AtPrecision(complex_iv_dbl const& x, unsigned digits) { Precision(x, digits); return x; }
+
 
 // ---- in-place arithmetic: `out` may be an operand ----
 
@@ -743,7 +760,7 @@ inline real_iv_mp EncloseInMultiprecision(real_iv_dbl const& x, unsigned digits 
         arb_set_di(result.arb(), x.di(), interval_detail::Bits(digits));
     else
         arb_zero_pm_inf(result.arb());
-    result.precision(digits);
+    result.working_precision(digits);
     return result;
 }
 

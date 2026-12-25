@@ -259,7 +259,12 @@ namespace bertini{
                 .add_property("precision",
                     +[](T const& x) { return x.precision(); },
                     +[](T& x, unsigned digits) { x.precision(digits); },
-                    "The working precision, in decimal digits: what later operations on this interval round to (outward).  Setting it does not round the interval, which stays exactly as it is.")
+                    "The precision, in decimal digits: what later operations on this interval round to (outward).  Setting it rounds the interval outward to that many digits, as setting a number's precision rounds the number; the new interval contains the old.  To change only the precision of later operations, set working_precision.")
+
+                .add_property("working_precision",
+                    +[](T const& x) { return x.precision(); },
+                    +[](T& x, unsigned digits) { x.working_precision(digits); },
+                    "The working precision, in decimal digits: the same number as precision.  Setting it changes only what later operations round to; the interval stays exactly as it is.")
 
                 .def("__str__", &AsText<T>, (arg("self")))
                 .def("__repr__", &AsText<T>, (arg("self")))
@@ -577,8 +582,9 @@ namespace bertini{
 
 
             // Precision of whole vectors and matrices, as bertini.multiprec.precision does for the
-            // mp types.  The setter returns a copy: eigenpy marshals these arrays by copy, so
-            // nothing written to the argument would reach the caller's numpy buffer.  These are
+            // mp types.  The setters return copies: eigenpy marshals these arrays by copy, so
+            // nothing written to the argument would reach the caller's numpy buffer; the in-place
+            // Python functions assign the copy back.  These are
             // also the only bound functions that take a vector or a matrix of real intervals, or
             // a matrix of complex ones, so they are what the converter tests go through.
             template <typename T>
@@ -588,9 +594,13 @@ namespace bertini{
                     (arg("container")), "The precision, in digits, of a matrix of intervals (that of its first entry).");
                 def("precision", +[](Vec<T> const& v) { return bertini::Precision(v); },
                     (arg("container")), "The precision, in digits, of a vector of intervals (that of its first entry).");
-                def("precision", +[](Mat<T> m, unsigned digits) { bertini::Precision(m, digits); return m; },
+                def("at_precision", +[](Mat<T> const& m, unsigned digits) { return Mat<T>(bertini::AtPrecision(m, digits)); },
+                    (arg("container"), arg("digits")), "A copy of the matrix with every entry rounded outward to `digits` of precision.");
+                def("at_precision", +[](Vec<T> const& v, unsigned digits) { return Vec<T>(bertini::AtPrecision(v, digits)); },
+                    (arg("container"), arg("digits")), "A copy of the vector with every entry rounded outward to `digits` of precision.");
+                def("at_working_precision", +[](Mat<T> m, unsigned digits) { bertini::WorkingPrecision(m, digits); return m; },
                     (arg("container"), arg("digits")), "A copy of the matrix with every entry working at `digits` of precision.  No entry is rounded.");
-                def("precision", +[](Vec<T> v, unsigned digits) { bertini::Precision(v, digits); return v; },
+                def("at_working_precision", +[](Vec<T> v, unsigned digits) { bertini::WorkingPrecision(v, digits); return v; },
                     (arg("container"), arg("digits")), "A copy of the vector with every entry working at `digits` of precision.  No entry is rounded.");
             }
 

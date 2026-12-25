@@ -28,7 +28,7 @@
 
 #include "bertini2/endgames/base_endgame.hpp"
 #include "bertini2/common/error.hpp"
-#include "bertini2/trackers/adaptive_precision_utilities.hpp"  // tracking::adaptive::SetPrecision, for container migration
+#include "bertini2/trackers/adaptive_precision_utilities.hpp"  // tracking::adaptive::EnsureAtUniformPrecision, for container migration
 
 
 /**
@@ -614,10 +614,10 @@ public:
             // the precision this endgame is computing in, double no longer suffices for this circle.
             // Bail to the migrate-and-retry driver (RunImplAMP), which discards this partial circle,
             // migrates the durable state to mpfr, and re-tracks the circle in mpfr.  Compile-time elided
-            // for fixed precision (and shields GetCurrentPrecision(), which fixed trackers lack).
+            // for fixed precision, whose tracker never climbs.
             if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
                 if (this->adaptive_numeric_type_active_ &&
-                    CircleTracker(AsComplexMP(target_time), static_cast<double>(radius)).GetCurrentPrecision() > this->current_endgame_precision_)
+                    CircleTracker(AsComplexMP(target_time), static_cast<double>(radius)).Precision() > this->current_endgame_precision_)
                     return SuccessCode::HigherPrecisionNecessary;
 
             // CircleAdvanced carries the new point/time at BaseComplexT.  The fixed/mpfr lane emits exactly
@@ -803,7 +803,7 @@ public:
 
     /**
         \brief  After we have used CircleTrack and have successfully closed the loop using CheckClosedLoop we need to check the maximum and minimum norms of the samples collected.
-                If the ratio of the maximum and minimum norm are within the threshold maximum_cauchy_ratio, and the difference is greater than final tolerance than we are successful.
+                If the ratio of the maximum and minimum norm are within the threshold max_cauchy_ratio, and the difference is greater than final tolerance than we are successful.
 
 
         ## Input:
@@ -850,7 +850,7 @@ public:
             if(min > this->FinalTolerance() && max > this->FinalTolerance())
             {
                 norm = min / max;
-                if(norm < GetCauchySettings().maximum_cauchy_ratio && (max - min) > this->FinalTolerance())
+                if(norm < GetCauchySettings().max_cauchy_ratio && (max - min) > this->FinalTolerance())
                 {
                     return false; // bad ratio and too far apart.
                 }
@@ -1242,7 +1242,7 @@ public:
         // checkpoint -- RunImplAMP migrates it to mpfr and retries this advance.  Elided for fixed prec.
         if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
             if (this->adaptive_numeric_type_active_ &&
-                this->GetTracker().GetCurrentPrecision() > this->current_endgame_precision_)
+                this->GetTracker().Precision() > this->current_endgame_precision_)
                 return SuccessCode::HigherPrecisionNecessary;
 
         this->EnsureAtPrecision(next_time,Precision(next_sample));
@@ -1626,7 +1626,7 @@ public:
             {
                 auto const previous_precision = this->current_endgame_precision_;
                 this->current_endgame_precision_ = this->NextEscalatedPrecision();
-                SetThreadPrecision(this->current_endgame_precision_);
+                ThreadPrecision(this->current_endgame_precision_);
                 // the samples announced at the lower precision are superseded (the window is
                 // tracked again at the new one); say so, so a collector drops them as we do
                 NotifyObservers(PrecisionChanged<EmitterType>(*this, previous_precision, this->current_endgame_precision_));
@@ -1866,10 +1866,10 @@ public:
         }
         else
         {
-            tracking::adaptive::SetPrecision(std::get<TimeCont<complex_mp>>(pseg_times_),     newprec);
-            tracking::adaptive::SetPrecision(std::get<SampCont<complex_mp>>(pseg_samples_),   newprec);
-            tracking::adaptive::SetPrecision(std::get<TimeCont<complex_mp>>(cauchy_times_),   newprec);
-            tracking::adaptive::SetPrecision(std::get<SampCont<complex_mp>>(cauchy_samples_), newprec);
+            bertini::Precision(std::get<TimeCont<complex_mp>>(pseg_times_),     newprec);
+            bertini::Precision(std::get<SampCont<complex_mp>>(pseg_samples_),   newprec);
+            bertini::Precision(std::get<TimeCont<complex_mp>>(cauchy_times_),   newprec);
+            bertini::Precision(std::get<SampCont<complex_mp>>(cauchy_samples_), newprec);
         }
 
         if (this->final_approximation_.size()    > 0) Precision(this->final_approximation_,    newprec);

@@ -1349,7 +1349,7 @@ TrackOutcome Track(bertini::tracking::AMPTracker const& tracker, unsigned start_
         start(ii) = mpfr(1);
     Vec<mpfr> endpoint;
     auto code = tracker.TrackPath(endpoint, mpfr(1), t_end, start);
-    return { code, tracker.NumTotalStepsTaken(), tracker.CurrentPrecision(),
+    return { code, tracker.NumTotalStepsTaken(), tracker.Precision(),
              tracker.CurrentStepsize(), static_cast<double>(tracker.LatestConditionNumber()),
              endpoint };
 }
@@ -1451,6 +1451,40 @@ BOOST_AUTO_TEST_CASE(the_step_size_is_at_the_working_precision_after_a_track)
                 auto const outcome = Track(tracker, digits, t_end);
                 BOOST_REQUIRE(outcome.code == bertini::SuccessCode::Success);
                 BOOST_CHECK_EQUAL(outcome.stepsize.precision(), outcome.precision);
+            }
+        }
+    }
+}
+
+
+/**
+A track leaves the thread's precision as it found it (#119).
+
+The adaptive tracker sets the thread's precision as it changes its own; it used to leave it at the
+precision the track ended at, so what the caller made next came out at that precision.  Checked
+on tracks whose precision ends above where it started (the square root, from double) and below
+(the cube root, which ends in double).
+*/
+BOOST_AUTO_TEST_CASE(a_track_leaves_the_thread_precision_as_it_found_it)
+{
+    using Kind = TestHomotopy::Kind;
+    for (auto const kind : {Kind::CubeRoot, Kind::SquareRoot})
+    {
+        TestHomotopy h(kind);
+        auto tracker = h.MakeTracker();
+        for (unsigned digits : {16u, 30u, 60u})
+        {
+            BOOST_TEST_CONTEXT((kind == Kind::CubeRoot ? "cube root" : "square root")
+                               << ", starting at " << digits << " digits")
+            {
+                auto const outcome = Track(tracker, digits, h.t_end);   // sets the thread's precision to digits
+                BOOST_REQUIRE(outcome.code == bertini::SuccessCode::Success);
+                BOOST_CHECK_EQUAL(bertini::ThreadPrecision(), digits);
+                // the premise: the track ended elsewhere
+                if (kind == Kind::SquareRoot && digits == 16u)
+                    BOOST_CHECK_GT(outcome.precision, digits);
+                if (kind == Kind::CubeRoot && digits > 16u)
+                    BOOST_CHECK_LT(outcome.precision, digits);
             }
         }
     }
@@ -2145,13 +2179,13 @@ BOOST_AUTO_TEST_CASE(refining_at_a_fixed_time_is_decided_by_convergence)
     start << complex_dbl(1.41);
     auto const code = tracker.RefineAtTime(refined, start, complex_dbl(1), 1e-15, 6);
     BOOST_CHECK(code == bertini::SuccessCode::Success);
-    BOOST_CHECK_EQUAL(tracker.CurrentPrecision(), bertini::DoublePrecision());
+    BOOST_CHECK_EQUAL(tracker.Precision(), bertini::DoublePrecision());
     BOOST_CHECK_LE(std::abs(refined(0) - std::sqrt(2.0)), 4e-16);
     BOOST_CHECK_LT(tracker.LatestNormOfStep(), 1e-15);
 
     auto const beyond = tracker.RefineAtTime(refined, start, complex_dbl(1), 1e-30, 6);
     BOOST_CHECK(beyond == bertini::SuccessCode::FailedToConverge);
-    BOOST_CHECK_EQUAL(tracker.CurrentPrecision(), bertini::DoublePrecision());
+    BOOST_CHECK_EQUAL(tracker.Precision(), bertini::DoublePrecision());
 }
 
 BOOST_AUTO_TEST_SUITE_END()

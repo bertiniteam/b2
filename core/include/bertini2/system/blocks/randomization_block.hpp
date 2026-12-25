@@ -362,11 +362,11 @@ public:
                 }
         }
         // The interval copy stays the exact master; only the precision its entries work at moves
-        // (setting an interval's precision does not round it).
+        // (WorkingPrecision: the ball is not rounded).
         auto& wi = std::get<Mat<complex_iv_mp>>(coefficients_working_);
         for (Eigen::Index r = 0; r < wi.rows(); ++r)
             for (Eigen::Index c = 0; c < wi.cols(); ++c)
-                wi(r, c).precision(new_precision);
+                wi(r, c).working_precision(new_precision);
         // operand_ is a System: it self-aligns from the point it is evaluated at (ADR-0057)
         precision_ = new_precision;
     }
@@ -454,7 +454,7 @@ public:
         result.setZero();
     }
 
-private:
+public:
     /// Materialize the working coefficients at the precision of the point being evaluated.
     /// Every evaluable type self-aligns this way (blend_block established the pattern), so no
     /// caller and no owning System has to fan a precision out beforehand -- ADR-0057.
@@ -475,6 +475,8 @@ private:
         if constexpr (IsInterval<T>::value)
             EnsureIntervalWorking<T>();
     }
+
+private:
 
     template <typename T>
     const Mat<T>& Working() const { return std::get<Mat<T>>(coefficients_working_); }
@@ -606,7 +608,7 @@ private:
             {
                 w(r, c) = T(M(r, c));
                 if constexpr (IsVariablePrecision<T>::value)
-                    w(r, c).precision(precision_);
+                    w(r, c).working_precision(precision_);
             }
     }
 

@@ -187,7 +187,7 @@ size_t MissesOverBoxes(System const& sys, std::vector<Box> const& boxes, double 
                                 "derivative " << i << ", " << j << " has an enclosure " << Width(J(i, j)) << " wide");
     }
 
-    const bertini::scoped_thread_precision at_checking_digits(checking_digits);
+    const bertini::ScopedThreadPrecision at_checking_digits(checking_digits);
     ForEachSamplePoint(boxes, [&](Vec<complex_mp> const& point)
     {
         const Vec<complex_mp> f = sys.Eval(point);
@@ -285,7 +285,7 @@ BOOST_AUTO_TEST_CASE(a_box_that_is_one_point_gives_enclosures_a_few_units_in_the
     }
     Vec<complex_mp> point(2);
     point << complex_mp(real_mp(1.25), real_mp(0.375)), complex_mp(real_mp(-0.875), real_mp(2.25));
-    const bertini::scoped_thread_precision at_checking_digits(checking_digits);
+    const bertini::ScopedThreadPrecision at_checking_digits(checking_digits);
     for (Eigen::Index i = 0; i < 2; ++i)
     {
         point(i).precision(checking_digits);
@@ -712,7 +712,7 @@ BOOST_AUTO_TEST_CASE(a_patch_on_its_own_encloses_over_two_variable_groups)
     }
 
     size_t misses = 0;
-    const bertini::scoped_thread_precision at_checking_digits(checking_digits);
+    const bertini::ScopedThreadPrecision at_checking_digits(checking_digits);
     ForEachSamplePoint(boxes, [&](Vec<complex_mp> const& point)
     {
         const Vec<complex_mp> exact = patch.Eval(point);
@@ -770,7 +770,7 @@ BOOST_AUTO_TEST_CASE(a_products_of_linears_block_encloses_coefficients_no_double
     const Vec<complex_iv_dbl> F = sys.Eval(X);
     BOOST_CHECK(Width(F(0)) < 1e-13);
 
-    const bertini::scoped_thread_precision at_checking_digits(checking_digits);
+    const bertini::ScopedThreadPrecision at_checking_digits(checking_digits);
     Vec<complex_mp> point(2);
     point << complex_mp(real_mp(1.25), real_mp(0.375)), complex_mp(real_mp(-0.875), real_mp(2.25));
     point(0).precision(checking_digits);
@@ -895,7 +895,7 @@ BOOST_AUTO_TEST_CASE(a_total_degree_start_system_encloses_near_a_start_point)
     const Vec<complex_iv_dbl> F = start.Eval(X);
     const Mat<complex_iv_dbl> J = start.Jacobian(X);
 
-    const bertini::scoped_thread_precision at_checking_digits(checking_digits);
+    const bertini::ScopedThreadPrecision at_checking_digits(checking_digits);
     for (Eigen::Index k = 0; k < center.size(); ++k)
         center(k).precision(checking_digits);
     const Vec<complex_mp> f = start.Eval(center);

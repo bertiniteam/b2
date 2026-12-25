@@ -292,7 +292,7 @@ def test_a_float_center_does_not_lower_the_precision_of_the_test():
     # precision, which is lower.
     from bertini.symbolics import Rational
     s = system_in('x', lambda x: [x**2 * Rational('1/3') - Rational('4/3')])
-    the_box = interval.precision(box([complex_mp("2", "0")], "1e-50"), 80)
+    the_box = interval.at_precision(box([complex_mp("2", "0")], "1e-50"), 80)
     assert the_box[0].precision == 80
     assert bertini.default_precision() < 80
     assert krawczyk(s, the_box).is_certified_unique_root
@@ -579,7 +579,7 @@ def test_the_test_runs_at_the_precision_of_the_box(precision):
 def test_new_numbers_are_at_the_callers_precision_after_a_test_at_another_precision():
     s = square_minus_three()
     before = bertini.default_precision()
-    high = interval.precision(np.array(PLUS), before + 40)
+    high = interval.at_precision(np.array(PLUS), before + 40)
     result = krawczyk(s, high)
     assert result.is_certified_unique_root
     assert result.image[0].precision == before + 40
@@ -592,7 +592,7 @@ def test_a_system_first_compiled_by_the_test_leaves_the_precision_alone():
     # is a test at the precision in force or at another, with the matrix computed or supplied, the
     # default precision and the precision of new numbers are as they were.
     before = bertini.default_precision()
-    high = interval.precision(np.array(PLUS), before + 40)
+    high = interval.at_precision(np.array(PLUS), before + 40)
     for the_box in (PLUS, high):
         assert krawczyk(square_minus_three(), the_box).is_certified_unique_root
         assert (bertini.default_precision(), complex_mp("1.5", "0").precision) == (before, before)

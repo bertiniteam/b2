@@ -157,7 +157,7 @@ def _tracker_repr(self):
         parts.append('tolerance %s' % _number(tolerance))
 
     mode = _PRECISION_MODE.get(type(self).__name__, 'precision')
-    digits = _ask(self.current_precision)
+    digits = _ask(lambda: self.precision)
     parts.append('%s at %d digits' % (mode, digits) if digits else mode)
 
     point = _ask(self.current_point)
@@ -207,7 +207,7 @@ def _where_the_tracker_is(event):
         return None
 
     where = 'at t=%s' % _time(_ask(tracker.current_time))
-    digits = _ask(tracker.current_precision)
+    digits = _ask(lambda: tracker.precision)
     return '%s in %d digits' % (where, digits) if digits else where
 
 

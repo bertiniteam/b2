@@ -233,12 +233,12 @@ namespace bertini{
             .def(init<TrackerT const&, endgame::SecurityConfig const&>((arg("self"),arg("tracker"),arg("securityconfig")))[with_custodian_and_ward<1, 2>()])
 
             // flavor-config accessors, mirroring the generic get/set_endgame_settings on EndgameBaseVisitor.
-            // Without these the CauchyConfig (maximum_cauchy_ratio, ...) is constructor-only -- unreachable
+            // Without these the CauchyConfig (max_cauchy_ratio, ...) is constructor-only -- unreachable
             // once the endgame is built (e.g. the one a HomotopySolver owns).  get returns a detached copy;
             // mutate it and hand it back through set.
             .def("get_cauchy_settings", &EndgameT::template Get<endgame::CauchyConfig>,
                  return_value_policy<copy_const_reference>(), arg("self"),
-                 "Get a copy of the Cauchy-specific endgame settings (maximum_cauchy_ratio, etc.)")
+                 "Get a copy of the Cauchy-specific endgame settings (max_cauchy_ratio, etc.)")
             .def("set_cauchy_settings", &EndgameT::template Set<endgame::CauchyConfig>,
                  (arg("self"), arg("settings")),
                  "Set the Cauchy-specific endgame settings");

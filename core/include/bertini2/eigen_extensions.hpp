@@ -40,6 +40,8 @@
 #define EIGEN_DENSEBASE_PLUGIN "bertini2/eigen_serialization_addon.hpp"
 
 #include <Eigen/Core>
+#include <deque>
+#include <algorithm>
 
 namespace {
 using mpfr_real = bertini::real_mp;
@@ -383,6 +385,96 @@ namespace bertini {
         for (int ii=0; ii<v.cols(); ++ii)
             for (int jj=0; jj<v.rows(); ++jj)
                 Precision(v(jj,ii),prec);
+    }
+
+    /**
+    \brief Set the working precision of every entry of an Eigen object of intervals, leaving each
+    ball exactly as it is (see WorkingPrecision for an interval).
+
+    \param v the matrix to change
+    \param prec the new working precision
+    */
+    template<typename Derived>
+    void WorkingPrecision(Eigen::MatrixBase<Derived> & v, unsigned prec)
+    {
+        for (Eigen::Index ii=0; ii<v.cols(); ++ii)
+            for (Eigen::Index jj=0; jj<v.rows(); ++jj)
+                WorkingPrecision(v(jj,ii), prec);
+    }
+
+    /**
+    \brief A copy of an Eigen object at a precision, each entry rounded once from the original; the
+    original is unchanged.
+
+    \param v the matrix to copy
+    \param prec the copy's precision, in digits
+    */
+    template<typename Derived>
+    typename Derived::PlainObject AtPrecision(Eigen::MatrixBase<Derived> const& v, unsigned prec)
+    {
+        using bertini::AtPrecision;
+        typename Derived::PlainObject result(v.rows(), v.cols());
+        for (Eigen::Index ii=0; ii<v.cols(); ++ii)
+            for (Eigen::Index jj=0; jj<v.rows(); ++jj)
+                result(jj,ii) = AtPrecision(v(jj,ii), prec);
+        return result;
+    }
+
+    /**
+    \brief The largest precision among the entries of an Eigen object.
+
+    \param v the matrix to look at, not empty
+    \throws InvalidArgument if \p v is empty
+    */
+    template<typename Derived>
+    unsigned MaxPrecision(Eigen::MatrixBase<Derived> const& v)
+    {
+        using bertini::Precision;
+        if (IsEmpty(v))
+            throw InvalidArgument("getting the precision of an empty object");
+        unsigned largest = 0;
+        for (Eigen::Index ii=0; ii<v.cols(); ++ii)
+            for (Eigen::Index jj=0; jj<v.rows(); ++jj)
+                largest = std::max(largest, static_cast<unsigned>(Precision(v(jj,ii))));
+        return largest;
+    }
+
+    /**
+    \brief Set the precision of every item in a sequence (of numbers, or of Eigen objects), in place.
+
+    \param items the sequence to change
+    \param prec the new precision
+    */
+    template<typename T, typename Alloc>
+    void Precision(std::deque<T, Alloc> & items, unsigned prec)
+    {
+        using bertini::Precision;
+        for (auto& item : items)
+            Precision(item, prec);
+    }
+
+    /**
+    \brief The largest precision among the entries of a sequence of numbers, or of Eigen objects (every
+    entry of every item); 0 for an empty sequence, and an empty item adds nothing.
+
+    \param items the sequence to look at
+    */
+    template<typename T, typename Alloc>
+    unsigned MaxPrecision(std::deque<T, Alloc> const& items)
+    {
+        using bertini::Precision;
+        unsigned largest = 0;
+        for (auto const& item : items)
+        {
+            if constexpr (std::is_base_of<Eigen::EigenBase<T>, T>::value)
+            {
+                if (item.size() > 0)
+                    largest = std::max(largest, MaxPrecision(item));
+            }
+            else
+                largest = std::max(largest, static_cast<unsigned>(Precision(item)));
+        }
+        return largest;
     }
 
 

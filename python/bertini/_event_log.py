@@ -83,7 +83,7 @@ class EventLog(_AnyObserver):
                 self.entries.append(Entry(name, 'tracker', complex(event.start_time()), None, None, note))
                 return
             self.entries.append(Entry(name, 'tracker', complex(tracker.time_on_path()),
-                                      int(tracker.current_precision()), float(tracker.current_stepsize()), note))
+                                      int(tracker.precision), float(tracker.current_stepsize()), note))
         elif hasattr(event, 'endgame'):
             endgame = event.endgame()
             if hasattr(event, 'new_time'):

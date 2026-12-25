@@ -1023,7 +1023,7 @@ BOOST_AUTO_TEST_CASE(monodromy_RKCK45_mp_change_precision)
     predicted_error = NumFromString<NumErrorT>("4.5135204446621170781797705326691218021056435215073e-9");
 
 
-    predictor->ChangePrecision(50);
+    predictor->Precision(50);
     success_code = predictor->Predict(RKCK45_prediction_result, meta, sys, current_space, current_time, delta_t, num_steps_since_last_condition_number_computation, frequency_of_CN_estimation, tracking_tolerance, &AMP);
 
     BOOST_CHECK(success_code==bertini::SuccessCode::Success);
@@ -1288,7 +1288,7 @@ BOOST_AUTO_TEST_CASE(circle_line_RKDP56_mp_change_precision)
     predicted_error = NumFromString<NumErrorT>("6.7939749152254219311030715790073321381093755581241e-7");
 
 
-    predictor->ChangePrecision(50);
+    predictor->Precision(50);
     success_code = predictor->Predict(RKDP56_prediction_result, meta, sys, current_space, current_time, delta_t, num_steps_since_last_condition_number_computation, frequency_of_CN_estimation, tracking_tolerance, &AMP);
 
     BOOST_CHECK(success_code==bertini::SuccessCode::Success);

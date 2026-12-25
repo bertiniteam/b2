@@ -205,7 +205,7 @@ public:
         // The SLP (its per-thread Memory) is the sole evaluator and carries its own precision; the
         // function / derivative / variable nodes are no longer evaluated during tracking, so their
         // precision is vestigial and left untouched (keeps the shared node DAG read-only).
-        slp_.precision(new_precision);
+        slp_.Precision(new_precision);
         precision_ = new_precision;
     }
 
@@ -323,9 +323,30 @@ private:
     template <typename T>
     void SetValues(Vec<T> const& vars, T const& path_value) const
     {
+        SyncPrecision(vars);
         slp_.SetVariableValues(vars);
         if (path_variable_) slp_.template SetPathVariable<T>(path_value);
     }
+
+public:
+    /// Align the block to the precision of the point being evaluated, as every evaluable type
+    /// does (ADR-0057).  The SLP aligns its own memory when it is handed the point; this keeps the
+    /// block's tag, which Precision() reports, in step with it.  No-op for double.
+    template <typename T>
+    void SyncPrecision(Vec<T> const& vars) const
+    {
+        if constexpr (IsVariablePrecision<T>::value)
+        {
+            if (vars.size() > 0)
+            {
+                const unsigned p = bertini::Precision(vars(0));
+                if (p != precision_)
+                    Precision(p);
+            }
+        }
+    }
+
+private:
 
     void DifferentiateUsingDerivatives() const
     {

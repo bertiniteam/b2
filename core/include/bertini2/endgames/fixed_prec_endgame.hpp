@@ -49,7 +49,8 @@ public:
     using BCT = BaseComplexT;  ///< The complex number type.
     using BRT = BaseRealT;  ///< The real number type.
 
-    /// \brief Bring a set of values to a common precision (a no-op of effect under fixed precision).
+    /// \brief The endgames' precision hook: return the precision a set of values shares.  Under fixed
+    /// precision they share one already, and nothing is changed.
     template<typename... T>
     static
     unsigned EnsureAtUniformPrecision(T& ...args)
@@ -57,7 +58,8 @@ public:
         return bertini::tracking::fixed::EnsureAtUniformPrecision(args...);
     }
 
-    /// \brief Assert that an object is already at the given precision (throws otherwise).
+    /// \brief The endgames' precision hook: afterwards \p obj has precision \p prec.  A fixed-precision
+    /// endgame cannot change a precision, so this throws if \p obj is not at \p prec already.
     template<typename T>
     static
     void EnsureAtPrecision(T const & obj, unsigned prec)

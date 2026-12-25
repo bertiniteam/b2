@@ -28,8 +28,9 @@ back in every memory layout numpy can hand over -- C and Fortran order, strided,
 transposed, read-only, zero-sized, one row, one column -- and check that what comes back is
 entry for entry what went in.
 
-The round trip goes through ``_pybertini.interval.precision(container, digits)``, which copies
-the container in, sets the precision of each entry (which rounds nothing) and returns it.
+The round trip goes through ``_pybertini.interval.at_working_precision(container, digits)``, which
+copies the container in, sets the working precision of each entry (which rounds nothing) and
+returns it.
 """
 
 import numpy as np
@@ -88,7 +89,7 @@ KINDS = [R, C]
 @pytest.mark.parametrize("n", [1, 2, 5, 17])
 def test_a_vector_survives_the_round_trip(kind, n):
     v = vector(kind, n)
-    back = native.precision(v, HEAP_DIGITS)
+    back = native.at_working_precision(v, HEAP_DIGITS)
     assert back.dtype == np.dtype(kind) and back.shape == (n,)
     assert same_entries(back, v)
     assert native.precision(v) == HEAP_DIGITS
@@ -109,7 +110,7 @@ def test_a_vector_in_any_layout_arrives_in_order(kind):
         "fancy indexed": base[[7, 0, 7, 3]],
     }
     for name, view in layouts.items():
-        back = native.precision(view, HEAP_DIGITS)
+        back = native.at_working_precision(view, HEAP_DIGITS)
         assert back.shape == view.shape, name
         assert same_entries(back, view), name
     # and the source is untouched by all of it
@@ -119,7 +120,7 @@ def test_a_vector_in_any_layout_arrives_in_order(kind):
 @pytest.mark.parametrize("kind", KINDS)
 def test_the_returned_vector_owns_its_entries(kind):
     v = vector(kind, 4)
-    back = native.precision(v, HEAP_DIGITS)
+    back = native.at_working_precision(v, HEAP_DIGITS)
     back[0] = kind(9)
     back += back
     assert same_entries(v, vector(kind, 4))
@@ -132,7 +133,7 @@ def test_the_returned_vector_owns_its_entries(kind):
 def test_a_read_only_vector_is_accepted(kind):
     v = vector(kind, 3)
     v.flags.writeable = False
-    assert same_entries(native.precision(v, HEAP_DIGITS), v)
+    assert same_entries(native.at_working_precision(v, HEAP_DIGITS), v)
     sys_ok = interval.rad(v)
     assert sys_ok.shape == (3,)
 
@@ -143,7 +144,7 @@ def test_a_read_only_vector_is_accepted(kind):
 @pytest.mark.parametrize("shape", [(2, 2), (3, 2), (2, 5), (4, 4), (5, 1), (7, 3)])
 def test_a_matrix_survives_the_round_trip_entry_for_entry(kind, shape):
     m = matrix(kind, *shape)
-    back = np.asarray(native.precision(m, HEAP_DIGITS))
+    back = np.asarray(native.at_working_precision(m, HEAP_DIGITS))
     assert back.dtype == np.dtype(kind)
     if shape[1] == 1:
         # eigenpy takes a one-column array for a vector, so the vector comes back
@@ -173,7 +174,7 @@ def test_a_matrix_in_any_layout_arrives_with_rows_and_columns_in_place(kind):
         "fancy rows": base[[5, 0, 2]],
     }
     for name, view in layouts.items():
-        back = np.asarray(native.precision(view, HEAP_DIGITS))
+        back = np.asarray(native.at_working_precision(view, HEAP_DIGITS))
         assert back.shape == view.shape, name
         for i in range(view.shape[0]):
             for j in range(view.shape[1]):
@@ -187,25 +188,25 @@ def test_a_matrix_with_one_row_or_one_column_keeps_its_shape(kind):
     a vector on the way in, so it comes back a vector from the native function; the public
     precision() gives it its column back."""
     row = matrix(kind, 1, 4)
-    back = native.precision(row, HEAP_DIGITS)
+    back = native.at_working_precision(row, HEAP_DIGITS)
     assert back.shape == (1, 4) and same_entries(back, row)
-    assert interval.precision(row, HEAP_DIGITS).shape == (1, 4)
+    assert interval.at_precision(row, HEAP_DIGITS).shape == (1, 4)
 
     column = matrix(kind, 4, 1)
-    back = np.asarray(native.precision(column, HEAP_DIGITS))
+    back = np.asarray(native.at_working_precision(column, HEAP_DIGITS))
     assert back.shape == (4,) and same_entries(back, column)
-    assert interval.precision(column, HEAP_DIGITS).shape == (4, 1)
+    assert interval.at_precision(column, HEAP_DIGITS).shape == (4, 1)
 
     one = matrix(kind, 1, 1)                      # one column too
-    assert np.asarray(native.precision(one, HEAP_DIGITS)).shape == (1,)
-    assert same_entries(native.precision(one, HEAP_DIGITS), one)
-    assert interval.precision(one, HEAP_DIGITS).shape == (1, 1)
+    assert np.asarray(native.at_working_precision(one, HEAP_DIGITS)).shape == (1,)
+    assert same_entries(native.at_working_precision(one, HEAP_DIGITS), one)
+    assert interval.at_precision(one, HEAP_DIGITS).shape == (1, 1)
 
 
 @pytest.mark.parametrize("kind", KINDS)
 def test_the_returned_matrix_owns_its_entries(kind):
     m = matrix(kind, 3, 3)
-    back = np.asarray(native.precision(m, HEAP_DIGITS))
+    back = np.asarray(native.at_working_precision(m, HEAP_DIGITS))
     back[0, 0] = kind(9)
     back *= back
     assert same_entries(m, matrix(kind, 3, 3))
@@ -218,12 +219,12 @@ def test_the_returned_matrix_owns_its_entries(kind):
 @pytest.mark.parametrize("shape", [(0,), (0, 0), (0, 3), (3, 0)])
 def test_zero_sized_containers_cross_without_a_crash(kind, shape):
     empty = np.empty(shape, dtype=kind)
-    back = interval.precision(empty, 50)
+    back = interval.at_precision(empty, 50)
     assert back.shape == shape and back.dtype == np.dtype(kind)
     with pytest.raises(ValueError, match="empty"):
         interval.precision(empty)
     try:
-        native.precision(empty, 50)          # whatever eigenpy makes of it, it is not a crash
+        native.at_working_precision(empty, 50)          # whatever eigenpy makes of it, it is not a crash
     except (RuntimeError, TypeError, ValueError):
         pass
 
@@ -235,7 +236,7 @@ def test_arrays_of_other_things_do_not_pass_for_interval_containers(kind):
     for stranger in (np.array([1.5, 2.5]), np.array([1 + 2j]), np.array(["a", "b"]), np.array([None, None]),
                      np.zeros((2, 2)), np.zeros((2, 2, 2), dtype=kind)):
         with pytest.raises(Exception):
-            native.precision(stranger, 30)
+            native.at_working_precision(stranger, 30)
     with pytest.raises(TypeError, match="takes an interval or an array of intervals"):
         interval.precision(np.array([1.5, 2.5]), 30)
     with pytest.raises(TypeError, match="takes an interval or an array of intervals"):
@@ -244,10 +245,10 @@ def test_arrays_of_other_things_do_not_pass_for_interval_containers(kind):
 
 def test_a_real_container_is_not_taken_for_a_complex_one_or_the_reverse():
     reals, boxes = vector(R, 3), vector(C, 3)
-    assert native.precision(reals, 40).dtype == np.dtype(R)
-    assert native.precision(boxes, 40).dtype == np.dtype(C)
-    assert np.asarray(native.precision(matrix(R, 2, 2), 40)).dtype == np.dtype(R)
-    assert np.asarray(native.precision(matrix(C, 2, 2), 40)).dtype == np.dtype(C)
+    assert native.at_working_precision(reals, 40).dtype == np.dtype(R)
+    assert native.at_working_precision(boxes, 40).dtype == np.dtype(C)
+    assert np.asarray(native.at_working_precision(matrix(R, 2, 2), 40)).dtype == np.dtype(R)
+    assert np.asarray(native.at_working_precision(matrix(C, 2, 2), 40)).dtype == np.dtype(C)
 
 
 # ---- the public precision() ----
@@ -256,16 +257,48 @@ def test_a_real_container_is_not_taken_for_a_complex_one_or_the_reverse():
 def test_precision_reads_and_copies_at_every_rank(kind):
     scalar = entry(kind, 0)
     assert interval.precision(scalar) == HEAP_DIGITS
-    lowered = interval.precision(scalar, 40)
-    assert lowered.precision == 40 and lowered.identical(scalar) and scalar.precision == HEAP_DIGITS
+    lowered = interval.at_precision(scalar, 40)
+    assert lowered.precision == 40 and lowered.contains(scalar) and scalar.precision == HEAP_DIGITS
 
     for a in (vector(kind, 5), matrix(kind, 3, 4), matrix(kind, 2, 6).reshape(2, 3, 2), matrix(kind, 1, 4)):
         assert interval.precision(a) == HEAP_DIGITS
-        b = interval.precision(a, 40)
+        b = interval.at_precision(a, 40)
         assert b.shape == a.shape and b.dtype == a.dtype
         assert all(e.precision == 40 for e in b.ravel())
-        assert same_entries(a, b)                     # no entry was rounded
+        assert all(y.contains(x) for x, y in zip(a.ravel(), b.ravel()))   # each rounded outward
         assert all(e.precision == HEAP_DIGITS for e in a.ravel())    # and the argument is untouched
+
+
+@pytest.mark.parametrize("kind", [R, C])
+def test_precision_and_working_precision_change_the_array_itself(kind):
+    a = matrix(kind, 2, 3)
+    before = a.copy()
+    assert interval.working_precision(a, 40) is None
+    assert all(e.precision == 40 for e in a.ravel())
+    assert same_entries(a, before)                                  # nothing was rounded
+
+    b = before.copy()
+    assert interval.precision(b, 40) is None
+    assert all(e.precision == 40 for e in b.ravel())
+    assert all(y.contains(x) for x, y in zip(before.ravel(), b.ravel()))   # rounded outward
+    assert not same_entries(b, before)
+
+    copy = interval.at_working_precision(before, 40)
+    assert same_entries(copy, before) and all(e.precision == 40 for e in copy.ravel())
+    assert all(e.precision == HEAP_DIGITS for e in before.ravel())   # the copies leave it alone
+
+    one = entry(kind, 0)
+    interval.working_precision(one, 40)
+    assert one.precision == 40 and one.identical(entry(kind, 0))
+
+
+def test_max_precision_of_intervals():
+    a = vector(R, 3)
+    b = interval.at_precision(vector(R, 2), 200)
+    assert interval.max_precision(a) == HEAP_DIGITS
+    assert interval.max_precision([a, b]) == 200
+    assert interval.max_precision([R("0.1", 50), R("0.2", 80)]) == 80
+    assert interval.max_precision(R("0.1", 50)) == 50
 
 
 def test_precision_of_a_list_and_of_a_zero_filled_array():
@@ -274,7 +307,7 @@ def test_precision_of_a_list_and_of_a_zero_filled_array():
     assert interval.precision(fresh) == bertini.default_precision()
     bertini.default_precision(77)
     assert interval.precision(fresh) == 77            # an unwritten slot follows the default
-    pinned = interval.precision(fresh, 40)
+    pinned = interval.at_precision(fresh, 40)
     bertini.default_precision(30)
     assert interval.precision(pinned) == 40
 
@@ -346,4 +379,4 @@ def test_results_from_the_system_can_go_straight_back_in():
     assert step.shape == (3,) and step.dtype == np.dtype(C)
     again = sys.eval(step)
     assert again.shape == (2,) and interval.is_finite(again).all()
-    assert same_entries(native.precision(J, 30), J)
+    assert same_entries(native.at_working_precision(J, 30), J)

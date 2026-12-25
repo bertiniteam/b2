@@ -1,4 +1,4 @@
-behavior 13
+behavior 14
 regular, cauchy | 91 0 1 Success | 91 0 1 Success | 91 0 1 Success | 91 0 1 Success
 regular, power series | 14 0 1 Success | 14 0 1 Success | 14 0 1 Success | 14 0 1 Success
 singular, cauchy | 188 0 2 Success | 104 0 0 SecurityMaxNormReached | 143 1 2 Success | 190 0 0 GoingToInfinity | 94 1 1 Success | 193 1 0 GoingToInfinity

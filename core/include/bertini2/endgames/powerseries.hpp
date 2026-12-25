@@ -642,8 +642,8 @@ public:
         for(unsigned ii = 0; ii < samples.size(); ++ii)
         {
             if constexpr (std::is_same<ComplexT, complex_mp>::value)
-                if (Precision(samples[ii]) != LU.precision())
-                    LU.ChangePrecision(Precision(samples[ii]));
+                if (Precision(samples[ii]) != LU.Precision())
+                    LU.Precision(Precision(samples[ii]));
 
             sys.JacobianInPlace(J, samples[ii], times[ii]);
             sys.TimeDerivativeInPlace(dh_dt, samples[ii], times[ii]);
@@ -792,7 +792,7 @@ public:
         // checkpoint; the driver migrates to mpfr and retries this advance.  Elided for fixed precision.
         if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
             if (this->adaptive_numeric_type_active_ &&
-                this->GetTracker().GetCurrentPrecision() > this->current_endgame_precision_)
+                this->GetTracker().Precision() > this->current_endgame_precision_)
                 return SuccessCode::HigherPrecisionNecessary;
 
         this->EnsureAtPrecision(next_time,Precision(next_sample));
@@ -944,7 +944,7 @@ public:
         }
 
         // thread-local only: the endgame may run on a std::thread worker.
-        SetThreadPrecision(Precision(start_point));
+        ThreadPrecision(Precision(start_point));
 
         using RealT = typename Eigen::NumTraits<ComplexT>::Real;
         //Set up for the endgame.
@@ -1103,7 +1103,7 @@ public:
             {
                 auto const previous_precision = this->current_endgame_precision_;
                 this->current_endgame_precision_ = this->NextEscalatedPrecision();
-                SetThreadPrecision(this->current_endgame_precision_);
+                ThreadPrecision(this->current_endgame_precision_);
                 // the samples announced at the lower precision are superseded (the window is
                 // tracked again at the new one); say so, so a collector drops them as we do
                 NotifyObservers(PrecisionChanged<EmitterType>(*this, previous_precision, this->current_endgame_precision_));
@@ -1187,7 +1187,7 @@ public:
     template<typename ComplexT>
     SuccessCode SetupSegmentT(ComplexT const& start_time, Vec<ComplexT> const& start_point, ComplexT const& target_time)
     {
-        SetThreadPrecision(Precision(start_point));
+        ThreadPrecision(Precision(start_point));
         ClearTimesAndSamples<ComplexT>();
 
         auto& samples = std::get<SampCont<ComplexT> >(samples_);
@@ -1197,7 +1197,7 @@ public:
 
         auto init = this->ComputeInitialSamples(start_time, target_time, start_point, times, samples);
         if (init != SuccessCode::Success) { NotifyObservers(EndgameFailure<EmitterType>(*this)); return init; }
-        if (this->GetTracker().GetCurrentPrecision() > this->current_endgame_precision_)
+        if (this->GetTracker().Precision() > this->current_endgame_precision_)
             return SuccessCode::HigherPrecisionNecessary;
 
         auto ref = this->template RefineAllSamples<ComplexT>(samples, times);
@@ -1299,9 +1299,9 @@ public:
         }
         else
         {
-            tracking::adaptive::SetPrecision(std::get<TimeCont<complex_mp> >(times_),       newprec);
-            tracking::adaptive::SetPrecision(std::get<SampCont<complex_mp> >(samples_),     newprec);
-            tracking::adaptive::SetPrecision(std::get<SampCont<complex_mp> >(derivatives_), newprec);
+            bertini::Precision(std::get<TimeCont<complex_mp> >(times_),       newprec);
+            bertini::Precision(std::get<SampCont<complex_mp> >(samples_),     newprec);
+            bertini::Precision(std::get<SampCont<complex_mp> >(derivatives_), newprec);
             auto& rv = std::get<Vec<complex_mp> >(rand_vector_);
             if (rv.size() > 0) Precision(rv, newprec);
         }

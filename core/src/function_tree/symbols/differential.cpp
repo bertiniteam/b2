@@ -83,11 +83,6 @@ bool Differential::IsHomogeneous(VariableGroup const& /*vars*/) const
 }
 
 
-/**
- Change the precision of this variable-precision tree node.
-
- \param prec the number of digits to change precision to.
- */
 
 // This should never be called for a Differential.  Only for Jacobians.
 

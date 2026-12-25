@@ -197,14 +197,12 @@ namespace bertini {
                 // so the old transpose dance is gone.  Built at max precision, like the rest of the slice.
                 // A real slice QR-factors a matrix of REAL units (a real orthogonal block); a complex
                 // slice uses complex units.  (Issue #294: the real path must stay real.)
-                auto prev_precision = DefaultPrecision();
-                DefaultPrecision(MaxPrecisionAllowed());
+                const ScopedDefaultPrecision at_max_precision(MaxPrecisionAllowed());
                 if (real)
                     coeffs = bertini::RandomConjugateOrthonormalMatrix<real_mp>(dim, num_vars)
                                  .unaryExpr([](real_mp const& r){ return complex_mp(r); });
                 else
                     coeffs = bertini::RandomConjugateOrthonormalMatrix<complex_mp>(dim, num_vars);
-                DefaultPrecision(prev_precision);
             }
             else
             {
@@ -432,8 +430,7 @@ namespace bertini {
         {
             const auto num_vars = coeffs.cols();
 
-            auto prev_precision = DefaultPrecision();
-            DefaultPrecision(MaxPrecisionAllowed());
+            const ScopedDefaultPrecision at_max_precision(MaxPrecisionAllowed());
 
             Mat<complex_mp> A = coeffs;   // copies, re-materialized at max precision below
             Vec<complex_mp> p = point;
@@ -444,7 +441,6 @@ namespace bertini {
             augmented.leftCols(num_vars) = A;
             augmented.col(num_vars) = -(A * p);   // b = -A*p, so A*p + b = 0
 
-            DefaultPrecision(prev_precision);
             return augmented;
         }
 
@@ -467,8 +463,7 @@ namespace bertini {
             const auto dim = coeffs.rows();
             const auto num_vars = coeffs.cols();
 
-            auto prev_precision = DefaultPrecision();
-            DefaultPrecision(MaxPrecisionAllowed());
+            const ScopedDefaultPrecision at_max_precision(MaxPrecisionAllowed());
 
             Mat<complex_mp> A = coeffs;
             Vec<complex_mp> p = point;
@@ -497,7 +492,6 @@ namespace bertini {
             augmented.leftCols(num_vars) = A;
             augmented.col(num_vars).setZero();              // homogeneous: no constant term
 
-            DefaultPrecision(prev_precision);
             return augmented;
         }
 

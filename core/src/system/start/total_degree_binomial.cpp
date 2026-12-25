@@ -179,15 +179,13 @@ namespace bertini {
             // and infinity) -- NOT the heavy-tailed ratio-of-integers (RandomRat) we used before.
             // Stored as a Complex node (a literal complex_mp, like gamma), not hidden as a rational.
             // A Complex node caps at its creation precision, so generate at the AMP ceiling.
-            auto const saved_prec = DefaultPrecision();
-            DefaultPrecision(MaxPrecisionAllowed());
+            const ScopedDefaultPrecision at_max_precision(MaxPrecisionAllowed());
 
             random_values_.resize(static_cast<size_t>(num_functions));
             for (int ii = 0; ii < num_functions; ++ii)
                 random_values_[static_cast<size_t>(ii)] =
                     node::Complex::Make(multiprecision::RandomComplexBoundedModulus());
 
-            DefaultPrecision(saved_prec);
         }
 
         void TotalDegreeBinomial::GenerateFunctions()

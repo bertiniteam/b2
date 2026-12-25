@@ -108,11 +108,6 @@ namespace node{
         bool IsHomogeneous(VariableGroup const& vars) const override;
 
 
-        /**
-         Change the precision of this variable-precision tree node.
-
-         \param prec the number of digits to change precision to.
-         */
 
 
     protected:

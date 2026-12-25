@@ -244,13 +244,23 @@ def test_nothing_converts_to_an_interval_implicitly():
 
 # ---- precision ----
 
-def test_setting_the_precision_does_not_round_the_value():
+def test_setting_the_working_precision_does_not_round_the_value():
     bertini.default_precision(60)
     x = real_iv_mp(real_mp("0.3"))
     before = x.mid
+    x.working_precision = 20
+    assert x.precision == 20 and x.working_precision == 20
+    assert x.is_exact() and x.mid == before
+
+
+def test_setting_the_precision_rounds_the_value_outward():
+    bertini.default_precision(60)
+    x = real_iv_mp(real_mp("0.3"))
+    before = real_iv_mp(x.mid)
     x.precision = 20
     assert x.precision == 20
-    assert x.is_exact() and x.mid == before
+    assert not x.is_exact() and x.contains(before)   # the new interval contains the old
+    assert x.rad < real_mp("1e-19")
 
 
 def test_a_result_takes_the_larger_operand_precision():

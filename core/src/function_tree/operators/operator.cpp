@@ -112,11 +112,6 @@ bool UnaryOperator::IsHomogeneous(VariableGroup const& vars) const
 
 
 
-/**
- Change the precision of this variable-precision tree node.
-
- \param prec the number of digits to change precision to.
- */
 
 
 
@@ -151,15 +146,6 @@ std::shared_ptr<Node> NaryOperator::FirstOperand() const
 
 
 
- /**
- Change the precision of this variable-precision tree node.
-
- \param prec the number of digits to change precision to.
- */
-
-
-void NaryOperator::PrecisionChangeSpecific(unsigned /*prec*/) const
-{}
 
 
 } // re: namespace node

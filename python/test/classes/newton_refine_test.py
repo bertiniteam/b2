@@ -111,7 +111,7 @@ def test_a_refinement_converges_to_the_root_of_the_system_as_written():
     xr = (R('1.3') / (R('0.37') + R('0.91') * R('0.71')**2)) ** R('0.5')
     root = [C(xr), C(R('0.71') * xr)]
     start = [C(str(complex(root[0]).real + 3e-14)), C(str(complex(root[1]).real - 2e-14))]
-    start = bertini.precision(np.array(start), 70)
+    start = bertini.at_precision(np.array(start), 70)
     bertini.default_precision(16)
     r = bertini.newton_refine(S, start, tolerance=1e-60, max_iterations=8)
     assert str(r.code) == 'Success' and r.precision == 70

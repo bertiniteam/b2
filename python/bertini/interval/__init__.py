@@ -50,7 +50,7 @@ from bertini._pybertini.interval import abs, sqrt, exp, log, sin, cos, tan   # n
 from bertini._pybertini.multiprec import real_mp as _real_mp, complex_mp as _complex_mp
 
 __all__ = ['real_iv_mp', 'complex_iv_mp',
-           'precision', 'box', 'mid', 'rad', 'is_finite', 'contains', 'contains_interior', 'overlaps',
+           'precision', 'at_precision', 'max_precision', 'working_precision', 'at_working_precision', 'box', 'mid', 'rad', 'is_finite', 'contains', 'contains_interior', 'overlaps',
            'krawczyk', 'KrawczykResult', 'KrawczykVerdict',
            'abs', 'sqrt', 'exp', 'log', 'sin', 'cos', 'tan']
 
@@ -298,49 +298,169 @@ def overlaps(a, b):
     return _elementwise(lambda x, y: x.overlaps(y), bool, _intervals(a, "overlaps"), _as_array(b))
 
 
-def precision(x, digits=None):
-    """The working precision of an interval or an array of intervals, or a copy at another one.
+def _copy_at(x, digits, native, scalar_set):
+    """A copy of an interval or an array of intervals, each entry given ``digits`` by ``scalar_set``
+    (a scalar) or ``native`` (a vector or matrix)."""
+    if not isinstance(x, _np.ndarray):
+        result = type(x)(x)
+        scalar_set(result, digits)
+        return result
+    result = x.copy()       # a copy of the array itself, so that what it is is kept
+    if x.size == 0:
+        return result
+    if x.ndim in (1, 2):
+        # through Eigen; eigenpy takes a one-column array for a vector, so the reshape gives it its column back
+        result[...] = _np.asarray(native(x, digits)).reshape(x.shape)
+        return result
+    for index in _np.ndindex(x.shape):
+        result[index] = _copy_at(x[index], digits, native, scalar_set)
+    return result
 
-    ``precision(x)`` reads it; for an array, that of its first entry.  ``precision(x, digits)``
-    returns a copy whose every entry works at ``digits``; the argument is left as it is.
 
-    The precision of an interval is what later operations on it round to (outward).  Changing it
-    rounds nothing: every entry of the copy is the same set as before.
+def _set_in_place(x, digits, copy_at, attribute, asked_by):
+    """Give ``x`` itself, every entry, ``digits``: the in-place form of ``copy_at``."""
+    if isinstance(x, list):
+        for index, entry in enumerate(x):
+            if isinstance(entry, (list, _np.ndarray)):
+                _set_in_place(entry, digits, copy_at, attribute, asked_by)
+            else:
+                x[index] = copy_at(_intervals(entry, asked_by), digits)
+        return None
+    value = _intervals(x, asked_by)
+    if not isinstance(value, _np.ndarray):
+        setattr(value, attribute, digits)
+        return None
+    if value is not x:
+        raise TypeError(f"{asked_by}(x, digits) changes x in place, so x must be a numpy array or a list, not a tuple")
+    if value.size:
+        value[...] = copy_at(value, digits)
+    return None
+
+
+def at_precision(x, digits):
+    """A copy of an interval or an array of intervals, every entry rounded outward to ``digits``;
+    ``x`` is left as it is.
+
+    Each entry of the copy contains the one it was copied from, and works at ``digits``.
 
     Parameters
     ----------
-    x : real_iv_mp, complex_iv_mp, or an array of either
+    x : real_iv_mp, complex_iv_mp, or an array (or list) of either
         The interval or intervals.
-    digits : int, optional
-        The precision to give the copy, in decimal digits.  Omit to read the precision.
+    digits : int
+        The precision of the copy, in decimal digits.
 
     Returns
     -------
-    int, an interval, or numpy.ndarray
-        The precision when ``digits`` is omitted; otherwise the copy, of the shape of ``x``.
+    an interval, or numpy.ndarray
+        The copy, of the shape of ``x`` (a list gives an array).
+    """
+    return _copy_at(_intervals(x, "at_precision"), digits, _native.at_precision,
+                    lambda e, d: setattr(e, "precision", d))
+
+
+def at_working_precision(x, digits):
+    """A copy of an interval or an array of intervals, every entry working at ``digits``; ``x`` is
+    left as it is.  No entry is rounded: each is the same set as before.
+
+    Parameters
+    ----------
+    x : real_iv_mp, complex_iv_mp, or an array (or list) of either
+        The interval or intervals.
+    digits : int
+        The working precision of the copy, in decimal digits.
+
+    Returns
+    -------
+    an interval, or numpy.ndarray
+        The copy, of the shape of ``x`` (a list gives an array).
+    """
+    return _copy_at(_intervals(x, "at_working_precision"), digits, _native.at_working_precision,
+                    lambda e, d: setattr(e, "working_precision", d))
+
+
+def precision(x, digits=None):
+    """The precision of an interval or of an array of intervals, or set it in place.
+
+    ``precision(x)`` reads it; for an array, that of its first entry.  ``precision(x, digits)``
+    rounds ``x`` itself, every entry, outward to ``digits`` and returns None, as
+    ``x.precision = digits`` does for one interval: each entry then contains what it was.  For a
+    copy, use :func:`at_precision`; to change only what later operations round to, use
+    :func:`working_precision`.
+
+    Parameters
+    ----------
+    x : real_iv_mp, complex_iv_mp, or a numpy array (or list) of either
+        The interval or intervals.  A list is read, or set entry by entry.
+    digits : int, optional
+        The precision to set, in decimal digits.  Omit to read the precision.
+
+    Returns
+    -------
+    int or None
+        The precision when ``digits`` is omitted; otherwise None.
 
     Raises
     ------
     ValueError
         Reading the precision of an empty array, which has none.
     """
+    if digits is not None:
+        return _set_in_place(x, digits, at_precision, "precision", "precision")
     x = _intervals(x, "precision")
     if not isinstance(x, _np.ndarray):
-        if digits is None:
-            return x.precision
-        result = type(x)(x)
-        result.precision = digits
-        return result
+        return x.precision
     if x.size == 0:
-        if digits is None:
-            raise ValueError("an empty array has no precision")
-        return x.copy()
-    if digits is None:
-        return x.flat[0].precision
-    if x.ndim in (1, 2):
-        # through Eigen; eigenpy takes a one-column array for a vector, so the reshape gives it its column back
-        return _np.asarray(_native.precision(x, digits)).reshape(x.shape)
-    return _elementwise(lambda e: precision(e, digits), x.dtype, x)
+        raise ValueError("an empty array has no precision")
+    return x.flat[0].precision
+
+
+def max_precision(x):
+    """The largest precision among intervals, in digits: of an interval, of every entry of an
+    array, or of every entry of every item of a list (empty items are skipped).
+
+    Parameters
+    ----------
+    x : real_iv_mp, complex_iv_mp, an array of either, or a list or tuple of any of these
+        The intervals.
+
+    Returns
+    -------
+    int
+        The largest precision, in decimal digits.
+
+    Raises
+    ------
+    ValueError
+        If there is no interval to read a precision from.
+    """
+    if isinstance(x, (list, tuple)) and any(isinstance(item, (list, tuple, _np.ndarray)) for item in x):
+        found = [max_precision(item) for item in x
+                 if not (isinstance(item, (list, tuple, _np.ndarray)) and len(item) == 0)]
+        if not found:
+            raise ValueError("there is no interval here to read a precision from")
+        return max(found)
+    value = _intervals(x, "max_precision")
+    if not isinstance(value, _np.ndarray):
+        return value.precision
+    if value.size == 0:
+        raise ValueError("there is no interval here to read a precision from")
+    return max(e.precision for e in value.flat)
+
+
+def working_precision(x, digits):
+    """Set the working precision of an interval or of an array of intervals, in place, and return
+    None: what later operations on each entry round to.  No entry is rounded: each stays exactly
+    the set it was, as ``x.working_precision = digits`` leaves one interval.
+
+    Parameters
+    ----------
+    x : real_iv_mp, complex_iv_mp, or a numpy array (or list) of either
+        The interval or intervals.
+    digits : int
+        The working precision to set, in decimal digits.
+    """
+    return _set_in_place(x, digits, at_working_precision, "working_precision", "working_precision")
 
 
 class KrawczykResult:

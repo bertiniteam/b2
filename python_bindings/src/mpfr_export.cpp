@@ -332,7 +332,7 @@ namespace bertini{
             def("default_precision", def_prec1, "get the default precision for variable-precision numbers.  is digits, not bits.");
             def("default_precision", def_prec2, "set the default precision for variable-precision numbers.  should be a positive number.  is digits, not bits.");
 
-            def("max_precision", +[]() { return bertini::MaxPrecisionAllowed(); },
+            def("max_precision_allowed", +[]() { return bertini::MaxPrecisionAllowed(); },
                 "The ceiling adaptive precision will climb to, in digits.  A constant a value must "
                 "be created at if it is to stay usable all the way up: a multiprecision node caps "
                 "at its creation precision, so one minted at the working precision would pin a "
@@ -371,12 +371,11 @@ namespace bertini{
                 (arg("p"), arg("q"), arg("tol")),
                 "True if real-double points p and q differ by more than tol in the infinity norm (issue #304).");
 
-            // -- bulk precision of whole vectors / matrices ------------------------------------
-            // getter: precision(A) -> the precision (in digits) of the container.
-            // setter: A = precision(A, digits) -> a NEW array with every entry re-cast to `digits`.
-            // A functional (returns-a-copy) form on purpose: eigenpy marshals mp arrays by copy, so
-            // an in-place setter would not write back to the caller's numpy buffer.  And remember --
-            // raising precision never adds correct digits the number did not already carry.
+            // -- precision of whole vectors / matrices -----------------------------------------
+            // precision(A) reads; at_precision(A, digits) is a NEW array, every entry rounded to
+            // `digits`.  eigenpy marshals mp arrays by copy, so nothing written to an argument would
+            // reach the caller's numpy buffer: the in-place bertini.precision(A, digits) is
+            // A[...] = at_precision(A, digits), in Python.
             def("precision", +[](Vec<complex_mp> const& v){ return bertini::Precision(v); },
                 (arg("container")), "The precision, in digits, of a vector of complex_mp.");
             def("precision", +[](Mat<complex_mp> const& v){ return bertini::Precision(v); },
@@ -385,18 +384,18 @@ namespace bertini{
                 (arg("container")), "The precision, in digits, of a vector of real_mp.");
             def("precision", +[](Mat<real_mp> const& v){ return bertini::Precision(v); },
                 (arg("container")), "The precision, in digits, of a matrix of real_mp.");
-            def("precision", +[](Vec<complex_mp> v, unsigned prec){ bertini::Precision(v, prec); return v; },
+            def("at_precision", +[](Vec<complex_mp> const& v, unsigned prec){ return Vec<complex_mp>(bertini::AtPrecision(v, prec)); },
                 (arg("container"), arg("digits")),
-                "A copy of the complex_mp vector with every entry set to `digits` of precision.");
-            def("precision", +[](Mat<complex_mp> v, unsigned prec){ bertini::Precision(v, prec); return v; },
+                "A copy of the complex_mp vector with every entry rounded to `digits` of precision.");
+            def("at_precision", +[](Mat<complex_mp> const& v, unsigned prec){ return Mat<complex_mp>(bertini::AtPrecision(v, prec)); },
                 (arg("container"), arg("digits")),
-                "A copy of the complex_mp matrix with every entry set to `digits` of precision.");
-            def("precision", +[](Vec<real_mp> v, unsigned prec){ bertini::Precision(v, prec); return v; },
+                "A copy of the complex_mp matrix with every entry rounded to `digits` of precision.");
+            def("at_precision", +[](Vec<real_mp> const& v, unsigned prec){ return Vec<real_mp>(bertini::AtPrecision(v, prec)); },
                 (arg("container"), arg("digits")),
-                "A copy of the real_mp vector with every entry set to `digits` of precision.");
-            def("precision", +[](Mat<real_mp> v, unsigned prec){ bertini::Precision(v, prec); return v; },
+                "A copy of the real_mp vector with every entry rounded to `digits` of precision.");
+            def("at_precision", +[](Mat<real_mp> const& v, unsigned prec){ return Mat<real_mp>(bertini::AtPrecision(v, prec)); },
                 (arg("container"), arg("digits")),
-                "A copy of the real_mp matrix with every entry set to `digits` of precision.");
+                "A copy of the real_mp matrix with every entry rounded to `digits` of precision.");
         }
 
 

@@ -433,7 +433,7 @@ def certify(system, point, *, initial_precision=None, max_precision=None, max_ne
         The number of digits to start at.  Left out, or at most ``bertini.DOUBLE_PRECISION_DIGITS`` (16), it starts in double precision
         and goes on in multiple precision from the larger of the default precision and the
         precision of the point.  More skips double precision and starts at that many digits,
-        whatever the precision of the point, as a solve's ``initial_ambient_precision`` does.  A
+        whatever the precision of the point, as a solve's ``initial_precision`` does.  A
         tighter enclosure of the root, or a root that double precision will not certify, are
         reasons to start higher; starting higher is slower.
     max_precision : int, optional

@@ -1,6 +1,6 @@
 # ADR-0054: Multiprecision linear algebra by instantiating eigenpy's own decomposition visitors
 
-**Status:** Accepted
+**Status:** Accepted (superseded in part by ADR-0111: `bertini.precision(A, n)` changes A in place, and `bertini.at_precision(A, n)` is the copy)
 **Date:** 2026-07-10
 
 ## Context

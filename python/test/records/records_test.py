@@ -917,7 +917,10 @@ def test_retrack_says_what_is_missing(tmp_path):
 def test_a_refinement_is_recorded_and_belongs_to_the_chain(ambient_records):
     sys = circle_line()
     solved = pb.solve(sys, seed=42)
-    r = pb.newton_refine(sys, solved.solutions[0], tolerance=1e-25)
+    # a solution comes back at the precision of its endpoint (#656), double here; refinement works
+    # at the precision of the point it is given, so give it the digits 1e-25 needs
+    start = pb.at_precision(solved.solutions[0], 30)
+    r = pb.newton_refine(sys, start, tolerance=1e-25)
     assert r.run_id and r.point.provenance == {'run': r.run_id, 'index': 0}
 
     (rec,) = [x for x in pb.records._scan_results(run=r.run_id) if x['kind'] == 'refine']
@@ -937,9 +940,9 @@ def test_a_refinement_is_recorded_and_belongs_to_the_chain(ambient_records):
 
     # the same question is one run, and says nothing twice
     before = sum(1 for x in pb.records._scan_history())
-    assert pb.newton_refine(sys, solved.solutions[0], tolerance=1e-25).run_id == r.run_id
+    assert pb.newton_refine(sys, start, tolerance=1e-25).run_id == r.run_id
     assert sum(1 for x in pb.records._scan_history()) == before
-    assert pb.newton_refine(sys, solved.solutions[0], tolerance=1e-24).run_id != r.run_id
+    assert pb.newton_refine(sys, start, tolerance=1e-24).run_id != r.run_id
     with pytest.raises(ValueError, match='refinement'):
         pb.records.retrack(r.run_id)
 
@@ -963,3 +966,15 @@ def test_a_refinement_records_nothing_unless_asked(tmp_path, monkeypatch):
     assert list(tmp_path.iterdir()) == []
     r = pb.newton_refine(circle_line(), [0.7, 0.7], tolerance=1e-25, directory=str(tmp_path / 'd'))
     assert pb.provenance(r.point, directory=tmp_path / 'd')[-1]['kind'] == 'given_ref'
+
+
+def test_a_solution_at_another_precision_is_the_same_solution(ambient_records):
+    # at_precision copies the point itself: its provenance comes along, in place or copied (#119)
+    solved = pb.solve(circle_line(), seed=42)
+    point = solved.solutions[0]
+    assert point.provenance
+    raised = pb.at_precision(point, 50)
+    assert type(raised) is type(point) and raised.provenance == point.provenance
+    assert pb.precision(raised) == 50
+    pb.precision(point, 40)
+    assert point.provenance and pb.precision(point) == 40

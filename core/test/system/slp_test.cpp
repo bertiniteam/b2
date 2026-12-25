@@ -763,7 +763,7 @@ BOOST_AUTO_TEST_CASE(mp_promotion_paths_evaluate_correctly)
 {
     bertini::DefaultPrecision(40);
     auto slp = SLP(ParseSLPSys("function f; variable_group x, y; f = x/y;"));
-    slp.precision(40);
+    slp.Precision(40);
 
     Vec<complex_mp> pt(2);
     pt(0) = complex_mp(6); pt(1) = complex_mp(2);
@@ -775,7 +775,7 @@ BOOST_AUTO_TEST_CASE(mp_promotion_paths_evaluate_correctly)
     BOOST_CHECK(abs(J(0,0) - complex_mp(1) / complex_mp(2)) < 1e-30); // d(x/y)/dx = 1/y = 1/2
 
     auto g = SLP(ParseSLPSys("function f; variable_group x; f = sqrt(x) + log(x) + x^3;"));
-    g.precision(40);
+    g.Precision(40);
     Vec<complex_mp> q(1); q(0) = complex_mp(4);
     g.Eval(q);
     auto gf = g.GetFuncVals<complex_mp>();
@@ -830,7 +830,7 @@ BOOST_AUTO_TEST_CASE(tier_speedup_benchmark)
         bertini::DefaultPrecision(prec);
         auto sys = ParseSLPSys(dense);
         SLP slp(sys);
-        slp.precision(prec);
+        slp.Precision(prec);
 
         Vec<complex_mp> pt(nv);
         for (int j = 0; j < nv; ++j) pt(j) = complex_mp(real_mp(j + 2), real_mp(j + 1));
@@ -962,7 +962,7 @@ BOOST_AUTO_TEST_CASE(mpfr_alloc_churn_per_eval)
         "f3 = 83*x3^4 + 89*x0^3 + 97*x1^2 + 101*x2^4 + 103*x0*x1*x3 - 107*x1*x2 + 109;");
     auto slp = SLP(sys_for_slp);
     if (std::getenv("BERTINI_SLP_DUMP")) std::cout << "\n----- SLP -----\n" << slp << "\n---------------\n";
-    slp.precision(prec);
+    slp.Precision(prec);
     const int nvars = static_cast<int>(slp.NumVariables());
     Vec<complex_mp> pt(nvars);
     for (int j = 0; j < nvars; ++j) pt(j) = complex_mp(real_mp(j + 2), real_mp(j + 1));

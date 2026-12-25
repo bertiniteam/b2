@@ -316,6 +316,35 @@ BOOST_AUTO_TEST_CASE(jacobian_overwrites_every_entry_of_a_reused_matrix)
     CheckJacobianOverwritesSentinel(blend, qm, complex_mp(0.25), blend_J);
 }
 
+// Every block reports, through Precision(), the precision of the point it was last evaluated at:
+// each aligns itself to the point (ADR-0057).  The polynomial block used to leave its tag where it
+// was, because only its SLP aligned, so it reported a precision it no longer worked at.
+BOOST_AUTO_TEST_CASE(every_block_reports_the_precision_of_the_point_it_was_evaluated_at)
+{
+    DefaultPrecision(30);
+    Var x = node::Variable::Make("x"), y = node::Variable::Make("y");
+
+    System sys;
+    sys.AddVariableGroup(VariableGroup{x, y});
+    sys.AddFunction(x * x * y);
+    bertini::Mat<complex_mp> M(2, 3);
+    M << complex_mp(2), complex_mp(3),  complex_mp(1),
+         complex_mp(1), complex_mp(-1), complex_mp(4);
+    sys.AddBlock(ProductsOfLinearsBlock(2, std::vector<bertini::Mat<complex_mp>>{M}));
+    sys.AddBlock(LinearFormsBlock(2, M));
+    BOOST_REQUIRE_EQUAL(sys.Blocks().size(), 3u);
+
+    for (unsigned digits : {40u, 25u, 60u})
+    {
+        bertini::Vec<complex_mp> point(2);
+        point << complex_mp(1), complex_mp(1);
+        bertini::Precision(point, digits);
+        sys.Eval(point);
+        for (auto const& block : sys.Blocks())
+            BOOST_CHECK_EQUAL(std::visit([](auto const& b) { return b.Precision(); }, block), digits);
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 } // namespace system_blocks_test_tests

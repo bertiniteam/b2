@@ -159,7 +159,7 @@ def test_tracker_step_diagnostics_accessors(amp_tracker):
         rows.append((
             trk.current_time(),
             trk.current_point(),
-            trk.current_precision(),
+            trk.precision,
             trk.current_stepsize(),
             trk.delta_t(),
             trk.latest_condition_number(),

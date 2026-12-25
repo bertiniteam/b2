@@ -106,12 +106,11 @@ namespace bertini {
         // block's master is precision-faithful.
         void TotalDegreeLinearProduct::SeedLinearCoeffs(System const& s)
         {
-            auto const saved_prec = DefaultPrecision();
+            const ScopedDefaultPrecision at_max_precision(MaxPrecisionAllowed());
             // Only the AMBIENT default matters here: it governs the precision new mp values are
             // BORN at, and this loop is building the block's exact MASTER.  The system's working
             // precision is an evaluation concern and has no business in coefficient generation
             // -- ADR-0057.
-            DefaultPrecision(MaxPrecisionAllowed());
 
             const Eigen::Index n = static_cast<Eigen::Index>(s.NumNaturalVariables());
             linear_coeffs_.clear();
@@ -126,7 +125,6 @@ namespace bertini {
                 linear_coeffs_.push_back(std::move(C));
             }
 
-            DefaultPrecision(saved_prec);
         }
 
 
@@ -140,12 +138,11 @@ namespace bertini {
         // affine group (no projective groups).  Built at MaxPrecisionAllowed.
         void TotalDegreeLinearProduct::BuildBlock(System const& /*s*/)
         {
-            auto const saved_prec = DefaultPrecision();
+            const ScopedDefaultPrecision at_max_precision(MaxPrecisionAllowed());
             // Only the AMBIENT default matters here: it governs the precision new mp values are
             // BORN at, and this loop is building the block's exact MASTER.  The system's working
             // precision is an evaluation concern and has no business in coefficient generation
             // -- ADR-0057.
-            DefaultPrecision(MaxPrecisionAllowed());
 
             const VariableGroup& vars = this->Variables();
             std::map<node::Node const*, Eigen::Index> col_of;
@@ -184,7 +181,6 @@ namespace bertini {
 
             this->AddBlock(blocks::ProductsOfLinearsBlock(static_cast<size_t>(n), std::move(per_function)));
 
-            DefaultPrecision(saved_prec);
         }
 
 

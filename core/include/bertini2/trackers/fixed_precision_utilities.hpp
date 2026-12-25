@@ -27,49 +27,17 @@
 namespace bertini{ namespace tracking {
 namespace fixed{
 
-inline
-void SetPrecision(SampCont<complex_mp> & samples, unsigned prec)
-{
-    for (auto& s : samples)
-        for (unsigned ii=0; ii<s.size(); ii++)
-            s(ii).precision(prec);
-}
+// The endgames' precision hook, for fixed precision: everything is at one precision already, and
+// cannot be changed, so each overload returns that precision and changes nothing.
 
+/// \brief The precision of double times and samples: DoublePrecision.
 inline
-void SetPrecision(TimeCont<complex_mp> & times, unsigned prec)
-{
-    for (auto& t : times)
-        t.precision(prec);
-}
-
-inline
-unsigned MaxPrecision(SampCont<complex_mp> const& samples)
-{
-    unsigned max_precision = 0;
-    for (auto& s : samples)
-        if(Precision(s(0)) > max_precision)
-            max_precision = Precision(s(0));
-    return max_precision;
-}
-
-inline
-unsigned MaxPrecision(TimeCont<complex_mp> const& times)
-{
-    unsigned max_precision = 0;
-    for (auto& t : times)
-        if(Precision(t) > max_precision)
-            max_precision = Precision(t);
-    return max_precision;
-}
-
-
-//does not a thing, because cannot.
-inline
-unsigned EnsureAtUniformPrecision(TimeCont<complex_dbl> const & /*times*/, SampCont<complex_dbl> const & /*derivatives*/)
+unsigned EnsureAtUniformPrecision(TimeCont<complex_dbl> const & /*times*/, SampCont<complex_dbl> const & /*samples*/)
 {
     return DoublePrecision();
 }
 
+/// \brief The precision of double times, samples and derivatives: DoublePrecision.
 inline
 unsigned EnsureAtUniformPrecision(TimeCont<complex_dbl> const & /*times*/, SampCont<complex_dbl> const & /*samples*/, SampCont<complex_dbl> const & /*derivatives*/)
 {
@@ -77,7 +45,7 @@ unsigned EnsureAtUniformPrecision(TimeCont<complex_dbl> const & /*times*/, SampC
 }
 
 
-//changes precision of complex_mp to highest needed precision for the samples.
+/// \brief The precision of the samples, all at one precision: changes nothing.
 inline
 unsigned EnsureAtUniformPrecision(TimeCont<complex_mp> const & /*times*/, SampCont<complex_mp> const & samples)
 {
@@ -85,7 +53,7 @@ unsigned EnsureAtUniformPrecision(TimeCont<complex_mp> const & /*times*/, SampCo
 }
 
 
-//returns max precision of all samples.
+/// \brief The precision of the samples and derivatives, all at one precision: changes nothing.
 inline
 unsigned EnsureAtUniformPrecision(TimeCont<complex_mp> const & /*times*/, SampCont<complex_mp> const & samples, SampCont<complex_mp> const & derivatives)
 {

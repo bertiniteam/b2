@@ -326,11 +326,9 @@ using bertini::RandomMp;
     inline
     void RandomRealAssign(complex & a, unsigned num_digits)
     {
-        auto cached = ThreadPrecision();
-        SetThreadPrecision(num_digits);
+        const ScopedThreadPrecision at_num_digits(num_digits);
         complex temp(RandomMp(real_mp(-1),real_mp(1),num_digits)); // ,0
         a.swap(temp);
-        SetThreadPrecision(cached);
     }
 
     /**
@@ -346,10 +344,8 @@ using bertini::RandomMp;
      */
     inline complex RandomReal(unsigned num_digits)
     {
-        auto cached = ThreadPrecision();
-        SetThreadPrecision(num_digits);
+        const ScopedThreadPrecision at_num_digits(num_digits);
         auto result = complex(RandomMp(real_mp(-1),real_mp(1),num_digits));// ,0
-        SetThreadPrecision(cached);
         return result;
     }
 
@@ -431,8 +427,7 @@ using bertini::RandomMp;
     inline
     void RandomComplexBoundedModulusAssign(complex & a, unsigned num_digits)
     {
-        auto cached = ThreadPrecision();
-        SetThreadPrecision(num_digits);
+        const ScopedThreadPrecision at_num_digits(num_digits);
         a.precision(num_digits);
 
         // draw order is a contract: real first, then imaginary (see rand())
@@ -448,7 +443,6 @@ using bertini::RandomMp;
             m = abs(z);
         }
         a = std::move(z / sqrt(m));
-        SetThreadPrecision(cached);
     }
 
     /// \brief Produce a random complex number whose modulus is pulled toward 1, at the given precision.
@@ -491,8 +485,7 @@ using bertini::RandomMp;
     inline
     void RandomRealBoundedModulusAssign(complex & a, unsigned num_digits)
     {
-        auto cached = ThreadPrecision();
-        SetThreadPrecision(num_digits);
+        const ScopedThreadPrecision at_num_digits(num_digits);
         a.precision(num_digits);
 
         complex z( RandomMp(real_mp(-1),real_mp(1),num_digits) );   // imaginary part 0
@@ -503,7 +496,6 @@ using bertini::RandomMp;
             m = abs(z);
         }
         a = std::move(z / sqrt(m));   // stays real
-        SetThreadPrecision(cached);
     }
 
     /// \brief Produce a random REAL number (imaginary part 0) whose modulus is pulled toward 1, at the given precision.
@@ -519,15 +511,13 @@ using bertini::RandomMp;
     inline
     void rand_assign(complex & a, unsigned num_digits)
     {
-        auto cached = ThreadPrecision();
-        SetThreadPrecision(num_digits);
+        const ScopedThreadPrecision at_num_digits(num_digits);
 
         // draw order is a contract: real first, then imaginary (see rand())
         real_mp const re = RandomMp(num_digits);
         real_mp const im = RandomMp(num_digits);
         complex_mp temp( re, im );
         a = std::move(temp);
-        SetThreadPrecision(cached);
     }
 
     /// \brief Assign a random complex number to a, at the given precision.
@@ -550,8 +540,7 @@ using bertini::RandomMp;
     inline
     void RandomUnitAssign(complex & a, unsigned num_digits)
     {
-        auto cached = ThreadPrecision();
-        SetThreadPrecision(num_digits);
+        const ScopedThreadPrecision at_num_digits(num_digits);
         a.precision(num_digits);
 
         // draw order is a contract: real first, then imaginary (see rand())
@@ -559,7 +548,6 @@ using bertini::RandomMp;
         real_mp const im = RandomMp(num_digits);
         complex temp(re, im);
         a = std::move(temp/abs(temp));   // normalize to modulus 1 (NOT sqrt(abs))
-        SetThreadPrecision(cached);
     }
 
     /// \brief Produce a random unit-modulus complex number, at the given precision.

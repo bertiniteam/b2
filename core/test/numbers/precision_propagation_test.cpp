@@ -218,7 +218,7 @@ BOOST_AUTO_TEST_CASE(stepping_config_max_step_size_no_stale_precision)
 // precision from the ambient DefaultPrecision() when the program is lazily compiled, while
 // the owning System keeps whatever it was told, so the two diverge the moment anything
 // moves the ambient default (an AMP tracker or endgame does, routinely).  Both
-// System::precision() and StraightLineProgram::precision() short-circuit when handed the
+// System::precision() and StraightLineProgram::Precision() short-circuit when handed the
 // value they already hold, so neither could repair the divergence: the System was wedged.
 
     /// f(x,y) = x^2 - y, whose Jacobian [2x, -1] is exact at any precision.

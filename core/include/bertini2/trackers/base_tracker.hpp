@@ -321,6 +321,10 @@ namespace bertini{
                 if (start_point.size()!=static_cast<Eigen::Index>(GetSystem().NumVariables()))
                     throw InvalidArgument("start point size must match the number of variables in the system to be tracked");
 
+                // The track changes this thread's precision as it goes (an adaptive tracker escalates);
+                // the caller gets it back as it was, however the track ends (#119).
+                const ScopedThreadPrecision restore_thread_precision;
+
                 // whatever route the settings were set by, they take effect here
                 SyncSettings();
 
@@ -842,7 +846,7 @@ namespace bertini{
                 if (end_size > scale)
                     scale = end_size;
                 using std::pow;
-                return left_after_step <= scale * pow(BaseRealT(10), TimeSafetyDigits - static_cast<int>(CurrentPrecision()));
+                return left_after_step <= scale * pow(BaseRealT(10), TimeSafetyDigits - static_cast<int>(Precision()));
             }
 
 
@@ -1116,8 +1120,8 @@ namespace bertini{
             }
 
 
-            /// \brief Get the current working precision of the tracker.
-            virtual unsigned CurrentPrecision() const = 0;
+            /// \brief Get the working precision of the tracker, in digits.
+            virtual unsigned Precision() const = 0;
         };
 
 

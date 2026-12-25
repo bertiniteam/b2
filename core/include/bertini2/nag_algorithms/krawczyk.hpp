@@ -228,17 +228,6 @@ bool AllFinite(Vec<IntervalT> const& box)
     return true;
 }
 
-/// \brief The largest precision among the entries of \p values.
-/// \param values intervals or points, at least one.
-template <typename NumT>
-unsigned LargestPrecision(Vec<NumT> const& values)
-{
-    unsigned digits = Precision(values(0));
-    for (Eigen::Index ii = 1; ii < values.size(); ++ii)
-        digits = std::max(digits, Precision(values(ii)));
-    return digits;
-}
-
 /// \brief A result that says nothing was proved and nothing was evaluated.
 template <typename IntervalT>
 KrawczykResult<IntervalT> NothingEvaluated()
@@ -266,7 +255,7 @@ bool MeetsBranchCut(System const& S, Vec<IntervalT> const& box, unsigned digits)
     for (Eigen::Index ii = 0; ii < n; ++ii)
     {
         box_at_digits(ii) = box(ii);
-        Precision(box_at_digits(ii), digits);
+        WorkingPrecision(box_at_digits(ii), digits);   // the box as given, computed with at digits
     }
     Mat<IntervalT> J_over_box(n, n);
     S.template SetAndReset<IntervalT>(box_at_digits);
@@ -301,18 +290,18 @@ KrawczykResult<IntervalT> Evaluate(System const& S,
     // One precision for the whole test: the largest among the box and the center.  The system
     // takes its precision from the first coordinate of what it is handed, so both are handed over
     // with every coordinate at that precision.  Setting an interval's precision rounds nothing.
-    const unsigned digits = std::max(LargestPrecision(box), LargestPrecision(center));
+    const unsigned digits = std::max(MaxPrecision(box), MaxPrecision(center));
     if constexpr (IsVariablePrecision<IntervalT>::value)
-        SetThreadPrecision(digits);     // for every number made below; the entry point puts the caller's back
+        ThreadPrecision(digits);     // for every number made below; the entry point puts the caller's back
 
     Vec<IntervalT> box_at_digits(n);
     Vec<IntervalT> center_box(n);     // the center as a box that is one point
     for (Eigen::Index ii = 0; ii < n; ++ii)
     {
         box_at_digits(ii) = box(ii);
-        Precision(box_at_digits(ii), digits);
+        WorkingPrecision(box_at_digits(ii), digits);   // the box as given, computed with at digits
         center_box(ii) = IntervalT(center(ii));
-        Precision(center_box(ii), digits);
+        WorkingPrecision(center_box(ii), digits);
     }
 
     // The enclosure of F at the center is the rounding of that evaluation and nothing else.
@@ -460,7 +449,7 @@ KrawczykResult<IntervalT> Krawczyk(System const& S,
 {
     // A test of a box is a question, and leaves the thread's precision as it found it.  The test
     // works at the precision of the box, and sets the thread's precision to it below.
-    const scoped_thread_precision restore_precision_on_exit(ThreadPrecision());
+    const ScopedThreadPrecision restore_precision_on_exit;
 
     krawczyk_detail::RequireCertifiableSystem(S, box.size());
     krawczyk_detail::RequireEvaluableSystem<IntervalT>(S);
@@ -528,7 +517,7 @@ KrawczykResult<IntervalT> Krawczyk(System const& S, Vec<IntervalT> const& box)
 
     // A test of a box is a question, and leaves the thread's precision as it found it.  The test
     // works at the precision of the box, and sets the thread's precision to it below.
-    const scoped_thread_precision restore_precision_on_exit(ThreadPrecision());
+    const ScopedThreadPrecision restore_precision_on_exit;
 
     krawczyk_detail::RequireCertifiableSystem(S, box.size());
     krawczyk_detail::RequireEvaluableSystem<IntervalT>(S);
@@ -537,9 +526,9 @@ KrawczykResult<IntervalT> Krawczyk(System const& S, Vec<IntervalT> const& box)
     if (!krawczyk_detail::AllFinite(box))
         return krawczyk_detail::NothingEvaluated<IntervalT>();
 
-    const unsigned digits = krawczyk_detail::LargestPrecision(box);
+    const unsigned digits = MaxPrecision(box);
     if constexpr (IsVariablePrecision<IntervalT>::value)
-        SetThreadPrecision(digits);
+        ThreadPrecision(digits);
 
     // The exact midpoint is the center, and it is in the box.  The point the Jacobian is inverted
     // at is the midpoint at the working precision: the system takes its precision from the point,
@@ -600,7 +589,7 @@ says only that double precision did not decide: the multiprecision test of the s
 */
 inline KrawczykResult<complex_iv_mp> KrawczykInDouble(System const& S, Vec<complex_iv_mp> const& box)
 {
-    const scoped_thread_precision restore_precision_on_exit(ThreadPrecision());
+    const ScopedThreadPrecision restore_precision_on_exit;
 
     krawczyk_detail::RequireCertifiableSystem(S, box.size());
     KrawczykResult<complex_iv_mp> result = krawczyk_detail::NothingEvaluated<complex_iv_mp>();
@@ -608,8 +597,8 @@ inline KrawczykResult<complex_iv_mp> KrawczykInDouble(System const& S, Vec<compl
     if (!krawczyk_detail::AllFinite(box) || S.HasTranscendentalOperation())
         return result;
 
-    const unsigned digits = krawczyk_detail::LargestPrecision(box);
-    SetThreadPrecision(digits);
+    const unsigned digits = MaxPrecision(box);
+    ThreadPrecision(digits);
 
     Vec<complex_iv_dbl> box_in_double(n);
     for (Eigen::Index ii = 0; ii < n; ++ii)

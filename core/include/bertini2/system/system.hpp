@@ -948,7 +948,7 @@ namespace bertini {
             // block's SLP takes its memory precision from the ambient DefaultPrecision() at
             // lazy compile time while the System keeps whatever it was told, and once those
             // diverge, System::precision(n) cannot repair it -- both it and
-            // StraightLineProgram::precision(n) short-circuit when handed the value they
+            // StraightLineProgram::Precision(n) short-circuit when handed the value they
             // already hold.  See the SLP-side note in SetVariableValues.
             //
             // Deliberately NOT behind BERTINI_DISABLE_PRECISION_CHECKS: this is required
@@ -1493,6 +1493,8 @@ namespace bertini {
         /**
         \brief Dehomogenize a point, using the variable grouping / structure of the system.
 
+        The result is at the precision that contains the point (its largest), whatever the thread's.
+
         \tparam T the number-type for return.  Probably complex_dbl=std::complex<double>, or complex_mp=bertini::complex_mp.
 
         \throws std::runtime_error, if there is a mismatch between the number of variables in the input point, and the total number of var
@@ -1513,6 +1515,16 @@ namespace bertini {
                 if (!have_ordering_)
                     ConstructOrdering();
 
+                // The dehomogenized point is at the precision that contains the point, never the
+                // thread's: each coordinate is made, and divided, at the thread's precision, so a
+                // point that ended in double would otherwise come back at whatever precision the
+                // thread had (#656).
+                if constexpr (IsVariablePrecision<T>::value)
+                    if (x.size() > 0)
+                    {
+                        const ScopedThreadPrecision at_the_point(MaxPrecision(x));
+                        return DehomogenizePointFIFO(x);
+                    }
                 return DehomogenizePointFIFO(x);
             }
 
@@ -2725,9 +2737,13 @@ namespace bertini {
                 using bertini::Precision;
                 // the working precision IS the staged point's -- derived, not stored (ADR-0057).
                 // The staged point of the result's own type: an interval result follows the staged
-                // interval point (setting an interval's precision does not round it).
+                // interval point, and only its working precision is set (an enclosure is not rounded).
                 auto const& staged = std::get<Vec<Scalar> >(current_variable_values_);
-                Precision(result, staged.size() ? Precision(staged) : DefaultPrecision());
+                const unsigned digits = staged.size() ? Precision(staged) : DefaultPrecision();
+                if constexpr (IsInterval<Scalar>::value)
+                    WorkingPrecision(result, digits);
+                else
+                    Precision(result, digits);
             }
         }
 
@@ -2748,7 +2764,7 @@ namespace bertini {
             {
                 using bertini::Precision;
                 auto const& staged = std::get<Vec<T> >(current_variable_values_);
-                const scoped_thread_precision working_precision(staged.size() ? Precision(staged) : ThreadPrecision());
+                const ScopedThreadPrecision working_precision(staged.size() ? Precision(staged) : ThreadPrecision());
                 work();
             }
         }

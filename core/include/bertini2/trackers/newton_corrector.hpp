@@ -78,32 +78,32 @@ namespace bertini{
 
 
                 /**
-                 \brief Change the precision of the predictor variables and reassign the Butcher table variables.
+                 \brief Set the working precision, rounding every temporary to it.
 
                  \param new_precision The new precision.
 
                  */
-                void ChangePrecision(unsigned new_precision)
+                void Precision(unsigned new_precision)
                 {
-                    Precision(std::get< Vec<complex_mp> >(f_temp_), new_precision);
-                    Precision(std::get< Vec<complex_mp> >(step_temp_), new_precision);
-                    Precision(std::get< Mat<complex_mp> >(J_temp_), new_precision);
+                    bertini::Precision(std::get< Vec<complex_mp> >(f_temp_), new_precision);
+                    bertini::Precision(std::get< Vec<complex_mp> >(step_temp_), new_precision);
+                    bertini::Precision(std::get< Mat<complex_mp> >(J_temp_), new_precision);
                     // the probe is re-derived from the stored copy, never rounded in place: a drop
                     // in precision would otherwise destroy digits that a later rise cannot restore
                     {
                         auto& probe = std::get< Vec<complex_mp> >(rand_temp_);
                         probe = probe_as_drawn_;
-                        Precision(probe, new_precision);
+                        bertini::Precision(probe, new_precision);
                     }
-                    Precision(std::get< Vec<complex_mp> >(solve_temp_), new_precision);
-                    std::get< linalg::PartialPivLU<complex_mp> >(LU_).ChangePrecision(new_precision);
+                    bertini::Precision(std::get< Vec<complex_mp> >(solve_temp_), new_precision);
+                    std::get< linalg::PartialPivLU<complex_mp> >(LU_).Precision(new_precision);
 
                     current_precision_ = new_precision;
                 }
 
 
                 /// \brief Get the corrector's current working precision.
-                unsigned precision() const
+                unsigned Precision() const
                 {
                     return current_precision_;
                 }

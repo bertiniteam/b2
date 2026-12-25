@@ -38,10 +38,18 @@ Each value carries a working precision in decimal digits, converted to bits exac
 converts them.  An operation runs at the larger of its operands' precisions and its result carries
 that precision; the in-place forms (`AddInPlace(out, a, b)`, ...) follow the same rule, so `AddInPlace(c, a, b)`
 and `c = a + b` give the same value at the same precision.  An integer, `mpz_int` or `mpq_rational`
-operand carries no precision of its own.  Changing a value's precision changes how later operations
-round; it does not round the value, which stays exactly as it was.  A stored precision of 0 means
-the thread's precision at the time of use (`ThreadPrecision()`), which is what makes zero-filled
-memory a valid value: an exact zero at the current precision.
+operand carries no precision of its own.
+
+A ball has no precision of its own: its midpoint carries as many bits as it needs.  The working
+precision is the precision of the arithmetic done with it, and two operations set it (#119):
+- `Precision(x, n)` (and `x.precision(n)`) rounds the ball outward to n digits, so that the new
+  ball contains the old, and sets the working precision: what setting a number's precision does.
+- `WorkingPrecision(x, n)` (and `x.working_precision(n)`) sets the working precision only; the
+  ball stays exactly as it was.  A holder of exact coefficients uses it to keep its interval copy
+  exact at every working precision (#567).
+Both refuse 0 digits.  A stored precision of 0 is still read as the thread's precision at the time
+of use (`ThreadPrecision()`): that is what makes zero-filled memory (a numpy array's new slots) a
+valid value, an exact zero at the current precision.
 
 **Construction from other types is explicit.**  Points (integers, `double`, `real_mp`,
 `complex_mp`) are held exactly; rationals and decimal strings are enclosed.  Nothing converts an
@@ -367,8 +375,24 @@ public:
     /// \brief The working precision in digits.
     unsigned precision() const { return interval_detail::ResolveDigits(digits_); }
 
-    /// \brief Set the working precision in digits; the value is unchanged (0: the thread's, at time of use).
-    void precision(unsigned digits) { digits_ = digits; }
+    /// \brief Set the working precision in digits, rounding the ball outward to it: the new ball contains the old.
+    /// \throws InvalidArgument for 0 digits.
+    void precision(unsigned digits)
+    {
+        working_precision(digits);
+        const slong b = interval_detail::Bits(digits);
+        if (arb_bits(value_) > b)
+            arb_set_round(value_, value_, b);
+    }
+
+    /// \brief Set the working precision in digits, leaving the ball exactly as it is.
+    /// \throws InvalidArgument for 0 digits.
+    void working_precision(unsigned digits)
+    {
+        if (digits == 0)
+            throw InvalidArgument("the precision of an interval is a positive number of digits");
+        digits_ = digits;
+    }
 
     /// \brief The working precision in bits, as FLINT is given it.
     slong bits() const { return interval_detail::Bits(digits_); }
@@ -549,8 +573,24 @@ public:
     /// \brief The working precision in digits.
     unsigned precision() const { return interval_detail::ResolveDigits(digits_); }
 
-    /// \brief Set the working precision in digits; the value is unchanged (0: the thread's, at time of use).
-    void precision(unsigned digits) { digits_ = digits; }
+    /// \brief Set the working precision in digits, rounding the box outward to it: the new box contains the old.
+    /// \throws InvalidArgument for 0 digits.
+    void precision(unsigned digits)
+    {
+        working_precision(digits);
+        const slong b = interval_detail::Bits(digits);
+        if (acb_bits(value_) > b)
+            acb_set_round(value_, value_, b);
+    }
+
+    /// \brief Set the working precision in digits, leaving the box exactly as it is.
+    /// \throws InvalidArgument for 0 digits.
+    void working_precision(unsigned digits)
+    {
+        if (digits == 0)
+            throw InvalidArgument("the precision of an interval is a positive number of digits");
+        digits_ = digits;
+    }
 
     /// \brief The working precision in bits, as FLINT is given it.
     slong bits() const { return interval_detail::Bits(digits_); }
@@ -566,7 +606,7 @@ public:
     {
         real_iv_mp result;
         arb_set(result.arb(), acb_realref(value_));
-        result.precision(digits_);
+        result.working_precision(precision());
         return result;
     }
 
@@ -575,7 +615,7 @@ public:
     {
         real_iv_mp result;
         arb_set(result.arb(), acb_imagref(value_));
-        result.precision(digits_);
+        result.working_precision(precision());
         return result;
     }
 
@@ -637,12 +677,20 @@ private:
 
 /// \brief The working precision of a real interval, in digits.
 inline unsigned Precision(real_iv_mp const& x) { return x.precision(); }
-/// \brief Set the working precision of a real interval, in digits; the value is unchanged.
+/// \brief Set the working precision of a real interval, in digits, rounding it outward.
 inline void Precision(real_iv_mp& x, unsigned digits) { x.precision(digits); }
+/// \brief Set the working precision of a real interval, in digits, leaving the ball as it is.
+inline void WorkingPrecision(real_iv_mp& x, unsigned digits) { x.working_precision(digits); }
+/// \brief A copy of a real interval at a precision, rounded outward; the original is unchanged.
+inline real_iv_mp AtPrecision(real_iv_mp x, unsigned digits) { x.precision(digits); return x; }
 /// \brief The working precision of a complex interval, in digits.
 inline unsigned Precision(complex_iv_mp const& x) { return x.precision(); }
-/// \brief Set the working precision of a complex interval, in digits; the value is unchanged.
+/// \brief Set the working precision of a complex interval, in digits, rounding it outward.
 inline void Precision(complex_iv_mp& x, unsigned digits) { x.precision(digits); }
+/// \brief Set the working precision of a complex interval, in digits, leaving the box as it is.
+inline void WorkingPrecision(complex_iv_mp& x, unsigned digits) { x.working_precision(digits); }
+/// \brief A copy of a complex interval at a precision, rounded outward; the original is unchanged.
+inline complex_iv_mp AtPrecision(complex_iv_mp x, unsigned digits) { x.precision(digits); return x; }
 
 /// \brief Exchange two real intervals.
 inline void swap(real_iv_mp& a, real_iv_mp& b) noexcept { a.swap(b); }
@@ -657,7 +705,7 @@ inline void AddInPlace(real_iv_mp& out, real_iv_mp const& a, real_iv_mp const& b
 {
     const unsigned digits = std::max(a.precision(), b.precision());
     arb_add(out.arb(), a.arb(), b.arb(), interval_detail::Bits(digits));
-    out.precision(digits);
+    out.working_precision(digits);
 }
 
 /// \brief out = a - b.
@@ -665,7 +713,7 @@ inline void SubtractInPlace(real_iv_mp& out, real_iv_mp const& a, real_iv_mp con
 {
     const unsigned digits = std::max(a.precision(), b.precision());
     arb_sub(out.arb(), a.arb(), b.arb(), interval_detail::Bits(digits));
-    out.precision(digits);
+    out.working_precision(digits);
 }
 
 /// \brief out = a * b.
@@ -673,7 +721,7 @@ inline void MultiplyInPlace(real_iv_mp& out, real_iv_mp const& a, real_iv_mp con
 {
     const unsigned digits = std::max(a.precision(), b.precision());
     arb_mul(out.arb(), a.arb(), b.arb(), interval_detail::Bits(digits));
-    out.precision(digits);
+    out.working_precision(digits);
 }
 
 /// \brief out = a / b; not finite when b contains zero.
@@ -681,14 +729,14 @@ inline void DivideInPlace(real_iv_mp& out, real_iv_mp const& a, real_iv_mp const
 {
     const unsigned digits = std::max(a.precision(), b.precision());
     arb_div(out.arb(), a.arb(), b.arb(), interval_detail::Bits(digits));
-    out.precision(digits);
+    out.working_precision(digits);
 }
 
 /// \brief out = -a, exactly.
 inline void NegateInPlace(real_iv_mp& out, real_iv_mp const& a)
 {
     arb_neg(out.arb(), a.arb());
-    out.precision(a.precision());
+    out.working_precision(a.precision());
 }
 
 /// \brief out = a + b.
@@ -696,7 +744,7 @@ inline void AddInPlace(complex_iv_mp& out, complex_iv_mp const& a, complex_iv_mp
 {
     const unsigned digits = std::max(a.precision(), b.precision());
     acb_add(out.acb(), a.acb(), b.acb(), interval_detail::Bits(digits));
-    out.precision(digits);
+    out.working_precision(digits);
 }
 
 /// \brief out = a - b.
@@ -704,7 +752,7 @@ inline void SubtractInPlace(complex_iv_mp& out, complex_iv_mp const& a, complex_
 {
     const unsigned digits = std::max(a.precision(), b.precision());
     acb_sub(out.acb(), a.acb(), b.acb(), interval_detail::Bits(digits));
-    out.precision(digits);
+    out.working_precision(digits);
 }
 
 /// \brief out = a * b.
@@ -712,7 +760,7 @@ inline void MultiplyInPlace(complex_iv_mp& out, complex_iv_mp const& a, complex_
 {
     const unsigned digits = std::max(a.precision(), b.precision());
     acb_mul(out.acb(), a.acb(), b.acb(), interval_detail::Bits(digits));
-    out.precision(digits);
+    out.working_precision(digits);
 }
 
 /// \brief out = a / b; not finite when b contains zero.
@@ -720,14 +768,14 @@ inline void DivideInPlace(complex_iv_mp& out, complex_iv_mp const& a, complex_iv
 {
     const unsigned digits = std::max(a.precision(), b.precision());
     acb_div(out.acb(), a.acb(), b.acb(), interval_detail::Bits(digits));
-    out.precision(digits);
+    out.working_precision(digits);
 }
 
 /// \brief out = -a, exactly.
 inline void NegateInPlace(complex_iv_mp& out, complex_iv_mp const& a)
 {
     acb_neg(out.acb(), a.acb());
-    out.precision(a.precision());
+    out.working_precision(a.precision());
 }
 
 /// \brief out = a + b, with a real interval.
@@ -735,7 +783,7 @@ inline void AddInPlace(complex_iv_mp& out, complex_iv_mp const& a, real_iv_mp co
 {
     const unsigned digits = std::max(a.precision(), b.precision());
     acb_add_arb(out.acb(), a.acb(), b.arb(), interval_detail::Bits(digits));
-    out.precision(digits);
+    out.working_precision(digits);
 }
 
 /// \brief out = a + b, with a real interval.
@@ -746,7 +794,7 @@ inline void SubtractInPlace(complex_iv_mp& out, complex_iv_mp const& a, real_iv_
 {
     const unsigned digits = std::max(a.precision(), b.precision());
     acb_sub_arb(out.acb(), a.acb(), b.arb(), interval_detail::Bits(digits));
-    out.precision(digits);
+    out.working_precision(digits);
 }
 
 /// \brief out = a - b, with a real interval: -(b - a), the negation exact.
@@ -761,7 +809,7 @@ inline void MultiplyInPlace(complex_iv_mp& out, complex_iv_mp const& a, real_iv_
 {
     const unsigned digits = std::max(a.precision(), b.precision());
     acb_mul_arb(out.acb(), a.acb(), b.arb(), interval_detail::Bits(digits));
-    out.precision(digits);
+    out.working_precision(digits);
 }
 
 /// \brief out = a * b, with a real interval.
@@ -772,7 +820,7 @@ inline void DivideInPlace(complex_iv_mp& out, complex_iv_mp const& a, real_iv_mp
 {
     const unsigned digits = std::max(a.precision(), b.precision());
     acb_div_arb(out.acb(), a.acb(), b.arb(), interval_detail::Bits(digits));
-    out.precision(digits);
+    out.working_precision(digits);
 }
 
 /// \brief out = a / b, with a real interval numerator; not finite when b contains zero.
@@ -844,7 +892,7 @@ namespace interval_detail {
     IntervalT Lift(S const& s, unsigned digits)
     {
         IntervalT result(s);
-        result.precision(digits);
+        result.working_precision(digits);
         return result;
     }
 
@@ -908,25 +956,25 @@ using std::atan;
 using std::abs;
 
 /// \brief Square root; for a real ball reaching below zero, not finite.
-inline real_iv_mp sqrt(real_iv_mp const& x) { real_iv_mp r; arb_sqrt(r.arb(), x.arb(), x.bits()); r.precision(x.precision()); return r; }
+inline real_iv_mp sqrt(real_iv_mp const& x) { real_iv_mp r; arb_sqrt(r.arb(), x.arb(), x.bits()); r.working_precision(x.precision()); return r; }
 /// \brief Exponential.
-inline real_iv_mp exp(real_iv_mp const& x) { real_iv_mp r; arb_exp(r.arb(), x.arb(), x.bits()); r.precision(x.precision()); return r; }
+inline real_iv_mp exp(real_iv_mp const& x) { real_iv_mp r; arb_exp(r.arb(), x.arb(), x.bits()); r.working_precision(x.precision()); return r; }
 /// \brief Natural logarithm; for a real ball reaching zero or below, not finite.
-inline real_iv_mp log(real_iv_mp const& x) { real_iv_mp r; arb_log(r.arb(), x.arb(), x.bits()); r.precision(x.precision()); return r; }
+inline real_iv_mp log(real_iv_mp const& x) { real_iv_mp r; arb_log(r.arb(), x.arb(), x.bits()); r.working_precision(x.precision()); return r; }
 /// \brief Sine.
-inline real_iv_mp sin(real_iv_mp const& x) { real_iv_mp r; arb_sin(r.arb(), x.arb(), x.bits()); r.precision(x.precision()); return r; }
+inline real_iv_mp sin(real_iv_mp const& x) { real_iv_mp r; arb_sin(r.arb(), x.arb(), x.bits()); r.working_precision(x.precision()); return r; }
 /// \brief Cosine.
-inline real_iv_mp cos(real_iv_mp const& x) { real_iv_mp r; arb_cos(r.arb(), x.arb(), x.bits()); r.precision(x.precision()); return r; }
+inline real_iv_mp cos(real_iv_mp const& x) { real_iv_mp r; arb_cos(r.arb(), x.arb(), x.bits()); r.working_precision(x.precision()); return r; }
 /// \brief Tangent; not finite across a pole.
-inline real_iv_mp tan(real_iv_mp const& x) { real_iv_mp r; arb_tan(r.arb(), x.arb(), x.bits()); r.precision(x.precision()); return r; }
+inline real_iv_mp tan(real_iv_mp const& x) { real_iv_mp r; arb_tan(r.arb(), x.arb(), x.bits()); r.working_precision(x.precision()); return r; }
 /// \brief Arcsine; not finite for a ball reaching outside [-1, 1].
-inline real_iv_mp asin(real_iv_mp const& x) { real_iv_mp r; arb_asin(r.arb(), x.arb(), x.bits()); r.precision(x.precision()); return r; }
+inline real_iv_mp asin(real_iv_mp const& x) { real_iv_mp r; arb_asin(r.arb(), x.arb(), x.bits()); r.working_precision(x.precision()); return r; }
 /// \brief Arccosine; not finite for a ball reaching outside [-1, 1].
-inline real_iv_mp acos(real_iv_mp const& x) { real_iv_mp r; arb_acos(r.arb(), x.arb(), x.bits()); r.precision(x.precision()); return r; }
+inline real_iv_mp acos(real_iv_mp const& x) { real_iv_mp r; arb_acos(r.arb(), x.arb(), x.bits()); r.working_precision(x.precision()); return r; }
 /// \brief Arctangent.
-inline real_iv_mp atan(real_iv_mp const& x) { real_iv_mp r; arb_atan(r.arb(), x.arb(), x.bits()); r.precision(x.precision()); return r; }
+inline real_iv_mp atan(real_iv_mp const& x) { real_iv_mp r; arb_atan(r.arb(), x.arb(), x.bits()); r.working_precision(x.precision()); return r; }
 /// \brief Absolute value, exact.
-inline real_iv_mp abs(real_iv_mp const& x) { real_iv_mp r; arb_abs(r.arb(), x.arb()); r.precision(x.precision()); return r; }
+inline real_iv_mp abs(real_iv_mp const& x) { real_iv_mp r; arb_abs(r.arb(), x.arb()); r.working_precision(x.precision()); return r; }
 
 /// \brief x to a real interval power, at the larger precision.
 inline real_iv_mp pow(real_iv_mp const& x, real_iv_mp const& y)
@@ -934,7 +982,7 @@ inline real_iv_mp pow(real_iv_mp const& x, real_iv_mp const& y)
     const unsigned digits = std::max(x.precision(), y.precision());
     real_iv_mp r;
     arb_pow(r.arb(), x.arb(), y.arb(), interval_detail::Bits(digits));
-    r.precision(digits);
+    r.working_precision(digits);
     return r;
 }
 
@@ -945,28 +993,28 @@ real_iv_mp pow(real_iv_mp const& x, I n)
     interval_detail::ScopedFmpz e(n);
     real_iv_mp r;
     arb_pow_fmpz(r.arb(), x.arb(), e.value, x.bits());
-    r.precision(x.precision());
+    r.working_precision(x.precision());
     return r;
 }
 
 /// \brief Square root, principal branch; a box across the negative real axis comes back wide or not finite.
-inline complex_iv_mp sqrt(complex_iv_mp const& x) { complex_iv_mp r; acb_sqrt(r.acb(), x.acb(), x.bits()); r.precision(x.precision()); return r; }
+inline complex_iv_mp sqrt(complex_iv_mp const& x) { complex_iv_mp r; acb_sqrt(r.acb(), x.acb(), x.bits()); r.working_precision(x.precision()); return r; }
 /// \brief Exponential.
-inline complex_iv_mp exp(complex_iv_mp const& x) { complex_iv_mp r; acb_exp(r.acb(), x.acb(), x.bits()); r.precision(x.precision()); return r; }
+inline complex_iv_mp exp(complex_iv_mp const& x) { complex_iv_mp r; acb_exp(r.acb(), x.acb(), x.bits()); r.working_precision(x.precision()); return r; }
 /// \brief Natural logarithm, principal branch; a box across the negative real axis comes back wide or not finite.
-inline complex_iv_mp log(complex_iv_mp const& x) { complex_iv_mp r; acb_log(r.acb(), x.acb(), x.bits()); r.precision(x.precision()); return r; }
+inline complex_iv_mp log(complex_iv_mp const& x) { complex_iv_mp r; acb_log(r.acb(), x.acb(), x.bits()); r.working_precision(x.precision()); return r; }
 /// \brief Sine.
-inline complex_iv_mp sin(complex_iv_mp const& x) { complex_iv_mp r; acb_sin(r.acb(), x.acb(), x.bits()); r.precision(x.precision()); return r; }
+inline complex_iv_mp sin(complex_iv_mp const& x) { complex_iv_mp r; acb_sin(r.acb(), x.acb(), x.bits()); r.working_precision(x.precision()); return r; }
 /// \brief Cosine.
-inline complex_iv_mp cos(complex_iv_mp const& x) { complex_iv_mp r; acb_cos(r.acb(), x.acb(), x.bits()); r.precision(x.precision()); return r; }
+inline complex_iv_mp cos(complex_iv_mp const& x) { complex_iv_mp r; acb_cos(r.acb(), x.acb(), x.bits()); r.working_precision(x.precision()); return r; }
 /// \brief Tangent.
-inline complex_iv_mp tan(complex_iv_mp const& x) { complex_iv_mp r; acb_tan(r.acb(), x.acb(), x.bits()); r.precision(x.precision()); return r; }
+inline complex_iv_mp tan(complex_iv_mp const& x) { complex_iv_mp r; acb_tan(r.acb(), x.acb(), x.bits()); r.working_precision(x.precision()); return r; }
 /// \brief Arcsine, principal branch.
-inline complex_iv_mp asin(complex_iv_mp const& x) { complex_iv_mp r; acb_asin(r.acb(), x.acb(), x.bits()); r.precision(x.precision()); return r; }
+inline complex_iv_mp asin(complex_iv_mp const& x) { complex_iv_mp r; acb_asin(r.acb(), x.acb(), x.bits()); r.working_precision(x.precision()); return r; }
 /// \brief Arccosine, principal branch.
-inline complex_iv_mp acos(complex_iv_mp const& x) { complex_iv_mp r; acb_acos(r.acb(), x.acb(), x.bits()); r.precision(x.precision()); return r; }
+inline complex_iv_mp acos(complex_iv_mp const& x) { complex_iv_mp r; acb_acos(r.acb(), x.acb(), x.bits()); r.working_precision(x.precision()); return r; }
 /// \brief Arctangent, principal branch.
-inline complex_iv_mp atan(complex_iv_mp const& x) { complex_iv_mp r; acb_atan(r.acb(), x.acb(), x.bits()); r.precision(x.precision()); return r; }
+inline complex_iv_mp atan(complex_iv_mp const& x) { complex_iv_mp r; acb_atan(r.acb(), x.acb(), x.bits()); r.working_precision(x.precision()); return r; }
 
 /// \brief x to a complex interval power, principal branch, at the larger precision.
 inline complex_iv_mp pow(complex_iv_mp const& x, complex_iv_mp const& y)
@@ -974,7 +1022,7 @@ inline complex_iv_mp pow(complex_iv_mp const& x, complex_iv_mp const& y)
     const unsigned digits = std::max(x.precision(), y.precision());
     complex_iv_mp r;
     acb_pow(r.acb(), x.acb(), y.acb(), interval_detail::Bits(digits));
-    r.precision(digits);
+    r.working_precision(digits);
     return r;
 }
 
@@ -984,7 +1032,7 @@ inline complex_iv_mp pow(complex_iv_mp const& x, real_iv_mp const& y)
     const unsigned digits = std::max(x.precision(), y.precision());
     complex_iv_mp r;
     acb_pow_arb(r.acb(), x.acb(), y.arb(), interval_detail::Bits(digits));
-    r.precision(digits);
+    r.working_precision(digits);
     return r;
 }
 
@@ -995,7 +1043,7 @@ complex_iv_mp pow(complex_iv_mp const& x, I n)
     interval_detail::ScopedFmpz e(n);
     complex_iv_mp r;
     acb_pow_fmpz(r.acb(), x.acb(), e.value, x.bits());
-    r.precision(x.precision());
+    r.working_precision(x.precision());
     return r;
 }
 
@@ -1004,9 +1052,9 @@ inline real_iv_mp real(complex_iv_mp const& z) { return z.real(); }
 /// \brief The imaginary part, exactly.
 inline real_iv_mp imag(complex_iv_mp const& z) { return z.imag(); }
 /// \brief The complex conjugate, exactly.
-inline complex_iv_mp conj(complex_iv_mp const& z) { complex_iv_mp r; acb_conj(r.acb(), z.acb()); r.precision(z.precision()); return r; }
+inline complex_iv_mp conj(complex_iv_mp const& z) { complex_iv_mp r; acb_conj(r.acb(), z.acb()); r.working_precision(z.precision()); return r; }
 /// \brief The modulus, a real interval.
-inline real_iv_mp abs(complex_iv_mp const& z) { real_iv_mp r; acb_abs(r.arb(), z.acb(), z.bits()); r.precision(z.precision()); return r; }
+inline real_iv_mp abs(complex_iv_mp const& z) { real_iv_mp r; acb_abs(r.arb(), z.acb(), z.bits()); r.working_precision(z.precision()); return r; }
 
 /**
 \brief The squared modulus, re^2 + im^2, by Arb's squaring (tighter than a product of a ball with itself).
@@ -1021,7 +1069,7 @@ inline real_iv_mp norm(complex_iv_mp const& z)
     arb_sqr(im_sq.arb(), acb_imagref(z.acb()), z.bits());
     real_iv_mp r;
     arb_add(r.arb(), re_sq.arb(), im_sq.arb(), z.bits());
-    r.precision(z.precision());
+    r.working_precision(z.precision());
     return r;
 }
 
@@ -1029,7 +1077,7 @@ inline real_iv_mp norm(complex_iv_mp const& z)
 inline real_iv_mp PiInterval(unsigned digits = 0)
 {
     real_iv_mp r;
-    r.precision(interval_detail::ResolveDigits(digits));
+    r.working_precision(interval_detail::ResolveDigits(digits));
     arb_const_pi(r.arb(), r.bits());
     return r;
 }
@@ -1038,7 +1086,7 @@ inline real_iv_mp PiInterval(unsigned digits = 0)
 inline real_iv_mp EInterval(unsigned digits = 0)
 {
     real_iv_mp r;
-    r.precision(interval_detail::ResolveDigits(digits));
+    r.working_precision(interval_detail::ResolveDigits(digits));
     arb_const_e(r.arb(), r.bits());
     return r;
 }
@@ -1419,7 +1467,7 @@ inline Mat<complex_iv_mp> MatrixProduct(Mat<complex_iv_mp> const& A, Mat<complex
         for (Eigen::Index jj = 0; jj < result.cols(); ++jj)
         {
             acb_swap(result(ii, jj).acb(), acb_mat_entry(product.value, ii, jj));
-            result(ii, jj).precision(digits);
+            result(ii, jj).working_precision(digits);
         }
     return result;
 }

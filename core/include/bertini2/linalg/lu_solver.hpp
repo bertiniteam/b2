@@ -33,9 +33,9 @@
  search) and mpc_div (12 per call, for the pivots' reciprocals); so are the multiprecision
  temporaries of LUPartialPivotDecompositionSuccessful (about 16 per diagonal entry).  The only
  allocations left are when the size, the precision or the thread precision changes.  It owns its
- workspace across calls and exposes a ChangePrecision() so the owner (a Newton corrector /
+ workspace across calls and exposes a Precision(n) setter so the owner (a Newton corrector /
  predictor) can move it up and down in precision the way the AMP tracker and endgames
- re-precision their scratch -- see NewtonCorrector::ChangePrecision.
+ re-precision their scratch -- see NewtonCorrector::Precision(unsigned).
 
  The products in the inner loops are formed as `t_ = a * b`, never as `t_ = a; t_ *= b`.
  The second form has MPC multiply into one of its own operands, which it does through a
@@ -91,9 +91,9 @@ public:
             ApplyPrecision();
     }
 
-    /// \brief Re-set the precision of every mp temporary bank (a no-op for complex_dbl).
+    /// \brief Set the working precision, rounding every temporary bank to it.
     /// \param prec The new working precision (digits).
-    void ChangePrecision(unsigned prec)
+    void Precision(unsigned prec)
     {
         precision_ = prec;
         if (is_mp)
@@ -101,7 +101,7 @@ public:
     }
 
     /// \brief Get the current working precision (digits).
-    unsigned precision() const { return precision_; }
+    unsigned Precision() const { return precision_; }
 
     /// \brief Factor a copy of A with partial pivoting; A is preserved.  No allocation in multiple precision.
     /// \param A The square matrix to factor.
@@ -192,7 +192,7 @@ private:
             // under the thread's own policy and precision, as before.
             if (n_ > 0)
             {
-                scoped_uniform_precision_this_thread uniform(Precision(lu_(0, 0)));
+                ScopedUniformThreadPrecision uniform(bertini::Precision(lu_(0, 0)));
                 Eliminate();
             }
         }
@@ -206,7 +206,7 @@ private:
     {
         if constexpr (is_mp)
             if (n_ > 0)
-                Precision(product_, Precision(lu_(0, 0)));
+                bertini::Precision(product_, bertini::Precision(lu_(0, 0)));
         for (unsigned k = 0; k < n_; ++k)
         {
             // partial pivot: pick the row p >= k with the largest |lu_(p,k)|.  In multiple precision
@@ -360,7 +360,7 @@ private:
     /// minus -0 would have given +0.
     void SubstituteInPlace() const
     {
-        Precision(t_, Precision(lu_(0, 0)));
+        bertini::Precision(t_, bertini::Precision(lu_(0, 0)));
         mpc_ptr t = t_.backend().data();
 
         // L y = P b, L unit lower-triangular
@@ -443,10 +443,10 @@ private:
     {
         if constexpr (is_mp)
         {
-            const auto prec = Precision(z);
-            Precision(r, prec);
-            Precision(den_, prec);
-            Precision(mag_scratch_, prec);
+            const auto prec = bertini::Precision(z);
+            bertini::Precision(r, prec);
+            bertini::Precision(den_, prec);
+            bertini::Precision(mag_scratch_, prec);
             SquaredMagnitude(den_, z);
             mpfr_div(mpc_realref(r.backend().data()), mpc_realref(z.backend().data()), den_.backend().data(), MPFR_RNDN);
             mpfr_div(mpc_imagref(r.backend().data()), mpc_imagref(z.backend().data()), den_.backend().data(), MPFR_RNDN);
@@ -464,15 +464,15 @@ private:
     {
         if constexpr (is_mp)
         {
-            Precision(lu_, precision_);
-            Precision(y_, precision_);
-            Precision(t_, precision_);
-            Precision(rdiag_, precision_);   // re-pinned per pivot in FactorInPlace, but keep it valid
-            Precision(amax_, precision_);
-            Precision(acur_, precision_);
-            Precision(den_, precision_);
-            Precision(mag_scratch_, precision_);
-            Precision(product_, precision_);   // re-pinned to the matrix's precision in Eliminate
+            bertini::Precision(lu_, precision_);
+            bertini::Precision(y_, precision_);
+            bertini::Precision(t_, precision_);
+            bertini::Precision(rdiag_, precision_);   // re-pinned per pivot in FactorInPlace, but keep it valid
+            bertini::Precision(amax_, precision_);
+            bertini::Precision(acur_, precision_);
+            bertini::Precision(den_, precision_);
+            bertini::Precision(mag_scratch_, precision_);
+            bertini::Precision(product_, precision_);   // re-pinned to the matrix's precision in Eliminate
         }
     }
 
@@ -520,12 +520,13 @@ public:
         lu_ = Eigen::PartialPivLU<Mat<complex_dbl>>(n);
     }
 
-    /// \brief Precision is fixed in double; kept so callers can treat both scalar types alike.
-    /// \param prec The requested precision, recorded and otherwise ignored.
-    void ChangePrecision(unsigned prec) { precision_ = prec; }
+    /// \brief A double solver's precision cannot change: throw unless \p prec is DoublePrecision.
+    /// Present so that callers can treat both scalar types alike.
+    /// \param prec The requested precision.
+    void Precision(unsigned prec) const { bertini::Precision(complex_dbl{}, prec); }
 
-    /// \brief Get the precision last passed to ChangePrecision (digits).
-    unsigned precision() const { return precision_; }
+    /// \brief Get the working precision: DoublePrecision.
+    unsigned Precision() const { return DoublePrecision(); }
 
     /// \brief Factor A with partial pivoting; A is preserved.
     /// \param A The square matrix to factor.
@@ -562,7 +563,6 @@ public:
 
 private:
     Eigen::PartialPivLU<Mat<complex_dbl>> lu_;   ///< Eigen's factorization, its storage reused across calls.
-    unsigned precision_ = 0;                      ///< The precision last passed to ChangePrecision (digits).
 };
 
 } // namespace linalg

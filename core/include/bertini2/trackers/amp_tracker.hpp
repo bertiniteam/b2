@@ -513,13 +513,6 @@ namespace bertini{
             typedef Tracker<AMPTracker> Base;  ///< The base tracker type.
             typedef typename TrackerTraits<AMPTracker>::EventEmitterType EmitterType;  ///< The event-emitter type.
 
-            /// \brief Whether to refine after upsampling precision.
-            enum UpsampleRefinementOption
-            {
-               upsample_refine_off  = 0,  ///< Do not refine after upsampling.
-               upsample_refine_on   = 1   ///< Refine after upsampling.
-            };
-
 
             /**
             \brief Construct an Adaptive Precision tracker, associating to it a System.
@@ -546,17 +539,10 @@ namespace bertini{
             }
 
 
-            /// \brief Get the current working precision of the adaptive tracker.
-            unsigned GetCurrentPrecision() const
-            {
-                return current_precision_;
-            }
-
-
             /**
             \brief Switch preservation of precision after tracking on / off
 
-            By default, precision is preserved after tracking, so the precision of the ambient workspace is returned to its previous state once Adaptive Precision tracking is done.
+            When on, the tracker changes back to the precision it started the path at once tracking is done.  Off by default: the tracker ends at the precision the path ended at.
             */
             void PrecisionPreservation(bool should_preseve_precision)
             {
@@ -581,7 +567,7 @@ namespace bertini{
             /// \brief Get the current space point, returned in multiprecision regardless of the working type.
             Vec<complex_mp> CurrentPoint() const override
             {
-                if (this->CurrentPrecision()==DoublePrecision())
+                if (this->Precision()==DoublePrecision())
                 {
                     const auto& curr_vector = std::get<Vec<complex_dbl>>(this->current_space_);
                     Vec<complex_mp> returnme(NumVariables());
@@ -598,7 +584,7 @@ namespace bertini{
             /// \brief The tangent at the current point, computed in the precision the tracker is at.  \see Tracker::CurrentTangent
             Vec<complex_mp> CurrentTangent() const override
             {
-                if (this->CurrentPrecision()==DoublePrecision())
+                if (this->Precision()==DoublePrecision())
                 {
                     auto const tangent = this->TangentAt(std::get<Vec<complex_dbl>>(this->current_space_),
                                                          complex_dbl(this->current_time_));
@@ -627,7 +613,7 @@ namespace bertini{
                                            complex_mp const& end_time,
                                            Vec<complex_mp> const& start_point) const override
             {
-                initial_precision_ = override_start_precision_.value_or(Precision(start_point(0)));
+                initial_precision_ = override_start_precision_.value_or(bertini::Precision(start_point(0)));
 
                 #ifndef BERTINI_DISABLE_ASSERTS
                 assert(
@@ -639,7 +625,7 @@ namespace bertini{
                 #endif
 
                 NotifyObservers(Initializing<AMPTracker,complex_mp>(*this,start_time, end_time, start_point));
-                SetThreadPrecision(initial_precision_);
+                ThreadPrecision(initial_precision_);
                 // set up the master current time and the current step size
 
                 current_time_ = start_time;
@@ -674,7 +660,7 @@ namespace bertini{
                 else
                     MultipleToMultiple(initial_precision_, start_point);
 
-                ChangePrecision<upsample_refine_off>(initial_precision_);
+                Precision(initial_precision_);
 
                 ResetCounters();
 
@@ -724,9 +710,9 @@ namespace bertini{
                         }
 
                         if (current_precision_==DoublePrecision())
-                            initial_refinement_code = ChangePrecision<upsample_refine_on>(LowestMultiplePrecision());
+                            initial_refinement_code = RaisePrecisionAndRefine(LowestMultiplePrecision());
                         else
-                            initial_refinement_code = ChangePrecision<upsample_refine_on>(current_precision_+PrecisionIncrement());
+                            initial_refinement_code = RaisePrecisionAndRefine(current_precision_+PrecisionIncrement());
                     }
                     while (initial_refinement_code!=SuccessCode::Success);
                 }
@@ -765,7 +751,7 @@ namespace bertini{
             void PostTrackCleanup() const override
             {
                 if (preserve_precision_)
-                    ChangePrecision(initial_precision_);
+                    Precision(initial_precision_);
                 NotifyObservers(TrackingEnded<EmitterType>(*this));
             }
 
@@ -924,16 +910,11 @@ namespace bertini{
 
             /**
             \brief Commit the next precision and stepsize, and adjust internals.
-
-            \tparam refine_if_necessary Flag indicating whether to refine if precision if increasing.
-
-            \see UpsampleRefinementOption
             */
-            template <UpsampleRefinementOption refine_if_necessary = upsample_refine_off>
-            SuccessCode UpdatePrecisionAndStepsize() const
+            void UpdatePrecisionAndStepsize() const
             {
                 SetStepSize(next_stepsize_);
-                return ChangePrecision<refine_if_necessary>(next_precision_);
+                Precision(next_precision_);
             }
 
 
@@ -1056,7 +1037,8 @@ namespace bertini{
                 else
                     ++num_successful_steps_since_precision_decrease_;
 
-                return UpdatePrecisionAndStepsize();
+                UpdatePrecisionAndStepsize();
+                return SuccessCode::Success;
             }
 
 
@@ -1088,7 +1070,7 @@ namespace bertini{
             {
                 next_precision_ = current_precision_;
 
-                next_stepsize_ = real_mp(Get<Stepping>().step_size_fail_factor, CurrentPrecision())*current_stepsize_;
+                next_stepsize_ = real_mp(Get<Stepping>().step_size_fail_factor, Precision())*current_stepsize_;
                 while (next_stepsize_ < MinStepSizeForPrecision(next_precision_, abs(current_time_ - endtime_)))
                 {
                     if (next_precision_==DoublePrecision())
@@ -1444,10 +1426,10 @@ namespace bertini{
                                         typename Eigen::NumTraits<ComplexT>::Real>::value,
                                         "underlying complex type and the type for comparisons must match");
 
-                auto target_precision = Precision(current_time);
-                assert(Precision(start_point)==target_precision);
-                ChangePrecision(target_precision);
-                Precision(new_space,target_precision);
+                auto target_precision = bertini::Precision(current_time);
+                assert(bertini::Precision(start_point)==target_precision);
+                Precision(target_precision);
+                bertini::Precision(new_space,target_precision);
 
 
 
@@ -1492,10 +1474,10 @@ namespace bertini{
                                 Vec<ComplexT> const& start_point, ComplexT const& current_time,
                                 NumErrorT const& tolerance, unsigned max_iterations) const
             {
-                auto target_precision = Precision(current_time);
-                assert(Precision(start_point)==target_precision);
-                ChangePrecision(target_precision);
-                Precision(new_space,target_precision);
+                auto target_precision = bertini::Precision(current_time);
+                assert(bertini::Precision(start_point)==target_precision);
+                Precision(target_precision);
+                bertini::Precision(new_space,target_precision);
 
                 return corrector_.Correct(new_space,
                                         this->last_step_,
@@ -1528,24 +1510,27 @@ namespace bertini{
 
         public:
             /**
-            Change precision of tracker to next_precision.  Converts the internal temporaries, and adjusts precision of system. Then refines if necessary.
+            \brief Set the tracker's working precision: convert its state (the current point, time and
+            stepsize, the predictor and corrector) to it, and set the thread's precision to it.
 
-            If the new precision is higher than current precision, a refine step will be called, which runs Newton's method.  This may fail, leaving the tracker in a state with higher precision internals, but garbage digits after the previously known digits.
+            Raising the precision pads the current point with digits that are not yet known; to
+            compute them, use RaisePrecisionAndRefine.  Emits PrecisionChanged.
 
-            \param new_precision The precision to change to.
-            \return SuccessCode indicating whether the change was successful.  If the precision increases, and the refinement loop fails, this could be not Success.  Changing down is guaranteed to succeed.
+            \param new_precision The precision to change to, in digits.
             */
-            template <UpsampleRefinementOption refine_if_necessary = upsample_refine_off>
-            SuccessCode ChangePrecision(unsigned new_precision) const
+            void Precision(unsigned new_precision) const
             {
-                if (new_precision==current_precision_) // no op
-                    return SuccessCode::Success;
+                if (new_precision==current_precision_)
+                {
+                    // nothing to convert, but the thread's precision may have moved since (a track
+                    // puts the caller's back when it ends)
+                    ThreadPrecision(new_precision);
+                    return;
+                }
 
 
                 NotifyObservers(PrecisionChanged<EmitterType>(*this,current_precision_,new_precision));
 
-
-                bool upsampling_needed = new_precision > current_precision_;
                 // reset the counter for estimating the condition number.
                 num_steps_since_last_condition_number_computation_ = this->Get<Stepping>().frequency_of_CN_estimation;
 
@@ -1569,11 +1554,23 @@ namespace bertini{
                     assert(PrecisionSanityCheck<complex_mp>() && "precision sanity check failed.  some internal variable is not in correct precision");
                     #endif
                 }
+            }
 
-                if (refine_if_necessary && upsampling_needed)
-                    return NewtonCorrectStoredPoint();
-                else
-                    return SuccessCode::Success;
+            /**
+            \brief Raise the tracker's working precision and refine the current point there, with Newton's
+            method, so that the new digits are computed rather than padded.
+
+            The refinement may fail; the tracker is then at the higher precision, and its current point
+            has no more correct digits than before.
+
+            \param new_precision The precision to raise to, in digits: higher than the current one.
+            \return Success, or the failure of the refinement.
+            */
+            SuccessCode RaisePrecisionAndRefine(unsigned new_precision) const
+            {
+                assert(new_precision > current_precision_ && "RaisePrecisionAndRefine lowers no precision");
+                Precision(new_precision);
+                return NewtonCorrectStoredPoint();
             }
 
 
@@ -1596,7 +1593,7 @@ namespace bertini{
                 #endif
 
                 current_precision_ = DoublePrecision();
-                SetThreadPrecision(DoublePrecision());
+                ThreadPrecision(DoublePrecision());
 
 
                 std::get<Vec<complex_dbl> >(current_space_) = source_point;
@@ -1749,7 +1746,7 @@ namespace bertini{
             {
                 previous_precision_ = current_precision_;
                 current_precision_ = new_precision;
-                SetThreadPrecision(new_precision);
+                ThreadPrecision(new_precision);
             }
 
 
@@ -1772,8 +1769,8 @@ namespace bertini{
 
             void AdjustInternalsPrecision(unsigned new_precision) const
             {
-                predictor_.ChangePrecision(new_precision);
-                corrector_.ChangePrecision(new_precision);
+                predictor_.Precision(new_precision);
+                corrector_.Precision(new_precision);
 
                 endtime_ = endtime_highest_precision_;
 
@@ -1782,7 +1779,7 @@ namespace bertini{
                 delta_t_.precision(new_precision);
                 current_time_.precision(new_precision);
 
-                Precision(std::get<Vec<complex_mp> >(current_space_),new_precision);
+                bertini::Precision(std::get<Vec<complex_mp> >(current_space_),new_precision);
             }
 
             /**
@@ -1796,12 +1793,12 @@ namespace bertini{
             {
                 const auto num_vars = GetSystem().NumVariables();
 
-                //  the current_space value is adjusted in the appropriate ChangePrecision function
+                //  the current_space value is adjusted in the appropriate conversion (MultipleToDouble, DoubleToMultiple, MultipleToMultiple)
                 std::get<Vec<complex_mp> >(tentative_space_).resize(static_cast<Eigen::Index>(num_vars));
-                Precision(std::get<Vec<complex_mp> >(tentative_space_), new_precision);
+                bertini::Precision(std::get<Vec<complex_mp> >(tentative_space_), new_precision);
 
                 std::get<Vec<complex_mp> >(temporary_space_).resize(static_cast<Eigen::Index>(num_vars));
-                Precision(std::get<Vec<complex_mp> >(temporary_space_), new_precision);
+                bertini::Precision(std::get<Vec<complex_mp> >(temporary_space_), new_precision);
             }
 
 
@@ -1822,17 +1819,16 @@ namespace bertini{
 
                 if constexpr (std::is_same<ComplexT, complex_mp>::value){
                     assert(ThreadPrecision()==current_precision_ && "current precision differs from the thread-local default precision");
-                    assert(GetSystem().precision() == current_precision_ && "tracked system is out of precision");
 
                     assert(std::get<Vec<complex_mp> >(current_space_)(0).precision() == current_precision_ && "current space out of precision");
                     assert(std::get<Vec<complex_mp> >(tentative_space_)(0).precision() == current_precision_ && "tentative space out of precision");
                     assert(std::get<Vec<complex_mp> >(temporary_space_)(0).precision() == current_precision_ && "temporary space out of precision");
-                    assert(Precision(current_stepsize_) == current_precision_ && "current_stepsize_ out of precision");
-                    assert(Precision(delta_t_) == current_precision_ && "delta_t_ out of precision");
-                    assert(Precision(endtime_) == current_precision_ && "endtime_ out of precision");
-                    assert(Precision(current_time_) == current_precision_ && "current_time_ out of precision");
+                    assert(bertini::Precision(current_stepsize_) == current_precision_ && "current_stepsize_ out of precision");
+                    assert(bertini::Precision(delta_t_) == current_precision_ && "delta_t_ out of precision");
+                    assert(bertini::Precision(endtime_) == current_precision_ && "endtime_ out of precision");
+                    assert(bertini::Precision(current_time_) == current_precision_ && "current_time_ out of precision");
                     assert(current_precision_ <= MaxPrecisionAllowed() && "current_precision_ exceeds max precision");
-                    assert(predictor_.precision() == current_precision_ && "predictor_ out of precision");
+                    assert(predictor_.Precision() == current_precision_ && "predictor_ out of precision");
                     return  true;
                 }
 
@@ -1871,7 +1867,7 @@ namespace bertini{
         public:
 
             /// \brief Get the current working precision of the tracker.
-            unsigned CurrentPrecision() const override
+            unsigned Precision() const override
             {
                 return current_precision_;
             }

@@ -1,6 +1,6 @@
 # ADR-0075: Interval arithmetic is FLINT's: Arb through a thin wrapper, and FLINT's double intervals for double polynomials
 
-**Status:** Accepted (amended 2026-12-21 and 2026-12-23; the second amendment replaces the Boost.Interval rectangle, the hardware rounding mode and the plan to make FLINT optional)
+**Status:** Accepted (amended 2026-12-21 and 2026-12-23; the second amendment replaces the Boost.Interval rectangle, the hardware rounding mode and the plan to make FLINT optional; amended by ADR-0111: `Precision` rounds an interval outward, `WorkingPrecision` sets only the working precision, and both refuse 0)
 **Date:** 2026-11-03
 
 ## Context

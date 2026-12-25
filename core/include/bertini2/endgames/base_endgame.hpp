@@ -43,7 +43,7 @@
 #include "bertini2/detail/enable_permuted_arguments.hpp"
 
 #include "bertini2/trackers/config.hpp"
-#include "bertini2/trackers/adaptive_precision_utilities.hpp"  // tracking::adaptive::SetPrecision, for the shared container-migration helpers
+#include "bertini2/trackers/adaptive_precision_utilities.hpp"  // tracking::adaptive::EnsureAtUniformPrecision, for the shared container-migration helpers
 #include "bertini2/endgames/config.hpp"
 #include "bertini2/endgames/interpolation.hpp"
 #include "bertini2/endgames/events.hpp"
@@ -274,7 +274,7 @@ public:
     \brief Have the last few c/k estimates settled to within the user's threshold?
 
     The operating-zone test: consecutive estimates agreeing to within
-    `minimum_for_c_over_k_stabilization`, for `num_needed_for_stabilization` of them, is taken as
+    `min_for_c_over_k_stabilization`, for `num_needed_for_stabilization` of them, is taken as
     the cycle-number estimate having settled.  An estimate that is not positive is no cycle number, so
     a window that holds one has not settled.  Both endgames use this and mean the same thing by
     it (b2#402).
@@ -302,7 +302,7 @@ public:
             else
                 divide = b/a;
 
-            if(divide < this->EndgameSettings().minimum_for_c_over_k_stabilization)
+            if(divide < this->EndgameSettings().min_for_c_over_k_stabilization)
                 return false;
         }
         return true;
@@ -350,6 +350,9 @@ public:
     SuccessCode Run(Vec<BCT> const& start_point)
     {
         using bertini::Precision;
+        // The run changes this thread's precision as it goes; the caller gets it back as it was,
+        // however the run ends (#119).
+        const ScopedThreadPrecision restore_thread_precision;
         // EVERY path enters here, so this is the per-run boundary an observer needs to tell
         // one path's samples from the next -- without it, a collector attached to a solver's
         // endgame concatenates every path into one undifferentiated heap.  Initializing was
@@ -469,7 +472,7 @@ public:
     complex_dbl fast lane (ComplexT != BCT, i.e. the AMP case), we convert at the boundary: hand the tracker
     mpfr points at DoublePrecision -- so the AMP tracker uses its hardware-double slot internally -- then
     downcast the result back to complex_dbl.  If the tracker escalated internally
-    (GetCurrentPrecision() > DoublePrecision()), the caller's escalation hook discards this result and
+    (Precision() > DoublePrecision()), the caller's escalation hook discards this result and
     migrates the endgame to mpfr, so the truncating downcast is harmless.
 
     When ComplexT == BCT (every fixed-precision tracker, and the AMP endgame's mpfr lane) this is a direct,
@@ -538,7 +541,7 @@ public:
         unsigned newprec = this->NextEscalatedPrecision();
         this->AsFlavor().template MigrateContainersToPrecision<>(newprec);
         this->current_endgame_precision_ = newprec;
-        SetThreadPrecision(newprec);
+        ThreadPrecision(newprec);
         return SuccessCode::Success;
     }
 

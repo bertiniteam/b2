@@ -180,18 +180,12 @@ namespace node{
         /// \return The first operand (child).
         std::shared_ptr<Node> FirstOperand() const;
 
-         /**
-         Change the precision of this variable-precision tree node.
-
-         \param prec the number of digits to change precision to.
-         */
 
 
 
     protected:
 
-        //Stores all children for this operator node.
-        //This is an NaryOperator and can have any number of children.
+        /// The operands (children) of this operator node; an NaryOperator can have any number.
         std::vector< std::shared_ptr<Node> > operands_;
 
         // constructor is protected to help prevent instantiating empty operators
@@ -199,7 +193,6 @@ namespace node{
 
     private:
 
-        virtual void PrecisionChangeSpecific(unsigned prec) const;
 
 
         friend class boost::serialization::access;

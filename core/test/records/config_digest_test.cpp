@@ -163,7 +163,7 @@ BOOST_AUTO_TEST_CASE(golden_digests_match_committed_fixture)
     }
     {
         algorithm::ZeroDimConfig c;
-        c.initial_ambient_precision = 30;   // default is DefaultPrecision(): pin explicitly
+        c.initial_precision = 30;   // default is DefaultPrecision(): pin explicitly
         actual["zerodim_prec30"] = ConfigDigest(c).Hex();
     }
     {
@@ -243,7 +243,7 @@ BOOST_AUTO_TEST_CASE(encoding_version_is_bumped_when_the_encoding_changes)
         all << CanonicalEncoding(c) << '\n';
     }
     { algorithm::PostProcessingConfig c; all << CanonicalEncoding(c) << '\n'; }
-    { algorithm::ZeroDimConfig c; c.initial_ambient_precision = 30; all << CanonicalEncoding(c) << '\n'; }
+    { algorithm::ZeroDimConfig c; c.initial_precision = 30; all << CanonicalEncoding(c) << '\n'; }
     { algorithm::MetaConfig c; all << CanonicalEncoding(c) << '\n'; }
     // pinned to Cauchy: the keyspace measures the ENCODER, not the default value.  The default
     // became PowerSeries (ADR-0058); the text the encoder produces for Cauchy is unchanged.

@@ -385,44 +385,42 @@ namespace bertini{
                 }
 
 
-                /**
-                \brief get the current precision of the predictor
-                */
-                unsigned precision() const
+                /// \brief Get the predictor's current working precision.
+                unsigned Precision() const
                 {
                     return current_precision_;
                 }
 
                 /**
-                 /brief Change the precision of the predictor variables and reassign the Butcher table variables.
+                 \brief Set the working precision: round every temporary to it, and recompute the Butcher table at it.
 
                  \param new_precision The new precision.
 
                  */
-                void ChangePrecision(unsigned new_precision)
+                void Precision(unsigned new_precision)
                 {
-                    Precision(std::get< Mat<complex_mp> >(K_),new_precision);
+                    bertini::Precision(std::get< Mat<complex_mp> >(K_),new_precision);
 
-                    Precision(std::get< Vec<complex_mp> >(dh_dt_temp_),new_precision);
-                    Precision(std::get< Mat<complex_mp> >(dh_dx_0_),new_precision);
-                    Precision(std::get< Mat<complex_mp> >(dh_dx_temp_),new_precision);
-                    Precision(std::get< Vec<complex_mp> >(step_temp_),new_precision);
+                    bertini::Precision(std::get< Vec<complex_mp> >(dh_dt_temp_),new_precision);
+                    bertini::Precision(std::get< Mat<complex_mp> >(dh_dx_0_),new_precision);
+                    bertini::Precision(std::get< Mat<complex_mp> >(dh_dx_temp_),new_precision);
+                    bertini::Precision(std::get< Vec<complex_mp> >(step_temp_),new_precision);
                     // the probe is re-derived from the stored copy, never rounded in place: a drop
                     // in precision would otherwise destroy digits that a later rise cannot restore
                     {
                         auto& probe = std::get< Vec<complex_mp> >(rand_temp_);
                         probe = probe_as_drawn_;
-                        Precision(probe, new_precision);
+                        bertini::Precision(probe, new_precision);
                     }
-                    Precision(std::get< Vec<complex_mp> >(solve_temp_),new_precision);
-                    Precision(std::get< Vec<complex_mp> >(stage_pt_temp_),new_precision);
-                    Precision(std::get< Vec<complex_mp> >(err_temp_),new_precision);
-                    std::get< linalg::PartialPivLU<complex_mp> >(LU_).ChangePrecision(new_precision);
+                    bertini::Precision(std::get< Vec<complex_mp> >(solve_temp_),new_precision);
+                    bertini::Precision(std::get< Vec<complex_mp> >(stage_pt_temp_),new_precision);
+                    bertini::Precision(std::get< Vec<complex_mp> >(err_temp_),new_precision);
+                    std::get< linalg::PartialPivLU<complex_mp> >(LU_).Precision(new_precision);
 
-                    Precision(std::get< Mat<real_mp> >(a_),new_precision);
-                    Precision(std::get< Vec<real_mp> >(b_),new_precision);
-                    Precision(std::get< Vec<real_mp> >(b_minus_bstar_),new_precision);
-                    Precision(std::get< Vec<real_mp> >(c_),new_precision);
+                    bertini::Precision(std::get< Mat<real_mp> >(a_),new_precision);
+                    bertini::Precision(std::get< Vec<real_mp> >(b_),new_precision);
+                    bertini::Precision(std::get< Vec<real_mp> >(b_minus_bstar_),new_precision);
+                    bertini::Precision(std::get< Vec<real_mp> >(c_),new_precision);
 
                     PredictorMethod(predictor_);
 
@@ -436,7 +434,7 @@ namespace bertini{
                 {
 #ifndef NDEBUG
                     // ThreadPrecision: correct when running on a std::thread worker,
-                    // where precision is set via SetThreadPrecision (thread-local only).
+                    // where precision is set via ThreadPrecision (thread-local only).
                     assert(current_precision_==ThreadPrecision());
 
                     Vec<complex_mp>& dhdttemp = std::get< Vec<complex_mp> >(dh_dt_temp_);
@@ -450,15 +448,15 @@ namespace bertini{
 
 
 
-                    assert(Precision(dhdttemp)==current_precision_);
-                    assert(Precision(dhdx0)==current_precision_);
-                    assert(Precision(dhdxtemp)==current_precision_);
+                    assert(bertini::Precision(dhdttemp)==current_precision_);
+                    assert(bertini::Precision(dhdx0)==current_precision_);
+                    assert(bertini::Precision(dhdxtemp)==current_precision_);
 
-                    assert(Precision(a)==current_precision_);
-                    assert(Precision(b)==current_precision_);
+                    assert(bertini::Precision(a)==current_precision_);
+                    assert(bertini::Precision(b)==current_precision_);
                     if (uses_embedded_)
-                        assert(Precision(bstar)==current_precision_);
-                    assert(Precision(c)==current_precision_);
+                        assert(bertini::Precision(bstar)==current_precision_);
+                    assert(bertini::Precision(c)==current_precision_);
 #endif
                 }
 
@@ -788,10 +786,10 @@ namespace bertini{
                         {
                             assert(ThreadPrecision()==current_precision_);
 
-                            assert(Precision(space)==current_precision_);
-                            assert(Precision(time)==current_precision_);
-                            assert(Precision(dhdxref)==current_precision_);
-                            assert(Precision(K)==current_precision_);
+                            assert(bertini::Precision(space)==current_precision_);
+                            assert(bertini::Precision(time)==current_precision_);
+                            assert(bertini::Precision(dhdxref)==current_precision_);
+                            assert(bertini::Precision(K)==current_precision_);
                         }
                         S.SetAndReset<ComplexT>(space, time);
                         S.JacobianInPlace(dhdxref);
@@ -799,8 +797,8 @@ namespace bertini{
                         auto lu_code = LUref.Factor(dhdxref);
                         if (!std::is_same<ComplexT,complex_dbl>::value)
                         {
-                            assert(Precision(dhdxref)==current_precision_);
-                            assert(Precision(LUref.Factors())==current_precision_);
+                            assert(bertini::Precision(dhdxref)==current_precision_);
+                            assert(bertini::Precision(LUref.Factors())==current_precision_);
                         }
 
                         if (lu_code!=MatrixSuccessCode::Success)

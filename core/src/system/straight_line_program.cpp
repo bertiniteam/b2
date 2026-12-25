@@ -124,7 +124,7 @@ namespace bertini{
     // The interval forms ENCLOSE the constant rather than round it.  An integer is a point.  A
     // Complex literal is the point it is stored as, at its authored precision: the system being
     // evaluated is the one with the numbers it holds, so the literal is not rounded to the working
-    // precision (the precision set on it afterwards governs later operations, not its value).  A
+    // precision (its working precision is set, which governs later operations, not its value).  A
     // rational, Pi and E are enclosed at the working precision.
     template<>
     complex_iv_mp ConstantRecipe::Produce<complex_iv_mp>() const {
@@ -132,13 +132,13 @@ namespace bertini{
         switch (kind) {
             case Kind::Integer: {
                 complex_iv_mp value(int_value);
-                value.precision(digits);
+                value.working_precision(digits);
                 return value;
             }
             case Kind::Rational: return complex_iv_mp(real_iv_mp(rat_real, digits), real_iv_mp(rat_imag, digits));
             case Kind::Complex: {
                 complex_iv_mp value(float_value);
-                value.precision(digits);
+                value.working_precision(digits);
                 return value;
             }
             case Kind::Pi:       return complex_iv_mp(PiInterval(digits));
@@ -153,13 +153,13 @@ namespace bertini{
         switch (kind) {
             case Kind::Integer: {
                 real_iv_mp value(int_value);
-                value.precision(digits);
+                value.working_precision(digits);
                 return value;
             }
             case Kind::Rational: return real_iv_mp(rat_real, digits);
             case Kind::Complex: {
                 real_iv_mp value(float_value.real());
-                value.precision(digits);
+                value.working_precision(digits);
                 return value;
             }
             case Kind::Pi:       return PiInterval(digits);
@@ -174,13 +174,13 @@ namespace bertini{
     // double holds comes out as that point; anything else as a narrow interval around it.
     template<>
     complex_iv_dbl ConstantRecipe::Produce<complex_iv_dbl>() const {
-        const scoped_thread_precision enclose_at(20);
+        const ScopedThreadPrecision enclose_at(20);
         return complex_iv_dbl(Produce<complex_iv_mp>());
     }
 
     template<>
     real_iv_dbl ConstantRecipe::ProduceReal<real_iv_dbl>() const {
-        const scoped_thread_precision enclose_at(20);
+        const ScopedThreadPrecision enclose_at(20);
         return real_iv_dbl(ProduceReal<real_iv_mp>());
     }
 
@@ -192,7 +192,7 @@ namespace bertini{
         *this = compiler.Compile(sys);
     }
 
-    void StraightLineProgram::precision(unsigned new_precision) const{
+    void StraightLineProgram::Precision(unsigned new_precision) const{
 
         if (new_precision==memory_.precision_){
             return;
@@ -211,9 +211,9 @@ namespace bertini{
             }
 
             for (auto& n : cmem)
-                Precision(n, new_precision);
+                bertini::Precision(n, new_precision);
             for (auto& n : rmem)
-                Precision(n, new_precision);
+                bertini::Precision(n, new_precision);
 
             memory_.precision_ = new_precision;
             // Every multiprecision slot was just re-rounded, and the constants refilled: outputs
@@ -238,12 +238,12 @@ namespace bertini{
             if (program_->slot_numtype_[c.slot] == NumType::Real){
                 memory_.Get<RealT>()[c.slot] = c.ProduceReal<RealT>();
                 if constexpr (is_mp)
-                    Precision(memory_.Get<RealT>()[c.slot], memory_.precision_);
+                    bertini::Precision(memory_.Get<RealT>()[c.slot], memory_.precision_);
             }
             else{
                 memory_.Get<NumT>()[c.slot] = c.Produce<NumT>();
                 if constexpr (is_mp)
-                    Precision(memory_.Get<NumT>()[c.slot], memory_.precision_);
+                    bertini::Precision(memory_.Get<NumT>()[c.slot], memory_.precision_);
             }
         }
         memory_.Evaluated<NumT>() = false;   // the outputs were not computed from these constants
@@ -260,7 +260,7 @@ namespace bertini{
         // can be 0 on a fresh thread, which aborts.  Only this thread's precision is set, and it is
         // put back on the way out (#572): compiling a system is not a request to change the
         // precision new numbers are made at, least of all process-wide.
-        const scoped_thread_precision precision_while_sizing(memory_.precision_);
+        const ScopedThreadPrecision precision_while_sizing(memory_.precision_);
 #ifdef BMP_EXPRESSION_TEMPLATES
         // The copy and construction semantics b2 relies on, on a thread that may not have them yet
         // (see DefaultPrecision, which sets the same).
@@ -421,9 +421,9 @@ namespace bertini{
         };
 
         template <>
-        struct ThreadPrecisionWhileEvaluating<true> : scoped_thread_precision
+        struct ThreadPrecisionWhileEvaluating<true> : ScopedThreadPrecision
         {
-            using scoped_thread_precision::scoped_thread_precision;
+            using ScopedThreadPrecision::ScopedThreadPrecision;
         };
     }
 
@@ -480,14 +480,14 @@ namespace bertini{
         // No-op for complex_dbl (std::complex has no precision tag), so the hot double path keeps native
         // mixed arithmetic with zero overhead.  No-op for the interval types, which have no such bug.
         auto retag = [&](size_t o){
-            if constexpr (is_mp) Precision(cplx[o], mem.precision_);
+            if constexpr (is_mp) bertini::Precision(cplx[o], mem.precision_);
         };
 
 
 #ifndef BERTINI_DISABLE_PRECISION_CHECKS
         if constexpr (is_mp)
         {
-            if (Precision(cplx[0])!=mem.precision_)
+            if (bertini::Precision(cplx[0])!=mem.precision_)
                 throw InternalError("memory and SLP are out-of-sync WRT precision");
         }
 #endif
@@ -1597,7 +1597,7 @@ namespace bertini{
 
         // ThreadPrecision (thread-local), not DefaultPrecision (global): SLPs are
         // (re)compiled lazily during Eval, which may run on a std::thread worker
-        // whose precision was set via SetThreadPrecision.  The global can be stale
+        // whose precision was set via ThreadPrecision.  The global can be stale
         // (e.g. still at the boost default) on MPI worker ranks.
         const unsigned prec = ThreadPrecision();
 

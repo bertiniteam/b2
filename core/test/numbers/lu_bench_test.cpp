@@ -141,7 +141,7 @@ BOOST_AUTO_TEST_CASE(agrees_with_eigen_multiprecision)
 
         bertini::linalg::PartialPivLU<complex_mp> blu;
         blu.ChangeSize(n);
-        blu.ChangePrecision(40);
+        blu.Precision(40);
         BOOST_CHECK(blu.Factor(A) == bertini::MatrixSuccessCode::Success);
         Vec<complex_mp> xc(n);
         blu.Solve(b, xc);
@@ -184,7 +184,7 @@ BOOST_AUTO_TEST_CASE(agrees_with_eigen_when_every_row_pivots)
         Vec<complex_mp> xe = elu.solve(b);
         bertini::linalg::PartialPivLU<complex_mp> blu;
         blu.ChangeSize(n);
-        blu.ChangePrecision(40);
+        blu.Precision(40);
         BOOST_CHECK(blu.Factor(A) == bertini::MatrixSuccessCode::Success);
         Vec<complex_mp> xc(n);
         blu.Solve(b, xc);
@@ -209,7 +209,7 @@ BOOST_AUTO_TEST_CASE(agrees_with_eigen_on_a_mostly_zero_matrix)
         Vec<complex_mp> xe = elu.solve(b);
         bertini::linalg::PartialPivLU<complex_mp> blu;
         blu.ChangeSize(n);
-        blu.ChangePrecision(40);
+        blu.Precision(40);
         BOOST_CHECK(blu.Factor(A) == bertini::MatrixSuccessCode::Success);
         BOOST_CHECK_LT(CountExactZeros(blu.Factors()), CountExactZeros(A));   // the elimination filled in
         Vec<complex_mp> xc(n);
@@ -245,7 +245,7 @@ BOOST_AUTO_TEST_CASE(a_right_hand_side_at_another_precision_solves_the_same)
         auto A = MakeMostlyZeroMatrix<complex_mp>(n);
         bertini::linalg::PartialPivLU<complex_mp> blu;
         blu.ChangeSize(n);
-        blu.ChangePrecision(40);
+        blu.Precision(40);
         BOOST_REQUIRE(blu.Factor(A) == bertini::MatrixSuccessCode::Success);
 
         Vec<complex_mp> x_general(n), x_scratch(n);
@@ -307,7 +307,7 @@ BOOST_AUTO_TEST_CASE(a_right_hand_side_at_another_precision_solves_the_same)
         Eigen::PartialPivLU<Mat<NumT>> elu(n);
         bertini::linalg::PartialPivLU<NumT> blu;
         blu.ChangeSize(n);
-        blu.ChangePrecision(digits);
+        blu.Precision(digits);
         double sink = 0;
 
         auto eigen_call  = [&]{ elu.compute(A); x = elu.solve(b); };
@@ -348,7 +348,7 @@ BOOST_AUTO_TEST_CASE(factor_and_solve_allocate_nothing)
     Vec<complex_mp> x(n);
     bertini::linalg::PartialPivLU<complex_mp> blu;
     blu.ChangeSize(n);
-    blu.ChangePrecision(40);
+    blu.Precision(40);
     blu.Factor(A); blu.Solve(b, x);   // warmup: first-use allocations are not the steady state
 
     const double allocations = AllocationsPerCall([&]{ blu.Factor(A); blu.Solve(b, x); }, 3);

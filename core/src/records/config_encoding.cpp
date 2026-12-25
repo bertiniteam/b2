@@ -229,7 +229,7 @@ std::string CanonicalEncoding(endgame::EndgameConfig const& c)
         << " refine_when_increasing_precision=" << (c.refine_when_increasing_precision ? 1 : 0)
         // appended when the operating-zone test became shared by every flavor (b2#402); the
         // order is extended by appending and never by reordering
-        << " minimum_for_c_over_k_stabilization=" << ExactDouble(c.minimum_for_c_over_k_stabilization)
+        << " min_for_c_over_k_stabilization=" << ExactDouble(c.min_for_c_over_k_stabilization)
         << " num_needed_for_stabilization=" << c.num_needed_for_stabilization
         << " cycle_cutoff_time=" << ExactDouble(c.cycle_cutoff_time)
         << ")";
@@ -254,9 +254,9 @@ std::string CanonicalEncoding(endgame::CauchyConfig const& c)
     std::ostringstream out;
     out << "(cfg Cauchy"
         << " ratio_cutoff_time=" << ExactDouble(c.ratio_cutoff_time)
-        // minimum_for_c_over_k_stabilization and num_needed_for_stabilization moved to the
+        // min_for_c_over_k_stabilization and num_needed_for_stabilization moved to the
         // Endgame encoding with the test itself (b2#402)
-        << " maximum_cauchy_ratio=" << ExactDouble(c.maximum_cauchy_ratio)
+        << " max_cauchy_ratio=" << ExactDouble(c.max_cauchy_ratio)
         << " fail_safe_maximum_cycle_number=" << c.fail_safe_maximum_cycle_number
         << " num_consecutive_same_cycle_number=" << c.num_consecutive_same_cycle_number
         << ")";
@@ -267,7 +267,7 @@ std::string CanonicalEncoding(endgame::TrackBackConfig const& c)
 {
     std::ostringstream out;
     out << "(cfg TrackBack"
-        << " minimum_cycle=" << c.minimum_cycle
+        << " min_cycle=" << c.min_cycle
         << " junk_removal_test=" << (c.junk_removal_test ? 1 : 0)
         << " max_depth_LDT=" << c.max_depth_LDT
         << ")";
@@ -346,7 +346,7 @@ std::string CanonicalEncoding(algorithm::ZeroDimConfig const& c)
     // policy, has no encoding at all for the same reason.)
     std::ostringstream out;
     out << "(cfg ZeroDim"
-        << " initial_ambient_precision=" << c.initial_ambient_precision
+        << " initial_precision=" << c.initial_precision
         << " max_num_crossed_path_resolve_attempts=" << c.max_num_crossed_path_resolve_attempts
         << " start_time=" << ExactRational(c.start_time)
         << " endgame_boundary=" << ExactRational(c.endgame_boundary)

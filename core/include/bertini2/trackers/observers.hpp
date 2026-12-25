@@ -93,7 +93,7 @@ namespace bertini {
             {
                 if (!have_start_)
                 {
-                    starting_precision_ = e.Get().CurrentPrecision();
+                    starting_precision_ = e.Get().Precision();
                     have_start_ = true;
                 }
                 return ObserveResult::KeepObserving;
@@ -194,7 +194,7 @@ namespace bertini {
             /// \brief Tracking starts: include the precision it starts at.
             ObserveResult OnEvent(TrackingStarted<EmitterT> const& e)
             {
-                Include(e.Get().CurrentPrecision());
+                Include(e.Get().Precision());
                 return ObserveResult::KeepObserving;
             }
 
@@ -290,7 +290,7 @@ namespace bertini {
             /// increase if it is higher than the precision the path was last at.
             ObserveResult OnEvent(TrackingStarted<EmitterT> const& e)
             {
-                See(e.Get().CurrentPrecision(), e.Get());
+                See(e.Get().Precision(), e.Get());
                 return ObserveResult::KeepObserving;
             }
 
@@ -338,7 +338,7 @@ namespace bertini {
                 const TrackingEvent<EmitterT>* p = dynamic_cast<const TrackingEvent<EmitterT>*>(&e);
                 if (p)
                 {
-                    precisions_.push_back(p->Get().CurrentPrecision());
+                    precisions_.push_back(p->Get().Precision());
                 }
                 return ObserveResult::KeepObserving;
             }
@@ -422,7 +422,7 @@ namespace bertini {
                 times_.push_back(time);
                 points_.push_back(std::move(point));
                 condition_numbers_.push_back(static_cast<double>(tracker.LatestConditionNumber()));
-                precisions_.push_back(tracker.CurrentPrecision());
+                precisions_.push_back(tracker.Precision());
                 stepsizes_.push_back(static_cast<double>(tracker.CurrentStepsize()));
             }
 
@@ -618,10 +618,10 @@ namespace bertini {
                 else if (auto p = dynamic_cast<const NewStep<EmitterT>*>(&e))
                 {
                     auto& t = p->Get();
-                    BOOST_LOG_TRIVIAL(severity_level::trace) << "Tracker iteration " << t.NumTotalStepsTaken() << "\ncurrent precision: " << t.CurrentPrecision();
+                    BOOST_LOG_TRIVIAL(severity_level::trace) << "Tracker iteration " << t.NumTotalStepsTaken() << "\ncurrent precision: " << t.Precision();
 
 
-                    BOOST_LOG_TRIVIAL(severity_level::trace) << std::setprecision(static_cast<int>(t.CurrentPrecision()))
+                    BOOST_LOG_TRIVIAL(severity_level::trace) << std::setprecision(static_cast<int>(t.Precision()))
                         << "t = " << t.CurrentTime()
                         << "\ncurrent stepsize: " << t.CurrentStepsize()
                         << "\ndelta_t = " << t.DeltaT()

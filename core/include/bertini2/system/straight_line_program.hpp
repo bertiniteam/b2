@@ -955,30 +955,29 @@ namespace bertini {
 
 
         /**
-        \brief Get the current precision of the SLP.
+        \brief Get the precision of the SLP's multiprecision memory.
 
         \return The number of digits
         */
         inline
-        unsigned precision() const
+        unsigned Precision() const
         {
             return memory_.precision_;
         }
 
         /**
-        \brief change the precision of the SLP.
-
-        Downsamples from the true values.
+        \brief Set the precision of the SLP's multiprecision memory: refill the constants from their
+        exact recipes at it, and round every other slot to it.
 
         \param new_precision The new number of digits
         */
-        void precision(unsigned new_precision) const;
+        void Precision(unsigned new_precision) const;
 
         /// \brief Materialize this program's memory at the precision of the point being evaluated.
         ///
         /// Every evaluable type self-aligns under this name -- the blocks, the patch, and here --
         /// so no caller and no owning System has to fan a precision out beforehand (ADR-0057).
-        /// precision() short-circuits when already there, so the steady state is one integer
+        /// Precision(n) short-circuits when already there, so the steady state is one integer
         /// compare.  No-op for double, which carries no precision.
         ///
         /// \param variable_values The point about to be evaluated at.
@@ -988,8 +987,8 @@ namespace bertini {
             using NumT = typename Derived::Scalar;
             if constexpr (IsVariablePrecision<NumT>::value)
             {
-                if (variable_values.size() > 0 && Precision(variable_values)!=memory_.precision_)
-                    this->precision(Precision(variable_values));
+                if (variable_values.size() > 0 && bertini::Precision(variable_values)!=memory_.precision_)
+                    this->Precision(bertini::Precision(variable_values));
             }
         }
 
@@ -1133,8 +1132,8 @@ namespace bertini {
             // ends an evaluation at the max of its arguments' precisions.
             if constexpr (IsVariablePrecision<ComplexT>::value)
             {
-                if (Precision(time) > memory_.precision_)
-                    this->precision(Precision(time));
+                if (bertini::Precision(time) > memory_.precision_)
+                    this->Precision(bertini::Precision(time));
             }
 
             if (!this->HavePathVariable())
@@ -1175,8 +1174,11 @@ namespace bertini {
             slot = time;
             // assigning an mp value adopts the SOURCE's precision, so a lower-precision time
             // would otherwise leave one slot out of step with the rest of memory
-            if constexpr (IsVariablePrecision<ComplexT>::value)
-                Precision(slot, memory_.precision_);
+            // (an interval takes the memory's working precision; its box is not rounded)
+            if constexpr (IsInterval<ComplexT>::value)
+                bertini::WorkingPrecision(slot, memory_.precision_);
+            else if constexpr (IsVariablePrecision<ComplexT>::value)
+                bertini::Precision(slot, memory_.precision_);
             memory_.Evaluated<ComplexT>() = false;
         }
 

@@ -469,10 +469,17 @@ namespace bertini{
             virtual ~DoublePrecisionTracker() = default;
 
 
-            /// \brief Get the current working precision (always DoublePrecision() for this tracker).
-            unsigned CurrentPrecision() const override
+            /// \brief Get the working precision: always DoublePrecision() for this tracker.
+            unsigned Precision() const override
             {
                 return DoublePrecision();
+            }
+
+            /// \brief A double-precision tracker's precision cannot change: throw unless \p p is DoublePrecision().
+            /// \param p The requested precision, in digits.
+            void Precision(unsigned p) const
+            {
+                bertini::Precision(complex_dbl{}, p);
             }
 
             /**
@@ -540,7 +547,7 @@ namespace bertini{
             */
             MultiplePrecisionTracker(class System const& sys) : FixedPrecisionTracker<MultiplePrecisionTracker>(sys), precision_(DefaultPrecision())
             {
-                SyncPrecisionToConfig();
+                StorePrecisionInConfig();
             }
 
 
@@ -549,24 +556,27 @@ namespace bertini{
             virtual ~MultiplePrecisionTracker() = default;
 
 
-            /// \brief Get the current (fixed multiple) working precision of this tracker.
-            unsigned CurrentPrecision() const override
+            /// \brief Get the (fixed multiple) working precision of this tracker.
+            unsigned Precision() const override
             {
                 return precision_;
             }
 
             /**
-            \brief Set the fixed precision this tracker works at.
+            \brief Set the fixed precision this tracker works at, rounding its state to it now.
 
-            The next TrackPath re-precisions all of the tracker's state to this value
-            (TrackerLoopInitialization does it).  The caller must also ensure the system, the working
-            (thread) precision, and the start points are at this precision -- the zero-dim algorithm
-            does this from FixedPrecisionConfig.precision.
+            The caller must also ensure the working (thread) precision and the start points are at this
+            precision -- the zero-dim algorithm does this from FixedPrecisionConfig.precision.
+
+            \param p The precision, in digits.
             */
-            void SetPrecision(unsigned p)
+            void Precision(unsigned p)
             {
                 precision_ = p;
-                SyncPrecisionToConfig();
+                StorePrecisionInConfig();
+                // the predictor and corrector check their temporaries against the thread's precision
+                const ScopedThreadPrecision at_p(p);
+                RoundStateToPrecision();
             }
 
             /**
@@ -576,7 +586,7 @@ namespace bertini{
             void PrecisionSetup(FixedPrecisionConfig const& c)
             {
                 if (c.precision != 0)
-                    SetPrecision(c.precision);
+                    Precision(c.precision);
             }
 
 
@@ -603,17 +613,17 @@ namespace bertini{
                     throw InvalidArgument(err_msg.str());
                 }
 
-                if (start_point(0).precision()!=this->CurrentPrecision())
+                if (start_point(0).precision()!=this->Precision())
                 {
                     std::stringstream err_msg;
-                    err_msg << "start point for fixed multiple precision tracker has differing precision from tracker's precision (" << start_point(0).precision() << "!=" << this->CurrentPrecision() << "), tracking cannot start";
+                    err_msg << "start point for fixed multiple precision tracker has differing precision from tracker's precision (" << start_point(0).precision() << "!=" << this->Precision() << "), tracking cannot start";
                     throw InvalidArgument(err_msg.str());
                 }
 
-                if (ThreadPrecision()!=this->CurrentPrecision())
+                if (ThreadPrecision()!=this->Precision())
                 {
                     std::stringstream err_msg;
-                    err_msg << "current default precision differs from tracker's precision (" << ThreadPrecision() << "!=" << this->CurrentPrecision() << "), tracking cannot start";
+                    err_msg << "current default precision differs from tracker's precision (" << ThreadPrecision() << "!=" << this->Precision() << "), tracking cannot start";
                     throw InvalidOperation(err_msg.str());
                 }
 
@@ -623,16 +633,7 @@ namespace bertini{
                 // Reset precision of all persistent members before assignment so that
                 // BMP preserve_related_precision doesn't propagate stale high precision
                 // from a previous TrackPath call into the new one.
-                this->current_time_.precision(precision_);
-                this->endtime_.precision(precision_);
-                this->delta_t_.precision(precision_);
-                this->current_stepsize_.precision(precision_);
-                this->next_stepsize_.precision(precision_);
-                Precision(std::get<Vec<BaseComplexT>>(this->current_space_), precision_);
-                Precision(std::get<Vec<BaseComplexT>>(this->temporary_space_), precision_);
-                Precision(std::get<Vec<BaseComplexT>>(this->tentative_space_), precision_);
-                this->predictor_.ChangePrecision(precision_);
-                this->corrector_.ChangePrecision(precision_);
+                RoundStateToPrecision();
 
                 // set up the master current time and the current step size
                 this->current_time_ = start_time;
@@ -655,14 +656,29 @@ namespace bertini{
                         std::get<Vec<complex_mp> >(current_space_)(0).precision() == precision_ &&
                         std::get<Vec<complex_mp> >(tentative_space_)(0).precision() == precision_ &&
                         std::get<Vec<complex_mp> >(temporary_space_)(0).precision() == precision_ &&
-                        Precision(this->endtime_)==precision_
+                        bertini::Precision(this->endtime_)==precision_
                                 ;
             }
         private:
 
+            // Round every persistent member (times, stepsizes, spaces, predictor, corrector) to precision_.
+            void RoundStateToPrecision() const
+            {
+                this->current_time_.precision(precision_);
+                this->endtime_.precision(precision_);
+                this->delta_t_.precision(precision_);
+                this->current_stepsize_.precision(precision_);
+                this->next_stepsize_.precision(precision_);
+                bertini::Precision(std::get<Vec<BaseComplexT>>(this->current_space_), precision_);
+                bertini::Precision(std::get<Vec<BaseComplexT>>(this->temporary_space_), precision_);
+                bertini::Precision(std::get<Vec<BaseComplexT>>(this->tentative_space_), precision_);
+                this->predictor_.Precision(precision_);
+                this->corrector_.Precision(precision_);
+            }
+
             // Keep the stored FixedPrecisionConfig.precision equal to the tracker's actual precision,
             // so reading the config tells you the precision in effect (not the 0 sentinel).
-            void SyncPrecisionToConfig()
+            void StorePrecisionInConfig()
             {
                 FixedPrecisionConfig c = this->template Get<FixedPrecisionConfig>();
                 c.precision = precision_;

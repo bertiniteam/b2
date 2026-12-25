@@ -739,13 +739,13 @@ BOOST_AUTO_TEST_CASE(the_probe_direction_survives_a_drop_in_precision)
     sys.AddFunction(t * (y - 1) + (1 - t) * (2 * x + 5 * y));
 
     NewtonCorrector corrector(sys);
-    corrector.ChangePrecision(50);
+    corrector.Precision(50);
     corrector.RefreshRandomDirection();
     Vec<mpfr> const drawn = std::get<Vec<mpfr>>(corrector.ConditionProbe());
 
     for (unsigned digits : {20u, 60u, 30u, 50u})
     {
-        corrector.ChangePrecision(digits);
+        corrector.Precision(digits);
         Vec<mpfr> const now = std::get<Vec<mpfr>>(corrector.ConditionProbe());
         BOOST_REQUIRE_EQUAL(now.size(), drawn.size());
         for (Eigen::Index ii = 0; ii < drawn.size(); ++ii)

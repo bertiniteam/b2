@@ -345,13 +345,44 @@ BOOST_AUTO_TEST_CASE(a_higher_precision_gives_a_tighter_enclosure)
     BOOST_CHECK(contains(exp(coarse), exp(fine)));
 }
 
-BOOST_AUTO_TEST_CASE(changing_precision_leaves_the_value_unchanged)
+// Two ways to change an interval's precision (#119): Precision rounds the ball outward, as setting a
+// number's precision rounds the number; WorkingPrecision changes only the precision of the
+// arithmetic, and leaves the ball exactly as it was.
+BOOST_AUTO_TEST_CASE(changing_the_working_precision_leaves_the_value_unchanged)
 {
     real_iv_mp x(Q(1, 3), 50);
     const real_iv_mp before = x;
-    Precision(x, 20);
+    WorkingPrecision(x, 20);
     BOOST_CHECK_EQUAL(Precision(x), 20u);
     BOOST_CHECK(identical(x, before));
+}
+
+BOOST_AUTO_TEST_CASE(changing_the_precision_rounds_the_value_outward)
+{
+    real_iv_mp x(Q(1, 3), 50);
+    const real_iv_mp before = x;
+    const real_iv_mp copy = AtPrecision(x, 20);
+    Precision(x, 20);
+    BOOST_CHECK_EQUAL(Precision(x), 20u);
+    BOOST_CHECK(identical(x, copy));                 // the copy is rounded as the setter rounds
+    BOOST_CHECK(identical(AtPrecision(before, 50), before));
+    BOOST_CHECK(contains(x, before));                // the new ball contains the old
+    BOOST_CHECK(!identical(x, before));
+    BOOST_CHECK(rad(x) < real_mp("1e-19"));          // and is no wider than 20 digits make it
+
+    real_iv_mp up(Q(1, 3), 20);
+    const real_iv_mp narrow = up;
+    Precision(up, 50);                                // nothing to round going up
+    BOOST_CHECK(identical(up, narrow));
+    BOOST_CHECK_EQUAL(Precision(up), 50u);
+
+    complex_iv_mp z(real_iv_mp(Q(1, 3), 50), real_iv_mp(Q(-2, 7), 50));
+    const complex_iv_mp z_before = z;
+    Precision(z, 20);
+    BOOST_CHECK(contains(z, z_before));
+    complex_iv_mp w = z_before;
+    WorkingPrecision(w, 20);
+    BOOST_CHECK(identical(w, z_before));
 }
 
 BOOST_AUTO_TEST_CASE(arb_works_at_the_same_bits_as_real_mp)
@@ -699,17 +730,17 @@ BOOST_AUTO_TEST_CASE(precisions_at_the_extremes)
     BOOST_CHECK_EQUAL(Precision(fine * coarse), 5000u);
 }
 
-BOOST_AUTO_TEST_CASE(a_stored_precision_of_zero_follows_the_thread_precision_as_it_changes)
+// A precision is a positive number of digits: neither setter takes 0, which used to mean "the
+// thread's precision at the time of use" (zero-filled memory still reads that way; see above).
+BOOST_AUTO_TEST_CASE(neither_precision_setter_takes_zero_digits)
 {
     real_iv_mp x(Q(1, 3));
-    x.precision(0);
+    BOOST_CHECK_THROW(x.precision(0), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(WorkingPrecision(x, 0), bertini::InvalidArgument);
+    complex_iv_mp z(x);
+    BOOST_CHECK_THROW(Precision(z, 0), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(z.working_precision(0), bertini::InvalidArgument);
     BOOST_CHECK_EQUAL(Precision(x), working_digits);
-
-    bertini::DefaultPrecision(2 * working_digits);
-    BOOST_CHECK_EQUAL(Precision(x), 2 * working_digits);
-    const real_iv_mp product = x * real_iv_mp(3);
-    BOOST_CHECK_EQUAL(Precision(product), 2 * working_digits);
-    BOOST_CHECK(contains(product, Q(1)));
 }
 
 BOOST_AUTO_TEST_CASE(strings_at_the_edges)

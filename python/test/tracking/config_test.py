@@ -344,10 +344,10 @@ def test_the_last_unreachable_settings_are_reachable(solver):
 
     solver.update(same_point_tolerance=1e-4,
                   refine_when_increasing_precision=True,
-                  initial_ambient_precision=40)
+                  initial_precision=40)
     assert solver.get_config(MidPathConfig).same_point_tolerance == 1e-4
     assert solver.get_config(EndgameConfig).refine_when_increasing_precision is True
-    assert solver.get_config(ZeroDimConfig).initial_ambient_precision == 40
+    assert solver.get_config(ZeroDimConfig).initial_precision == 40
 
     # and by config name, the explicit form
     solver.configure(mid_path={'same_point_tolerance': 1e-6})
@@ -499,7 +499,58 @@ def test_fixed_multiple_precision_set_via_config():
     solver.get_tracker().update(precision=70)
     solver.solve()
     assert len(solver.finite_solutions()) == 2
-    assert solver.get_tracker().current_precision() == 70
+    assert solver.get_tracker().precision == 70
+
+
+@pytest.mark.parametrize("mptype", ["multiple", "adaptive"])
+def test_a_solver_built_at_a_precision_leaves_the_default_alone(mptype):
+    # precision= is the solver's, not the session's (#119): building one used to set the default
+    # precision as a side effect
+    import bertini as b
+    b.default_precision(30)
+    x = b.Variable('x'); s = b.System()
+    s.add_function(x * x - 2); s.add_variable_group(b.VariableGroup([x]))
+    solver = b.ZeroDimSolver(s, mptype=mptype, precision=70)
+    assert b.default_precision() == 30
+    solver.solve()
+    assert b.default_precision() == 30
+    assert len(solver.finite_solutions()) == 2
+    if mptype == "multiple":
+        assert all(b.precision(p) == 70 for p in solver.finite_solutions())
+
+
+@pytest.mark.parametrize("mptype", ["multiple", "adaptive"])
+def test_a_homotopy_solver_built_at_a_precision_starts_from_points_at_it(mptype):
+    # start points given as floats are made at the solver's precision, not the default's: a fixed
+    # multiple-precision tracker refused to start from them once precision= stopped setting the
+    # default (#119)
+    import bertini as b
+    from bertini import nag_algorithm as na
+    b.default_precision(30)
+    x = b.Variable('x')
+    target = b.System(); target.add_function(x * x - 2); target.add_variable_group(b.VariableGroup([x]))
+    start = b.System(); start.add_function(x * x - 1); start.add_variable_group(b.VariableGroup([x]))
+    solver = na.HomotopySolver(na.straight_line_homotopy(target, start), [[1.0], [-1.0]],
+                               mptype=mptype, precision=70)
+    solver.solve()
+    assert b.default_precision() == 30
+    assert len(solver.finite_solutions()) == 2
+
+
+@pytest.mark.parametrize("default", [20, 30, 70])
+def test_a_solution_comes_back_at_the_precision_of_its_endpoint(default):
+    # in user coordinates as in internal ones, whatever the default precision (#656): they used to
+    # be made at the thread's precision, so a path that ended in double came back at the default
+    import bertini as b
+    b.default_precision(default)
+    x = b.Variable('x'); s = b.System()
+    s.add_function(x * x - 2); s.add_variable_group(b.VariableGroup([x]))
+    solver = b.ZeroDimSolver(s, mptype='adaptive')
+    solver.solve()
+    internal, user = solver.all_solutions(False), solver.all_solutions(True)
+    assert len(user) == 2
+    for p_internal, p_user in zip(internal, user):
+        assert b.precision(p_user) == b.max_precision(p_internal)
 
 
 def test_double_precision_rejects_a_different_precision():

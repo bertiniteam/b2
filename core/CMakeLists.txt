@@ -1012,6 +1012,7 @@ endif()
         test/numbers/boost_multiprecision_test.cpp
         test/numbers/fundamentals_test.cpp
         test/numbers/precision_propagation_test.cpp
+        test/numbers/precision_api_test.cpp
         test/numbers/complex_test.cpp
         test/numbers/eigen_test.cpp
         test/numbers/lu_bench_test.cpp

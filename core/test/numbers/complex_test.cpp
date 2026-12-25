@@ -563,7 +563,7 @@ BOOST_AUTO_TEST_CASE(complex_serialization)
 BOOST_AUTO_TEST_CASE(complex_precision_predictable_add)
 {
 
-    bertini::scoped_mpfr_precision_options_this_thread precision_options(boost::multiprecision::variable_precision_options::preserve_source_precision);
+    bertini::ScopedThreadPrecisionOptions precision_options(boost::multiprecision::variable_precision_options::preserve_source_precision);
 
 
     DefaultPrecision(30);
@@ -586,7 +586,7 @@ BOOST_AUTO_TEST_CASE(complex_precision_predictable_add)
 
 BOOST_AUTO_TEST_CASE(complex_precision_predictable_sub)
 {
-    bertini::scoped_mpfr_precision_options_this_thread precision_options(boost::multiprecision::variable_precision_options::preserve_source_precision);
+    bertini::ScopedThreadPrecisionOptions precision_options(boost::multiprecision::variable_precision_options::preserve_source_precision);
 
 
     DefaultPrecision(30);
@@ -612,7 +612,7 @@ BOOST_AUTO_TEST_CASE(complex_precision_predictable_sub)
 
 BOOST_AUTO_TEST_CASE(complex_precision_predictable_mul)
 {
-    bertini::scoped_mpfr_precision_options_this_thread precision_options(boost::multiprecision::variable_precision_options::preserve_source_precision);
+    bertini::ScopedThreadPrecisionOptions precision_options(boost::multiprecision::variable_precision_options::preserve_source_precision);
 
     DefaultPrecision(30);
     bertini::complex_mp a(1,2);
@@ -638,7 +638,7 @@ BOOST_AUTO_TEST_CASE(complex_precision_predictable_mul)
 
 BOOST_AUTO_TEST_CASE(complex_precision_predictable_div)
 {
-    bertini::scoped_mpfr_precision_options_this_thread precision_options(boost::multiprecision::variable_precision_options::preserve_source_precision);
+    bertini::ScopedThreadPrecisionOptions precision_options(boost::multiprecision::variable_precision_options::preserve_source_precision);
 
     DefaultPrecision(30);
     bertini::complex_mp a(1,2);
@@ -663,7 +663,7 @@ BOOST_AUTO_TEST_CASE(complex_precision_predictable_div)
 
 BOOST_AUTO_TEST_CASE(complex_precision_predictable_pow)
 {
-    bertini::scoped_mpfr_precision_options_this_thread precision_options(boost::multiprecision::variable_precision_options::preserve_source_precision);
+    bertini::ScopedThreadPrecisionOptions precision_options(boost::multiprecision::variable_precision_options::preserve_source_precision);
 
     DefaultPrecision(30);
     bertini::complex_mp a(1,2);
@@ -687,7 +687,7 @@ BOOST_AUTO_TEST_CASE(complex_precision_predictable_pow)
 
 BOOST_AUTO_TEST_CASE(complex_precision_predictable_trig)
 {
-    bertini::scoped_mpfr_precision_options_this_thread precision_options(boost::multiprecision::variable_precision_options::preserve_source_precision);
+    bertini::ScopedThreadPrecisionOptions precision_options(boost::multiprecision::variable_precision_options::preserve_source_precision);
 
     DefaultPrecision(30);
     bertini::complex_mp a(1,2);
@@ -712,7 +712,7 @@ BOOST_AUTO_TEST_CASE(complex_precision_predictable_trig)
 
 BOOST_AUTO_TEST_CASE(complex_precision_predictable_arg)
 {
-    bertini::scoped_mpfr_precision_options_this_thread precision_options(boost::multiprecision::variable_precision_options::preserve_source_precision);
+    bertini::ScopedThreadPrecisionOptions precision_options(boost::multiprecision::variable_precision_options::preserve_source_precision);
 
     DefaultPrecision(30);
     bertini::complex_mp a(1,2);
@@ -739,7 +739,7 @@ BOOST_AUTO_TEST_CASE(complex_precision_predictable_arg)
 
 BOOST_AUTO_TEST_CASE(complex_precision_predictable2)
 {
-    bertini::scoped_mpfr_precision_options_this_thread precision_options(boost::multiprecision::variable_precision_options::preserve_source_precision);
+    bertini::ScopedThreadPrecisionOptions precision_options(boost::multiprecision::variable_precision_options::preserve_source_precision);
 
     complex_mp::default_precision(50);
     real_mp::default_precision(50);
@@ -769,7 +769,7 @@ BOOST_AUTO_TEST_CASE(complex_precision_predictable2)
 
 BOOST_AUTO_TEST_CASE(complex_precision_predictable3)
 {
-    bertini::scoped_mpfr_precision_options_this_thread precision_options(bertini::DefaultPrecisionPolicy());
+    bertini::ScopedThreadPrecisionOptions precision_options(bertini::DefaultPrecisionPolicy());
 
     DefaultPrecision(50);
     complex_mp a;
@@ -786,7 +786,7 @@ BOOST_AUTO_TEST_CASE(complex_precision_predictable3)
 
 BOOST_AUTO_TEST_CASE(complex_precision_move)
 {
-    bertini::scoped_mpfr_precision_options_this_thread precision_options(bertini::DefaultPrecisionPolicy());
+    bertini::ScopedThreadPrecisionOptions precision_options(bertini::DefaultPrecisionPolicy());
 
     DefaultPrecision(50);
     complex_mp a;
@@ -802,7 +802,7 @@ BOOST_AUTO_TEST_CASE(complex_precision_move)
 
 BOOST_AUTO_TEST_CASE(complex_precision_move2)
 {
-    bertini::scoped_mpfr_precision_options_this_thread precision_options(bertini::DefaultPrecisionPolicy());
+    bertini::ScopedThreadPrecisionOptions precision_options(bertini::DefaultPrecisionPolicy());
 
     DefaultPrecision(50);
     complex_mp a;
@@ -816,7 +816,7 @@ BOOST_AUTO_TEST_CASE(complex_precision_move2)
 
 BOOST_AUTO_TEST_CASE(real_precision_increase)
 {
-    bertini::scoped_mpfr_precision_options_this_thread precision_options(bertini::DefaultPrecisionPolicy());
+    bertini::ScopedThreadPrecisionOptions precision_options(bertini::DefaultPrecisionPolicy());
 
     DefaultPrecision(50);
     real_mp a(2);
@@ -826,7 +826,7 @@ BOOST_AUTO_TEST_CASE(real_precision_increase)
 
 BOOST_AUTO_TEST_CASE(complex_precision_increase)
 {
-    bertini::scoped_mpfr_precision_options_this_thread precision_options(bertini::DefaultPrecisionPolicy());
+    bertini::ScopedThreadPrecisionOptions precision_options(bertini::DefaultPrecisionPolicy());
 
     DefaultPrecision(50);
     complex_mp a(2,3);
@@ -836,7 +836,7 @@ BOOST_AUTO_TEST_CASE(complex_precision_increase)
 
 BOOST_AUTO_TEST_CASE(construct_from_nondefault_reals)
 {
-    bertini::scoped_mpfr_precision_options_this_thread precision_options(bertini::DefaultPrecisionPolicy());
+    bertini::ScopedThreadPrecisionOptions precision_options(bertini::DefaultPrecisionPolicy());
 
     DefaultPrecision(100);
     real_mp a(1);

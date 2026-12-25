@@ -352,7 +352,7 @@ def test_the_path_data_collector_records_what_the_tracker_reports(num_threads, m
             self.times.append(complex(tracker.time_on_path()))   # t, also on the Cauchy endgame's circles (ADR-0098)
             self.points.append([complex(z) for z in tracker.current_point()])
             self.diagnostics.append([abs(self.times[-1]), float(tracker.latest_condition_number()),
-                                     float(tracker.current_precision()), float(tracker.current_stepsize())])
+                                     float(tracker.precision), float(tracker.current_stepsize())])
 
     Collector = solver.observer_types.PathDataCollector
     solver.observe_paths(InPython, name='python')

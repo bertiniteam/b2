@@ -240,13 +240,6 @@ namespace node{
         }
 
 
-        void PrecisionChangeSpecific(unsigned prec) const override
-        {
-            temp_mp_.precision(prec);
-        }
-
-        mutable complex_mp temp_mp_;
-        mutable complex_dbl temp_d_;
 
         friend MultOperator;
     };
@@ -537,13 +530,6 @@ namespace node{
             ar & mult_or_div_;
         }
 
-        void PrecisionChangeSpecific(unsigned prec) const override
-        {
-            temp_mp_.precision(prec);
-        }
-
-        mutable complex_mp temp_mp_;
-        mutable complex_dbl temp_d_;
 
         friend SumOperator;
     };
@@ -656,11 +642,6 @@ namespace node{
 
         virtual ~PowerOperator() = default;
 
-        /**
-         Change the precision of this variable-precision tree node.
-
-         \param prec the number of digits to change precision to.
-         */
 
 
 
