@@ -276,7 +276,7 @@ def test_amp_cauchy_cycle_num_2(quadratic_homotopy, precision):
 def test_amp_cauchy_flavor_config_setters(quadratic_homotopy):
     """get/set_cauchy_settings round-trips, returns a DETACHED copy, and a mutated
     endgame still runs.  Regression for the constructor-only flavor-config gap:
-    the CauchyConfig (maximum_cauchy_ratio, ...) was unreachable once the endgame
+    the CauchyConfig (max_cauchy_ratio, ...) was unreachable once the endgame
     was built (e.g. the one a HomotopySolver owns).  The accessors are forwarded
     through the pure-Python endgame wrapper, so this is the path the port uses."""
     s, x, t = quadratic_homotopy
@@ -291,19 +291,19 @@ def test_amp_cauchy_flavor_config_setters(quadratic_homotopy):
     eg = AMPCauchyEndgame(tracker, mpfr_complex("0.1"))
 
     got = eg.get_cauchy_settings()
-    assert float(got.maximum_cauchy_ratio) == 0.5  # library default
+    assert float(got.max_cauchy_ratio) == 0.5  # library default
 
-    got.maximum_cauchy_ratio = 0.9999999
+    got.max_cauchy_ratio = 0.9999999
     got.num_consecutive_same_cycle_number = 3
     eg.set_cauchy_settings(got)
 
     back = eg.get_cauchy_settings()
-    assert float(back.maximum_cauchy_ratio) == pytest.approx(0.9999999)
+    assert float(back.max_cauchy_ratio) == pytest.approx(0.9999999)
     assert back.num_consecutive_same_cycle_number == 3
 
     # get returns a DETACHED copy -- mutating it must not reach into the endgame
-    back.maximum_cauchy_ratio = 0.1
-    assert float(eg.get_cauchy_settings().maximum_cauchy_ratio) == pytest.approx(0.9999999)
+    back.max_cauchy_ratio = 0.1
+    assert float(eg.get_cauchy_settings().max_cauchy_ratio) == pytest.approx(0.9999999)
 
     # a mutated endgame still runs to the cycle-2 double root
     sample = np.array([mpfr_complex("9.000000000000001e-01", "4.358898943540673e-01")])

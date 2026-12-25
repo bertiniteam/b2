@@ -124,7 +124,7 @@ namespace bertini{ namespace endgame{
         // asymptotics dominate.  These lived in CauchyConfig while the test did, for historical
         // rather than mathematical reasons -- the estimate reads only the geometric approach
         // samples, which every endgame maintains.
-        T minimum_for_c_over_k_stabilization = T(3)/T(4); ///< How closely successive c/k estimates must agree to count as settled, as a ratio of the smaller to the larger.
+        T min_for_c_over_k_stabilization = T(3)/T(4); ///< How closely successive c/k estimates must agree to count as settled, as a ratio of the smaller to the larger.
         unsigned int num_needed_for_stabilization = 3; ///< How many consecutive c/k estimates must agree before the path is called to be in the endgame operating zone.
         T cycle_cutoff_time = T(1)/T(100000000); ///< Distance from the target time below which the operating-zone test is no longer consulted.  The way out for a path whose c/k estimates never settle, such as one that does not move.
     };
@@ -149,9 +149,9 @@ namespace bertini{ namespace endgame{
         using T = NumErrorT;  ///< The numeric (error) type.
 
         T ratio_cutoff_time = T(1)/T(100000000000000); ///< Time below which the c/k ratio test stops.
-        // minimum_for_c_over_k_stabilization and num_needed_for_stabilization moved to
+        // min_for_c_over_k_stabilization and num_needed_for_stabilization moved to
         // EndgameConfig when the operating-zone test became shared (b2#402).
-        T maximum_cauchy_ratio = T(1)/T(2); ///< Maximum accepted Cauchy ratio.
+        T max_cauchy_ratio = T(1)/T(2); ///< Maximum accepted Cauchy ratio.
         unsigned int fail_safe_maximum_cycle_number = 250; ///< Max number of loops before giving up.
 
         // Number of consecutive circle-tracked Cauchy approximations that must report the SAME cycle
@@ -170,7 +170,7 @@ namespace bertini{ namespace endgame{
     /// \brief Track-back endgame configuration.
     struct TrackBackConfig
     {
-        unsigned minimum_cycle = 4; ///< Minimum cycle number for track-back.
+        unsigned min_cycle = 4; ///< Minimum cycle number for track-back.
         bool junk_removal_test = 1; ///< Whether to run the junk-removal test.
         unsigned max_depth_LDT = 3; ///< Maximum depth of the local dimension test.
     };

@@ -159,7 +159,7 @@ the start points, the tracker, and the working ("thread") precision are all one 
 but the ambient/thread precision at double -- a mismatch the tracker rejects at start.)
 */
 template<typename ComplexT>
-inline unsigned DefaultInitialAmbientPrecision()
+inline unsigned DefaultInitialPrecision()
 {
     if constexpr (std::is_same<ComplexT, complex_dbl>::value)
         return DoublePrecision();
@@ -211,8 +211,8 @@ struct RecordsConfig
 struct ZeroDimConfig
 {
     // Per-complex-type default; the ZeroDim algorithm overwrites this in DefaultSettingsSetup with
-    // DefaultInitialAmbientPrecision<BaseComplexT>() (it knows its tracking type, this struct does not).
-    unsigned initial_ambient_precision = DefaultPrecision();  ///< Initial ambient (working) precision for the solve.
+    // DefaultInitialPrecision<BaseComplexT>() (it knows its tracking type, this struct does not).
+    unsigned initial_precision = DefaultPrecision();  ///< Initial ambient (working) precision for the solve.
     unsigned max_num_crossed_path_resolve_attempts = 2; ///< The maximum number of times to attempt to re-solve crossed paths at the endgame boundary.
 
     /// Number of worker threads tracking paths, in a standalone solve and on each MPI rank.

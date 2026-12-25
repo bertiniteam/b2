@@ -189,7 +189,7 @@ The certificate is the same object whichever arithmetic decided: its ``box`` and
 
     True
 
-To start higher, say where, as a solve's ``initial_ambient_precision`` does.  This skips double precision, and gives an enclosure tight to as many digits:
+To start higher, say where, as a solve's ``initial_precision`` does.  This skips double precision, and gives an enclosure tight to as many digits:
 
 .. testcode::
 

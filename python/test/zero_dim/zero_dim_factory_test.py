@@ -141,7 +141,7 @@ def test_fixed_multiple_precision_solves():
     # "start point ... has differing precision from default (20!=16)" -- because the start points
     # (default precision) and the config-driven thread precision (double) disagreed.  The ambient
     # precision is now uniform (sourced from the multiprecision default), so a plain multiple-
-    # precision solve completes.  See ZeroDimConfig::initial_ambient_precision.
+    # precision solve completes.  See ZeroDimConfig::initial_precision.
     solver = ZeroDimSolver(_system(), mptype='multiple')
     solver.solve()
     assert len(solver.finite_solutions()) == 2

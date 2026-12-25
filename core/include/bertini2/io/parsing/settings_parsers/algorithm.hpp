@@ -173,7 +173,7 @@ namespace bertini {
 
                     root_rule_ = ((init_prec_[phx::bind( [](algorithm::ZeroDimConfig & S, int num)
                                                            {
-                                                               S.initial_ambient_precision = static_cast<unsigned int>(num);
+                                                               S.initial_precision = static_cast<unsigned int>(num);
                                                            }, _val, _1 )]
                                    ^ path_variable_name_[phx::bind( [](algorithm::ZeroDimConfig & S, std::string omnom)
                                                              {

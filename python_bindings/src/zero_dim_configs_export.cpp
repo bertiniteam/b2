@@ -111,7 +111,7 @@ namespace bertini{
                 +[](ZeroDimConfig const& c) -> real_mp { return real_mp(c.endgame_boundary); },
                 +[](ZeroDimConfig& c, object const& v) { c.endgame_boundary = ExactRationalFrom(v); },
                 "The time value at which tracking stops and the endgame takes over.")
-            .def_readwrite("initial_ambient_precision", &ZeroDimConfig::initial_ambient_precision,
+            .def_readwrite("initial_precision", &ZeroDimConfig::initial_precision,
                 "The working precision (digits) each path starts at.  Read at the start of every path, "
                 "so setting it on an existing solver takes effect on the next solve.  Part of the run's "
                 "identity.")

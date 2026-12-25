@@ -274,7 +274,7 @@ public:
     \brief Have the last few c/k estimates settled to within the user's threshold?
 
     The operating-zone test: consecutive estimates agreeing to within
-    `minimum_for_c_over_k_stabilization`, for `num_needed_for_stabilization` of them, is taken as
+    `min_for_c_over_k_stabilization`, for `num_needed_for_stabilization` of them, is taken as
     the cycle-number estimate having settled.  An estimate that is not positive is no cycle number, so
     a window that holds one has not settled.  Both endgames use this and mean the same thing by
     it (b2#402).
@@ -302,7 +302,7 @@ public:
             else
                 divide = b/a;
 
-            if(divide < this->EndgameSettings().minimum_for_c_over_k_stabilization)
+            if(divide < this->EndgameSettings().min_for_c_over_k_stabilization)
                 return false;
         }
         return true;

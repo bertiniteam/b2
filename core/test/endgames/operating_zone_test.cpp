@@ -186,7 +186,7 @@ BOOST_AUTO_TEST_CASE(the_criterion_is_the_settling_of_the_c_over_k_estimates)
     // and it is the user's threshold, not a hard-coded one
     std::deque<double> loose{1.0, 1.5, 1.0, 1.5};
     BOOST_CHECK(!endgame.CheckForCOverKStabilization(loose));
-    eg_settings.minimum_for_c_over_k_stabilization = 0.5;
+    eg_settings.min_for_c_over_k_stabilization = 0.5;
     endgame.Set(eg_settings);
     BOOST_CHECK(endgame.CheckForCOverKStabilization(loose));
 }

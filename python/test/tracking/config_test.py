@@ -344,10 +344,10 @@ def test_the_last_unreachable_settings_are_reachable(solver):
 
     solver.update(same_point_tolerance=1e-4,
                   refine_when_increasing_precision=True,
-                  initial_ambient_precision=40)
+                  initial_precision=40)
     assert solver.get_config(MidPathConfig).same_point_tolerance == 1e-4
     assert solver.get_config(EndgameConfig).refine_when_increasing_precision is True
-    assert solver.get_config(ZeroDimConfig).initial_ambient_precision == 40
+    assert solver.get_config(ZeroDimConfig).initial_precision == 40
 
     # and by config name, the explicit form
     solver.configure(mid_path={'same_point_tolerance': 1e-6})

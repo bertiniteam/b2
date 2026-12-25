@@ -803,7 +803,7 @@ public:
 
     /**
         \brief  After we have used CircleTrack and have successfully closed the loop using CheckClosedLoop we need to check the maximum and minimum norms of the samples collected.
-                If the ratio of the maximum and minimum norm are within the threshold maximum_cauchy_ratio, and the difference is greater than final tolerance than we are successful.
+                If the ratio of the maximum and minimum norm are within the threshold max_cauchy_ratio, and the difference is greater than final tolerance than we are successful.
 
 
         ## Input:
@@ -850,7 +850,7 @@ public:
             if(min > this->FinalTolerance() && max > this->FinalTolerance())
             {
                 norm = min / max;
-                if(norm < GetCauchySettings().maximum_cauchy_ratio && (max - min) > this->FinalTolerance())
+                if(norm < GetCauchySettings().max_cauchy_ratio && (max - min) > this->FinalTolerance())
                 {
                     return false; // bad ratio and too far apart.
                 }

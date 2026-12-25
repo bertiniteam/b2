@@ -447,7 +447,7 @@ namespace bertini {
 
                     root_rule_ = root_rule_ = ((min_cycle_[phx::bind( [](bertini::endgame::TrackBackConfig & S, unsigned num)
                                                                        {
-                                                                           S.minimum_cycle = num;
+                                                                           S.min_cycle = num;
                                                                        }, _val, _1 )]
                                                ^ junk_removal_[phx::bind( [](bertini::endgame::TrackBackConfig & S, int num)
                                                                          {

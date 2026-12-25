@@ -1179,7 +1179,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // ZeroDimConfig is not templated on the complex type, so it cannot pick its own
                 // per-type ambient-precision default.  Set it here, where the tracking type is known.
                 ZeroDimConf zdc;
-                zdc.initial_ambient_precision = DefaultInitialAmbientPrecision<BaseComplexT>();
+                zdc.initial_precision = DefaultInitialPrecision<BaseComplexT>();
                 this->template Set<ZeroDimConf>(zdc);
                 this->template Set<AutoRetrack>(AutoRetrack());
             }
@@ -1855,7 +1855,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 // Fixed-multiple precision: FixedPrecisionConfig.precision (on the tracker) is the
                 // authoritative precision for the whole solve.  Lift the tracker, the ambient/thread
-                // precision, the start-point precision (via initial_ambient_precision), and the systems
+                // precision, the start-point precision (via initial_precision), and the systems
                 // all to that one value -- TrackerLoopInitialization requires them to agree.  (Double is
                 // fixed at 16 and adaptive manages its own precision, so neither enters here.)
                 if constexpr (!tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
@@ -1868,7 +1868,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         if (fp.precision != 0)
                         {
                             ZeroDimConf zdc = this->template Get<ZeroDimConf>();
-                            zdc.initial_ambient_precision = fp.precision;  // -> thread + start-point precision
+                            zdc.initial_precision = fp.precision;  // -> thread + start-point precision
                             this->template Set<ZeroDimConf>(zdc);
                         }
                 }
@@ -1888,7 +1888,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // override it via SetStartPointPrecision (e.g. to carry a higher precision forward
                 // from a previous solve whose output feeds this one).
                 if (!start_point_precision_set_by_user_)
-                    start_point_precision_ = this->template Get<ZeroDimConf>().initial_ambient_precision;
+                    start_point_precision_ = this->template Get<ZeroDimConf>().initial_precision;
             }
 
             /**
@@ -2002,7 +2002,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 if (solve_deadline_ && (!ctx.tracker.MaxWallClockTime() || *solve_deadline_ < *ctx.tracker.MaxWallClockTime()))
                     ctx.tracker.SetMaxWallClockTime(*solve_deadline_);
 
-                auto initial_prec = this->template Get<ZeroDimConf>().initial_ambient_precision;
+                auto initial_prec = this->template Get<ZeroDimConf>().initial_precision;
                 // ThreadPrecision: writes thread-local only, safe from concurrent threads.
                 ThreadPrecision(initial_prec);
 
@@ -2037,7 +2037,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // multiprecision only where a path actually needs it (and the endgame, which clears
                 // this override below, manages its own precision).  Total-degree start points are born
                 // at LowestMultiplePrecision (the generator's arithmetic widens past the requested
-                // digits, see issue #308), and initial_ambient_precision is itself a multiprecision
+                // digits, see issue #308), and initial_precision is itself a multiprecision
                 // value, so without forcing double here the tracker starts -- and, in practice, stays
                 // -- in multiprecision on every path, even trivially well-conditioned ones.
                 if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
@@ -2240,7 +2240,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                                              GetTracker(), GetEndgame(), {}, Clone(GetTracker().GetSystem()) });
                     s->tracker.SetSystem(s->sys);       // re-point the copy at its own System
                     s->endgame.SetTracker(s->tracker);  // ... and the endgame at that tracker
-                    ThreadPrecision(this->template Get<ZeroDimConf>().initial_ambient_precision);
+                    ThreadPrecision(this->template Get<ZeroDimConf>().initial_precision);
                     return s;
                 };
             }
@@ -2380,7 +2380,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 // Start from empty slots: what a path reports is about this run of it, never about an
                 // earlier solve or an earlier try (ADR-0071).
-                ThreadPrecision(this->template Get<ZeroDimConf>().initial_ambient_precision);
+                ThreadPrecision(this->template Get<ZeroDimConf>().initial_precision);
                 auto& smd = path_metadata_[soln_ind];
                 smd = PathMetaDataT{};
                 smd.path_index     = soln_ind;

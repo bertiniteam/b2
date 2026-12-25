@@ -1386,7 +1386,7 @@ BOOST_AUTO_TEST_SUITE(zero_dim_precision, * boost::unit_test::label("ambient_thr
 // Regression: a fixed-multiple (MultiplePrecisionTracker) zero-dim solve used to throw at the start
 // of tracking -- "start point ... differing precision from default (20!=16)" -- because the tracker
 // (built at DefaultPrecision) and the config-driven ambient/thread precision (DoublePrecision)
-// disagreed.  ZeroDimConfig::initial_ambient_precision now defaults to the multiprecision
+// disagreed.  ZeroDimConfig::initial_precision now defaults to the multiprecision
 // DefaultPrecision, so the precision is uniform everywhere and the solve completes -- at whatever
 // precision is the default when the solver is constructed.
 BOOST_AUTO_TEST_CASE(fixed_multiple_precision_solves_uniformly)

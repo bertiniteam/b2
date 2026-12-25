@@ -28,7 +28,7 @@ namespace bertini{
                     "Distance from the target time below which the operating-zone test is no longer consulted "
                     "(default 1e-8).  The way out for a path whose c/k estimates never settle, such as one that "
                     "does not move.")
-                .def_readwrite("minimum_for_c_over_k_stabilization", &endgame::EndgameConfig::minimum_for_c_over_k_stabilization,
+                .def_readwrite("min_for_c_over_k_stabilization", &endgame::EndgameConfig::min_for_c_over_k_stabilization,
                     "How closely successive c/k estimates must agree for the path to count as being in the "
                     "endgame operating zone, as a ratio of the smaller to the larger.  Their settling is what "
                     "says the cycle-number estimate has settled, and so that the Puiseux asymptotics the "
@@ -53,7 +53,7 @@ namespace bertini{
 
             class_<endgame::CauchyConfig>("CauchyConfig","Settings specific to the Cauchy endgame for computing singular endpoints",init<>())
                 .def_readwrite("ratio_cutoff_time", &endgame::CauchyConfig::ratio_cutoff_time)
-                .def_readwrite("maximum_cauchy_ratio", &endgame::CauchyConfig::maximum_cauchy_ratio)
+                .def_readwrite("max_cauchy_ratio", &endgame::CauchyConfig::max_cauchy_ratio)
                 .def_readwrite("fail_safe_maximum_cycle_number", &endgame::CauchyConfig::fail_safe_maximum_cycle_number, "max number of loops before giving up." )
                 .def_readwrite("num_consecutive_same_cycle_number", &endgame::CauchyConfig::num_consecutive_same_cycle_number, "Number of consecutive Cauchy approximations that must report the same cycle number before a converged approximation is trusted." )
                 ;
