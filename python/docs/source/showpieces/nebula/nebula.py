@@ -759,31 +759,33 @@ def _clip_to_frame(u0, v0, u1, v1, w, h):
     return s0, s1
 
 
-def _deposit(buf, uu, vv, weight, rgb):
-    """Bilinear (anti-aliased) point splat of weighted photons into an (h, w, 3) buffer.
+def _deposit(acc, w, h, uu, vv, weight, rgb):
+    """Bilinear (anti-aliased) point splat of weighted photons, added into ``acc``.
 
-    The photons arrive clipped to the frame, so their four bilinear corners lie in the frame
-    padded by one pixel all round: splat into that padded frame, with no bounds tests and no
-    masked copies, and crop.  What lands in the padding is the border loss ``--selftest``
-    reports, as a camera loses the light that falls beside its sensor.  The inputs must be finite.
+    ``acc`` is (3, (h+2)*(w+2)): the (h, w) frame padded by one pixel all round, flattened, one row
+    per channel.  The photons arrive clipped to the frame, so their four bilinear corners lie in
+    the padded frame: no bounds tests and no masked copies.  What lands in the padding is the
+    border loss ``--selftest`` reports, as a camera loses the light that falls beside its sensor.
+    The inputs must be finite.
     """
-    h, w = buf.shape[:2]
     x = np.clip(uu - 0.5, -0.5, w - 0.5)         # a photon on the frame's far edge stays on it
     y = np.clip(vv - 0.5, -0.5, h - 0.5)
     x0 = np.floor(x)
     y0 = np.floor(y)
     fx, fy = x - x0, y - y0
     base = (y0.astype(np.intp) + 1) * (w + 2) + (x0.astype(np.intp) + 1)
-    n = (h + 2) * (w + 2)
-    acc = np.zeros((3, n))
+    n = acc.shape[1]
     for shift, a in ((0, (1 - fx) * (1 - fy)), (1, fx * (1 - fy)),
                      (w + 2, (1 - fx) * fy), (w + 3, fx * fy)):
         a = a * weight
         idx = base + shift
         for ch in range(3):
             acc[ch] += np.bincount(idx, weights=a * rgb[:, ch], minlength=n)
-    for ch in range(3):
-        buf[..., ch] += acc[ch].reshape(h + 2, w + 2)[1:-1, 1:-1]
+
+
+# The most subsamples made at once.  A 4K frame (7680 x 4320 before downsampling) has tens of
+# millions, and each costs some tens of bytes in flight; in chunks, memory stays flat at any size.
+_CHUNK_SUBSAMPLES = 4_000_000
 
 
 def _splat_segments(buf, u0, v0, du, dv, energy, rgb):
@@ -792,14 +794,26 @@ def _splat_segments(buf, u0, v0, du, dv, energy, rgb):
     ``m = max(1, ceil(L / step))`` subsamples each carry ``E/m``, so the sum is exactly ``E`` for
     any length -- long segments spread to ``E/L`` per pixel (dwell per unit length = 1/speed),
     sub-pixel segments dump all of ``E`` into one pixel with no ``1/L -> inf`` singularity.
+    Segments are taken in chunks of about :data:`_CHUNK_SUBSAMPLES` subsamples.
     """
+    h, w = buf.shape[:2]
+    acc = np.zeros((3, (h + 2) * (w + 2)))
     L = np.hypot(du, dv)
     m = np.maximum(1, np.ceil(L / _STEP_PX)).astype(np.int64)
-    seg = np.repeat(np.arange(len(m)), m)                       # which segment each subsample is on
-    off = np.arange(int(m.sum())) - np.repeat(np.cumsum(m) - m, m)
-    f = (off + 0.5) / m[seg]
-    _deposit(buf, u0[seg] + du[seg] * f, v0[seg] + dv[seg] * f,
-             energy[seg] / m[seg], rgb[seg])
+    ends = np.cumsum(m)
+    cuts = np.searchsorted(ends, np.arange(_CHUNK_SUBSAMPLES, int(ends[-1]) if len(m) else 0,
+                                           _CHUNK_SUBSAMPLES), side='right')
+    for a, b in zip(np.r_[0, cuts], np.r_[cuts, len(m)]):
+        if b <= a:
+            continue
+        mc = m[a:b]
+        seg = np.repeat(np.arange(a, b), mc)                     # which segment each subsample is on
+        off = np.arange(int(mc.sum())) - np.repeat(np.cumsum(mc) - mc, mc)
+        f = (off + 0.5) / m[seg]
+        _deposit(acc, w, h, u0[seg] + du[seg] * f, v0[seg] + dv[seg] * f,
+                 energy[seg] / m[seg], rgb[seg])
+    for ch in range(3):
+        buf[..., ch] += acc[ch].reshape(h + 2, w + 2)[1:-1, 1:-1]
 
 
 def expose(cache, ell, center, halfwidth, w, h, color='temperature', ell2=None):
