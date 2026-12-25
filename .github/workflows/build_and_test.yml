@@ -527,13 +527,19 @@ jobs:
           cd /tmp
           python -c "import bertini, bertini.parallel as p; print(bertini.__version__, 'have_mpi', p.have_mpi()); assert p.have_mpi()"
 
+      # A rank that waits for another forever is a failure, not a 60-minute hang: after two
+      # minutes in one test (a healthy whole run is ~15 s) pytest-timeout prints every thread's
+      # stack and exits that rank, and mpirun then ends the others (#635).  The thread method,
+      # because a rank blocked inside an MPI call never runs Python's signal handler.
       - name: Python MPI tests, 2 and 4 ranks
         run: |
           set -e
+          ompi_info --version | head -1 || true
           for n in 2 4; do
             echo "::group::mpirun -n $n"
             BERTINI_NUM_THREADS=1 mpirun -n $n --oversubscribe --bind-to none \
-              python -m pytest python/test/parallel -q -p no:cacheprovider
+              python -m pytest python/test/parallel -q -p no:cacheprovider \
+                --timeout=120 --timeout-method=thread
             echo "::endgroup::"
           done
 
