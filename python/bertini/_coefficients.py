@@ -279,7 +279,7 @@ def to_symbolic(value, accept_floats=False):
       ``0.2999...``).
 
     Given a numpy array or a (nested) list, returns an object array of the same shape, one node
-    per entry -- the way to bring a non-integer matrix into the function tree::
+    per entry -- the way to bring a non-integer matrix into the function tree:
 
         >>> from fractions import Fraction
         >>> import numpy as np
@@ -307,7 +307,7 @@ def to_symbolic(value, accept_floats=False):
         ``True`` takes each float or complex at its binary value, exactly: ``0.1`` becomes the
         ``Rational`` 3602879701896397/36028797018963968, the number the double holds, at every
         precision.  Exact numbers are unaffected.  Off by default, so that a float reaches an
-        expression only where the code says so::
+        expression only where the code says so:
 
             >>> M = bertini.to_symbolic(np.array([[0.5, 0.1]]), accept_floats=True)
             >>> M[0, 0], M[0, 1]

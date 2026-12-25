@@ -645,7 +645,7 @@ def ZeroDimSolver(system, *, endgame='powerseries', mptype='adaptive', startsyst
                   precision=None, settings=None, **field_settings):
     """Construct a zero-dim solver by name, with friendly defaults.
 
-    ``ZeroDimSolver(system)`` is the Cauchy endgame in adaptive precision with the start system
+    ``ZeroDimSolver(system)`` is the power-series endgame in adaptive precision with the start system
     **inferred from the system's variable-group structure** -- total degree for a single affine group,
     multihomogeneous otherwise -- so a multi-group (e.g. eigenvalue) system gets MHom automatically
     rather than an over-counting total-degree start.  Override any piece with a string::
@@ -673,21 +673,24 @@ def ZeroDimSolver(system, *, endgame='powerseries', mptype='adaptive', startsyst
 
     Examples
     --------
-    The default infers the start system; strings pick the rest::
+    The default is the power-series endgame in adaptive precision, with the start system inferred;
+    strings pick the rest:
 
         >>> import bertini
         >>> from bertini.nag_algorithm import ZeroDimSolver
         >>> x = bertini.Variable('x')
         >>> sys = bertini.System()
-        >>> sys.add_variable_group(bertini.VariableGroup([x]))
+        >>> _ = sys.add_variable_group(bertini.VariableGroup([x]))    # returns the system
         >>> sys.add_function(x * x - 1)
         >>> type(ZeroDimSolver(sys)).__name__
-        'ZeroDimSolverCauchyAdaptivePrecision'
-        >>> type(ZeroDimSolver(sys, mptype='amp', startsystem='mhom')).__name__
-        'ZeroDimSolverCauchyAdaptivePrecision'
-        >>> solver = ZeroDimSolver(sys, mptype='adaptive')   # robust path
-        >>> solver.solve()                             # doctest: +SKIP
-        >>> solver.all_solutions()                         # doctest: +SKIP
+        'ZeroDimSolverPowerSeriesAdaptivePrecision'
+        >>> type(ZeroDimSolver(sys, endgame='cauchy', mptype='double', startsystem='mhom')).__name__
+        'ZeroDimSolverCauchyDoublePrecision'
+        >>> solver = ZeroDimSolver(sys)
+        >>> solver.solve(show_progress=False)
+        SolveResult(2 solutions)
+        >>> len(solver.finite_solutions())
+        2
     """
     mptype = _precision_model(mptype, precision)
     start_key = str(startsystem).strip().lower().replace('-', '_').replace('_', '')
