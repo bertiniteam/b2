@@ -31,7 +31,7 @@ def main():
 
     # --- the three lines that state criticality -------------------------------------------------
     J = pb.jacobian([f, g], [x, y, z])                   # 2 x 3 symbolic Jacobian of the curve
-    M = np.vstack([J, pb.coefficients(pi)])              # 3 x 3: J_f stacked over the projection
+    M = np.vstack([J, pb.to_symbolic(pi)])              # 3 x 3: J_f stacked over the projection
     v = np.array(pb.variables('v', 3), dtype=object)     # the null-vector unknowns v0, v1, v2
 
     sys = pb.System()

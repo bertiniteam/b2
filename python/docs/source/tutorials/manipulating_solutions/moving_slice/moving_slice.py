@@ -109,7 +109,7 @@ def deform_product_into_polynomial(gamma):
 
 
 def main():
-    gamma = bertini.coefficient(bertini.multiprec.complex_mp('0.6', '0.8'))   # off the real axis
+    gamma = bertini.to_symbolic(bertini.multiprec.complex_mp('0.6', '0.8'))   # off the real axis
     move_one_slice(gamma)
     static_and_moving_slice(gamma)
     deform_product_into_polynomial(gamma)

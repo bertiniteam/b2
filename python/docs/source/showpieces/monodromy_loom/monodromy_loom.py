@@ -58,14 +58,14 @@ _BG = '#05060a'
 #
 # Every constant here is EXACT and nothing reaches for a float: the loop parameters are rationals
 # (fractions.Fraction) and the phase is a rational multiple of pi.  Node arithmetic promotes ints,
-# exposes the exact constants bertini.Pi and bertini.I, honours **, and bertini.coefficient accepts
+# exposes the exact constants bertini.Pi and bertini.I, honours **, and bertini.to_symbolic accepts
 # exact values -- so the homotopy is written verbatim, with no coercion to defeat.
 
 def _c_of_theta(theta, center, radius):
     """The loop's moving coefficient c = center + radius * (cos theta + i sin theta), as a node.
     ``center`` / ``radius`` are exact (int or fractions.Fraction); ``theta`` is a node."""
-    return (bertini.coefficient(center)
-            + bertini.coefficient(radius) * (bertini.cos(theta) + bertini.I * bertini.sin(theta)))
+    return (bertini.to_symbolic(center)
+            + bertini.to_symbolic(radius) * (bertini.cos(theta) + bertini.I * bertini.sin(theta)))
 
 def loom_homotopy(degree, center, radius, phi_over_pi):
     """H(x, t) = x^d - d*x - c(t),  c(t) = center + radius*exp(i*(theta + phi)),
@@ -76,7 +76,7 @@ def loom_homotopy(degree, center, radius, phi_over_pi):
     """
     x = bertini.Variable('x')
     t = bertini.Variable('t')
-    theta = 2 * bertini.Pi * (1 - t) + bertini.coefficient(phi_over_pi) * bertini.Pi
+    theta = 2 * bertini.Pi * (1 - t) + bertini.to_symbolic(phi_over_pi) * bertini.Pi
     sys = bertini.System()
     sys.add_function(x**degree - degree * x - _c_of_theta(theta, center, radius))
     sys.add_path_variable(t)
@@ -86,7 +86,7 @@ def loom_homotopy(degree, center, radius, phi_over_pi):
 def start_configuration(degree, center, radius, phi_over_pi):
     """The roots of the start configuration f(x) = x^d - d*x - c(t=1), where theta = phi at t=1."""
     x = bertini.Variable('x')
-    theta_start = bertini.coefficient(phi_over_pi) * bertini.Pi
+    theta_start = bertini.to_symbolic(phi_over_pi) * bertini.Pi
     sys = bertini.System()
     sys.add_variable_group(bertini.VariableGroup([x]))
     sys.add_function(x**degree - degree * x - _c_of_theta(theta_start, center, radius))

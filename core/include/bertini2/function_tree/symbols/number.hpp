@@ -33,6 +33,7 @@
 #define BERTINI_NODE_NUMBER_HPP
 
 
+#include "bertini2/common/error.hpp"
 #include "bertini2/function_tree/symbols/symbol.hpp"
 
 
@@ -541,12 +542,30 @@ namespace node{
         {}
 
         explicit
-        Rational(std::string val) : true_value_real_(val), true_value_imag_(0)
+        Rational(std::string val) : true_value_real_(Read(val)), true_value_imag_(0)
         {}
 
         explicit
-        Rational(std::string val_real, std::string val_imag) : true_value_real_(val_real), true_value_imag_(val_imag)
+        Rational(std::string val_real, std::string val_imag) : true_value_real_(Read(val_real)), true_value_imag_(Read(val_imag))
         {}
+
+        /**
+        \brief The rational a string of the form `p/q` or `p` names, in lowest terms.
+
+        GMP reads `4/2` as it is written, and a node holding 4/2 was a different node, with a
+        different digest, from one holding 2; and a zero denominator went unchecked.
+        \param text The rational's text.
+        \return The rational, canonical.
+        \throws InvalidArgument when the denominator is zero.
+        */
+        static mpq_rational Read(std::string const& text)
+        {
+            mpq_rational q(text);
+            if (mpz_sgn(mpq_denref(q.backend().data())) == 0)
+                throw InvalidArgument("a rational's denominator must not be zero: " + text);
+            mpq_canonicalize(q.backend().data());
+            return q;
+        }
 
         explicit
         Rational(mpq_rational const& val_real, mpq_rational const& val_imag = 0) : true_value_real_(val_real), true_value_imag_(val_imag)

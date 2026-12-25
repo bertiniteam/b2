@@ -19,6 +19,7 @@
 // as well as COPYING.  Bertini2 is provided with permitted
 // additional terms in the b2/licenses/ directory.
 
+#include <stdexcept>
 #include "bertini2/function_tree/operators/arithmetic.hpp"
 #include "bertini2/common/error.hpp"
 
@@ -31,6 +32,30 @@
 
 namespace bertini{
     namespace node{
+
+namespace {
+// A degree that is exponent * base_degree, refused when it does not fit an int: the product
+// wrapped around (x^(2^40) reported degree 2^31 - 1, (x^2)^(2^30) a negative one), and a
+// double exponent outside the range of int made its cast undefined.
+int CheckedDegreeProduct(long long exponent, int base_degree)
+{
+    const long long degree = exponent * static_cast<long long>(base_degree);
+    if (exponent > std::numeric_limits<int>::max() || exponent < std::numeric_limits<int>::min()
+        || degree > std::numeric_limits<int>::max() || degree < std::numeric_limits<int>::min())
+        throw NotSupported("the degree of this power does not fit an int: its exponent is too large to treat as a polynomial");
+    return static_cast<int>(degree);
+}
+
+// The integer a double exponent equals, refused when it is outside the range of an int.
+long long IntegerExponent(double exponent)
+{
+    const double rounded = std::round(exponent);
+    if (!(rounded <= static_cast<double>(std::numeric_limits<int>::max()) && rounded >= static_cast<double>(std::numeric_limits<int>::min())))
+        throw NotSupported("the degree of this power does not fit an int: its exponent is too large to treat as a polynomial");
+    return static_cast<long long>(rounded);
+}
+} // namespace
+
         using ::pow;
 
 ///////////////////////
@@ -1051,13 +1076,13 @@ int PowerOperator::DegreeImpl(std::shared_ptr<Variable> const& v) const
             if (abs(exp_val-complex_dbl(0.0))< 10*std::numeric_limits<double>::epsilon())
                 return 0;
             else if (real(exp_val)<0)
-                return -1;
+                return base_deg == 0 ? 0 : -1;   // constant in v when the base is: see IntegerPowerOperator
             else  // positive integer.
             {
                 if (base_deg<0)
                     return -1;
                 else
-                    return base_deg*static_cast<int>(std::round(real(exp_val)));
+                    return CheckedDegreeProduct(IntegerExponent(real(exp_val)), base_deg);
             }
 
         }
@@ -1112,10 +1137,10 @@ int PowerOperator::Degree(VariableGroup const& vars) const
     if (abs(exp_val-complex_dbl(0.0)) < 10*std::numeric_limits<double>::epsilon())
         return 0;
     if (real(exp_val)<0)
-        return -1;
+        return base_deg == 0 ? 0 : -1;   // constant in the group when the base is
     if (base_deg<0)
         return -1;
-    return base_deg*static_cast<int>(std::round(real(exp_val)));
+    return CheckedDegreeProduct(IntegerExponent(real(exp_val)), base_deg);
 }
 
 
@@ -1329,13 +1354,21 @@ std::shared_ptr<Node> IntegerPowerOperator::DifferentiateImpl(std::shared_ptr<Va
 }
 
 
+
+
+// A negative power is not a polynomial in a variable of its base (-1), and is a constant in any
+// other variable (0), as sin(x) and x^(1/2) are: x^-2 has degree -1 in x and 0 in y, and a
+// negative power of a constant (2^-1, pi^-2) is a coefficient.  It answered exponent * degree:
+// -2 for x^-2 in x.  pow(x, Integer(-2)) builds this node now, as pow(x, -2) always did (#639).
 int IntegerPowerOperator::DegreeImpl(std::shared_ptr<Variable> const& v) const
 {
+    if (exponent_ < 0)
+        return operand_->Degree(v) == 0 ? 0 : -1;
     auto base_deg = operand_->Degree(v);
     if (base_deg<0)
         return base_deg;
     else
-        return exponent_*base_deg;
+        return CheckedDegreeProduct(exponent_, base_deg);
 
 }
 
@@ -1347,11 +1380,13 @@ int IntegerPowerOperator::DegreeImpl(std::shared_ptr<Variable> const& v) const
 // genuinely homogeneous function (a homogenized (y-1)^2 term) look inhomogeneous.
 int IntegerPowerOperator::Degree(VariableGroup const& vars) const
 {
+    if (exponent_ < 0)
+        return operand_->Degree(vars) == 0 ? 0 : -1;   // see DegreeImpl
     auto base_deg = operand_->Degree(vars);
     if (base_deg<0)
         return base_deg;
     else
-        return exponent_*base_deg;
+        return CheckedDegreeProduct(exponent_, base_deg);
 }
 
 

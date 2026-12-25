@@ -48,13 +48,13 @@ def sine_homotopy(target_value='1/2'):
 
     target = bertini.System()
     target.add_variable_group(bertini.VariableGroup([x]))
-    target.add_function(bertini.symbolics.sin(x) - bertini.coefficient(target_value))
+    target.add_function(bertini.symbolics.sin(x) - bertini.to_symbolic(target_value))
 
     start = bertini.System()
     start.add_variable_group(bertini.VariableGroup([x]))
     start.add_function(bertini.symbolics.sin(x))
 
-    gamma = (bertini.coefficient(GAMMA_RE) + bertini.I * bertini.coefficient(GAMMA_IM))
+    gamma = (bertini.to_symbolic(GAMMA_RE) + bertini.I * bertini.to_symbolic(GAMMA_IM))
     return bertini.system.make_homotopy(target, start, gamma=gamma), target
 
 

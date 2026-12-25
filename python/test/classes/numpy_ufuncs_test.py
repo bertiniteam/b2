@@ -64,11 +64,11 @@ def _sample(dtype):
 
 # ufuncs defined for both dtypes, with the matching multiprec scalar function
 UFUNCS_BOTH = [
-    (np.exp, mp.exp), (np.log, mp.log), (np.sqrt, mp.sqrt),
-    (np.sin, mp.sin), (np.cos, mp.cos), (np.tan, mp.tan),
-    (np.arcsin, mp.asin), (np.arccos, mp.acos), (np.arctan, mp.atan),
-    (np.sinh, mp.sinh), (np.cosh, mp.cosh), (np.tanh, mp.tanh),
-    (np.arcsinh, mp.asinh), (np.arccosh, None), (np.arctanh, mp.atanh),
+    (np.exp, mp._elementary.exp), (np.log, mp._elementary.log), (np.sqrt, mp._elementary.sqrt),
+    (np.sin, mp._elementary.sin), (np.cos, mp._elementary.cos), (np.tan, mp._elementary.tan),
+    (np.arcsin, mp._elementary.asin), (np.arccos, mp._elementary.acos), (np.arctan, mp._elementary.atan),
+    (np.sinh, mp._elementary.sinh), (np.cosh, mp._elementary.cosh), (np.tanh, mp._elementary.tanh),
+    (np.arcsinh, mp._elementary.asinh), (np.arccosh, None), (np.arctanh, mp._elementary.atanh),
 ]
 
 
@@ -83,7 +83,7 @@ class TestElementwiseAgreesWithScalarFunctions:
             # acosh needs |x| >= 1 on the real line
             v = (np.array([real_mp('1.5'), real_mp(2)]) if dtype is real_mp
                  else np.array([complex_mp('1.5', '0.5')]))
-            scalar = mp.acosh
+            scalar = mp._elementary.acosh
         else:
             v = _sample(dtype)
         out = ufunc(v)
@@ -126,7 +126,7 @@ class TestElementwiseAgreesWithScalarFunctions:
 
     def test_real_only_transcendentals(self):
         v = _sample(real_mp)
-        pairs = [(np.log10, mp.log), (np.exp2, None), (np.log2, None),
+        pairs = [(np.log10, mp._elementary.log), (np.exp2, None), (np.log2, None),
                  (np.expm1, None), (np.log1p, None), (np.cbrt, None)]
         # spot-check values against the double versions loosely; the exact
         # contract (same boost call as a scalar) has no bound scalar twin for
@@ -154,8 +154,8 @@ class TestElementwiseAgreesWithScalarFunctions:
         tol = real_mp('1e-25')
         a = np.array([real_mp(1), real_mp(-2)])
         b = np.array([real_mp(3), real_mp(4)])
-        assert mp.abs(np.arctan2(a, b)[0] - mp.atan(a[0] / b[0])) < tol
-        assert mp.abs(np.hypot(a, b)[1] - mp.sqrt(a[1] * a[1] + b[1] * b[1])) < tol
+        assert mp.abs(np.arctan2(a, b)[0] - mp._elementary.atan(a[0] / b[0])) < tol
+        assert mp.abs(np.hypot(a, b)[1] - mp._elementary.sqrt(a[1] * a[1] + b[1] * b[1])) < tol
         got = np.copysign(a, np.array([real_mp(-1), real_mp(1)]))
         assert [str(x) for x in got] == ['-1', '2']
 

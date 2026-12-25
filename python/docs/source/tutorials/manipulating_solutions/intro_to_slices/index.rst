@@ -58,7 +58,7 @@ or generate a generic one (the usual case in practice -- a witness set's slice i
    Coefficients must be **exact** (ints, ``fractions.Fraction``, exact strings like ``'3/4'``, or
    ``bertini.multiprec`` values). A Python ``float`` is refused -- its ~16 digits would cap the
    precision of arbitrary-precision arithmetic during path tracking.
-   See :func:`~bertini.coefficient`.
+   See :func:`~bertini.to_symbolic`.
 
 Slicing ``Slice`` is Pythonic (i hope)
 ============================================================

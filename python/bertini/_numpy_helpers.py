@@ -214,7 +214,7 @@ def norm(x):
     """Euclidean (2-)norm of a 1-D collection, as ``real_mp`` -- ``sqrt(sum |x_i|^2)``."""
     if _is_mp_array(x) and x.ndim == 1 and x.size > 0:
         a = _np.abs(x)                     # magnitudes, as real_mp
-        return _mp.sqrt(_np.dot(a, a))     # dot slot + scalar sqrt, all mp
+        return _np.sqrt(_np.dot(a, a))     # dot slot + scalar sqrt, all mp: a real_mp, as documented
     flat = _np.asarray(x, dtype=object).reshape(-1)
     acc = None
     for v in flat:

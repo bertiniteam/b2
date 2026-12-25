@@ -247,3 +247,15 @@ def test_converted_sympy_node_is_accepted(sxy):
     sys, x, y = _system_with_xy()
     sys.add_function(from_sympy(sx**2 + sy, variables=[x, y]))   # the recommended path works
     assert sys.num_functions() == 1
+
+
+def test_a_sympy_float_is_the_binary_number_it_holds():
+    # it was read back from its decimal text at the current precision, which rounds when that is
+    # below the Float's own; now it is the value it holds, as a real_mp is (ADR-0105)
+    pb.default_precision(16)
+    f = sp.Float('0.1', 60)
+    node = from_sympy(f)
+    assert sp.Rational(to_sympy(node)) == sp.Rational(f)
+    assert sp.Rational(to_sympy(from_sympy(sp.Float(-3.25e-30, 40)))) == sp.Rational(sp.Float(-3.25e-30, 40))
+    tiny = sp.Float('1e-100000', 30)       # p * 5**k has more digits than Python writes by default
+    assert sp.Rational(to_sympy(from_sympy(tiny))) == sp.Rational(tiny)

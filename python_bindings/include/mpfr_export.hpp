@@ -26,6 +26,8 @@
 #ifndef BERTINI_PYTHON_MPFR_EXPORT_HPP
 #define BERTINI_PYTHON_MPFR_EXPORT_HPP
 
+#include <type_traits>
+
 #include "python_common.hpp"
 #include "eigenpy_interaction.hpp"
 
@@ -40,6 +42,29 @@ namespace bertini{
         /**
          \brief Exposes  precision
         */
+        /// Raise Python's ZeroDivisionError when T is an exact rational and `divisor` is zero: GMP's
+        /// "Division by zero" reached Python as a RuntimeError.  A floating-point T divides by zero
+        /// as MPFR does, to an infinity.
+        template<typename T, typename D>
+        inline void RefuseExactZeroDivisor(D const& divisor)
+        {
+            if constexpr (std::is_same<T, mpq_rational>::value)
+                if (divisor == 0)
+                {
+                    PyErr_SetString(PyExc_ZeroDivisionError, "division by zero");
+                    boost::python::throw_error_already_set();
+                }
+        }
+
+        /// Raise the ValueError for a negative power of an int_mp, which is not an integer.
+        inline void RefuseNegativeIntegerPower()
+        {
+            PyErr_SetString(PyExc_ValueError, "a negative power of an int_mp is not an integer: "
+                            "write rational_mp(n) ** -k for the exact fraction");
+            boost::python::throw_error_already_set();
+        }
+
+
         template<typename T>
         class PrecisionVisitor: public def_visitor<PrecisionVisitor<T>>
         {
@@ -130,15 +155,15 @@ namespace bertini{
         private:
             static T __add__(const T& a, const S& b){ return a+b; };
             static T __radd__(const T& b, const S& a){ return a+b; };
-            static T __iadd__(T& a, const S& b){ a+=b; return a; };
+            static T __iadd__(const T& a, const S& b){ return a+b; };   // a new value: see the note at RingSelfVisitor
 
             static T __sub__(const T& a, const S& b){ return a-b; };
             static T __rsub__(const T& b, const S& a){ return a-b; };
-            static T __isub__(T& a, const S& b){ a-=b; return a; };
+            static T __isub__(const T& a, const S& b){ return a-b; };
 
             static T __mul__(const T& a, const S& b){ return a*b; };
             static T __rmul__(const T& b, const S& a){ return a*b; };
-            static T __imul__(T& a, const S& b){ a*=b; return a; };
+            static T __imul__(const T& a, const S& b){ return a*b; };
         }; // RingVisitor
 
         /**
@@ -155,13 +180,16 @@ namespace bertini{
 
         private:
             static T __add__(const T& a, const T& b){ return a+b; };
-            static T __iadd__(T& a, const T& b){ a+=b; return a; };
+            // The in-place operators return a new value and leave the old one alone, as Python's numbers
+            // do: they changed the value in place, so after b = a; a += 1, b had changed too, and a
+            // number used as a dictionary key changed under it.
+            static T __iadd__(const T& a, const T& b){ return a+b; };
 
             static T __sub__(const T& a, const T& b){ return a-b; };
-            static T __isub__(T& a, const T& b){ a-=b; return a; };
+            static T __isub__(const T& a, const T& b){ return a-b; };
 
             static T __mul__(const T& a, const T& b){ return a*b; };
-            static T __imul__(T& a, const T& b){ a*=b; return a; };
+            static T __imul__(const T& a, const T& b){ return a*b; };
 
             static T __neg__(const T& a){ return -a; };
         }; // RingSelfVisitor
@@ -197,9 +225,9 @@ namespace bertini{
 
 
         private:
-            static T __div__(const T& a, const S& b){ return a/b; };
-            static T __rdiv__(const T& b, const S& a){ return a/b; };
-            static T __idiv__(T& a, const S& b){ a/=b; return a; };
+            static T __div__(const T& a, const S& b){ RefuseExactZeroDivisor<T>(b); return a/b; };
+            static T __rdiv__(const T& b, const S& a){ RefuseExactZeroDivisor<T>(b); return a/b; };
+            static T __idiv__(const T& a, const S& b){ RefuseExactZeroDivisor<T>(b); return a/b; };
         }; // FieldVisitor
 
         template<typename T>
@@ -212,8 +240,8 @@ namespace bertini{
 
 
         private:
-            static T div(const T& a, const T& b){ return a/b; };
-            static T idiv(T& a, const T& b){ a/=b; return a; };
+            static T div(const T& a, const T& b){ RefuseExactZeroDivisor<T>(b); return a/b; };
+            static T idiv(const T& a, const T& b){ RefuseExactZeroDivisor<T>(b); return T(a/b); };
         }; // FieldSelfVisitor
 
 
@@ -233,7 +261,15 @@ namespace bertini{
             // including negative integer exponents (e.g. a**-2). Forcing the
             // exponent to unsigned silences the warning but breaks negative
             // exponents; promoting it to T fails to compile for the complex T.
-            static T __pow__(const T& a, const S& b){using std::pow; using boost::multiprecision::pow; return pow(a,b); };
+            static T __pow__(const T& a, const S& b)
+            {
+                // an int_mp's power takes an unsigned exponent: a negative one wrapped around to a
+                // huge power and killed the interpreter (SIGSEGV)
+                if constexpr (std::is_same<T, mpz_int>::value && std::is_integral<S>::value)
+                    if (b < 0)
+                        RefuseNegativeIntegerPower();
+                using std::pow; using boost::multiprecision::pow; return pow(a,b);
+            };
         };
 
 

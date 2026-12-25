@@ -743,7 +743,7 @@ whose only solution is a triple point at the origin:
     x, y = bertini.Variable('x'), bertini.Variable('y')
     sys = bertini.System()
     sys.add_variable_group(bertini.VariableGroup([x, y]))
-    sys.add_function(bertini.coefficient(Fraction(29, 16)) * x**3 - 2*x*y)  # exact rational coeff
+    sys.add_function(bertini.to_symbolic(Fraction(29, 16)) * x**3 - 2*x*y)  # exact rational coeff
     sys.add_function(y - x**2)
 
     solver = ZeroDimSolver(sys, mptype='adaptive', endgame='cauchy')

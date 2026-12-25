@@ -65,7 +65,7 @@ _GAMMA = mp.complex_mp('0.6', '0.8')
 
 def test_user_authored_product_of_linears_solves_to_known_roots():
     T, S = _target(), _start()
-    b = nag_algorithm.straight_line_homotopy(T, S, gamma=pb.coefficient(_GAMMA))
+    b = nag_algorithm.straight_line_homotopy(T, S, gamma=pb.to_symbolic(_GAMMA))
     solver = nag_algorithm.user_homotopy(b, _start_points())
     solver.solve()
     sols = solver.all_solutions()
@@ -82,7 +82,7 @@ def test_user_authored_product_of_linears_solves_to_known_roots():
 
 def test_metadata_splits_real_and_complex():
     T, S = _target(), _start()
-    b = nag_algorithm.straight_line_homotopy(T, S, gamma=pb.coefficient(_GAMMA))
+    b = nag_algorithm.straight_line_homotopy(T, S, gamma=pb.to_symbolic(_GAMMA))
     solver = nag_algorithm.user_homotopy(b, _start_points())
     solver.solve()
 
@@ -142,7 +142,7 @@ def test_multi_affine_group_products_of_linears_solves():
 
     start_points = [np.array([mp.complex_mp(str(a)), mp.complex_mp(str(b))])
                     for a, b in itertools.product([1, -1], [1, -1])]
-    b = nag_algorithm.straight_line_homotopy(T, S, gamma=pb.coefficient(_GAMMA))
+    b = nag_algorithm.straight_line_homotopy(T, S, gamma=pb.to_symbolic(_GAMMA))
     solver = nag_algorithm.user_homotopy(b, start_points)
     solver.solve()
     sols = solver.all_solutions()

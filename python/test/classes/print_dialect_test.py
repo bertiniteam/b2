@@ -50,7 +50,7 @@ def test_repr_rebuilds_an_equal_node_at_full_precision(xy, precision):
     x, y = xy
     third = real_mp(1) / real_mp(3)
     c = Complex(complex_mp(third, -third))              # a genuinely complex mp constant
-    e = 3 * x**2 + Rational('1/3') * y - c * x + bertini.coefficient(third) * y**3 + Integer(7)
+    e = 3 * x**2 + Rational('1/3') * y - c * x + bertini.to_symbolic(third) * y**3 + Integer(7)
 
     text = repr(e)
     assert '**' in text and '^' not in text
@@ -63,7 +63,7 @@ def test_repr_rebuilds_an_equal_node_at_full_precision(xy, precision):
 
 def test_repr_of_a_bare_multiprecision_constant_is_exact_at_a_different_default():
     bertini.default_precision(50)
-    c = bertini.coefficient(real_mp('0.1'))            # stored at 50 digits
+    c = bertini.to_symbolic(real_mp('0.1'))            # stored at 50 digits
     text = repr(c)
     assert text.startswith("real_mp('") and text.endswith("', 50)")
     bertini.default_precision(16)                       # a coarser session default ...

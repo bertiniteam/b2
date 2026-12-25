@@ -27,6 +27,7 @@
 #include <stdio.h>
 
 #include "symbol_export.hpp"
+#include "python_int.hpp"
 
 
 
@@ -122,6 +123,9 @@ namespace bertini{
             .def("__init__", make_constructor(&Complex::template Make<std::string const&, std::string const&, unsigned const&>),
                 "Complex(real, imag, precision): the literal at a chosen precision (decimal digits), whatever the current default precision is -- what repr() of a complex constant emits, so eval(repr(c)) rebuilds c exactly.")
             .def("__init__", make_constructor(&Complex::template Make<complex_mp const&>))
+            // Python ints of any size: they reached the real_mp pair through a C int and overflowed
+            .def("__init__", make_constructor(+[](boost::python::long_ const& re) { return Complex::template Make<real_mp const&, real_mp const&>(real_mp(MpzFromPythonInt(re)), real_mp(0)); }))
+            .def("__init__", make_constructor(+[](boost::python::long_ const& re, boost::python::long_ const& im) { return Complex::template Make<real_mp const&, real_mp const&>(real_mp(MpzFromPythonInt(re)), real_mp(MpzFromPythonInt(im))); }))
             .def("value", &Complex::GetValue, return_value_policy<copy_const_reference>(), "the literal value this node represents, at its stored (highest) precision")
             ;
 
@@ -144,9 +148,20 @@ namespace bertini{
 
             // Integer class
             class_<Integer, bases<Number>, std::shared_ptr<Integer> >("Integer",no_init)
+            // The last resort, defined first so it is tried last: a numpy integer exactly, and
+            // anything else refused in a sentence.
+            .def("__init__", make_constructor(+[](boost::python::object const& o) {
+                    mpz_int n;
+                    if (!IndexValue(o, n))
+                        RefuseConstructorArgument("Integer", "an int or a string of digits", o);
+                    return Integer::template Make<mpz_int const&>(n);
+                }))
             .def("__init__", make_constructor(&Integer::template Make<int const&>))
             .def("__init__", make_constructor(&Integer::template Make<mpz_int const&>))
             .def("__init__", make_constructor(&Integer::template Make<std::string const&>))
+            // Registered after the others, so it is tried first for a Python int, which reached
+            // the C `int` constructor and overflowed from 2**31 on (#638).
+            .def("__init__", make_constructor(+[](boost::python::long_ const& n) { return Integer::template Make<mpz_int const&>(MpzFromPythonInt(n)); }))
             .def("value", &Integer::GetValue, return_value_policy<copy_const_reference>(), "the literal value this node represents")
             ;
 
@@ -158,6 +173,17 @@ namespace bertini{
             .def("__init__", make_constructor(&Rational::template Make<std::string const&>))
             .def("__init__", make_constructor(&Rational::template Make<std::string const&, std::string const&>))
             .def("__init__", make_constructor(&Rational::template Make<mpq_rational const&, mpq_rational const&>))
+            // a Python int of any size, as for Integer (#638): tried before the C `int` constructor
+            .def("__init__", make_constructor(+[](boost::python::long_ const& a, boost::python::long_ const& b, boost::python::long_ const& c, boost::python::long_ const& d) {
+                    const mpz_int re_den = MpzFromPythonInt(b), im_den = MpzFromPythonInt(d);
+                    if (re_den == 0 || im_den == 0)
+                    {
+                        PyErr_SetString(PyExc_ZeroDivisionError, "a Rational's denominators must not be zero");
+                        boost::python::throw_error_already_set();
+                    }
+                    return Rational::template Make<mpq_rational const&, mpq_rational const&>(mpq_rational(MpzFromPythonInt(a), re_den), mpq_rational(MpzFromPythonInt(c), im_den));
+                }))
+            .def("__init__", make_constructor(+[](boost::python::long_ const& n) { return Rational::template Make<mpq_rational const&, mpq_rational const&>(mpq_rational(MpzFromPythonInt(n)), mpq_rational(0)); }))
             .def(RationalVisitor<Rational>())
             .def("from_decimal", &Rational::FromDecimal, (arg("text")),
                 "The Rational a decimal numeral names, exactly: from_decimal('0.37') is 37/100, as the "

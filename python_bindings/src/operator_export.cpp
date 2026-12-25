@@ -24,6 +24,8 @@
 
 
 #include <stdio.h>
+#include <limits>
+
 #include "operator_export.hpp"
 
 
@@ -191,6 +193,18 @@ namespace bertini{
             // IntegerPowerOperator class
             class_<IntegerPowerOperator, bases<UnaryOperator>, std::shared_ptr<IntegerPowerOperator> >("IntegerPower", no_init )
             .def("__init__", make_constructor(&IntegerPowerOperator::template Make<const Nodeptr&, int const&>))
+            // tried first for a Python int: one too big for a C int is refused in a sentence, not
+            // with Boost's "bad numeric conversion"
+            .def("__init__", make_constructor(+[](Nodeptr const& base, boost::python::long_ const& n) {
+                    int overflow = 0;
+                    const long long e = PyLong_AsLongLongAndOverflow(n.ptr(), &overflow);
+                    if (overflow || e < std::numeric_limits<int>::min() || e > std::numeric_limits<int>::max())
+                    {
+                        PyErr_SetString(PyExc_OverflowError, "an IntegerPower's exponent must fit a C int (between -2**31 and 2**31 - 1); x ** n builds a general Power for a larger n");
+                        boost::python::throw_error_already_set();
+                    }
+                    return IntegerPowerOperator::Make(base, static_cast<int>(e));
+                }))
             .def(IntPowOpVisitor<IntegerPowerOperator>())
             ;
 

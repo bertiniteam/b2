@@ -36,8 +36,8 @@ def the_system():
     # Multiprecision floats print with every digit of the binary value they hold, so 0.3
     # comes out as 0.29999999999999999999999999999996: exact, and not 0.3.  A coefficient that
     # MUST be exact (1/3 here) is a Rational, which prints as 1/3 and stays exact everywhere.
-    c1 = pb.coefficient(complex_mp('0.3', '-0.5'))                       # complex, multiprecision
-    c2 = pb.coefficient(complex_mp('1.2', '0.7'))
+    c1 = pb.to_symbolic(complex_mp('0.3', '-0.5'))                       # complex, multiprecision
+    c2 = pb.to_symbolic(complex_mp('1.2', '0.7'))
     s = System()
     s.add_variable_group([x, y])
     s.add_function(c1 * x**2 + y - Rational('6/5'))                     # a rational constant

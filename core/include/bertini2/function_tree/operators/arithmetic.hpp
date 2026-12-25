@@ -31,6 +31,7 @@
 #ifndef BERTINI_OPERATOR_ARITHMETIC_HPP
 #define BERTINI_OPERATOR_ARITHMETIC_HPP
 
+#include <limits>
 #include <vector>
 #include <string>
 
@@ -1041,9 +1042,30 @@ namespace node{
         return LogOperator::Make(N);
     }
 
-    /// \brief Build a power expression-tree node.
+    /**
+    \brief Build a power expression-tree node.
+
+    An exponent that is an `Integer` node small enough for an `int`, or a real `Rational` node equal
+    to one, gives the `IntegerPowerOperator` that `pow(N, int)` gives, so `x^2` is one node however it was written: by the classic parser,
+    which reads the exponent as a node, by Python's `x**2`, or by `pow(x, Integer::Make(2))`
+    (#639).  Any other exponent gives a `PowerOperator`.
+    */
     inline std::shared_ptr<Node> pow(const std::shared_ptr<Node> & N, const std::shared_ptr<Node> & p)
     {
+        auto fits_int = [](mpz_int const& e) {
+            return e >= std::numeric_limits<int>::min() && e <= std::numeric_limits<int>::max(); };
+        if (auto as_integer = std::dynamic_pointer_cast<Integer>(p))
+        {
+            if (fits_int(as_integer->GetValue()))
+                return IntegerPowerOperator::Make(N, as_integer->GetValue().convert_to<int>());
+        }
+        // an integral rational is an integer: x^2.0 in classic text is the Rational 2 (ADR-0103)
+        else if (auto as_rational = std::dynamic_pointer_cast<Rational>(p))
+        {
+            mpq_rational const& re = as_rational->GetValueReal();
+            if (as_rational->GetValueImag() == 0 && denominator(re) == 1 && fits_int(numerator(re)))
+                return IntegerPowerOperator::Make(N, mpz_int(numerator(re)).convert_to<int>());
+        }
         return PowerOperator::Make(N,p);
     }
 

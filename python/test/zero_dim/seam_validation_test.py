@@ -138,7 +138,7 @@ def test_the_builder_accepts_slices_for_the_moving_rows():
     # affine on purpose: this checks that a Slice is accepted where a System is expected, and the
     # builder's projectivize default (b2#382) would change the row count the assertions pin
     b = na.straight_line_homotopy(end, start, fixed=fixed, projectivize=False,
-                                  gamma=pb.coefficient(pb.multiprec.complex_mp('0.6', '0.8')))
+                                  gamma=pb.to_symbolic(pb.multiprec.complex_mp('0.6', '0.8')))
     assert b.homotopy.num_functions() == 2
     solver = na.HomotopySolver(b, [[1, 0], [-1, 0]], mptype='double')   # target comes with it
     solver.solve()

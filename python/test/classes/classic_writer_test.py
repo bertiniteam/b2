@@ -49,7 +49,7 @@ def test_float_coefficients_print_full_precision():
     x, = bertini.variables(['x'])
     s = bertini.System()
     s.add_variable_group([x])
-    s.add_function(x - bertini.coefficient(third))
+    s.add_function(x - bertini.to_symbolic(third))
     txt = s.to_classic_input()
     assert '0.333333333333333333333333333' in txt, txt   # full digits, not 0.333333
     import numpy as np
@@ -62,7 +62,7 @@ def test_float_coefficients_print_full_precision():
     c = bertini.multiprec.complex_mp(third, -third)
     s3 = bertini.System()
     s3.add_variable_group([x])
-    s3.add_function(x - bertini.coefficient(c))
+    s3.add_function(x - bertini.to_symbolic(c))
     s4 = bertini.parse.system(s3.to_classic_input())
     val = s4.eval(np.array([c]))
     assert float(abs(complex(np.asarray(val).ravel()[0]))) == 0.0

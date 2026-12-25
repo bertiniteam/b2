@@ -145,7 +145,7 @@ def test_a_homotopy_in_log_polar_time_is_the_homotopy_at_c_plus_e_to_the_w():
     Hw = H.substitute_path_variable(w, bertini.exp(w) + c)
     point = np.array([complex_mp('1.5', '0.25')])
     for wv in (complex_mp(-3), complex_mp('-2.5', '2')):
-        tv = c + bertini.exp(wv)
+        tv = c + np.exp(wv)
         assert abs(complex(Hw.eval(point, wv)[0]) - complex(H.eval(point, tv)[0])) < 1e-25
     with pytest.raises(Exception):
         H.substitute_path_variable(w, bertini.exp(w) + x)     # t(w) may use w alone

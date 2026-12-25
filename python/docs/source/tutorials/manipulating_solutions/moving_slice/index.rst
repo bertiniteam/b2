@@ -54,7 +54,7 @@ intersections with it, :math:`(\pm 1, 0)`; at :math:`t=0` the slice is the diago
 
 .. testcode::
 
-    gamma = bertini.coefficient(bertini.multiprec.complex_mp('0.6', '0.8'))   # off the real axis
+    gamma = bertini.to_symbolic(bertini.multiprec.complex_mp('0.6', '0.8'))   # off the real axis
     b = nag_algorithm.straight_line_homotopy(end_moving, start_moving, fixed=fixed, gamma=gamma)
 
     start_points = [np.array([bertini.multiprec.complex_mp('1'),  bertini.multiprec.complex_mp('0')]),
