@@ -1121,6 +1121,74 @@ BOOST_AUTO_TEST_CASE(dehomogenization_error_growth_bounds_the_users_error)
 
 /**
 \class bertini::System
+\test \b the_conjugate_patch_puts_a_point_at_unit_length_in_each_group The conjugate patch at a point
+(b2#651): the point, rescaled to fit it, has length 1 in each variable group and satisfies it; a real
+point has a real patch; SetPatch replaces a patched system's patch and refuses an unpatched system,
+a patch on other groups, and a zero group.
+*/
+BOOST_AUTO_TEST_CASE(the_conjugate_patch_puts_a_point_at_unit_length_in_each_group)
+{
+    bertini::System sys;
+    Var x = Variable::Make("x"), y = Variable::Make("y"), z = Variable::Make("z");
+    sys.AddVariableGroup(VariableGroup{x, y});
+    sys.AddVariableGroup(VariableGroup{z});
+    sys.AddFunction(x * z - y);
+    sys.AddFunction(y - 1);
+    sys.Homogenize();
+    sys.AutoPatch();
+
+    Vec<complex_dbl> v(5);   // (h1, x, y), (h2, z)
+    v << complex_dbl(40,0), complex_dbl(0,40), complex_dbl(20,-3), complex_dbl(0.3,0.1), complex_dbl(-2,0.7);
+
+    auto const patch = sys.ConjugatePatchAt(v);
+    auto const on_it = patch.RescalePoint(v);
+    BOOST_CHECK_SMALL(on_it.head(3).norm() - 1, 1e-14);
+    BOOST_CHECK_SMALL(on_it.tail(2).norm() - 1, 1e-14);
+    BOOST_CHECK_SMALL(patch.Eval(on_it).lpNorm<Eigen::Infinity>(), 1e-14);
+    // the same projective point: each group is a positive multiple of the original
+    BOOST_CHECK_SMALL(std::abs(on_it(1) / on_it(0) - v(1) / v(0)), 1e-14);
+    BOOST_CHECK_SMALL(std::abs(on_it(4) / on_it(3) - v(4) / v(3)), 1e-14);
+
+    // the system takes it, and its patch is then the new one
+    sys.SetPatch(patch);
+    BOOST_CHECK(sys.GetPatch() == patch);
+    BOOST_CHECK_SMALL(sys.RescalePointToFitPatch(v).head(3).norm() - 1, 1e-14);
+
+    // in multiprecision, at the point's precision
+    {
+        bertini::DefaultPrecision(50);
+        Vec<complex_mp> w(5);
+        for (int k = 0; k < 5; ++k)
+            w(k) = complex_mp(v(k).real(), v(k).imag());
+        auto const patch_mp = sys.ConjugatePatchAt(w);
+        auto const on_it_mp = patch_mp.RescalePoint(w);
+        BOOST_CHECK_SMALL(static_cast<double>(abs(patch_mp.Eval(on_it_mp)(0))), 1e-45);
+        bertini::DefaultPrecision(16);
+    }
+
+    // a real point has a real patch, so a real path stays real
+    Vec<complex_dbl> real_point(5);
+    real_point << 1., 2., -3., 0.5, 4.;
+    for (auto const& group : Patch::ConjugateAt(std::vector<unsigned>{3, 2}, real_point).Coefficients())
+        for (Eigen::Index k = 0; k < group.size(); ++k)
+            BOOST_CHECK(group(k).imag() == 0);
+
+    // refusals
+    Vec<complex_dbl> zero_group = v;
+    zero_group.tail(2).setZero();
+    BOOST_CHECK_THROW(sys.ConjugatePatchAt(zero_group), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(sys.SetPatch(Patch::ConjugateAt(std::vector<unsigned>{2, 3}, v)), bertini::InvalidArgument);
+
+    bertini::System unpatched;
+    unpatched.AddVariableGroup(VariableGroup{x, y});
+    unpatched.AddFunction(x - y);
+    BOOST_CHECK_THROW(unpatched.SetPatch(patch), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(unpatched.ConjugatePatchAt(v), bertini::InvalidOperation);
+}
+
+
+/**
+\class bertini::System
 \test \b system_homogenize_point_unhomogenized_is_identity HomogenizePoint on an unhomogenized, unpatched system returns the point unchanged.
 */
 BOOST_AUTO_TEST_CASE(system_homogenize_point_unhomogenized_is_identity)

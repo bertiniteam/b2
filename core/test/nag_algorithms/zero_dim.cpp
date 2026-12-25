@@ -1665,6 +1665,51 @@ BOOST_AUTO_TEST_CASE(a_successful_path_carries_its_step_tally_and_no_latest_path
 }
 
 /**
+Each path's endgame tracks on the conjugate patch at its boundary point (b2#651), on a copy of the
+homotopy of its own.  Everything a path hands back is on the homotopy's own patch again: its
+endpoint and the samples it keeps.  The homotopy itself keeps its patch, and the tracker is handed
+back tracking it.  Both endgames.
+*/
+template<template<typename> class EndgameOf>
+void EveryPointHandedBackIsOnTheHomotopysPatch()
+{
+    using namespace bertini;
+    using EndgameT = EndgameOf<TrackerT>;
+
+    auto sys = system::Precon::GriewankOsborn();
+    auto zd = algorithm::ZeroDimSolver<TrackerT, EndgameT, decltype(sys)>(sys);
+    zd.DefaultSetup();
+    auto const& homotopy = zd.GetTracker().GetSystem();
+    auto const patch_before = homotopy.GetPatch();
+    zd.Solve();
+
+    BOOST_CHECK(&zd.GetTracker().GetSystem() == &homotopy);
+    BOOST_CHECK(homotopy.GetPatch() == patch_before);
+
+    unsigned successes = 0;
+    for (auto const& md : zd.PathMetadata())
+    {
+        if (md.endgame_success_code != SuccessCode::Success)
+            continue;
+        ++successes;
+        auto const& endpoint = zd.SolutionsInternalCoords()[md.path_index];
+        BOOST_CHECK_SMALL(patch_before.Eval(endpoint).template lpNorm<Eigen::Infinity>(), 1e-12);
+        for (auto const& sample : md.endgame_samples)
+            BOOST_CHECK_SMALL(patch_before.Eval(sample).template lpNorm<Eigen::Infinity>(), 1e-12);
+    }
+    BOOST_CHECK_GT(successes, 0u);
+}
+
+template<typename T> using PowerSeriesOfTracker = typename bertini::endgame::EndgameSelector<T>::PSEG;
+template<typename T> using CauchyOfTracker = typename bertini::endgame::EndgameSelector<T>::Cauchy;
+
+BOOST_AUTO_TEST_CASE(every_point_a_path_hands_back_is_on_the_homotopys_own_patch)
+{
+    EveryPointHandedBackIsOnTheHomotopysPatch<PowerSeriesOfTracker>();
+    EveryPointHandedBackIsOnTheHomotopysPatch<CauchyOfTracker>();
+}
+
+/**
 A per-path wall-clock budget through the solver.  With a budget no path can meet, every path
 is abandoned between steps with WallClockLimitReached, stamped with where it got to, and
 recorded with the budget that stopped it; the solve was not "stopped early" -- nobody

@@ -850,6 +850,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 ScopedSessionState const session_state_guard{};   // a solve leaves the session as it found it
 
                 mpfr_free_cache(); // reproducibility: clear this rank's mpfr constant cache (see Solve())
+                member_endgame_homotopy_.reset();   // the homotopy may have changed in place since the last solve
 
                 solutions_user_coords_fresh_ = false;
 
@@ -1053,19 +1054,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                             // so concurrent whole-path execution shares no mutable state.  Cloned per
                             // round so it inherits any escalation (predictor bump) applied to the rank's
                             // member tracker between rounds.
-                            auto state_factory = [this]() -> std::unique_ptr<PathThreadState>
-                            {
-                                // Clone(), not copy: System copies are SHALLOW (shared expression-tree
-                                // nodes whose value caches mutate on Eval); Clone() deep-copies the tree.
-                                // Trackers/Endgames have no default ctor, so aggregate-init via new.
-                                std::unique_ptr<PathThreadState> s(
-                                    new PathThreadState{ Clone(GetTracker().GetSystem()), Clone(TargetSystem()),
-                                                         GetTracker(), GetEndgame(), {} });
-                                s->tracker.SetSystem(s->sys);
-                                s->endgame.SetTracker(s->tracker);
-                                SetThreadPrecision(this->template Get<ZeroDimConf>().initial_ambient_precision);
-                                return s;
-                            };
+                            auto state_factory = MakeThreadStateFactory();
 
                             auto track_fn = [this](std::unique_ptr<PathThreadState>& state, Task const& task) -> Result
                             {
@@ -1355,6 +1344,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // Cheap (one constant recompute per solve); thread-local (each worker thread clears its
                 // own when it starts a solve).
                 mpfr_free_cache();
+                member_endgame_homotopy_.reset();   // the homotopy may have changed in place since the last solve
 
                 ScopedSessionState const session_state_guard{};   // a solve leaves the session as it found it
 
@@ -1896,6 +1886,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 TrackerType& tracker;
                 EndgameType& endgame;
                 tracking::PathPrecisionRecorder<TrackerType>& path_prec;
+                // a copy of the tracker's homotopy that the endgame tracks on, so that each path's
+                // endgame can have a patch of its own without touching the homotopy (b2#651)
+                System& endgame_homotopy;
             };
 
             BeforeEGContext MemberBeforeEGContext()
@@ -1904,7 +1897,23 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             }
             DuringEGContext MemberDuringEGContext()
             {
-                return DuringEGContext{ TargetSystem(), GetTracker(), GetEndgame(), path_prec_ };
+                return DuringEGContext{ TargetSystem(), GetTracker(), GetEndgame(), path_prec_, MemberEndgameHomotopy() };
+            }
+
+            /**
+            \brief The serial solve's copy of the homotopy for the endgame: cloned from the tracker's
+            homotopy on first use, again when the tracker tracks another system, and at the start of
+            every solve (Solve, RunParallel), since a homotopy may have changed in place between solves.
+            */
+            System& MemberEndgameHomotopy()
+            {
+                System const* const source = &GetTracker().GetSystem();
+                if (!member_endgame_homotopy_ || member_endgame_homotopy_source_ != source)
+                {
+                    member_endgame_homotopy_.emplace(Clone(*source));
+                    member_endgame_homotopy_source_ = source;
+                }
+                return *member_endgame_homotopy_;
             }
 
             /// Fold the path's precision record so far into its metadata: called after each stage.
@@ -2176,10 +2185,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 TrackerType     tracker;
                 EndgameType     endgame;
                 tracking::PathPrecisionRecorder<TrackerType> path_prec;
+                System          endgame_sys; // the endgame's copy of `sys`, on each path's own patch (b2#651)
 
                 DuringEGContext Context()
                 {
-                    return DuringEGContext{ target_sys, tracker, endgame, path_prec };
+                    return DuringEGContext{ target_sys, tracker, endgame, path_prec, endgame_sys };
                 }
             };
 
@@ -2202,7 +2212,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     // the path's precision recorder.
                     std::unique_ptr<PathThreadState> s(
                         new PathThreadState{ Clone(GetTracker().GetSystem()), Clone(TargetSystem()),
-                                             GetTracker(), GetEndgame(), {} });
+                                             GetTracker(), GetEndgame(), {}, Clone(GetTracker().GetSystem()) });
                     s->tracker.SetSystem(s->sys);       // re-point the copy at its own System
                     s->endgame.SetTracker(s->tracker);  // ... and the endgame at that tracker
                     SetThreadPrecision(this->template Get<ZeroDimConf>().initial_ambient_precision);
@@ -2660,23 +2670,56 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 ctx.endgame.SetBoundaryTime(BaseComplexT(BaseRealT(this->template Get<ZeroDimConf>().endgame_boundary)));
                 ctx.endgame.SetTargetTime  (BaseComplexT(BaseRealT(this->template Get<ZeroDimConf>().target_time)));
 
-                auto eg_success = ctx.endgame.Run(bdry_point);
+                // The endgame tracks on the conjugate patch at the boundary point (b2#651, ADR-0109),
+                // on a copy of the homotopy of its own.  A random patch nearly degenerate at the root
+                // puts a pole of the internal path inside the endgame; on this patch the boundary
+                // point has unit length in each group, and the patch stays good while the projective
+                // point moves less than a right angle.  A system without a patch is tracked as it is.
+                // Every point handed back is put on the homotopy's own patch again, which the
+                // solutions, the records and post-processing share across paths.
+                System const& homotopy = ctx.tracker.GetSystem();
+                bool const repatch = homotopy.IsPatched();
+                Vec<BaseComplexT> endgame_start = bdry_point;
+                if (repatch)
+                {
+                    ctx.endgame_homotopy.SetPatch(homotopy.ConjugatePatchAt(bdry_point));
+                    ctx.endgame_homotopy.RescalePointToFitPatchInPlace(endgame_start);
+                    ctx.tracker.SetSystem(ctx.endgame_homotopy);
+                }
+                struct TrackHomotopyAgain       // however the endgame ends, the tracker goes back
+                {
+                    TrackerType& tracker; System const& homotopy; bool on;
+                    ~TrackHomotopyAgain() { if (on) tracker.SetSystem(homotopy); }
+                } const track_homotopy_again{ ctx.tracker, homotopy, repatch };
+                auto const on_common_patch = [&homotopy, repatch](Vec<BaseComplexT>& x)
+                {
+                    if (repatch && x.size() > 0)
+                        homotopy.RescalePointToFitPatchInPlace(x);
+                };
+
+                auto eg_success = ctx.endgame.Run(endgame_start);
 
                 // The endgame writes its approximation only when it converges, so on a failure
                 // the accessor still holds whatever the PREVIOUS path on this endgame left there.
                 // A failed path's solution slot is therefore emptied, never copied: its stamp
                 // (latest_path_point, final_time_used) says where it got to.
                 if (eg_success == SuccessCode::Success)
+                {
                     solutions_post_endgame_[soln_ind] = ctx.endgame.template FinalApproximation<BaseComplexT>();
+                    on_common_patch(solutions_post_endgame_[soln_ind]);
+                }
                 else
                     solutions_post_endgame_[soln_ind].resize(0);
 
                 smd.endgame_success_code = eg_success;
                 // whatever the outcome: how a path that failed was approaching is the evidence
                 ctx.endgame.CopyLatestSamples(smd.endgame_samples, smd.endgame_sample_times);
+                for (auto& sample : smd.endgame_samples)
+                    on_common_patch(sample);
                 StampWhereThePathGotTo(smd, ctx.tracker, eg_success,
                                        eg_success == SuccessCode::Success ? ctx.endgame.LatestTime()
                                                                           : ctx.tracker.CurrentTime());
+                on_common_patch(smd.latest_path_point);
 
                 // Harvest the path's precision record REGARDLESS of the endgame outcome: the
                 // precision a path used is a fact about the tracking that happened, and it is
@@ -4012,6 +4055,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             /// observers used during tracking
             // i feel like these should be factored out into some policy class which prescribes how they are used, so that the actions taken are customizable.
             tracking::PathPrecisionRecorder<TrackerType> path_prec_;   ///< Records the precision each path used, across all its tracks.
+            std::optional<System> member_endgame_homotopy_;            ///< The serial solve's copy of the homotopy for the endgame (MemberEndgameHomotopy).
+            System const* member_endgame_homotopy_source_ = nullptr;   ///< The homotopy member_endgame_homotopy_ was cloned from.
 
             std::vector<PathObserverRequest> path_observer_requests_;  ///< The observers asked for on each path (ObservePaths), in the order asked.
             std::map<std::size_t, std::function<void(PathView const&)>> on_path_complete_;  ///< For a request, by id, the function to call with each finished path.

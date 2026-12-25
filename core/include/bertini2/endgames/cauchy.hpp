@@ -224,8 +224,11 @@ protected:
     // The circles are tracked on the log-polar homotopy H(x, c + e^w), on which a circle about c
     // is a straight segment in w (#542, ADR-0098).  It is built at the endgame's first circle and
     // kept for every later path, until the endgame is given a tracker (SetTracker); a copy of the
-    // endgame's tracker over it is made afresh at the first circle of each run.
-    mutable std::shared_ptr<const System> log_polar_homotopy_; ///< H(x, c + e^w); null until the first circle after SetTracker.
+    // endgame's tracker over it is made afresh at the first circle of each run, and at that moment
+    // the log-polar homotopy takes the tracker's homotopy's patch: the solver tracks each path's
+    // endgame on the conjugate patch at its boundary point (b2#651), so the patch changes from path
+    // to path while the rest of the homotopy does not.
+    mutable std::shared_ptr<System> log_polar_homotopy_; ///< H(x, c + e^w); null until the first circle after SetTracker.
     mutable std::optional<TrackerType> circle_tracker_; ///< A copy of the endgame's tracker, over log_polar_homotopy_, for the current run.
     mutable unsigned circles_this_run_ = 0; ///< How many circles this run has started, for the CircleArcStarted event.
     mutable complex_mp log_polar_center_; ///< The center c log_polar_homotopy_ was built about.
@@ -483,13 +486,17 @@ public:
             std::shared_ptr<node::Node> t_of_w = exp(std::static_pointer_cast<node::Node>(w));
             if (center != complex_mp(0))
                 t_of_w = node::Complex::Make(center) + t_of_w;
-            log_polar_homotopy_ = std::make_shared<const System>(homotopy.SubstitutePathVariable(w, t_of_w));
+            log_polar_homotopy_ = std::make_shared<System>(homotopy.SubstitutePathVariable(w, t_of_w));
             log_polar_center_ = center;
             circle_tracker_.reset();   // it tracked the homotopy just replaced
         }
 
         if (circle_tracker_)
             return *circle_tracker_;
+
+        // the first circle of this run: the run's homotopy may be on a patch of its own (b2#651)
+        if (this->GetSystem().IsPatched())
+            log_polar_homotopy_->SetPatch(this->GetSystem().GetPatch());
 
         circle_tracker_.emplace(this->GetTracker());
         circle_tracker_->SetSystem(*log_polar_homotopy_);

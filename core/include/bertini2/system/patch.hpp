@@ -197,8 +197,72 @@ namespace bertini {
 
 
         /**
-        \brief Construct a patch from given coefficients -- for a loader restoring an archived
-        patch exactly (the canonical-encoding reader), never for making a fresh one (use Random).
+        \brief The conjugate patch at a point: each group's coefficients are the conjugates of the
+        point's coordinates in that group, divided by their 2-norm.
+
+        For a group's coordinates X, the patch is `conj(X / |X|) . x = 1`, which the unit
+        representative `X / |X|` satisfies.  Among all patches it is the one best conditioned at X:
+        the patch's row is orthogonal to the rest of the patched Jacobian there (Euler's relation
+        puts X in the null space of a homogeneous system's Jacobian), so it contributes exactly one
+        singular value 1 per group and changes nothing else.  The endgame tracks on it, so that a
+        random patch nearly degenerate at the root cannot put a pole of the internal path inside the
+        endgame (b2#605, b2#651).
+
+        A real point has a real conjugate patch, so a real path stays real on it.
+
+        \tparam T The point's number type.
+        \param sizes The sizes of the variable groups, including homogenizing variables, as the
+               system's patch has them.
+        \param x The point, as long as the groups together.  Multiprecision coordinates give
+               coefficients at their own precision; double ones at the current precision.
+        \return The patch.
+        \throws InvalidArgument If the point's length differs from the groups', or a group's
+                coordinates are all zero (no point of projective space).
+        */
+        template<typename T>
+        static Patch ConjugateAt(std::vector<unsigned> const& sizes, Vec<T> const& x)
+        {
+            Eigen::Index total = 0;
+            for (auto s : sizes)
+                total += s;
+            if (x.size() != total)
+                throw InvalidArgument("Patch::ConjugateAt: a point of " + std::to_string(x.size())
+                    + " coordinates for variable groups of " + std::to_string(total));
+
+            std::vector<Vec<complex_mp>> coefficients(sizes.size());
+            Eigen::Index offset = 0;
+            for (size_t ii = 0; ii < sizes.size(); ++ii)
+            {
+                Vec<complex_mp> group(sizes[ii]);
+                for (unsigned jj = 0; jj < sizes[ii]; ++jj)
+                {
+                    if constexpr (std::is_same<T, complex_mp>::value)
+                        group(jj) = x(offset + jj);     // keeps its precision
+                    else
+                        group(jj) = complex_mp(std::real(x(offset + jj)), std::imag(x(offset + jj)));
+                }
+
+                real_mp squared_norm = real(group(0)) * real(group(0)) + imag(group(0)) * imag(group(0));
+                for (unsigned jj = 1; jj < sizes[ii]; ++jj)
+                    squared_norm += real(group(jj)) * real(group(jj)) + imag(group(jj)) * imag(group(jj));
+                if (!(squared_norm > 0))
+                    throw InvalidArgument("Patch::ConjugateAt: variable group " + std::to_string(ii)
+                        + " of the point is zero, which is no point of projective space");
+                real_mp const size = sqrt(squared_norm);
+
+                coefficients[ii].resize(sizes[ii]);
+                for (unsigned jj = 0; jj < sizes[ii]; ++jj)
+                    coefficients[ii](jj) = conj(group(jj)) / size;
+                offset += sizes[ii];
+            }
+            return Patch(sizes, coefficients);
+        }
+
+
+        /**
+        \brief Construct a patch from given coefficients: for a loader restoring an archived patch
+        exactly (the canonical-encoding reader), and for ConjugateAt.  Never for a fresh random one
+        (use Random).
 
         \param sizes The sizes of the variable groups, including homogenizing variables.
         \param coefficients One coefficient vector per group, each of that group's size; every

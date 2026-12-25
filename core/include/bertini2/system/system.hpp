@@ -2115,6 +2115,43 @@ namespace bertini {
         }
 
         /**
+        \brief Replace the patch of a patched system by another on the same variable groups.
+
+        The endgame does this on a copy of the homotopy of its own, to track on the conjugate patch at
+        the path's boundary point (b2#651); a patch is part of a system's identity, so a sealed system
+        refuses.
+
+        \param patch The new patch.  Its variable groups must be the current patch's.
+        \throws InvalidOperation If the system is not patched (it has no patch to replace).
+        \throws InvalidArgument If the patch's variable groups differ from the system's.
+        */
+        void SetPatch(Patch const& patch)
+        {
+            ThrowIfSealed("SetPatch");
+            if (!IsPatched())
+                throw InvalidOperation("SetPatch: the system is not patched, so it has no patch to replace");
+            if (patch.VariableGroupSizes() != patch_.VariableGroupSizes())
+                throw InvalidArgument("SetPatch: the patch's variable groups differ from the system's");
+            patch_ = patch;
+        }
+
+        /**
+        \brief The conjugate patch at a point of this patched system (Patch::ConjugateAt over its groups).
+
+        \tparam T The point's number type.
+        \param x The point, in the system's internal coordinates.
+        \return The patch on which `x`, rescaled to fit it, has unit length in each group.
+        \throws InvalidOperation If the system is not patched.
+        */
+        template<typename T>
+        Patch ConjugatePatchAt(Vec<T> const& x) const
+        {
+            if (!IsPatched())
+                throw InvalidOperation("ConjugatePatchAt: the system is not patched");
+            return Patch::ConjugateAt(patch_.VariableGroupSizes(), x);
+        }
+
+        /**
         \brief Query whether a system is patched.
         */
         bool IsPatched() const
