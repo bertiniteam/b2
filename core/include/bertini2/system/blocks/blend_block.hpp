@@ -380,6 +380,7 @@ public:
     }
 
 private:
+public:
     /// Align the block's tag to the precision of the evaluation point, as every evaluable type
     /// does (ADR-0057).  The operand systems align themselves.  (No-op for double.)
     template <typename T>
@@ -395,6 +396,8 @@ private:
             }
         }
     }
+
+private:
 
     /// Build (once) a small System whose functions are the coefficients c_i(t) followed by
     /// the derivative coefficients c_i'(t), with the path variable t as their sole variable.

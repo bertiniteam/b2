@@ -948,7 +948,7 @@ namespace bertini {
             // block's SLP takes its memory precision from the ambient DefaultPrecision() at
             // lazy compile time while the System keeps whatever it was told, and once those
             // diverge, System::precision(n) cannot repair it -- both it and
-            // StraightLineProgram::precision(n) short-circuit when handed the value they
+            // StraightLineProgram::Precision(n) short-circuit when handed the value they
             // already hold.  See the SLP-side note in SetVariableValues.
             //
             // Deliberately NOT behind BERTINI_DISABLE_PRECISION_CHECKS: this is required

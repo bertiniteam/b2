@@ -313,6 +313,7 @@ private:
                 + " variables cannot be evaluated at a point of " + std::to_string(vars.size()));
     }
 
+public:
     /// Materialize the working coefficients at the precision of the point being evaluated.
     /// Every evaluable type self-aligns this way (blend_block established the pattern), so no
     /// caller and no owning System has to fan a precision out beforehand -- ADR-0057.
@@ -333,6 +334,8 @@ private:
         if constexpr (IsInterval<T>::value)
             EnsureIntervalWorking<T>();
     }
+
+private:
 
     template <typename T>
     const Mat<T>& Working() const

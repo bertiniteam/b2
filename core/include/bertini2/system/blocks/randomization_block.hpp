@@ -455,6 +455,7 @@ public:
     }
 
 private:
+public:
     /// Materialize the working coefficients at the precision of the point being evaluated.
     /// Every evaluable type self-aligns this way (blend_block established the pattern), so no
     /// caller and no owning System has to fan a precision out beforehand -- ADR-0057.
@@ -475,6 +476,8 @@ private:
         if constexpr (IsInterval<T>::value)
             EnsureIntervalWorking<T>();
     }
+
+private:
 
     template <typename T>
     const Mat<T>& Working() const { return std::get<Mat<T>>(coefficients_working_); }

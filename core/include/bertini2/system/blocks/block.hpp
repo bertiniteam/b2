@@ -100,6 +100,7 @@ struct is_block<B, std::void_t<
     decltype(std::declval<const B&>().DependsOnPathVariable()),
     decltype(std::declval<const B&>().Precision()),
     decltype(std::declval<const B&>().Precision(0u)),                 // the precision setter
+    decltype(std::declval<const B&>().SyncPrecision(std::declval<Vec<complex_mp> const&>())),   // align to a point (ADR-0057)
     decltype(std::declval<const B&>().Degrees()),
     decltype(std::declval<const B&>().Degrees(std::declval<VariableGroup const&>())),
     decltype(std::declval<const B&>().IsHomogeneous(std::declval<VariableGroup const&>())),

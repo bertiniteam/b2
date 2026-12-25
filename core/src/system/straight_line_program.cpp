@@ -192,7 +192,7 @@ namespace bertini{
         *this = compiler.Compile(sys);
     }
 
-    void StraightLineProgram::precision(unsigned new_precision) const{
+    void StraightLineProgram::Precision(unsigned new_precision) const{
 
         if (new_precision==memory_.precision_){
             return;
@@ -211,9 +211,9 @@ namespace bertini{
             }
 
             for (auto& n : cmem)
-                Precision(n, new_precision);
+                bertini::Precision(n, new_precision);
             for (auto& n : rmem)
-                Precision(n, new_precision);
+                bertini::Precision(n, new_precision);
 
             memory_.precision_ = new_precision;
             // Every multiprecision slot was just re-rounded, and the constants refilled: outputs
@@ -238,12 +238,12 @@ namespace bertini{
             if (program_->slot_numtype_[c.slot] == NumType::Real){
                 memory_.Get<RealT>()[c.slot] = c.ProduceReal<RealT>();
                 if constexpr (is_mp)
-                    Precision(memory_.Get<RealT>()[c.slot], memory_.precision_);
+                    bertini::Precision(memory_.Get<RealT>()[c.slot], memory_.precision_);
             }
             else{
                 memory_.Get<NumT>()[c.slot] = c.Produce<NumT>();
                 if constexpr (is_mp)
-                    Precision(memory_.Get<NumT>()[c.slot], memory_.precision_);
+                    bertini::Precision(memory_.Get<NumT>()[c.slot], memory_.precision_);
             }
         }
         memory_.Evaluated<NumT>() = false;   // the outputs were not computed from these constants
@@ -480,14 +480,14 @@ namespace bertini{
         // No-op for complex_dbl (std::complex has no precision tag), so the hot double path keeps native
         // mixed arithmetic with zero overhead.  No-op for the interval types, which have no such bug.
         auto retag = [&](size_t o){
-            if constexpr (is_mp) Precision(cplx[o], mem.precision_);
+            if constexpr (is_mp) bertini::Precision(cplx[o], mem.precision_);
         };
 
 
 #ifndef BERTINI_DISABLE_PRECISION_CHECKS
         if constexpr (is_mp)
         {
-            if (Precision(cplx[0])!=mem.precision_)
+            if (bertini::Precision(cplx[0])!=mem.precision_)
                 throw InternalError("memory and SLP are out-of-sync WRT precision");
         }
 #endif
