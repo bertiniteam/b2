@@ -32,6 +32,10 @@
 #include "bertini2/trackers/observers.hpp"
 #define B2_OBSERVE_TRACKERS
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace amp_powerseries_test_tests {
+
 BOOST_AUTO_TEST_SUITE(amp_powerseries_endgame_generic_tests_ambient_precision_16)
 
 using namespace bertini::endgame;
@@ -213,3 +217,5 @@ BOOST_AUTO_TEST_CASE(tight_tolerance_forces_double_to_mpfr_migration)
     BOOST_CHECK((eg.FinalApproximation<mpfr>() - x_origin).template lpNorm<Eigen::Infinity>() < 1e-22);
 }
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace amp_powerseries_test_tests

@@ -33,6 +33,10 @@
 #include "bertini2/trackers/observers.hpp"
 
 // top level test suite for adaptive precision cauchy test
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace amp_cauchy_test_tests {
+
 BOOST_AUTO_TEST_SUITE(adaptive_precision_cauchy_endgame)
 
 
@@ -202,3 +206,5 @@ BOOST_AUTO_TEST_SUITE_END() // re: divergent_path_truncation
 
 
 BOOST_AUTO_TEST_SUITE_END() // re:
+
+} // namespace amp_cauchy_test_tests

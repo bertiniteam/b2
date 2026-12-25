@@ -31,6 +31,10 @@
 
 
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace interpolation_tests {
+
 BOOST_AUTO_TEST_SUITE(interpolation)
 
 
@@ -70,3 +74,5 @@ BOOST_AUTO_TEST_SUITE_END() // generic tests at some precision
 
 
 BOOST_AUTO_TEST_SUITE_END() // interpolation suite
+
+} // namespace interpolation_tests

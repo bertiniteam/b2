@@ -10,15 +10,17 @@ jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
 # Run the suite under BOTH thread settings.  BERTINI_NUM_THREADS is the thread count of every solve
 # that does not choose its own (num_threads = 0; parallel::EffectiveThreadCount, ADR-0100), so the
 # serial and threaded code paths genuinely differ; running both on every platform catches threading
-# bugs (e.g. clone-per-thread) that a single setting would hide.  A test that sets num_threads gets
-# that count in both legs.  `--parallel` is ctest's *process* parallelism (independent of the
-# per-solve thread count), so each leg still runs the test executables concurrently.
+# bugs (e.g. clone-per-thread) that a single setting would hide.  A suite that sets num_threads, or
+# never solves, does the same work in both legs, so the serial leg runs only the suites labelled
+# ambient_threads: those whose solves take their thread count from the variable (ADR-0106).
+# `--parallel` is ctest's *process* parallelism (independent of the per-solve thread count); each
+# top-level suite is its own ctest test, so a leg is as long as its slowest suite.
 cd "$build"
 echo "::group::ctest with BERTINI_NUM_THREADS unset (per-solve threading on)"
 env -u BERTINI_NUM_THREADS ctest --output-on-failure --timeout 600 --parallel "$jobs"
 echo "::endgroup::"
-echo "::group::ctest with BERTINI_NUM_THREADS=1 (per-solve serial)"
-BERTINI_NUM_THREADS=1 ctest --output-on-failure --timeout 600 --parallel "$jobs"
+echo "::group::ctest -L ambient_threads with BERTINI_NUM_THREADS=1 (per-solve serial)"
+BERTINI_NUM_THREADS=1 ctest --output-on-failure --timeout 600 --parallel "$jobs" -L ambient_threads
 echo "::endgroup::"
 
 # The published wheels ship WITHOUT MPI (we can't know the user's MPI), but this C++ build is

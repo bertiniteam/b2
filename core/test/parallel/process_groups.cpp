@@ -20,7 +20,6 @@
 // additional terms in the b2/licenses/ directory.
 
 
-
 /**
 \file test/parallel/process_groups.cpp
 
@@ -33,8 +32,6 @@ And a solve asks only its own group who is in charge: the half of a split world 
 contain world rank 0 has a manager too (before #620 it had none, and hung).
 */
 
-#define BOOST_ALL_DYN_LINK 1
-#define BOOST_TEST_MODULE "Bertini 2 solves on process groups"
 #include <boost/test/unit_test.hpp>
 
 // The solver first: Eigen's serialization plugin must be defined before anything includes Eigen.
@@ -52,7 +49,10 @@ contain world rank 0 has a manager too (before #620 it had none, and hung).
 #include <string>
 #include <vector>
 
-namespace {
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace process_groups_tests {
+
 
 // MPI for the whole test program: started before the first test, ended after the last.
 struct MpiForTheTests
@@ -167,7 +167,6 @@ struct Halves
     ~Halves() { MPI_Comm_free(&comm); }
 };
 
-} // namespace
 
 BOOST_TEST_GLOBAL_FIXTURE(MpiForTheTests);
 
@@ -241,3 +240,31 @@ BOOST_AUTO_TEST_CASE(two_groups_record_into_one_directory)
         std::filesystem::remove_all(dir);
     }
 }
+
+/**
+On a communicator that returns MPI's errors rather than aborting, as mpi4py's do, a failed MPI call
+is an exception naming the call.  It once went unnoticed: a failed duplicate read as a group of one,
+and that rank solved alone while the others waited for it (#635).
+*/
+BOOST_AUTO_TEST_CASE(a_failed_mpi_call_throws_where_mpi_returns_errors)
+{
+    MPI_Comm own = MPI_COMM_NULL;
+    MPI_Comm_dup(MPI_COMM_SELF, &own);
+    MPI_Comm_set_errhandler(own, MPI_ERRORS_RETURN);
+    {
+        bertini::parallel::MpiProcessGroup alone(own);
+        BOOST_REQUIRE_EQUAL(alone.Size(), 1);
+        try
+        {
+            alone.SendBytes(3, 0, "to a rank there is not");
+            BOOST_ERROR("sending to a rank outside the group did not throw");
+        }
+        catch (bertini::Error const& e)
+        {
+            BOOST_CHECK_MESSAGE(std::string(e.what()).find("MPI_Send failed") != std::string::npos, e.what());
+        }
+    }
+    MPI_Comm_free(&own);
+}
+
+} // namespace process_groups_tests

@@ -34,11 +34,16 @@
 #include "bertini2/trackers/observers.hpp"
 #include "bertini2/records/solver_recording.hpp"   // CanonicalName, for readable test messages
 
-
-
 extern double threshold_clearance_d;
 extern bertini::real_mp threshold_clearance_mp;
 extern unsigned TRACKING_TEST_MPFR_DEFAULT_DIGITS;
+
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace amp_tracker_test_tests {
+
+
+
 
 
 
@@ -87,7 +92,6 @@ BOOST_AUTO_TEST_CASE(mindigits)
     BOOST_CHECK_EQUAL(digits, 8);
 }
 
-namespace {
     // The digit counts exactly as they were computed before CeilOfLog10 and StepCreditedDigitsB:
     // every logarithm by MPFR at the value's precision.
     unsigned MinDigitsForStepsizeIntervalByMpfr(real_mp const& min_stepsize, real_mp const& max_stepsize, real_mp const& time_to_go)
@@ -131,7 +135,6 @@ namespace {
             values.push_back(pow(real_mp(10), real_mp(exponent(gen))));
         return values;
     }
-}
 
 // CeilOfLog10 gives the integer MPFR's log10 gives, at the value's precision, for values within an ulp
 // of a power of ten, where the double fast path declines and the remembered value is consulted.  The
@@ -1273,7 +1276,6 @@ BOOST_AUTO_TEST_CASE(set_start_precision_overrides_to_higher_precision)
     BOOST_CHECK(abs(y_end(0) - mpfr(0)) < 1e-5);
 }
 
-namespace {
 
 // Tracked from all ones at t = 1.  Cube root: y in (1-t)(y^3 - 2) + t(y^3 - 1), to the cube
 // root of 2 at t = 0, a smooth path that drops to double on its own.  Square root: (x, y) in
@@ -1368,7 +1370,6 @@ void CheckIdentical(TrackOutcome const& a, TrackOutcome const& b)
     }
 }
 
-} // namespace
 
 
 /**
@@ -1456,7 +1457,6 @@ BOOST_AUTO_TEST_CASE(the_step_size_is_at_the_working_precision_after_a_track)
 }
 
 
-namespace {
 
 // x^2 + (1-t)x, y^2 + (1-t)y.  At t = 1 the start point (0, 0) is a double root: its refinement
 // raises the precision until it gives up with SingularStartPoint, so the track fails during its
@@ -1504,7 +1504,6 @@ struct SingularAndRegularStarts
     }
 };
 
-} // namespace
 
 
 /**
@@ -1867,7 +1866,6 @@ BOOST_AUTO_TEST_CASE(a_tracker_never_returns_never_started)
 }
 
 
-namespace {
 // The time after each successful step, as a double.
 struct StepTimeRecorder : public bertini::Observer<bertini::tracking::AMPTracker>
 {
@@ -1882,10 +1880,8 @@ struct StepTimeRecorder : public bertini::Observer<bertini::tracking::AMPTracker
         return bertini::ObserveResult::KeepObserving;
     }
 };
-}
 
 
-namespace {
 // The complex time after each successful step.
 struct ComplexStepTimeRecorder : public bertini::Observer<bertini::tracking::AMPTracker>
 {
@@ -1900,7 +1896,6 @@ struct ComplexStepTimeRecorder : public bertini::Observer<bertini::tracking::AMP
         return bertini::ObserveResult::KeepObserving;
     }
 };
-}
 
 
 /**
@@ -2002,3 +1997,5 @@ BOOST_AUTO_TEST_CASE(every_step_is_at_most_the_max_step_size_the_first_included)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace amp_tracker_test_tests

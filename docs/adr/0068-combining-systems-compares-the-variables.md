@@ -74,5 +74,5 @@ projective move, found it.
   variable ordering").  The rule for it -- every variable in a function has a declared role
   in its system -- belongs with parameters, which are a role that does not exist yet.  Users
   may add functions and groups in any order, so that check cannot run at `AddFunction`.
-- Pinned in `core/test/classes/system_identity_test.cpp` (the "combining systems" cases) and
+- Pinned in `core/test/system/system_identity_test.cpp` (the "combining systems" cases) and
   `python/test/classes/clone_concatenate_test.py`.

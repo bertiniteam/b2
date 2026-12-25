@@ -30,6 +30,10 @@
 
 #include "bertini2/endgames/observers.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace fixed_double_powerseries_test_tests {
+
 BOOST_AUTO_TEST_SUITE(fixed_double_powerseries_endgame)
 
 BOOST_AUTO_TEST_SUITE(generic_tests_ambient_precision_16)
@@ -63,3 +67,5 @@ unsigned ambient_precision = 30;
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace fixed_double_powerseries_test_tests

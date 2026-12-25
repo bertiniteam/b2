@@ -23,7 +23,7 @@
 
 What is checked is enclosure: a result contains the exact answer, which is computed here in
 rationals (``rational_mp``), never in another rounded arithmetic.  The enclosure arithmetic itself
-is tested in C++ (core/test/classes/interval_mp_test.cpp); these tests are about what the Python
+is tested in C++ (core/test/intervals/interval_mp_test.cpp); these tests are about what the Python
 surface constructs, refuses and returns.
 """
 

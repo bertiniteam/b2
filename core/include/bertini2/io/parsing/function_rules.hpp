@@ -51,7 +51,13 @@
 
 
 
-namespace {
+// Named, not anonymous: the grammars below use these in their semantic actions, and a grammar is
+// instantiated in more than one file (the library's src/io/parsing/system_parsers.cpp, and any file
+// that uses a parser itself).  In an anonymous namespace each file had its own copy of these types,
+// so the grammar's functions differed from file to file under one name, and which file's the linker
+// kept decided how a parse failed: on macOS CI a parse error stopped being reported as one (#635).
+/// \cond INTERNAL
+namespace bertini { namespace parsing { namespace classic { namespace function_rules_detail {
     // this solution for *lazy* make shared comes from the SO forum, asked by polytheme, answered by user sehe.
     // https://stackoverflow.com/questions/21516201/how-to-create-boost-phoenix-make-shared
     //    post found using google search terms `phoenix construct shared_ptr`
@@ -97,7 +103,8 @@ namespace {
     };
 
     using exact_numeral_ = boost::phoenix::function<ExactNumeralFunctor>;
-}
+}}}} // namespace bertini::parsing::classic::function_rules_detail
+/// \endcond
 
 
 
@@ -269,9 +276,9 @@ namespace bertini {
 
                     number_.name("number_");
                     number_ =
-                    mpfr_rules_.long_number_string_ [ _val = exact_numeral_()(_1) ]
+                    mpfr_rules_.long_number_string_ [ _val = function_rules_detail::exact_numeral_()(_1) ]
                     |
-                    mpfr_rules_.integer_string_ [ _val = exact_numeral_()(_1) ];
+                    mpfr_rules_.integer_string_ [ _val = function_rules_detail::exact_numeral_()(_1) ];
 
 
 

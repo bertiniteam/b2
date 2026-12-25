@@ -64,7 +64,7 @@ precision (transcendentals scale worse than multiplies).
 - **A standing invariant to defend.** The three traps — calling `pow`, multiplying aliased operands
   (`a*a`), and returning mpc/mpfr *by value* — each silently reintroduce per-op allocation. New eval
   code and new function-tree → SLP lowerings must avoid them. The probes that caught this live in
-  `core/test/classes/slp_test.cpp` (`mpfr_alloc_churn_per_eval`, `mpfr_alloc_per_raw_op`,
+  `core/test/system/slp_test.cpp` (`mpfr_alloc_churn_per_eval`, `mpfr_alloc_per_raw_op`,
   `power_method_crossover`, opt-in via `BERTINI_SLP_BENCH`).
 - **Residual at extreme precision.** At ~1024+ digits some `realloc`/`malloc` remains (≈198/eval at
   1024) from `mpfr` limb growth; a pooling GMP allocator would mop that up but is process-global and

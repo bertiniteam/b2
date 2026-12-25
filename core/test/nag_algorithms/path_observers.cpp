@@ -44,9 +44,12 @@ is run (ADR-0095, #530, #507).
 #include "bertini2/endgames.hpp"
 #include "bertini2/system/start_systems.hpp"
 
-BOOST_AUTO_TEST_SUITE(path_observers)
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace path_observers_tests {
 
-namespace {
+BOOST_AUTO_TEST_SUITE(path_observers, * boost::unit_test::label("slow"))
+
 
 using namespace bertini;
 using Amp = tracking::AMPTracker;
@@ -251,7 +254,6 @@ void CheckSameWhateverTheThreads()
     }
 }
 
-} // namespace
 
 
 // The heart of it: a tracker observer, an endgame observer and an observer of both, asked for on
@@ -666,3 +668,5 @@ BOOST_AUTO_TEST_CASE(a_solve_refuses_observers_on_its_own_tracker_and_endgame)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace path_observers_tests

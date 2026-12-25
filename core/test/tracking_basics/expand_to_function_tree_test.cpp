@@ -36,6 +36,10 @@ an identical function-tree homotopy.
 #include "bertini2/system/blocks/blend_block.hpp"
 #include "bertini2/function_tree.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace expand_to_function_tree_test_tests {
+
 BOOST_AUTO_TEST_SUITE(expand_to_function_tree)
 
 using System        = bertini::System;
@@ -46,7 +50,6 @@ using complex_mp  = bertini::complex_mp;
 template <typename T> using Vec = bertini::Vec<T>;
 template <typename T> using Mat = bertini::Mat<T>;
 
-namespace {
 
     // scale-relative comparison: |a-b| <= tol * (1 + |a|), entrywise.
     template <typename Derived>
@@ -84,7 +87,6 @@ namespace {
         CheckClose(blk.Jacobian(p, t), exp.Jacobian(p, t), tol);
     }
 
-} // anonymous namespace
 
 
 // A plain polynomial system is already a function tree; expansion must be a numeric identity.
@@ -199,3 +201,5 @@ BOOST_AUTO_TEST_CASE(blend_block_matches)
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace expand_to_function_tree_test_tests

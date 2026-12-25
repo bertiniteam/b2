@@ -31,8 +31,6 @@
 //     from a ball round outward, and a complex rectangle of them encloses Arb's evaluation of
 //     the same polynomial, the double interval type's design.
 
-#define BOOST_TEST_DYN_LINK
-#define BOOST_TEST_MODULE "Bertini 2 FLINT"
 
 #include <boost/test/unit_test.hpp>
 
@@ -67,8 +65,11 @@
 #include <string>
 #include <vector>
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace flint_test_tests {
 
-namespace {
+
 
 // A ball holding a square root, at `bits` of precision.
 struct AcbSqrt
@@ -83,7 +84,6 @@ struct AcbSqrt
     ~AcbSqrt() { acb_clear(value); }
 };
 
-} // namespace
 
 
 BOOST_AUTO_TEST_SUITE(flint)
@@ -197,7 +197,6 @@ BOOST_AUTO_TEST_CASE(a_zero_filled_acb_is_an_exact_zero)
 }
 
 
-namespace {
 
 // A complex rectangle of FLINT's double intervals, by the textbook formulas: every operation is
 // FLINT's, none of the rounding is ours.
@@ -249,7 +248,6 @@ void acb_horner(acb_t acc, acb_t const z, acb_ptr coefficients, slong bits)
     }
 }
 
-} // namespace
 
 
 // The rectangle of double intervals encloses Arb's far tighter enclosure of the same polynomial
@@ -420,3 +418,5 @@ BOOST_AUTO_TEST_CASE(a_ball_and_a_double_interval_convert_outward_and_a_point_ex
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace flint_test_tests

@@ -29,6 +29,10 @@
 
 #include <boost/test/unit_test.hpp>
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace mpfr_complex_tests {
+
 
 
 using mpfr = bertini::complex_mp;
@@ -99,3 +103,5 @@ BOOST_AUTO_TEST_CASE(two_comma_three)
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace mpfr_complex_tests

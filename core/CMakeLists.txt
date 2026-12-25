@@ -372,6 +372,8 @@ set(basics_sources
     src/basics/have_bertini.cpp
     src/basics/fast_allocator.cpp
     src/basics/stop_request.cpp
+    src/basics/eigen_extensions.cpp
+    src/basics/interval_dbl.cpp
     src/detail/sha256.cpp
     src/records/config_encoding.cpp
     src/records/derive.cpp
@@ -426,6 +428,11 @@ set(tracking_source_files
     src/tracking/explicit_predictors.cpp
 )
 
+# parsing a system from text: the Spirit grammar, instantiated once (#635)
+set(io_source_files
+    src/io/parsing/system_parsers.cpp
+)
+
 # explicit template instantiation TUs: the one home for the heavy
 # endgame/zerodim instantiations (see ADR-0014); consumers get extern
 # declarations from the umbrella headers and just link.
@@ -441,6 +448,7 @@ set(BERTINI2_LIBRARY_SOURCES
     ${parallel_sources}
     ${system_source_files}
     ${tracking_source_files}
+    ${io_source_files}
     ${eti_source_files}
 )
 
@@ -900,90 +908,183 @@ install(
 
 if (ENABLE_UNIT_TESTING)
 
-    set(B2_CLASS_TEST_SOURCES
-        test/classes/sha256_test.cpp
-        test/classes/config_digest_test.cpp
-        test/classes/encoding_registry_test.cpp
-        test/classes/auxiliary_coordinates_test.cpp
-        test/classes/seeded_randomness_test.cpp
-        test/classes/output_directory_test.cpp
-        test/classes/boost_multiprecision_test.cpp
-        test/classes/fundamentals_test.cpp
-        test/classes/precision_propagation_test.cpp
-        test/classes/eigen_test.cpp
-        test/classes/complex_test.cpp
-        test/classes/evaluation_precision_test.cpp
-        test/classes/interval_dbl_evaluation_test.cpp
-        test/classes/interval_dbl_test.cpp
-        test/classes/interval_evaluation_test.cpp
-        test/classes/interval_mp_test.cpp
-        test/classes/function_tree_transform.cpp
-        test/classes/structural_hash_test.cpp
-        test/classes/canonical_encoding_test.cpp
-        test/classes/canonical_decoding_test.cpp
-        test/classes/print_dialect_test.cpp
-        test/classes/reintern_test.cpp
-        test/classes/interning_test.cpp
-        test/classes/system_test.cpp
-        test/classes/system_identity_test.cpp
-        test/classes/slp_test.cpp
-        test/classes/slp_intern_test.cpp
-        test/classes/lu_bench_test.cpp
-        test/classes/singular_values_test.cpp
-        test/classes/frobenius_norm_test.cpp
-        test/classes/eval_expression_test.cpp
-        test/classes/named_expression_test.cpp
-        test/classes/homogenization_test.cpp
-        test/classes/start_system_test.cpp
-        test/classes/start_system_interop_test.cpp
-        test/classes/node_serialization_test.cpp
-        test/classes/patch_test.cpp
-        test/classes/slice_test.cpp
-        test/classes/m_hom_start_system.cpp
-        test/classes/products_of_linears_block_test.cpp
-        test/classes/linear_forms_block_test.cpp
-        test/classes/blend_block_test.cpp
-        test/classes/randomization_block_test.cpp
-        test/classes/moving_homotopy_test.cpp
-        test/classes/path_substitution_test.cpp
-        test/classes/system_printing_test.cpp
-        test/classes/system_blocks_test.cpp
-        test/classes/degrees_test.cpp
-        test/classes/class_test.cpp
+    enable_testing()
+
+    # ---- what every test file compiles and links with (#635) ----
+
+    add_library(b2_test_support INTERFACE)
+    target_include_directories(b2_test_support INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(b2_test_support INTERFACE ${Boost_LIBRARIES} bertini2)
+
+    # The test files compile at -O1, the library at -O3.  Measured (#635): the test files' compile
+    # CPU drops by 13% and no test runs slower, because the code a test spends its time in is the
+    # library's.  At -O0 they compile in 40% less CPU but the solve-level tests run three times as
+    # long.  clang-cl spells it /clang:-O1 (its own /O1 means "small code").  Empty: the build
+    # type's flags alone.
+    #
+    # Not with AppleClang before 21: built by AppleClang 17 (macos-15 runners, 2026-12) with its
+    # tests at -O1 and the library at -O3, test_classic let Spirit's expectation_failure escape the
+    # grammar's own on_error handler, so a parse error arrived without its message; with the tests
+    # at -O3 it passes, as it does at -O1 with AppleClang 21 (#635).  Do not drop this test while
+    # CI's macOS compiler is older than 21: what escapes there is a wrong answer, not a slow one.
+    if(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+        set(_b2_test_opt_default "/clang:-O1")
+    elseif(MSVC)
+        set(_b2_test_opt_default "")
+    elseif(CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 21)
+        set(_b2_test_opt_default "")
+    else()
+        set(_b2_test_opt_default "-O1")
+    endif()
+    set(BERTINI2_TEST_OPTIMIZATION "${_b2_test_opt_default}" CACHE STRING
+        "Optimization flag for the C++ test files, after the build type's (the library keeps its own)")
+    if(BERTINI2_TEST_OPTIMIZATION AND CMAKE_BUILD_TYPE STREQUAL "Release")
+        target_compile_options(b2_test_support INTERFACE ${BERTINI2_TEST_OPTIMIZATION})
+    endif()
+
+    # Unity batches: the test files of one executable compile eight to a translation unit, so the
+    # headers and templates they share are parsed, instantiated and optimized once per batch rather
+    # than once per file.  Measured (#635), every test executable from clean at -j4: 449 CPU-seconds
+    # instead of 708, 116 s instead of 178; batches of 4 gave 491, and the heaviest batch peaks at
+    # 2.3 GB at either size.  On in CI, off by default: a changed test file recompiles its whole
+    # batch, which slows the loop of writing one test.  Each test file's body is in a namespace of
+    # its own (<file>_tests), so files can share a translation unit.
+    option(BERTINI2_TEST_UNITY_BUILD "Compile the C++ test files in unity batches (CI does)" OFF)
+    set(BERTINI2_TEST_UNITY_BATCH_SIZE 8 CACHE STRING "Test files per unity batch")
+
+    # The Boost.Test main and the fixtures every test executable shares: one object, compiled once.
+    add_library(b2_test_main OBJECT test/utility/test_main.cpp)
+    target_link_libraries(b2_test_main PRIVATE b2_test_support)
+
+    # The globals and precision fixture of the tests of the core classes (test/utility/class_globals.hpp).
+    add_library(b2_test_class_globals OBJECT test/utility/class_globals.cpp)
+    target_link_libraries(b2_test_class_globals PRIVATE b2_test_support)
+
+    # Labels a suite can carry, as Boost.Test labels in its source; see B2DiscoverTestSuites.cmake.
+    set(B2_TEST_LABELS ambient_threads slow)
+    set(B2_DISCOVER_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/../cmake/B2DiscoverTestSuites.cmake")
+
+    # b2_add_test_executable(<name> SOURCES <files...> [LINK <objects or libraries...>] [NO_DISCOVERY])
+    #
+    # A test executable: its sources, the shared main, and one ctest test per top-level suite,
+    # named <name>/<suite>, found when ctest starts.  NO_DISCOVERY leaves registering it to the caller.
+    function(b2_add_test_executable name)
+        cmake_parse_arguments(PARSE_ARGV 1 arg "NO_DISCOVERY" "" "SOURCES;LINK")
+        add_executable(${name} ${arg_SOURCES})
+        target_link_libraries(${name} PRIVATE b2_test_main b2_test_support ${arg_LINK})
+        if(BERTINI2_TEST_UNITY_BUILD)
+            set_target_properties(${name} PROPERTIES UNITY_BUILD ON
+                                  UNITY_BUILD_BATCH_SIZE ${BERTINI2_TEST_UNITY_BATCH_SIZE})
+        endif()
+        if(arg_NO_DISCOVERY)
+            return()
+        endif()
+        set(suites_file "${CMAKE_CURRENT_BINARY_DIR}/${name}_suites.cmake")
+        file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${name}_include-$<CONFIG>.cmake" CONTENT
+"if(EXISTS [=[$<TARGET_FILE:${name}>]=])
+    if(NOT EXISTS [=[${suites_file}]=] OR [=[$<TARGET_FILE:${name}>]=] IS_NEWER_THAN [=[${suites_file}]=])
+        execute_process(COMMAND [=[${CMAKE_COMMAND}]=]
+            [=[-DTEST_EXECUTABLE=$<TARGET_FILE:${name}>]=] [=[-DTARGET=${name}]=]
+            [=[-DSUITES_FILE=${suites_file}]=] [=[-DKNOWN_LABELS=${B2_TEST_LABELS}]=]
+            -P [=[${B2_DISCOVER_SCRIPT}]=]
+            RESULT_VARIABLE b2_discovery_result)
+        if(NOT b2_discovery_result EQUAL 0)
+            message(WARNING [=[Could not list the suites of ${name}; it runs as one test.]=])
+            file(WRITE [=[${suites_file}]=] [=[add_test(${name} \"$<TARGET_FILE:${name}>\")
+set_tests_properties(${name} PROPERTIES LABELS ${name})
+]=])
+        endif()
+    endif()
+    include([=[${suites_file}]=])
+else()
+    add_test([=[${name}_NOT_BUILT]=] [=[${name}_NOT_BUILT]=])
+endif()
+")
+        # a single-config generator names the file with an empty config; include whichever exists
+        set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES
+            "${CMAKE_CURRENT_BINARY_DIR}/${name}_include-${CMAKE_BUILD_TYPE}.cmake")
+    endfunction()
+
+    # ---- the executables, one per subsystem ----
+
+    # The core classes, which were one executable, test_classes; each links their shared globals.
+    b2_add_test_executable(test_numbers LINK b2_test_class_globals SOURCES
+        test/numbers/boost_multiprecision_test.cpp
+        test/numbers/fundamentals_test.cpp
+        test/numbers/precision_propagation_test.cpp
+        test/numbers/complex_test.cpp
+        test/numbers/eigen_test.cpp
+        test/numbers/lu_bench_test.cpp
+        test/numbers/singular_values_test.cpp
+        test/numbers/frobenius_norm_test.cpp
     )
 
+    b2_add_test_executable(test_intervals LINK b2_test_class_globals SOURCES
+        test/intervals/interval_dbl_test.cpp
+        test/intervals/interval_mp_test.cpp
+        test/intervals/interval_dbl_evaluation_test.cpp
+        test/intervals/interval_evaluation_test.cpp
+        test/intervals/evaluation_precision_test.cpp
+    )
 
-    add_executable(test_classes ${B2_CLASS_TEST_SOURCES})
-    target_include_directories(test_classes PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(test_classes ${Boost_LIBRARIES} bertini2)
-    add_test(NAME test_classes COMMAND ${CMAKE_BINARY_DIR}/core/test_classes)
+    b2_add_test_executable(test_symbolics LINK b2_test_class_globals SOURCES
+        test/symbolics/function_tree_transform.cpp
+        test/symbolics/structural_hash_test.cpp
+        test/symbolics/canonical_encoding_test.cpp
+        test/symbolics/canonical_decoding_test.cpp
+        test/symbolics/print_dialect_test.cpp
+        test/symbolics/reintern_test.cpp
+        test/symbolics/interning_test.cpp
+        test/symbolics/node_serialization_test.cpp
+        test/symbolics/eval_expression_test.cpp
+        test/symbolics/named_expression_test.cpp
+    )
 
+    b2_add_test_executable(test_system LINK b2_test_class_globals SOURCES
+        test/system/system_test.cpp
+        test/system/system_identity_test.cpp
+        test/system/slp_test.cpp
+        test/system/slp_intern_test.cpp
+        test/system/homogenization_test.cpp
+        test/system/patch_test.cpp
+        test/system/slice_test.cpp
+        test/system/auxiliary_coordinates_test.cpp
+        test/system/system_printing_test.cpp
+    )
 
-    set(B2_BLACKBOX_TEST
-        test/blackbox/blackbox.cpp
+    b2_add_test_executable(test_start_systems LINK b2_test_class_globals SOURCES
+        test/start_systems/start_system_test.cpp
+        test/start_systems/start_system_interop_test.cpp
+        test/start_systems/m_hom_start_system.cpp
+        test/start_systems/products_of_linears_block_test.cpp
+        test/start_systems/linear_forms_block_test.cpp
+        test/start_systems/blend_block_test.cpp
+        test/start_systems/randomization_block_test.cpp
+        test/start_systems/moving_homotopy_test.cpp
+        test/start_systems/path_substitution_test.cpp
+        test/start_systems/system_blocks_test.cpp
+        test/start_systems/degrees_test.cpp
+    )
+
+    b2_add_test_executable(test_records LINK b2_test_class_globals SOURCES
+        test/records/sha256_test.cpp
+        test/records/config_digest_test.cpp
+        test/records/encoding_registry_test.cpp
+        test/records/seeded_randomness_test.cpp
+        test/records/output_directory_test.cpp
+    )
+
+    b2_add_test_executable(test_blackbox SOURCES
         test/blackbox/zerodim.cpp
         test/blackbox/parsing.cpp
         test/blackbox/user_homotopy.cpp
     )
 
-    add_executable(test_blackbox ${B2_BLACKBOX_TEST})
-    target_include_directories(test_blackbox PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(test_blackbox ${Boost_LIBRARIES} bertini2)
-    add_test(NAME test_blackbox COMMAND ${CMAKE_BINARY_DIR}/core/test_blackbox)
-
-
-    set(B2_CLASSIC_TEST
+    b2_add_test_executable(test_classic SOURCES
         test/classic/classic_parsing_test.cpp
-        test/classic/classic_test.cpp
     )
 
-    add_executable(test_classic ${B2_CLASSIC_TEST})
-    target_include_directories(test_classic PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(test_classic ${Boost_LIBRARIES} bertini2)
-    add_test(NAME test_classic COMMAND ${CMAKE_BINARY_DIR}/core/test_classic)
-
-    set(B2_ENDGAMES_TEST
-        test/endgames/endgames_test.cpp
+    b2_add_test_executable(test_endgames SOURCES
         test/endgames/operating_zone_test.cpp
         test/endgames/generic_interpolation.hpp
         test/endgames/interpolation.cpp
@@ -997,26 +1098,14 @@ if (ENABLE_UNIT_TESTING)
         test/endgames/fixed_multiple_cauchy_test.cpp
     )
 
-    add_executable(test_endgames ${B2_ENDGAMES_TEST})
-    target_include_directories(test_endgames PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(test_endgames ${Boost_LIBRARIES} bertini2)
-    add_test(NAME test_endgames COMMAND ${CMAKE_BINARY_DIR}/core/test_endgames)
-
-    set(B2_GENERATING_TEST
+    b2_add_test_executable(test_generating SOURCES
         test/generating/mpfr_float.cpp
         test/generating/mpfr_complex.cpp
         test/generating/double.cpp
         test/generating/std_complex.cpp
-        test/generating/generating_test.cpp
     )
 
-    add_executable(test_generating ${B2_GENERATING_TEST})
-    target_include_directories(test_generating PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(test_generating ${Boost_LIBRARIES} bertini2)
-    add_test(NAME test_generating COMMAND ${CMAKE_BINARY_DIR}/core/test_generating)
-
-    set(B2_NAG_ALGORITHMS_TEST
-        test/nag_algorithms/nag_algorithms_test.cpp
+    b2_add_test_executable(test_nag_algorithms SOURCES
         test/nag_algorithms/zero_dim.cpp
         test/nag_algorithms/threaded_solve.cpp
         test/nag_algorithms/path_observers.cpp
@@ -1029,64 +1118,45 @@ if (ENABLE_UNIT_TESTING)
         test/nag_algorithms/solver_header_and_parsed_configs.cpp
     )
 
-    add_executable(test_nag_algorithms ${B2_NAG_ALGORITHMS_TEST})
-    target_include_directories(test_nag_algorithms PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(test_nag_algorithms ${Boost_LIBRARIES} bertini2)
-    add_test(NAME test_nag_algorithms COMMAND ${CMAKE_BINARY_DIR}/core/test_nag_algorithms)
-
     # Solves on process groups, the whole world and each half of a split one (#620).  Only with
     # MPI, on four processes; each runs its paths on two threads, so the threaded worker is used.
     # Not on Windows: there bertini2_mpi is built against MS-MPI, but no MPI program has been run
     # in CI, as the CLI's MPI identity test is not (tools/ci_cpp_tests.sh runs on Linux and macOS).
     if(ENABLE_MPI AND NOT WIN32)
-        add_executable(test_process_groups test/parallel/process_groups.cpp)
-        target_include_directories(test_process_groups PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
         # the one test that uses MPI itself (it splits the world), so it takes MPI directly
-        target_link_libraries(test_process_groups ${Boost_LIBRARIES} bertini2_mpi MPI::MPI_CXX)
+        b2_add_test_executable(test_process_groups NO_DISCOVERY
+            SOURCES test/parallel/process_groups.cpp
+            LINK bertini2_mpi MPI::MPI_CXX)
         target_compile_definitions(test_process_groups PRIVATE MPICH_SKIP_MPICXX OMPI_SKIP_MPICXX)
         add_test(NAME test_process_groups
                  COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
-                         ${CMAKE_BINARY_DIR}/core/test_process_groups ${MPIEXEC_POSTFLAGS})
+                         $<TARGET_FILE:test_process_groups> ${MPIEXEC_POSTFLAGS})
         # Open MPI refuses more processes than it counts cores (a macOS runner has three, an x86_64
         # Linux runner two physical cores behind four vCPUs) unless told to oversubscribe, and binds
         # each to a core its two threads would then share.  Said through Open MPI's environment
         # variables -- 5's (PRTE_MCA_*) and 4's (OMPI_MCA_*) -- which MPICH ignores, rather than by
         # detecting the MPI and adding flags: detection from `mpiexec --version` missed Ubuntu's
-        # Open MPI 5, and the test failed to launch there.
-        set_tests_properties(test_process_groups PROPERTIES TIMEOUT 600 ENVIRONMENT
+        # Open MPI 5, and the test failed to launch there.  Four processes of two threads each:
+        # ctest counts it as eight of its slots.
+        set_tests_properties(test_process_groups PROPERTIES TIMEOUT 600 PROCESSORS 8
+            LABELS "test_process_groups;slow" ENVIRONMENT
             "BERTINI_NUM_THREADS=2;PRTE_MCA_rmaps_default_mapping_policy=:oversubscribe;PRTE_MCA_hwloc_default_binding_policy=none;OMPI_MCA_rmaps_base_oversubscribe=1;OMPI_MCA_hwloc_base_binding_policy=none")
     endif()
 
-    set(B2_NAG_DATATYPES_TEST
+    b2_add_test_executable(test_nag_datatypes SOURCES
         test/nag_datatypes/witness_set.cpp
-        test/nag_datatypes/nag_datatypes_test.cpp
         test/nag_datatypes/numerical_irreducible_decomposition.cpp
     )
 
-    add_executable(test_nag_datatypes ${B2_NAG_DATATYPES_TEST})
-    target_include_directories(test_nag_datatypes PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(test_nag_datatypes ${Boost_LIBRARIES} bertini2)
-    add_test(NAME test_nag_datatypes COMMAND ${CMAKE_BINARY_DIR}/core/test_nag_datatypes)
-
-    set(B2_POOLS_TEST
+    b2_add_test_executable(test_pool SOURCES
         test/pools/pool_test.cpp
     )
 
-    add_executable(test_pool ${B2_POOLS_TEST})
-    target_include_directories(test_pool PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(test_pool ${Boost_LIBRARIES} bertini2)
-    add_test(NAME test_pool COMMAND ${CMAKE_BINARY_DIR}/core/test_pool)
-
-    set(B2_SETTINGS_TEST
+    b2_add_test_executable(test_settings SOURCES
         test/settings/settings_test.cpp
     )
 
-    add_executable(test_settings ${B2_SETTINGS_TEST})
-    target_include_directories(test_settings PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(test_settings ${Boost_LIBRARIES} bertini2)
-    add_test(NAME test_settings COMMAND ${CMAKE_BINARY_DIR}/core/test_settings)
-
-    set(B2_TRACKING_BASICS_TEST
+    b2_add_test_executable(test_tracking_basics SOURCES
         test/tracking_basics/newton_correct_test.cpp
         test/tracking_basics/euler_test.cpp
         test/tracking_basics/heun_test.cpp
@@ -1100,28 +1170,16 @@ if (ENABLE_UNIT_TESTING)
         test/tracking_basics/amp_jacobian_estimate_test.cpp
     )
 
-    add_executable(test_tracking_basics ${B2_TRACKING_BASICS_TEST})
-    target_include_directories(test_tracking_basics PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(test_tracking_basics ${Boost_LIBRARIES} bertini2)
-    add_test(NAME test_tracking_basics COMMAND ${CMAKE_BINARY_DIR}/core/test_tracking_basics)
-
     # What b2 relies on from FLINT, checked on every platform: rigorous enclosures, exact
     # mpfr <-> arf conversion, one GMP shared with b2, a zero-filled acb being an exact zero.
-    set(B2_FLINT_TEST
+    b2_add_test_executable(test_flint SOURCES
         test/flint/flint_test.cpp
     )
-
-    add_executable(test_flint ${B2_FLINT_TEST})
-    target_include_directories(test_flint PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(test_flint ${Boost_LIBRARIES} bertini2)
     if(NOT MSVC)
         # Boost.Interval's directed rounding is rigorous only if the optimizer respects the
         # FPU rounding mode; this flag tells GCC and Clang not to assume round-to-nearest.
-        set_source_files_properties(${B2_FLINT_TEST} PROPERTIES COMPILE_OPTIONS "-frounding-math")
+        set_source_files_properties(test/flint/flint_test.cpp PROPERTIES COMPILE_OPTIONS "-frounding-math")
     endif()
-    add_test(NAME test_flint COMMAND ${CMAKE_BINARY_DIR}/core/test_flint)
-
-    enable_testing()
 
 endif (ENABLE_UNIT_TESTING)
 

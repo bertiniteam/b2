@@ -25,6 +25,10 @@
 #include "bertini2/system/precon.hpp"
 
 #include "bertini2/blackbox/user_homotopy.hpp"
+
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace user_homotopy_tests {
 BOOST_AUTO_TEST_SUITE(blackbox_test)
 
 BOOST_AUTO_TEST_SUITE(user_hom)
@@ -56,3 +60,5 @@ BOOST_AUTO_TEST_CASE(make_user_hom_dim_nondefaults)
 BOOST_AUTO_TEST_SUITE_END() // end the user_hom sub-suite
 
 BOOST_AUTO_TEST_SUITE_END() // end the blackbox suite
+
+} // namespace user_homotopy_tests

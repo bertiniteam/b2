@@ -23,19 +23,14 @@
 //
 
 
-
-#define BOOST_TEST_DYN_LINK 1
-
-//this #define MUST appear before #include <boost/test/unit_test.hpp>
-#define BOOST_TEST_MODULE "Bertini 2 Object Pool Testing"
 #include <boost/test/unit_test.hpp>
-
-#define BERTINI_TEST_MODULE "pools"
-
 
 
 #include "bertini2/pool/system.hpp"
-#include "test/utility/enable_logging.hpp"
+
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace pool_test_tests {
 
 using Variable = bertini::node::Variable;
 
@@ -47,7 +42,6 @@ BOOST_AUTO_TEST_CASE(make_system_pool)
 {
     [[maybe_unused]] SystemPool sp;
 }
-
 
 
 BOOST_AUTO_TEST_CASE(make_nonpointer_system_and_add_to_pool)
@@ -108,11 +102,6 @@ BOOST_AUTO_TEST_CASE(add_ptr_sys_to_pool)
 BOOST_AUTO_TEST_SUITE_END()
 
 
-
-
-
-
-
 BOOST_AUTO_TEST_SUITE(double_point_pool)
 
 using namespace bertini;
@@ -122,3 +111,5 @@ BOOST_AUTO_TEST_CASE(make_double_point_point)
     [[maybe_unused]] PointPool<complex_dbl> pool;
 }
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace pool_test_tests

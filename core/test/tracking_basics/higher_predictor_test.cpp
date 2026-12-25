@@ -26,12 +26,17 @@
 
 #include "bertini2/trackers/ode_predictors.hpp"
 
-
-
-
 extern double threshold_clearance_d;
 extern bertini::real_mp threshold_clearance_mp;
 extern unsigned TRACKING_TEST_MPFR_DEFAULT_DIGITS;
+
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace higher_predictor_test_tests {
+
+
+
+
 
 
 
@@ -1731,7 +1736,6 @@ BOOST_AUTO_TEST_CASE(monodromy_RKV67_mp)
 // meta.error_estimate/|delta_t|^(p+1) is a bounded, stable "a" coefficient.  These tests pin that and guard the
 // default.  (Previously size_proportion / error_estimate were computed in tests but never asserted.)
 
-namespace {
     // build the smooth test homotopy + a generic on-path point used by the size_proportion tests.
     struct PredFixture {
         bertini::System sys;
@@ -1749,7 +1753,6 @@ namespace {
             AMP.coefficient_bound = 5;
         }
     };
-}
 
 BOOST_AUTO_TEST_CASE(default_predictor_is_rkf45)
 {
@@ -1836,3 +1839,5 @@ BOOST_AUTO_TEST_CASE(euler_size_proportion_stays_bounded_as_step_shrinks)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace higher_predictor_test_tests

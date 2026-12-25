@@ -24,7 +24,7 @@
 The values and the Jacobian over a box contain the values and the Jacobian at every point of it.
 For a polynomial system the truth is computed exactly, with ``fractions.Fraction`` real and
 imaginary parts, at rational points of the box including its corners.  Mirrors the C++ suites in
-core/test/classes/interval_evaluation_test.cpp.
+core/test/intervals/interval_evaluation_test.cpp.
 """
 
 from fractions import Fraction

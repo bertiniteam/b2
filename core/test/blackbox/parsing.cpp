@@ -26,6 +26,10 @@
 #include "bertini2/io/parsing.hpp"
 #include "bertini2/io/parsing/system_parsers.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace parsing_tests {
+
 
 BOOST_AUTO_TEST_SUITE(blackbox_test)
 
@@ -113,7 +117,6 @@ BOOST_AUTO_TEST_SUITE(unary_minus_precedence)
 
 using complex_dbl = bertini::complex_dbl;
 
-namespace {
     // parse "f = <expr>" over variable_group x,y,z and evaluate at the given point
     complex_dbl ParseEval(std::string const& expr, complex_dbl x, complex_dbl y, complex_dbl z)
     {
@@ -122,7 +125,6 @@ namespace {
         pt << x, y, z;
         return s.Eval(pt)(0);
     }
-}
 
 // Regression for the grammar bug where a leading unary '-' negated the ENTIRE following
 // expression ("-y+x" parsed as "-(y+x)") instead of just its operand.  Unary +/- bind one
@@ -169,3 +171,5 @@ BOOST_AUTO_TEST_SUITE_END() // unary_minus_precedence
 
 
 BOOST_AUTO_TEST_SUITE_END() // end the blackbox suite
+
+} // namespace parsing_tests

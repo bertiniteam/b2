@@ -20,7 +20,7 @@
 
 """Tests for the TotalDegreeLinearProduct start system.
 
-Mirrors C++ tests in core/test/classes/start_system_test.cpp:
+Mirrors C++ tests in core/test/start_systems/start_system_test.cpp:
   - system_class/make_total_degree_system_linear
   - system_class/make_total_degree_system_quadratic
   - system_class/linear_total_degree_start_system

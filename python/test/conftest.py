@@ -29,8 +29,19 @@ fixture below removes that hazard by restoring a known baseline before *every* t
 test can inherit a neighbor's precision.
 """
 
+import os
+
 import pytest
 import bertini as pb
+
+
+# The library logs warnings and errors only, unless BERTINI_TEST_LOG_LEVEL asks for more (trace,
+# debug, info, ...), as in the C++ tests.  Left at its default, a test that attached the
+# GoryDetailLogger wrote every step to the console, and pytest printed all of it with a failure:
+# 67 MB, which GitHub truncated along with the failure it was reporting (#635).
+pb.logging.set_level(getattr(pb.logging.severity_level,
+                             os.environ.get("BERTINI_TEST_LOG_LEVEL", "warning").capitalize(),
+                             pb.logging.severity_level.Warning))
 
 DEFAULT_TEST_PRECISION = 30
 

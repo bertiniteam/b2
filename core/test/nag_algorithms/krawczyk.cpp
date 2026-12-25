@@ -47,7 +47,10 @@ check that the returned box holds it.
 #include "bertini2/system/system.hpp"
 #include "bertini2/io/parsing/system_parsers.hpp"
 
-namespace {
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace krawczyk_tests {
+
 
 using bertini::System;
 using bertini::Vec;
@@ -218,7 +221,6 @@ void ForEveryCenterAndMatrix(double re_lower, double re_upper, double im_lower, 
         }
 }
 
-} // namespace
 
 
 BOOST_FIXTURE_TEST_SUITE(krawczyk_test, KnownPrecision)
@@ -1697,3 +1699,5 @@ BOOST_AUTO_TEST_CASE(a_copy_of_the_system_gives_the_same_box)
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace krawczyk_tests

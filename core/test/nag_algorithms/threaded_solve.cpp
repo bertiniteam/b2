@@ -55,6 +55,10 @@ on every platform (no MPI required), which is what gives us cross-OS threading c
 #include "bertini2/endgames.hpp"
 #include "bertini2/system/start_systems.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace threaded_solve_tests {
+
 using Variable = bertini::node::Variable;
 using TrackerT = bertini::tracking::DoublePrecisionTracker;
 
@@ -168,7 +172,6 @@ BOOST_AUTO_TEST_CASE(thread_pool_state_is_per_thread)
 
 // ---- errors on a worker thread (ADR-0092) ----
 
-namespace {
 // Track tasks that throw their own number, for the numbers in `bad`.
 template<typename MakeTrack>
 void CheckPoolReports(int n_threads, int n_tasks, int expected_error, MakeTrack track)
@@ -194,7 +197,6 @@ void CheckPoolReports(int n_threads, int n_tasks, int expected_error, MakeTrack 
     for (int i = 0; i < expected_error; ++i)
         BOOST_CHECK(finished.count(i));
 }
-} // namespace
 
 // Tasks 5 and 9 fail, and 5 takes much longer, so 9 is the first to fail in time.  A serial loop
 // would meet 5, so that is the error to report, on any number of threads.
@@ -282,7 +284,6 @@ BOOST_AUTO_TEST_CASE(which_errors_are_numerical)
     catch (std::exception const& e) { BOOST_CHECK(IsNumericalError(e)); }
 }
 
-namespace {
 // Set (value != nullptr) or unset an environment variable for the life of the object, and put
 // back whatever was there.  POSIX setenv/unsetenv, or _putenv_s on Windows (where an empty value
 // unsets).
@@ -318,7 +319,6 @@ public:
     ScopedEnv(ScopedEnv const&) = delete;
     ScopedEnv& operator=(ScopedEnv const&) = delete;
 };
-} // namespace
 
 BOOST_AUTO_TEST_CASE(effective_thread_count_is_sane)
 {
@@ -360,9 +360,145 @@ BOOST_AUTO_TEST_SUITE_END()  // thread_pool
 // Threaded ZeroDim solve == serial ZeroDim solve (the correctness contract)
 // ---------------------------------------------------------------------------
 
+// Shared by the threaded_solve_* suites below.
+
+// cyclic-5: 120 total-degree paths, 70 finite roots, the rest diverging.  Enough paths, and
+// enough precision changes, that every thread count hands each thread a different sequence of
+// predecessor paths.
+bertini::System Cyclic5()
+{
+    using namespace bertini;
+    std::vector<std::shared_ptr<node::Variable>> z;
+    for (int i = 0; i < 5; ++i)
+        z.push_back(Variable::Make("z" + std::to_string(i)));
+    System sys;
+    using Nd = std::shared_ptr<node::Node>;
+    for (int k = 1; k < 5; ++k)
+    {
+        Nd total;
+        for (int i = 0; i < 5; ++i)
+        {
+            Nd term = z[i];
+            for (int j = 1; j < k; ++j)
+                term = term * z[(i + j) % 5];
+            total = total ? total + term : term;
+        }
+        sys.AddFunction(total);
+    }
+    sys.AddFunction(z[0] * z[1] * z[2] * z[3] * z[4] - 1);
+    sys.AddVariableGroup(VariableGroup(z.begin(), z.end()));
+    return sys;
+}
+
+// Every path's endpoint and its whole metadata record, from a seeded adaptive-precision solve.
+template<typename EndgameT>
+struct PathByPath
+{
+    using ZD = bertini::algorithm::ZeroDimSolver<bertini::tracking::AMPTracker, EndgameT,
+                                                 bertini::System>;
+    std::vector<bertini::Vec<bertini::complex_mp>> endpoints;
+    std::vector<bertini::algorithm::PathMetaData<bertini::complex_mp>> metadata;
+
+    explicit PathByPath(unsigned num_threads)
+    {
+        bertini::SetGlobalSeed(20261005);
+        auto sys = Cyclic5();
+        ZD zd(sys);
+        zd.DefaultSetup();
+        auto cfg = zd.template Get<bertini::algorithm::ZeroDimConfig>();
+        cfg.num_threads = num_threads;
+        zd.Set(cfg);
+        zd.Solve();
+        endpoints = zd.SolutionsInternalCoords();
+        metadata = zd.PathMetadata();
+    }
+};
+
+template<typename EndgameT>
+void CheckBitIdenticalAcrossThreadCounts()
+{
+    PathByPath<EndgameT> const serial(1);
+    BOOST_REQUIRE_EQUAL(serial.endpoints.size(), 120u);
+
+    for (unsigned nt : {2u, 3u, 8u})
+    {
+        PathByPath<EndgameT> const threaded(nt);
+        BOOST_REQUIRE_EQUAL(threaded.endpoints.size(), serial.endpoints.size());
+        for (std::size_t i = 0; i < serial.endpoints.size(); ++i)
+        {
+            BOOST_TEST_CONTEXT("path " << i << " at " << nt << " threads")
+            {
+                auto const& a = serial.endpoints[i];
+                auto const& b = threaded.endpoints[i];
+                BOOST_REQUIRE_EQUAL(a.size(), b.size());
+                for (Eigen::Index j = 0; j < a.size(); ++j)
+                {
+                    BOOST_CHECK_EQUAL(a(j).precision(), b(j).precision());
+                    BOOST_CHECK(a(j) == b(j));
+                }
+                auto md_a = serial.metadata[i];   // operator== is not const
+                BOOST_CHECK_MESSAGE(md_a == threaded.metadata[i],
+                                    "metadata differs:\n" << serial.metadata[i]
+                                    << "\nversus\n" << threaded.metadata[i]);
+            }
+        }
+    }
+}
+
+
+
+// The highest precision the watched tracker reports, in any event: the start of a track, and
+// both ends of a change of precision.
+struct TrackerPrecisionWatch : public bertini::Observer<bertini::tracking::AMPTracker>
+{
+    unsigned highest = 0;
+
+    bertini::ObserveResult Observe(bertini::AnyEvent const& e) override
+    {
+        using namespace bertini::tracking;
+        if (auto s = dynamic_cast<TrackingStarted<AMPTracker> const*>(&e))
+            highest = std::max(highest, s->Get().CurrentPrecision());
+        else if (auto c = dynamic_cast<PrecisionChanged<AMPTracker> const*>(&e))
+            highest = std::max({highest, c->Previous(), c->Next()});
+        return bertini::ObserveResult::KeepObserving;
+    }
+};
+
+template<typename EndgameT>
+void CheckMaxPrecisionUsedCoversEveryTrack()
+{
+    using namespace bertini;
+    for (char const* num_threads : {"1", "4"})
+    {
+        thread_pool::ScopedEnv threads("BERTINI_NUM_THREADS", num_threads);
+
+        SetGlobalSeed(20261005);
+        auto sys = Cyclic5();
+        algorithm::ZeroDimSolver<tracking::AMPTracker, EndgameT, System> zd(sys);
+        zd.DefaultSetup();
+
+        // a watch of its own for each path, on whatever tracker runs the path
+        auto watch = zd.template ObservePaths<TrackerPrecisionWatch>("watch");
+        zd.Solve();
+
+        auto const& md = zd.PathMetadata();
+        bool some_path_raised_precision = false;
+        for (std::size_t i = 0; i < md.size(); ++i)
+        {
+            BOOST_TEST_CONTEXT(num_threads << " thread(s), path " << i)
+            {
+                BOOST_CHECK_EQUAL(md[i].max_precision_used, zd.Path(i).Get(watch).highest);
+                some_path_raised_precision = some_path_raised_precision || md[i].max_precision_used > 16;
+            }
+        }
+        BOOST_CHECK(some_path_raised_precision);   // the premise: the check is not about doubles alone
+    }
+}
+
+
+
 BOOST_AUTO_TEST_SUITE(threaded_solve)
 
-namespace {
 
 using Sol  = bertini::Vec<bertini::complex_dbl>;
 using Sols = std::vector<Sol>;
@@ -466,7 +602,6 @@ void ThreadedMatchesSerial(MakeSys make_sys, std::size_t expected_finite)
     }
 }
 
-} // namespace
 
 BOOST_AUTO_TEST_CASE(threaded_matches_serial_two_quadrics)
 {
@@ -560,93 +695,9 @@ BOOST_AUTO_TEST_CASE(event_tracker_is_a_clone_when_threaded)
 }
 
 
-namespace {
+BOOST_AUTO_TEST_SUITE_END()
 
-// cyclic-5: 120 total-degree paths, 70 finite roots, the rest diverging.  Enough paths, and
-// enough precision changes, that every thread count hands each thread a different sequence of
-// predecessor paths.
-bertini::System Cyclic5()
-{
-    using namespace bertini;
-    std::vector<std::shared_ptr<node::Variable>> z;
-    for (int i = 0; i < 5; ++i)
-        z.push_back(Variable::Make("z" + std::to_string(i)));
-    System sys;
-    using Nd = std::shared_ptr<node::Node>;
-    for (int k = 1; k < 5; ++k)
-    {
-        Nd total;
-        for (int i = 0; i < 5; ++i)
-        {
-            Nd term = z[i];
-            for (int j = 1; j < k; ++j)
-                term = term * z[(i + j) % 5];
-            total = total ? total + term : term;
-        }
-        sys.AddFunction(total);
-    }
-    sys.AddFunction(z[0] * z[1] * z[2] * z[3] * z[4] - 1);
-    sys.AddVariableGroup(VariableGroup(z.begin(), z.end()));
-    return sys;
-}
-
-// Every path's endpoint and its whole metadata record, from a seeded adaptive-precision solve.
-template<typename EndgameT>
-struct PathByPath
-{
-    using ZD = bertini::algorithm::ZeroDimSolver<bertini::tracking::AMPTracker, EndgameT,
-                                                 bertini::System>;
-    std::vector<bertini::Vec<bertini::complex_mp>> endpoints;
-    std::vector<bertini::algorithm::PathMetaData<bertini::complex_mp>> metadata;
-
-    explicit PathByPath(unsigned num_threads)
-    {
-        bertini::SetGlobalSeed(20261005);
-        auto sys = Cyclic5();
-        ZD zd(sys);
-        zd.DefaultSetup();
-        auto cfg = zd.template Get<bertini::algorithm::ZeroDimConfig>();
-        cfg.num_threads = num_threads;
-        zd.Set(cfg);
-        zd.Solve();
-        endpoints = zd.SolutionsInternalCoords();
-        metadata = zd.PathMetadata();
-    }
-};
-
-template<typename EndgameT>
-void CheckBitIdenticalAcrossThreadCounts()
-{
-    PathByPath<EndgameT> const serial(1);
-    BOOST_REQUIRE_EQUAL(serial.endpoints.size(), 120u);
-
-    for (unsigned nt : {2u, 3u, 8u})
-    {
-        PathByPath<EndgameT> const threaded(nt);
-        BOOST_REQUIRE_EQUAL(threaded.endpoints.size(), serial.endpoints.size());
-        for (std::size_t i = 0; i < serial.endpoints.size(); ++i)
-        {
-            BOOST_TEST_CONTEXT("path " << i << " at " << nt << " threads")
-            {
-                auto const& a = serial.endpoints[i];
-                auto const& b = threaded.endpoints[i];
-                BOOST_REQUIRE_EQUAL(a.size(), b.size());
-                for (Eigen::Index j = 0; j < a.size(); ++j)
-                {
-                    BOOST_CHECK_EQUAL(a(j).precision(), b(j).precision());
-                    BOOST_CHECK(a(j) == b(j));
-                }
-                auto md_a = serial.metadata[i];   // operator== is not const
-                BOOST_CHECK_MESSAGE(md_a == threaded.metadata[i],
-                                    "metadata differs:\n" << serial.metadata[i]
-                                    << "\nversus\n" << threaded.metadata[i]);
-            }
-        }
-    }
-}
-
-} // namespace
-
+BOOST_AUTO_TEST_SUITE(threaded_solve_bit_identical, * boost::unit_test::label("slow"))
 
 /**
 A threaded solve is bit-identical to the serial solve, path by path (#378).
@@ -660,6 +711,7 @@ the endpoints of a threaded solve agreed with the serial ones to many digits and
 
 Under BERTINI_NUM_THREADS=1 every one of these solves is serial and the test proves nothing;
 the CI leg without it is the one that counts.
+
 */
 BOOST_AUTO_TEST_CASE(threaded_solve_is_bit_identical_to_serial_power_series)
 {
@@ -674,58 +726,9 @@ BOOST_AUTO_TEST_CASE(threaded_solve_is_bit_identical_to_serial_cauchy)
 }
 
 
-namespace {
+BOOST_AUTO_TEST_SUITE_END()
 
-// The highest precision the watched tracker reports, in any event: the start of a track, and
-// both ends of a change of precision.
-struct TrackerPrecisionWatch : public bertini::Observer<bertini::tracking::AMPTracker>
-{
-    unsigned highest = 0;
-
-    bertini::ObserveResult Observe(bertini::AnyEvent const& e) override
-    {
-        using namespace bertini::tracking;
-        if (auto s = dynamic_cast<TrackingStarted<AMPTracker> const*>(&e))
-            highest = std::max(highest, s->Get().CurrentPrecision());
-        else if (auto c = dynamic_cast<PrecisionChanged<AMPTracker> const*>(&e))
-            highest = std::max({highest, c->Previous(), c->Next()});
-        return bertini::ObserveResult::KeepObserving;
-    }
-};
-
-template<typename EndgameT>
-void CheckMaxPrecisionUsedCoversEveryTrack()
-{
-    using namespace bertini;
-    for (char const* num_threads : {"1", "4"})
-    {
-        thread_pool::ScopedEnv threads("BERTINI_NUM_THREADS", num_threads);
-
-        SetGlobalSeed(20261005);
-        auto sys = Cyclic5();
-        algorithm::ZeroDimSolver<tracking::AMPTracker, EndgameT, System> zd(sys);
-        zd.DefaultSetup();
-
-        // a watch of its own for each path, on whatever tracker runs the path
-        auto watch = zd.template ObservePaths<TrackerPrecisionWatch>("watch");
-        zd.Solve();
-
-        auto const& md = zd.PathMetadata();
-        bool some_path_raised_precision = false;
-        for (std::size_t i = 0; i < md.size(); ++i)
-        {
-            BOOST_TEST_CONTEXT(num_threads << " thread(s), path " << i)
-            {
-                BOOST_CHECK_EQUAL(md[i].max_precision_used, zd.Path(i).Get(watch).highest);
-                some_path_raised_precision = some_path_raised_precision || md[i].max_precision_used > 16;
-            }
-        }
-        BOOST_CHECK(some_path_raised_precision);   // the premise: the check is not about doubles alone
-    }
-}
-
-} // namespace
-
+BOOST_AUTO_TEST_SUITE(threaded_solve_max_precision, * boost::unit_test::label("slow"))
 
 /**
 A path's max_precision_used is the highest precision any of its tracks used (#378 follow-up).
@@ -734,6 +737,7 @@ The endgame tracks a path in many calls to TrackPath.  The solver's record of a 
 used to start afresh with every call, so a precision raised in an earlier endgame sub-track and
 lowered before the last went unreported.  Checked against every precision the tracker reports
 while tracking each path, on a serial solve so that the solver's own tracker runs every path.
+
 */
 BOOST_AUTO_TEST_CASE(max_precision_used_covers_every_track_of_a_path_power_series)
 {
@@ -756,7 +760,6 @@ BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE(errors_during_a_solve)
 
-namespace {
 
 using Amp   = bertini::tracking::AMPTracker;
 using AmpZD = bertini::algorithm::ZeroDimSolver<Amp, bertini::endgame::EndgameSelector<Amp>::PSEG, bertini::System>;
@@ -803,7 +806,6 @@ void SetUp(AmpZD& zd, unsigned num_threads)
     zd.Set(cfg);
 }
 
-} // namespace
 
 // Path 3 fails; every other path gives, to the last bit, what it gives when nothing fails.  With one
 // thread the same tracker runs the paths after 3, so this also says the error left it clean.
@@ -910,3 +912,5 @@ BOOST_AUTO_TEST_CASE(an_observable_works_after_an_observer_threw)
 }
 
 BOOST_AUTO_TEST_SUITE_END()  // errors_during_a_solve
+
+} // namespace threaded_solve_tests

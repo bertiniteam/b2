@@ -929,30 +929,7 @@ with partial pivoting (Eigen's).
     an entry of the computed inverse is not finite, as for a matrix that is exactly singular.
 \throws InvalidArgument if `A` is not square.
 */
-inline bool ApproximateInverse(Mat<complex_dbl> const& A, Mat<complex_dbl>& inverse, unsigned digits = 0)
-{
-    (void)digits;
-    if (A.rows() != A.cols())
-        throw InvalidArgument("ApproximateInverse: the matrix is " + std::to_string(A.rows())
-                                    + " by " + std::to_string(A.cols()) + ", not square.");
-    const Eigen::Index n = A.rows();
-    for (Eigen::Index ii = 0; ii < n; ++ii)
-        for (Eigen::Index jj = 0; jj < n; ++jj)
-            if (!std::isfinite(A(ii, jj).real()) || !std::isfinite(A(ii, jj).imag()))
-                return false;
-    if (n == 0)
-    {
-        inverse.resize(0, 0);
-        return true;
-    }
-    Mat<complex_dbl> computed = Eigen::PartialPivLU<Mat<complex_dbl>>(A).inverse();
-    for (Eigen::Index ii = 0; ii < n; ++ii)
-        for (Eigen::Index jj = 0; jj < n; ++jj)
-            if (!std::isfinite(computed(ii, jj).real()) || !std::isfinite(computed(ii, jj).imag()))
-                return false;
-    inverse.swap(computed);
-    return true;
-}
+bool ApproximateInverse(Mat<complex_dbl> const& A, Mat<complex_dbl>& inverse, unsigned digits = 0);
 
 } // namespace bertini
 

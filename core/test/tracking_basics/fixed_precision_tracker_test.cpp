@@ -24,11 +24,16 @@
 #include "bertini2/trackers/fixed_precision_tracker.hpp"
 #include "bertini2/trackers/observers.hpp"
 
-
-
 extern double threshold_clearance_d;
 extern bertini::real_mp threshold_clearance_mp;
 extern unsigned TRACKING_TEST_MPFR_DEFAULT_DIGITS;
+
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace fixed_precision_tracker_test_tests {
+
+
+
 
 
 
@@ -159,7 +164,6 @@ BOOST_AUTO_TEST_CASE(multiple_100_tracker_track_linear)
 // inert (harmless at the default of 1, wrong for anything larger).  With the counter passed by
 // reference, the estimate must hold constant between refreshes: on a path whose conditioning
 // varies continuously, the recorded estimate may change at most every frequency-th step.
-namespace {
 struct CondNumberRecorder : public bertini::Observer<bertini::tracking::DoublePrecisionTracker>
 {
     using Emitter = bertini::tracking::TrackerTraits<bertini::tracking::DoublePrecisionTracker>::EventEmitterType;
@@ -173,7 +177,6 @@ struct CondNumberRecorder : public bertini::Observer<bertini::tracking::DoublePr
         return bertini::ObserveResult::KeepObserving;
     }
 };
-}
 
 BOOST_AUTO_TEST_CASE(condition_number_refresh_honors_frequency)
 {
@@ -523,7 +526,6 @@ BOOST_AUTO_TEST_CASE(a_truncation_threshold_set_through_the_config_truncates)
 }
 
 
-namespace {
 // The time after each successful step, as a double.
 template<typename TrackerT>
 struct StepTimeRecorder : public bertini::Observer<TrackerT>
@@ -568,7 +570,6 @@ std::vector<double> StepTimesUnderAMaxStepOfOneThousandth()
     tracker.RemoveObserver(recorder);
     return recorder.times;
 }
-}
 
 
 // b2#508: a track's first step was initial_step_size whatever max_step_size said, so a track
@@ -589,3 +590,5 @@ BOOST_AUTO_TEST_CASE(the_first_step_is_at_most_the_max_step_size)
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace fixed_precision_tracker_test_tests

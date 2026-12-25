@@ -51,6 +51,11 @@ homotopy identical, so recalled and computed results are directly comparable.
 #include "bertini2/records/path_metadata_json.hpp"
 
 #include "test/utility/encoding_registry.hpp"
+#include "test/utility/scratch_dir.hpp"
+
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace zero_dim_records_tests {
 
 using namespace bertini;
 using Variable = node::Variable;
@@ -58,11 +63,10 @@ using TrackerT = tracking::DoublePrecisionTracker;
 using ZD = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, System>;
 namespace fs = std::filesystem;
 
-namespace {
 
 fs::path FreshDir(std::string const& name)
 {
-    auto path = fs::temp_directory_path() / ("b2_records_seam_" + name);
+    auto path = bertini::test::ScratchRoot() / ("b2_records_seam_" + name);
     fs::remove_all(path);
     return path;
 }
@@ -79,9 +83,8 @@ System TwoQuadrics()
     return sys;
 }
 
-} // unnamed namespace
 
-BOOST_AUTO_TEST_SUITE(zero_dim_records)
+BOOST_AUTO_TEST_SUITE(zero_dim_records, * boost::unit_test::label("ambient_threads"))
 
 BOOST_AUTO_TEST_CASE(recording_solve_then_full_recall)
 {
@@ -628,7 +631,7 @@ BOOST_AUTO_TEST_CASE(the_settings_text_lists_every_config_the_solve_reads)
     auto const composition_hash = detail::Sha256(composition).Hex();
 
     auto const registry_path = std::filesystem::path(__FILE__).parent_path()
-        / ".." / "classes" / "data" / "config_encoding_versions.txt";
+        / ".." / "data" / "config_encoding_versions.txt";
     auto const registry = testing::ReadEncodingRegistry(registry_path, 2);
     testing::CheckEncodingRegistryShape(registry, "b2cfgenc/", records::ConfigEncodingVersion,
                                         registry_path);
@@ -640,7 +643,6 @@ BOOST_AUTO_TEST_CASE(the_settings_text_lists_every_config_the_solve_reads)
         << testing::AdviceForMovedHash(registry, "b2cfgenc/", "composition hash", composition_hash));
 }
 
-namespace {
 
 // How a few solves went, in numbers that do not depend on how any one of them is rounded: per path,
 // the steps taken and rejected, the cycle number, and the outcome.  Fixed multiple precision,
@@ -664,7 +666,6 @@ void DescribeBehavior(std::ostream& out, std::string const& name, System const& 
 template <typename T> using CauchyOf = typename endgame::EndgameSelector<T>::Cauchy;
 template <typename T> using PowerSeriesOf = typename endgame::EndgameSelector<T>::PSEG;
 
-} // unnamed namespace
 
 // #420: recall promises what this build would compute, so a change in what it computes must be a
 // change in the ask.  Forgetting to raise BehaviorNumber is the hazard; this is the reminder.
@@ -803,30 +804,41 @@ BOOST_AUTO_TEST_CASE(bare_solvers_record_nothing_when_env_unset)
 {
     auto const sandbox = FreshDir("default_off");
     fs::create_directories(sandbox);
-    auto const old_cwd = fs::current_path();
-    fs::current_path(sandbox);
+
+    // the module's hermeticity sentinel comes back before the checks, and however this test ends
+    struct RecordsOffAgain
+    {
+        void Restore() const
+        {
+#ifdef _WIN32
+            _putenv_s("BERTINI_RECORDS_DIR", "none");
+#else
+            setenv("BERTINI_RECORDS_DIR", "none", 1);
+#endif
+        }
+        ~RecordsOffAgain() { Restore(); }
+    } records_off_again;
 #ifdef _WIN32
     _putenv("BERTINI_RECORDS_DIR=");   // assigning empty DELETES the variable on Windows
 #else
     unsetenv("BERTINI_RECORDS_DIR");
 #endif
 
-    SetGlobalSeed(11);
-    auto sys = TwoQuadrics();
-    ZD zd(sys);
-    zd.DefaultSetup();
-    zd.Solve();
+    {
+        bertini::test::ScopedCurrentPath in_sandbox(sandbox);
+        SetGlobalSeed(11);
+        auto sys = TwoQuadrics();
+        ZD zd(sys);
+        zd.DefaultSetup();
+        zd.Solve();
 
-    // restore the module's hermeticity sentinel and the cwd before asserting
-#ifdef _WIN32
-    _putenv_s("BERTINI_RECORDS_DIR", "none");
-#else
-    setenv("BERTINI_RECORDS_DIR", "none", 1);
-#endif
-    fs::current_path(old_cwd);
+        // restore the module's hermeticity sentinel and the cwd before asserting
+        records_off_again.Restore();
+        in_sandbox.Restore();
 
-    BOOST_CHECK(zd.Records() == nullptr);
-    BOOST_CHECK(zd.RecordsRunId().empty());
+        BOOST_CHECK(zd.Records() == nullptr);
+        BOOST_CHECK(zd.RecordsRunId().empty());
+    }
     BOOST_CHECK(fs::is_empty(sandbox));
 }
 
@@ -1161,7 +1173,7 @@ BOOST_AUTO_TEST_SUITE_END()
 
 // ---- a path's metadata as exact JSON, and back (bertiniteam/b2#521) ----
 
-BOOST_AUTO_TEST_SUITE(path_metadata_json)
+BOOST_AUTO_TEST_SUITE(path_metadata_json, * boost::unit_test::label("ambient_threads"))
 
 BOOST_AUTO_TEST_CASE(a_solves_metadata_reads_back_equal_in_every_field)
 {
@@ -1289,3 +1301,5 @@ BOOST_AUTO_TEST_CASE(text_that_is_not_such_metadata_is_refused)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace zero_dim_records_tests

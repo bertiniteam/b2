@@ -42,11 +42,14 @@ geometric approach samples that every flavor keeps.
 #include "bertini2/endgames/cauchy.hpp"
 #include "bertini2/endgames/observers.hpp"
 
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace operating_zone_test_tests {
+
 using namespace bertini;
 using Variable = node::Variable;
 using Var = std::shared_ptr<Variable>;
 
-namespace {
 
 using TrackerType = tracking::DoublePrecisionTracker;
 
@@ -107,7 +110,6 @@ std::pair<unsigned, unsigned> RunAndCount()
     return {counter.entries, counter.samples};
 }
 
-} // unnamed namespace
 
 
 BOOST_AUTO_TEST_SUITE(endgame_operating_zone)
@@ -190,3 +192,5 @@ BOOST_AUTO_TEST_CASE(the_criterion_is_the_settling_of_the_c_over_k_estimates)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace operating_zone_test_tests
