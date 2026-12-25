@@ -921,9 +921,17 @@ if (ENABLE_UNIT_TESTING)
     # library's.  At -O0 they compile in 40% less CPU but the solve-level tests run three times as
     # long.  clang-cl spells it /clang:-O1 (its own /O1 means "small code").  Empty: the build
     # type's flags alone.
+    #
+    # Not with AppleClang before 21: built by AppleClang 17 (macos-15 runners, 2026-12) with its
+    # tests at -O1 and the library at -O3, test_classic let Spirit's expectation_failure escape the
+    # grammar's own on_error handler, so a parse error arrived without its message; with the tests
+    # at -O3 it passes, as it does at -O1 with AppleClang 21 (#635).  Do not drop this test while
+    # CI's macOS compiler is older than 21: what escapes there is a wrong answer, not a slow one.
     if(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
         set(_b2_test_opt_default "/clang:-O1")
     elseif(MSVC)
+        set(_b2_test_opt_default "")
+    elseif(CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 21)
         set(_b2_test_opt_default "")
     else()
         set(_b2_test_opt_default "-O1")

@@ -50,7 +50,11 @@ variable template, never instantiated, so every suite after it nested inside `ze
   starts first).  The person who writes the suite decides, next to the code.
 - **Test files at -O1** (`BERTINI2_TEST_OPTIMIZATION`; `/clang:-O1` for clang-cl), the library at
   -O3: 13% less compile CPU and no test slower, because the time is spent in the library.  -O0
-  would save 40% but triples the solve-level suites.
+  would save 40% but triples the solve-level suites.  Except with AppleClang before 21, where the
+  test files keep the library's -O3: built by AppleClang 17 (CI's macos-15) with the tests at -O1,
+  test_classic let Spirit's `expectation_failure` escape the grammar's own `on_error` handler, so a
+  parse error arrived without its message.  The same tests at -O3 pass there (a run on the fork,
+  2026-12-25), and at -O1 they pass with AppleClang 21.
 - **What a test file instantiates, the library compiles once** where it can: a heavy function
   used by many files moves to a `.cpp`, or becomes a non-inline template with `extern template`
   declarations for the library's types (ADR-0014's pattern).  Not inline matters: compilers still
@@ -81,6 +85,8 @@ variable template, never instantiated, so every suite after it nested inside `ze
   each compiler; nor go back to `inline` on a function that has `extern template` declarations.
 - **Do not** compile the test files at -O0 to save build time: the solve-level suites slow down
   threefold.
+- **Do not** drop the AppleClang-before-21 exception to -O1 while CI's macOS compiler is older:
+  what goes wrong there is an answer (a parse error not reported as one), not a time.
 - A new test file puts its body in `namespace <file>_tests { ... }`; **do not** add file-scope
   helpers, aliases or `using namespace` outside it, or CI's unity build breaks on a collision
   with whichever file shares its batch.

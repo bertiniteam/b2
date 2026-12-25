@@ -78,7 +78,8 @@ results differ between the threaded and serial legs; a new suite that solves thi
 **`slow`**: seconds rather than milliseconds; ctest starts these first.  Every suite must pass when
 run alone (`--run_test=<suite>`): one that sets the default precision or the seed sets what it
 uses itself.  The test files compile at `-O1` (`BERTINI2_TEST_OPTIMIZATION`) and the library at
-`-O3`: the time a test spends is in the library.  **Each test file's body is in
+`-O3`: the time a test spends is in the library (with AppleClang before 21 the tests stay at -O3:
+at -O1, AppleClang 17 let a Spirit exception escape its handler).  **Each test file's body is in
 `namespace <file>_tests { ... }`**, so that CI can compile them in unity batches
 (`-DBERTINI2_TEST_UNITY_BUILD=ON`, eight files to a translation unit, 37% less compile CPU; off
 by default locally); a file-scope helper, alias or `using namespace` outside it collides with
