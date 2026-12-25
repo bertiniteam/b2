@@ -35,68 +35,6 @@ These definitions are provided for use in trackers and endgames.  This allows a 
 namespace bertini{ namespace tracking { namespace adaptive{
 
 /**
-\brief Sets the precision of each space sample to be of input precision.
-
-\param samples The samples of which to change precision.
-\param prec The new precision the samples should have.
-*/
-inline
-void SetPrecision(SampCont<complex_mp> & samples, unsigned prec)
-{
-    for (auto& s : samples)
-        for (unsigned ii=0; ii<s.size(); ii++)
-            s(ii).precision(prec);
-}
-
-/**
-\brief Sets the precision of each time sample to be of input precision.
-
-\param times The times of which to change precision.
-\param prec The new precision the times should have.
-*/
-inline
-void SetPrecision(TimeCont<complex_mp> & times, unsigned prec)
-{
-    for (auto& t : times)
-        t.precision(prec);
-}
-
-/**
-\brief Get the maximum precision among an input set of space samples.
-
-This is computed based on the first coordinate.  Length-zero samples will cause either an assert or a throw (from Eigen, not Bertini2).
-
-\param samples Some complex samples in space, obtained from tracking probably.
-\return The maximum precision among those samples.
-*/
-inline
-unsigned MaxPrecision(SampCont<complex_mp> const& samples)
-{
-    unsigned max_precision = 0;
-    for (const auto& s : samples)
-        if(Precision(s(0)) > max_precision)
-            max_precision = Precision(s(0));
-    return max_precision;
-}
-
-/**
-\brief Gets the maximum precision among a set of times.
-
-\param times Some complex times.
-\return The maximum precision among those times.
-*/
-inline
-unsigned MaxPrecision(TimeCont<complex_mp> const& times)
-{
-    unsigned max_precision = 0;
-    for (const auto& t : times)
-        if(Precision(t) > max_precision)
-            max_precision = Precision(t);
-    return max_precision;
-}
-
-
-/**
 \brief Does not a thing, because cannot.
 
 Cannot change precision of fixed precision hardware doubles.  This function is provided for template lookup, and interface completeness; its arguments (some times \f$\in \mathbb{C}\f$ and space samples \f$\in \mathbb{C}^n\f$) are intentionally ignored.
@@ -111,7 +49,7 @@ unsigned EnsureAtUniformPrecision(TimeCont<complex_dbl> & /*times*/, SampCont<co
 
 
 /**
-\brief Changes precision of complex_mp to highest needed precision for the samples.
+\brief Bring the times and samples to the highest precision among them, and set the thread's precision to it.
 
 \param times Some times \f$\in \mathbb{C}\f$.
 \param samples Some space samples \f$\in \mathbb{C}^n\f$.
@@ -129,8 +67,8 @@ unsigned EnsureAtUniformPrecision(TimeCont<complex_mp> & times, SampCont<complex
         auto max_precision = max(MaxPrecision(samples), MaxPrecision(times));
 
         ThreadPrecision(max_precision);
-        SetPrecision(times, max_precision);
-        SetPrecision(samples, max_precision);
+        bertini::Precision(times, max_precision);
+        bertini::Precision(samples, max_precision);
         return max_precision;
     }
     return def_prec;
@@ -139,9 +77,9 @@ unsigned EnsureAtUniformPrecision(TimeCont<complex_mp> & times, SampCont<complex
 
 
 /**
-\brief Changes precision of complex_mp to highest needed precision for the samples.
+\brief Bring the times, samples and derivatives to the highest precision among them, and set the thread's precision to it.
 
-This function does NOT do any refinement, it merely changes the precision of default, and of the input objects.
+This function does NOT do any refinement: it changes the precision of the thread, and of the input objects.
 
 \param times The times of some space samples
 \param samples Some spatial samples, probably obtained from an Endgame
@@ -161,9 +99,9 @@ unsigned EnsureAtUniformPrecision(TimeCont<complex_mp> & times, SampCont<complex
 
         ThreadPrecision(max_precision);
 
-        SetPrecision(times, max_precision);
-        SetPrecision(samples, max_precision);
-        SetPrecision(derivatives, max_precision);
+        bertini::Precision(times, max_precision);
+        bertini::Precision(samples, max_precision);
+        bertini::Precision(derivatives, max_precision);
         return max_precision;
     }
     return def_prec;

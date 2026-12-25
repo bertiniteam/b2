@@ -1772,8 +1772,8 @@ namespace bertini{
 
             void AdjustInternalsPrecision(unsigned new_precision) const
             {
-                predictor_.ChangePrecision(new_precision);
-                corrector_.ChangePrecision(new_precision);
+                predictor_.Precision(new_precision);
+                corrector_.Precision(new_precision);
 
                 endtime_ = endtime_highest_precision_;
 
@@ -1831,7 +1831,7 @@ namespace bertini{
                     assert(Precision(endtime_) == current_precision_ && "endtime_ out of precision");
                     assert(Precision(current_time_) == current_precision_ && "current_time_ out of precision");
                     assert(current_precision_ <= MaxPrecisionAllowed() && "current_precision_ exceeds max precision");
-                    assert(predictor_.precision() == current_precision_ && "predictor_ out of precision");
+                    assert(predictor_.Precision() == current_precision_ && "predictor_ out of precision");
                     return  true;
                 }
 

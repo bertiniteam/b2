@@ -228,17 +228,6 @@ bool AllFinite(Vec<IntervalT> const& box)
     return true;
 }
 
-/// \brief The largest precision among the entries of \p values.
-/// \param values intervals or points, at least one.
-template <typename NumT>
-unsigned LargestPrecision(Vec<NumT> const& values)
-{
-    unsigned digits = Precision(values(0));
-    for (Eigen::Index ii = 1; ii < values.size(); ++ii)
-        digits = std::max(digits, Precision(values(ii)));
-    return digits;
-}
-
 /// \brief A result that says nothing was proved and nothing was evaluated.
 template <typename IntervalT>
 KrawczykResult<IntervalT> NothingEvaluated()
@@ -301,7 +290,7 @@ KrawczykResult<IntervalT> Evaluate(System const& S,
     // One precision for the whole test: the largest among the box and the center.  The system
     // takes its precision from the first coordinate of what it is handed, so both are handed over
     // with every coordinate at that precision.  Setting an interval's precision rounds nothing.
-    const unsigned digits = std::max(LargestPrecision(box), LargestPrecision(center));
+    const unsigned digits = std::max(MaxPrecision(box), MaxPrecision(center));
     if constexpr (IsVariablePrecision<IntervalT>::value)
         ThreadPrecision(digits);     // for every number made below; the entry point puts the caller's back
 
@@ -537,7 +526,7 @@ KrawczykResult<IntervalT> Krawczyk(System const& S, Vec<IntervalT> const& box)
     if (!krawczyk_detail::AllFinite(box))
         return krawczyk_detail::NothingEvaluated<IntervalT>();
 
-    const unsigned digits = krawczyk_detail::LargestPrecision(box);
+    const unsigned digits = MaxPrecision(box);
     if constexpr (IsVariablePrecision<IntervalT>::value)
         ThreadPrecision(digits);
 
@@ -608,7 +597,7 @@ inline KrawczykResult<complex_iv_mp> KrawczykInDouble(System const& S, Vec<compl
     if (!krawczyk_detail::AllFinite(box) || S.HasTranscendentalOperation())
         return result;
 
-    const unsigned digits = krawczyk_detail::LargestPrecision(box);
+    const unsigned digits = MaxPrecision(box);
     ThreadPrecision(digits);
 
     Vec<complex_iv_dbl> box_in_double(n);

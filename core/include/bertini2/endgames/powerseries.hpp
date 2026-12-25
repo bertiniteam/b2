@@ -642,8 +642,8 @@ public:
         for(unsigned ii = 0; ii < samples.size(); ++ii)
         {
             if constexpr (std::is_same<ComplexT, complex_mp>::value)
-                if (Precision(samples[ii]) != LU.precision())
-                    LU.ChangePrecision(Precision(samples[ii]));
+                if (Precision(samples[ii]) != LU.Precision())
+                    LU.Precision(Precision(samples[ii]));
 
             sys.JacobianInPlace(J, samples[ii], times[ii]);
             sys.TimeDerivativeInPlace(dh_dt, samples[ii], times[ii]);
@@ -1299,9 +1299,9 @@ public:
         }
         else
         {
-            tracking::adaptive::SetPrecision(std::get<TimeCont<complex_mp> >(times_),       newprec);
-            tracking::adaptive::SetPrecision(std::get<SampCont<complex_mp> >(samples_),     newprec);
-            tracking::adaptive::SetPrecision(std::get<SampCont<complex_mp> >(derivatives_), newprec);
+            bertini::Precision(std::get<TimeCont<complex_mp> >(times_),       newprec);
+            bertini::Precision(std::get<SampCont<complex_mp> >(samples_),     newprec);
+            bertini::Precision(std::get<SampCont<complex_mp> >(derivatives_), newprec);
             auto& rv = std::get<Vec<complex_mp> >(rand_vector_);
             if (rv.size() > 0) Precision(rv, newprec);
         }

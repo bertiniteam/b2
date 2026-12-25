@@ -1866,10 +1866,10 @@ public:
         }
         else
         {
-            tracking::adaptive::SetPrecision(std::get<TimeCont<complex_mp>>(pseg_times_),     newprec);
-            tracking::adaptive::SetPrecision(std::get<SampCont<complex_mp>>(pseg_samples_),   newprec);
-            tracking::adaptive::SetPrecision(std::get<TimeCont<complex_mp>>(cauchy_times_),   newprec);
-            tracking::adaptive::SetPrecision(std::get<SampCont<complex_mp>>(cauchy_samples_), newprec);
+            bertini::Precision(std::get<TimeCont<complex_mp>>(pseg_times_),     newprec);
+            bertini::Precision(std::get<SampCont<complex_mp>>(pseg_samples_),   newprec);
+            bertini::Precision(std::get<TimeCont<complex_mp>>(cauchy_times_),   newprec);
+            bertini::Precision(std::get<SampCont<complex_mp>>(cauchy_samples_), newprec);
         }
 
         if (this->final_approximation_.size()    > 0) Precision(this->final_approximation_,    newprec);

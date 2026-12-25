@@ -540,7 +540,7 @@ namespace bertini{
             */
             MultiplePrecisionTracker(class System const& sys) : FixedPrecisionTracker<MultiplePrecisionTracker>(sys), precision_(DefaultPrecision())
             {
-                SyncPrecisionToConfig();
+                StorePrecisionInConfig();
             }
 
 
@@ -566,7 +566,7 @@ namespace bertini{
             void SetPrecision(unsigned p)
             {
                 precision_ = p;
-                SyncPrecisionToConfig();
+                StorePrecisionInConfig();
             }
 
             /**
@@ -631,8 +631,8 @@ namespace bertini{
                 Precision(std::get<Vec<BaseComplexT>>(this->current_space_), precision_);
                 Precision(std::get<Vec<BaseComplexT>>(this->temporary_space_), precision_);
                 Precision(std::get<Vec<BaseComplexT>>(this->tentative_space_), precision_);
-                this->predictor_.ChangePrecision(precision_);
-                this->corrector_.ChangePrecision(precision_);
+                this->predictor_.Precision(precision_);
+                this->corrector_.Precision(precision_);
 
                 // set up the master current time and the current step size
                 this->current_time_ = start_time;
@@ -662,7 +662,7 @@ namespace bertini{
 
             // Keep the stored FixedPrecisionConfig.precision equal to the tracker's actual precision,
             // so reading the config tells you the precision in effect (not the 0 sentinel).
-            void SyncPrecisionToConfig()
+            void StorePrecisionInConfig()
             {
                 FixedPrecisionConfig c = this->template Get<FixedPrecisionConfig>();
                 c.precision = precision_;

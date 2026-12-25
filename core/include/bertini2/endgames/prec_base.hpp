@@ -77,13 +77,6 @@ public:
     const System& GetSystem() const
     { return GetTracker().GetSystem();}
 
-    /// \brief Change the working precision of the underlying tracker.
-    void ChangePrecision(unsigned p)
-    {
-        // .get(): tracker_ is a reference_wrapper (never instantiated pre-ETI)
-        tracker_.get().ChangePrecision(p);
-    }
-
 private:
 
     /**

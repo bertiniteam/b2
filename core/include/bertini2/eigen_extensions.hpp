@@ -40,6 +40,8 @@
 #define EIGEN_DENSEBASE_PLUGIN "bertini2/eigen_serialization_addon.hpp"
 
 #include <Eigen/Core>
+#include <deque>
+#include <algorithm>
 
 namespace {
 using mpfr_real = bertini::real_mp;
@@ -401,6 +403,55 @@ namespace bertini {
             for (Eigen::Index jj=0; jj<v.rows(); ++jj)
                 result(jj,ii) = AtPrecision(v(jj,ii), prec);
         return result;
+    }
+
+    /**
+    \brief The largest precision among the entries of an Eigen object.
+
+    \param v the matrix to look at, not empty
+    \throws InvalidArgument if \p v is empty
+    */
+    template<typename Derived>
+    unsigned MaxPrecision(Eigen::MatrixBase<Derived> const& v)
+    {
+        using bertini::Precision;
+        if (IsEmpty(v))
+            throw InvalidArgument("getting the precision of an empty object");
+        unsigned largest = 0;
+        for (Eigen::Index ii=0; ii<v.cols(); ++ii)
+            for (Eigen::Index jj=0; jj<v.rows(); ++jj)
+                largest = std::max(largest, static_cast<unsigned>(Precision(v(jj,ii))));
+        return largest;
+    }
+
+    /**
+    \brief Set the precision of every item in a sequence (of numbers, or of Eigen objects), in place.
+
+    \param items the sequence to change
+    \param prec the new precision
+    */
+    template<typename T, typename Alloc>
+    void Precision(std::deque<T, Alloc> & items, unsigned prec)
+    {
+        using bertini::Precision;
+        for (auto& item : items)
+            Precision(item, prec);
+    }
+
+    /**
+    \brief The largest precision among the items of a sequence (of numbers, or of Eigen objects, each
+    of which has the precision of its first entry); 0 for an empty sequence.
+
+    \param items the sequence to look at
+    */
+    template<typename T, typename Alloc>
+    unsigned MaxPrecision(std::deque<T, Alloc> const& items)
+    {
+        using bertini::Precision;
+        unsigned largest = 0;
+        for (auto const& item : items)
+            largest = std::max(largest, static_cast<unsigned>(Precision(item)));
+        return largest;
     }
 
 
