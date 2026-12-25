@@ -350,6 +350,9 @@ public:
     SuccessCode Run(Vec<BCT> const& start_point)
     {
         using bertini::Precision;
+        // The run changes this thread's precision as it goes; the caller gets it back as it was,
+        // however the run ends (#119).
+        const ScopedThreadPrecision restore_thread_precision;
         // EVERY path enters here, so this is the per-run boundary an observer needs to tell
         // one path's samples from the next -- without it, a collector attached to a solver's
         // endgame concatenates every path into one undifferentiated heap.  Initializing was

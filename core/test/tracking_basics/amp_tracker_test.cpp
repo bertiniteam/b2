@@ -1457,6 +1457,40 @@ BOOST_AUTO_TEST_CASE(the_step_size_is_at_the_working_precision_after_a_track)
 }
 
 
+/**
+A track leaves the thread's precision as it found it (#119).
+
+The adaptive tracker sets the thread's precision as it changes its own; it used to leave it at the
+precision the track ended at, so what the caller made next came out at that precision.  Checked
+on tracks whose precision ends above where it started (the square root, from double) and below
+(the cube root, which ends in double).
+*/
+BOOST_AUTO_TEST_CASE(a_track_leaves_the_thread_precision_as_it_found_it)
+{
+    using Kind = TestHomotopy::Kind;
+    for (auto const kind : {Kind::CubeRoot, Kind::SquareRoot})
+    {
+        TestHomotopy h(kind);
+        auto tracker = h.MakeTracker();
+        for (unsigned digits : {16u, 30u, 60u})
+        {
+            BOOST_TEST_CONTEXT((kind == Kind::CubeRoot ? "cube root" : "square root")
+                               << ", starting at " << digits << " digits")
+            {
+                auto const outcome = Track(tracker, digits, h.t_end);   // sets the thread's precision to digits
+                BOOST_REQUIRE(outcome.code == bertini::SuccessCode::Success);
+                BOOST_CHECK_EQUAL(bertini::ThreadPrecision(), digits);
+                // the premise: the track ended elsewhere
+                if (kind == Kind::SquareRoot && digits == 16u)
+                    BOOST_CHECK_GT(outcome.precision, digits);
+                if (kind == Kind::CubeRoot && digits > 16u)
+                    BOOST_CHECK_LT(outcome.precision, digits);
+            }
+        }
+    }
+}
+
+
 
 // x^2 + (1-t)x, y^2 + (1-t)y.  At t = 1 the start point (0, 0) is a double root: its refinement
 // raises the precision until it gives up with SingularStartPoint, so the track fails during its

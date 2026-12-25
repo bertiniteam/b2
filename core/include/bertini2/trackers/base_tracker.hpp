@@ -321,6 +321,10 @@ namespace bertini{
                 if (start_point.size()!=static_cast<Eigen::Index>(GetSystem().NumVariables()))
                     throw InvalidArgument("start point size must match the number of variables in the system to be tracked");
 
+                // The track changes this thread's precision as it goes (an adaptive tracker escalates);
+                // the caller gets it back as it was, however the track ends (#119).
+                const ScopedThreadPrecision restore_thread_precision;
+
                 // whatever route the settings were set by, they take effect here
                 SyncSettings();
 
