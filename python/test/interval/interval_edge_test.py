@@ -332,12 +332,10 @@ def test_an_interval_that_is_not_finite_contains_everything_and_equals_nothing()
 
 def test_setting_the_precision_at_the_edges():
     x = R("0.1")
-    before = x.mid
-    x.precision = 0                          # the default precision, whatever it is when used
-    assert x.precision == bertini.default_precision()
-    bertini.default_precision(45)
-    assert x.precision == 45
-    assert x.mid == before
+    with pytest.raises(ValueError):          # a precision is a positive number of digits
+        x.precision = 0
+    with pytest.raises(ValueError):
+        x.working_precision = 0
     with pytest.raises(OverflowError):
         x.precision = -5
     x.precision = 3000

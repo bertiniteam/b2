@@ -124,7 +124,7 @@ namespace bertini{
     // The interval forms ENCLOSE the constant rather than round it.  An integer is a point.  A
     // Complex literal is the point it is stored as, at its authored precision: the system being
     // evaluated is the one with the numbers it holds, so the literal is not rounded to the working
-    // precision (the precision set on it afterwards governs later operations, not its value).  A
+    // precision (its working precision is set, which governs later operations, not its value).  A
     // rational, Pi and E are enclosed at the working precision.
     template<>
     complex_iv_mp ConstantRecipe::Produce<complex_iv_mp>() const {
@@ -132,13 +132,13 @@ namespace bertini{
         switch (kind) {
             case Kind::Integer: {
                 complex_iv_mp value(int_value);
-                value.precision(digits);
+                value.working_precision(digits);
                 return value;
             }
             case Kind::Rational: return complex_iv_mp(real_iv_mp(rat_real, digits), real_iv_mp(rat_imag, digits));
             case Kind::Complex: {
                 complex_iv_mp value(float_value);
-                value.precision(digits);
+                value.working_precision(digits);
                 return value;
             }
             case Kind::Pi:       return complex_iv_mp(PiInterval(digits));
@@ -153,13 +153,13 @@ namespace bertini{
         switch (kind) {
             case Kind::Integer: {
                 real_iv_mp value(int_value);
-                value.precision(digits);
+                value.working_precision(digits);
                 return value;
             }
             case Kind::Rational: return real_iv_mp(rat_real, digits);
             case Kind::Complex: {
                 real_iv_mp value(float_value.real());
-                value.precision(digits);
+                value.working_precision(digits);
                 return value;
             }
             case Kind::Pi:       return PiInterval(digits);

@@ -708,7 +708,7 @@ namespace bertini {
         ///
         /// A multiprecision interval entry is the exact point the highest-precision coefficient
         /// holds, never rounded to the working precision: the enclosure is of the patch as it is
-        /// defined, and setting an interval's precision rounds nothing.  A double interval entry
+        /// defined, and setting an interval's working precision rounds nothing.  A double interval entry
         /// encloses that coefficient, its parts rounded outward to doubles.  Only the copy for the
         /// family being evaluated over is made.
         template <typename T>
@@ -730,7 +730,7 @@ namespace bertini {
                 for (auto& group : coefficients_interval)
                     for (Eigen::Index jj = 0; jj < group.size(); ++jj)
                         if (group(jj).precision() != precision_)
-                            group(jj).precision(precision_);
+                            group(jj).working_precision(precision_);
             }
         }
 

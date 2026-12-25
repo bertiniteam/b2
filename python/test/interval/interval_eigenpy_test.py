@@ -257,14 +257,14 @@ def test_precision_reads_and_copies_at_every_rank(kind):
     scalar = entry(kind, 0)
     assert interval.precision(scalar) == HEAP_DIGITS
     lowered = interval.precision(scalar, 40)
-    assert lowered.precision == 40 and lowered.identical(scalar) and scalar.precision == HEAP_DIGITS
+    assert lowered.precision == 40 and lowered.contains(scalar) and scalar.precision == HEAP_DIGITS
 
     for a in (vector(kind, 5), matrix(kind, 3, 4), matrix(kind, 2, 6).reshape(2, 3, 2), matrix(kind, 1, 4)):
         assert interval.precision(a) == HEAP_DIGITS
         b = interval.precision(a, 40)
         assert b.shape == a.shape and b.dtype == a.dtype
         assert all(e.precision == 40 for e in b.ravel())
-        assert same_entries(a, b)                     # no entry was rounded
+        assert all(y.contains(x) for x, y in zip(a.ravel(), b.ravel()))   # each rounded outward
         assert all(e.precision == HEAP_DIGITS for e in a.ravel())    # and the argument is untouched
 
 

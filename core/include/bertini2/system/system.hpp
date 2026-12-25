@@ -2725,9 +2725,13 @@ namespace bertini {
                 using bertini::Precision;
                 // the working precision IS the staged point's -- derived, not stored (ADR-0057).
                 // The staged point of the result's own type: an interval result follows the staged
-                // interval point (setting an interval's precision does not round it).
+                // interval point, and only its working precision is set (an enclosure is not rounded).
                 auto const& staged = std::get<Vec<Scalar> >(current_variable_values_);
-                Precision(result, staged.size() ? Precision(staged) : DefaultPrecision());
+                const unsigned digits = staged.size() ? Precision(staged) : DefaultPrecision();
+                if constexpr (IsInterval<Scalar>::value)
+                    WorkingPrecision(result, digits);
+                else
+                    Precision(result, digits);
             }
         }
 

@@ -388,6 +388,21 @@ namespace bertini {
     }
 
     /**
+    \brief Set the working precision of every entry of an Eigen object of intervals, leaving each
+    ball exactly as it is (see WorkingPrecision for an interval).
+
+    \param v the matrix to change
+    \param prec the new working precision
+    */
+    template<typename Derived>
+    void WorkingPrecision(Eigen::MatrixBase<Derived> & v, unsigned prec)
+    {
+        for (Eigen::Index ii=0; ii<v.cols(); ++ii)
+            for (Eigen::Index jj=0; jj<v.rows(); ++jj)
+                WorkingPrecision(v(jj,ii), prec);
+    }
+
+    /**
     \brief A copy of an Eigen object at a precision, each entry rounded once from the original; the
     original is unchanged.
 

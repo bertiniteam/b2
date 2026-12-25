@@ -304,8 +304,8 @@ def precision(x, digits=None):
     ``precision(x)`` reads it; for an array, that of its first entry.  ``precision(x, digits)``
     returns a copy whose every entry works at ``digits``; the argument is left as it is.
 
-    The precision of an interval is what later operations on it round to (outward).  Changing it
-    rounds nothing: every entry of the copy is the same set as before.
+    The precision of an interval is what later operations on it round to (outward).  The copy is
+    rounded outward to ``digits``: every entry contains the one it was copied from.
 
     Parameters
     ----------

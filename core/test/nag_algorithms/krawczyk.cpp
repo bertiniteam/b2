@@ -953,8 +953,8 @@ BOOST_AUTO_TEST_CASE(the_test_runs_at_the_largest_precision_among_the_box_and_th
     auto with_precisions = [&](unsigned first, unsigned second)
     {
         auto box = Box({around_one, around_two});
-        bertini::Precision(box(0), first);
-        bertini::Precision(box(1), second);
+        bertini::WorkingPrecision(box(0), first);
+        bertini::WorkingPrecision(box(1), second);
         return box;
     };
     // Whichever coordinate carries the 80 digits, the Jacobian over the box is enclosed at 80 too:
@@ -973,12 +973,13 @@ BOOST_AUTO_TEST_CASE(the_test_runs_at_the_largest_precision_among_the_box_and_th
     BOOST_CHECK(Krawczyk(two_variables, with_precisions(30, 30)).verdict == KrawczykVerdict::Undecided);
 
     // a midpoint that needs more digits than the box is tagged with raises the precision too:
-    // the same box from two 80-digit bounds, tagged 30, runs at 80 and certifies
+    // the same box from two 80-digit bounds, tagged 30 (its working precision: the ball is not
+    // rounded), runs at 80 and certifies
     bertini::DefaultPrecision(80);
     auto from_bounds = Box({Around(C(1), radius), Around(C(2), radius)});
     bertini::DefaultPrecision(working_digits);
-    bertini::Precision(from_bounds(0), 30);
-    bertini::Precision(from_bounds(1), 30);
+    bertini::WorkingPrecision(from_bounds(0), 30);
+    bertini::WorkingPrecision(from_bounds(1), 30);
     BOOST_CHECK(Krawczyk(two_variables, from_bounds).verdict == KrawczykVerdict::UniqueRoot);
 
     // a center and a matrix at the low default precision, a box at 80 digits
@@ -992,7 +993,7 @@ BOOST_AUTO_TEST_CASE(the_test_runs_at_the_largest_precision_among_the_box_and_th
 
     // and the other way about: a box at 30 digits, a center at 80
     auto low_box = Box({around_two});
-    bertini::Precision(low_box(0), 30);
+    bertini::WorkingPrecision(low_box(0), 30);
     bertini::DefaultPrecision(80);
     const complex_mp high_center = C(2);
     bertini::DefaultPrecision(working_digits);

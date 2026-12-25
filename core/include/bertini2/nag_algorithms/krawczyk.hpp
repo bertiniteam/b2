@@ -255,7 +255,7 @@ bool MeetsBranchCut(System const& S, Vec<IntervalT> const& box, unsigned digits)
     for (Eigen::Index ii = 0; ii < n; ++ii)
     {
         box_at_digits(ii) = box(ii);
-        Precision(box_at_digits(ii), digits);
+        WorkingPrecision(box_at_digits(ii), digits);   // the box as given, computed with at digits
     }
     Mat<IntervalT> J_over_box(n, n);
     S.template SetAndReset<IntervalT>(box_at_digits);
@@ -299,9 +299,9 @@ KrawczykResult<IntervalT> Evaluate(System const& S,
     for (Eigen::Index ii = 0; ii < n; ++ii)
     {
         box_at_digits(ii) = box(ii);
-        Precision(box_at_digits(ii), digits);
+        WorkingPrecision(box_at_digits(ii), digits);   // the box as given, computed with at digits
         center_box(ii) = IntervalT(center(ii));
-        Precision(center_box(ii), digits);
+        WorkingPrecision(center_box(ii), digits);
     }
 
     // The enclosure of F at the center is the rounding of that evaluation and nothing else.
