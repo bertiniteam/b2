@@ -57,6 +57,7 @@ Run standalone:  python nebula.py
 import argparse
 import datetime
 import importlib.metadata
+import math
 import os
 import time
 from fractions import Fraction
@@ -189,8 +190,21 @@ def kuramoto_frequencies(n, seed=0, spread=Fraction(1, 10)):
             return omega
 
 
-def kuramoto_system(n, seed=0, spread=Fraction(1, 10)):
+def kuramoto_system(n, seed=0, spread=Fraction(1, 10), frequencies=None):
     """Equilibria of the Kuramoto model: ``n`` coupled oscillators, ``4**(n-1)`` paths.
+
+    Parameters
+    ----------
+    n : int
+        The number of oscillators.
+    seed, spread
+        Draw the frequencies with :func:`kuramoto_frequencies`, unless ``frequencies`` is given.
+    frequencies : list of Fraction, optional
+        The ``n`` natural frequencies, exact and summing to zero.
+
+    Returns
+    -------
+    bertini.System
 
     The Kuramoto model is how a crowd of oscillators with different natural frequencies pulls
     itself into synchrony -- fireflies flashing together, a power grid locking to 50 Hz.  Its
@@ -225,7 +239,12 @@ def kuramoto_system(n, seed=0, spread=Fraction(1, 10)):
     phase-locked states, and there are some only when the frequencies are small against the
     coupling.
     """
-    omega = kuramoto_frequencies(n, seed=seed, spread=spread)
+    if frequencies is None:
+        omega = kuramoto_frequencies(n, seed=seed, spread=spread)
+    else:
+        omega = [Fraction(w) for w in frequencies]
+        if len(omega) != n or sum(omega) != 0:
+            raise ValueError(f'need {n} exact frequencies summing to zero, got {omega}')
 
     s = [bertini.Variable('s' + str(i)) for i in range(n - 1)]
     c = [bertini.Variable('c' + str(i)) for i in range(n - 1)]
@@ -477,13 +496,15 @@ _SYSTEMS = {
 
 # --- the engine: one solve, every step ------------------------------------------------------------
 
-def track(system_name, seed=2, max_step_size=None, mptype='double', endgame='powerseries'):
+def track(system_name, seed=2, max_step_size=None, mptype='double', endgame='powerseries', system=None):
     """Solve once and keep every accepted step of every path.
 
     Parameters
     ----------
     system_name : str
-        A key of :data:`_SYSTEMS`.
+        A key of :data:`_SYSTEMS`, or, with ``system``, a name for it.
+    system : bertini.System, optional
+        Solve this system instead of building the one :data:`_SYSTEMS` names.
     seed : int
         The random seed.  This is the piece's only entropy: the total-degree start system and its
         gamma are drawn from it.  Set immediately before building -- a previous solve advances the
@@ -505,10 +526,13 @@ def track(system_name, seed=2, max_step_size=None, mptype='double', endgame='pow
         ``path_index``, ``path_is_finite``, ``path_is_real`` and ``path_end_code`` (the endgame's
         success code), as the solver classified them; plus provenance.
     """
-    build, label, _ = _SYSTEMS[system_name]
-    bertini.random.set_random_seed(seed)
+    if system is None:
+        build, label, _ = _SYSTEMS[system_name]
+    else:
+        build, label = None, system_name
+    bertini.random.set_random_seed(seed)       # immediately before building: the start system draws from it
     bertini.recording(False)                   # millions of throwaway samples: do not archive them
-    solver = ZeroDimSolver(build(), mptype=mptype, endgame=endgame)
+    solver = ZeroDimSolver(build() if system is None else system, mptype=mptype, endgame=endgame)
     cfg = solver.get_config(bertini.nag_algorithm.ZeroDimConfig)
     cfg.num_threads = 1                        # serial: deterministic, and faster than threading here
     solver.set_config(cfg)
@@ -875,6 +899,87 @@ def expose(cache, ell, center, halfwidth, w, h, color='temperature', ell2=None):
     return buf, float((E * rgb.sum(axis=1)).sum())
 
 
+# --- reality, in log time --------------------------------------------------------------------------
+#
+# Paths that end at a real solution become real only at the very end: near a nonsingular real end,
+# rho = ||Im x|| / ||x|| falls in proportion to |t|, so in path time the stretch where a path becomes
+# real gets a few percent of its light.  Counted per decade of |t| instead, every decade of the
+# approach gets equal light, and the real endings carry as much light as the whole track before them.
+# Colour is log10(rho) on one map: every path starts at the same colour (rho ~ 0.7 at the start
+# system), and a path that becomes real travels down the map to gold.  The paths that end real (as the
+# solver classified them) get their own exposure; every other path is a second, flat-blue exposure
+# added dimly behind them, so the real endings are measured against each other and not against the
+# thousands of complex paths.
+
+_REALITY_STOPS = np.array([-2.0, -1.0, np.log10(0.3)])     # log10(rho): gold .. orange .. the start colour
+_REALITY_COLS = np.array([[1.00, 0.78, 0.10],              # gold: real
+                          [1.00, 0.35, 0.12],              # orange-red: becoming real
+                          [0.22, 0.42, 1.00]])             # blue: complex, as every path starts
+_BLUE = _REALITY_COLS[-1]
+
+
+def reality(cache):
+    """``rho = ||Im x|| / ||x||`` per sample, over every affine coordinate: 0 on R^n, inf at infinity."""
+    pts = cache['points']
+    with np.errstate(divide='ignore', invalid='ignore'):
+        aff = pts[:, 1:] / pts[:, 0][:, None]
+        return np.linalg.norm(aff.imag, axis=1) / np.linalg.norm(aff, axis=1)
+
+
+def _reality_rgb(rho):
+    """Colour of a sample from log10 of its reality, on :data:`_REALITY_STOPS`."""
+    x = np.clip(np.log10(np.maximum(rho, 1e-300)), _REALITY_STOPS[0], _REALITY_STOPS[-1])
+    x = np.where(np.isfinite(rho), x, _REALITY_STOPS[-1])
+    return np.stack([np.interp(x, _REALITY_STOPS, _REALITY_COLS[:, c]) for c in range(3)], axis=1)
+
+
+def _ends_real(cache):
+    """Per sample: whether its path ends at a real solution, as the solver classified it."""
+    real_by_index = dict(zip(cache['path_index'].tolist(), cache['path_is_real'].tolist()))
+    return np.array([real_by_index[p] for p in cache['path_id'].tolist()], dtype=bool)
+
+
+def _expose_log_time(cache, ell, center, halfwidth, w, h, rgb, keep):
+    """Splat the segments of the samples in ``keep``, each carrying ``|d log|t||``, coloured ``rgb``.
+
+    Returns the (h, w, 3) buffer and what it should total if every photon landed.
+    """
+    _, ok = _segment_energy(cache)
+    energy = np.abs(np.diff(np.log(np.maximum(np.abs(cache['times']), 1e-300))))
+    z = project(cache, ell)
+    halfheight = halfwidth * h / w
+    u = (z.real - (center[0] - halfwidth)) / (2 * halfwidth) * w
+    v = (z.imag - (center[1] - halfheight)) / (2 * halfheight) * h
+    u0, u1, v0, v1 = u[:-1], u[1:], v[:-1], v[1:]
+    ok = ok & keep[:-1] & (energy > 0)
+    ok = ok & np.isfinite(u0) & np.isfinite(u1) & np.isfinite(v0) & np.isfinite(v1)
+    s0, s1 = _clip_to_frame(u0, v0, u1, v1, w, h)
+    ok = ok & (s1 > s0)
+    buf = np.zeros((h, w, 3))
+    if not ok.any():
+        return buf, 0.0
+    u0, u1, v0, v1, s0, s1, E = u0[ok], u1[ok], v0[ok], v1[ok], s0[ok], s1[ok], energy[ok]
+    du, dv = u1 - u0, v1 - v0
+    E = E * (s1 - s0)
+    rgb = np.asarray(rgb)[:-1][ok]
+    _splat_segments(buf, u0 + du * s0, v0 + dv * s0, du * (s1 - s0), dv * (s1 - s0), E, rgb)
+    return buf, float((E * rgb.sum(axis=1)).sum())
+
+
+def expose_reality(cache, ell, center, halfwidth, w, h):
+    """The two log-time exposures: the paths that end real, coloured by reality, and the rest in blue.
+
+    Returns ``(real_buf, rest_buf, expected)``, the two (h, w, 3) buffers and what they should total
+    together if every photon landed.
+    """
+    ends_real = _ends_real(cache)
+    rgb = _reality_rgb(reality(cache))
+    real_buf, e1 = _expose_log_time(cache, ell, center, halfwidth, w, h, rgb, ends_real)
+    rest_buf, e2 = _expose_log_time(cache, ell, center, halfwidth, w, h,
+                                    np.broadcast_to(_BLUE, rgb.shape), ~ends_real)
+    return real_buf, rest_buf, e1 + e2
+
+
 # --- rendering ------------------------------------------------------------------------------------
 
 def _downsample(img, factor):
@@ -906,6 +1011,59 @@ def render(cache, ell, center, halfwidth, w, h, out_png, exposure=4.0, gamma=1.8
     mimage.imsave(out_png, img, origin='lower')
     print('  wrote', out_png)
     return img
+
+
+def tone_scale(img):
+    """The 99.5th percentile of a downsampled image's lit pixels, by each pixel's largest channel."""
+    peak = img.max(axis=2)
+    lit = peak[peak > 0]
+    return float(np.percentile(lit, 99.5)) if lit.size else 1.0
+
+
+def tone_map_keep_hue(img, scale, exposure=2.0, gamma=2.4):
+    """The film curve on each pixel's largest channel, the colour scaled with it.
+
+    :func:`tone_map` saturates each channel on its own, so a bright gold pixel's weak blue channel
+    catches up and the pixel bleaches to white.  This keeps the ratio between channels, so a colour
+    that means something (here, how real a point is) survives its own brightness.  ``img`` is
+    already downsampled; ``scale`` is fixed by the caller, so frames of a movie share it.
+    """
+    peak = img.max(axis=2)
+    new_peak = (1 - np.exp(-exposure * peak / max(scale, 1e-30))) ** (1 / gamma)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        factor = np.where(peak > 0, new_peak / peak, 0.0)
+    return np.clip(img * factor[..., None], 0, 1)
+
+
+# The share of the complex paths' layer in a reality frame, added after tone mapping.
+_REST_DIM = 0.25
+
+
+def reality_light(cache, ell, center, halfwidth, w, h):
+    """The two layers of a reality frame, each downsampled to (h, w, 3): real-ending, and the rest."""
+    real_buf, rest_buf, _ = expose_reality(cache, ell, center, halfwidth, w * _SS, h * _SS)
+    return _downsample(real_buf, _SS), _downsample(rest_buf, _SS)
+
+
+def compose_reality(real_img, rest_img, scales, exposure=2.0, gamma=2.4):
+    """Tone each layer on its own scale and add them, the complex paths' layer at :data:`_REST_DIM`."""
+    return np.clip(tone_map_keep_hue(real_img, scales[0], exposure, gamma)
+                   + _REST_DIM * tone_map_keep_hue(rest_img, scales[1], exposure, gamma), 0, 1)
+
+
+def render_reality(cache, ell, center, halfwidth, w, h, out_png, scales=None):
+    """Expose the two log-time layers, tone each (on ``scales``, or its own), compose, write.
+
+    Returns the image and the scales used, so a movie's later frames can share the first one's.
+    """
+    import matplotlib.image as mimage
+    real_img, rest_img = reality_light(cache, ell, center, halfwidth, w, h)
+    if scales is None:
+        scales = (tone_scale(real_img), tone_scale(rest_img))
+    img = compose_reality(real_img, rest_img, scales)
+    mimage.imsave(out_png, img, origin='lower')
+    print('  wrote', out_png)
+    return img, scales
 
 
 def suggest_window(cache, ell, quantile=99.0):
@@ -1017,6 +1175,13 @@ def selftest(system_name='cyclic5'):
           f'{100 * (1 - got / expected):.3f}% lost at the frame border')
     assert got <= expected * (1 + 1e-9), 'the exposure created energy from nowhere'
     assert got > expected * 0.9, 'the exposure lost more than 10% -- that is not border loss'
+
+    real_buf, rest_buf, expected = expose_reality(cache, ell, center, halfwidth, 480, 270)
+    got = float(real_buf.sum() + rest_buf.sum())
+    print(f'  log time : want {expected:.6f}, got {got:.6f}, '
+          f'{100 * (1 - got / expected):.3f}% lost at the frame border')
+    assert got <= expected * (1 + 1e-9), 'the log-time exposure created energy from nowhere'
+    assert got > expected * 0.9, 'the log-time exposure lost more than 10% -- that is not border loss'
     print('  PASS')
 
 
@@ -1042,17 +1207,124 @@ def teaching_frame(out, render_only=False):
            out_png=out, exposure=2.0, gamma=2.4)
 
 
-def showpiece_frame(out, render_only=False):
-    """Kuramoto, 7 oscillators: 4096 paths, 124 equilibria, ~40s.  The show-off.
+# The real segment of s_0 = sin(theta_0), where every real equilibrium lies, with room above and
+# below for the paths arriving at it.
+_REAL_WINDOW = ((0.0, 0.0), 1.1)
 
-    Dense enough to be a cloud rather than a set of strands.  Two blazing knots where whole bundles
-    of paths converge, and thousands of filaments streaming between them: a solve, photographed.
+
+def showpiece_frame(out, render_only=False):
+    """Kuramoto, 7 oscillators: 4096 paths, 124 equilibria, 62 of them real.  The show-off.
+
+    In log time, the window on the real segment of ``s_0``: the paths that end at real equilibria
+    sweep in and land on it, orange as they become real and gold where they arrive, against the
+    dim blue web of the other four thousand.
     """
     print('showpiece frame (Kuramoto-7):')
     cache = solved('kuramoto7', seed=2, render_only=render_only)
     ell = _PROJECTIONS['coord0'](cache['points'].shape[1] - 1)
-    render(cache, ell, center=(0.087, -0.155), halfwidth=3.253, w=960, h=540,
-           out_png=out, exposure=2.0, gamma=2.4)
+    center, halfwidth = _REAL_WINDOW
+    render_reality(cache, ell, center, halfwidth, 960, 540, out)
+
+
+# --- the loop: a closed ellipse in frequency space --------------------------------------------------
+#
+#   omega(phi) = c omega_0 + a cos(phi) omega_0 + b sin(phi) omega_1,   phi = 2 pi k / n_frames
+#
+# omega_0 is the hero's frequencies, omega_1 a second draw made orthogonal to omega_0 by exact
+# rational Gram-Schmidt and scaled to about its length.  Along omega_0 the frequencies scale between
+# c - a and c + a times the hero's, so the loop crosses the synchronization transition twice; the
+# omega_1 component makes the way out differ from the way back.  The velocity never vanishes.
+# (cos, sin) is the rational point ((1 - u^2)/(1 + u^2), 2u/(1 + u^2)) of the unit circle with u a
+# close rational approximation to tan(phi/2): every frame lies exactly on the ellipse, every
+# frequency is an exact rational.  Each frame is its own solve, so the frame after the last would be
+# the first: the movie loops seamlessly, whatever the equilibria do on the way round.
+
+_LOOP_ELLIPSE = (Fraction(2), Fraction(3, 2), Fraction(3, 4))     # c, a, b
+
+
+def loop_frequencies(k, n_frames, ellipse=_LOOP_ELLIPSE):
+    """The exact frequencies of frame ``k`` of ``n_frames`` around the loop."""
+    c, a, b = ellipse
+    w0 = kuramoto_frequencies(7, seed=0)
+    w1 = kuramoto_frequencies(7, seed=1)
+    dot = lambda x, y: sum(p * q for p, q in zip(x, y))
+    w1 = [q - dot(w1, w0) / dot(w0, w0) * p for p, q in zip(w0, w1)]
+    w1 = [Fraction(math.sqrt(dot(w0, w0) / dot(w1, w1))).limit_denominator(1000) * q for q in w1]
+    if 2 * k == n_frames:
+        co, si = Fraction(-1), Fraction(0)
+    else:
+        u = Fraction(math.tan(math.pi * k / n_frames)).limit_denominator(10_000)
+        co, si = (1 - u * u) / (1 + u * u), 2 * u / (1 + u * u)
+    omega = [c * p + a * co * p + b * si * q for p, q in zip(w0, w1)]
+    if len(set(omega)) != len(omega):
+        raise ValueError(f'frame {k}: two frequencies coincide; the system would not be generic')
+    return omega
+
+
+def _loop_dir(n_frames):
+    c, a, b = _LOOP_ELLIPSE
+    return os.path.join(_SAVED, f'loop_{n_frames}_c{c}_a{a}_b{b}'.replace('/', '-'))
+
+
+def _loop_solve(job):
+    """One frame's solve, saved; read back if already there.  Runs in a worker."""
+    k, n_frames = job
+    path = os.path.join(_loop_dir(n_frames), f'solve_{k:04d}.npz')
+    if os.path.exists(path):
+        return f'frame {k}: solve on disk'
+    omega = loop_frequencies(k, n_frames)
+    cache = track('kuramoto7', seed=2, system=kuramoto_system(7, frequencies=omega))
+    cache['frequencies'] = np.array([str(w) for w in omega])
+    save_cache(cache, path)
+    return (f'frame {k}: {cache["n_solutions"]} finite, {cache["n_real_solutions"]} real, '
+            f'{int((cache["path_end_code"] == "FailedToConverge").sum())} failed, {cache["seconds"]:.1f}s')
+
+
+def _loop_light(job):
+    k, n_frames, w, h = job
+    cache = load_cache(os.path.join(_loop_dir(n_frames), f'solve_{k:04d}.npz'))
+    ell = _PROJECTIONS['coord0'](cache['points'].shape[1] - 1)
+    center, halfwidth = _REAL_WINDOW
+    return reality_light(cache, ell, center, halfwidth, w, h)
+
+
+def _loop_frame(job):
+    """One frame, toned on the movie's scales, written as PNG.  Runs in a worker."""
+    import matplotlib.image as mimage
+    k, n_frames, w, h, scales, frames = job
+    png = os.path.join(frames, f'frame_{k:04d}.png')
+    if not os.path.exists(png):
+        mimage.imsave(png, compose_reality(*_loop_light((k, n_frames, w, h)), scales), origin='lower')
+    return png
+
+
+def loop(n_frames=96, w=1920, h=1080, processes=2, fps=24):
+    """The periodic movie around :data:`_LOOP_ELLIPSE`: solve every frame, render, encode.
+
+    Solves are saved under the docs' build output and reused; frames and the movie go beside them.
+    One tone scale per layer for the whole movie, from frame 0, so brightness does not flicker.
+    """
+    import multiprocessing
+    import subprocess
+    out = _loop_dir(n_frames)
+    frames = os.path.join(out, f'frames_{w}x{h}')
+    os.makedirs(frames, exist_ok=True)
+    ctx = multiprocessing.get_context('spawn')     # each worker imports b2 afresh
+    with ctx.Pool(processes) as pool:
+        for line in pool.imap(_loop_solve, [(k, n_frames) for k in range(n_frames)]):
+            print(' ', line, flush=True)
+        real_img, rest_img = pool.apply(_loop_light, ((0, n_frames, w, h),))
+        scales = (tone_scale(real_img), tone_scale(rest_img))
+        del real_img, rest_img
+        jobs = [(k, n_frames, w, h, scales, frames) for k in range(n_frames)]
+        for png in pool.imap(_loop_frame, jobs):
+            print('  wrote', png, flush=True)
+    movie = os.path.join(out, f'nebula_loop_{n_frames}_{w}x{h}_{fps}fps.mp4')
+    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-framerate', str(fps),
+                    '-i', os.path.join(frames, 'frame_%04d.png'), '-c:v', 'libx264',
+                    '-pix_fmt', 'yuv420p', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', movie], check=True)
+    print('  wrote', movie)
+    return movie
 
 
 def main():
@@ -1063,6 +1335,11 @@ def main():
     p.add_argument('--selftest', action='store_true', help='assert the exposure conserves energy')
     p.add_argument('--render-only', action='store_true',
                    help='render both frames from the saved solves, without solving')
+    p.add_argument('--loop', metavar='FRAMES', type=int, nargs='?', const=96,
+                   help='the periodic movie around an ellipse in frequency space (default 96 frames)')
+    p.add_argument('--size', default='1920x1080', help='the movie frame size, WIDTHxHEIGHT')
+    p.add_argument('--processes', type=int, default=2, help='solves and renders at once, for --loop')
+    p.add_argument('--fps', type=int, default=24)
     p.add_argument('--seed', type=int, default=2)
     p.add_argument('--max-step-size', default=None,
                    help='exact rational as a string, e.g. "0.005"')
@@ -1070,6 +1347,9 @@ def main():
 
     if args.selftest:
         selftest()
+    elif args.loop:
+        w, h = (int(x) for x in args.size.split('x'))
+        loop(args.loop, w, h, processes=args.processes, fps=args.fps)
     elif args.scout:
         scout(args.scout, seed=args.seed, max_step_size=args.max_step_size)
     else:
