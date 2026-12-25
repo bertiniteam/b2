@@ -186,8 +186,10 @@ def test_b2s_own_collectors_come_back_to_rank_0_holding_what_a_local_solve_gives
 
 def test_a_stored_observer_that_cannot_be_sent_is_refused_before_any_path_runs():
     solver = _solver(1)
-    # a C++ observer that keeps nothing and does not say how to send it
-    Logger = solver.observer_types.tracker.GoryDetailLogger
+    # a C++ observer that does not say how to send it.  Not the GoryDetailLogger: it writes every
+    # step to the console, and when this test failed pytest printed all of it, 67 MB that GitHub
+    # truncated along with the failure it was reporting (#635)
+    Logger = solver.observer_types.tracker.FirstPrecisionRecorder
     solver.observe_paths(Logger, name='log')
 
     if SEVERAL_RANKS:

@@ -70,11 +70,27 @@ std::string LogSuffix()
     return safe;
 }
 
+/// The level the tests log at: BERTINI_TEST_LOG_LEVEL (trace, debug, info, warning, error, fatal), or warning.
+bertini::logging::severity_level TestLogLevel()
+{
+    using level = bertini::logging::severity_level;
+    char const* asked = std::getenv("BERTINI_TEST_LOG_LEVEL");
+    if (asked == nullptr)
+        return level::warning;
+    std::string const name(asked);
+    for (auto const candidate : {level::trace, level::debug, level::info, level::warning, level::error, level::fatal})
+        if (name == boost::log::trivial::to_string(candidate))
+            return candidate;
+    return level::warning;
+}
+
 } // namespace
 
 /**
-Names the module for the executable, and writes the library's log at trace level to
-`bertini2_tests_<executable><suffix>_<n>.log` in the working directory.  ctest runs the
+Names the module for the executable, and writes the library's log to
+`bertini2_tests_<executable><suffix>_<n>.log` in the working directory: warnings and errors only,
+unless BERTINI_TEST_LOG_LEVEL asks for more (trace, when chasing a failure).  It was trace for
+every test, about 20 MB per run of test_nag_algorithms, which nobody read.  ctest runs the
 suites of one executable as separate processes at the same time (#635), and gives each the
 suffix `_<suite>` in BERTINI_TEST_LOG_SUFFIX, so two processes never share a log.  (The
 --run_test filter itself cannot be read here: with Boost.Test a shared library, its runtime
@@ -87,8 +103,7 @@ struct NameAndLog
         auto const name = ExecutableName();
         boost::unit_test::framework::master_test_suite().p_name.value = name;
         bertini::logging::Logging::Init("bertini2_tests_" + name + LogSuffix() + "_%N.log",
-                                        "%Message%", 10 * 1024 * 1024,
-                                        bertini::logging::severity_level::trace);
+                                        "%Message%", 10 * 1024 * 1024, TestLogLevel());
     }
 };
 
