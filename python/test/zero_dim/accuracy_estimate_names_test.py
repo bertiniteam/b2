@@ -22,8 +22,8 @@ def _solve(scale, endgame='powerseries', seed=1):
     x, y = pb.variables(['x', 'y'])
     system = pb.System()
     system.add_variable_group([x, y])
-    system.add_functions([x ** 2 - pb.coefficient(repr(float(scale * scale))),
-                          y - pb.coefficient(2) * x])
+    system.add_functions([x ** 2 - pb.to_symbolic(repr(float(scale * scale))),
+                          y - pb.to_symbolic(2) * x])
     solver = ZeroDimSolver(system, endgame=endgame)
     solver.update(max_norm=1e8)          # the roots are finite; keep the security ceiling above them
     solver.solve(show_progress=False)

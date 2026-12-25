@@ -82,7 +82,7 @@ coefficient row), and ``bertini`` expresses the linear algebra:
     pi = bertini.random_matrix(1, 3, real=True, orthonormal=False)   # a random real projection row
 
     J = bertini.jacobian([f, g], [x, y, z])               # 2 x 3 symbolic Jacobian of the curve
-    M = np.vstack([J, bertini.coefficients(pi)])          # 3 x 3: J(f) stacked over the projection
+    M = np.vstack([J, bertini.to_symbolic(pi)])          # 3 x 3: J(f) stacked over the projection
     v = np.array(bertini.variables('v', 3), dtype=object) # the null-vector unknowns
     v_patch_coeffs = bertini.random_matrix(1, 3, symbolic=True)
 

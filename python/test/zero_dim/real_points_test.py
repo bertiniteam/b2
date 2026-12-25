@@ -15,7 +15,7 @@ def _trott_critical_system(px, py):
     f = 144 * (x**4 + y**4) - 225 * (x**2 + y**2) + 350 * x**2 * y**2 + 81
     fx, fy = f.differentiate(x), f.differentiate(y)               # bertini differentiates the curve
     # gradient of f parallel to (x - p): the 2x2 determinant vanishes
-    parallel = (x - pb.coefficient(px)) * fy - (y - pb.coefficient(py)) * fx
+    parallel = (x - pb.to_symbolic(px)) * fy - (y - pb.to_symbolic(py)) * fx
     sys = pb.System()
     sys.add_variable_group(pb.VariableGroup([x, y]))
     sys.add_function(f)

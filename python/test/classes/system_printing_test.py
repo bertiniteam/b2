@@ -151,7 +151,7 @@ def test_held_rows_and_blend_and_path_variable():
     em = pb.System(); em.add_variable_group(_vg(x, y)); em.add_function(y - x)
     # affine: the printed row shapes below are the point, and a patch row would add one
     H = na.straight_line_homotopy(em, sm, fixed=fx, projectivize=False,
-                                  gamma=pb.coefficient(pb.multiprec.complex_mp('0.6', '0.8'))).homotopy
+                                  gamma=pb.to_symbolic(pb.multiprec.complex_mp('0.6', '0.8'))).homotopy
 
     terse = str(H)
     assert 'f_0 = x**2+y**2-1' in terse              # the fixed row is a plain polynomial, shown

@@ -54,7 +54,7 @@ floats (``float64``, ``float``, etc) that would silently cap precision:
 
     # a hardcoded "random" real point p, with exact rational coordinates
     PX, PY = Fraction(41, 100), Fraction(23, 100)
-    parallel = (x - bertini.coefficient(PX))*fy - (y - bertini.coefficient(PY))*fx
+    parallel = (x - bertini.to_symbolic(PX))*fy - (y - bertini.to_symbolic(PY))*fx
 
     crit_system = bertini.System()
     crit_system.add_variable_group(bertini.VariableGroup([x, y]))

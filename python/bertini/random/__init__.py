@@ -40,8 +40,8 @@ def random_real(symbolic=False):
     """
     v = _pybrand.random_real()
     if symbolic:
-        from bertini._coefficients import coefficient
-        return coefficient(v)
+        from bertini._coefficients import to_symbolic
+        return to_symbolic(v)
     return v
 
 
@@ -67,8 +67,8 @@ def random_complex(symbolic=False):
     """
     v = _pybrand.random_complex()
     if symbolic:
-        from bertini._coefficients import coefficient
-        return coefficient(v)
+        from bertini._coefficients import to_symbolic
+        return to_symbolic(v)
     return v
 
 
@@ -86,7 +86,7 @@ def random_vector(size, real=False, symbolic=False):
         When True the entries are real (``real_mp``); otherwise complex (``complex_mp``).
     symbolic : bool, default False
         When True return a numpy object array of constant coefficient *nodes* (via
-        :func:`bertini.coefficients`) rather than numeric multiprecision values -- each entry a
+        :func:`bertini.to_symbolic`) rather than numeric multiprecision values -- each entry a
         :class:`~bertini.symbolics.Complex` leaf.
 
     Notes
@@ -96,8 +96,8 @@ def random_vector(size, real=False, symbolic=False):
     """
     v = _pybrand.random_vector(size, real)
     if symbolic:
-        from bertini._coefficients import coefficients
-        return coefficients(v)
+        from bertini._coefficients import to_symbolic
+        return to_symbolic(v)
     return v
 
 
@@ -124,7 +124,7 @@ def random_matrix(rows, cols, real=False, units=False, orthonormal=True, symboli
         ``orthonormal`` takes precedence over ``units`` (orthonormal rows are already normalized).
     symbolic : bool, default False
         When True, return a numpy object array of coefficient *nodes*
-        (via :func:`bertini.coefficients`); otherwise numeric ``multiprec.complex_mp``.
+        (via :func:`bertini.to_symbolic`); otherwise numeric ``multiprec.complex_mp``.
 
     Notes
     -----
@@ -150,8 +150,8 @@ def random_matrix(rows, cols, real=False, units=False, orthonormal=True, symboli
     M = M.reshape(rows, cols)
 
     if symbolic:
-        from bertini._coefficients import coefficients
-        return coefficients(M)
+        from bertini._coefficients import to_symbolic
+        return to_symbolic(M)
     return M
 
 

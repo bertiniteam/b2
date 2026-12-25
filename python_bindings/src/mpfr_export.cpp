@@ -30,7 +30,9 @@
 #include "matrix_to_numpy.hpp"
 #include "bertini2/eigen_extensions.hpp"   // bertini::IsDistinct (issue #304)
 
+#include <limits>
 #include <sstream>
+#include <type_traits>
 #include <boost/archive/text_oarchive.hpp>
 #include <boost/archive/text_iarchive.hpp>
 
@@ -455,6 +457,220 @@ namespace bertini{
         }
 
 
+        /// Whether `o` is an instance of numpy's `name` (e.g. "floating"), which no typed overload takes.
+        inline bool IsNumpy(boost::python::object const& o, char const* name)
+        {
+            const boost::python::object numpy_type = boost::python::import("numpy").attr(name);
+            return PyObject_IsInstance(o.ptr(), numpy_type.ptr()) == 1;
+        }
+
+
+        /**
+        \brief Arithmetic and comparison of a multiprecision number with a Python int of any size.
+
+        The other visitors take an int as a C `int`, which a Python int of 2**31 or more overflows
+        (OverflowError), and int_mp and rational_mp had no arithmetic with an int at all.  Defined
+        after them, these overloads are tried first for a Python int, which is the only thing a
+        `long_` matches.  An int that fits a C `int` takes the operation it always took, so no
+        result changes; a larger one is an `mpz_int`, exactly.  Comparisons are the exact mixed
+        comparisons of the number type, never a rounding of the int.
+
+        \tparam T The number type.
+        \tparam Field Whether T divides (all but int_mp).
+        \tparam Ordered Whether T is ordered (all but complex_mp).
+        \tparam Pow Whether T has `**` with an integer exponent (all four do).
+        */
+        template<typename T, bool Field, bool Ordered, bool Pow>
+        class PythonIntVisitor: public def_visitor<PythonIntVisitor<T, Field, Ordered, Pow>>
+        {
+            friend class ::boost::python::def_visitor_access;
+            using Int = boost::python::long_;
+
+            /// Whether `n` fits a C `int`, and its value if it does.
+            static bool FitsInt(Int const& n, int& value)
+            {
+                int overflow = 0;
+                const long long v = PyLong_AsLongLongAndOverflow(n.ptr(), &overflow);
+                if (!overflow && v == -1 && PyErr_Occurred())
+                    boost::python::throw_error_already_set();
+                if (overflow || v < std::numeric_limits<int>::min() || v > std::numeric_limits<int>::max())
+                    return false;
+                value = static_cast<int>(v);
+                return true;
+            }
+
+            /// `f` applied to `n`, as a C `int` when it fits and as an `mpz_int` otherwise.
+            template<typename F>
+            static auto WithInt(Int const& n, F&& f) -> decltype(f(0))
+            {
+                int small = 0;
+                if (FitsInt(n, small))
+                    return f(small);
+                return f(MpzFromPythonInt(n));
+            }
+
+            static T Add(T const& a, Int const& n) { return WithInt(n, [&](auto i) { return T(a + i); }); }    ///< a + n
+            static T RAdd(T const& a, Int const& n) { return WithInt(n, [&](auto i) { return T(i + a); }); }   ///< n + a
+            // the in-place forms return a new value and leave a alone, as Python's numbers do
+            static T IAdd(T const& a, Int const& n) { return Add(a, n); }                                       ///< a += n
+            static T Sub(T const& a, Int const& n) { return WithInt(n, [&](auto i) { return T(a - i); }); }    ///< a - n
+            static T RSub(T const& a, Int const& n) { return WithInt(n, [&](auto i) { return T(i - a); }); }   ///< n - a
+            static T ISub(T const& a, Int const& n) { return Sub(a, n); }                                       ///< a -= n
+            static T Mul(T const& a, Int const& n) { return WithInt(n, [&](auto i) { return T(a * i); }); }    ///< a * n
+            static T RMul(T const& a, Int const& n) { return WithInt(n, [&](auto i) { return T(i * a); }); }   ///< n * a
+            static T IMul(T const& a, Int const& n) { return Mul(a, n); }                                       ///< a *= n
+            static T Div(T const& a, Int const& n) { return WithInt(n, [&](auto i) { RefuseExactZeroDivisor<T>(i); return T(a / i); }); }  ///< a / n
+            static T RDiv(T const& a, Int const& n) { return WithInt(n, [&](auto i) { RefuseExactZeroDivisor<T>(a); return T(i / a); }); } ///< n / a
+            static T IDiv(T const& a, Int const& n) { return Div(a, n); }                                       ///< a /= n
+
+            /**
+            \brief Compare a with n exactly, and say whether the comparison `holds` of the sign of a - n.
+
+            boost's mixed comparison of a floating-point number with an `mpz_int` rounds the integer
+            to the current precision first, so real_mp(2**70) == 2**70 + 1 at 16 digits; MPFR's
+            `mpfr_cmp_z` compares exactly.  A NaN compares false with everything (`mpfr_cmp_z`
+            would call it equal).  A complex number is compared through its real part, and only
+            when its imaginary part is zero (the caller asks only for equality).
+            */
+            template<typename I, typename Holds>
+            static bool CompareTo(T const& a, I const& i, Holds holds)
+            {
+                {
+                    if constexpr (std::is_same<T, real_mp>::value || std::is_same<T, complex_mp>::value)
+                    {
+                        mpfr_srcptr re;
+                        if constexpr (std::is_same<T, complex_mp>::value)
+                        {
+                            if (!(a.imag() == 0))
+                                return holds(1) && holds(-1);     // unequal and unordered: only != holds
+                            re = mpc_realref(a.backend().data());
+                        }
+                        else
+                            re = a.backend().data();
+                        if (mpfr_nan_p(re))
+                            return holds(1) && holds(-1);
+                        if constexpr (std::is_same<I, int>::value)
+                            return holds(mpfr_cmp_si(re, i));
+                        else
+                            return holds(mpfr_cmp_z(re, i.backend().data()));
+                    }
+                    else
+                        return holds(a < i ? -1 : (a > i ? 1 : 0));   // mpz and mpq compare exactly
+                }
+            }
+
+            /// Compare a with the Python int n exactly; see CompareTo.
+            template<typename Holds>
+            static bool Compare(T const& a, Int const& n, Holds holds)
+            {
+                return WithInt(n, [&](auto i) { return CompareTo(a, i, holds); });
+            }
+
+            // Against an int_mp, exactly too: boost's comparison of a real_mp or complex_mp with an
+            // mpz_int rounded the integer, as with a Python int.
+            static bool EqZ(T const& a, mpz_int const& z) { return CompareTo(a, z, [](int c) { return c == 0; }); } ///< a == z, exactly
+            static bool NeZ(T const& a, mpz_int const& z) { return !EqZ(a, z); }                                   ///< a != z, exactly
+            static bool LtZ(T const& a, mpz_int const& z) { return CompareTo(a, z, [](int c) { return c < 0; }); }  ///< a < z, exactly
+            static bool LeZ(T const& a, mpz_int const& z) { return CompareTo(a, z, [](int c) { return c <= 0; }); } ///< a <= z, exactly
+            static bool GtZ(T const& a, mpz_int const& z) { return CompareTo(a, z, [](int c) { return c > 0; }); }  ///< a > z, exactly
+            static bool GeZ(T const& a, mpz_int const& z) { return CompareTo(a, z, [](int c) { return c >= 0; }); } ///< a >= z, exactly
+
+            /// Complex numbers have no order: without this, `complex_mp(2) < 3` fell into numpy's
+            /// dispatch and recursed until the stack overflowed (ADR-0082's rule for numpy dtypes).
+            static bool Unordered(T const&, boost::python::object const&)
+            {
+                PyErr_SetString(PyExc_TypeError, "complex numbers have no order: compare their real parts, or their absolute values");
+                boost::python::throw_error_already_set();
+                return false;
+            }
+
+            static bool Eq(T const& a, Int const& n) { return Compare(a, n, [](int c) { return c == 0; }); } ///< a == n, exactly
+            static bool Ne(T const& a, Int const& n) { return !Eq(a, n); }                                   ///< a != n, exactly
+            static bool Lt(T const& a, Int const& n) { return Compare(a, n, [](int c) { return c < 0; }); }  ///< a < n, exactly
+            static bool Le(T const& a, Int const& n) { return Compare(a, n, [](int c) { return c <= 0; }); } ///< a <= n, exactly
+            static bool Gt(T const& a, Int const& n) { return Compare(a, n, [](int c) { return c > 0; }); }  ///< a > n, exactly
+            static bool Ge(T const& a, Int const& n) { return Compare(a, n, [](int c) { return c >= 0; }); } ///< a >= n, exactly
+
+            /**
+            \brief a ** n: a C `int` exponent as before; a larger one exactly, through MPFR's and MPC's
+            integer powers.  Rounding the exponent to the current precision first would lose its
+            low bits, and with them its parity: real_mp(-1) ** (2**70 + 1) would be +1.  An int_mp
+            refuses a negative exponent (not an integer) and one past a C int (no memory holds it).
+            */
+            static T PowInt(T const& a, Int const& n)
+            {
+                using std::pow;
+                using boost::multiprecision::pow;
+                int small = 0;
+                const bool fits = FitsInt(n, small);
+                if constexpr (std::is_same<T, mpq_rational>::value)
+                {
+                    // exact: the numerator and the denominator raised separately; a negative power
+                    // is the reciprocal, so zero refuses it
+                    if (!fits)
+                    {
+                        PyErr_SetString(PyExc_OverflowError, "a rational_mp exponent must fit a C int; the power would not fit in memory");
+                        boost::python::throw_error_already_set();
+                    }
+                    if (small < 0)
+                        RefuseExactZeroDivisor<T>(a);
+                    const unsigned k = static_cast<unsigned>(small < 0 ? -static_cast<long long>(small) : small);
+                    const mpz_int num = pow(mpz_int(numerator(a)), k), den = pow(mpz_int(denominator(a)), k);
+                    return small < 0 ? T(den, num) : T(num, den);
+                }
+                else if constexpr (std::is_same<T, mpz_int>::value)
+                {
+                    if (fits && small < 0)
+                        RefuseNegativeIntegerPower();
+                    if (!fits)
+                    {
+                        PyErr_SetString(PyExc_OverflowError, "an int_mp exponent must fit a C int; the power would not fit in memory");
+                        boost::python::throw_error_already_set();
+                    }
+                    return T(pow(a, static_cast<unsigned>(small)));
+                }
+                else
+                {
+                    if (fits)
+                        return T(pow(a, small));
+                    const mpz_int e = MpzFromPythonInt(n);
+                    T result(a);      // at a's precision, as every other operation on a
+                    if constexpr (std::is_same<T, real_mp>::value)
+                        mpfr_pow_z(result.backend().data(), a.backend().data(), e.backend().data(), MPFR_RNDN);
+                    else
+                        mpc_pow_z(result.backend().data(), a.backend().data(), e.backend().data(), MPC_RNDNN);
+                    return result;
+                }
+            }
+
+        public:
+            /// Define the operators on the class.
+            /// \param cl The class being exposed.
+            template<class PyClass>
+            void visit(PyClass& cl) const
+            {
+                cl
+                .def("__add__", &Add).def("__radd__", &RAdd).def("__iadd__", &IAdd)
+                .def("__sub__", &Sub).def("__rsub__", &RSub).def("__isub__", &ISub)
+                .def("__mul__", &Mul).def("__rmul__", &RMul).def("__imul__", &IMul)
+                .def("__eq__", &Eq).def("__ne__", &Ne)
+                ;
+                if constexpr (Field)
+                    cl.def("__truediv__", &Div).def("__rtruediv__", &RDiv).def("__itruediv__", &IDiv);
+                if constexpr (Ordered)
+                    cl.def("__lt__", &Lt).def("__le__", &Le).def("__gt__", &Gt).def("__ge__", &Ge);
+                if constexpr (Pow)
+                    cl.def("__pow__", &PowInt);
+                if constexpr (std::is_same<T, real_mp>::value || std::is_same<T, complex_mp>::value)
+                    cl.def("__eq__", &EqZ).def("__ne__", &NeZ);
+                if constexpr (std::is_same<T, real_mp>::value)
+                    cl.def("__lt__", &LtZ).def("__le__", &LeZ).def("__gt__", &GtZ).def("__ge__", &GeZ);
+                if constexpr (std::is_same<T, complex_mp>::value)      // last: tried first, for every operand
+                    cl.def("__lt__", &Unordered).def("__le__", &Unordered).def("__gt__", &Unordered).def("__ge__", &Unordered);
+            }
+        };
+
+
         void ExposeInt()
         {
             using T = mpz_int;
@@ -484,6 +700,7 @@ namespace bertini{
             .def(EqualityVisitor<T, int>())
 
             .def(RealFreeVisitor<T>())
+            .def(PythonIntVisitor<T, false, true, true>())     // last: tried first for a Python int
             ;
         }
 
@@ -542,6 +759,7 @@ namespace bertini{
             .def(EqualityVisitor<T, mpz_int>())
 
             .def(RealFreeVisitor<T>())
+            .def(PythonIntVisitor<T, true, true, true>())      // last: tried first for a Python int
             ;
         }
 
@@ -579,12 +797,30 @@ namespace bertini{
 
             class_<T>("real_mp", init<>("Default Construct a variable-precision float"))
             .def_pickle(BoostArchivePickle<T>())
+            // The last resort, defined first so it is tried last: a numpy integer exactly, a numpy
+            // float as real_mp(float) takes a float, and anything else refused in a sentence rather
+            // than with Boost.Python's list of C++ signatures.
+            .def("__init__", boost::python::make_constructor(+[](boost::python::object const& o) {
+                    mpz_int n;
+                    if (IndexValue(o, n))
+                        return std::make_shared<T>(n);
+                    if (IsNumpy(o, "floating"))
+                        return std::make_shared<T>(boost::python::extract<double>(o.attr("__float__")())());
+                    RefuseConstructorArgument("real_mp", "an int, a float, a string, or a multiprecision number", o);
+                }, boost::python::default_call_policies(), (arg("val"))),
+                "Construct from a numpy integer (exactly) or a numpy float (its binary value).")
+            // Registered first, so it is tried last: Boost.Python tries overloads newest first,
+            // and an int must reach the integer constructors, never pass through a double.
+            .def(init<double>((arg("self"),arg("val")),"Construct a variable-precision float from a Python float: the double's binary value, 0.1 being 0.1000000000000000055511151..., at the current precision (rounded only if that is below 16 digits).  For a decimal, use a string: real_mp('0.1') is the decimal rounded at the current precision."))
             .def(init<std::string>((arg("self"),arg("val")),"Construct a variable-precision float from a string.  The best way."))
             .def(init<std::string, unsigned>((arg("self"),arg("val"),arg("precision")),"Construct a variable-precision float from a string at a chosen precision (decimal digits), whatever the current default precision is.  This is what repr() of a multiprecision constant emits, so eval(repr(x)) rebuilds x exactly."))
             .def(init<long int>((arg("self"),arg("val")),"Construct a variable-precision float from a regular old integer."))
             .def(init<T>((arg("self"),arg("val")),"Construct a variable-precision float from another."))
 
             .def(init<mpz_int>((arg("self"),arg("val")),"Construct an variable-precision float from an arbitrary-precision integer."))
+            // Registered after the others, so it is tried first for a Python int: the C `long`
+            // and `int` overloads refused one of 2**31 or more with an OverflowError.
+            .def("__init__", boost::python::make_constructor(+[](boost::python::long_ const& n) { return std::make_shared<T>(MpzFromPythonInt(n)); }, boost::python::default_call_policies(), (arg("val"))), "Construct a variable-precision float from a Python int of any size, at the current precision.")
 
             // without an explicit __float__, CPython's float()/complex() fall into the
             // numpy user-dtype dispatch and recurse until the C stack overflows (SIGSEGV)
@@ -620,6 +856,7 @@ namespace bertini{
             .def(EqualityVisitor<T, mpz_int>())
 
             .def(RealFreeVisitor<T>())
+            .def(PythonIntVisitor<T, true, true, true>())      // last: tried first for a Python int
             ;
 
 
@@ -687,6 +924,35 @@ namespace bertini{
 
             class_<T>("complex_mp", init<>())
             .def_pickle(BoostArchivePickle<T>())
+            // The last resort, defined first so it is tried last; see real_mp's.
+            .def("__init__", boost::python::make_constructor(+[](boost::python::object const& o) {
+                    mpz_int n;
+                    if (IndexValue(o, n))
+                        return std::make_shared<T>(real_mp(n));
+                    if (IsNumpy(o, "floating"))
+                        return std::make_shared<T>(boost::python::extract<double>(o.attr("__float__")())());
+                    if (IsNumpy(o, "complexfloating"))
+                        return std::make_shared<T>(boost::python::extract<double>(o.attr("real").attr("__float__")())(), boost::python::extract<double>(o.attr("imag").attr("__float__")())());
+                    RefuseConstructorArgument("complex_mp", "an int, a float, a complex, a string, or a multiprecision number, or a pair of them", o);
+                }, boost::python::default_call_policies(), (arg("value"))),
+                "Construct from a numpy integer (exactly) or a numpy float or complex (its binary value).")
+            // The two-argument last resort, likewise: each part an int of any kind (exactly), a float,
+            // or a real_mp; anything else refused in a sentence.
+            .def("__init__", boost::python::make_constructor(+[](boost::python::object const& re, boost::python::object const& im) {
+                    auto part = [&](boost::python::object const& o) -> real_mp {
+                        mpz_int n;
+                        if (!PyFloat_Check(o.ptr()) && IndexValue(o, n))
+                            return real_mp(n);
+                        if (PyFloat_Check(o.ptr()) || IsNumpy(o, "floating"))
+                            return real_mp(boost::python::extract<double>(o.attr("__float__")())());
+                        boost::python::extract<real_mp> as_real(o);
+                        if (as_real.check())
+                            return as_real();
+                        RefuseConstructorArgument("complex_mp", "a real and an imaginary part, each an int, a float, a string, or a real_mp", o);
+                    };
+                    return std::make_shared<T>(part(re), part(im));
+                }, boost::python::default_call_policies(), (arg("real"), arg("imag"))),
+                "Construct from two parts, each a numpy or Python integer (exactly), a float, or a real_mp.")
             .def(init<double>((arg("self"),arg("real")),"Construct variable-precision complex number from a double, with 0 imaginary part. do this with caution, as 0.1 is not what you think it is -- there's noise at the end.")) // this should probably be made an explicit constructor rather than implicit
             .def(init<real_mp>((arg("self"),arg("real")),"Construct variable-precision complex number from a variable-precision float, with 0 imaginary part"))
             .def(init<std::string>((arg("self"),arg("real")),"Construct variable-precision complex number from a string, with 0 imaginary part"))
@@ -704,6 +970,15 @@ namespace bertini{
 
             .def(init<mpz_int>((arg("self"),arg("real")),"Construct variable-precision complex number from an arbitrary-precision integer, with 0 imaginary part"))
             .def(init<mpz_int, mpz_int>((arg("self"),arg("real"),arg("imag")),"Construct variable-precision complex number from a pair of arbitrary-precision integers"))
+            // Registered after the others, so they are tried first for Python ints, which reached
+            // the double overloads and failed with an OverflowError from 2**31 on.
+            .def("__init__", boost::python::make_constructor(+[](boost::python::long_ const& n) { return std::make_shared<T>(real_mp(MpzFromPythonInt(n))); }, boost::python::default_call_policies(), (arg("real"))), "Construct variable-precision complex number from a Python int of any size, with 0 imaginary part, at the current precision.")
+            // an int beside a float reached the (double, double) overload, which rounded the int
+            .def("__init__", boost::python::make_constructor(+[](boost::python::long_ const& re, double im) { return std::make_shared<T>(real_mp(MpzFromPythonInt(re)), real_mp(im)); }, boost::python::default_call_policies(), (arg("real"), arg("imag"))), "Construct variable-precision complex number from a Python int of any size and a float, at the current precision.")
+            .def("__init__", boost::python::make_constructor(+[](double re, boost::python::long_ const& im) { return std::make_shared<T>(real_mp(re), real_mp(MpzFromPythonInt(im))); }, boost::python::default_call_policies(), (arg("real"), arg("imag"))), "Construct variable-precision complex number from a float and a Python int of any size, at the current precision.")
+            // after the mixed pairs, so it is tried first for two ints: Boost.Python's double converter
+            // takes an int too, and a mixed pair tried first would round one of them
+            .def("__init__", boost::python::make_constructor(+[](boost::python::long_ const& re, boost::python::long_ const& im) { return std::make_shared<T>(real_mp(MpzFromPythonInt(re)), real_mp(MpzFromPythonInt(im))); }, boost::python::default_call_policies(), (arg("real"), arg("imag"))), "Construct variable-precision complex number from a pair of Python ints of any size, at the current precision.")
 
             // without an explicit __complex__, CPython's complex() falls into the
             // numpy user-dtype dispatch and recurses until the C stack overflows (SIGSEGV)
@@ -737,6 +1012,7 @@ namespace bertini{
             .def(EqualitySelfVisitor<T>())
             .def(EqualityVisitor<T, real_mp>())
             .def(EqualityVisitor<T, int>())
+            .def(PythonIntVisitor<T, true, false, true>())     // last: tried first for a Python int
             ;
 
 
@@ -761,6 +1037,10 @@ namespace bertini{
             // these conversions are unsafe.  you can, but you probably shouldn't
             eigenpy::registerCast<T,double>(false);
             eigenpy::registerCast<double,T>(false);
+            // complex128 -> complex_mp, as double -> complex_mp: arr.astype(complex_mp) keeps each
+            // double's binary value, at the current precision (eigenpy::cast specialization in
+            // eigenpy_interaction.hpp).  Unsafe, like the double cast.
+            eigenpy::registerCast<std::complex<double>,T>(false);
             // explicit down-conversion arr.astype(complex) — unsafe, you consciously truncate
             eigenpy::registerCast<T,std::complex<double>>(false);
 

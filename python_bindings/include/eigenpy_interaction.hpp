@@ -849,6 +849,21 @@ namespace eigenpy
     };
 
 
+    /// complex128 -> complex_mp, for arr.astype(complex_mp): each part's binary value, at the
+    /// current precision.  boost's mpc number has no conversion from std::complex, so the cast
+    /// goes through the components.
+    template <>
+    struct cast<std::complex<double>, bertini::complex_mp>
+    {
+        /// \param from the double-precision complex number
+        /// \return the same number as a complex_mp
+        static bertini::complex_mp run(std::complex<double> const& from)
+        {
+            return bertini::complex_mp(from.real(), from.imag());
+        }
+    };
+
+
     // complex_mp -> complex_iv_mp: the point, exactly, both parts.  Needed because the
     // partial specialization cast<complex_mp, To> above is written for a REAL target and
     // keeps the real part only.

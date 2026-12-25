@@ -499,12 +499,22 @@ def test_the_false_certificate_the_cut_detection_prevents():
     assert krawczyk(s, [rect(-1.0625, -0.9375, -0.0625, 0.0625)]).is_undecided_due_to_branch_cut
 
 
-def test_an_integer_power_written_as_a_rational_certifies_away_from_the_negative_reals():
+def test_an_integer_power_written_as_a_rational_is_an_integer_power():
+    # x**Rational('2/1') builds the IntegerPower x**2 (#639), which has no cut: both roots certify
     from bertini.symbolics import Rational
-    s = system_in('x', lambda x: [x**Rational('2/1') - 4])       # an integer, written as a rational
+    s = system_in('x', lambda x: [x**Rational('2/1') - 4])
+    for root, box in ((2, rect(1.984375, 2.0234375, -0.01171875, 0.015625)),
+                      (-2, rect(-2.0234375, -1.984375, -0.01171875, 0.015625))):
+        result = krawczyk(s, [box])
+        assert result.is_certified_unique_root and holds(result.image[0], root)
+
+
+def test_a_general_power_with_an_integer_exponent_certifies_away_from_the_negative_reals():
+    # a Power node made as such is taken through the logarithm, so its root at -2 sits on the cut
+    from bertini.symbolics import Power, Rational
+    s = system_in('x', lambda x: [Power(x, Rational('2/1')) - 4])
     result = krawczyk(s, [rect(1.984375, 2.0234375, -0.01171875, 0.015625)])
     assert result.is_certified_unique_root and holds(result.image[0], 2)
-    # the power is taken through the logarithm, so its other root, -2, sits on the cut
     assert krawczyk(s, [rect(-2.0234375, -1.984375, -0.01171875, 0.015625)]).is_undecided_due_to_branch_cut
 
 

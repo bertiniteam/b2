@@ -20,7 +20,12 @@
 #  additional terms in the b2/licenses/ directory.
 
 """
-Parsing functions, taking strings and producing various other things
+Parsing functions, taking strings and producing various other things.
+
+The classic format is Bertini 1's, read as Bertini 1 reads it.  One place it differs from Python:
+``^`` groups to the LEFT, so ``x^2^3`` is ``(x^2)^3``, degree 6, where Python's ``x**2**3`` is
+``x**(2**3)``, degree 8 (checked against Bertini 1: ``x^2^3 - 64`` has 6 solutions there).  Text
+b2 writes puts parentheses around every nested power, so it reads back the same either way.
 """
 
 from bertini._pybertini import parse as _pybparse

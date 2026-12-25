@@ -15,7 +15,7 @@ update call sites in one pass; the table below is the map.
 - Multiprecision numbers are lowercase `_mp` (like numpy dtypes): `bertini.complex_mp`,
   `bertini.real_mp`, `bertini.int_mp`, `bertini.rational_mp`.
 - `bertini.linalg` is gone: its system-building calls are now **methods on `System`**, and its
-  coefficient helpers are top-level `bertini.coefficient` / `bertini.coefficients`.
+  coefficient helpers are top-level: `bertini.to_symbolic` since 5.0 (in 4.x, `bertini.coefficient` / `bertini.coefficients`).
 
 ## Before / after
 
@@ -106,8 +106,8 @@ The homotopy helpers (`parameter_sweep`, `moving_homotopy`, `straight_line_homot
 | `linalg.add_products_of_linears(sys, F)` | `sys.add_products_of_linears(F)` |
 | `linalg.add_slices_as_products(sys, slices)` | `sys.add_slices_as_products(slices)` |
 | `linalg.randomize(sys, R)` | `sys.randomize(R)` (or `sys.randomize()` for a generic R) |
-| `linalg.coefficient(v)` | `bertini.coefficient(v)` |
-| `linalg.as_coefficients(A)` | `bertini.coefficients(A)` (dropped the `as_`) |
+| `linalg.coefficient(v)` | `bertini.to_symbolic(v)` |
+| `linalg.as_coefficients(A)` | `bertini.to_symbolic(A)` (one function for a number and an array, since 5.0) |
 | `linalg.slice_from_coefficients(coeffs, vars)` | `bertini.Slice.from_coefficients(coeffs, vars)` |
 | `linalg.variable_vector('v', n)` | `bertini.variables('v', n)` — see note |
 

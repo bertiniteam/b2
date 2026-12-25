@@ -34,7 +34,7 @@ Sine has no degree.  Ask, and Bertini tells you so:
     x = bertini.Variable('x')
     sys = bertini.System()
     sys.add_variable_group(bertini.VariableGroup([x]))
-    sys.add_function(bertini.symbolics.sin(x) - bertini.coefficient('1/2'))
+    sys.add_function(bertini.symbolics.sin(x) - bertini.to_symbolic('1/2'))
 
     print(sys.degrees())
     print(sys.is_polynomial())
@@ -75,13 +75,13 @@ target.
 
     target = bertini.System()
     target.add_variable_group(bertini.VariableGroup([x]))
-    target.add_function(bertini.symbolics.sin(x) - bertini.coefficient('1/2'))
+    target.add_function(bertini.symbolics.sin(x) - bertini.to_symbolic('1/2'))
 
     start = bertini.System()
     start.add_variable_group(bertini.VariableGroup([x]))
     start.add_function(bertini.symbolics.sin(x))
 
-    gamma = bertini.coefficient('-24/25') + bertini.I * bertini.coefficient('7/25')
+    gamma = bertini.to_symbolic('-24/25') + bertini.I * bertini.to_symbolic('7/25')
     H = bertini.system.make_homotopy(target, start, gamma=gamma)
 
     print(H.have_path_variable(), H.num_functions(), H.degrees())
@@ -215,7 +215,7 @@ theory is usually stated for polynomials.  But check this out:
 
     target = bertini.System()
     target.add_variable_group(bertini.VariableGroup([x]))
-    target.add_function(bertini.symbolics.sin(x) - bertini.coefficient(1))
+    target.add_function(bertini.symbolics.sin(x) - bertini.to_symbolic(1))
 
     H = bertini.system.make_homotopy(target, start, gamma=gamma)
     start_pts = [np.array([bertini.multiprec.complex_mp(pi * k)]) for k in (0, 1)]

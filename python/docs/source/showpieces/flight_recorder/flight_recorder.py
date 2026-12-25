@@ -66,8 +66,9 @@ def system_rhodonea(m, n):
     f1, f2 = _rose(m), _rose(n)
     t = bertini.random_real()                       # random rotation (seed fixed by the caller)
     angle = float(t.real)
-    rx = bertini.cos(t) * x + bertini.sin(t) * y
-    ry = -bertini.sin(t) * x + bertini.cos(t) * y
+    c, s = np.cos(t), np.sin(t)                     # numbers: numpy keeps every digit of t
+    rx = c * x + s * y
+    ry = -s * x + c * y
     f2 = f2.subs({x: rx, y: ry})
     sys = bertini.System()
     sys.add_variable_group(x, y)

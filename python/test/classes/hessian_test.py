@@ -140,7 +140,7 @@ def test_transcendental_hessian(xy_complex_point, tol_mp):
 
     # independent expected values via the multiprec library (an oracle independent of the SLP)
     x0m, y0m = mpfr_complex("-2.43", ".21"), mpfr_complex("4.84", "-1.94")
-    s, c = mp.sin(x0m * y0m), mp.cos(x0m * y0m)
+    s, c = np.sin(x0m * y0m), np.cos(x0m * y0m)
     expected_m = [
         [-y0m * y0m * s, c - x0m * y0m * s],
         [c - x0m * y0m * s, -x0m * x0m * s],

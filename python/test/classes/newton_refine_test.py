@@ -102,7 +102,7 @@ def test_a_refinement_converges_to_the_root_of_the_system_as_written():
     were made at nor the default at the call may round them."""
     bertini.default_precision(16)
     x, y = bertini.variables(['x', 'y'])
-    a, b, c, d = (bertini.coefficient(v) for v in ('0.37', '0.91', '1.3', '0.71'))
+    a, b, c, d = (bertini.to_symbolic(v) for v in ('0.37', '0.91', '1.3', '0.71'))
     S = bertini.System()
     S.add_variable_group([x, y])
     S.add_functions([a * x**2 + b * y**2 - c, y - d * x])
@@ -161,7 +161,7 @@ def test_a_last_step_of_zero_is_not_infinite_accuracy():
 def test_the_tolerance_is_relative_to_a_large_point():
     # at 1e10, 20 digits is an error near 1e-10
     x = bertini.variables(['x'])[0]
-    S = bertini.System(); S.add_variable_group([x]); S.add_function(x**2 - bertini.coefficient(10)**20)
+    S = bertini.System(); S.add_variable_group([x]); S.add_function(x**2 - bertini.to_symbolic(10)**20)
     r = bertini.newton_refine(S, [C('10000000001')], tolerance=1e-12)
     assert str(r.code) == 'Success'
     assert r.step_norms[0] == pytest.approx(1e-10, rel=1e-3)

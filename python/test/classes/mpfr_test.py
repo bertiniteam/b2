@@ -112,21 +112,21 @@ def test_arith_mpfr(fvals):
 
 def test_trancendentals(fvals):
     x, y, z, p, tol = fvals
-    assert mp.abs((mp.exp(x)) - mp.real_mp("68.717232173846461408252914213396109")) <= tol
-    assert mp.abs((mp.log(z)) - mp.real_mp("0.13932706522109918666170810230684295")) <= tol
-    assert mp.abs((mp.sqrt(z)) - mp.real_mp("1.0721473779289860297522254519889560")) <= tol
+    assert mp.abs((mp._elementary.exp(x)) - mp.real_mp("68.717232173846461408252914213396109")) <= tol
+    assert mp.abs((mp._elementary.log(z)) - mp.real_mp("0.13932706522109918666170810230684295")) <= tol
+    assert mp.abs((mp._elementary.sqrt(z)) - mp.real_mp("1.0721473779289860297522254519889560")) <= tol
     #
-    assert mp.abs((mp.sin(x)) - mp.real_mp("-.88588921129660245121088859729926237")) <= tol
-    assert mp.abs((mp.cos(y)) - mp.real_mp("-.75285494656729525719980460936483635")) <= tol
-    assert mp.abs((mp.tan(z)) - mp.real_mp("2.2315038042849919118711153687209483")) <= tol
+    assert mp.abs((mp._elementary.sin(x)) - mp.real_mp("-.88588921129660245121088859729926237")) <= tol
+    assert mp.abs((mp._elementary.cos(y)) - mp.real_mp("-.75285494656729525719980460936483635")) <= tol
+    assert mp.abs((mp._elementary.tan(z)) - mp.real_mp("2.2315038042849919118711153687209483")) <= tol
     #
-    assert mp.abs((mp.asin(p)) - mp.real_mp("0.34691689752716170922069696210451452")) <= tol
-    assert mp.abs((mp.acos(p)) - mp.real_mp("1.2238794292677349100106247295352369")) <= tol
-    assert mp.abs((mp.atan(z)) - mp.real_mp("0.85483739856328448882289109284144652")) <= tol
+    assert mp.abs((mp._elementary.asin(p)) - mp.real_mp("0.34691689752716170922069696210451452")) <= tol
+    assert mp.abs((mp._elementary.acos(p)) - mp.real_mp("1.2238794292677349100106247295352369")) <= tol
+    assert mp.abs((mp._elementary.atan(z)) - mp.real_mp("0.85483739856328448882289109284144652")) <= tol
     #
-    assert mp.abs((mp.sinh(x)) - mp.real_mp("34.351339891649022639414777866662100")) <= tol
-    assert mp.abs((mp.cosh(y)) - mp.real_mp("23.743209684188284295743755381842167")) <= tol
-    assert mp.abs((mp.tanh(z)) - mp.real_mp("0.81758837109637920976170104688035086")) <= tol
+    assert mp.abs((mp._elementary.sinh(x)) - mp.real_mp("34.351339891649022639414777866662100")) <= tol
+    assert mp.abs((mp._elementary.cosh(y)) - mp.real_mp("23.743209684188284295743755381842167")) <= tol
+    assert mp.abs((mp._elementary.tanh(z)) - mp.real_mp("0.81758837109637920976170104688035086")) <= tol
 
 
 def test_change_prec(fvals):
@@ -317,40 +317,40 @@ def test_arith_mp_complex(cvals):
 def test_trancendentals_complex(cvals):
     x, y, z, p, tol = cvals
     #
-    res = mp.exp(x)
+    res = mp._elementary.exp(x)
     assert mp.abs(res.real - mp.real_mp("0.086102743899954532232498058731947255067424332219")) <= tol
     assert mp.abs(res.imag - mp.real_mp("0.018352149302889219131202317785160051395400089327")) <= tol
-    res = mp.log(y)
+    res = mp._elementary.log(y)
     assert mp.abs(res.real - mp.real_mp("1.6514099178148475691128039277241118340531698491")) <= tol
     assert mp.abs(res.imag - mp.real_mp("-0.38121862770417378405072154507774424569831993182")) <= tol
-    res = mp.sqrt(z)
+    res = mp._elementary.sqrt(z)
     assert mp.abs(res.real - mp.real_mp("0.14335482322754515813189359093523204816185445814")) <= tol
     assert mp.abs(res.imag - mp.real_mp("-2.5496177371015053245565185485769652617478797292")) <= tol
-    res = mp.sin(x)
+    res = mp._elementary.sin(x)
     assert mp.abs(res.real - mp.real_mp("-0.66749329633668695550441899166308616328986315948")) <= tol
     assert mp.abs(res.imag - mp.real_mp("-0.16020928942503633132090203927960650380076680938")) <= tol
-    res = mp.cos(y)
+    res = mp._elementary.cos(y)
     assert mp.abs(res.real - mp.real_mp("0.45194679593300564730917329070452033759984813611")) <= tol
     assert mp.abs(res.imag - mp.real_mp("-3.3798161097977088705360399142708324234265626016")) <= tol
-    res = mp.tan(z)
+    res = mp._elementary.tan(z)
     assert mp.abs(res.real - mp.real_mp("-0.11998086808607765336591715593714295443402911227")) <= tol
     assert mp.abs(res.imag - mp.real_mp("-0.63859741450762243500349270264429166927927928889")) <= tol
-    res = mp.asin(x)
+    res = mp._elementary.asin(x)
     assert mp.abs(res.real - mp.real_mp("-1.4763431474004472804452143435221887167393328861")) <= tol
     assert mp.abs(res.imag - mp.real_mp("1.5406263884278099750127157814537559611048741005")) <= tol
-    res = mp.acos(y)
+    res = mp._elementary.acos(y)
     assert mp.abs(res.real - mp.real_mp("0.38769800860408664087229892623614567735197135529")) <= tol
     assert mp.abs(res.imag - mp.real_mp("2.3379037587834289977359318611458042347281923566")) <= tol
-    res = mp.atan(z)
+    res = mp._elementary.atan(z)
     assert mp.abs(res.real - mp.real_mp("-1.4195347801361539102032503530226060969949192059")) <= tol
     assert mp.abs(res.imag - mp.real_mp("-0.016801358511827150554928904776095870747673962940")) <= tol
-    res = mp.sinh(x)
+    res = mp._elementary.sinh(x)
     assert mp.abs(res.real - mp.real_mp("-5.5116175435238027338707341903303682792175349461")) <= tol
     assert mp.abs(res.imag - mp.real_mp("1.1931117850318239903301857156967336540973461581")) <= tol
-    res = mp.cosh(y)
+    res = mp._elementary.cosh(y)
     assert mp.abs(res.real - mp.real_mp("-22.821106324812396153305984541517740047129741299")) <= tol
     assert mp.abs(res.imag - mp.real_mp("-58.969920999917202046449299163531439999586349377")) <= tol
-    res = mp.tanh(z)
+    res = mp._elementary.tanh(z)
     assert mp.abs(res.real - mp.real_mp("-.99999948909538256503828034023523935671055767287")) <= tol
     assert mp.abs(res.imag - mp.real_mp("-0.0000046773288796255165542679839050497228616710086412")) <= tol
 
