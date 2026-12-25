@@ -2115,6 +2115,45 @@ BOOST_AUTO_TEST_CASE(a_remainder_the_size_of_rounding_is_not_a_step_of_its_own)
     }
 }
 
+
+
+/**
+Refining a point on the path at a fixed time runs Newton and lets convergence decide (b2#580, b2#617).
+
+In double, toward 1e-15, AMP criterion C asks for more than double's sixteen digits, and refinement
+used to answer HigherPrecisionNecessary before its second step.  Newton in double reaches it: from
+1.41 on x^2 = 2 a few steps take x to sqrt(2) within a unit of rounding.  A tolerance that double
+cannot reach fails to converge, which a caller can measure and act on.
+*/
+BOOST_AUTO_TEST_CASE(refining_at_a_fixed_time_is_decided_by_convergence)
+{
+    using namespace bertini::tracking;
+    DefaultPrecision(16);
+
+    auto x = Variable::Make("x");
+    auto t = Variable::Make("t");
+    System sys;
+    sys.AddFunction(x*x - t - 1);   // x^2 = 2 at t = 1
+    sys.AddPathVariable(t);
+    sys.AddVariableGroup(VariableGroup{x});
+
+    AMPTracker tracker(sys);
+    tracker.Setup(Predictor::RKF45, 1e-5, 1e5, SteppingConfig(), NewtonConfig());
+    tracker.PrecisionSetup(AMPConfigFrom(sys));
+
+    bertini::Vec<complex_dbl> start(1), refined;
+    start << complex_dbl(1.41);
+    auto const code = tracker.RefineAtTime(refined, start, complex_dbl(1), 1e-15, 6);
+    BOOST_CHECK(code == bertini::SuccessCode::Success);
+    BOOST_CHECK_EQUAL(tracker.CurrentPrecision(), bertini::DoublePrecision());
+    BOOST_CHECK_LE(std::abs(refined(0) - std::sqrt(2.0)), 4e-16);
+    BOOST_CHECK_LT(tracker.LatestNormOfStep(), 1e-15);
+
+    auto const beyond = tracker.RefineAtTime(refined, start, complex_dbl(1), 1e-30, 6);
+    BOOST_CHECK(beyond == bertini::SuccessCode::FailedToConverge);
+    BOOST_CHECK_EQUAL(tracker.CurrentPrecision(), bertini::DoublePrecision());
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 } // namespace amp_tracker_test_tests

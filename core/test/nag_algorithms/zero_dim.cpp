@@ -3045,6 +3045,154 @@ BOOST_AUTO_TEST_CASE(an_auxiliary_coordinate_is_not_evidence_that_a_solution_ran
 }
 
 
+
+
+namespace {
+// Katsura-n: n+1 unknowns u_0..u_n, with u_{-k} = u_k and u_k = 0 for k > n.  Its roots are
+// nonsingular and of moderate size: a well-conditioned polynomial system.
+bertini::System Katsura(int n)
+{
+    using namespace bertini;
+    std::vector<std::shared_ptr<node::Variable>> u;
+    VariableGroup group;
+    for (int k = 0; k <= n; ++k)
+    {
+        u.push_back(node::Variable::Make("u" + std::to_string(k)));
+        group.push_back(u.back());
+    }
+    auto U = [&](int k) -> std::shared_ptr<node::Node> {
+        k = std::abs(k);
+        if (k > n)
+            return node::Integer::Make(0);
+        return u[k];
+    };
+
+    System sys;
+    std::shared_ptr<node::Node> sum = u[0] - node::Integer::Make(1);
+    for (int k = 1; k <= n; ++k)
+        sum = sum + 2*u[k];
+    sys.AddFunction(sum);
+    for (int m = 0; m < n; ++m)
+    {
+        std::shared_ptr<node::Node> f = -u[m];
+        for (int i = -n; i <= n; ++i)
+            if (std::abs(i) <= n && std::abs(m - i) <= n)
+                f = f + U(i)*U(m - i);
+        sys.AddFunction(f);
+    }
+    sys.AddVariableGroup(group);
+    return sys;
+}
+
+// How many paths of a default solve of Katsura-n succeeded, and how many of those did their endgame
+// in double precision from start to finish.
+template<typename EndgameT>
+std::pair<unsigned, unsigned> SucceededAndInDouble(int n, unsigned seed)
+{
+    using namespace bertini;
+    using AMPTracker = tracking::AMPTracker;
+    SetGlobalSeed(seed);
+    algorithm::ZeroDimSolver<AMPTracker, EndgameT, System> zd(Katsura(n));
+    zd.DefaultSetup();
+    zd.Solve();
+    unsigned succeeded = 0, in_double = 0;
+    for (auto const& m : zd.PathMetadata())
+    {
+        if (m.endgame_success_code != SuccessCode::Success)
+            continue;
+        ++succeeded;
+        if (m.max_precision_used == DoublePrecision())
+            ++in_double;
+    }
+    return {succeeded, in_double};
+}
+}
+
+
+/**
+A well-conditioned polynomial solve does its endgames in double precision (b2#580, b2#617).
+
+Its sample refinements used to ask AMP criterion C whether double could carry Newton to the sample
+tolerance, about 1e-13; with C's safety digits the answer was no at condition numbers as low as 25,
+before a second step, though Newton in double gets there.  So a path stayed in double only if its
+samples happened to arrive already that accurate, and on Katsura-8 more than half did their endgames
+in multiple precision.  A refinement now runs Newton and lets convergence decide.
+*/
+BOOST_AUTO_TEST_CASE(a_well_conditioned_solve_does_its_endgames_in_double)
+{
+    using namespace bertini;
+    using Endgames = endgame::EndgameSelector<tracking::AMPTracker>;
+    for (unsigned seed : {1u, 7u})
+    {
+        BOOST_TEST_CONTEXT("seed " << seed)
+        {
+            auto const ps = SucceededAndInDouble<Endgames::PSEG>(5, seed);
+            BOOST_CHECK_EQUAL(ps.first, 32u);
+            BOOST_CHECK_EQUAL(ps.second, ps.first);
+
+            auto const cauchy = SucceededAndInDouble<Endgames::Cauchy>(5, seed);
+            BOOST_CHECK_EQUAL(cauchy.first, 32u);
+            BOOST_CHECK_EQUAL(cauchy.second, cauchy.first);
+        }
+    }
+}
+
+
+/**
+A final tolerance finer than double resolves raises the endgame's precision, and is met (b2#617).
+
+Raising precision for the final tolerance rests on a sample refinement that does not reach it: with
+refinement measured rather than predicted, a tolerance that double cannot reach must still fail to
+converge there, and send the endgame to more digits.  A refinement target set by the precision alone
+(Bertini 1's, 10^-(P-4)) would never fail, and a Cauchy solve asked for 1e-20 stayed in double and
+lost every path.
+*/
+BOOST_AUTO_TEST_CASE(a_final_tolerance_beyond_double_raises_the_endgames_precision)
+{
+    using namespace bertini;
+    using AMPTracker = tracking::AMPTracker;
+    using Endgames = endgame::EndgameSelector<AMPTracker>;
+
+    auto check = [](auto& zd) {
+        auto eg = zd.template GetFromEndgame<endgame::EndgameConfig>();
+        eg.final_tolerance = 1e-20;
+        zd.SetToEndgame(eg);
+        zd.Solve();
+        unsigned succeeded = 0;
+        auto const& points = zd.SolutionsUserCoords();
+        for (std::size_t ii = 0; ii < points.size(); ++ii)
+        {
+            auto const& m = zd.PathMetadata()[ii];
+            if (m.endgame_success_code != SuccessCode::Success)
+                continue;
+            ++succeeded;
+            BOOST_CHECK_GT(m.max_precision_used, DoublePrecision());
+            // the roots of x^3 = 2, y^2 = 3x, to 20 digits: relative residuals
+            complex_mp const px(points[ii](0)), py(points[ii](1));
+            BOOST_CHECK_LE(static_cast<double>(abs(px*px*px/2 - 1)), 1e-19);
+            BOOST_CHECK_LE(static_cast<double>(abs(py*py/(3*px) - 1)), 1e-19);
+        }
+        BOOST_CHECK_EQUAL(succeeded, 6u);
+    };
+
+    auto x = node::Variable::Make("x");
+    auto y = node::Variable::Make("y");
+    System sys;
+    sys.AddFunction(pow(x,3) - 2);
+    sys.AddFunction(pow(y,2) - 3*x);
+    sys.AddVariableGroup(VariableGroup{x, y});
+
+    SetGlobalSeed(3);
+    algorithm::ZeroDimSolver<AMPTracker, Endgames::PSEG, System> ps(sys);
+    ps.DefaultSetup();
+    BOOST_TEST_CONTEXT("power series") { check(ps); }
+
+    SetGlobalSeed(3);
+    algorithm::ZeroDimSolver<AMPTracker, Endgames::Cauchy, System> cauchy(sys);
+    cauchy.DefaultSetup();
+    BOOST_TEST_CONTEXT("Cauchy") { check(cauchy); }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 } // namespace zero_dim_tests

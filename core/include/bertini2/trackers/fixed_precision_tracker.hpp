@@ -382,20 +382,20 @@ namespace bertini{
 
 
             /**
-            \brief Run Newton's method from a start point with a current time.
+            \brief Refine a point at a fixed time by Newton's method to a tolerance (Tracker::RefineAtTime).
 
-            Returns new space point by reference, as new_space.  Operates at current precision.
+            A fixed-precision tracker consults no AMP criterion anywhere, so this is its corrector
+            with the tolerance and iteration limit given.
 
-
-            \param[out] new_space The result of running the refinement.
-            \param start_point The base point for running Newton's method.
-            \param current_time The current time value.
-            \param tolerance The tolerance for convergence.  This is a tolerance on \f$\Delta x\f$, not on function residuals.
+            \param[out] new_space The last iterate.
+            \param start_point The point to refine.
+            \param current_time The time to refine at.
+            \param tolerance The size of step at which to stop.  This is a tolerance on \f$\Delta x\f$, not on function residuals.
             \param max_iterations The maximum number of permitted Newton iterations.
 
-            \return Code indicating whether was successful or not.  Regardless, the value of new_space is overwritten with the correction result.
+            \return Success if a step came within the tolerance; FailedToConverge or MatrixSolveFailure otherwise.
             */
-            SuccessCode NewtonCorrectImpl(Vec<ComplexT> & new_space,
+            SuccessCode RefineAtTimeImpl(Vec<ComplexT> & new_space,
                                 Vec<ComplexT> const& start_point, ComplexT const& current_time,
                                 NumErrorT const& tolerance, unsigned max_iterations) const
             {

@@ -414,7 +414,7 @@ namespace bertini{
 
             This is the tracker's corrector, not standalone refinement: steps are measured as tracking
             measures them, and the adaptive tracker may change precision and answer
-            HigherPrecisionNecessary.  To refine a point by its own rules, use algorithm::NewtonRefine
+            HigherPrecisionNecessary.  To refine a point on the path to a tolerance, use RefineAtTime; to refine a point by its own rules, use algorithm::NewtonRefine
             (`newton_refine` in Python).
 
             Runs Newton's method using the current settings for tracking, including the min and max number of iterations allowed, the tracking tolerance, precision, etc.  YOU must ensure that the input point has the correct precision.
@@ -438,28 +438,36 @@ namespace bertini{
 
 
             /**
-            \brief Correct a point by Newton's method at a fixed time, as tracking corrects it, to a given tolerance.
+            \brief Refine a point on the path at a fixed time by Newton's method, to a tolerance:
+            convergence decides, and no AMP criterion is consulted.
 
-            The tracker's corrector, as the other overload; see it for how this differs from
-            algorithm::NewtonRefine.
+            This is how an endgame sharpens its samples.  It takes Newton steps on the tracker's
+            system at \p current_time, at the point's precision, until a step is smaller than
+            \p tolerance (Success) or \p max_iterations have been taken (FailedToConverge), or a
+            linear solve fails (MatrixSolveFailure).  It never changes precision and never answers
+            HigherPrecisionNecessary: whether this precision can reach the tolerance is measured, by
+            trying, not predicted.  A caller that gets a failure and can raise precision may do so.
 
-            Runs Newton's method using the current settings for tracking, including the min and max number of iterations allowed, precision, etc, EXCEPT for the tracking tolerance and max number of iterations, which you feed in here.  YOU must ensure that the input point has the correct precision.
+            AMP criteria B and C (\cite AMP1) predict, before a step, whether a precision can carry
+            Newton to a tolerance; with their safety digits they refuse to iterate in double toward
+            tolerances that double reaches (b2#580, b2#617).  Tracking keeps them; refinement at a
+            fixed time does not need them, since a converged step is itself the evidence.
 
-            \return The SuccessCode indicating whether the refinement completed.
+            \return The SuccessCode indicating whether the refinement reached the tolerance.
 
-            \param[out] new_space The result of refinement.
-            \param start_point The seed for Newton's method for refinement.
-            \param current_time The current time value for refinement.
-            \param tolerance The tolerance to which to refine.
-            \param max_iterations The maximum number of iterations to use to refine.
+            \param[out] new_space The last iterate, whether or not it reached the tolerance.
+            \param start_point The point to refine, at the precision to refine in.
+            \param current_time The time to refine at, at the same precision.
+            \param tolerance The size of step at which to stop, in the tracker's coordinates.
+            \param max_iterations The most Newton steps to take.
             */
             template<typename C>
-            SuccessCode NewtonCorrect(Vec<C> & new_space,
+            SuccessCode RefineAtTime(Vec<C> & new_space,
                                 Vec<C> const& start_point, C const& current_time, NumErrorT const& tolerance, unsigned max_iterations) const
             {
                 static_assert(detail::IsTemplateParameter<C,NeededTypes>::value,"complex type for refinement must be a used type for the tracker");
 
-                return this->AsDerived().NewtonCorrectImpl(new_space, start_point, current_time, tolerance, max_iterations);
+                return this->AsDerived().RefineAtTimeImpl(new_space, start_point, current_time, tolerance, max_iterations);
             }
 
 

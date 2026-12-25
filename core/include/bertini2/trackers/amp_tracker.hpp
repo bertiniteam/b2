@@ -1469,22 +1469,26 @@ namespace bertini{
 
 
             /**
-            \brief Run Newton's method from a start point with a current time.
+            \brief Refine a point at a fixed time by Newton's method to a tolerance, at the point's
+            precision, consulting no AMP criterion (Tracker::RefineAtTime).
 
-            Returns new space point by reference, as new_space.  Operates at current precision.
+            The corrector runs without the AMP configuration, so convergence alone decides: a step
+            within \p tolerance is Success, and running out of iterations is FailedToConverge.
+            With criteria B and C it answered HigherPrecisionNecessary in double, before a second
+            step, toward the endgames' sample tolerance of about 1e-13 at condition numbers as low as
+            25, while Newton in double reaches it (b2#580, b2#617).
 
             \tparam ComplexT The complex number type.
-            \tparam RealT The real number type.
 
-            \param[out] new_space The result of running the refinement.
-            \param start_point The base point for running Newton's method.
-            \param current_time The current time value.
-            \param tolerance The tolerance for convergence.  This is a tolerance on \f$\Delta x\f$, not on function residuals.
+            \param[out] new_space The last iterate.
+            \param start_point The point to refine, at the precision to refine in.
+            \param current_time The time to refine at, at the same precision.
+            \param tolerance The size of step at which to stop.  This is a tolerance on \f$\Delta x\f$, not on function residuals.
             \param max_iterations The maximum allowable number of iterations to perform.
-            \return Code indicating whether was successful or not.  Regardless, the value of new_space is overwritten with the correction result.
+            \return Success if a step came within the tolerance; FailedToConverge or MatrixSolveFailure otherwise.
             */
             template <typename ComplexT>
-            SuccessCode NewtonCorrectImpl(Vec<ComplexT> & new_space,
+            SuccessCode RefineAtTimeImpl(Vec<ComplexT> & new_space,
                                 Vec<ComplexT> const& start_point, ComplexT const& current_time,
                                 NumErrorT const& tolerance, unsigned max_iterations) const
             {
@@ -1500,8 +1504,7 @@ namespace bertini{
                                         current_time,
                                         tolerance,
                                         1,
-                                        max_iterations,
-                                        &Get<PrecConf>());
+                                        max_iterations);   // no AMP configuration: convergence decides
             }
 
 
