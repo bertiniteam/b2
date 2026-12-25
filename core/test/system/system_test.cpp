@@ -32,6 +32,7 @@
 
 
 
+#include <random>
 #include <sstream>
 
 #include "bertini2/system/system.hpp"
@@ -1043,6 +1044,78 @@ BOOST_AUTO_TEST_CASE(system_dehomogenize_FIFO_one_hom_group)
 
     BOOST_CHECK(abs(d(0) - v(0)) < threshold_clearance_d);
     BOOST_CHECK(abs(d(1) - v(1)) < threshold_clearance_d);
+}
+
+
+/**
+\class bertini::System
+\test \b dehomogenization_error_growth_bounds_the_users_error DehomogenizationErrorGrowth bounds how far
+the user's point moves when every internal coordinate moves by at most delta, the bound is reached,
+and it is taken group by group: a group whose internal coordinates are much larger than its user
+coordinates (a nearly degenerate patch, b2#605) has a growth below 1 and does not lower another's.
+*/
+BOOST_AUTO_TEST_CASE(dehomogenization_error_growth_bounds_the_users_error)
+{
+    bertini::System sys;
+    Var x = Variable::Make("x"), y = Variable::Make("y");
+    Var z = Variable::Make("z"), w = Variable::Make("w");
+    Var h1 = Variable::Make("h1"), h2 = Variable::Make("h2");
+    sys.AddVariableGroup(VariableGroup{x, y});
+    sys.AddHomVariableGroup(VariableGroup{h1, h2});
+    sys.AddVariableGroup(VariableGroup{z, w});
+    sys.Homogenize();
+
+    // first affine group: internal coordinates about 40 times its user coordinates (i, 0.5)
+    // second affine group: homogenizing coordinate 0.5, user coordinates (2, -4i)
+    Vec<complex_dbl> v(8);
+    v << complex_dbl(40,0), complex_dbl(0,40), complex_dbl(20,0),
+         complex_dbl(0.3,0.1), complex_dbl(-0.2,0.7),
+         complex_dbl(0.5,0), complex_dbl(1,0), complex_dbl(0,-2);
+
+    double const first = (40. + 40.) / (40. * 40.);   // (1 + |u|) / |h| = 0.05
+    double const second = (0.5 + 2.) / (0.5 * 0.5);  // 10
+    double const growth = sys.DehomogenizationErrorGrowth(v);
+    BOOST_CHECK_CLOSE(growth, std::max({first, 1., second}), 1e-12);
+
+    // the bound holds for any perturbation of size delta, to first order ...
+    double const delta = 1e-8;
+    auto const d = sys.DehomogenizePoint(v);
+    std::mt19937 generator(605);
+    std::uniform_real_distribution<double> angle(0, 2 * M_PI), size(0, 1);
+    for (int trial = 0; trial < 200; ++trial)
+    {
+        Vec<complex_dbl> dv(8);
+        for (int k = 0; k < 8; ++k)
+            dv(k) = std::polar(delta * size(generator), angle(generator));
+        double const moved = (sys.DehomogenizePoint(Vec<complex_dbl>(v + dv)) - d).lpNorm<Eigen::Infinity>();
+        BOOST_CHECK_LE(moved, growth * delta * (1 + 1e-6));
+    }
+
+    // ... and is reached: move the second group's largest coordinate by delta in the direction of
+    // its user coordinate u = -4i, and the homogenizing coordinate by -delta, so that
+    // du = (dy - u dh) / h = (-i delta - 4i delta) / 0.5 = -10i delta
+    Vec<complex_dbl> worst = v;
+    worst(7) += delta * complex_dbl(0,-1);
+    worst(5) -= delta;
+    double const reached = (sys.DehomogenizePoint(worst) - d).lpNorm<Eigen::Infinity>();
+    BOOST_CHECK_CLOSE(reached, growth * delta, 1e-4);
+
+    // a system whose only affine group is the degenerate one has growth below 1
+    bertini::System alone;
+    alone.AddVariableGroup(VariableGroup{x, y});
+    alone.Homogenize();
+    Vec<complex_dbl> a(3);
+    a << complex_dbl(40,0), complex_dbl(0,40), complex_dbl(20,0);
+    BOOST_CHECK_CLOSE(alone.DehomogenizationErrorGrowth(a), first, 1e-12);
+
+    // the same in multiple precision
+    Vec<complex_mp> a_mp(3);
+    for (int k = 0; k < 3; ++k) a_mp(k) = complex_mp(a(k).real(), a(k).imag());
+    BOOST_CHECK_CLOSE(static_cast<double>(alone.DehomogenizationErrorGrowth(a_mp)), first, 1e-12);
+
+    // a point at infinity in that group
+    a(0) = 0;
+    BOOST_CHECK(std::isinf(alone.DehomogenizationErrorGrowth(a)));
 }
 
 

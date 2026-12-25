@@ -1553,6 +1553,92 @@ namespace bertini {
 
 
         /**
+        \brief How much an error in a point's internal coordinates can grow on the way to the user's.
+
+        If every internal coordinate of `x` moves by at most `delta`, the dehomogenized point moves
+        by at most `delta` times this, in the infinity norm, to first order in `delta`.  An affine
+        group carried by a homogenizing coordinate `h` has user coordinates `y / h`, which move by
+        at most `(1 + |y / h|) delta / |h|`; a group the system does not dehomogenize moves by
+        `delta`.  The result is the largest over the groups.  It is below 1 where the internal
+        coordinates are larger than the user's, as on a patch that is nearly degenerate at `x`, and
+        a group's own value never stands in for another's.
+
+        It converts an accuracy asked of the user's point into one for Newton's method, which
+        works in the internal coordinates (b2#605).
+
+        \tparam T The point's number type.
+        \param x The point, in this system's internal (homogenized, on-patch) coordinates.
+        \return The growth factor.  Infinite if a homogenizing coordinate is zero.
+        */
+        template<typename T>
+        auto DehomogenizationErrorGrowth(Vec<T> const& x) const
+        {
+            using std::abs;
+            using RealT = typename NumTraits<T>::Real;
+
+            if (x.size()!=static_cast<Eigen::Index>(NumVariables()))
+                throw InvalidArgument("measuring the dehomogenization of a point with the wrong number of coordinates");
+
+            if (!have_ordering_)
+                ConstructOrdering();
+
+            bool const is_homogenized = homogenizing_variables_.size()!=0;
+            RealT growth{0};
+
+            unsigned affine_group_counter = 0;
+            unsigned hom_group_counter = 0;
+            Eigen::Index hom_index = 0;   // index into x, as in DehomogenizePointFIFO
+
+            for (auto& iter : time_order_of_variable_groups_)
+            {
+                switch (iter){
+                    case VariableGroupType::Affine:
+                    {
+                        auto const group_size = variable_groups_[affine_group_counter++].size();
+                        if (is_homogenized)
+                        {
+                            RealT const h = abs(x(hom_index++));
+                            RealT biggest{0};
+                            for (unsigned ii = 0; ii < group_size; ++ii)
+                            {
+                                RealT const a = abs(x(hom_index++));
+                                if (a > biggest) biggest = a;
+                            }
+                            if (!(h > 0))
+                                return RealT(std::numeric_limits<double>::infinity());
+                            RealT const g = (h + biggest) / (h * h);   // (1 + |y/h|) / |h|
+                            if (g > growth) growth = g;
+                        }
+                        else
+                        {
+                            hom_index += group_size;
+                            if (growth < 1) growth = 1;   // passed through unchanged
+                        }
+                        break;
+                    }
+                    case VariableGroupType::Homogeneous:
+                    {
+                        hom_index += hom_variable_groups_[hom_group_counter++].size();
+                        if (growth < 1) growth = 1;
+                        break;
+                    }
+                    case VariableGroupType::Ungrouped:
+                    {
+                        ++hom_index;
+                        if (growth < 1) growth = 1;
+                        break;
+                    }
+                    default:
+                    {
+                        throw InternalError("unacceptable VariableGroupType in FIFOVariableOrdering");
+                    }
+                }
+            }
+            return growth;
+        }
+
+
+        /**
         \brief Is this point of mine finite, at the given threshold?
 
         The system owns the judgement, because the system is what knows which of its coordinates

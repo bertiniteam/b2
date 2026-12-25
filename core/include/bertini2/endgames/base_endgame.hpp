@@ -601,11 +601,19 @@ public:
 
     An extrapolation is no better than its samples, so they are refined past the final tolerance, by
     `sample_point_refinement_factor`, in the coordinates and relative measure convergence is judged
-    in.  An internal error is magnified by about (size of the user's point) / (size of the internal
-    representative) on its way there, so the tolerance is divided by that ratio where it exceeds 1.
+    in: the user's point to within `tol * max(1, its size)`.  Newton measures its steps in the
+    internal coordinates, and an internal error grows or shrinks on its way to the user's by
+    System::DehomogenizationErrorGrowth, so the tolerance is converted by it, in both directions.
 
-    A fixed-precision tracker cannot add digits to reach a tolerance.  There the tolerance is tightened
-    only if the working precision resolves it with the same factor to spare that
+    Do not convert in one direction only.  Where the internal coordinates are larger than the
+    user's, as on a patch that is nearly degenerate at the root, an absolute internal tolerance asks
+    for digits of the scaling along the projective ray, which the user never receives and double
+    precision cannot always give: one path of x^2 + 1 in 300 failed so (b2#605).  And the growth is
+    taken group by group, never as a ratio of whole-point sizes, which would let one group's large
+    internal coordinates loosen the tolerance of another.
+
+    A fixed-precision tracker cannot add digits to reach a tolerance.  There a tolerance tighter
+    than `tol` is used only if the working precision resolves it with the same factor to spare that
     `sample_point_refinement_factor` keeps between the samples and the endpoint.  The convergence test
     does not relax with it.
     */
@@ -615,22 +623,24 @@ public:
         using std::max;
         NumErrorT const tol = this->FinalTolerance() * this->EndgameSettings().sample_point_refinement_factor;
 
-        auto const user_size = this->GetSystem().InfinityNormOfDehomogenized(sample);
-        if (BeyondSecurityMaxNorm(user_size))
+        if (BeyondSecurityMaxNorm(this->GetSystem().InfinityNormOfDehomogenized(sample)))
             return tol;   // on its way to infinity; judged in the internal coordinates
 
-        auto const internal_size = static_cast<NumErrorT>(sample.template lpNorm<Eigen::Infinity>());
-        NumErrorT const magnification = max(NumErrorT(1), static_cast<NumErrorT>(user_size)) / internal_size;
-        if (!(magnification > 1))
+        // the size MeasureConvergence divides by
+        auto const user_size = static_cast<NumErrorT>(this->GetSystem().DehomogenizePoint(sample).template lpNorm<Eigen::Infinity>());
+        auto const growth = static_cast<NumErrorT>(this->GetSystem().DehomogenizationErrorGrowth(sample));
+        NumErrorT const converted = tol * max(NumErrorT(1), user_size) / growth;
+        if (!(converted > 0) || !std::isfinite(static_cast<double>(converted)))
             return tol;
+        if (!(converted < tol))
+            return converted;
 
-        NumErrorT const tightened = tol / magnification;
         if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
-            return tightened;   // asks for more precision when it needs it
+            return converted;   // asks for more precision when it needs it
         else
         {
             auto const epsilon = static_cast<NumErrorT>(Eigen::NumTraits<ComplexT>::epsilon());
-            return tightened * this->EndgameSettings().sample_point_refinement_factor > epsilon ? tightened : tol;
+            return converted * this->EndgameSettings().sample_point_refinement_factor > epsilon ? converted : tol;
         }
     }
 
