@@ -454,8 +454,8 @@ namespace bertini {
     }
 
     /**
-    \brief The largest precision among the items of a sequence (of numbers, or of Eigen objects, each
-    of which has the precision of its first entry); 0 for an empty sequence.
+    \brief The largest precision among the entries of a sequence of numbers, or of Eigen objects (every
+    entry of every item); 0 for an empty sequence, and an empty item adds nothing.
 
     \param items the sequence to look at
     */
@@ -465,7 +465,15 @@ namespace bertini {
         using bertini::Precision;
         unsigned largest = 0;
         for (auto const& item : items)
-            largest = std::max(largest, static_cast<unsigned>(Precision(item)));
+        {
+            if constexpr (std::is_base_of<Eigen::EigenBase<T>, T>::value)
+            {
+                if (item.size() > 0)
+                    largest = std::max(largest, MaxPrecision(item));
+            }
+            else
+                largest = std::max(largest, static_cast<unsigned>(Precision(item)));
+        }
         return largest;
     }
 

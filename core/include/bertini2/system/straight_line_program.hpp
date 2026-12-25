@@ -1174,7 +1174,10 @@ namespace bertini {
             slot = time;
             // assigning an mp value adopts the SOURCE's precision, so a lower-precision time
             // would otherwise leave one slot out of step with the rest of memory
-            if constexpr (IsVariablePrecision<ComplexT>::value)
+            // (an interval takes the memory's working precision; its box is not rounded)
+            if constexpr (IsInterval<ComplexT>::value)
+                bertini::WorkingPrecision(slot, memory_.precision_);
+            else if constexpr (IsVariablePrecision<ComplexT>::value)
                 bertini::Precision(slot, memory_.precision_);
             memory_.Evaluated<ComplexT>() = false;
         }

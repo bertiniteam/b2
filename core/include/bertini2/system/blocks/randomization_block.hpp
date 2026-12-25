@@ -454,7 +454,6 @@ public:
         result.setZero();
     }
 
-private:
 public:
     /// Materialize the working coefficients at the precision of the point being evaluated.
     /// Every evaluable type self-aligns this way (blend_block established the pattern), so no

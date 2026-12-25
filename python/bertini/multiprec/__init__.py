@@ -61,38 +61,63 @@ __all__ = dir(_pybmp)
 _native_at_precision = _pybmp.at_precision
 
 
-def _mp_array(value, asked_by):
-    """``value`` as a real_mp or complex_mp, or a numpy array of either; a TypeError otherwise."""
+_DOUBLE_DIGITS = 16   # a double's precision, in digits (bertini.DOUBLE_PRECISION_DIGITS)
+
+
+def _numbers(value, asked_by):
+    """``value`` as a number or a numpy array of numbers, multiprecision or double; a TypeError
+    otherwise.  A list or tuple becomes an array."""
     import numpy as np
-    if isinstance(value, (real_mp, complex_mp)):
+    if isinstance(value, (real_mp, complex_mp, float, complex)) and not isinstance(value, bool):
+        return value
+    if isinstance(value, (np.floating, np.complexfloating)):
         return value
     if isinstance(value, (list, tuple)):
         value = np.array(value)
-    if isinstance(value, np.ndarray) and value.dtype in (np.dtype(real_mp), np.dtype(complex_mp)):
+    if isinstance(value, np.ndarray) and (value.dtype in (np.dtype(real_mp), np.dtype(complex_mp))
+                                          or value.dtype.kind in 'fc'):
         return value
-    raise TypeError(f"{asked_by} takes a real_mp or complex_mp, or an array of them, not {type(value).__name__}")
+    raise TypeError(f"{asked_by} takes a number, or an array of numbers (multiprecision or double), "
+                    f"not {type(value).__name__}")
+
+
+def _is_double(value):
+    import numpy as np
+    if isinstance(value, np.ndarray):
+        return value.dtype.kind in 'fc'
+    return isinstance(value, (float, complex, np.floating, np.complexfloating))
+
+
+def _refuse_for_double(digits):
+    if digits != _DOUBLE_DIGITS:
+        raise ValueError(f"a double has the precision of a double, {_DOUBLE_DIGITS} digits, "
+                         f"and cannot be given {digits}")
 
 
 def at_precision(x, digits):
-    """A copy of a multiprecision number, or of an array of them, with every entry rounded to
-    ``digits``; ``x`` is left as it is.
+    """A copy of a number, or of an array of them, with every entry rounded to ``digits``; ``x`` is
+    left as it is.
 
-    Rounding to more digits adds none that are correct: the new ones are zeros.
+    Rounding to more digits adds none that are correct: the new ones are zeros.  A double has one
+    precision, 16 digits, and is copied as it is; asking it for another raises ValueError.
 
     Parameters
     ----------
-    x : real_mp, complex_mp, or an array (or list) of either
+    x : real_mp, complex_mp, a double, or an array (or list) of any of these
         The number or numbers.
     digits : int
         The precision of the copy, in decimal digits.
 
     Returns
     -------
-    real_mp, complex_mp, or numpy.ndarray
+    a number, or numpy.ndarray
         The copy, of the type and shape of ``x`` (a list gives an array).
     """
     import numpy as np
-    x = _mp_array(x, "at_precision")
+    x = _numbers(x, "at_precision")
+    if _is_double(x):
+        _refuse_for_double(digits)
+        return x.copy() if isinstance(x, np.ndarray) else x
     if not isinstance(x, np.ndarray):
         copy = type(x)(x)
         copy.precision = digits
@@ -114,17 +139,17 @@ def at_precision(x, digits):
 
 
 def max_precision(x):
-    """The largest precision among multiprecision numbers, in digits: of a number, of every entry
-    of an array, or of every entry of every item of a list (such as a solve's solutions, which can
-    come back at different precisions; empty items are skipped).
+    """The largest precision among numbers, in digits: of a number, of every entry of an array, or
+    of every entry of every item of a list (such as a solve's solutions, which can come back at
+    different precisions; empty items are skipped).  A double's is 16.
 
     With :func:`precision`, it makes numbers alike without losing digits:
     ``bertini.precision(points, bertini.max_precision(points))``.
 
     Parameters
     ----------
-    x : real_mp, complex_mp, an array of either, or a list or tuple of any of these
-        The numbers.
+    x : a number, an array of numbers, or a list or tuple of any of these
+        The numbers, multiprecision or double.
 
     Returns
     -------
@@ -137,31 +162,35 @@ def max_precision(x):
         If there is no number to read a precision from.
     """
     import numpy as np
-    if isinstance(x, (list, tuple)):
-        found = [max_precision(item) for item in x if not (isinstance(item, np.ndarray) and item.size == 0)
-                 and not (isinstance(item, (list, tuple)) and len(item) == 0)]
+    if isinstance(x, (list, tuple)) and any(isinstance(item, (list, tuple, np.ndarray)) for item in x):
+        found = [max_precision(item) for item in x
+                 if not (isinstance(item, (list, tuple, np.ndarray)) and len(item) == 0)]
         if not found:
             raise ValueError("there is no number here to read a precision from")
         return max(found)
-    value = _mp_array(x, "max_precision")
+    value = _numbers(x, "max_precision")
+    if isinstance(value, np.ndarray) and value.size == 0:
+        raise ValueError("there is no number here to read a precision from")
+    if _is_double(value):
+        return _DOUBLE_DIGITS
     if not isinstance(value, np.ndarray):
         return value.precision
-    if value.size == 0:
-        raise ValueError("there is no number here to read a precision from")
     return max(e.precision for e in value.flat)
 
 
 def precision(x, digits=None):
-    """The precision of a multiprecision number or of an array of them, or set it in place.
+    """The precision of a number or of an array of numbers, or set it in place.
 
     ``precision(x)`` reads it, in digits; for an array, that of its first entry.
     ``precision(x, digits)`` rounds ``x`` itself, every entry, to ``digits`` and returns None, as
-    ``x.precision = digits`` does for a number.  For a rounded copy, use :func:`at_precision`.
+    ``x.precision = digits`` does for a number.  For a rounded copy, use :func:`at_precision`.  A
+    double's precision is 16 and cannot be set to another.
 
     Parameters
     ----------
-    x : real_mp, complex_mp, or a numpy array (or list) of either
-        The number or numbers.  A list is read, or set entry by entry.
+    x : real_mp, complex_mp, a double, or a numpy array (or list) of any of these
+        The number or numbers.  A list is changed item by item: an array in it in place, a number
+        in it replaced by its rounded copy.
     digits : int, optional
         The precision to set, in decimal digits.  Omit to read the precision.
 
@@ -173,22 +202,31 @@ def precision(x, digits=None):
     Raises
     ------
     ValueError
-        Reading the precision of an empty array, which has none.
+        Reading the precision of an empty array, which has none; or asking a double for another
+        precision than its own.
     """
     import numpy as np
     if digits is not None and isinstance(x, list):
-        for index, entry in enumerate(x):
-            x[index] = at_precision(entry, digits)
+        for index, item in enumerate(x):
+            if isinstance(item, (list, np.ndarray)):
+                precision(item, digits)
+            else:
+                x[index] = at_precision(item, digits)
         return None
-    value = _mp_array(x, "precision")
+    value = _numbers(x, "precision")
+    if isinstance(value, np.ndarray) and digits is None and value.size == 0:
+        raise ValueError("an empty array has no precision")
+    if _is_double(value):
+        if digits is None:
+            return _DOUBLE_DIGITS
+        _refuse_for_double(digits)
+        return None
     if not isinstance(value, np.ndarray):
         if digits is None:
             return value.precision
         value.precision = digits
         return None
     if digits is None:
-        if value.size == 0:
-            raise ValueError("an empty array has no precision")
         return value.flat[0].precision
     if value is not x:
         raise TypeError("precision(x, digits) changes x in place, so x must be a numpy array or a list, not a tuple")

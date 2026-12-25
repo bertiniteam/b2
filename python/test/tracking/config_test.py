@@ -519,6 +519,24 @@ def test_a_solver_built_at_a_precision_leaves_the_default_alone(mptype):
         assert all(b.precision(p) == 70 for p in solver.finite_solutions())
 
 
+@pytest.mark.parametrize("mptype", ["multiple", "adaptive"])
+def test_a_homotopy_solver_built_at_a_precision_starts_from_points_at_it(mptype):
+    # start points given as floats are made at the solver's precision, not the default's: a fixed
+    # multiple-precision tracker refused to start from them once precision= stopped setting the
+    # default (#119)
+    import bertini as b
+    from bertini import nag_algorithm as na
+    b.default_precision(30)
+    x = b.Variable('x')
+    target = b.System(); target.add_function(x * x - 2); target.add_variable_group(b.VariableGroup([x]))
+    start = b.System(); start.add_function(x * x - 1); start.add_variable_group(b.VariableGroup([x]))
+    solver = na.HomotopySolver(na.straight_line_homotopy(target, start), [[1.0], [-1.0]],
+                               mptype=mptype, precision=70)
+    solver.solve()
+    assert b.default_precision() == 30
+    assert len(solver.finite_solutions()) == 2
+
+
 @pytest.mark.parametrize("default", [20, 30, 70])
 def test_a_solution_comes_back_at_the_precision_of_its_endpoint(default):
     # in user coordinates as in internal ones, whatever the default precision (#656): they used to

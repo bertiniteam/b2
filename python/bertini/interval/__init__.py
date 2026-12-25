@@ -321,7 +321,10 @@ def _set_in_place(x, digits, copy_at, attribute, asked_by):
     """Give ``x`` itself, every entry, ``digits``: the in-place form of ``copy_at``."""
     if isinstance(x, list):
         for index, entry in enumerate(x):
-            x[index] = copy_at(_intervals(entry, asked_by), digits)
+            if isinstance(entry, (list, _np.ndarray)):
+                _set_in_place(entry, digits, copy_at, attribute, asked_by)
+            else:
+                x[index] = copy_at(_intervals(entry, asked_by), digits)
         return None
     value = _intervals(x, asked_by)
     if not isinstance(value, _np.ndarray):
@@ -432,7 +435,8 @@ def max_precision(x):
         If there is no interval to read a precision from.
     """
     if isinstance(x, (list, tuple)) and any(isinstance(item, (list, tuple, _np.ndarray)) for item in x):
-        found = [max_precision(item) for item in x if _is_interval(item) or len(item) > 0]
+        found = [max_precision(item) for item in x
+                 if not (isinstance(item, (list, tuple, _np.ndarray)) and len(item) == 0)]
         if not found:
             raise ValueError("there is no interval here to read a precision from")
         return max(found)

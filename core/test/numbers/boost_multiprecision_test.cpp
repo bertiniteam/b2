@@ -127,7 +127,25 @@ namespace utf = boost::unit_test;
 
 
 
-BOOST_AUTO_TEST_SUITE(boost_multiprecision)
+// These tests set real_mp's thread precision alone, to see what Boost does; this gives complex_mp's,
+// and real_mp's, back as the suite found them, so that the two agree again for whatever runs next
+// in the process (b2's ThreadPrecision() asserts that they do).
+struct RestoreBothThreadPrecisions
+{
+    RestoreBothThreadPrecisions()
+        : real_digits(real_mp::thread_default_precision()),
+          complex_digits(boost::multiprecision::mpc_complex::thread_default_precision())
+    {}
+    ~RestoreBothThreadPrecisions()
+    {
+        real_mp::thread_default_precision(real_digits);
+        boost::multiprecision::mpc_complex::thread_default_precision(complex_digits);
+    }
+    unsigned real_digits;
+    unsigned complex_digits;
+};
+
+BOOST_AUTO_TEST_SUITE(boost_multiprecision, * boost::unit_test::fixture<RestoreBothThreadPrecisions>())
 
 BOOST_AUTO_TEST_CASE(precision_complex_rational_add)
 {

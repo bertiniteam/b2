@@ -574,6 +574,8 @@ namespace bertini{
             {
                 precision_ = p;
                 StorePrecisionInConfig();
+                // the predictor and corrector check their temporaries against the thread's precision
+                const ScopedThreadPrecision at_p(p);
                 RoundStateToPrecision();
             }
 

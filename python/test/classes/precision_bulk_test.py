@@ -116,3 +116,24 @@ def test_max_precision_makes_a_solves_mixed_precision_solutions_alike():
     assert all(e.precision == 70 for p in points for e in p)
     with pytest.raises(ValueError):
         pb.max_precision([])
+
+
+def test_a_double_has_one_precision():
+    # a double solve's points are doubles: they read 16, and keep it (#119)
+    points = [np.array([1.5 + 2j, 0.5]), np.array([3.0, 4.0])]
+    assert pb.precision(points[0]) == 16 and pb.max_precision(points) == 16
+    assert pb.precision(1.5) == 16
+    pb.precision(points, 16)
+    assert pb.at_precision(points[1], 16) is not points[1]
+    with pytest.raises(ValueError):
+        pb.precision(points, 30)
+    with pytest.raises(ValueError):
+        pb.at_precision(1.5, 30)
+
+
+def test_a_list_of_arrays_is_changed_in_place_not_replaced():
+    a = np.array([real_mp('1'), real_mp('2')])
+    values = [a, real_mp('3')]
+    pb.precision(values, 45)
+    assert values[0] is a and all(e.precision == 45 for e in a)
+    assert values[1].precision == 45

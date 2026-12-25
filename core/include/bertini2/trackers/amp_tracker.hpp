@@ -1520,8 +1520,13 @@ namespace bertini{
             */
             void Precision(unsigned new_precision) const
             {
-                if (new_precision==current_precision_) // no op
+                if (new_precision==current_precision_)
+                {
+                    // nothing to convert, but the thread's precision may have moved since (a track
+                    // puts the caller's back when it ends)
+                    ThreadPrecision(new_precision);
                     return;
+                }
 
 
                 NotifyObservers(PrecisionChanged<EmitterType>(*this,current_precision_,new_precision));

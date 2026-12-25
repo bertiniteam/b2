@@ -43,7 +43,6 @@
 #include <random>
 #include <set>
 #include <typeindex>
-#include "test/utility/scoped_precision.hpp"
 #include "test/utility/scratch_dir.hpp"
 
 // This file's helpers and tests, in a namespace of their own so that test files can share a
@@ -487,7 +486,7 @@ BOOST_AUTO_TEST_CASE(mhom_homotopy_block_matches_function_tree)
     }
 
     // mpfr at 80 digits, for this test only
-    bertini::test::ScopedDefaultPrecision at_80_digits(80);
+    bertini::ScopedDefaultPrecision at_80_digits(80);
     for (int trial = 0; trial < 5; ++trial)
     {
         Vec<complex_mp> p = RandomOfUnits<complex_mp>(static_cast<unsigned int>(n));

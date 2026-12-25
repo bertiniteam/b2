@@ -923,6 +923,11 @@ def HomotopySolver(homotopy, start_points, target=None, *, mptype='adaptive', pr
             "    nag_algorithm.HomotopySolver(homotopy, start_solver.all_solutions(), target)"
             .format(type(start_points).__name__))
     points = _coerce_start_points(start_points)
+    if digits is not None:
+        # the start points at the solver's precision: converted above at the default precision, and
+        # a fixed multiple-precision tracker starts only from points at its own (#119)
+        from bertini.multiprec import at_precision as _at_precision
+        points = [_at_precision(p, digits) if len(p) else p for p in points]
     # Validate the shapes HERE, at the Python boundary.  The native tracker checks them too, but
     # it throws from inside the tracking loop (possibly on a worker thread), where the exception
     # cannot propagate: the process aborts with no traceback, taking every computation in flight

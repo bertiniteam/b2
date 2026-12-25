@@ -38,6 +38,7 @@
 #include <boost/serialization/split_member.hpp>
 
 #include <string>
+#include <exception>
 #include <assert.h>
 
 
@@ -156,11 +157,11 @@ using bmp::backends::mpc_complex_backend;
     {
     public:
         /// \brief Save this thread's precision, to be restored on scope exit; the scope may change it freely.
-        ScopedThreadPrecision() : saved_(ThreadPrecision()), working_(0) {}
+        ScopedThreadPrecision() : saved_(ThreadPrecision()), working_(0), exceptions_(std::uncaught_exceptions()) {}
 
         /// \brief Save this thread's precision and set it to \p digits for the scope.
         /// \param digits the precision to work at, in digits.
-        explicit ScopedThreadPrecision(unsigned digits) : saved_(ThreadPrecision()), working_(digits)
+        explicit ScopedThreadPrecision(unsigned digits) : saved_(ThreadPrecision()), working_(digits), exceptions_(std::uncaught_exceptions())
         {
             if (saved_ != digits)
                 ThreadPrecision(digits);
@@ -168,7 +169,8 @@ using bmp::backends::mpc_complex_backend;
 
         ~ScopedThreadPrecision()
         {
-            assert((working_ == 0 || ThreadPrecision() == working_)
+            // not checked while an exception leaves the scope: whatever was mid-way is abandoned
+            assert((working_ == 0 || std::uncaught_exceptions() > exceptions_ || ThreadPrecision() == working_)
                 && "the thread's precision was changed inside a ScopedThreadPrecision and not put back");
             if (saved_ != 0 && ThreadPrecision() != saved_)
                 ThreadPrecision(saved_);
@@ -180,6 +182,7 @@ using bmp::backends::mpc_complex_backend;
     private:
         unsigned saved_;    ///< The thread's precision on entry, restored on scope exit.
         unsigned working_;  ///< The precision the scope works at; 0 for a guard that only restores.
+        int exceptions_;    ///< Exceptions in flight on entry: more on exit means the scope is being unwound.
     };
 
     /**
@@ -196,18 +199,19 @@ using bmp::backends::mpc_complex_backend;
     {
     public:
         /// \brief Save the default precisions, to be restored on scope exit; the scope may change them freely.
-        ScopedDefaultPrecision() : saved_default_(DefaultPrecision()), saved_thread_(ThreadPrecision()), working_(0) {}
+        ScopedDefaultPrecision() : saved_default_(DefaultPrecision()), saved_thread_(ThreadPrecision()), working_(0), exceptions_(std::uncaught_exceptions()) {}
 
         /// \brief Save the default precisions and set both to \p digits for the scope.
         /// \param digits the precision to work at, in digits.
-        explicit ScopedDefaultPrecision(unsigned digits) : saved_default_(DefaultPrecision()), saved_thread_(ThreadPrecision()), working_(digits)
+        explicit ScopedDefaultPrecision(unsigned digits) : saved_default_(DefaultPrecision()), saved_thread_(ThreadPrecision()), working_(digits), exceptions_(std::uncaught_exceptions())
         {
             DefaultPrecision(digits);
         }
 
         ~ScopedDefaultPrecision()
         {
-            assert((working_ == 0 || (DefaultPrecision() == working_ && ThreadPrecision() == working_))
+            // not checked while an exception leaves the scope: whatever was mid-way is abandoned
+            assert((working_ == 0 || std::uncaught_exceptions() > exceptions_ || (DefaultPrecision() == working_ && ThreadPrecision() == working_))
                 && "the default precision was changed inside a ScopedDefaultPrecision and not put back");
             real_mp::default_precision(saved_default_);
             complex_mp::default_precision(saved_default_);
@@ -222,6 +226,7 @@ using bmp::backends::mpc_complex_backend;
         unsigned saved_default_;  ///< The global default on entry, restored on scope exit.
         unsigned saved_thread_;   ///< This thread's precision on entry, restored on scope exit.
         unsigned working_;        ///< The precision the scope works at; 0 for a guard that only restores.
+        int exceptions_;          ///< Exceptions in flight on entry: more on exit means the scope is being unwound.
     };
 
     /**
