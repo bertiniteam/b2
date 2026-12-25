@@ -263,11 +263,28 @@ namespace bertini{
             ////////////////
 
             /**
-            \brief Increment and reset counters after a successful TrackerIteration()
+            \brief Increment and reset counters after a successful TrackerIteration(), and grow the stepsize.
+
+            After `consecutive_successful_steps_before_stepsize_increase` successful steps in a row the
+            stepsize is multiplied by `step_size_success_factor`, up to `max_step_size`, as in the
+            adaptive tracker.  Without it a fixed-precision path only ever shrank its step: every failure
+            halved it for the rest of the path, and a path with a dozen early failures crawled the rest
+            of the way in steps of 1e-5 and ran out of steps (b2#605).
             */
             void OnStepSuccess() const override
             {
+                using std::min;
                 Base::IncrementBaseCountersSuccess();
+
+                if (++this->num_successful_steps_since_stepsize_increase_ >= Get<Stepping>().consecutive_successful_steps_before_stepsize_increase)
+                {
+                    RealT const dilated = RealT(Get<Stepping>().step_size_success_factor)*this->current_stepsize_;
+                    RealT const grown = min(dilated, RealT(Get<Stepping>().max_step_size));
+                    if (grown > this->current_stepsize_)
+                        this->SetStepSize(grown);
+                    this->num_successful_steps_since_stepsize_increase_ = 0;
+                }
+
                 this->NotifyObservers(SuccessfulStep<EmitterType >(*this));
             }
 

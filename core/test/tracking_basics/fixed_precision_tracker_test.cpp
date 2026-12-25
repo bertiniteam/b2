@@ -20,6 +20,7 @@
 // additional terms in the b2/licenses/ directory.
 
 #include <boost/test/unit_test.hpp>
+#include <algorithm>
 #include "bertini2/system/start_systems.hpp"
 #include "bertini2/trackers/fixed_precision_tracker.hpp"
 #include "bertini2/trackers/observers.hpp"
@@ -635,6 +636,70 @@ BOOST_AUTO_TEST_CASE(a_fixed_precision_track_ends_exactly_at_its_end_time)
     using namespace bertini::tracking;
     CheckTrackInSevenths<DoublePrecisionTracker, complex_dbl>();
     CheckTrackInSevenths<MultiplePrecisionTracker, mpfr>();
+}
+
+
+// Tracks y = t from t = 1 to 0 with a first step of 1/1024 and max_step_size 1/10, and returns the
+// time after each step.
+template<typename TrackerT, typename ComplexT>
+std::vector<double> StepTimesFromAFirstStepOf1Over1024()
+{
+    using namespace bertini::tracking;
+
+    Var y = Variable::Make("y");
+    Var t = Variable::Make("t");
+    System sys;
+    sys.AddFunction(y - t);
+    sys.AddPathVariable(t);
+    sys.AddVariableGroup(VariableGroup{y});
+
+    TrackerT tracker(sys);
+    SteppingConfig stepping;
+    stepping.initial_step_size = bertini::mpq_rational(1, 1024);
+    stepping.max_step_size = bertini::mpq_rational(1, 10);
+    tracker.Setup(Predictor::RKF45, 1e-5, 1e5, stepping, NewtonConfig());
+
+    StepTimeRecorder<TrackerT> recorder;
+    tracker.AddObserver(recorder);
+    Vec<ComplexT> start(1), end_point;
+    start << ComplexT(1);
+    auto const code = tracker.TrackPath(end_point, ComplexT(1), ComplexT(0), start);
+    tracker.RemoveObserver(recorder);
+    BOOST_CHECK(code == bertini::SuccessCode::Success);
+    return recorder.times;
+}
+
+// b2#605: the fixed-precision trackers never grew their step.  A step halved by a failure stayed
+// halved for the rest of the path, and a path of x^2 + 1 that failed a dozen early steps crawled on
+// in steps of 6e-6 until it ran out of steps.  After consecutive_successful_steps_before_stepsize_increase
+// (5) successes in a row the step is multiplied by step_size_success_factor (2), up to max_step_size.
+// Without that this track takes 1024 steps.
+BOOST_AUTO_TEST_CASE(a_fixed_precision_tracker_grows_its_step_after_successes)
+{
+    DefaultPrecision(30);
+    using namespace bertini::tracking;
+
+    auto const in_double = StepTimesFromAFirstStepOf1Over1024<DoublePrecisionTracker, complex_dbl>();
+    auto const in_multiple = StepTimesFromAFirstStepOf1Over1024<MultiplePrecisionTracker, mpfr>();
+    for (auto const& times : {in_double, in_multiple})
+    {
+        BOOST_REQUIRE_GE(times.size(), 11u);
+        BOOST_CHECK_LT(times.size(), 50u);
+
+        std::vector<double> steps;
+        double previous = 1;
+        for (double time : times) { steps.push_back(previous - time); previous = time; }
+
+        // five steps at the first size, then five at twice it
+        for (unsigned ii = 0; ii < 5; ++ii)
+            BOOST_CHECK_CLOSE(steps[ii], 1. / 1024, 1e-9);
+        for (unsigned ii = 5; ii < 10; ++ii)
+            BOOST_CHECK_CLOSE(steps[ii], 2. / 1024, 1e-9);
+
+        // and never past the largest allowed
+        double const largest = *std::max_element(steps.begin(), steps.end());
+        BOOST_CHECK_CLOSE(largest, 0.1, 1e-9);
+    }
 }
 
 
