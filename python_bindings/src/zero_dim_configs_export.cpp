@@ -76,8 +76,9 @@ namespace bertini{
 
             class_<PostProcessingConfig>("PostProcessingConfig", init<>())
             .def_readwrite("real_threshold", &PostProcessingConfig::real_threshold,
-                "Bertini 1's ImagThreshold. A (dehomogenized) endpoint is classified real if the "
-                "infinity norm of its coordinates' imaginary parts is below this. Default 1e-8.")
+                "Bertini 1's ImagThreshold, made relative. A (dehomogenized) endpoint is classified real if the "
+                "infinity norm of its coordinates' imaginary parts is at most this times max(1, size of the endpoint), "
+                "the measure its accuracy is judged in. Default 1e-8.")
             .def_readwrite("endpoint_finite_threshold", &PostProcessingConfig::endpoint_finite_threshold,
                 "Bertini 1's EndpointFiniteThreshold. An endpoint is classified at infinity if the "
                 "infinity norm of its dehomogenized coordinates exceeds this value. Default 1e5.")

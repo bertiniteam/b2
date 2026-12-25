@@ -331,7 +331,7 @@ namespace bertini{
             .def("is_real",
                 +[](SystemBaseT const& self, Vec<complex_dbl> const& x, double threshold) { return self.IsReal(x, threshold); },
                 (arg("self"), arg("point"), arg("threshold")),
-                "Is this point of mine real, at the given threshold?  The largest imaginary part among the coordinates that are not auxiliary, in dehomogenized (user) coordinates -- so a point whose only complex coordinate is an auxiliary one is real.")
+                "Is this point of mine real, at the given threshold?  The largest imaginary part among the coordinates that are not auxiliary, in dehomogenized (user) coordinates, is compared with threshold * max(1, the largest magnitude among them): the threshold is relative to the size of the point, as accuracy is.  A point whose only complex coordinate is an auxiliary one is real.")
             .def("is_real",
                 +[](SystemBaseT const& self, Vec<mpfr> const& x, double threshold) { return self.IsReal(x, threshold); },
                 (arg("self"), arg("point"), arg("threshold")),

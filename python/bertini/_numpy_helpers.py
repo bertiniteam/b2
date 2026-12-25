@@ -26,7 +26,7 @@ element-wise.
 
     bertini.real(pt)       # real parts, as real_mp
     bertini.abs(pt)        # magnitudes, as real_mp
-    bertini.is_real(pt)    # is every coordinate real (imag within tol)?
+    bertini.is_real(pt)    # is every coordinate real (imag within tol, relative to the size)?
 
 They also paper over the one true numpy limitation for user dtypes: the ndarray
 ``.real`` / ``.imag`` attributes return silently wrong values on complex_mp arrays
@@ -181,8 +181,15 @@ def round(x, decimals=0):
     return _elementwise(lambda v: _round_scalar(v, decimals), x)
 
 
-def is_real(point, tol=1e-10):
-    """Is every coordinate of ``point`` real -- i.e. is each ``|imag| < tol``?  Returns a bool.
+def is_real(point, tol=1e-8):
+    """Is ``point`` real, to the relative tolerance ``tol``?  Returns a bool.
+
+    Real when every ``|imag|`` is at most ``tol * max(1, size)``, the size being the largest
+    ``|coordinate|``: the measure a solve judges an endpoint's accuracy in, and the one its
+    ``is_real`` metadata uses with ``PostProcessingConfig.real_threshold`` (whose default, 1e-8,
+    is this one's).  A real root of size S comes back with imaginary parts of about its relative
+    accuracy times S, so an absolute tolerance would call a large enough real root complex
+    (ADR-0107).  At size up to 1 the tolerance is absolute.
 
     The one-liner behind the notebook's real-solution filter::
 
@@ -191,10 +198,17 @@ def is_real(point, tol=1e-10):
     if _is_mp_array(point) and point.ndim == 1:
         if point.dtype == _np.dtype(_real_mp):
             return True
-        # mp-vs-float tolerance orderings are exact and native
-        return bool(_np.all(_np.abs(_mp.imag(point)) < tol))
-    flat = _np.asarray(point, dtype=object).reshape(-1)
-    return all(float(_abs_scalar(_imag_scalar(c))) < tol for c in flat)
+        imaginary_parts, sizes = _np.abs(_mp.imag(point)), _np.abs(point)
+    else:
+        flat = _np.asarray(point, dtype=object).reshape(-1)
+        imaginary_parts = [_abs_scalar(_imag_scalar(c)) for c in flat]
+        sizes = [_abs_scalar(c) for c in flat]
+    size = _builtins.max([1, *sizes])
+    if isinstance(size, _real_mp) and not isinstance(tol, _real_mp):
+        tol = _real_mp(tol)     # a real_mp does not multiply with a float
+    bound = tol * size
+    # mp-vs-float orderings are exact and native
+    return _builtins.all(i <= bound for i in imaginary_parts)
 
 
 def sum(x):

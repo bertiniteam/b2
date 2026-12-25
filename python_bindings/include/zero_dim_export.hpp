@@ -243,7 +243,7 @@ void ExposePathMetaData(std::string const& class_name){
         "are each their own representative (True).")
     .def_readwrite("is_real",&MDT::is_real,
         "Whether the (dehomogenized) endpoint is real, i.e. the infinity norm of its coordinates' "
-        "imaginary parts is below PostProcessingConfig.real_threshold. Only meaningful for finite, "
+        "imaginary parts is at most PostProcessingConfig.real_threshold times max(1, size of the endpoint). Only meaningful for finite, "
         "successful endpoints.")
     .def_readwrite("is_finite",&MDT::is_finite,
         "Whether the endpoint is finite (not at infinity): the infinity norm of its dehomogenized "

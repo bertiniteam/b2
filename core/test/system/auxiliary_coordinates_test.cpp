@@ -152,6 +152,43 @@ BOOST_AUTO_TEST_CASE(realness_is_judged_over_the_same_coordinates_as_finiteness)
 }
 
 
+BOOST_AUTO_TEST_CASE(realness_is_relative_to_the_size_of_the_point)
+{
+    // b2#637: a real root of size 2e7 whose imaginary part is 6.6e-16 of its size, as a solve
+    // returns it, was called complex by an absolute threshold of 1e-8
+    auto sys = TwoGroups();
+    BOOST_CHECK(sys.IsReal(Point(complex_dbl(2e7, 1.3e-8), 1.0), 1e-8));
+    BOOST_CHECK(!sys.IsReal(Point(complex_dbl(2e7, 1.0), 1.0), 1e-8));   // 5e-8 of its size
+    // the size is the largest coordinate, whichever carries the imaginary part
+    BOOST_CHECK(sys.IsReal(Point(complex_dbl(1.0, 1e-2), 2e7), 1e-8));
+    // and up to size 1 the threshold is absolute, as before
+    BOOST_CHECK(sys.IsReal(Point(complex_dbl(0.5, 5e-9), 0.1), 1e-8));
+    BOOST_CHECK(!sys.IsReal(Point(complex_dbl(0.5, 2e-8), 0.1), 1e-8));
+}
+
+
+BOOST_AUTO_TEST_CASE(an_auxiliary_coordinate_does_not_count_toward_the_size)
+{
+    // otherwise an ungoverned coordinate of size 1e12 would excuse any imaginary part up to 1e4
+    auto sys = TwoGroups();
+    BOOST_CHECK(sys.IsReal(Point(complex_dbl(1.0, 1e-2), 1e12), 1e-8));
+    sys.SetAuxiliaryVariableGroups({1});
+    BOOST_CHECK(!sys.IsReal(Point(complex_dbl(1.0, 1e-2), 1e12), 1e-8));
+}
+
+
+BOOST_AUTO_TEST_CASE(realness_is_relative_in_multiple_precision_too)
+{
+    auto sys = TwoGroups();
+    Vec<complex_mp> p(2);
+    p(0) = complex_mp("2e7", "1.3e-8");
+    p(1) = complex_mp(1);
+    BOOST_CHECK(sys.IsReal(p, 1e-8));
+    p(0) = complex_mp("2e7", "1");
+    BOOST_CHECK(!sys.IsReal(p, 1e-8));
+}
+
+
 BOOST_AUTO_TEST_CASE(auxiliary_coordinates_survive_homogenization_and_patching)
 {
     // the indices are into a point in USER coordinates, so adding a homogenizing variable per
