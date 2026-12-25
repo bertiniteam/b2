@@ -63,7 +63,7 @@ import numpy as np
 
 import bertini
 import bertini.nag_algorithm
-from bertini import ZeroDimSolver, SolutionPathCollector
+from bertini import ZeroDimSolver
 
 _OUT = os.path.dirname(os.path.abspath(__file__))
 
@@ -108,7 +108,7 @@ def noon_system(n, c=None):
     x = [bertini.Variable('x' + str(i)) for i in range(n)]
     sys_ = bertini.System()
     sys_.add_variable_group(bertini.VariableGroup(x))
-    cc = bertini.coefficient(c)
+    cc = bertini.to_symbolic(c)
     for i in range(n):
         sys_.add_function(x[i] * np.sum([x[j]**2 for j in range(n) if j != i]) - cc * x[i] + 1)
     return sys_
@@ -195,13 +195,13 @@ def kuramoto_system(n, seed=0):
 
     sys_ = bertini.System()
     sys_.add_variable_group(bertini.VariableGroup(s + c))
-    coupling = bertini.coefficient(Fraction(1, n))          # K = 1
+    coupling = bertini.to_symbolic(Fraction(1, n))          # K = 1
     for i in range(n - 1):
         interaction = None
         for j in range(n):
             term = s_all[i] * c_all[j] - c_all[i] * s_all[j]
             interaction = term if interaction is None else interaction + term
-        sys_.add_function(bertini.coefficient(omega[i]) - coupling * interaction)
+        sys_.add_function(bertini.to_symbolic(omega[i]) - coupling * interaction)
     for i in range(n - 1):
         sys_.add_function(s[i]**2 + c[i]**2 - 1)
     return sys_
@@ -265,12 +265,12 @@ def stewart_gough_system(seed=0):
     for ai, bi, Lsq in zip(a, b, leg_sq):
         f = None
         for r in range(3):
-            d = R[r][0] * bertini.coefficient(ai[0]) \
-                + R[r][1] * bertini.coefficient(ai[1]) \
-                + R[r][2] * bertini.coefficient(ai[2]) \
-                + tv[r] - bertini.coefficient(bi[r])
+            d = R[r][0] * bertini.to_symbolic(ai[0]) \
+                + R[r][1] * bertini.to_symbolic(ai[1]) \
+                + R[r][2] * bertini.to_symbolic(ai[2]) \
+                + tv[r] - bertini.to_symbolic(bi[r])
             f = d * d if f is None else f + d * d
-        sys_.add_function(f - bertini.coefficient(Lsq))
+        sys_.add_function(f - bertini.to_symbolic(Lsq))
     sys_.add_function(qv[0]**2 + qv[1]**2 + qv[2]**2 + qv[3]**2 - 1)
     return sys_
 
@@ -308,7 +308,7 @@ def mass_action_system(species, reactions, conserved, seed=0):
     x = {s: bertini.Variable(s) for s in species}
 
     def rational():
-        return bertini.coefficient(Fraction(int(rng.integers(1, 10)), 10))
+        return bertini.to_symbolic(Fraction(int(rng.integers(1, 10)), 10))
 
     # flux of each reaction: k * prod reactant^stoichiometry
     fluxes = []
@@ -405,8 +405,8 @@ def dense_system(num_vars, degree, seed=0):
         for e in monos:
             if sum(e) > degree:
                 continue
-            c = bertini.coefficient(Fraction(int(rng.integers(-9, 10)), 10)) \
-                + bertini.I * bertini.coefficient(Fraction(int(rng.integers(-9, 10)), 10))
+            c = bertini.to_symbolic(Fraction(int(rng.integers(-9, 10)), 10)) \
+                + bertini.I * bertini.to_symbolic(Fraction(int(rng.integers(-9, 10)), 10))
             term = c
             for xi, k in zip(x, e):
                 if k:
@@ -435,33 +435,6 @@ _SYSTEMS = {
 
 
 # --- the engine: one solve, every step ------------------------------------------------------------
-
-class _Camera(SolutionPathCollector):
-    """Streaming meta-observer: compact each finished path to numpy, then drop it.
-
-    ``SolutionPathCollector`` spins up a ``PathDataCollector`` per path on ``PathStarted`` and
-    harvests it on ``PathComplete`` -- capturing EVERY path the solver starts, whatever its
-    outcome.  Left alone it holds all of them to the end; cyclic-7's 1.7M samples as Python lists
-    of boxed complexes would be gigabytes.  So subclass it (the attach/detach dance and its
-    re-entrancy rules are subtle and already correct) and drain ``series`` as it fills: memory
-    stays O(one path).
-
-    The splat deliberately does NOT happen here.  Observers re-acquire the GIL on every event, so
-    any real work in ``Observe`` serialises; compacting is cheap, rendering is not.
-    """
-
-    def __init__(self):
-        super().__init__()
-        self.points = []        # list of (n_k, n_vars+1) complex64, homogeneous
-        self.times = []         # list of (n_k,) complex128
-
-    def Observe(self, event):
-        super().Observe(event)                 # the base does all the tracker attach/detach work
-        while self.series:
-            c = self.series.pop()
-            self.points.append(c.points().astype(np.complex64))
-            self.times.append(c.times())
-
 
 def track(system_name, seed=2, max_step_size=None, mptype='double', endgame='powerseries'):
     """Solve once and keep every accepted step of every path.
@@ -499,18 +472,29 @@ def track(system_name, seed=2, max_step_size=None, mptype='double', endgame='pow
     if max_step_size is not None:
         solver.get_tracker().configure(stepping={'max_step_size': max_step_size})
 
-    cam = _Camera()
-    solver.add_observer(cam)
+    # One collector per path, every path the solver starts, whatever its outcome.  Each finished
+    # path is compacted to numpy and its collector released, so memory holds only the paths in
+    # progress: cyclic-7's 1.7M samples kept as collectors would be gigabytes.  The splat does not
+    # happen here; compacting is cheap, rendering is not.
+    steps = {}              # path index -> ((n_k, n_vars+1) complex64 homogeneous, (n_k,) complex128)
+
+    def keep(path):
+        c = path.observers.steps
+        steps[path.index] = (c.points().astype(np.complex64), c.times())
+
+    solver.observe_paths(solver.observer_types.PathDataCollector, name='steps', on_path_complete=keep)
     t0 = time.perf_counter()
     solver.solve()
     dt = time.perf_counter() - t0
 
-    path_id = np.concatenate([np.full(len(t), i, dtype=np.int32)
-                              for i, t in enumerate(cam.times)])
-    cache = dict(points=np.concatenate(cam.points), times=np.concatenate(cam.times),
+    order = sorted(steps)
+    points = [steps[i][0] for i in order]
+    times = [steps[i][1] for i in order]
+    path_id = np.concatenate([np.full(len(t), i, dtype=np.int32) for i, t in zip(order, times)])
+    cache = dict(points=np.concatenate(points), times=np.concatenate(times),
                  path_id=path_id, system=system_name, label=label, seed=seed,
                  mptype=mptype, endgame=endgame,
-                 max_step_size=str(max_step_size), n_paths=len(cam.times),
+                 max_step_size=str(max_step_size), n_paths=len(order),
                  n_solutions=len(solver.finite_solutions()), seconds=dt)
     print(f'  tracked {cache["n_paths"]} paths, {len(path_id):,} samples, '
           f'{cache["n_solutions"]} finite solutions, {dt:.1f}s')
