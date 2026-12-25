@@ -56,8 +56,10 @@ Run standalone:  python nebula.py
 
 import argparse
 import datetime
+import importlib.metadata
 import os
 import time
+from fractions import Fraction
 
 import numpy as np
 
@@ -156,7 +158,38 @@ def katsura_system(n):
     return sys_
 
 
-def kuramoto_system(n, seed=0):
+def kuramoto_frequencies(n, seed=0, spread=Fraction(1, 10)):
+    """``n`` distinct natural frequencies summing to zero, exact, no larger than ``spread``.
+
+    Drawn from the grid of hundredths in ``[-spread, spread]`` without replacement; the last one is
+    ``-sum`` of the others, and the draw is repeated until all ``n`` are distinct and inside the
+    range.  Repeated frequencies are not generic: two oscillators with the same frequency can be
+    swapped, and the system then has fewer equilibria than the model's count.
+
+    Parameters
+    ----------
+    n : int
+        The number of oscillators.
+    seed : int
+        Seed of the draw.
+    spread : Fraction
+        The largest frequency allowed, in units of the coupling ``K = 1``.  Small against ``K``,
+        the oscillators can lock, and the system has real equilibria.
+
+    Returns
+    -------
+    list of Fraction
+    """
+    rng = np.random.default_rng(seed)
+    m = int(spread * 100)
+    while True:
+        omega = [Fraction(int(k), 100) for k in rng.choice(np.arange(-m, m + 1), n - 1, replace=False)]
+        omega.append(-sum(omega))                # sum omega_i = 0, or there is no equilibrium
+        if len(set(omega)) == n and abs(omega[-1]) <= spread:
+            return omega
+
+
+def kuramoto_system(n, seed=0, spread=Fraction(1, 10)):
     """Equilibria of the Kuramoto model: ``n`` coupled oscillators, ``4**(n-1)`` paths.
 
     The Kuramoto model is how a crowd of oscillators with different natural frequencies pulls
@@ -180,13 +213,19 @@ def kuramoto_system(n, seed=0):
       kills the coupling term (it is antisymmetric in i, j) and leaves ``sum omega_i = 0``.  So the
       last frequency is *derived*, never drawn.
 
-    The frequencies are exact rationals from a seeded RNG -- generic enough to break every symmetry
-    of the system, and exact per the library's coercion doctrine.
+    The frequencies are exact, distinct, and drawn from ``seed`` (:func:`kuramoto_frequencies`).
+    The model on any graph of ``n`` vertices has at most ``C(2n-2, n-1)`` isolated complex
+    equilibria, 924 for ``n = 7``: J. Baillieul and C. Byrnes, "Geometric critical point analysis
+    of lossless power system models", IEEE Transactions on Circuits and Systems 29 (1982), 724-737,
+    doi:10.1109/TCS.1982.1085093, as stated in Section 2 of T. Chen, R. C. Davis and D. B. Mehta,
+    "Counting equilibria of the Kuramoto model using birationally invariant intersection index",
+    SIAM Journal on Applied Algebra and Geometry 2(4) (2018), 489-507, doi:10.1137/17M1145665,
+    arXiv:1708.09246, which computes the exact count for trees and cycles.  The bound is an upper
+    bound; how many a given instance has is what the solve finds.  The real equilibria are the
+    phase-locked states, and there are some only when the frequencies are small against the
+    coupling.
     """
-    from fractions import Fraction
-    rng = np.random.default_rng(seed)
-    omega = [Fraction(int(rng.integers(-9, 10)), 10) for _ in range(n - 1)]
-    omega.append(-sum(omega))                    # sum omega_i = 0, or there is no equilibrium
+    omega = kuramoto_frequencies(n, seed=seed, spread=spread)
 
     s = [bertini.Variable('s' + str(i)) for i in range(n - 1)]
     c = [bertini.Variable('c' + str(i)) for i in range(n - 1)]
@@ -513,6 +552,45 @@ def load_cache(path):
     return {k: (z[k] if z[k].ndim else z[k].item()) for k in z.files}
 
 
+# Saved solves live in the docs' gitignored build output, beside (not inside) the folder the refresh
+# tool empties before each run, so a re-render can use them later.
+_SAVED = os.path.normpath(os.path.join(_OUT, '..', '..', '..', 'build', 'showpiece_data', 'nebula'))
+
+
+def solved(system_name, seed, render_only=False):
+    """The tracked samples of one solve: solved now and saved, or, with ``render_only``, read back.
+
+    Parameters
+    ----------
+    system_name : str
+        A key of :data:`_SYSTEMS`.
+    seed : int
+        The random seed of the solve.
+    render_only : bool
+        Read the saved solve and never solve.  Without one saved, stop and say so.
+
+    Returns
+    -------
+    dict
+        The cache, as :func:`track` returns it.
+    """
+    path = os.path.join(_SAVED, f'{system_name}_seed{seed}.npz')
+    if render_only:
+        if not os.path.exists(path):
+            raise SystemExit(f'no saved solve of {system_name} (seed {seed}) at {path}; '
+                             'run without --render-only to solve and save one')
+        cache = load_cache(path)
+        print(f'  read {path}: solved {cache["solved_at"]} with bertini {cache["bertini_version"]}, '
+              f'{cache["n_paths"]} paths, {cache["n_solutions"]} finite solutions')
+        return cache
+    cache = track(system_name, seed=seed)
+    cache['bertini_version'] = importlib.metadata.version('bertini2')
+    cache['solved_at'] = datetime.datetime.now().astimezone().isoformat(timespec='seconds')
+    os.makedirs(_SAVED, exist_ok=True)
+    save_cache(cache, path)
+    return cache
+
+
 # --- projection: C^n -> the plane -----------------------------------------------------------------
 #
 # These coefficients are applied POST-HOC, to tracked data, at render time.  They are part of the
@@ -818,7 +896,7 @@ def suggest_window(cache, ell, quantile=99.0):
 
 # --- prototyping ----------------------------------------------------------------------------------
 
-_PROTO = os.path.expanduser('~/nebula_prototype_images')
+_PROTO = os.path.join(_SAVED, 'scout')
 
 
 def _stamp(name):
@@ -917,7 +995,7 @@ def selftest(system_name='cyclic5'):
 # reviewable.  Both frames project onto coord0 -- the first coordinate's own complex plane -- which
 # was chosen by looking at contact sheets, not by argument.
 
-def teaching_frame(out):
+def teaching_frame(out, render_only=False):
     """A Noonburg-style network on 6 neurons: 729 paths, 717 solutions, ~3s.  The lesson, legible.
 
     Few enough paths that individual strands stay separate, so you can see what the piece IS: each
@@ -925,22 +1003,22 @@ def teaching_frame(out):
     brightening as it slows.  The wing-like plumes are bundles of paths that travel together.
     """
     print('teaching frame (noonburg-6):')
-    cache = track('noon6', seed=2)
+    cache = solved('noon6', seed=2, render_only=render_only)
     ell = _PROJECTIONS['coord0'](cache['points'].shape[1] - 1)
     render(cache, ell, center=(0.1, -0.502), halfwidth=1.357, w=960, h=540,
            out_png=out, exposure=2.0, gamma=2.4)
 
 
-def showpiece_frame(out):
+def showpiece_frame(out, render_only=False):
     """Kuramoto, 7 oscillators: 4096 paths, 124 equilibria, ~40s.  The show-off.
 
     Dense enough to be a cloud rather than a set of strands.  Two blazing knots where whole bundles
     of paths converge, and thousands of filaments streaming between them: a solve, photographed.
     """
     print('showpiece frame (Kuramoto-7):')
-    cache = track('kuramoto7', seed=2)
+    cache = solved('kuramoto7', seed=2, render_only=render_only)
     ell = _PROJECTIONS['coord0'](cache['points'].shape[1] - 1)
-    render(cache, ell, center=(0.278, 0.322), halfwidth=5.418, w=960, h=540,
+    render(cache, ell, center=(0.087, -0.155), halfwidth=3.253, w=960, h=540,
            out_png=out, exposure=2.0, gamma=2.4)
 
 
@@ -950,6 +1028,8 @@ def main():
     p.add_argument('--scout', metavar='SYSTEM', nargs='?', const='cyclic5',
                    help='contact sheet of every projection, from ONE solve (prototyping)')
     p.add_argument('--selftest', action='store_true', help='assert the exposure conserves energy')
+    p.add_argument('--render-only', action='store_true',
+                   help='render both frames from the saved solves, without solving')
     p.add_argument('--seed', type=int, default=2)
     p.add_argument('--max-step-size', default=None,
                    help='exact rational as a string, e.g. "0.005"')
@@ -960,8 +1040,8 @@ def main():
     elif args.scout:
         scout(args.scout, seed=args.seed, max_step_size=args.max_step_size)
     else:
-        teaching_frame(os.path.join(_OUT, 'nebula_teaching.png'))
-        showpiece_frame(os.path.join(_OUT, 'nebula.png'))
+        teaching_frame(os.path.join(_OUT, 'nebula_teaching.png'), render_only=args.render_only)
+        showpiece_frame(os.path.join(_OUT, 'nebula.png'), render_only=args.render_only)
 
 
 if __name__ == '__main__':
