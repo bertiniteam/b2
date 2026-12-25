@@ -19,15 +19,18 @@ because the energy of a segment is fixed regardless of how many samples the trac
 on it, the picture is of the **path**, not of the stepper.  Nothing here is a synthetic texture:
 every photon is real tracked data.
 
-Channels (all honest)
----------------------
+Channels
+--------
 * **position**  -- a fixed complex-linear functional ``l(x) = sum a_k x_k``, plotted as
   ``(Re l, Im l)``.  Choosing ``l`` is this piece's composition knob (gamma was Basins').
-* **brightness** -- dwell, as above.
-* **colour**    -- temperature by ``log|t|``: cool where the path starts, white-hot in the endgame.
-  Flow direction without arrows, and the knots at the solutions come out incandescent.
-  (Note that colouring by ``arg l(x)`` would be *degenerate*: position already IS ``(Re l, Im l)``,
-  so ``arg l`` is nothing but the screen polar angle -- a pinwheel carrying no information.)
+* **brightness** -- dwell, as above: path time ``|dt|`` in the teaching frame (:func:`expose`), and
+  log time ``|d log|t||`` in the hero frame (:func:`expose_reality`), where every decade of the
+  approach gets the same light.
+* **colour**    -- in the teaching frame, temperature by ``log|t|``: cool where the path starts,
+  white in the endgame.  In the hero frame, reality ``log10(rho)``, ``rho = ||Im x|| / ||x||``: blue
+  while complex, orange becoming real, gold when real; the paths that end real get their own
+  exposure.  (Colouring by ``arg l(x)`` would be degenerate: position already IS
+  ``(Re l, Im l)``, so ``arg l`` is the screen's polar angle and carries no information.)
 
 Why the power-series endgame
 ----------------------------
@@ -43,8 +46,10 @@ Determinism
 -----------
 There is a genuine random draw here (the total-degree start system and its gamma), unlike Basins
 where every coefficient is exact.  So the seed IS the parameter: ``bertini.random.set_random_seed``
-immediately before building, and ``num_threads = 1``.  Serial is not a compromise -- with a Python
-observer attached, threading is ~7x *slower* (12 threads convoy on the GIL, one acquire per step).
+immediately before building.  The number of threads does not matter: each path's samples are the
+same however the solve is run (b2's ADR-0071), and b2's own ``PathDataCollector`` on each path
+(``solver.observe_paths``) does not hold the GIL, so threads help.  Measured on the hero: 6.1 s on
+one thread, 3.6 s on two, the same 117,130 samples.
 
 Regenerated through ``tools/refresh_doc_artifacts.py`` (see that tool).  This is a raster showpiece:
 PNG only (the image IS an accumulation buffer; there is no meaningful vector form), so it is exempt
@@ -57,7 +62,6 @@ Run standalone:  python nebula.py
 import argparse
 import datetime
 import importlib.metadata
-import math
 import os
 import time
 from fractions import Fraction
@@ -163,9 +167,10 @@ def kuramoto_frequencies(n, seed=0, spread=Fraction(1, 10)):
     """``n`` distinct natural frequencies summing to zero, exact, no larger than ``spread``.
 
     Drawn from the grid of hundredths in ``[-spread, spread]`` without replacement; the last one is
-    ``-sum`` of the others, and the draw is repeated until all ``n`` are distinct and inside the
-    range.  Repeated frequencies are not generic: two oscillators with the same frequency can be
-    swapped, and the system then has fewer equilibria than the model's count.
+    ``-sum`` of the others, and the draw is repeated until all ``n`` are distinct, none is zero, no
+    two are opposite, and the last is inside the range.  Such coincidences are not generic:
+    frequencies with a repeated pair have fewer equilibria, and so did a draw holding both a zero
+    and an opposite pair (124 complex equilibria, where frequencies off its line have 126).
 
     Parameters
     ----------
@@ -182,11 +187,13 @@ def kuramoto_frequencies(n, seed=0, spread=Fraction(1, 10)):
     list of Fraction
     """
     rng = np.random.default_rng(seed)
-    m = int(spread * 100)
+    m = int(spread * 1000)
     while True:
-        omega = [Fraction(int(k), 100) for k in rng.choice(np.arange(-m, m + 1), n - 1, replace=False)]
+        omega = [Fraction(int(k), 1000) for k in rng.choice(np.arange(-m, m + 1), n - 1, replace=False)]
         omega.append(-sum(omega))                # sum omega_i = 0, or there is no equilibrium
-        if len(set(omega)) == n and abs(omega[-1]) <= spread:
+        balanced = any(sum(omega[i] for i in range(n) if mask >> i & 1) == 0
+                       for mask in range(1, 2 ** n - 1))
+        if len(set(omega)) == n and not balanced and abs(omega[-1]) <= spread:
             return omega
 
 
@@ -485,7 +492,9 @@ _SYSTEMS = {
     'katsura8': (lambda: katsura_system(8), 'katsura-8', 256),
     'kuramoto5': (lambda: kuramoto_system(5), 'Kuramoto, 5 oscillators', 256),
     'kuramoto6': (lambda: kuramoto_system(6), 'Kuramoto, 6 oscillators', 1024),
-    'kuramoto7': (lambda: kuramoto_system(7), 'Kuramoto, 7 oscillators', 4096),
+    # seed 1: 126 complex equilibria, 72 real, every path resolved in double precision as in
+    # adaptive (seed 0 also has 126, but double precision loses one path to MinTrackTimeReached)
+    'kuramoto7': (lambda: kuramoto_system(7, seed=1), 'Kuramoto, 7 oscillators', 4096),
     'phos3': (lambda: phosphorylation_network(3), '3-site phosphorylation', 512),
     'phos4': (lambda: phosphorylation_network(4), '4-site phosphorylation', 4096),
     'stewart': (lambda: stewart_gough_system(), 'Stewart-Gough platform', 8192),
@@ -496,7 +505,8 @@ _SYSTEMS = {
 
 # --- the engine: one solve, every step ------------------------------------------------------------
 
-def track(system_name, seed=2, max_step_size=None, mptype='double', endgame='powerseries', system=None):
+def track(system_name, seed=2, max_step_size=None, mptype='double', endgame='powerseries', system=None,
+          num_threads=None):
     """Solve once and keep every accepted step of every path.
 
     Parameters
@@ -505,6 +515,9 @@ def track(system_name, seed=2, max_step_size=None, mptype='double', endgame='pow
         A key of :data:`_SYSTEMS`, or, with ``system``, a name for it.
     system : bertini.System, optional
         Solve this system instead of building the one :data:`_SYSTEMS` names.
+    num_threads : int, optional
+        Threads for the solve.  By default b2's own rule: ``BERTINI_NUM_THREADS``, else every CPU.
+        The tracked samples are the same for any number (b2's ADR-0071).
     seed : int
         The random seed.  This is the piece's only entropy: the total-degree start system and its
         gamma are drawn from it.  Set immediately before building -- a previous solve advances the
@@ -533,9 +546,10 @@ def track(system_name, seed=2, max_step_size=None, mptype='double', endgame='pow
     bertini.random.set_random_seed(seed)       # immediately before building: the start system draws from it
     bertini.recording(False)                   # millions of throwaway samples: do not archive them
     solver = ZeroDimSolver(build() if system is None else system, mptype=mptype, endgame=endgame)
-    cfg = solver.get_config(bertini.nag_algorithm.ZeroDimConfig)
-    cfg.num_threads = 1                        # serial: deterministic, and faster than threading here
-    solver.set_config(cfg)
+    if num_threads is not None:
+        cfg = solver.get_config(bertini.nag_algorithm.ZeroDimConfig)
+        cfg.num_threads = num_threads
+        solver.set_config(cfg)
     if max_step_size is not None:
         solver.get_tracker().configure(stepping={'max_step_size': max_step_size})
 
@@ -1226,107 +1240,6 @@ def showpiece_frame(out, render_only=False):
     render_reality(cache, ell, center, halfwidth, 960, 540, out)
 
 
-# --- the loop: a closed ellipse in frequency space --------------------------------------------------
-#
-#   omega(phi) = c omega_0 + a cos(phi) omega_0 + b sin(phi) omega_1,   phi = 2 pi k / n_frames
-#
-# omega_0 is the hero's frequencies, omega_1 a second draw made orthogonal to omega_0 by exact
-# rational Gram-Schmidt and scaled to about its length.  Along omega_0 the frequencies scale between
-# c - a and c + a times the hero's, so the loop crosses the synchronization transition twice; the
-# omega_1 component makes the way out differ from the way back.  The velocity never vanishes.
-# (cos, sin) is the rational point ((1 - u^2)/(1 + u^2), 2u/(1 + u^2)) of the unit circle with u a
-# close rational approximation to tan(phi/2): every frame lies exactly on the ellipse, every
-# frequency is an exact rational.  Each frame is its own solve, so the frame after the last would be
-# the first: the movie loops seamlessly, whatever the equilibria do on the way round.
-
-_LOOP_ELLIPSE = (Fraction(2), Fraction(3, 2), Fraction(3, 4))     # c, a, b
-
-
-def loop_frequencies(k, n_frames, ellipse=_LOOP_ELLIPSE):
-    """The exact frequencies of frame ``k`` of ``n_frames`` around the loop."""
-    c, a, b = ellipse
-    w0 = kuramoto_frequencies(7, seed=0)
-    w1 = kuramoto_frequencies(7, seed=1)
-    dot = lambda x, y: sum(p * q for p, q in zip(x, y))
-    w1 = [q - dot(w1, w0) / dot(w0, w0) * p for p, q in zip(w0, w1)]
-    w1 = [Fraction(math.sqrt(dot(w0, w0) / dot(w1, w1))).limit_denominator(1000) * q for q in w1]
-    if 2 * k == n_frames:
-        co, si = Fraction(-1), Fraction(0)
-    else:
-        u = Fraction(math.tan(math.pi * k / n_frames)).limit_denominator(10_000)
-        co, si = (1 - u * u) / (1 + u * u), 2 * u / (1 + u * u)
-    omega = [c * p + a * co * p + b * si * q for p, q in zip(w0, w1)]
-    if len(set(omega)) != len(omega):
-        raise ValueError(f'frame {k}: two frequencies coincide; the system would not be generic')
-    return omega
-
-
-def _loop_dir(n_frames):
-    c, a, b = _LOOP_ELLIPSE
-    return os.path.join(_SAVED, f'loop_{n_frames}_c{c}_a{a}_b{b}'.replace('/', '-'))
-
-
-def _loop_solve(job):
-    """One frame's solve, saved; read back if already there.  Runs in a worker."""
-    k, n_frames = job
-    path = os.path.join(_loop_dir(n_frames), f'solve_{k:04d}.npz')
-    if os.path.exists(path):
-        return f'frame {k}: solve on disk'
-    omega = loop_frequencies(k, n_frames)
-    cache = track('kuramoto7', seed=2, system=kuramoto_system(7, frequencies=omega))
-    cache['frequencies'] = np.array([str(w) for w in omega])
-    save_cache(cache, path)
-    return (f'frame {k}: {cache["n_solutions"]} finite, {cache["n_real_solutions"]} real, '
-            f'{int((cache["path_end_code"] == "FailedToConverge").sum())} failed, {cache["seconds"]:.1f}s')
-
-
-def _loop_light(job):
-    k, n_frames, w, h = job
-    cache = load_cache(os.path.join(_loop_dir(n_frames), f'solve_{k:04d}.npz'))
-    ell = _PROJECTIONS['coord0'](cache['points'].shape[1] - 1)
-    center, halfwidth = _REAL_WINDOW
-    return reality_light(cache, ell, center, halfwidth, w, h)
-
-
-def _loop_frame(job):
-    """One frame, toned on the movie's scales, written as PNG.  Runs in a worker."""
-    import matplotlib.image as mimage
-    k, n_frames, w, h, scales, frames = job
-    png = os.path.join(frames, f'frame_{k:04d}.png')
-    if not os.path.exists(png):
-        mimage.imsave(png, compose_reality(*_loop_light((k, n_frames, w, h)), scales), origin='lower')
-    return png
-
-
-def loop(n_frames=96, w=1920, h=1080, processes=2, fps=24):
-    """The periodic movie around :data:`_LOOP_ELLIPSE`: solve every frame, render, encode.
-
-    Solves are saved under the docs' build output and reused; frames and the movie go beside them.
-    One tone scale per layer for the whole movie, from frame 0, so brightness does not flicker.
-    """
-    import multiprocessing
-    import subprocess
-    out = _loop_dir(n_frames)
-    frames = os.path.join(out, f'frames_{w}x{h}')
-    os.makedirs(frames, exist_ok=True)
-    ctx = multiprocessing.get_context('spawn')     # each worker imports b2 afresh
-    with ctx.Pool(processes) as pool:
-        for line in pool.imap(_loop_solve, [(k, n_frames) for k in range(n_frames)]):
-            print(' ', line, flush=True)
-        real_img, rest_img = pool.apply(_loop_light, ((0, n_frames, w, h),))
-        scales = (tone_scale(real_img), tone_scale(rest_img))
-        del real_img, rest_img
-        jobs = [(k, n_frames, w, h, scales, frames) for k in range(n_frames)]
-        for png in pool.imap(_loop_frame, jobs):
-            print('  wrote', png, flush=True)
-    movie = os.path.join(out, f'nebula_loop_{n_frames}_{w}x{h}_{fps}fps.mp4')
-    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-framerate', str(fps),
-                    '-i', os.path.join(frames, 'frame_%04d.png'), '-c:v', 'libx264',
-                    '-pix_fmt', 'yuv420p', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', movie], check=True)
-    print('  wrote', movie)
-    return movie
-
-
 def main():
     """Generate both frames next to this script, or scout/selftest while prototyping."""
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
@@ -1335,11 +1248,6 @@ def main():
     p.add_argument('--selftest', action='store_true', help='assert the exposure conserves energy')
     p.add_argument('--render-only', action='store_true',
                    help='render both frames from the saved solves, without solving')
-    p.add_argument('--loop', metavar='FRAMES', type=int, nargs='?', const=96,
-                   help='the periodic movie around an ellipse in frequency space (default 96 frames)')
-    p.add_argument('--size', default='1920x1080', help='the movie frame size, WIDTHxHEIGHT')
-    p.add_argument('--processes', type=int, default=2, help='solves and renders at once, for --loop')
-    p.add_argument('--fps', type=int, default=24)
     p.add_argument('--seed', type=int, default=2)
     p.add_argument('--max-step-size', default=None,
                    help='exact rational as a string, e.g. "0.005"')
@@ -1347,9 +1255,6 @@ def main():
 
     if args.selftest:
         selftest()
-    elif args.loop:
-        w, h = (int(x) for x in args.size.split('x'))
-        loop(args.loop, w, h, processes=args.processes, fps=args.fps)
     elif args.scout:
         scout(args.scout, seed=args.seed, max_step_size=args.max_step_size)
     else:

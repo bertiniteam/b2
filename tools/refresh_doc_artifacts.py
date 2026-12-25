@@ -136,7 +136,7 @@ def _plots():
              SHOWPIECES / "nebula" / "nebula.py",
              ["nebula.png", "nebula_teaching.png"],
              note="showpiece: raster PNG only (the image IS an accumulation buffer); two solves, "
-                  "4825 paths, ~530k tracked samples -> ~40s"),
+                  "4825 paths, ~134k tracked samples -> ~10s"),
     ]
 
 
