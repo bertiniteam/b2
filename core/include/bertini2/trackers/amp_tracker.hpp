@@ -556,7 +556,7 @@ namespace bertini{
             /**
             \brief Switch preservation of precision after tracking on / off
 
-            By default, precision is preserved after tracking, so the precision of the ambient workspace is returned to its previous state once Adaptive Precision tracking is done.
+            When on, the tracker changes back to the precision it started the path at once tracking is done.  Off by default: the tracker ends at the precision the path ended at.
             */
             void PrecisionPreservation(bool should_preseve_precision)
             {
@@ -1822,7 +1822,6 @@ namespace bertini{
 
                 if constexpr (std::is_same<ComplexT, complex_mp>::value){
                     assert(ThreadPrecision()==current_precision_ && "current precision differs from the thread-local default precision");
-                    assert(GetSystem().precision() == current_precision_ && "tracked system is out of precision");
 
                     assert(std::get<Vec<complex_mp> >(current_space_)(0).precision() == current_precision_ && "current space out of precision");
                     assert(std::get<Vec<complex_mp> >(tentative_space_)(0).precision() == current_precision_ && "tentative space out of precision");

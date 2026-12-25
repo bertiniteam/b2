@@ -115,12 +115,8 @@ namespace bertini {
 
         // Per-call working copy: it shares the immutable compiled Program but gets its own
         // evaluation Memory, so concurrent evaluations of the same cached expression do not race.
+        // Eval aligns the copy to the point's precision (SyncPrecision, ADR-0057).
         StraightLineProgram slp = *cached;
-
-        if constexpr (!std::is_same<T, complex_dbl>::value)
-            if (vars.size() > 0)
-                slp.precision(Precision(point));
-
         slp.Eval(point);
         return slp.template GetFuncVals<T>()(0);
     }

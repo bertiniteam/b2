@@ -323,8 +323,26 @@ private:
     template <typename T>
     void SetValues(Vec<T> const& vars, T const& path_value) const
     {
+        SyncPrecision(vars);
         slp_.SetVariableValues(vars);
         if (path_variable_) slp_.template SetPathVariable<T>(path_value);
+    }
+
+    /// Align the block to the precision of the point being evaluated, as every evaluable type
+    /// does (ADR-0057).  The SLP aligns its own memory when it is handed the point; this keeps the
+    /// block's tag, which Precision() reports, in step with it.  No-op for double.
+    template <typename T>
+    void SyncPrecision(Vec<T> const& vars) const
+    {
+        if constexpr (IsVariablePrecision<T>::value)
+        {
+            if (vars.size() > 0)
+            {
+                const unsigned p = bertini::Precision(vars(0));
+                if (p != precision_)
+                    Precision(p);
+            }
+        }
     }
 
     void DifferentiateUsingDerivatives() const

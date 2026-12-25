@@ -149,7 +149,7 @@ using bmp::backends::mpc_complex_backend;
        /// \brief Save the current global and thread options and set the given ones for both.
        scoped_mpfr_precision_options_all_threads(boost::multiprecision::variable_precision_options opts) :
             saved_options_all_threads(real_mp::default_variable_precision_options()),
-            saved_options_this_thread(real_mp::default_variable_precision_options())
+            saved_options_this_thread(real_mp::thread_default_variable_precision_options())
        {
           real_mp::default_variable_precision_options(opts);
           real_mp::thread_default_variable_precision_options(opts);

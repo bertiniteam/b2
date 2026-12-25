@@ -208,7 +208,7 @@ namespace bertini
     }
 
     /**
-    For complex doubles, throw if the requested precision is not DoublePrecision.
+    \brief A double's precision cannot change: throw unless the requested precision is DoublePrecision.
     */
     inline
     void Precision(double, unsigned prec)
@@ -233,7 +233,7 @@ namespace bertini
     }
 
     /**
-    For complex doubles, throw if the requested precision is not DoublePrecision.
+    \brief A complex double's precision cannot change: throw unless the requested precision is DoublePrecision.
     */
     inline
     void Precision(complex_dbl, unsigned prec)
