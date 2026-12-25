@@ -483,6 +483,13 @@ jobs:
     timeout-minutes: 60
     env:
       BERTINI2_VERSION: ${{ needs.set_versions.outputs.bertini2 }}
+      # Open MPI's ob1 PML, never its choice.  On runners with a Microsoft MANA network card (about
+      # a third of them), conda-forge's Open MPI 5 chooses the cm PML over libfabric, and the first
+      # message from rank 1 to rank 0 fails: MPI_Comm_dup returns MPI_ERR_OTHER on rank 1 and rank 0
+      # waits.  A probe with mpi4py alone and no bertini2 (run 51808712581, 30 runners) failed on
+      # all 9 MANA hosts and nowhere else, and passed on all 30 with ob1.  Do not remove this to
+      # chase a "bertini2 MPI bug": the failure is the runner's.
+      OMPI_MCA_pml: ob1
     defaults:
       run:
         shell: bash -el {0}   # the micromamba environment, activated
