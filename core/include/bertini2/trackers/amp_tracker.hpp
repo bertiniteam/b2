@@ -64,7 +64,7 @@ namespace bertini{
         \todo This function has a hardcoded value which should be replaced
         */
         inline
-        real_mp MinTimeForCurrentPrecision(unsigned precision, real_mp const& time_to_go, int safety_digits = 3)
+        real_mp MinTimeForCurrentPrecision(unsigned precision, real_mp const& time_to_go, int safety_digits = TimeSafetyDigits)
         {
             real_mp t = pow( real_mp(10), safety_digits-long(precision)) * time_to_go;
             if (precision==DoublePrecision() && t<1e-150)
@@ -83,7 +83,7 @@ namespace bertini{
         \return The smallest permissible stepsize
         */
         inline
-        real_mp MinStepSizeForPrecision(unsigned precision, real_mp const& time_to_go, int safety_digits = 3)
+        real_mp MinStepSizeForPrecision(unsigned precision, real_mp const& time_to_go, int safety_digits = TimeSafetyDigits)
         {
             return MinTimeForCurrentPrecision(precision, time_to_go, safety_digits);
         }
@@ -873,7 +873,7 @@ namespace bertini{
 
                 Vec<ComplexT>& tentative_next_space = std::get<Vec<ComplexT> >(tentative_space_); // this will be populated in the Correct step
 
-                ComplexT tentative_next_time = current_time + delta_t;
+                ComplexT tentative_next_time = this->TimeAfterStep(current_time, delta_t);
 
                 SuccessCode corrector_code = Correct<ComplexT, RealT>(tentative_next_space,
                                                      predicted_space,

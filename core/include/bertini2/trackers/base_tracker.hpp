@@ -51,6 +51,17 @@ namespace bertini{
     namespace tracking{
 
         /**
+        \brief How many digits above the precision's resolution of a time a step must be, to be a
+        step the tracker can take: the smallest step at P digits is \f$10^{s-P}\f$ times the size of
+        the time, with s this number.
+
+        Section 4 of \cite AMP1 found minimum steps of \f$10^{a-P}\f$ with \f$2 \le a \le 4\f$ to work well;
+        b2 uses 3.  It is AMP's minimum step (MinTimeForCurrentPrecision) and the bound under which
+        a track's last remainder is rounding (Tracker::NextStepReachesEnd).
+        */
+        constexpr int TimeSafetyDigits = 3;
+
+        /**
         \brief Whether a failed step leaves the tracker with no corrective action taken.
 
         The stepping loop answers an ordinary failed step by adjusting precision and/or
@@ -323,7 +334,9 @@ namespace bertini{
                 NotifyObservers(TrackingStarted<typename TrackerTraits<D>::EventEmitterType>(static_cast<typename TrackerTraits<D>::EventEmitterType const&>(*this)));
 
                 // as precondition to this while loop, the correct container, either complex_dbl or mpfr, must have the correct data.
-                while (!IsSymmRelDiffSmall(current_time_,endtime_, Eigen::NumTraits<ComplexT>::epsilon()))
+                // The last step lands on endtime_ itself (NextStepReachesEnd), so the track is over
+                // exactly when the time is the end time.
+                while (current_time_ != endtime_)
                 {
                     // Has somebody outside asked us to stop?  Checked FIRST, before the
                     // tracker's own budgets, because it is the only one whose answer is not
@@ -356,7 +369,8 @@ namespace bertini{
 
                     using std::abs;
                     // compute the next delta_t
-                    if (abs(endtime_-current_time_) < abs(current_stepsize_))
+                    step_lands_on_end_ = NextStepReachesEnd();
+                    if (step_lands_on_end_)
                         delta_t_ = endtime_-current_time_;
                     else
                         delta_t_ = current_stepsize_ * (endtime_ - current_time_)/abs(endtime_ - current_time_);
@@ -782,8 +796,64 @@ namespace bertini{
                 num_successful_steps_taken_++;
                 num_successful_steps_cumulative_++;
                 num_consecutive_successful_steps_++;
-                current_time_ += delta_t_;
+                if (step_lands_on_end_)
+                    current_time_ = endtime_;   // the end time as given, not the sum of the steps
+                else
+                    current_time_ += delta_t_;
                 num_consecutive_failed_steps_ = 0;
+            }
+
+
+            /**
+            \brief Whether the next step goes all the way to the end time.
+
+            It does when what is left is at most a step, which then lands exactly on the end time (section 2.3 of \cite AMP2).  It does too when a full step would leave
+            less than the smallest step the tracker can resolve: a remainder that small is what
+            rounding leaves after steps that divide the interval, and as a step of its own it is
+            smaller than the precision can tell apart from the time it starts at.  That smallest
+            step is TimeSafetyDigits digits above the precision's resolution of the times involved,
+            \f$10^{s-P} \max(|t|, |t_{end}|)\f$ at P digits with s = TimeSafetyDigits.  It is judged
+            by the size of the times, not by the time left to go: the two agree for a track ending
+            at 0, where it is AMP's minimum step (section 4 of \cite AMP1), and only the size of the times says
+            what rounding can do to a track that ends anywhere else (b2#617).
+
+            The landing step is longer than the step size by at most that remainder.
+            */
+            bool NextStepReachesEnd() const
+            {
+                using std::abs;
+                BaseRealT const remaining = abs(endtime_ - current_time_);
+                BaseRealT const step = abs(current_stepsize_);
+                if (remaining <= step)
+                    return true;
+                BaseRealT const left_after_step = remaining - step;
+                if (left_after_step >= step)   // more than a step would be left: a real remainder
+                    return false;
+                BaseRealT scale = abs(current_time_);
+                BaseRealT const end_size = abs(endtime_);
+                if (end_size > scale)
+                    scale = end_size;
+                using std::pow;
+                return left_after_step <= scale * pow(BaseRealT(10), TimeSafetyDigits - static_cast<int>(CurrentPrecision()));
+            }
+
+
+            /**
+            \brief The time a step from \p current_time by \p delta_t reaches: the end time itself
+            on the step that lands there (NextStepReachesEnd), so the corrector solves at the end
+            time as given rather than at a sum that rounding may leave short of it.
+
+            \tparam C The complex type the step is computed in.
+            \param current_time The time the step starts at.
+            \param delta_t The step.
+            \return The time to correct at.
+            */
+            template<typename C>
+            C TimeAfterStep(C const& current_time, C const& delta_t) const
+            {
+                if (step_lands_on_end_)
+                    return C(endtime_);
+                return current_time + delta_t;
             }
 
             /// \brief Hook invoked after a successful tracker iteration; derived types update their own state here.
@@ -863,6 +933,7 @@ namespace bertini{
             mutable ComplexT endtime_; ///< The time we are tracking to.
             mutable ComplexT current_time_; ///< The current time.
             mutable ComplexT delta_t_; ///< The current delta_t.
+            mutable bool step_lands_on_end_ = false; ///< Whether the step being taken lands on endtime_; TrackPath sets it before every step (NextStepReachesEnd).
             mutable RealT current_stepsize_; ///< The current stepsize.
 
 
