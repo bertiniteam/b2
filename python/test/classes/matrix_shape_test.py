@@ -157,7 +157,7 @@ def test_eval_jacobian_takes_a_list_of_complex_mp():
 def test_a_multiprecision_array_through_precision_keeps_its_shape(shape):
     for scalar in (complex_mp, real_mp):
         m = np.array([scalar(i) for i in range(int(np.prod(shape)))], dtype=scalar).reshape(shape)
-        back = pb.multiprec.precision(m, 50)
+        back = pb.multiprec.at_precision(m, 50)
         assert back.shape == shape
         assert pb.multiprec.precision(back) == 50
 

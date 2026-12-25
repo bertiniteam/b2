@@ -104,8 +104,8 @@ namespace bertini{
                     return s.Rows(idx);
                 },
                 (arg("self"), arg("indices")), "a new slice over the same variables, built from the chosen linear forms")
-            .def("precision", +[](Slice const& s){ return s.Precision(); }, (arg("self")), "get the current working precision of the slice")
-            .def("precision", +[](Slice const& s, unsigned p){ s.Precision(p); }, (arg("self"), arg("precision")), "set the working precision of the slice")
+            .add_property("precision", +[](Slice const& s){ return s.Precision(); }, +[](Slice const& s, unsigned p){ s.Precision(p); },
+                "the working precision of the slice, in digits; setting it rounds the slice's working coefficients to it")
             .def("__str__", +[](Slice const& s){ std::ostringstream oss; oss << s; return oss.str(); })
             .def("__repr__", +[](Slice const& s){ std::ostringstream oss; oss << s; return oss.str(); })
             .def_pickle(BoostSerializePickle<Slice>())

@@ -75,10 +75,11 @@ def test_factory_returns_a_real_solver():
 
 def test_precision_is_an_integer_number_of_digits():
     import bertini as b
-    # precision= is now a DIGIT COUNT, applied via default_precision -- not the model selector
+    # precision= is a DIGIT COUNT, the solver's -- not the model selector, and not the session's
     b.default_precision(16)
     solver = ZeroDimSolver(_system(), mptype='multiple', precision=80)
-    assert b.default_precision() == 80                     # the digit count took effect
+    assert solver.get_tracker().precision == 80            # the digit count took effect
+    assert b.default_precision() == 16                     # and the default precision is left alone (#119)
     assert isinstance(solver, _n.ZeroDimSolverPowerSeriesFixedMultiplePrecision)   # mptype picked the class
 
 

@@ -502,6 +502,23 @@ def test_fixed_multiple_precision_set_via_config():
     assert solver.get_tracker().precision == 70
 
 
+@pytest.mark.parametrize("mptype", ["multiple", "adaptive"])
+def test_a_solver_built_at_a_precision_leaves_the_default_alone(mptype):
+    # precision= is the solver's, not the session's (#119): building one used to set the default
+    # precision as a side effect
+    import bertini as b
+    b.default_precision(30)
+    x = b.Variable('x'); s = b.System()
+    s.add_function(x * x - 2); s.add_variable_group(b.VariableGroup([x]))
+    solver = b.ZeroDimSolver(s, mptype=mptype, precision=70)
+    assert b.default_precision() == 30
+    solver.solve()
+    assert b.default_precision() == 30
+    assert len(solver.finite_solutions()) == 2
+    if mptype == "multiple":
+        assert all(b.precision(p) == 70 for p in solver.finite_solutions())
+
+
 def test_double_precision_rejects_a_different_precision():
     import bertini as b
     from bertini.tracking import FixedPrecisionConfig

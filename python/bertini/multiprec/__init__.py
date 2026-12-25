@@ -58,22 +58,143 @@ _elementary = _types.SimpleNamespace(**{_n: globals().pop(_n) for _n in _ELEMENT
 __all__ = dir(_pybmp)
 
 
-_native_precision = _pybmp.precision
+_native_at_precision = _pybmp.at_precision
 
 
-def precision(container, *digits):
-    """The precision, in digits, of an array of complex_mp or real_mp: ``precision(a)``.  With
-    ``digits``, ``precision(a, digits)`` is a copy of the array with every entry at that precision,
-    in the shape ``a`` has.
+def _mp_array(value, asked_by):
+    """``value`` as a real_mp or complex_mp, or a numpy array of either; a TypeError otherwise."""
+    import numpy as np
+    if isinstance(value, (real_mp, complex_mp)):
+        return value
+    if isinstance(value, (list, tuple)):
+        value = np.array(value)
+    if isinstance(value, np.ndarray) and value.dtype in (np.dtype(real_mp), np.dtype(complex_mp)):
+        return value
+    raise TypeError(f"{asked_by} takes a real_mp or complex_mp, or an array of them, not {type(value).__name__}")
 
-    The native function has a vector and a matrix form, and eigenpy takes a 1-D array for a
-    one-column matrix and a one-column array for a vector, so the shape that comes back depends on
-    which form took the array; the copy is given the shape of the array passed (ADR-0104)."""
-    result = _native_precision(container, *digits)
-    if digits:
-        import numpy as np
-        result = np.asarray(result).reshape(np.shape(container))
+
+def at_precision(x, digits):
+    """A copy of a multiprecision number, or of an array of them, with every entry rounded to
+    ``digits``; ``x`` is left as it is.
+
+    Rounding to more digits adds none that are correct: the new ones are zeros.
+
+    Parameters
+    ----------
+    x : real_mp, complex_mp, or an array (or list) of either
+        The number or numbers.
+    digits : int
+        The precision of the copy, in decimal digits.
+
+    Returns
+    -------
+    real_mp, complex_mp, or numpy.ndarray
+        The copy, of the type and shape of ``x`` (a list gives an array).
+    """
+    import numpy as np
+    x = _mp_array(x, "at_precision")
+    if not isinstance(x, np.ndarray):
+        copy = type(x)(x)
+        copy.precision = digits
+        return copy
+    # a copy of the array itself, so that what it is (a solution, with its provenance, say) is kept:
+    # a number at another precision is the same number
+    result = x.copy()
+    if x.size == 0:
+        return result
+    if x.ndim in (1, 2):
+        # The native function has a vector and a matrix form, and eigenpy takes a 1-D array for a
+        # one-column matrix and a one-column array for a vector, so the rounded entries are given
+        # the shape of the array passed (ADR-0104).
+        result[...] = np.asarray(_native_at_precision(x, digits)).reshape(x.shape)
+        return result
+    for index in np.ndindex(x.shape):
+        result[index] = at_precision(x[index], digits)
     return result
+
+
+def max_precision(x):
+    """The largest precision among multiprecision numbers, in digits: of a number, of every entry
+    of an array, or of every entry of every item of a list (such as a solve's solutions, which can
+    come back at different precisions; empty items are skipped).
+
+    With :func:`precision`, it makes numbers alike without losing digits:
+    ``bertini.precision(points, bertini.max_precision(points))``.
+
+    Parameters
+    ----------
+    x : real_mp, complex_mp, an array of either, or a list or tuple of any of these
+        The numbers.
+
+    Returns
+    -------
+    int
+        The largest precision, in decimal digits.
+
+    Raises
+    ------
+    ValueError
+        If there is no number to read a precision from.
+    """
+    import numpy as np
+    if isinstance(x, (list, tuple)):
+        found = [max_precision(item) for item in x if not (isinstance(item, np.ndarray) and item.size == 0)
+                 and not (isinstance(item, (list, tuple)) and len(item) == 0)]
+        if not found:
+            raise ValueError("there is no number here to read a precision from")
+        return max(found)
+    value = _mp_array(x, "max_precision")
+    if not isinstance(value, np.ndarray):
+        return value.precision
+    if value.size == 0:
+        raise ValueError("there is no number here to read a precision from")
+    return max(e.precision for e in value.flat)
+
+
+def precision(x, digits=None):
+    """The precision of a multiprecision number or of an array of them, or set it in place.
+
+    ``precision(x)`` reads it, in digits; for an array, that of its first entry.
+    ``precision(x, digits)`` rounds ``x`` itself, every entry, to ``digits`` and returns None, as
+    ``x.precision = digits`` does for a number.  For a rounded copy, use :func:`at_precision`.
+
+    Parameters
+    ----------
+    x : real_mp, complex_mp, or a numpy array (or list) of either
+        The number or numbers.  A list is read, or set entry by entry.
+    digits : int, optional
+        The precision to set, in decimal digits.  Omit to read the precision.
+
+    Returns
+    -------
+    int or None
+        The precision when ``digits`` is omitted; otherwise None.
+
+    Raises
+    ------
+    ValueError
+        Reading the precision of an empty array, which has none.
+    """
+    import numpy as np
+    if digits is not None and isinstance(x, list):
+        for index, entry in enumerate(x):
+            x[index] = at_precision(entry, digits)
+        return None
+    value = _mp_array(x, "precision")
+    if not isinstance(value, np.ndarray):
+        if digits is None:
+            return value.precision
+        value.precision = digits
+        return None
+    if digits is None:
+        if value.size == 0:
+            raise ValueError("an empty array has no precision")
+        return value.flat[0].precision
+    if value is not x:
+        raise TypeError("precision(x, digits) changes x in place, so x must be a numpy array or a list, not a tuple")
+    if value.size:
+        value[...] = at_precision(value, digits)
+    return None
 
 
 # An int_mp equals the Python int of its value, and a rational_mp the Fraction of its, so each

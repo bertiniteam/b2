@@ -618,15 +618,13 @@ def _infer_start_system(system):
 
 
 def _precision_model(mptype, precision):
-    """Resolve the precision *model* (mptype) and apply an integer *digit count* (precision).
+    """Resolve the precision *model* (mptype) and the integer *digit count* (precision).
 
-    ``precision`` is the integer number of digits; it is applied via ``bertini.default_precision``
-    at construction (the documented "set precision, then build" step, which the fixed-multiple and
-    adaptive trackers read at construction).  ``mptype`` is the precision MODEL
-    (``'double'`` / ``'multiple'`` / ``'adaptive'``).
-
-    A **string** ``precision`` is the old, confusing model-selector alias -- honored as ``mptype``
-    with a ``DeprecationWarning`` for one release.  Returns the mptype string to build with.
+    ``mptype`` is the precision MODEL (``'double'`` / ``'multiple'`` / ``'adaptive'``);
+    ``precision`` is the integer number of digits, or None.  A **string** ``precision`` is the old,
+    confusing model-selector alias -- honored as ``mptype`` with a ``DeprecationWarning`` for one
+    release.  Returns ``(mptype, digits)``; see :func:`_build_at_precision` for how the digits are
+    used.
     """
     import warnings
     if isinstance(precision, str):
@@ -634,11 +632,25 @@ def _precision_model(mptype, precision):
             "precision={0!r} as a precision-MODEL is deprecated and will be removed: pass "
             "mptype={0!r} for the model, and reserve precision= for an integer number of digits."
             .format(precision), DeprecationWarning, stacklevel=3)
-        return precision
-    if precision is not None:
-        import bertini
-        bertini.default_precision(int(precision))     # the "set precision, then build" step
-    return mptype
+        return precision, None
+    return mptype, (None if precision is None else int(precision))
+
+
+def _build_at_precision(digits, build):
+    """``build()`` with the default precision at ``digits`` (if given), and put back afterwards.
+
+    The solver takes its precision from the default precision at construction and keeps it; the
+    caller's default precision is not the solver's business, so it is what it was (#119).
+    """
+    if digits is None:
+        return build()
+    import bertini
+    was = bertini.default_precision()
+    bertini.default_precision(digits)
+    try:
+        return build()
+    finally:
+        bertini.default_precision(was)
 
 
 def ZeroDimSolver(system, *, endgame='powerseries', mptype='adaptive', startsystem='infer',
@@ -661,9 +673,10 @@ def ZeroDimSolver(system, *, endgame='powerseries', mptype='adaptive', startsyst
     system : the polynomial :class:`~bertini.System` to solve.
     endgame : ``'powerseries'`` (default, matching Bertini 1; ADR-0058) or ``'cauchy'``.
     mptype : the precision MODEL -- ``'double'``, ``'multiple'``, or ``'adaptive'`` (``'amp'``, the default).
-    precision : the number of DIGITS (an ``int``), applied via ``bertini.default_precision`` at
-        construction -- meaningful for ``'multiple'``/``'adaptive'`` (``'double'`` is always 16).  A
-        *string* here is the deprecated old spelling of ``mptype`` and warns.
+    precision : the number of DIGITS (an ``int``) the solver works at -- meaningful for
+        ``'multiple'``/``'adaptive'`` (``'double'`` is always 16).  Omitted, the solver takes the
+        default precision.  Either way the default precision is left as it is.  A *string* here is
+        the deprecated old spelling of ``mptype`` and warns.
     startsystem : ``'infer'`` (default -- choose from the variable-group structure, matching the
         C++ blackbox), or force it with ``'binomial'`` / ``'linearproduct'`` / ``'mhom'``.  To run from a homotopy you
         built yourself with given start points, use :class:`HomotopySolver` / :func:`straight_line_homotopy`
@@ -692,7 +705,7 @@ def ZeroDimSolver(system, *, endgame='powerseries', mptype='adaptive', startsyst
         >>> len(solver.finite_solutions())
         2
     """
-    mptype = _precision_model(mptype, precision)
+    mptype, digits = _precision_model(mptype, precision)
     start_key = str(startsystem).strip().lower().replace('-', '_').replace('_', '')
     # user-homotopy can't be built from a system alone -- point at the right entry point.
     if start_key in ('user', 'userhomotopy'):
@@ -713,7 +726,7 @@ def ZeroDimSolver(system, *, endgame='powerseries', mptype='adaptive', startsyst
     # Every start system is built through its explicit factory.  (Previously total_degree
     # short-circuited to the default constructor, which silently substituted the *default* start
     # system -- the facade quirk that made startsystem='totaldegree' secretly solve the default.)
-    solver = cls(system, _pybnalag.start_system_factory(start_enum))
+    solver = _build_at_precision(digits, lambda: cls(system, _pybnalag.start_system_factory(start_enum)))
     # config fields as a dict (settings={...}) and/or by keyword, applied at construction so a one-line
     # ZeroDimSolver(sys, final_tolerance=1e-13) needs no separate set() before solve().
     combined = dict(settings or {}, **field_settings)
@@ -858,8 +871,9 @@ def HomotopySolver(homotopy, start_points, target=None, *, mptype='adaptive', pr
         needs a degree the system does not have, so you choose ``jacobian_eval_error_bound`` and
         ``function_eval_error_bound`` yourself.  Ignored unless ``mptype`` is 'adaptive'.
     precision : int, optional
-        The number of DIGITS, applied via ``bertini.default_precision`` at construction.  A string
-        here is the deprecated old spelling of ``mptype`` and warns.
+        The number of DIGITS the solver works at; omitted, it takes the default precision.  Either
+        way the default precision is left as it is.  A string here is the deprecated old spelling
+        of ``mptype`` and warns.
     endgame : {'cauchy', 'powerseries'}
         Which endgame handles the singular endpoints.
 
@@ -883,7 +897,7 @@ def HomotopySolver(homotopy, start_points, target=None, *, mptype='adaptive', pr
             target = homotopy.target
         homotopy = homotopy.homotopy
 
-    mptype = _precision_model(mptype, precision)
+    mptype, digits = _precision_model(mptype, precision)
     prec = {'double': 'double', 'multiple': 'multiple', 'fixed_multiple': 'multiple',
             'adaptive': 'adaptive'}.get(mptype, mptype)
     eg = {'cauchy': 'cauchy', 'powerseries': 'powerseries',
@@ -973,7 +987,7 @@ def HomotopySolver(homotopy, start_points, target=None, *, mptype='adaptive', pr
             "this system, and pass it as amp_config=.")
 
     user_start = _pybnalag.UserStartSystem(target, points)
-    solver = solver_cls(target, user_start, homotopy)
+    solver = _build_at_precision(digits, lambda: solver_cls(target, user_start, homotopy))
     holder = _HomotopySolverHolder(solver, homotopy, target, user_start)
 
     if amp_config is not None and mptype == 'adaptive':
@@ -1252,7 +1266,7 @@ def straight_line_homotopy(target, start, *, fixed=None, path_variable='t', gamm
         import bertini as _b2
         was = _b2.default_precision()
         try:
-            _b2.default_precision(_b2.max_precision())
+            _b2.default_precision(_b2.max_precision_allowed())
             gamma = _b2.to_symbolic(_b2.random.complex_unit())
         finally:
             _b2.default_precision(was)

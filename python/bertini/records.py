@@ -400,7 +400,7 @@ def _coerce_start_point(point, precision):
                       for v in arr.ravel()], dtype=mp_dtype)
 
 
-def _chained_solver(system, homotopy, start, where, *, mptype, endgame):
+def _chained_solver(system, homotopy, start, where, *, mptype, endgame, precision=None):
     """Build the HomotopySolver for a chained solve.  When recording (``where`` is not None),
     also file raw start points in the records and tell the solver where its starts came from:
     the per-path provenance refs, and the start-data identity that joins the ask."""
@@ -412,7 +412,7 @@ def _chained_solver(system, homotopy, start, where, *, mptype, endgame):
         raise ValueError('solve: start= supplied no points')
     # what the solver is given is what gets recorded
     coerced = [_coerce_start_point(pt, mptype) for pt in points]
-    solver = _nag.HomotopySolver(homotopy, coerced, system, mptype=mptype, endgame=endgame)
+    solver = _nag.HomotopySolver(homotopy, coerced, system, mptype=mptype, endgame=endgame, precision=precision)
     if where is None:
         return solver
 
@@ -508,16 +508,17 @@ def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, 
         seed = _advance_seed()
     _set_seed(seed)
 
-    # precision= is an integer number of digits (applied via default_precision); mptype= is the
-    # precision model.  A string precision is the deprecated old model alias (warns).
-    mptype = _nag._precision_model(mptype, precision)
+    # precision= is an integer number of digits, the solver's (the default precision is left as
+    # it is); mptype= is the precision model.  A string precision is the deprecated old model
+    # alias (warns).
+    mptype, digits = _nag._precision_model(mptype, precision)
 
     where = _where(directory)
     if homotopy is not None:
-        zd = _chained_solver(system, homotopy, start, where, mptype=mptype, endgame=endgame)
+        zd = _chained_solver(system, homotopy, start, where, mptype=mptype, endgame=endgame, precision=digits)
     else:
         try:
-            zd = _nag.ZeroDimSolver(system, mptype=mptype, endgame=endgame)
+            zd = _nag.ZeroDimSolver(system, mptype=mptype, endgame=endgame, precision=digits)
         except _UnsuitableSystem as e:
             # An under-determined system (more variables than equations) has a
             # positive-dimensional solution set, not a finite set of points -- a zero-dim solve

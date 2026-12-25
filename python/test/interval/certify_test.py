@@ -369,7 +369,7 @@ def test_in_multiple_precision_it_works_at_the_precision_in_force(precision):
 
 
 def test_in_multiple_precision_a_point_given_at_a_higher_precision_is_certified_at_that_precision():
-    start = interval.mid(interval.precision(interval.box([complex_mp("1.1", "0")], "0"), 70))
+    start = interval.mid(interval.at_precision(interval.box([complex_mp("1.1", "0")], "0"), 70))
     assert start[0].precision >= 70
     certificate = certify(exp_minus_three(), start)
     assert certificate.is_certified and certificate.precision >= 70
@@ -377,7 +377,7 @@ def test_in_multiple_precision_a_point_given_at_a_higher_precision_is_certified_
 
 
 def test_a_point_given_at_a_higher_precision_is_still_certified_in_double_when_double_decides():
-    start = interval.mid(interval.precision(interval.box([complex_mp("1.7", "0")], "0"), 70))
+    start = interval.mid(interval.at_precision(interval.box([complex_mp("1.7", "0")], "0"), 70))
     certificate = certify(square_minus_three(), start)
     assert certificate.is_certified and certificate.precision == 16
     assert holds_sqrt_three(certificate.enclosure[0])
@@ -427,7 +427,7 @@ def test_initial_precision_of_exactly_a_doubles_starts_in_double_and_one_more_do
 
 
 def test_initial_precision_is_followed_whatever_the_precision_of_the_point():
-    start = interval.mid(interval.precision(interval.box([complex_mp("1.7", "0")], "0"), 70))
+    start = interval.mid(interval.at_precision(interval.box([complex_mp("1.7", "0")], "0"), 70))
     certificate = certify(square_minus_three(), start, initial_precision=30)
     assert certificate.is_certified and certificate.precision == 30
     certificate = certify(square_minus_three(), start, initial_precision=70)
@@ -609,7 +609,7 @@ def test_exactly_one_of_same_distinct_undecided():
 def test_certificates_at_different_precisions_compare():
     s = exp_minus_three()
     low = certify(s, [1.1])
-    high = certify(s, interval.mid(interval.precision(interval.box([complex_mp("1.1", "0")], "0"), 70)))
+    high = certify(s, interval.mid(interval.at_precision(interval.box([complex_mp("1.1", "0")], "0"), 70)))
     assert high.precision > low.precision
     assert low.is_certified_same_root_as(high) and high.is_certified_same_root_as(low)
     assert not low.is_certified_distinct_from(high)
