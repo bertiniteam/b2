@@ -133,7 +133,7 @@ or a numpy array, and return multiprecision-native results:
     bertini.round(pt, 8)  # rounded to 8 DECIMAL digits, staying mp
     bertini.sum(pt)       # sum, staying mp
     bertini.norm(pt)      # Euclidean norm, as real_mp
-    bertini.is_real(pt)   # is every coordinate real (|imag| < tol)?  -> bool
+    bertini.is_real(pt)   # is |imag| <= tol * max(1, size) for every coordinate?  -> bool
 
 On multiprecision-dtype arrays these ride the native numpy loops; on lists and mixed
 input they work element-wise.  The builtin-shadowing names (``abs``, ``round``,

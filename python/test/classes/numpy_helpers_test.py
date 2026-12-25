@@ -51,6 +51,38 @@ def test_is_real_predicate(pt):
     assert pb.is_real([complex_mp(0, 1e-20)], tol=1e-10) is True      # tiny imaginary within tol
 
 
+@pytest.mark.parametrize("as_", ["mp array", "mp list", "complex list", "complex128 array"])
+def test_is_real_is_relative_to_the_size_of_the_point(as_):
+    # #637: a real root of size 2e7 carries imaginary parts of its relative accuracy times 2e7
+    def point(*zs):
+        if as_ == "mp array":
+            return np.array([complex_mp(z.real, z.imag) for z in zs], dtype=np.dtype(complex_mp))
+        if as_ == "mp list":
+            return [complex_mp(z.real, z.imag) for z in zs]
+        if as_ == "complex list":
+            return list(zs)
+        return np.array(zs, dtype=np.complex128)
+
+    assert pb.is_real(point(complex(2e7, 1.3e-8), 1)) is True
+    assert pb.is_real(point(complex(2e7, 1.0), 1)) is False           # 5e-8 of its size
+    assert pb.is_real(point(complex(1, 1e-2), 2e7)) is True           # the size is the largest coordinate
+    assert pb.is_real(point(complex(0.5, 5e-9), 0.1)) is True         # up to size 1, absolute
+    assert pb.is_real(point(complex(0.5, 2e-8), 0.1)) is False
+    assert pb.is_real(point(complex(2e7, 1.0), 1), tol=1e-7) is True  # tol is relative too
+
+
+def test_is_real_agrees_with_the_systems_judgement():
+    x, y = pb.Variable('x'), pb.Variable('y')
+    sys = pb.System()
+    sys.add_variable_group(pb.VariableGroup([x, y]))
+    sys.add_function(x * x - 1)
+    sys.add_function(y - 2 * x)
+    threshold = pb.nag_algorithm.PostProcessingConfig().real_threshold
+    for imaginary in (1e-9, 1.3e-8, 1e-6, 1e-1, 1.0):
+        p = np.array([complex(2e7, imaginary), complex(4e7, 0)])
+        assert pb.is_real(p) == sys.is_real(p, threshold), imaginary
+
+
 def test_sum_and_norm_stay_mp():
     s = pb.sum([real_mp(1), real_mp(2), real_mp(3)])
     assert isinstance(s, real_mp)

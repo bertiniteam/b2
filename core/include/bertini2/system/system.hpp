@@ -1577,14 +1577,21 @@ namespace bertini {
         /**
         \brief Is this point of mine real, at the given threshold?
 
-        The companion to IsFinite, over the same coordinates: the largest imaginary part among the
-        coordinates that are not auxiliary.  A point whose only complex coordinate is an auxiliary
-        one is real, which is the whole reason auxiliary coordinates exist (b2#403).
+        The companion to IsFinite, over the same coordinates, those that are not auxiliary.  A point
+        whose only complex coordinate is an auxiliary one is real, which is the whole reason
+        auxiliary coordinates exist (b2#403).
+
+        The threshold is relative, the way an endpoint's accuracy is (ADR-0084): the point is real
+        when its largest imaginary part is at most `threshold * max(1, size)`, the size being the
+        largest magnitude among the same coordinates.  A real root of size S comes back with
+        imaginary parts of about its relative accuracy times S, so an absolute threshold would call
+        any large enough real root complex, however accurate (b2#637, ADR-0107).
 
         \tparam T The point's number type.
         \tparam R The threshold's number type.
         \param x The point, in this system's internal (homogenized, on-patch) coordinates.
-        \param threshold The largest imaginary part that still counts as real.
+        \param threshold The largest imaginary part that still counts as real, relative to
+        max(1, the size of the point).
         \return Whether the point is real at that threshold.
         */
         template<typename T, typename R>
@@ -1593,14 +1600,17 @@ namespace bertini {
             using std::abs; using std::imag;
             using RealT = typename NumTraits<T>::Real;
             auto const d = DehomogenizePoint(x);
-            RealT biggest{0};
+            RealT biggest_imaginary_part{0};
+            RealT size{1};   // the floor of 1: below it the test is absolute
             for (Eigen::Index k{0}; k < d.size(); ++k)
                 if (!CoordinateIsAuxiliary(static_cast<unsigned>(k)))
                 {
-                    RealT const a = abs(imag(d(k)));
-                    if (a > biggest) biggest = a;
+                    RealT const i = abs(imag(d(k)));
+                    if (i > biggest_imaginary_part) biggest_imaginary_part = i;
+                    RealT const a = abs(d(k));
+                    if (a > size) size = a;
                 }
-            return biggest <= threshold;
+            return biggest_imaginary_part <= threshold * size;
         }
 
 

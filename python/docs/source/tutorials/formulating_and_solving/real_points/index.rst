@@ -64,7 +64,8 @@ floats (``float64``, ``float``, etc) that would silently cap precision:
 Both equations are degree 4, so the total-degree solve tracks :math:`4 \times 4 = 16` paths.  We
 solve, then keep the real solutions -- and we let the *solver* decide what "real" means: each
 endpoint's metadata carries an ``is_real`` flag, set when the imaginary parts fall under the
-configured ``real_threshold``, so there is no hand-picked epsilon in the tutorial:
+configured ``real_threshold``, relative to the size of the point as its accuracy is, so there is
+no hand-picked epsilon in the tutorial:
 
 .. testcode::
 

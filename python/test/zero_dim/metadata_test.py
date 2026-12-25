@@ -43,6 +43,43 @@ def test_finite_real_nonsingular():
                if int(m.endgame_success_code) == OK)
 
 
+@pytest.mark.parametrize("R", ['1', '1e4', '1e6', '1e7'])
+def test_a_large_real_root_is_real(R):
+    """#637: realness is judged relative to the size of the point, as its accuracy is.  The real
+    roots of {x^2 - R^2, y - 2x} come back with imaginary parts near 6.6e-16 of their size, and an
+    absolute threshold of 1e-8 called them complex from R = 1e7 on."""
+    pb.random.set_random_seed(1)
+    x, y = pb.Variable('x'), pb.Variable('y')
+    sys = pb.System()
+    sys.add_variable_group(pb.VariableGroup([x, y]))
+    sys.add_function(x * x - pb.to_symbolic(R) ** 2)
+    sys.add_function(y - 2 * x)
+    solver = ZeroDimSolver(sys)
+    solver.update(max_norm='1e14', path_truncation_threshold='1e14',
+                  endpoint_finite_threshold='1e12')     # keep roots this large
+    solver.solve()
+    assert _tally(solver) == {'success': 2, 'finite': 2, 'real': 2, 'singular': 0}
+    assert all(pb.is_real(s) for s in solver.solutions())
+
+
+@pytest.mark.parametrize("mptype", ['double', 'adaptive'])
+def test_the_points_at_the_endgame_boundary_can_be_read(mptype):
+    """path_point was bound by reference, which nothing converts: reading it raised TypeError."""
+    x = pb.Variable('x')
+    sys = pb.System()
+    sys.add_variable_group(pb.VariableGroup([x]))
+    sys.add_function(x * x - 1)
+    solver = ZeroDimSolver(sys, mptype=mptype)
+    solver.solve()
+    boundary = solver.endgame_boundary_solutions()
+    assert len(boundary) == 2
+    for i in range(len(boundary)):
+        assert boundary[i].success_code == pb.SuccessCode.Success
+        point = boundary[i].path_point
+        assert len(point) == 2                          # internal coordinates: x and the homogenizing one
+        assert all(np.isfinite(complex(c)) for c in point)
+
+
 def test_an_abandoned_path_says_where_it_got_to():
     """A path that did not succeed carries the stamp: the last point, the matching time, the
     step tally, the precision.  Every path here is made to run out of steps partway."""

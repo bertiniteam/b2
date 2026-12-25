@@ -2759,7 +2759,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             endgame's own verdict.  Endpoints the endgame already flagged as diverging
             (`GoingToInfinity` / `SecurityMaxNormReached`) are taken as infinite without
             recomputation.  A finite endpoint is real if the infinity norm of the imaginary parts
-            of its dehomogenized coordinates is below `real_threshold`.
+            of its dehomogenized coordinates is at most `real_threshold` times max(1, its size)
+            (System::IsReal, ADR-0107).
             */
             void ClassifyFiniteAndReal()
             {

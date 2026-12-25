@@ -243,7 +243,7 @@ void ExposePathMetaData(std::string const& class_name){
         "are each their own representative (True).")
     .def_readwrite("is_real",&MDT::is_real,
         "Whether the (dehomogenized) endpoint is real, i.e. the infinity norm of its coordinates' "
-        "imaginary parts is below PostProcessingConfig.real_threshold. Only meaningful for finite, "
+        "imaginary parts is at most PostProcessingConfig.real_threshold times max(1, size of the endpoint). Only meaningful for finite, "
         "successful endpoints.")
     .def_readwrite("is_finite",&MDT::is_finite,
         "Whether the endpoint is finite (not at infinity): the infinity norm of its dehomogenized "
@@ -284,9 +284,17 @@ void ExposeEndgameBoundaryMetaData(std::string const& class_name){
     using namespace bertini::algorithm;
     using MDT = EGBoundaryMetaData<NumT>;
     class_<MDT>(class_name.c_str(),init<>())
-    .def_readwrite("path_point",&MDT::path_point)
-    .def_readwrite("success_code",&MDT::success_code)
-    .def_readwrite("last_used_stepsize",&MDT::last_used_stepsize)
+    // by value, as latest_path_point: def_readwrite handed out a reference to the Eigen vector,
+    // which has no converter, so reading the point raised TypeError
+    .add_property("path_point",
+        +[](MDT const& m){ return bertini::Vec<NumT>(m.path_point); },
+        +[](MDT& m, bertini::Vec<NumT> const& p){ m.path_point = p; },
+        "The path's point at the endgame boundary, in the solver's internal coordinates: where "
+        "tracking handed the path to the endgame, and what the path-crossing check compares.")
+    .def_readwrite("success_code",&MDT::success_code,
+        "How tracking to the endgame boundary ended for this path.")
+    .def_readwrite("last_used_stepsize",&MDT::last_used_stepsize,
+        "The step size the tracker last used on the way to the boundary; the endgame starts from it.")
     ;
 }
 
