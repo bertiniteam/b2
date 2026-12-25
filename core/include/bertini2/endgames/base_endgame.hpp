@@ -43,7 +43,7 @@
 #include "bertini2/detail/enable_permuted_arguments.hpp"
 
 #include "bertini2/trackers/config.hpp"
-#include "bertini2/trackers/adaptive_precision_utilities.hpp"  // tracking::adaptive::SetPrecision, for the shared container-migration helpers
+#include "bertini2/trackers/adaptive_precision_utilities.hpp"  // tracking::adaptive::EnsureAtUniformPrecision, for the shared container-migration helpers
 #include "bertini2/endgames/config.hpp"
 #include "bertini2/endgames/interpolation.hpp"
 #include "bertini2/endgames/events.hpp"

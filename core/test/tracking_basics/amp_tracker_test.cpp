@@ -2179,13 +2179,13 @@ BOOST_AUTO_TEST_CASE(refining_at_a_fixed_time_is_decided_by_convergence)
     start << complex_dbl(1.41);
     auto const code = tracker.RefineAtTime(refined, start, complex_dbl(1), 1e-15, 6);
     BOOST_CHECK(code == bertini::SuccessCode::Success);
-    BOOST_CHECK_EQUAL(tracker.CurrentPrecision(), bertini::DoublePrecision());
+    BOOST_CHECK_EQUAL(tracker.Precision(), bertini::DoublePrecision());
     BOOST_CHECK_LE(std::abs(refined(0) - std::sqrt(2.0)), 4e-16);
     BOOST_CHECK_LT(tracker.LatestNormOfStep(), 1e-15);
 
     auto const beyond = tracker.RefineAtTime(refined, start, complex_dbl(1), 1e-30, 6);
     BOOST_CHECK(beyond == bertini::SuccessCode::FailedToConverge);
-    BOOST_CHECK_EQUAL(tracker.CurrentPrecision(), bertini::DoublePrecision());
+    BOOST_CHECK_EQUAL(tracker.Precision(), bertini::DoublePrecision());
 }
 
 BOOST_AUTO_TEST_SUITE_END()

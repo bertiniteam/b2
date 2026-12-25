@@ -846,7 +846,7 @@ namespace bertini{
                 if (end_size > scale)
                     scale = end_size;
                 using std::pow;
-                return left_after_step <= scale * pow(BaseRealT(10), TimeSafetyDigits - static_cast<int>(CurrentPrecision()));
+                return left_after_step <= scale * pow(BaseRealT(10), TimeSafetyDigits - static_cast<int>(Precision()));
             }
 
 

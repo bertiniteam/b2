@@ -28,7 +28,7 @@
 
 #include "bertini2/endgames/base_endgame.hpp"
 #include "bertini2/common/error.hpp"
-#include "bertini2/trackers/adaptive_precision_utilities.hpp"  // tracking::adaptive::SetPrecision, for container migration
+#include "bertini2/trackers/adaptive_precision_utilities.hpp"  // tracking::adaptive::EnsureAtUniformPrecision, for container migration
 
 
 /**
