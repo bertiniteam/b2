@@ -98,7 +98,7 @@ Pandas dataframes
 For bookkeeping across a whole solve -- or many solves -- ``to_dataframe()`` returns the solve as a
 :mod:`pandas` DataFrame: **one row per solution**, with a column per coordinate (``x0``, ``x1``,
 ...) followed by every field of the per-path metadata (``is_finite``, ``is_real``,
-``is_singular``, ``multiplicity``, ``condition_number``, ``endgame_success_code``, ...).  Each category
+``is_singular``, ``multiplicity``, ``condition_number_internal_coords``, ``endgame_success_code``, ...).  Each category
 is then a one-line filter on the frame, and you have the metadata right alongside the points::
 
     df = solver.to_dataframe()                  # finite solutions only, by default

@@ -109,12 +109,19 @@ boost::json::object EncodePathMetaData(algorithm::PathMetaData<ComplexT> const& 
     out["endgame_samples"] = EncodePoints(m.endgame_samples);
     out["endgame_sample_times"] = EncodeTimes(m.endgame_sample_times);
     out["pre_endgame_success_code"] = CanonicalName(m.pre_endgame_success_code);
-    out["condition_number"] = ExactDoubleText(m.condition_number);
+    out["condition_number_internal_coords"] = ExactDoubleText(m.condition_number_internal_coords);
+    out["condition_number_user_coords"] = ExactDoubleText(m.condition_number_user_coords);
     {
         boost::json::array values;
-        for (Eigen::Index ii = 0; ii < m.singular_values.size(); ++ii)
-            values.push_back(boost::json::value(ExactDoubleText(m.singular_values(ii))));
-        out["singular_values"] = std::move(values);
+        for (Eigen::Index ii = 0; ii < m.singular_values_user_coords.size(); ++ii)
+            values.push_back(boost::json::value(ExactDoubleText(m.singular_values_user_coords(ii))));
+        out["singular_values_user_coords"] = std::move(values);
+    }
+    {
+        boost::json::array values;
+        for (Eigen::Index ii = 0; ii < m.singular_values_internal_coords.size(); ++ii)
+            values.push_back(boost::json::value(ExactDoubleText(m.singular_values_internal_coords(ii))));
+        out["singular_values_internal_coords"] = std::move(values);
     }
     out["newton_residual"] = ExactDoubleText(m.newton_residual);
     out["final_time_used"] = EncodeComplexScalar(m.final_time_used);
@@ -141,25 +148,25 @@ boost::json::object EncodePathMetaData(algorithm::PathMetaData<ComplexT> const& 
 
 /**
 \brief The metadata an EncodePathMetaData object describes.
-\param in The object.
+\param encoded The object, as EncodePathMetaData wrote it.
 \return The metadata, equal to the encoded one in every field.
 \throws std::invalid_argument if the object is of another format or numeric type, or lacks a
 field or holds one of the wrong kind.
 */
 template <typename ComplexT>
-algorithm::PathMetaData<ComplexT> DecodePathMetaData(boost::json::object const& in)
+algorithm::PathMetaData<ComplexT> DecodePathMetaData(boost::json::object const& encoded)
 {
-    auto const* format = in.if_contains("format");
+    auto const* format = encoded.if_contains("format");
     if (!format || !format->is_string() || format->as_string() != PathMetaDataFormat)
         throw ParseError(std::string("not a ") + PathMetaDataFormat
                                     + " path metadata object");
-    auto const* numeric = in.if_contains("numeric_type");
+    auto const* numeric = encoded.if_contains("numeric_type");
     if (!numeric || !numeric->is_string() || numeric->as_string() != NumericTypeName<ComplexT>())
         throw ParseError(std::string("path metadata of another numeric type; this "
                                                 "reader reads ") + NumericTypeName<ComplexT>());
 
-    auto field = [&in](char const* name) -> boost::json::value const& {
-        auto const* v = in.if_contains(name);
+    auto field = [&encoded](char const* name) -> boost::json::value const& {
+        auto const* v = encoded.if_contains(name);
         if (!v)
             throw ParseError(std::string(PathMetaDataFormat)
                                         + " path metadata lacks the field " + name);
@@ -187,11 +194,25 @@ algorithm::PathMetaData<ComplexT> DecodePathMetaData(boost::json::object const& 
         m.endgame_samples = DecodePoints<ComplexT>(field("endgame_samples").as_array());
         m.endgame_sample_times = DecodeTimes<ComplexT>(field("endgame_sample_times").as_array());
         m.pre_endgame_success_code = SuccessCodeFromName(text("pre_endgame_success_code"));
-        m.condition_number = real("condition_number");
-        auto const& values = field("singular_values").as_array();
-        m.singular_values.resize(static_cast<Eigen::Index>(values.size()));
+        // named for their coordinates since ADR-0110; metadata written before reads under the bare
+        // keys it was written with
+        bool const bare_keys = !encoded.if_contains("condition_number_internal_coords");
+        m.condition_number_internal_coords = real(bare_keys ? "condition_number" : "condition_number_internal_coords");
+        // metadata written before it was measured lacks it: not computed
+        if (auto const* c = encoded.if_contains("condition_number_user_coords"))
+            m.condition_number_user_coords = DoubleFromText(std::string(c->as_string()));
+        if (auto const* c = encoded.if_contains("singular_values_user_coords"))
+        {
+            auto const& user_values = c->as_array();
+            m.singular_values_user_coords.resize(static_cast<Eigen::Index>(user_values.size()));
+            for (std::size_t ii = 0; ii < user_values.size(); ++ii)
+                m.singular_values_user_coords(static_cast<Eigen::Index>(ii)) =
+                    DoubleFromText(std::string(user_values[ii].as_string()));
+        }
+        auto const& values = field(bare_keys ? "singular_values" : "singular_values_internal_coords").as_array();
+        m.singular_values_internal_coords.resize(static_cast<Eigen::Index>(values.size()));
         for (std::size_t ii = 0; ii < values.size(); ++ii)
-            m.singular_values(static_cast<Eigen::Index>(ii)) =
+            m.singular_values_internal_coords(static_cast<Eigen::Index>(ii)) =
                 DoubleFromText(std::string(values[ii].as_string()));
         m.newton_residual = real("newton_residual");
         m.final_time_used = DecodeComplexScalar<ComplexT>(field("final_time_used").as_array());

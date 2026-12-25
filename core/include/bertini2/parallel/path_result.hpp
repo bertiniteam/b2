@@ -32,6 +32,8 @@ serialization for Eigen vectors and arbitrary-precision types.
 #pragma once
 
 #include <deque>
+#include <cstdint>
+#include <cstring>
 #include <limits>
 #include <optional>
 #include <string>
@@ -118,8 +120,10 @@ struct FullPathResult
     SuccessCode   endgame_success_code        = SuccessCode::NeverStarted;  ///< Outcome of the endgame.
     Vec<ComplexT> solution;  ///< The solution point (final endpoint of the path).
     double        function_residual              = 0;  ///< Residual of the system at the final solution.
-    double        condition_number               = 0;  ///< Condition-number estimate at the final solution.
-    Vec<double>   singular_values;  ///< Singular values of the target Jacobian at the final solution, largest first (the spectrum behind condition_number).
+    double        condition_number_internal_coords               = 0;  ///< Spectral condition number at the final solution, in the solver's internal coordinates, on the conjugate patch.
+    double        condition_number_user_coords   = std::numeric_limits<double>::quiet_NaN();  ///< Spectral condition number at the final solution in the user's coordinates; NaN when not computed.
+    Vec<double>   singular_values_user_coords;  ///< Singular values of the Jacobian in the user's coordinates at the final solution, largest first; empty when not computed.
+    Vec<double>   singular_values_internal_coords;  ///< Singular values of the target functions' Jacobian at the final solution's unit representative, largest first (the spectrum behind condition_number_internal_coords).
     double        newton_residual                = 0;  ///< Final Newton residual.
     ComplexT      final_time_used;  ///< The time value the endgame finished at.
     double        accuracy_estimate_internal_coords = 0;  ///< Estimated accuracy in the solver's internal coordinates (homogenized, on the patch).
@@ -163,8 +167,17 @@ struct FullPathResult
         ar & endgame_success_code;
         ar & solution;
         ar & function_residual;
-        ar & condition_number;
-        ar & singular_values;
+        ar & condition_number_internal_coords;
+        {
+            // as its bit pattern: a text archive writes NaN, this field's "not computed", and
+            // cannot read it back
+            std::uint64_t bits = 0;
+            std::memcpy(&bits, &condition_number_user_coords, sizeof bits);
+            ar & bits;
+            std::memcpy(&condition_number_user_coords, &bits, sizeof bits);
+        }
+        ar & singular_values_internal_coords;
+        ar & singular_values_user_coords;
         ar & newton_residual;
         ar & final_time_used;
         ar & accuracy_estimate_internal_coords;

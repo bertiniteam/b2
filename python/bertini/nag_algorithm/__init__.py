@@ -249,7 +249,8 @@ PATH_METADATA_FIELDS = (
     'path_index',
     'is_finite', 'is_real', 'is_singular', 'is_nonsolution', 'crossing_unresolved',
     'multiplicity', 'multiplicity_representative',
-    'condition_number', 'singular_values', 'function_residual', 'newton_residual',
+    'condition_number_internal_coords', 'singular_values_internal_coords', 'condition_number_user_coords', 'singular_values_user_coords',
+    'function_residual', 'newton_residual',
     'accuracy_estimate_internal_coords', 'accuracy_estimate_user_coords',
     'precision_digits', 'accuracy_digits',
     'cycle_number', 'endgame_success_code', 'pre_endgame_success_code', 'final_time_used',
@@ -267,7 +268,7 @@ def _zerodim_to_dataframe(self, *, user_coords=True, omit_infinite=True, merge_m
 
     Columns are ``solution`` -- the whole solution point, kept in a single cell -- then every
     per-path metadata field (``is_finite``, ``is_real``, ``is_singular``, ``multiplicity``,
-    ``condition_number``, ``endgame_success_code``, ``max_precision_used``, ...), and finally ``system``,
+    ``condition_number_internal_coords``, ``endgame_success_code``, ``max_precision_used``, ...), and finally ``system``,
     a reference to the (target) system these solutions satisfy (so rows accumulated from several
     solves stay identifiable).  Each category is then a one-line filter, e.g.
     ``df[df.is_real & ~df.is_singular]`` (nonsingular real) or ``df[~df.is_finite]`` (at infinity).
@@ -644,7 +645,7 @@ def ZeroDimSolver(system, *, endgame='powerseries', mptype='adaptive', startsyst
                   precision=None, settings=None, **field_settings):
     """Construct a zero-dim solver by name, with friendly defaults.
 
-    ``ZeroDimSolver(system)`` is the Cauchy endgame in adaptive precision with the start system
+    ``ZeroDimSolver(system)`` is the power-series endgame in adaptive precision with the start system
     **inferred from the system's variable-group structure** -- total degree for a single affine group,
     multihomogeneous otherwise -- so a multi-group (e.g. eigenvalue) system gets MHom automatically
     rather than an over-counting total-degree start.  Override any piece with a string::
@@ -672,21 +673,24 @@ def ZeroDimSolver(system, *, endgame='powerseries', mptype='adaptive', startsyst
 
     Examples
     --------
-    The default infers the start system; strings pick the rest::
+    The default is the power-series endgame in adaptive precision, with the start system inferred;
+    strings pick the rest:
 
         >>> import bertini
         >>> from bertini.nag_algorithm import ZeroDimSolver
         >>> x = bertini.Variable('x')
         >>> sys = bertini.System()
-        >>> sys.add_variable_group(bertini.VariableGroup([x]))
+        >>> _ = sys.add_variable_group(bertini.VariableGroup([x]))    # returns the system
         >>> sys.add_function(x * x - 1)
         >>> type(ZeroDimSolver(sys)).__name__
-        'ZeroDimSolverCauchyAdaptivePrecision'
-        >>> type(ZeroDimSolver(sys, mptype='amp', startsystem='mhom')).__name__
-        'ZeroDimSolverCauchyAdaptivePrecision'
-        >>> solver = ZeroDimSolver(sys, mptype='adaptive')   # robust path
-        >>> solver.solve()                             # doctest: +SKIP
-        >>> solver.all_solutions()                         # doctest: +SKIP
+        'ZeroDimSolverPowerSeriesAdaptivePrecision'
+        >>> type(ZeroDimSolver(sys, endgame='cauchy', mptype='double', startsystem='mhom')).__name__
+        'ZeroDimSolverCauchyDoublePrecision'
+        >>> solver = ZeroDimSolver(sys)
+        >>> solver.solve(show_progress=False)
+        SolveResult(2 solutions)
+        >>> len(solver.finite_solutions())
+        2
     """
     mptype = _precision_model(mptype, precision)
     start_key = str(startsystem).strip().lower().replace('-', '_').replace('_', '')

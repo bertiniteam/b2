@@ -101,7 +101,7 @@ def test_config_struct_round_trips(cls):
 def test_path_metadata_round_trips_including_enum_field(cls):
     m = cls()
     m.endgame_success_code = pb.SuccessCode.GoingToInfinity
-    m.condition_number = 12.5
+    m.condition_number_internal_coords = 12.5
     r = pickle.loads(pickle.dumps(m))
     assert r.endgame_success_code == m.endgame_success_code
     assert r == m

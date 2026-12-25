@@ -10,7 +10,7 @@ from bertini import ZeroDimSolver
 
 FIELDS = ('path_index', 'precision_changed', 'time_of_first_prec_increase',
           'max_precision_used', 'path_time_seconds', 'num_successful_steps', 'num_failed_steps',
-          'wall_clock_limit_seconds', 'pre_endgame_success_code', 'condition_number',
+          'wall_clock_limit_seconds', 'pre_endgame_success_code', 'condition_number_internal_coords',
           'newton_residual', 'final_time_used', 'accuracy_estimate_internal_coords',
           'accuracy_estimate_user_coords', 'cycle_number', 'precision_digits', 'accuracy_digits',
           'endgame_success_code', 'function_residual', 'multiplicity',
@@ -32,7 +32,7 @@ def _metadata(mptype):
 def _same(a, b):
     for name in FIELDS:
         assert repr(getattr(a, name)) == repr(getattr(b, name)), name
-    for name in ('singular_values', 'latest_path_point'):
+    for name in ('singular_values_internal_coords', 'singular_values_user_coords', 'latest_path_point'):
         assert repr(list(getattr(a, name))) == repr(list(getattr(b, name))), name
 
 
@@ -50,7 +50,8 @@ def test_metadata_pickles_and_copies_whole(mptype):
     """Every field, the read-only ones too: the singular values and the point a path stopped at
     were dropped when pickling went through the writable fields."""
     metadata = _metadata(mptype)
-    assert any(len(m.singular_values) for m in metadata)
+    assert any(len(m.singular_values_internal_coords) for m in metadata)
+    assert any(len(m.singular_values_user_coords) for m in metadata)
     for m in metadata:
         for metadata_loaded in (pickle.loads(pickle.dumps(m)), copy.copy(m), copy.deepcopy(m)):
             _same(metadata_loaded, m)

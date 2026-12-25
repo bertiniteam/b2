@@ -41,7 +41,7 @@ def test_the_field_list_names_every_field_the_metadata_has(cls):
 
 def test_the_field_list_is_public():
     assert 'PATH_METADATA_FIELDS' in pb.nag_algorithm.__all__
-    assert 'singular_values' in PATH_METADATA_FIELDS
+    assert 'singular_values_internal_coords' in PATH_METADATA_FIELDS
 
 
 @pytest.mark.parametrize('cls', METADATA_CLASSES)

@@ -530,7 +530,9 @@ BOOST_AUTO_TEST_CASE(check_closed_loop_for_cycle_num_1)
 
 
     [[maybe_unused]] auto tracking_success =  my_endgame.CircleTrack(origin);
-    BOOST_CHECK(my_endgame.CheckClosedLoop<BCT>() == true);
+    bool closed = false;
+    BOOST_CHECK(my_endgame.CheckClosedLoop<BCT>(closed) == SuccessCode::Success);
+    BOOST_CHECK(closed);
 
 } // end check closed loop if cycle num is 1 for cauchy class test
 
@@ -592,12 +594,66 @@ BOOST_AUTO_TEST_CASE(check_closed_loop_for_cycle_num_greater_than_1)
     my_endgame.SetCauchyTimes(cauchy_times);
 
     [[maybe_unused]] auto tracking_success =  my_endgame.CircleTrack(origin);
-    BOOST_CHECK(my_endgame.CheckClosedLoop<BCT>() == false);
+    bool closed = true;
+    BOOST_CHECK(my_endgame.CheckClosedLoop<BCT>(closed) == SuccessCode::Success);
+    BOOST_CHECK(!closed);
 
     tracking_success =  my_endgame.CircleTrack(origin);
-    BOOST_CHECK(my_endgame.CheckClosedLoop<BCT>() == true);
+    BOOST_CHECK(my_endgame.CheckClosedLoop<BCT>(closed) == SuccessCode::Success);
+    BOOST_CHECK(closed);
 
 } // end check closed loop if cycle num is greater than 1 for cauchy class test
+
+
+
+/**
+    b2#649: loop closure is judged relative to the size of the point: the ends must agree to the
+    tracking tolerance times max(1, |first sample|), not to the tracking tolerance absolutely.  On
+    the path x(t) = 1000 + t the two ends are put at times 5e-3 apart, so that refining each at its
+    own time (which Newton does exactly on a line) leaves them 5e-3 apart: half the tolerance of
+    1e-5 times their size 1000, so the loop closes, where the absolute comparison refused it.  Ends
+    5e-2 apart do not close.
+*/
+BOOST_AUTO_TEST_CASE(loop_closure_is_judged_relative_to_the_size_of_the_point)
+{
+    DefaultPrecision(ambient_precision);
+
+    System sys;
+    Var x = Variable::Make("x");
+    Var t = Variable::Make("t");
+    sys.AddFunction(x - 1000 - t);
+    sys.AddVariableGroup(VariableGroup{x});
+    sys.AddPathVariable(t);
+
+    auto precision_config = PrecisionConfig(sys);
+    TrackerType tracker(sys);
+    tracker.Setup(TestedPredictor, 1e-5, 1e5,
+                  bertini::tracking::SteppingConfig(), bertini::tracking::NewtonConfig());
+    tracker.PrecisionSetup(precision_config);
+
+    auto closes = [&](std::string const& later_time)
+    {
+        bertini::TimeCont<BCT> times;
+        bertini::SampCont<BCT> samples;
+        for (std::string const& time : {std::string("0.1"), later_time})
+        {
+            auto const t_value = ComplexFromString(time);
+            Vec<BCT> sample(1);
+            sample << BCT(1000) + t_value;
+            times.push_back(t_value);
+            samples.push_back(sample);
+        }
+        TestedEGType my_endgame(tracker);
+        my_endgame.SetCauchySamples(samples);
+        my_endgame.SetCauchyTimes(times);
+        bool closed = false;
+        BOOST_CHECK(my_endgame.CheckClosedLoop<BCT>(closed) == SuccessCode::Success);
+        return closed;
+    };
+
+    BOOST_CHECK(closes("0.105"));     // 5e-3 apart, size 1000: within 1e-5 * 1000
+    BOOST_CHECK(!closes("0.15"));     // 5e-2 apart: not
+}
 
 
 

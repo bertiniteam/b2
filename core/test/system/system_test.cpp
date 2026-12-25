@@ -32,6 +32,8 @@
 
 
 
+#include <cmath>
+#include <random>
 #include <sstream>
 
 #include "bertini2/system/system.hpp"
@@ -1043,6 +1045,229 @@ BOOST_AUTO_TEST_CASE(system_dehomogenize_FIFO_one_hom_group)
 
     BOOST_CHECK(abs(d(0) - v(0)) < threshold_clearance_d);
     BOOST_CHECK(abs(d(1) - v(1)) < threshold_clearance_d);
+}
+
+
+/**
+\class bertini::System
+\test \b dehomogenization_error_growth_bounds_the_users_error DehomogenizationErrorGrowth bounds how far
+the user's point moves when every internal coordinate moves by at most delta, the bound is reached,
+and it is taken group by group: a group whose internal coordinates are much larger than its user
+coordinates (a nearly degenerate patch, b2#605) has a growth below 1 and does not lower another's.
+*/
+BOOST_AUTO_TEST_CASE(dehomogenization_error_growth_bounds_the_users_error)
+{
+    bertini::System sys;
+    Var x = Variable::Make("x"), y = Variable::Make("y");
+    Var z = Variable::Make("z"), w = Variable::Make("w");
+    Var h1 = Variable::Make("h1"), h2 = Variable::Make("h2");
+    sys.AddVariableGroup(VariableGroup{x, y});
+    sys.AddHomVariableGroup(VariableGroup{h1, h2});
+    sys.AddVariableGroup(VariableGroup{z, w});
+    sys.Homogenize();
+
+    // first affine group: internal coordinates about 40 times its user coordinates (i, 0.5)
+    // second affine group: homogenizing coordinate 0.5, user coordinates (2, -4i)
+    Vec<complex_dbl> v(8);
+    v << complex_dbl(40,0), complex_dbl(0,40), complex_dbl(20,0),
+         complex_dbl(0.3,0.1), complex_dbl(-0.2,0.7),
+         complex_dbl(0.5,0), complex_dbl(1,0), complex_dbl(0,-2);
+
+    double const first = (40. + 40.) / (40. * 40.);   // (1 + |u|) / |h| = 0.05
+    double const second = (0.5 + 2.) / (0.5 * 0.5);  // 10
+    double const growth = sys.DehomogenizationErrorGrowth(v);
+    BOOST_CHECK_CLOSE(growth, std::max({first, 1., second}), 1e-12);
+
+    // the bound holds for any perturbation of size delta, to first order ...
+    double const delta = 1e-8;
+    auto const d = sys.DehomogenizePoint(v);
+    std::mt19937 generator(605);
+    double const two_pi = 2 * std::acos(-1.0);    // M_PI is not standard C++ (MSVC's cmath lacks it)
+    std::uniform_real_distribution<double> angle(0, two_pi), size(0, 1);
+    for (int trial = 0; trial < 200; ++trial)
+    {
+        Vec<complex_dbl> dv(8);
+        for (int k = 0; k < 8; ++k)
+            dv(k) = std::polar(delta * size(generator), angle(generator));
+        double const moved = (sys.DehomogenizePoint(Vec<complex_dbl>(v + dv)) - d).lpNorm<Eigen::Infinity>();
+        BOOST_CHECK_LE(moved, growth * delta * (1 + 1e-6));
+    }
+
+    // ... and is reached: move the second group's largest coordinate by delta in the direction of
+    // its user coordinate u = -4i, and the homogenizing coordinate by -delta, so that
+    // du = (dy - u dh) / h = (-i delta - 4i delta) / 0.5 = -10i delta
+    Vec<complex_dbl> worst = v;
+    worst(7) += delta * complex_dbl(0,-1);
+    worst(5) -= delta;
+    double const reached = (sys.DehomogenizePoint(worst) - d).lpNorm<Eigen::Infinity>();
+    BOOST_CHECK_CLOSE(reached, growth * delta, 1e-4);
+
+    // a system whose only affine group is the degenerate one has growth below 1
+    bertini::System alone;
+    alone.AddVariableGroup(VariableGroup{x, y});
+    alone.Homogenize();
+    Vec<complex_dbl> a(3);
+    a << complex_dbl(40,0), complex_dbl(0,40), complex_dbl(20,0);
+    BOOST_CHECK_CLOSE(alone.DehomogenizationErrorGrowth(a), first, 1e-12);
+
+    // the same in multiple precision
+    Vec<complex_mp> a_mp(3);
+    for (int k = 0; k < 3; ++k) a_mp(k) = complex_mp(a(k).real(), a(k).imag());
+    BOOST_CHECK_CLOSE(static_cast<double>(alone.DehomogenizationErrorGrowth(a_mp)), first, 1e-12);
+
+    // a point at infinity in that group
+    a(0) = 0;
+    BOOST_CHECK(std::isinf(alone.DehomogenizationErrorGrowth(a)));
+}
+
+
+/**
+\class bertini::System
+\test \b the_conjugate_patch_puts_a_point_at_unit_length_in_each_group The conjugate patch at a point
+(b2#651): the point, rescaled to fit it, has length 1 in each variable group and satisfies it; a real
+point has a real patch; SetPatch replaces a patched system's patch and refuses an unpatched system,
+a patch on other groups, and a zero group.
+*/
+BOOST_AUTO_TEST_CASE(the_conjugate_patch_puts_a_point_at_unit_length_in_each_group)
+{
+    bertini::System sys;
+    Var x = Variable::Make("x"), y = Variable::Make("y"), z = Variable::Make("z");
+    sys.AddVariableGroup(VariableGroup{x, y});
+    sys.AddVariableGroup(VariableGroup{z});
+    sys.AddFunction(x * z - y);
+    sys.AddFunction(y - 1);
+    sys.Homogenize();
+    sys.AutoPatch();
+
+    Vec<complex_dbl> v(5);   // (h1, x, y), (h2, z)
+    v << complex_dbl(40,0), complex_dbl(0,40), complex_dbl(20,-3), complex_dbl(0.3,0.1), complex_dbl(-2,0.7);
+
+    auto const patch = sys.ConjugatePatchAt(v);
+    auto const on_it = patch.RescalePoint(v);
+    BOOST_CHECK_SMALL(on_it.head(3).norm() - 1, 1e-14);
+    BOOST_CHECK_SMALL(on_it.tail(2).norm() - 1, 1e-14);
+    BOOST_CHECK_SMALL(patch.Eval(on_it).lpNorm<Eigen::Infinity>(), 1e-14);
+    // the same projective point: each group is a positive multiple of the original
+    BOOST_CHECK_SMALL(std::abs(on_it(1) / on_it(0) - v(1) / v(0)), 1e-14);
+    BOOST_CHECK_SMALL(std::abs(on_it(4) / on_it(3) - v(4) / v(3)), 1e-14);
+
+    // the system takes it, and its patch is then the new one
+    sys.SetPatch(patch);
+    BOOST_CHECK(sys.GetPatch() == patch);
+    BOOST_CHECK_SMALL(sys.RescalePointToFitPatch(v).head(3).norm() - 1, 1e-14);
+
+    // in multiprecision, at the point's precision
+    {
+        bertini::DefaultPrecision(50);
+        Vec<complex_mp> w(5);
+        for (int k = 0; k < 5; ++k)
+            w(k) = complex_mp(v(k).real(), v(k).imag());
+        auto const patch_mp = sys.ConjugatePatchAt(w);
+        auto const on_it_mp = patch_mp.RescalePoint(w);
+        BOOST_CHECK_SMALL(static_cast<double>(abs(patch_mp.Eval(on_it_mp)(0))), 1e-45);
+        bertini::DefaultPrecision(16);
+    }
+
+    // a real point has a real patch, so a real path stays real
+    Vec<complex_dbl> real_point(5);
+    real_point << 1., 2., -3., 0.5, 4.;
+    // named: Coefficients() refers into the patch, which a temporary would not outlive the loop
+    auto const real_patch = Patch::ConjugateAt(std::vector<unsigned>{3, 2}, real_point);
+    for (auto const& group : real_patch.Coefficients())
+        for (Eigen::Index k = 0; k < group.size(); ++k)
+            BOOST_CHECK(group(k).imag() == 0);
+
+    // refusals
+    Vec<complex_dbl> zero_group = v;
+    zero_group.tail(2).setZero();
+    BOOST_CHECK_THROW(sys.ConjugatePatchAt(zero_group), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(sys.SetPatch(Patch::ConjugateAt(std::vector<unsigned>{2, 3}, v)), bertini::InvalidArgument);
+
+    bertini::System unpatched;
+    unpatched.AddVariableGroup(VariableGroup{x, y});
+    unpatched.AddFunction(x - y);
+    BOOST_CHECK_THROW(unpatched.SetPatch(patch), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(unpatched.ConjugatePatchAt(v), bertini::InvalidOperation);
+}
+
+
+/**
+\class bertini::System
+\test \b the_jacobian_in_user_coordinates_is_the_users_own The two measurements behind an endpoint's
+condition numbers (b2#645, b2#653), on a system with an affine group and a projective one.
+JacobianInUserCoordinates at a homogenized, patched point is the Jacobian the user's own system
+(never homogenized) has at the user's point, with the projective group at unit length and the
+conjugate patch's row for it.  UnitRepresentative has length 1 in each patched group, and the
+singular values of the functions' Jacobian there do not depend on the scale the point came in with,
+so not on the patch it was on.
+*/
+BOOST_AUTO_TEST_CASE(the_jacobian_in_user_coordinates_is_the_users_own)
+{
+    Var x = Variable::Make("x"), y = Variable::Make("y"), u = Variable::Make("u"), v = Variable::Make("v");
+    auto make = [&]()
+    {
+        bertini::System s;
+        s.AddVariableGroup(VariableGroup{x, y});
+        s.AddHomVariableGroup(VariableGroup{u, v});
+        s.AddFunction(x * y - 2);
+        s.AddFunction(x * u - y * v);
+        s.AddFunction(u * u - 3 * v * v + x * u * v);
+        return s;
+    };
+    bertini::System users = make();     // the user's, as written
+    bertini::System sys = make();
+    sys.Homogenize();
+    sys.AutoPatch();
+
+    Vec<complex_dbl> p(4);    // a user point (x, y, u, v); the Jacobian identity holds at any point
+    p << complex_dbl(1.5, -0.25), complex_dbl(-0.75, 2), complex_dbl(3, 1), complex_dbl(-0.5, 0.125);
+    Vec<complex_dbl> const internal = sys.HomogenizePoint(p);   // (h, x, y, u, v), on the random patch
+
+    // the projective group of the user's point at unit length: the user's coordinates there have no scale
+    Vec<complex_dbl> q = p;
+    q.tail(2) /= p.tail(2).norm();
+    Mat<complex_dbl> expected(4, 4);
+    expected.topRows(3) = users.Jacobian(q);
+    expected.row(3) << 0, 0, std::conj(q(2)), std::conj(q(3));
+
+    Mat<complex_dbl> const got = sys.JacobianInUserCoordinates(internal);
+    BOOST_REQUIRE_EQUAL(got.rows(), 4);
+    BOOST_REQUIRE_EQUAL(got.cols(), 4);
+    // the projective group's phase is the patch's to choose: compare up to it.  The conjugate row
+    // carries the conjugate of the phase.
+    complex_dbl const phase = std::conj(got(3, 2) / expected(3, 2));
+    BOOST_CHECK_SMALL(std::abs(std::abs(phase) - 1), 1e-13);
+    Mat<complex_dbl> aligned = expected;
+    for (int row = 0; row < 3; ++row)     // f2 has degree 1 in (u, v), f3 degree 2: undo the phase each row picked up
+    {
+        int const degree = row;           // f1: 0, f2: 1, f3: 2
+        aligned.row(row).head(2) *= std::pow(phase, degree);
+        aligned.row(row).tail(2) *= std::pow(phase, degree - 1);
+    }
+    aligned.row(3) *= std::conj(phase);
+    BOOST_CHECK_SMALL((got - aligned).norm() / aligned.norm(), 1e-13);
+
+    // the unit representative: length 1 in each patched group, the same projective point
+    Vec<complex_dbl> const unit = sys.UnitRepresentative(internal);
+    BOOST_CHECK_SMALL(unit.head(3).norm() - 1, 1e-14);
+    BOOST_CHECK_SMALL(unit.tail(2).norm() - 1, 1e-14);
+    BOOST_CHECK_SMALL(std::abs(unit(1) / unit(0) - p(0)), 1e-13);
+
+    // the functions' singular values there do not depend on the scale of the point, group by group
+    Vec<complex_dbl> rescaled = internal;
+    rescaled.head(3) *= complex_dbl(-40, 3);
+    rescaled.tail(2) *= complex_dbl(0.01, -0.02);
+    auto functions_singular_values = [&sys](Vec<complex_dbl> const& w)
+    {
+        Mat<complex_dbl> const J = sys.Jacobian(sys.UnitRepresentative(w)).topRows(sys.NumNaturalFunctions());
+        return Eigen::JacobiSVD<Mat<complex_dbl>>(J).singularValues().eval();
+    };
+    BOOST_CHECK_SMALL((functions_singular_values(internal) - functions_singular_values(rescaled)).norm(), 1e-13);
+
+    // an unhomogenized, unpatched system's user coordinates are its own: its Jacobian, plus the
+    // conjugate row of its projective group
+    Mat<complex_dbl> const own = users.JacobianInUserCoordinates(q);
+    BOOST_CHECK_SMALL((own - expected).norm() / expected.norm(), 1e-14);
 }
 
 

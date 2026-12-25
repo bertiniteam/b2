@@ -809,6 +809,7 @@ public:
                                         this->EndgameSettings().max_num_refinements);
         if (refine_success != SuccessCode::Success)
         {
+            // A refinement that falls short never ends the path (ADR-0108's model).
             // Adaptive-numeric-type: a refine that double cannot satisfy is a request to cross to mpfr.
             // Roll back the just-pushed sample so the window is a clean checkpoint, then signal the driver.
             if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
@@ -819,8 +820,11 @@ public:
                     samples.pop_back();
                     return SuccessCode::HigherPrecisionNecessary;
                 }
+            // Fixed precision: no more digits are to be had.  The sample stays as Newton left it, and the
+            // convergence test, in the user's coordinates, judges the approximations made from it.  This
+            // used to end the path with FailedToConverge, while the Cauchy endgame went on; one path of
+            // x^2 + 1 in 300 was lost that way in double before b2#605.
             NotifyObservers(RefiningFailed<EmitterType>(*this));
-            return refine_success;
         }
 
         this->EnsureAtPrecision(times.back(),Precision(samples.back()));

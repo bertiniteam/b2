@@ -174,9 +174,13 @@ def test_an_events_data_can_be_read(mptype, endgame):
         assert eg.sample_times == sorted(eg.sample_times, reverse=True)     # toward the target time
         assert eg.cycle_numbers and all(c >= 1 for c in eg.cycle_numbers)
         assert eg.cycle_numbers[-1] == path.metadata.cycle_number
-        # what the endgame converged to is the path's endpoint, before it is put in your coordinates
+        # what the endgame converged to is the path's endpoint, before it is put in your coordinates:
+        # the same point of projective space.  The endgame works on the conjugate patch at the path's
+        # boundary point, and the endpoint is handed back on the system's own patch (ADR-0109), so the
+        # two are multiples of each other.
         internal = np.array([complex(v) for v in solver.all_solutions(user_coords=False)[path.index]])
-        assert np.allclose(eg.converged_to, internal)
+        scale = np.vdot(eg.converged_to, internal) / np.vdot(eg.converged_to, eg.converged_to)
+        assert np.allclose(scale * eg.converged_to, internal)
     if mptype != 'adaptive':
         assert not any(path.observers.endgame.recomputed for path in solver.paths)   # only an adaptive endgame does
 

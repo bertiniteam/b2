@@ -267,12 +267,19 @@ boost::json::object EncodeFullPathResult(parallel::FullPathResult<ComplexT> cons
     out["endgame_success_code_name"] = CanonicalName(r.endgame_success_code);
     out["endpoint"] = EncodePoint(r.solution);
     out["function_residual"] = ExactDoubleText(r.function_residual);
-    out["condition_number"] = ExactDoubleText(r.condition_number);
+    out["condition_number_internal_coords"] = ExactDoubleText(r.condition_number_internal_coords);
+    out["condition_number_user_coords"] = ExactDoubleText(r.condition_number_user_coords);
     {
         boost::json::array sv;
-        for (Eigen::Index i = 0; i < r.singular_values.size(); ++i)
-            sv.push_back(boost::json::value(ExactDoubleText(r.singular_values(i))));
-        out["singular_values"] = std::move(sv);
+        for (Eigen::Index i = 0; i < r.singular_values_user_coords.size(); ++i)
+            sv.push_back(boost::json::value(ExactDoubleText(r.singular_values_user_coords(i))));
+        out["singular_values_user_coords"] = std::move(sv);
+    }
+    {
+        boost::json::array sv;
+        for (Eigen::Index i = 0; i < r.singular_values_internal_coords.size(); ++i)
+            sv.push_back(boost::json::value(ExactDoubleText(r.singular_values_internal_coords(i))));
+        out["singular_values_internal_coords"] = std::move(sv);
     }
     out["newton_residual"] = ExactDoubleText(r.newton_residual);
     out["final_time_used"] = EncodeComplexScalar(r.final_time_used);
@@ -334,14 +341,34 @@ parallel::FullPathResult<ComplexT> DecodeFullPathResult(boost::json::object cons
     r.endgame_success_code = static_cast<SuccessCode>(rec.at("endgame_success_code").as_int64());
     r.solution = DecodePoint<ComplexT>(rec.at("endpoint").as_array());
     r.function_residual = DoubleFromText(std::string(rec.at("function_residual").as_string()));
-    r.condition_number = DoubleFromText(std::string(rec.at("condition_number").as_string()));
-    // records written before the spectrum was archived simply lack it
-    if (auto const* sv = rec.if_contains("singular_values"))
+    // the internal measures were recorded under the bare keys `condition_number` and
+    // `singular_values` until they were named for their coordinates (ADR-0110); a record written
+    // before reads under the keys it was written with (and holds what was measured then, on the
+    // random patch)
+    r.condition_number_internal_coords = DoubleFromText(std::string(
+        (rec.if_contains("condition_number_internal_coords")
+            ? rec.at("condition_number_internal_coords")
+            : rec.at("condition_number")).as_string()));
+    // records written before it was measured lack it: not computed
+    if (auto const* c = rec.if_contains("condition_number_user_coords"))
+        r.condition_number_user_coords = DoubleFromText(std::string(c->as_string()));
+    if (auto const* sv = rec.if_contains("singular_values_user_coords"))
     {
         auto const& arr = sv->as_array();
-        r.singular_values.resize(static_cast<Eigen::Index>(arr.size()));
+        r.singular_values_user_coords.resize(static_cast<Eigen::Index>(arr.size()));
         for (std::size_t i = 0; i < arr.size(); ++i)
-            r.singular_values(static_cast<Eigen::Index>(i)) = DoubleFromText(std::string(arr[i].as_string()));
+            r.singular_values_user_coords(static_cast<Eigen::Index>(i)) = DoubleFromText(std::string(arr[i].as_string()));
+    }
+    // records written before the spectrum was archived simply lack it
+    auto const* sv = rec.if_contains("singular_values_internal_coords");
+    if (!sv)
+        sv = rec.if_contains("singular_values");
+    if (sv)
+    {
+        auto const& arr = sv->as_array();
+        r.singular_values_internal_coords.resize(static_cast<Eigen::Index>(arr.size()));
+        for (std::size_t i = 0; i < arr.size(); ++i)
+            r.singular_values_internal_coords(static_cast<Eigen::Index>(i)) = DoubleFromText(std::string(arr[i].as_string()));
     }
     r.newton_residual = DoubleFromText(std::string(rec.at("newton_residual").as_string()));
     r.final_time_used = DecodeComplexScalar<ComplexT>(rec.at("final_time_used").as_array());

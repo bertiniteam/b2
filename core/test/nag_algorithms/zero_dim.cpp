@@ -33,6 +33,7 @@
 #include "bertini2/trackers/observers.hpp"
 #include "bertini2/trackers/events.hpp"
 #include "bertini2/records/output_directory.hpp"
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <iostream>
@@ -514,7 +515,7 @@ BOOST_AUTO_TEST_CASE(solve_report_buckets_metadata_and_flags_failures)
     auto set = [](PathMetaData<CT>& m, SC code, bool finite, int mult,
                   bool real, bool sing, double cond){
         m.endgame_success_code = code; m.is_finite = finite; m.multiplicity = mult;
-        m.is_real = real; m.is_singular = sing; m.condition_number = cond; m.max_precision_used = 16;
+        m.is_real = real; m.is_singular = sing; m.condition_number_internal_coords = cond; m.max_precision_used = 16;
     };
 
     std::vector<PathMetaData<CT>> md(8);
@@ -561,7 +562,7 @@ BOOST_AUTO_TEST_CASE(solve_report_security_truncation_counts_as_diverged)
 
     auto set = [](PathMetaData<CT>& m, SC code, bool finite){
         m.endgame_success_code = code; m.is_finite = finite; m.multiplicity = 1;
-        m.is_real = false; m.is_singular = false; m.condition_number = 1e3; m.max_precision_used = 16;
+        m.is_real = false; m.is_singular = false; m.condition_number_internal_coords = 1e3; m.max_precision_used = 16;
     };
 
     std::vector<PathMetaData<CT>> md(4);
@@ -1665,6 +1666,51 @@ BOOST_AUTO_TEST_CASE(a_successful_path_carries_its_step_tally_and_no_latest_path
 }
 
 /**
+Each path's endgame tracks on the conjugate patch at its boundary point (b2#651), on a copy of the
+homotopy of its own.  Everything a path hands back is on the homotopy's own patch again: its
+endpoint and the samples it keeps.  The homotopy itself keeps its patch, and the tracker is handed
+back tracking it.  Both endgames.
+*/
+template<template<typename> class EndgameOf>
+void EveryPointHandedBackIsOnTheHomotopysPatch()
+{
+    using namespace bertini;
+    using EndgameT = EndgameOf<TrackerT>;
+
+    auto sys = system::Precon::GriewankOsborn();
+    auto zd = algorithm::ZeroDimSolver<TrackerT, EndgameT, decltype(sys)>(sys);
+    zd.DefaultSetup();
+    auto const& homotopy = zd.GetTracker().GetSystem();
+    auto const patch_before = homotopy.GetPatch();
+    zd.Solve();
+
+    BOOST_CHECK(&zd.GetTracker().GetSystem() == &homotopy);
+    BOOST_CHECK(homotopy.GetPatch() == patch_before);
+
+    unsigned successes = 0;
+    for (auto const& md : zd.PathMetadata())
+    {
+        if (md.endgame_success_code != SuccessCode::Success)
+            continue;
+        ++successes;
+        auto const& endpoint = zd.SolutionsInternalCoords()[md.path_index];
+        BOOST_CHECK_SMALL(patch_before.Eval(endpoint).template lpNorm<Eigen::Infinity>(), 1e-12);
+        for (auto const& sample : md.endgame_samples)
+            BOOST_CHECK_SMALL(patch_before.Eval(sample).template lpNorm<Eigen::Infinity>(), 1e-12);
+    }
+    BOOST_CHECK_GT(successes, 0u);
+}
+
+template<typename T> using PowerSeriesOfTracker = typename bertini::endgame::EndgameSelector<T>::PSEG;
+template<typename T> using CauchyOfTracker = typename bertini::endgame::EndgameSelector<T>::Cauchy;
+
+BOOST_AUTO_TEST_CASE(every_point_a_path_hands_back_is_on_the_homotopys_own_patch)
+{
+    EveryPointHandedBackIsOnTheHomotopysPatch<PowerSeriesOfTracker>();
+    EveryPointHandedBackIsOnTheHomotopysPatch<CauchyOfTracker>();
+}
+
+/**
 A per-path wall-clock budget through the solver.  With a budget no path can meet, every path
 is abandoned between steps with WallClockLimitReached, stamped with where it got to, and
 recorded with the budget that stopped it; the solve was not "stopped early" -- nobody
@@ -2303,8 +2349,10 @@ BOOST_AUTO_TEST_CASE(a_clean_solve_records_a_crossing_check_that_passed)
 
 
 // b2#409: the singular values of the target Jacobian at each endpoint are kept, largest first,
-// and condition_number is their first-over-last -- so a caller can read a numerical rank at a
-// tolerance of its own choosing instead of trusting one fixed threshold.
+// so a caller can read a numerical rank at a tolerance of its own choosing instead of trusting one
+// fixed threshold.  Since b2#645 they are the functions' own (one per function, without the patch's
+// rows), at the endpoint's unit representative, and condition_number_internal_coords is made from them as the
+// conjugate patch at the endpoint would: max(s_1, 1) / min(s_n, 1).
 BOOST_AUTO_TEST_CASE(endpoint_singular_values_are_the_spectrum_behind_the_condition_number)
 {
     using namespace bertini;
@@ -2326,25 +2374,59 @@ BOOST_AUTO_TEST_CASE(endpoint_singular_values_are_the_spectrum_behind_the_condit
     for (auto const& m : solve(x*x - 1))
     {
         if (m.endgame_success_code != SuccessCode::Success) continue;
-        BOOST_REQUIRE_EQUAL(m.singular_values.size(), 2);          // the homogenized, patched target has two variables
-        BOOST_CHECK(m.singular_values(0) >= m.singular_values(1)); // largest first
-        BOOST_CHECK(m.singular_values(1) > 0);
-        BOOST_CHECK_CLOSE(m.condition_number, m.singular_values(0) / m.singular_values(1), 1e-9);
-        BOOST_CHECK_LT(m.condition_number, 1e6);
+        BOOST_REQUIRE_EQUAL(m.singular_values_internal_coords.size(), 1);          // one function
+        BOOST_CHECK(m.singular_values_internal_coords(0) > 0);
+        auto const s = m.singular_values_internal_coords(0);
+        BOOST_CHECK_CLOSE(m.condition_number_internal_coords, std::max(s, 1.0) / std::min(s, 1.0), 1e-9);
+        BOOST_CHECK_LT(m.condition_number_internal_coords, 1e6);
         BOOST_CHECK(!m.is_singular);
     }
 
-    // a double root: the smallest singular value collapses, and the classification agrees
+    // a double root: the singular value collapses, and the classification agrees
     bool saw_collapse = false;
     for (auto const& m : solve((x - 1) * (x - 1)))
     {
         if (m.endgame_success_code != SuccessCode::Success) continue;
-        BOOST_REQUIRE_EQUAL(m.singular_values.size(), 2);
-        if (m.singular_values(1) < 1e-3 * m.singular_values(0))
+        BOOST_REQUIRE_EQUAL(m.singular_values_internal_coords.size(), 1);
+        if (m.singular_values_internal_coords(0) < 1e-3)
             saw_collapse = true;
         BOOST_CHECK(m.is_singular);
     }
     BOOST_CHECK(saw_collapse);
+}
+
+
+// b2#645, b2#653: an endpoint's condition number does not depend on the random patch.  For x^2 + 1,
+// homogenized to x^2 + h^2, the functions' Jacobian at a root's unit representative is (2h, 2x), of
+// norm exactly 2, so the condition number is 2 on every seed; on the random patch it ranged from 1.02
+// to 8155 over seeds 0 to 1999 (seed 136 the worst).  In the user's coordinates the Jacobian is 2x,
+// one by one, of singular value |2x| = 2, so that condition number is 1.  The seeds are the ones
+// whose patches were nearly degenerate at a root (b2#605).
+BOOST_AUTO_TEST_CASE(an_endpoints_condition_number_does_not_depend_on_the_patch)
+{
+    using namespace bertini;
+    using TrackerT = tracking::DoublePrecisionTracker;
+    auto x = Variable::Make("x");
+    System sys;
+    sys.AddVariableGroup(VariableGroup{x});
+    sys.AddFunction(x*x + 1);
+
+    for (unsigned seed : {136u, 1034u, 2113u, 51929u, 99735u, 0u, 1u})
+    {
+        SetGlobalSeed(seed);
+        auto zd = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::PSEG, System>(sys);
+        zd.DefaultSetup();
+        zd.Solve();
+        for (auto const& m : zd.PathMetadata())
+        {
+            BOOST_REQUIRE(m.endgame_success_code == SuccessCode::Success);
+            BOOST_CHECK_CLOSE(m.condition_number_internal_coords, 2.0, 1e-10);
+            BOOST_CHECK_CLOSE(m.singular_values_internal_coords(0), 2.0, 1e-10);
+            BOOST_REQUIRE_EQUAL(m.singular_values_user_coords.size(), 1);
+            BOOST_CHECK_CLOSE(m.singular_values_user_coords(0), 2.0, 1e-9);    // |2x| at x = +-i
+            BOOST_CHECK_CLOSE(m.condition_number_user_coords, 1.0, 1e-10);
+        }
+    }
 }
 
 
@@ -2698,14 +2780,14 @@ BOOST_AUTO_TEST_CASE(endpoint_on_positive_dimensional_component_is_singular)
             // number of a rank-deficient Jacobian exceeds any sane threshold.
             ++on_sphere;
             BOOST_CHECK(md[ii].is_singular);
-            BOOST_CHECK_GT(md[ii].condition_number, 1e8);
+            BOOST_CHECK_GT(md[ii].condition_number_internal_coords, 1e8);
         }
         else if (abs(p(0) - 5.0) < 1e-6 && abs(p(1)) < 1e-6 && abs(p(2)) < 1e-6)
         {
             // the line ∩ plane point: genuinely isolated and well-conditioned.
             ++isolated;
             BOOST_CHECK(!md[ii].is_singular);
-            BOOST_CHECK_LT(md[ii].condition_number, 1e8);
+            BOOST_CHECK_LT(md[ii].condition_number_internal_coords, 1e8);
         }
     }
     BOOST_CHECK_GE(on_sphere, 1u);               // the junk paths must actually be exercised

@@ -42,7 +42,7 @@ def _cyclic(n):
 # every metadata field a path's computation determines; path_time_seconds is a wall-clock time
 _FIELDS = ('endgame_success_code', 'pre_endgame_success_code', 'num_successful_steps',
            'num_failed_steps', 'max_precision_used', 'precision_changed',
-           'time_of_first_prec_increase', 'final_time_used', 'condition_number',
+           'time_of_first_prec_increase', 'final_time_used', 'condition_number_internal_coords',
            'accuracy_estimate_internal_coords', 'accuracy_estimate_user_coords', 'cycle_number',
            'function_residual', 'newton_residual', 'multiplicity', 'is_finite', 'is_real',
            'is_singular')

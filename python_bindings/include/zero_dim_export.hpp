@@ -115,7 +115,7 @@ void ExposePathMetaData(std::string const& class_name){
         "max_path_wall_clock_duration; 0 means there was none.  Recorded with the path, so a later run "
         "can tell whether it is asking more patience of an abandoned path than the run that "
         "abandoned it.")
-    // by value, for the same reason as singular_values
+    // by value, for the same reason as singular_values_internal_coords
     .add_property("latest_path_point",
         +[](MDT const& m){ return bertini::Vec<NumT>(m.latest_path_point); },
         "Where the tracker was when it gave up: the last point reached on a path that did NOT "
@@ -145,17 +145,41 @@ void ExposePathMetaData(std::string const& class_name){
         "The time each of endgame_samples was taken at.")
     .def_readwrite("pre_endgame_success_code",&MDT::pre_endgame_success_code,
         "The SuccessCode from tracking this path up to the endgame boundary. 0 means Success.")
-    .def_readwrite("condition_number",&MDT::condition_number,
-        "The latest estimate of the condition number (spectral norm) near the endpoint. Used, "
-        "together with multiplicity, to classify the endpoint as singular.")
+    .def_readwrite("condition_number_internal_coords",&MDT::condition_number_internal_coords,
+        "The condition number (spectral norm) of the target system's Jacobian at the endpoint, in the "
+        "solver's internal coordinates.  For a patched system it is measured on the conjugate patch "
+        "at the endpoint, so the random patch does not enter it: max(s_1, 1) / min(s_n, 1), with s "
+        "the singular_values_internal_coords.  Used, together with multiplicity, to classify the "
+        "endpoint as "
+        "singular (compared with PostProcessingConfig.condition_number_threshold).")
+    .def_readwrite("condition_number_user_coords",&MDT::condition_number_user_coords,
+        "The condition number (spectral norm) of your functions' Jacobian with respect to your own "
+        "variables, at the solution as you receive it: the first of singular_values_user_coords over "
+        "the last.  It says how distorted that Jacobian is -- how many digits a linear solve with it "
+        "loses -- not how near the root is to singular: a Jacobian that shrinks evenly reads well "
+        "conditioned, and one equation in one variable always reads 1.  is_singular does not use it.  "
+        "NaN for an endpoint at infinity, where your coordinates do not exist, and for a path whose "
+        "endgame did not succeed.")
+    .add_property("singular_values_user_coords",
+        +[](MDT const& m){ return bertini::Vec<double>(m.singular_values_user_coords); },
+        "The singular values of your functions' Jacobian with respect to your own variables, at the "
+        "solution as you receive it, largest first (a projective variable group is taken at unit "
+        "length, with one more row fixing its scale).  The raw material for any measure you choose: "
+        "their ratio is condition_number_user_coords, and the last alone bounds the error of the "
+        "point per unit of residual, in your units.  Empty for an endpoint at infinity and for a path "
+        "whose endgame did not succeed.")
     // by value: a reference to an Eigen vector member has no registered Python class, a value
     // converts through eigenpy to a numpy array
-    .add_property("singular_values",
-        +[](MDT const& m){ return bertini::Vec<double>(m.singular_values); },
-        "The singular values of the (homogenized, patched) target system's Jacobian at the endpoint, "
-        "largest first, at the endpoint's own precision; condition_number is the first over the last.  "
-        "Read a numerical rank from it at a tolerance of your choosing -- no single tolerance suits "
-        "every endpoint, so none is applied here.  Empty for a path whose endgame did not succeed.")
+    .add_property("singular_values_internal_coords",
+        +[](MDT const& m){ return bertini::Vec<double>(m.singular_values_internal_coords); },
+        "The singular values of the target system's functions' Jacobian (homogenized, without the "
+        "patch's rows) at the endpoint scaled to unit length in each variable group, largest first, "
+        "at the endpoint's own precision: one per function, and independent of the patch.  For an "
+        "unpatched system, those of its whole Jacobian at the endpoint.  "
+        "condition_number_internal_coords is made "
+        "from them.  Read a numerical rank from them at a tolerance of your choosing -- no single "
+        "tolerance suits every endpoint, so none is applied here.  Empty for a path whose endgame "
+        "did not succeed.")
     .def_readwrite("newton_residual",&MDT::newton_residual,
         "The latest Newton step norm near the endpoint.")
     .def_readwrite("final_time_used",&MDT::final_time_used,
@@ -192,6 +216,33 @@ void ExposePathMetaData(std::string const& class_name){
             return 0.0;
         },
         "Retired in 4.0: read accuracy_estimate_internal_coords or accuracy_estimate_user_coords.")
+    // RETIRED, loudly, for the reason accuracy_estimate was (ADR-0069, ADR-0110): beside the
+    // user-coordinate measures, a bare name reads as "in my coordinates", and these are internal.
+    .add_property("condition_number",
+        +[](MDT const&) -> double
+        {
+            PyErr_SetString(PyExc_RuntimeError,
+                "PathMetaData.condition_number was retired in bertini 5.0, because its name did not "
+                "say which coordinates it was in.  For the value it held (the solver's homogenized "
+                "coordinates; what condition_number_threshold is compared with), read "
+                "condition_number_internal_coords.  For the condition of your own Jacobian at your "
+                "own point, read condition_number_user_coords and singular_values_user_coords.");
+            boost::python::throw_error_already_set();
+            return 0.0;
+        },
+        "Retired in 5.0: read condition_number_internal_coords or condition_number_user_coords.")
+    .add_property("singular_values",
+        +[](MDT const&) -> bertini::Vec<double>
+        {
+            PyErr_SetString(PyExc_RuntimeError,
+                "PathMetaData.singular_values was retired in bertini 5.0, because its name did not "
+                "say which coordinates it was in.  For the values it held (the solver's homogenized "
+                "coordinates), read singular_values_internal_coords; for those of your own Jacobian "
+                "at your own point, read singular_values_user_coords.");
+            boost::python::throw_error_already_set();
+            return bertini::Vec<double>();
+        },
+        "Retired in 5.0: read singular_values_internal_coords or singular_values_user_coords.")
     .add_property("cycle_number",
         +[](MDT const& m) -> boost::python::object
         {
