@@ -40,7 +40,6 @@ namespace slp_intern_test_tests {
 
 using SLP = bertini::StraightLineProgram;
 
-namespace {
 
 bertini::System ParseSystem(std::string const& str){
     bertini::System sys;
@@ -56,7 +55,6 @@ bertini::System OtherSystem(){
     return ParseSystem("function f,g; variable_group x,y; f = x^2-y; g = x+y+1;");
 }
 
-} // unnamed namespace
 
 BOOST_AUTO_TEST_SUITE(slp_intern)
 

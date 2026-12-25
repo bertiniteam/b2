@@ -58,7 +58,6 @@ against exact rational arithmetic instead, so that not everything rests on the p
 namespace interval_dbl_evaluation_test_tests {
 
 
-namespace {
 
 using bertini::real_iv_dbl;
 using bertini::complex_iv_dbl;
@@ -210,7 +209,6 @@ System PolynomialSystem()
                  "f2 = x*y^3 + (2 - 5*I)*x - 1/3;");
 }
 
-} // namespace
 
 
 

@@ -42,7 +42,6 @@ namespace reintern_test_tests {
 using namespace bertini::node;
 using Nd = std::shared_ptr<Node>;
 
-namespace {
 
 // serialize -> deserialize a tree, yielding a raw (un-interned) clone
 Nd RoundTrip(Nd const& tree)
@@ -67,7 +66,6 @@ Nd BuildMixedTree()
     return pow(x, 3) + Rational::Make(1, 3, 0, 1) * y - sin(x) * Pi() + exp(y) / 2;
 }
 
-} // unnamed namespace
 
 BOOST_AUTO_TEST_SUITE(reintern)
 

@@ -63,7 +63,6 @@ using TrackerT = tracking::DoublePrecisionTracker;
 using ZD = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, System>;
 namespace fs = std::filesystem;
 
-namespace {
 
 fs::path FreshDir(std::string const& name)
 {
@@ -84,7 +83,6 @@ System TwoQuadrics()
     return sys;
 }
 
-} // unnamed namespace
 
 BOOST_AUTO_TEST_SUITE(zero_dim_records, * boost::unit_test::label("ambient_threads"))
 
@@ -645,7 +643,6 @@ BOOST_AUTO_TEST_CASE(the_settings_text_lists_every_config_the_solve_reads)
         << testing::AdviceForMovedHash(registry, "b2cfgenc/", "composition hash", composition_hash));
 }
 
-namespace {
 
 // How a few solves went, in numbers that do not depend on how any one of them is rounded: per path,
 // the steps taken and rejected, the cycle number, and the outcome.  Fixed multiple precision,
@@ -669,7 +666,6 @@ void DescribeBehavior(std::ostream& out, std::string const& name, System const& 
 template <typename T> using CauchyOf = typename endgame::EndgameSelector<T>::Cauchy;
 template <typename T> using PowerSeriesOf = typename endgame::EndgameSelector<T>::PSEG;
 
-} // unnamed namespace
 
 // #420: recall promises what this build would compute, so a change in what it computes must be a
 // change in the ask.  Forgetting to raise BehaviorNumber is the hazard; this is the reminder.

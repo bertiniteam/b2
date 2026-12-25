@@ -1778,7 +1778,6 @@ using MidPathConfig = bertini::algorithm::MidPathConfig;
 using BoundaryMD = bertini::algorithm::EGBoundaryMetaData<complex_dbl>;
 using Checker = bertini::algorithm::MidpathChecker<double, complex_dbl, BoundaryMD>;
 
-namespace {
     // Minimal stand-in providing just the StartPoint<ComplexT>(index) interface MidpathChecker
     // needs, so the test controls both the boundary points and the start points.
     struct MockStartSystem
@@ -1803,7 +1802,6 @@ namespace {
     {
         return BoundaryMD(p, SuccessCode::Success, 0.01, 16);
     }
-}
 
 
 // Bug 1: two coincident boundary points from DISTINCT start points is a genuine crossing -- it must
@@ -1899,7 +1897,6 @@ BOOST_AUTO_TEST_CASE(clean_solve_reports_no_crossings)
 }
 
 
-namespace {
 
 // A planted crossing (the C++ twin of python/test/zero_dim/crossed_paths_test.py): a cubic
 // homotopy (x - a(t))(x - 1)(x + 2) whose curved root a(t) = 1 + 1/10 + 10 (t - 9/10)^2 passes
@@ -1975,7 +1972,6 @@ struct PlantedCrossing
     }
 };
 
-} // namespace
 
 
 // b2#365: a path whose crossing was detected but NOT resolved carries crossing_unresolved in its
@@ -2069,7 +2065,6 @@ BOOST_AUTO_TEST_CASE(a_path_tracked_again_keeps_the_observers_of_every_attempt)
 }
 
 
-namespace {
 
 // A records directory of its own for each test here, emptied first so a rerun starts clean.
 std::filesystem::path FreshCrossingRecords(std::string const& name)
@@ -2097,7 +2092,6 @@ bool RecordSaysCrossingUnresolved(boost::json::object const& rec)
     return v && v->as_bool();
 }
 
-} // namespace
 
 
 // b2#365: the crossing verdict reaches the STORE, not just the live solver.  The check can only
@@ -2174,7 +2168,6 @@ BOOST_AUTO_TEST_CASE(a_recalled_path_remembers_that_its_crossing_was_never_resol
 }
 
 
-namespace {
 
 // One path of the parameter homotopy H(x,t) = x^2 - (9 - 5t) -- t = 1 roots +/-2, t = 0 roots
 // +/-3 -- from a GIVEN start point, recording into `dir`.
@@ -2215,7 +2208,6 @@ struct GivenStartSolve
     }
 };
 
-} // namespace
 
 
 // The same homotopy tracked from DIFFERENT given start points is a different computation, so a
@@ -2763,7 +2755,6 @@ BOOST_AUTO_TEST_CASE(postprocessing_config_defaults_match_bertini1)
 // Observe a whole zero-dim solve: AlgorithmStarted once, a PathStarted/PathComplete
 // pair per path, AlgorithmComplete once.  The observer attaches to the ZeroDim itself
 // (the AnyZeroDim emitter), not to the tracker.
-namespace {
 
 struct ZeroDimLifecycleCounter : public bertini::Observer<bertini::algorithm::AnyZeroDim>
 {
@@ -2780,7 +2771,6 @@ struct ZeroDimLifecycleCounter : public bertini::Observer<bertini::algorithm::An
     }
 };
 
-} // anon namespace
 
 BOOST_AUTO_TEST_CASE(zerodim_emits_lifecycle_events)
 {

@@ -50,7 +50,6 @@ using complex_mp  = bertini::complex_mp;
 template <typename T> using Vec = bertini::Vec<T>;
 template <typename T> using Mat = bertini::Mat<T>;
 
-namespace {
 
     // scale-relative comparison: |a-b| <= tol * (1 + |a|), entrywise.
     template <typename Derived>
@@ -88,7 +87,6 @@ namespace {
         CheckClose(blk.Jacobian(p, t), exp.Jacobian(p, t), tol);
     }
 
-} // anonymous namespace
 
 
 // A plain polynomial system is already a function tree; expansion must be a numeric identity.

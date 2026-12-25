@@ -45,7 +45,6 @@
 namespace evaluation_precision_test_tests {
 
 
-namespace {
 
 using bertini::complex_mp;
 using bertini::complex_iv_mp;
@@ -149,7 +148,6 @@ bool SameBits(Mat<complex_mp> const& a, Mat<complex_mp> const& b)
     return true;
 }
 
-} // namespace
 
 
 BOOST_FIXTURE_TEST_SUITE(evaluation_leaves_precision_alone, KnownPrecision)

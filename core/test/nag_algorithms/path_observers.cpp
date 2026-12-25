@@ -50,7 +50,6 @@ namespace path_observers_tests {
 
 BOOST_AUTO_TEST_SUITE(path_observers, * boost::unit_test::label("slow"))
 
-namespace {
 
 using namespace bertini;
 using Amp = tracking::AMPTracker;
@@ -255,7 +254,6 @@ void CheckSameWhateverTheThreads()
     }
 }
 
-} // namespace
 
 
 // The heart of it: a tracker observer, an endgame observer and an observer of both, asked for on

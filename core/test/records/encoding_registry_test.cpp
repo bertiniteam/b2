@@ -49,7 +49,6 @@ using bertini::testing::EncodingRegistryProblems;
 using bertini::testing::ReleaseSeries;
 using bertini::testing::kNeverShipped;
 
-namespace {
 
 // A registry line with one hash column, spelled the way the real files spell it.
 EncodingRegistryLine Line(std::string version, std::string hash, std::string shipped)
@@ -65,7 +64,6 @@ std::vector<std::string> Problems(std::vector<EncodingRegistryLine> const& lines
                                     lines.empty() ? std::string{} : lines.back().version, release);
 }
 
-} // unnamed namespace
 
 
 BOOST_AUTO_TEST_SUITE(encoding_registry)

@@ -50,7 +50,6 @@ using namespace bertini;
 using Variable = node::Variable;
 using Var = std::shared_ptr<Variable>;
 
-namespace {
 
 using TrackerType = tracking::DoublePrecisionTracker;
 
@@ -111,7 +110,6 @@ std::pair<unsigned, unsigned> RunAndCount()
     return {counter.entries, counter.samples};
 }
 
-} // unnamed namespace
 
 
 BOOST_AUTO_TEST_SUITE(endgame_operating_zone)

@@ -65,7 +65,6 @@ using bertini::records::OutputDirectory;
 namespace json = boost::json;
 namespace fs = std::filesystem;
 
-namespace {
 
 fs::path FreshDir(std::string const& name)
 {
@@ -74,7 +73,6 @@ fs::path FreshDir(std::string const& name)
     return path;
 }
 
-} // unnamed namespace
 
 BOOST_AUTO_TEST_SUITE(output_directory)
 
@@ -282,7 +280,6 @@ BOOST_AUTO_TEST_CASE(shared_is_one_instance_per_path_per_process)
     BOOST_CHECK_EQUAL(OutputDirectory::Shared(dir).get(), held);
 }
 
-namespace {
 
 std::size_t SessionFileCount(fs::path const& dir)
 {
@@ -293,7 +290,6 @@ std::size_t SessionFileCount(fs::path const& dir)
     return count;
 }
 
-} // unnamed namespace
 
 BOOST_AUTO_TEST_CASE(a_sweep_that_releases_between_solves_keeps_one_session)
 {
@@ -690,7 +686,6 @@ BOOST_AUTO_TEST_CASE(writers_of_the_same_definition_do_not_collide)
 }
 
 #ifdef _WIN32
-namespace {
 
 // The one file a directory holding a single definition stores it in.
 fs::path OnlyDefinitionFile(fs::path const& dir, std::string const& id)
@@ -702,7 +697,6 @@ fs::path OnlyDefinitionFile(fs::path const& dir, std::string const& id)
     return {};
 }
 
-} // unnamed namespace
 
 BOOST_AUTO_TEST_CASE(a_definition_reads_while_a_renamer_holds_it)
 {

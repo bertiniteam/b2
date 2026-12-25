@@ -53,7 +53,6 @@ namespace system_identity_test_tests {
 
 using bertini::System;
 
-namespace {
 
 System Parse(std::string const& str)
 {
@@ -102,7 +101,6 @@ struct PinnedCanonicalization
     }
 };
 
-} // unnamed namespace
 
 BOOST_AUTO_TEST_SUITE(system_identity)
 
@@ -142,7 +140,6 @@ BOOST_AUTO_TEST_CASE(variable_names_are_identity)
 
 // ---- transient state is NOT identity ----
 
-namespace {
     /// Move a system's working precision the ONLY way there is now: evaluate it there.
     /// There is no setter -- a System carries no precision, it follows the point (ADR-0057).
     void EvaluateAt(bertini::System const& sys, unsigned digits)
@@ -156,7 +153,6 @@ namespace {
         sys.Eval(pt);
         bertini::DefaultPrecision(saved);
     }
-}
 
 BOOST_AUTO_TEST_CASE(precision_and_differentiation_do_not_change_digest)
 {
@@ -508,7 +504,6 @@ BOOST_AUTO_TEST_CASE(loaded_blend_homotopy_unifies_recursively)
 // asks one question: are these over the same variables, in the same groups, in the same order?
 // The homotopy builders used to count instead, and blended (x, y) with (y, x) by position.
 
-namespace {
 
 /// A system over the given variables, in the given groups, with the given functions.
 System Over(std::vector<bertini::VariableGroup> const& groups,
@@ -547,7 +542,6 @@ std::string Refusal(F&& f)
     return "";
 }
 
-} // namespace
 
 BOOST_AUTO_TEST_CASE(a_loaded_system_recombines_with_its_original)
 {

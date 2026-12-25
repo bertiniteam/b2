@@ -164,7 +164,6 @@ BOOST_AUTO_TEST_CASE(multiple_100_tracker_track_linear)
 // inert (harmless at the default of 1, wrong for anything larger).  With the counter passed by
 // reference, the estimate must hold constant between refreshes: on a path whose conditioning
 // varies continuously, the recorded estimate may change at most every frequency-th step.
-namespace {
 struct CondNumberRecorder : public bertini::Observer<bertini::tracking::DoublePrecisionTracker>
 {
     using Emitter = bertini::tracking::TrackerTraits<bertini::tracking::DoublePrecisionTracker>::EventEmitterType;
@@ -178,7 +177,6 @@ struct CondNumberRecorder : public bertini::Observer<bertini::tracking::DoublePr
         return bertini::ObserveResult::KeepObserving;
     }
 };
-}
 
 BOOST_AUTO_TEST_CASE(condition_number_refresh_honors_frequency)
 {
@@ -528,7 +526,6 @@ BOOST_AUTO_TEST_CASE(a_truncation_threshold_set_through_the_config_truncates)
 }
 
 
-namespace {
 // The time after each successful step, as a double.
 template<typename TrackerT>
 struct StepTimeRecorder : public bertini::Observer<TrackerT>
@@ -572,7 +569,6 @@ std::vector<double> StepTimesUnderAMaxStepOfOneThousandth()
     tracker.TrackPath(end_point, ComplexT(1), ComplexT(0), start);
     tracker.RemoveObserver(recorder);
     return recorder.times;
-}
 }
 
 

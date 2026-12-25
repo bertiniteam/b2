@@ -20,7 +20,6 @@ using complex_mp  = bertini::complex_mp;
 template<typename T> using Vec = bertini::Vec<T>;
 template<typename T> using Mat = bertini::Mat<T>;
 
-namespace {
     // deterministic n x m matrix with entries of differing magnitudes and both signs.
     template<typename NumT>
     Mat<NumT> MakeNormMatrix(unsigned rows, unsigned cols)
@@ -36,7 +35,6 @@ namespace {
     void* norm_counting_alloc(size_t n)                          { ++g_norm_allocations; return std::malloc(n); }
     void* norm_counting_realloc(void* p, size_t /*o*/, size_t n) { ++g_norm_allocations; return std::realloc(p, n); }
     void  norm_counting_free(void* p, size_t /*n*/)              { std::free(p); }
-}
 
 BOOST_AUTO_TEST_SUITE(frobenius_norm)
 

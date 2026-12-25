@@ -53,7 +53,6 @@ contain world rank 0 has a manager too (before #620 it had none, and hung).
 // translation unit (unity batches, ADR-0106).
 namespace process_groups_tests {
 
-namespace {
 
 // MPI for the whole test program: started before the first test, ended after the last.
 struct MpiForTheTests
@@ -168,7 +167,6 @@ struct Halves
     ~Halves() { MPI_Comm_free(&comm); }
 };
 
-} // namespace
 
 BOOST_TEST_GLOBAL_FIXTURE(MpiForTheTests);
 

@@ -283,7 +283,6 @@ BOOST_AUTO_TEST_SUITE_END()
 // Gauss-Newton (#544): an overdetermined system is refined as it is, by least-squares steps.
 // ---------------------------------------------------------------------------------------------
 
-namespace {
 
 System Parse(std::string const& text)
 {
@@ -317,7 +316,6 @@ bool StepsDecayQuadratically(std::vector<bertini::NumErrorT> const& steps, doubl
     return compared >= 2;
 }
 
-} // namespace
 
 BOOST_AUTO_TEST_SUITE(gauss_newton_refine)
 

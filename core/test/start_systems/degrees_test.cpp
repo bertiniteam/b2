@@ -62,7 +62,6 @@ using bertini::blocks::LinearFormsBlock;
 using bertini::blocks::BlendBlock;
 using bertini::DefaultPrecision;
 
-namespace {
 
 // augmented coefficient matrix (rows x (num_vars+1)), last column the constant term.
 Mat<complex_mp> AugMat(std::vector<std::vector<int>> const& rows)
@@ -75,7 +74,6 @@ Mat<complex_mp> AugMat(std::vector<std::vector<int>> const& rows)
     return M;
 }
 
-} // namespace
 
 
 ////////////////////////////////////////////////////////////////////////////////

@@ -31,7 +31,6 @@ using complex_mp  = bertini::complex_mp;
 template<typename T> using Vec = bertini::Vec<T>;
 template<typename T> using Mat = bertini::Mat<T>;
 
-namespace {
     using Clock = std::chrono::steady_clock;
 
     // deterministic, well-conditioned (diagonally dominant) n x n matrix.
@@ -99,7 +98,6 @@ namespace {
                     ++zeros;
         return zeros;
     }
-}
 
 BOOST_AUTO_TEST_SUITE(LU_solver)
 
@@ -260,7 +258,6 @@ BOOST_AUTO_TEST_CASE(a_right_hand_side_at_another_precision_solves_the_same)
     bertini::DefaultPrecision(saved);
 }
 
-namespace {
     // A counting GMP allocator: delegates to std malloc/realloc/free (so blocks stay interchangeable
     // with the default GMP allocator) while tallying allocations, as in slp_test.cpp's churn probes.
     std::atomic<long> g_lu_allocations{0};
@@ -335,7 +332,6 @@ namespace {
             std::cout << " | - | - | - |\n";
         BOOST_CHECK(std::isfinite(sink));
     }
-}
 
 // A multiprecision factor+solve allocates nothing, once its workspace exists.  What used to
 // allocate, per call: a product formed in place (t_ = a; t_ *= b, 2), abs() in the pivot search

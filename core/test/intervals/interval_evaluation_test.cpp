@@ -57,7 +57,6 @@
 namespace interval_evaluation_test_tests {
 
 
-namespace {
 
 using bertini::real_iv_mp;
 using bertini::complex_iv_mp;
@@ -247,7 +246,6 @@ void CheckPolynomialEnclosure(Vec<complex_iv_mp> const& F, Mat<complex_iv_mp> co
     BOOST_CHECK_EQUAL(misses, 0u);
 }
 
-} // namespace
 
 
 
@@ -462,7 +460,6 @@ BOOST_AUTO_TEST_CASE(a_quotient_by_a_box_containing_zero_is_not_finite)
 // The program x (pi + 2/3) has a frozen prologue (the sum of two constants), which an evaluation
 // skips when the constants in memory are valid for its number type at its precision.
 
-namespace {
 
 System ConstantPrologueSystem() { return Parse("function f; variable_group x; f = x*(pi + 2/3);"); }
 
@@ -473,7 +470,6 @@ complex_iv_mp TwicePiPlusTwoThirds()
     return complex_iv_mp((bertini::PiInterval(digits) + real_iv_mp(mpq_rational(2, 3), digits)) * 2);
 }
 
-} // namespace
 
 
 BOOST_AUTO_TEST_CASE(a_precision_change_refreshes_the_interval_constants)
@@ -896,7 +892,6 @@ BOOST_AUTO_TEST_CASE(a_homogenized_system_without_a_patch_encloses)
 
 // ---- randomization ----
 
-namespace {
 
 //   f0 = x^2 + y^2 - 6,   f1 = 3 x - 2 y,   f2 = 2 x y - 5      (three functions, two variables)
 System OverdeterminedSystem()
@@ -918,7 +913,6 @@ std::vector<Qi> OverdeterminedJacobian(Qi const& x, Qi const& y)
             Q(2) * y, Q(2) * x};
 }
 
-} // namespace
 
 
 BOOST_AUTO_TEST_CASE(a_randomized_system_encloses_R_times_the_values_and_R_times_the_jacobian)
@@ -1011,7 +1005,6 @@ BOOST_AUTO_TEST_CASE(the_interval_randomization_matrix_is_the_stored_one_not_a_r
 
 // ---- what does not evaluate over intervals yet says so ----
 
-namespace {
 
 // The message of the std::runtime_error that evaluating `sys` over a box throws, or "" if none.
 template <typename Evaluate>
@@ -1022,7 +1015,6 @@ std::string RefusalOf(Evaluate&& evaluate)
     return "";
 }
 
-} // namespace
 
 
 // ---- the patch and the structured blocks (#567) ----
@@ -1502,7 +1494,6 @@ BOOST_AUTO_TEST_SUITE_END()
 
 // Edge conditions: the ways an interval evaluation could come back wrong without saying so.
 
-namespace {
 
 // 1 / q, exactly.  The denominator must not be zero.
 Qi Inverse(Qi const& q)
@@ -1553,7 +1544,6 @@ std::string MessageOf(Callable&& call)
     return "";
 }
 
-} // namespace
 
 
 BOOST_FIXTURE_TEST_SUITE(interval_evaluation_edges, KnownPrecision)

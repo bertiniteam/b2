@@ -759,7 +759,6 @@ BOOST_AUTO_TEST_CASE(total_degree_linear_product_survives_serialization_round_tr
 // WORKING precision affords, and raising the working precision still buys accuracy, converging on
 // the same master-derived point rather than on a different one.  That is the property a cheaper
 // solve could break, and a timing test would not see.
-namespace {
 
 /// \brief The largest residual of the start system at its own start points, at working precision p.
 /// \param ss The start system to interrogate.
@@ -823,7 +822,6 @@ void CheckStartPointsTrackTheWorkingPrecision(StartT const& ss)
     }
 }
 
-} // namespace
 
 
 BOOST_AUTO_TEST_CASE(total_degree_linear_product_start_points_track_the_working_precision)

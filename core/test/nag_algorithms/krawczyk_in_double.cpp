@@ -49,7 +49,6 @@ exact comparisons, over sweeps of boxes: a certificate that is wrong once is wro
 // translation unit (unity batches, ADR-0106).
 namespace krawczyk_in_double_tests {
 
-namespace {
 
 using bertini::System;
 using bertini::Vec;
@@ -175,7 +174,6 @@ struct Draws
     double Between(double a, double b) { return a + (b - a) * Next(); }
 };
 
-} // namespace
 
 
 

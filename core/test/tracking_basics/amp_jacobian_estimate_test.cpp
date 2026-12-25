@@ -51,7 +51,6 @@ using complex_dbl = bertini::complex_dbl;
 template <typename T> using Vec = bertini::Vec<T>;
 template <typename T> using Mat = bertini::Mat<T>;
 
-namespace {
 
     // The corrector's estimate: ||J^{-1} r|| for a random unit-modulus r (max over a few draws,
     // as a path accumulates many draws).  This mirrors newton_corrector.hpp.
@@ -75,7 +74,6 @@ namespace {
         return 1.0 / sigma_min;
     }
 
-} // anonymous namespace
 
 
 // For well-conditioned matrices the estimate is the right order of magnitude (it never reports a

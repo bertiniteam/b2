@@ -546,7 +546,6 @@ BOOST_AUTO_TEST_CASE(system_with_an_affine_products_of_linears_block_homogenizes
 // refused the result.  Table-driven over the operators, so a new one that breaks the
 // agreement fails here by name.
 
-namespace {
 
 using Nd = std::shared_ptr<bertini::node::Node>;
 
@@ -579,7 +578,6 @@ std::vector<VariableFreeCase> VariableFreeSubtrees()
     };
 }
 
-} // namespace
 
 
 BOOST_AUTO_TEST_CASE(variable_free_subtree_of_every_operator_is_a_degree_zero_homogeneous_constant)

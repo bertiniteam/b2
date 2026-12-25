@@ -172,7 +172,6 @@ BOOST_AUTO_TEST_CASE(thread_pool_state_is_per_thread)
 
 // ---- errors on a worker thread (ADR-0092) ----
 
-namespace {
 // Track tasks that throw their own number, for the numbers in `bad`.
 template<typename MakeTrack>
 void CheckPoolReports(int n_threads, int n_tasks, int expected_error, MakeTrack track)
@@ -198,7 +197,6 @@ void CheckPoolReports(int n_threads, int n_tasks, int expected_error, MakeTrack 
     for (int i = 0; i < expected_error; ++i)
         BOOST_CHECK(finished.count(i));
 }
-} // namespace
 
 // Tasks 5 and 9 fail, and 5 takes much longer, so 9 is the first to fail in time.  A serial loop
 // would meet 5, so that is the error to report, on any number of threads.
@@ -286,7 +284,6 @@ BOOST_AUTO_TEST_CASE(which_errors_are_numerical)
     catch (std::exception const& e) { BOOST_CHECK(IsNumericalError(e)); }
 }
 
-namespace {
 // Set (value != nullptr) or unset an environment variable for the life of the object, and put
 // back whatever was there.  POSIX setenv/unsetenv, or _putenv_s on Windows (where an empty value
 // unsets).
@@ -322,7 +319,6 @@ public:
     ScopedEnv(ScopedEnv const&) = delete;
     ScopedEnv& operator=(ScopedEnv const&) = delete;
 };
-} // namespace
 
 BOOST_AUTO_TEST_CASE(effective_thread_count_is_sane)
 {
@@ -365,7 +361,6 @@ BOOST_AUTO_TEST_SUITE_END()  // thread_pool
 // ---------------------------------------------------------------------------
 
 // Shared by the threaded_solve_* suites below.
-namespace {
 
 // cyclic-5: 120 total-degree paths, 70 finite roots, the rest diverging.  Enough paths, and
 // enough precision changes, that every thread count hands each thread a different sequence of
@@ -450,9 +445,7 @@ void CheckBitIdenticalAcrossThreadCounts()
     }
 }
 
-} // namespace
 
-namespace {
 
 // The highest precision the watched tracker reports, in any event: the start of a track, and
 // both ends of a change of precision.
@@ -502,12 +495,10 @@ void CheckMaxPrecisionUsedCoversEveryTrack()
     }
 }
 
-} // namespace
 
 
 BOOST_AUTO_TEST_SUITE(threaded_solve)
 
-namespace {
 
 using Sol  = bertini::Vec<bertini::complex_dbl>;
 using Sols = std::vector<Sol>;
@@ -611,7 +602,6 @@ void ThreadedMatchesSerial(MakeSys make_sys, std::size_t expected_finite)
     }
 }
 
-} // namespace
 
 BOOST_AUTO_TEST_CASE(threaded_matches_serial_two_quadrics)
 {
@@ -770,7 +760,6 @@ BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE(errors_during_a_solve)
 
-namespace {
 
 using Amp   = bertini::tracking::AMPTracker;
 using AmpZD = bertini::algorithm::ZeroDimSolver<Amp, bertini::endgame::EndgameSelector<Amp>::PSEG, bertini::System>;
@@ -817,7 +806,6 @@ void SetUp(AmpZD& zd, unsigned num_threads)
     zd.Set(cfg);
 }
 
-} // namespace
 
 // Path 3 fails; every other path gives, to the last bit, what it gives when nothing fails.  With one
 // thread the same tracker runs the paths after 3, so this also says the error left it clean.

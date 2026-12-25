@@ -49,7 +49,6 @@ namespace seeded_randomness_test_tests {
 
 using namespace bertini;
 
-namespace {
 
 System ParseCircleLine()
 {
@@ -77,7 +76,6 @@ System HomotopyFromTheCurrentState()
     return MakeHomotopy(sys, start, "t");   // null gamma -> a seeded random gamma
 }
 
-} // unnamed namespace
 
 BOOST_AUTO_TEST_SUITE(seeded_randomness)
 
@@ -302,7 +300,6 @@ BOOST_AUTO_TEST_CASE(seed_42_homotopy_digest_is_pinned_cross_platform)
 
 // ---- getting and setting the random state (bertiniteam/b2#518) ----
 
-namespace {
 
 // a mix of every kind of draw: multiprecision numbers, a double, the stream's raw bytes
 // (21 bits, so the position ends partway into a block), and the solve-seed chain
@@ -314,7 +311,6 @@ std::string DrawsFromHere()
     return out.str();
 }
 
-} // unnamed namespace
 
 BOOST_AUTO_TEST_CASE(a_state_set_again_draws_what_followed_getting_it)
 {

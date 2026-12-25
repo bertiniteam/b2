@@ -1736,7 +1736,6 @@ BOOST_AUTO_TEST_CASE(monodromy_RKV67_mp)
 // meta.error_estimate/|delta_t|^(p+1) is a bounded, stable "a" coefficient.  These tests pin that and guard the
 // default.  (Previously size_proportion / error_estimate were computed in tests but never asserted.)
 
-namespace {
     // build the smooth test homotopy + a generic on-path point used by the size_proportion tests.
     struct PredFixture {
         bertini::System sys;
@@ -1754,7 +1753,6 @@ namespace {
             AMP.coefficient_bound = 5;
         }
     };
-}
 
 BOOST_AUTO_TEST_CASE(default_predictor_is_rkf45)
 {

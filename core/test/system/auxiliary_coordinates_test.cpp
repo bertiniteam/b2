@@ -50,7 +50,6 @@ namespace auxiliary_coordinates_test_tests {
 using namespace bertini;
 using Variable = node::Variable;
 
-namespace {
 
 // (x) and (v): two affine groups, the second standing in for a block whose scale nobody chose.
 System TwoGroups()
@@ -73,7 +72,6 @@ Vec<complex_dbl> Point(complex_dbl a, complex_dbl b)
     return p;
 }
 
-} // unnamed namespace
 
 
 BOOST_AUTO_TEST_SUITE(auxiliary_coordinates)

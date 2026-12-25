@@ -25,7 +25,6 @@ using real_mp     = bertini::real_mp;
 template<typename T> using Vec = bertini::Vec<T>;
 template<typename T> using Mat = bertini::Mat<T>;
 
-namespace {
     // A deterministic m x n matrix with entries spread over [-1, 1] + [-1, 1] i, no structure to exploit.
     template<typename NumT>
     Mat<NumT> MakeMatrix(unsigned m, unsigned n)
@@ -84,7 +83,6 @@ namespace {
         mp_set_memory_functions(oa, ora, ofr);
         return double(g_svd_allocations) / double(calls);
     }
-}
 
 BOOST_AUTO_TEST_SUITE(singular_values)
 

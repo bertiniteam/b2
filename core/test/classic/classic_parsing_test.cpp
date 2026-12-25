@@ -739,7 +739,6 @@ BOOST_AUTO_TEST_CASE(file_with_percent_comments_parses)
 // the source stays plain ASCII (portable across compilers), and inputs are built
 // by std::string concatenation so a hex escape never swallows a following digit.
 // See io/parsing/unicode_ident.hpp.
-namespace {
     const std::string kOmega = "\xCE\xA9";         // U+03A9 GREEK CAPITAL LETTER OMEGA
     const std::string kAlpha = "\xCE\xB1";         // U+03B1 GREEK SMALL LETTER ALPHA
     const std::string kCJK   = "\xE4\xB8\xAD";     // U+4E2D
@@ -749,7 +748,6 @@ namespace {
     // 👩‍👩‍👧 = WOMAN + ZWJ + WOMAN + ZWJ + GIRL: a five-code-point ZWJ sequence.
     const std::string kFamily = "\xF0\x9F\x91\xA9" "\xE2\x80\x8D" "\xF0\x9F\x91\xA9"
                                 "\xE2\x80\x8D" "\xF0\x9F\x91\xA7";
-}
 
 BOOST_AUTO_TEST_CASE(unicode_variable_group_omega_parses)
 {
@@ -855,7 +853,6 @@ BOOST_AUTO_TEST_CASE(multipoint_emoji_variable_parses)
 // grammar reads the INPUT-section body.  The two must round-trip, and where they cannot,
 // they must say so rather than yield an empty system.  See #395, #396, #397.
 
-namespace {
     /// f = (x^2+y^2+z^2+3)^2 - 16(x^2+y^2) -- a torus.  TOTAL DEGREE 4.
     bertini::System TorusSystem()
     {
@@ -867,7 +864,6 @@ namespace {
         sys.AddFunction(pow(pow(x,2)+pow(y,2)+pow(z,2)+3, 2) - 16*(pow(x,2)+pow(y,2)));
         return sys;
     }
-}
 
 BOOST_AUTO_TEST_CASE(classic_file_of_a_system_with_no_functions_does_not_crash)
 {
@@ -1007,7 +1003,6 @@ BOOST_AUTO_TEST_CASE(classic_file_of_a_non_polynomial_system_says_why_the_degree
 // check nothing, so two mistakes in an input file went unreported: a name declared and never
 // defined reached std::map::at and came out as the meaningless "map::at" (an IndexError in
 // Python), and a second pathvariable was accepted, quietly overwriting the first.
-namespace {
 
 /// \brief Whether an exception's message mentions each of the given fragments.
 bool MessageMentions(std::runtime_error const& e, std::vector<std::string> const& fragments)
@@ -1022,7 +1017,6 @@ bool MessageMentions(std::runtime_error const& e, std::vector<std::string> const
     return true;
 }
 
-} // unnamed namespace
 
 BOOST_AUTO_TEST_CASE(a_function_declared_but_never_defined_says_which_one)
 {
@@ -1093,7 +1087,6 @@ BOOST_AUTO_TEST_CASE(one_path_variable_is_still_fine)
 // read as the keyword `constant`, and a subfunction `fx` was read as the definition of a declared
 // function `f`.  b2 builds systems with any of these names, so its own classic text did not parse
 // back.
-namespace {
 
 /// \brief One kind of declaration, as classic text with the placeholder NAME for the name declared.
 struct DeclarationKind
@@ -1144,7 +1137,6 @@ bertini::Vec<bertini::complex_dbl> EvalAtAPoint(bertini::System & sys)
     return sys.Eval(pt);
 }
 
-} // unnamed namespace
 
 BOOST_AUTO_TEST_CASE(names_that_begin_with_a_reserved_word_are_declared_as_every_kind)
 {
@@ -1205,7 +1197,6 @@ BOOST_AUTO_TEST_CASE(the_reserved_words_themselves_are_still_refused)
 // b2#545, ADR-0096.  Classic text is the system in user coordinates.  A homogenized system was
 // written with functions that used HOM_VAR_0 and declarations that did not declare it, so its text
 // did not parse.  It is now written as it was before homogenizing, and a patch is not written.
-namespace {
 
 /// \brief x^2 + y^2 - c, x*y - 1 and a named subexpression, in one affine group.
 bertini::System AffineCircleAndHyperbola()
@@ -1221,7 +1212,6 @@ bertini::System AffineCircleAndHyperbola()
     return sys;
 }
 
-} // unnamed namespace
 
 BOOST_AUTO_TEST_CASE(a_homogenized_system_is_written_as_it_was_before_homogenizing)
 {

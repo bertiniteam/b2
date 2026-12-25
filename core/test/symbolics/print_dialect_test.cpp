@@ -45,7 +45,6 @@ using namespace bertini;
 using namespace bertini::node;
 using Nd = std::shared_ptr<Node>;
 
-namespace {
 
 // A one-variable system holding `f`, and the same system rebuilt from f's classic spelling.
 // The comparison is on VALUES at a multiprecision point.  Multiprecision constants come back
@@ -72,7 +71,6 @@ void CheckClassicRoundTrip(Nd const& f, std::shared_ptr<Variable> const& x)
                         "value drift through classic text: " << text << " : " << abs(a(0) - b(0)));
 }
 
-} // unnamed namespace
 
 
 BOOST_AUTO_TEST_SUITE(print_dialect)

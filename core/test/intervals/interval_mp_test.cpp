@@ -49,7 +49,6 @@ namespace interval_mp_test_tests {
 #endif
 
 
-namespace {
 
 using bertini::real_iv_mp;
 using bertini::complex_iv_mp;
@@ -76,7 +75,6 @@ struct HasLessThan : std::false_type {};
 template <typename T>
 struct HasLessThan<T, decltype(void(std::declval<T const&>() < std::declval<T const&>()))> : std::true_type {};
 
-} // namespace
 
 
 BOOST_FIXTURE_TEST_SUITE(interval_mp, KnownPrecision)
@@ -785,7 +783,6 @@ BOOST_AUTO_TEST_CASE(an_eigen_matrix_is_archivable_when_this_header_is_included_
 // Matrices of intervals go through Eigen: a caller's own linear algebra, and numpy's from Python.
 // Every entry Eigen computes must enclose the exact entry, which is computed here in rationals.
 
-namespace {
 
 using IvMat = Eigen::Matrix<complex_iv_mp, Eigen::Dynamic, Eigen::Dynamic>;
 using IvVec = Eigen::Matrix<complex_iv_mp, Eigen::Dynamic, 1>;
@@ -810,7 +807,6 @@ bool EnclosesComplex(complex_iv_mp const& z, mpq_rational const& re, mpq_rationa
     return contains(z.real(), re) && contains(z.imag(), im);
 }
 
-} // namespace
 
 
 BOOST_AUTO_TEST_CASE(eigen_matrix_products_enclose_entry_for_entry)
@@ -1021,7 +1017,6 @@ BOOST_AUTO_TEST_CASE(eigen_at_mixed_precisions_takes_the_larger)
 
 // ---- MatrixProduct: the interval matrix product, by one FLINT call ----
 
-namespace {
 
 using bertini::MatrixProduct;
 
@@ -1114,7 +1109,6 @@ real_mp LargerRadius(complex_iv_mp const& z)
     return re > im ? re : im;
 }
 
-} // namespace
 
 
 BOOST_AUTO_TEST_CASE(matrix_product_encloses_the_exact_product_at_every_shape)
@@ -1392,7 +1386,6 @@ BOOST_AUTO_TEST_CASE(matrix_product_leaves_its_factors_as_they_were)
 
 // ---- ApproximateInverse: a floating point inverse of a matrix of points, by one FLINT call ----
 
-namespace {
 
 using bertini::ApproximateInverse;
 using PointMat = Eigen::Matrix<complex_mp, Eigen::Dynamic, Eigen::Dynamic>;
@@ -1437,7 +1430,6 @@ real_mp ResidualOfInverse(PointMat const& A, PointMat const& X)
     return worst;
 }
 
-} // namespace
 
 
 BOOST_AUTO_TEST_CASE(approximate_inverse_of_a_two_by_two_matrix)
@@ -1640,14 +1632,12 @@ BOOST_AUTO_TEST_CASE(approximate_inverse_twice_is_the_matrix_again)
 
 // ---- which boxes meet a branch cut ----
 
-namespace {
 
 complex_iv_mp RectOf(double re_lower, double re_upper, double im_lower, double im_upper)
 {
     return complex_iv_mp(real_iv_mp(real_mp(re_lower), real_mp(re_upper)), real_iv_mp(real_mp(im_lower), real_mp(im_upper)));
 }
 
-} // namespace
 
 
 BOOST_AUTO_TEST_CASE(a_box_meets_the_non_positive_real_axis_when_it_has_a_point_on_it)

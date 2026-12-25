@@ -117,7 +117,6 @@ BOOST_AUTO_TEST_SUITE(unary_minus_precedence)
 
 using complex_dbl = bertini::complex_dbl;
 
-namespace {
     // parse "f = <expr>" over variable_group x,y,z and evaluate at the given point
     complex_dbl ParseEval(std::string const& expr, complex_dbl x, complex_dbl y, complex_dbl z)
     {
@@ -126,7 +125,6 @@ namespace {
         pt << x, y, z;
         return s.Eval(pt)(0);
     }
-}
 
 // Regression for the grammar bug where a leading unary '-' negated the ENTIRE following
 // expression ("-y+x" parsed as "-(y+x)") instead of just its operand.  Unary +/- bind one

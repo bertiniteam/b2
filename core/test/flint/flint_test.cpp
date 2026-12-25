@@ -70,7 +70,6 @@
 namespace flint_test_tests {
 
 
-namespace {
 
 // A ball holding a square root, at `bits` of precision.
 struct AcbSqrt
@@ -85,7 +84,6 @@ struct AcbSqrt
     ~AcbSqrt() { acb_clear(value); }
 };
 
-} // namespace
 
 
 BOOST_AUTO_TEST_SUITE(flint)
@@ -199,7 +197,6 @@ BOOST_AUTO_TEST_CASE(a_zero_filled_acb_is_an_exact_zero)
 }
 
 
-namespace {
 
 // A complex rectangle of FLINT's double intervals, by the textbook formulas: every operation is
 // FLINT's, none of the rounding is ours.
@@ -251,7 +248,6 @@ void acb_horner(acb_t acc, acb_t const z, acb_ptr coefficients, slong bits)
     }
 }
 
-} // namespace
 
 
 // The rectangle of double intervals encloses Arb's far tighter enclosure of the same polynomial

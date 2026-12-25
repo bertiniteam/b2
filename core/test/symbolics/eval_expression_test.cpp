@@ -224,7 +224,6 @@ BOOST_AUTO_TEST_CASE(derivatives_compile_and_evaluate_through_the_slp)
 // the fold OFF (pre-fold canonical form: sort-only) and ON, print BOTH tapes, and assert that
 // (a) folding never grows the program and shrinks it when there are repeated factors, and
 // (b) the evaluated value is identical with and without the fold.
-namespace {
     // Compile f (over the given variables) and return its SLP memory-slot count, printing the tape.
     std::size_t TapeAndSlots(std::shared_ptr<bertini::node::Node> const& f,
                              bertini::VariableGroup const& vars, char const* label)
@@ -250,7 +249,6 @@ namespace {
             pt[v->name()] = all.at(v->name());
         return EvalExpression<complex_dbl>(f, pt);
     }
-}
 
 BOOST_AUTO_TEST_CASE(power_fold_before_after_tape)
 {

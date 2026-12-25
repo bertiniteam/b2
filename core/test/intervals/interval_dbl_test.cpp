@@ -53,7 +53,6 @@ namespace interval_dbl_test_tests {
 #endif
 
 
-namespace {
 
 using bertini::real_iv_dbl;
 using bertini::complex_iv_dbl;
@@ -131,7 +130,6 @@ mpq_rational NearestZero(real_iv_dbl const& x)
 
 const int trials = 2000;
 
-} // namespace
 
 
 BOOST_AUTO_TEST_SUITE(interval_dbl)

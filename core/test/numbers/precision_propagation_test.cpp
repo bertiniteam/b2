@@ -221,7 +221,6 @@ BOOST_AUTO_TEST_CASE(stepping_config_max_step_size_no_stale_precision)
 // System::precision() and StraightLineProgram::precision() short-circuit when handed the
 // value they already hold, so neither could repair the divergence: the System was wedged.
 
-namespace {
     /// f(x,y) = x^2 - y, whose Jacobian [2x, -1] is exact at any precision.
     bertini::System TwoVarSystem()
     {
@@ -244,7 +243,6 @@ namespace {
         DefaultPrecision(saved);
         return p;
     }
-}
 
 BOOST_AUTO_TEST_CASE(slp_evaluates_after_the_ambient_default_moved_underneath_it)
 {

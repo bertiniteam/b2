@@ -41,7 +41,6 @@ BOOST_AUTO_TEST_SUITE(path_substitution)
 using namespace bertini;
 using bertini::node::Variable;
 
-namespace {
 
 std::shared_ptr<node::Node> Gamma()
 {
@@ -109,7 +108,6 @@ System Plain(std::shared_ptr<Variable> const& x, std::shared_ptr<Variable> const
     return s;
 }
 
-} // namespace
 
 
 // Both ends polynomial: MakeHomotopy fuses them into one polynomial block, t in its functions.

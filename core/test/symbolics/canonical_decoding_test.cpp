@@ -51,7 +51,6 @@ using namespace bertini;
 using namespace bertini::node;
 using Nd = std::shared_ptr<Node>;
 
-namespace {
 
 System Parse(std::string const& str)
 {
@@ -138,7 +137,6 @@ void CheckSystemRoundTrip(System const& sys)
     BOOST_CHECK_SMALL((actual - expected).norm(), 1e-12 * (1 + expected.norm()));
 }
 
-} // unnamed namespace
 
 
 BOOST_AUTO_TEST_SUITE(canonical_decoding)

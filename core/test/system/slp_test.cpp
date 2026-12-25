@@ -323,7 +323,6 @@ BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE(SLP_cse)
 
-namespace {
     using Node = bertini::node::Node;
     using NaryOperator = bertini::node::NaryOperator;
     using Nd = std::shared_ptr<Node>;
@@ -370,7 +369,6 @@ namespace {
         n->print(oss);
         return oss.str();
     }
-}
 
 BOOST_AUTO_TEST_CASE(hash_consing_unifies_independently_built_subexpressions)
 {
@@ -478,7 +476,6 @@ BOOST_AUTO_TEST_SUITE_END() // SLP_cse
 // BERTINI2_BENCH is set in the environment, so it never slows the normal suite.
 BOOST_AUTO_TEST_SUITE(SLP_bench)
 
-namespace {
     using bertini::node::SetPowerFoldByDefault;
     using bertini::SetSLPValueNumbering;
     using Nd = std::shared_ptr<bertini::node::Node>;
@@ -535,7 +532,6 @@ namespace {
         auto t1 = Clock::now();
         return std::chrono::duration<double, std::nano>(t1 - t0).count() / double(iters);
     }
-}
 
 BOOST_AUTO_TEST_CASE(slp_ab_timing)
 {
@@ -601,7 +597,6 @@ BOOST_AUTO_TEST_SUITE(SLP_freeze_partition)
 using bertini::node::Integer;
 using complex_mp = bertini::complex_mp;
 
-namespace {
     // f = x + sin(1): sin(1) is a constant unary operation -> a frozen instruction.
     bertini::System ConstantSubexpressionSystem()
     {
@@ -611,7 +606,6 @@ namespace {
         sys.AddFunction(x + sin(Integer::Make(1)));
         return sys;
     }
-}
 
 BOOST_AUTO_TEST_CASE(constant_subexpression_yields_a_frozen_prologue)
 {
@@ -686,7 +680,6 @@ BOOST_AUTO_TEST_SUITE(SLP_tiered_numtype)
 
 using complex_mp = bertini::complex_mp;
 
-namespace {
     bertini::System ParseSLPSys(std::string const& str){
         bertini::System sys;
         [[maybe_unused]] bool ok = bertini::parsing::classic::parse(str.begin(), str.end(), sys);
@@ -694,7 +687,6 @@ namespace {
     }
     // f = 3*x^2 + 2 : integer coefficients 3 and 2 are real, x is complex.
     const std::string kRealCoeffSys = "function f; variable_group x; f = 3*x^2 + 2;";
-}
 
 // An integer-coefficient system must infer at least one Real slot -- otherwise the tier machinery
 // would be a silent no-op and there would be no speedup.
@@ -943,14 +935,12 @@ BOOST_AUTO_TEST_CASE(mpfr_raw_op_microbench)
     BOOST_CHECK(true);
 }
 
-namespace {
     // A counting GMP allocator: delegates to std malloc/realloc/free (so blocks stay interchangeable
     // with the default GMP allocator) while tallying calls.  Used to quantify mpfr churn per eval.
     std::atomic<long> g_alloc{0}, g_realloc{0}, g_free{0}, g_bytes{0};
     void* counting_alloc(size_t n)                       { ++g_alloc;  g_bytes += static_cast<long>(n); return std::malloc(n); }
     void* counting_realloc(void* p, size_t /*o*/, size_t n){ ++g_realloc; return std::realloc(p, n); }
     void  counting_free(void* p, size_t /*n*/)           { ++g_free;   std::free(p); }
-}
 
 // Quantify the mpfr allocation churn of the live eval segment (the user's hypothesis: alloc/dealloc,
 // not op-count, is the mp performance limit).  Counts malloc/realloc/free per eval of f+J at mp
@@ -1096,7 +1086,6 @@ BOOST_AUTO_TEST_SUITE(SLP_evaluates_once_per_point)
 using complex_mp = bertini::complex_mp;
 using bertini::node::Integer;
 
-namespace {
     // f = x^2 t + 3x, g = x - t: functions, Jacobian and dH/dt all nonzero.
     bertini::System PathSystem()
     {
@@ -1130,7 +1119,6 @@ namespace {
         sys.AddFunction(x / Integer::Make(3));
         return sys;
     }
-}
 
 BOOST_AUTO_TEST_CASE(the_jacobian_and_dh_dt_at_one_point_cost_one_evaluation)
 {

@@ -51,7 +51,6 @@ check that the returned box holds it.
 // translation unit (unity batches, ADR-0106).
 namespace krawczyk_tests {
 
-namespace {
 
 using bertini::System;
 using bertini::Vec;
@@ -222,7 +221,6 @@ void ForEveryCenterAndMatrix(double re_lower, double re_upper, double im_lower, 
         }
 }
 
-} // namespace
 
 
 BOOST_FIXTURE_TEST_SUITE(krawczyk_test, KnownPrecision)
