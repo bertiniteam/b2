@@ -614,10 +614,10 @@ public:
             // the precision this endgame is computing in, double no longer suffices for this circle.
             // Bail to the migrate-and-retry driver (RunImplAMP), which discards this partial circle,
             // migrates the durable state to mpfr, and re-tracks the circle in mpfr.  Compile-time elided
-            // for fixed precision (and shields GetCurrentPrecision(), which fixed trackers lack).
+            // for fixed precision, whose tracker never climbs.
             if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
                 if (this->adaptive_numeric_type_active_ &&
-                    CircleTracker(AsComplexMP(target_time), static_cast<double>(radius)).GetCurrentPrecision() > this->current_endgame_precision_)
+                    CircleTracker(AsComplexMP(target_time), static_cast<double>(radius)).Precision() > this->current_endgame_precision_)
                     return SuccessCode::HigherPrecisionNecessary;
 
             // CircleAdvanced carries the new point/time at BaseComplexT.  The fixed/mpfr lane emits exactly
@@ -1242,7 +1242,7 @@ public:
         // checkpoint -- RunImplAMP migrates it to mpfr and retries this advance.  Elided for fixed prec.
         if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
             if (this->adaptive_numeric_type_active_ &&
-                this->GetTracker().GetCurrentPrecision() > this->current_endgame_precision_)
+                this->GetTracker().Precision() > this->current_endgame_precision_)
                 return SuccessCode::HigherPrecisionNecessary;
 
         this->EnsureAtPrecision(next_time,Precision(next_sample));

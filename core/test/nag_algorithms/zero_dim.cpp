@@ -1444,7 +1444,7 @@ BOOST_AUTO_TEST_CASE(fixed_multiple_precision_set_via_config)
 
     zd.Solve();
     BOOST_CHECK_EQUAL(zd.Report().num_finite_solutions, 2u);
-    BOOST_CHECK_EQUAL(zd.GetTracker().CurrentPrecision(), 70u);   // the solve ran at 70
+    BOOST_CHECK_EQUAL(zd.GetTracker().Precision(), 70u);   // the solve ran at 70
     DefaultPrecision(saved);
 }
 

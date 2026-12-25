@@ -55,8 +55,8 @@ discriminate with :func:`isinstance`; every tracking event can hand you the live
                       " |z| =", trk.current_point(),
                       " cond =", float(trk.latest_condition_number()))
 
-The tracker exposes the whole per-step state: ``current_time()``, ``current_point()``,
-``current_precision()``, ``current_stepsize()``, ``delta_t()``, ``latest_condition_number()``,
+The tracker exposes the whole per-step state: ``current_time()``, ``current_point()``, ``precision``,
+``current_stepsize()``, ``delta_t()``, ``latest_condition_number()``,
 ``latest_norm_of_step()`` and ``latest_error_estimate()``.
 
 While you are writing one, ``print`` is enough to see what arrived.  An event describes what

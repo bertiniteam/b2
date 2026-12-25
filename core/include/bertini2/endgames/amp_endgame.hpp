@@ -118,7 +118,7 @@ public:
 
         using std::max;
         auto& TR = this->GetTracker();
-        TR.ChangePrecision(Precision(current_time));
+        TR.Precision(Precision(current_time));
 
         auto refinement_success = this->GetTracker().RefineAtTime(result,current_sample,current_time,
                                     tol,
@@ -135,7 +135,7 @@ public:
             auto prev_precision = ThreadPrecision();
             auto higher_precision = max(prev_precision,LowestMultiplePrecision())+ PrecisionIncrement();
             ThreadPrecision(higher_precision);
-            this->GetTracker().ChangePrecision(higher_precision);
+            this->GetTracker().Precision(higher_precision);
 
             NotifyObservers(PrecisionChanged<EmitterType>(*this, prev_precision, higher_precision));
 
@@ -201,7 +201,7 @@ public:
     unsigned NextEscalatedPrecision() const
     {
         using std::max;
-        unsigned from_tracker = this->GetTracker().GetCurrentPrecision();
+        unsigned from_tracker = this->GetTracker().Precision();
         unsigned newprec = max(static_cast<unsigned>(LowestMultiplePrecision()), from_tracker);
         if (newprec <= current_endgame_precision_)
             newprec = current_endgame_precision_ + PrecisionIncrement();

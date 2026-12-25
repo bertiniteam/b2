@@ -499,7 +499,7 @@ def test_fixed_multiple_precision_set_via_config():
     solver.get_tracker().update(precision=70)
     solver.solve()
     assert len(solver.finite_solutions()) == 2
-    assert solver.get_tracker().current_precision() == 70
+    assert solver.get_tracker().precision == 70
 
 
 def test_double_precision_rejects_a_different_precision():

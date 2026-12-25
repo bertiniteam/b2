@@ -469,7 +469,7 @@ public:
     complex_dbl fast lane (ComplexT != BCT, i.e. the AMP case), we convert at the boundary: hand the tracker
     mpfr points at DoublePrecision -- so the AMP tracker uses its hardware-double slot internally -- then
     downcast the result back to complex_dbl.  If the tracker escalated internally
-    (GetCurrentPrecision() > DoublePrecision()), the caller's escalation hook discards this result and
+    (Precision() > DoublePrecision()), the caller's escalation hook discards this result and
     migrates the endgame to mpfr, so the truncating downcast is harmless.
 
     When ComplexT == BCT (every fixed-precision tracker, and the AMP endgame's mpfr lane) this is a direct,

@@ -1988,7 +1988,7 @@ BOOST_AUTO_TEST_CASE(griewank_osborne)
         SuccessCode endgame_success = my_endgame.Run(s);
 
 // i took this check out jan 27, 2018.  the tracker's precision literally cannot be adjusted as currently written.  hence, there's no way to correct a failing test like this.  i do hope there isn't something nasty lurking about causing it to fail, but causing other problems as well.  i guess it would be nice if the tracker came back in the same precision as the endgame result, but ... do i really care?  if i did, i would have to add a ChangePrecision(p) method to all flavors of trackers, but that's not really what they do...  they're a tool, and adjust precision according to the input they receive, just like the endgames, and other things.
-        // BOOST_CHECK_EQUAL(Precision(my_endgame.FinalApproximation<BCT>()), tracker.CurrentPrecision());
+        // BOOST_CHECK_EQUAL(Precision(my_endgame.FinalApproximation<BCT>()), tracker.Precision());
 
         if(endgame_success == SuccessCode::Success)
         {
@@ -2129,7 +2129,7 @@ BOOST_AUTO_TEST_CASE(total_degree_start_system)
         homogenized_solutions.push_back(result);
         solutions.push_back(final_system.DehomogenizePoint(result));
 
-        BOOST_CHECK_EQUAL(Precision(result), tracker.CurrentPrecision());
+        BOOST_CHECK_EQUAL(Precision(result), tracker.Precision());
     }
 
     Vec<BCT> correct(2);
@@ -2161,7 +2161,7 @@ BOOST_AUTO_TEST_CASE(total_degree_start_system)
         {
             ++num_successful_occurences;
 
-            BOOST_CHECK_EQUAL(Precision(my_endgame.FinalApproximation<BCT>()), tracker.CurrentPrecision());
+            BOOST_CHECK_EQUAL(Precision(my_endgame.FinalApproximation<BCT>()), tracker.Precision());
             if((tracker.GetSystem().DehomogenizePoint(my_endgame.FinalApproximation<BCT>())-correct).template lpNorm<Eigen::Infinity>() < 1e-11)
             {
                 ++num_correct;

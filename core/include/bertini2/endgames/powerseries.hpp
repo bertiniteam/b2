@@ -792,7 +792,7 @@ public:
         // checkpoint; the driver migrates to mpfr and retries this advance.  Elided for fixed precision.
         if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
             if (this->adaptive_numeric_type_active_ &&
-                this->GetTracker().GetCurrentPrecision() > this->current_endgame_precision_)
+                this->GetTracker().Precision() > this->current_endgame_precision_)
                 return SuccessCode::HigherPrecisionNecessary;
 
         this->EnsureAtPrecision(next_time,Precision(next_sample));
@@ -1197,7 +1197,7 @@ public:
 
         auto init = this->ComputeInitialSamples(start_time, target_time, start_point, times, samples);
         if (init != SuccessCode::Success) { NotifyObservers(EndgameFailure<EmitterType>(*this)); return init; }
-        if (this->GetTracker().GetCurrentPrecision() > this->current_endgame_precision_)
+        if (this->GetTracker().Precision() > this->current_endgame_precision_)
             return SuccessCode::HigherPrecisionNecessary;
 
         auto ref = this->template RefineAllSamples<ComplexT>(samples, times);

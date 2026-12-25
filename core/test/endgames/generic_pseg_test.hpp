@@ -1447,7 +1447,7 @@ BOOST_AUTO_TEST_CASE(total_degree_start_system)
         SuccessCode endgame_success = my_endgame.Run(s);
         if(endgame_success == SuccessCode::Success)
         {
-            BOOST_CHECK_EQUAL(Precision(my_endgame.FinalApproximation<BCT>()), tracker.CurrentPrecision());
+            BOOST_CHECK_EQUAL(Precision(my_endgame.FinalApproximation<BCT>()), tracker.Precision());
 
                 num_successful_occurences++;
         }
@@ -1522,7 +1522,7 @@ BOOST_AUTO_TEST_CASE(parabola)
 
     auto endgame_solution = my_endgame.FinalApproximation<BCT>();
 
-    BOOST_CHECK_EQUAL(Precision(my_endgame.FinalApproximation<BCT>()), tracker.CurrentPrecision());
+    BOOST_CHECK_EQUAL(Precision(my_endgame.FinalApproximation<BCT>()), tracker.Precision());
 
 
     BOOST_CHECK_SMALL( abs(endgame_solution(0)-correct_eg_soln(0)), BRT(1e-10) );

@@ -1116,8 +1116,8 @@ namespace bertini{
             }
 
 
-            /// \brief Get the current working precision of the tracker.
-            virtual unsigned CurrentPrecision() const = 0;
+            /// \brief Get the working precision of the tracker, in digits.
+            virtual unsigned Precision() const = 0;
         };
 
 

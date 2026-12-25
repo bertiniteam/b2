@@ -1349,7 +1349,7 @@ TrackOutcome Track(bertini::tracking::AMPTracker const& tracker, unsigned start_
         start(ii) = mpfr(1);
     Vec<mpfr> endpoint;
     auto code = tracker.TrackPath(endpoint, mpfr(1), t_end, start);
-    return { code, tracker.NumTotalStepsTaken(), tracker.CurrentPrecision(),
+    return { code, tracker.NumTotalStepsTaken(), tracker.Precision(),
              tracker.CurrentStepsize(), static_cast<double>(tracker.LatestConditionNumber()),
              endpoint };
 }

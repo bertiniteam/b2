@@ -2047,7 +2047,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 auto tracking_success = ctx.tracker.TrackPath(result, t_start, t_endgame_boundary, start_point);
 
                 solutions_at_endgame_boundary_[soln_ind] =
-                    EGBoundaryMetaDataT({ result, tracking_success, ctx.tracker.CurrentStepsize(), ctx.tracker.CurrentPrecision() });
+                    EGBoundaryMetaDataT({ result, tracking_success, ctx.tracker.CurrentStepsize(), ctx.tracker.Precision() });
 
                 // Clear the start-precision override so it does not leak into the endgame, which
                 // shares this tracker instance for its sample circles.
@@ -2086,7 +2086,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 smd.num_successful_steps = tracker.CumulativeSuccessfulSteps();
                 smd.num_failed_steps     = tracker.CumulativeFailedSteps();
                 smd.max_precision_used   = max(smd.max_precision_used,
-                                               static_cast<decltype(smd.max_precision_used)>(tracker.CurrentPrecision()));
+                                               static_cast<decltype(smd.max_precision_used)>(tracker.Precision()));
                 if (code == SuccessCode::Success)
                     smd.latest_path_point.resize(0);
                 else

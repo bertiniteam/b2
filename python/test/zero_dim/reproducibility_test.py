@@ -123,7 +123,7 @@ def _track(tracker, digits, t_end):
     start = np.array([mp.complex_mp(1), mp.complex_mp(1)])
     end = np.array([mp.complex_mp(0)] * 2)
     code = tracker.track_path(end, mp.complex_mp(1), mp.complex_mp(t_end), start)
-    return (code, tracker.num_total_steps_taken(), tracker.current_precision(),
+    return (code, tracker.num_total_steps_taken(), tracker.precision,
             repr(tracker.current_stepsize()), repr(tracker.latest_condition_number()),
             [repr(c) for c in end])
 

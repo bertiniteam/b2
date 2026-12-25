@@ -457,7 +457,7 @@ struct TrackerPrecisionWatch : public bertini::Observer<bertini::tracking::AMPTr
     {
         using namespace bertini::tracking;
         if (auto s = dynamic_cast<TrackingStarted<AMPTracker> const*>(&e))
-            highest = std::max(highest, s->Get().CurrentPrecision());
+            highest = std::max(highest, s->Get().Precision());
         else if (auto c = dynamic_cast<PrecisionChanged<AMPTracker> const*>(&e))
             highest = std::max({highest, c->Previous(), c->Next()});
         return bertini::ObserveResult::KeepObserving;

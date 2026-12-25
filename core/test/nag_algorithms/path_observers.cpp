@@ -106,11 +106,11 @@ struct Steps : public Observer<Amp>
         {
             std::ostringstream line;
             line.precision(40);
-            line << s->Get().CurrentTime() << " @" << s->Get().CurrentPrecision();
+            line << s->Get().CurrentTime() << " @" << s->Get().Precision();
             record.push_back(line.str());
         }
         else if (auto t = dynamic_cast<TrackingStarted<Amp> const*>(&e))
-            highest_precision = std::max(highest_precision, t->Get().CurrentPrecision());
+            highest_precision = std::max(highest_precision, t->Get().Precision());
         else if (auto c = dynamic_cast<PrecisionChanged<Amp> const*>(&e))
             highest_precision = std::max({highest_precision, c->Previous(), c->Next()});
         return ObserveResult::KeepObserving;
