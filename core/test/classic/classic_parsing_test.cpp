@@ -28,6 +28,7 @@
 #include <bertini2/io/classic_writer.hpp>
 #include <string>
 #include <set>
+#include <typeinfo>
 #include <regex>
 #include <algorithm>
 #include <fstream>
@@ -1420,18 +1421,23 @@ BOOST_AUTO_TEST_CASE(a_parse_error_is_raised_and_not_printed)
     std::ostringstream captured;
     auto* const original = std::cerr.rdbuf(captured.rdbuf());
 
-    bool raised_with_the_message = false;
+    // what was raised, said in full when the check fails (on macOS CI it once failed with no clue)
+    std::string raised = "nothing was raised";
     try
     {
         bertini::System{ "variable_group x;\nfunction f;\nf = x - undeclared;\n" };
     }
-    catch (std::runtime_error const& e)
+    catch (bertini::ParseError const& e)
     {
-        raised_with_the_message = std::string(e.what()).find("parse error") != std::string::npos;
+        raised = std::string("a bertini::ParseError: ") + e.what();
+    }
+    catch (std::exception const& e)
+    {
+        raised = std::string("not a bertini::ParseError but a ") + typeid(e).name() + ": " + e.what();
     }
     std::cerr.rdbuf(original);
 
-    BOOST_CHECK(raised_with_the_message);
+    BOOST_CHECK_MESSAGE(raised.find("ParseError: [") != std::string::npos && raised.find("parse error") != std::string::npos, raised);
     BOOST_CHECK_EQUAL(captured.str(), "");
 }
 
