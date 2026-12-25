@@ -1102,7 +1102,7 @@ jobs:
               -DCMAKE_PREFIX_PATH="/tmp/deps-py;/opt/homebrew" \
               -DBUILD_PYTHON_BINDINGS=OFF \
               -DENABLE_UNIT_TESTING=ON \
-            -DBERTINI2_TEST_UNITY_BUILD=ON \
+              -DBERTINI2_TEST_UNITY_BUILD=ON \
               -DENABLE_MPI=ON \
               -DINSTALL_DOCUMENTATION=OFF \
               -DCMAKE_DISABLE_FIND_PACKAGE_Doxygen=ON \
