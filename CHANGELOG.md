@@ -161,6 +161,7 @@ A major version, because code written for 4.0 can behave differently: recording 
 
 ### Fixed
 
+- `solver.endgame_boundary_solutions()[i].path_point`, a path's point at the endgame boundary, raised `TypeError` whenever it was read, in every precision.  It is a numpy array now, as `latest_path_point` is.  The docstring of `EndgameConfig.final_tolerance` said convergence is measured in the internal coordinates, which it has not been since #515.
 - The multiprecision numbers do arithmetic with a Python int of any size, on either side, exactly.  `int_mp(3) + 5` and `rational_mp(1, 3) + 1` were TypeErrors for every int, and `real_mp` and `complex_mp` raised OverflowError in `+ - * / ** == !=` and the orderings for an int of 2**31 or more.  A comparison with an int is exact: boost's rounded the int to the current precision, so `real_mp(2**70) == 2**70 + 1` was true at 16 digits.
 - An integer power with a negative exponent, `x**-2`, reported a degree of -2 in `x` and 0 in every other variable, as if it were a polynomial there; it reports -1 (not a polynomial) in every variable, as a general power with a negative exponent always did (#639).
 - `int_mp(2) ** -1` killed the interpreter (the exponent became a huge unsigned power); it is a ValueError that names `rational_mp`.  `real_mp(-1) ** (2**70 + 1)` was `+1`: an exponent past a C int is taken exactly (`mpfr_pow_z`, `mpc_pow_z`), not rounded to the current precision.

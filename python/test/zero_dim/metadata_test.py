@@ -62,6 +62,24 @@ def test_a_large_real_root_is_real(R):
     assert all(pb.is_real(s) for s in solver.solutions())
 
 
+@pytest.mark.parametrize("mptype", ['double', 'adaptive'])
+def test_the_points_at_the_endgame_boundary_can_be_read(mptype):
+    """path_point was bound by reference, which nothing converts: reading it raised TypeError."""
+    x = pb.Variable('x')
+    sys = pb.System()
+    sys.add_variable_group(pb.VariableGroup([x]))
+    sys.add_function(x * x - 1)
+    solver = ZeroDimSolver(sys, mptype=mptype)
+    solver.solve()
+    boundary = solver.endgame_boundary_solutions()
+    assert len(boundary) == 2
+    for i in range(len(boundary)):
+        assert boundary[i].success_code == pb.SuccessCode.Success
+        point = boundary[i].path_point
+        assert len(point) == 2                          # internal coordinates: x and the homogenizing one
+        assert all(np.isfinite(complex(c)) for c in point)
+
+
 def test_an_abandoned_path_says_where_it_got_to():
     """A path that did not succeed carries the stamp: the last point, the matching time, the
     step tally, the precision.  Every path here is made to run out of steps partway."""
