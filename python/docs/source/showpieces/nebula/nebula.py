@@ -760,23 +760,30 @@ def _clip_to_frame(u0, v0, u1, v1, w, h):
 
 
 def _deposit(buf, uu, vv, weight, rgb):
-    """Bilinear (anti-aliased) point splat of weighted photons into an (h, w, 3) buffer."""
+    """Bilinear (anti-aliased) point splat of weighted photons into an (h, w, 3) buffer.
+
+    The photons arrive clipped to the frame, so their four bilinear corners lie in the frame
+    padded by one pixel all round: splat into that padded frame, with no bounds tests and no
+    masked copies, and crop.  What lands in the padding is the border loss ``--selftest``
+    reports, as a camera loses the light that falls beside its sensor.  The inputs must be finite.
+    """
     h, w = buf.shape[:2]
-    x, y = uu - 0.5, vv - 0.5
-    x0 = np.floor(x).astype(np.int64)
-    y0 = np.floor(y).astype(np.int64)
+    x = np.clip(uu - 0.5, -0.5, w - 0.5)         # a photon on the frame's far edge stays on it
+    y = np.clip(vv - 0.5, -0.5, h - 0.5)
+    x0 = np.floor(x)
+    y0 = np.floor(y)
     fx, fy = x - x0, y - y0
-    for dx in (0, 1):
-        for dy in (0, 1):
-            xi, yi = x0 + dx, y0 + dy
-            a = weight * (fx if dx else 1 - fx) * (fy if dy else 1 - fy)
-            ok = (xi >= 0) & (xi < w) & (yi >= 0) & (yi < h) & (a > 0) & np.isfinite(a)
-            if not ok.any():
-                continue
-            flat = yi[ok] * w + xi[ok]
-            for ch in range(3):
-                buf[..., ch] += np.bincount(flat, weights=a[ok] * rgb[ok, ch],
-                                            minlength=h * w).reshape(h, w)
+    base = (y0.astype(np.intp) + 1) * (w + 2) + (x0.astype(np.intp) + 1)
+    n = (h + 2) * (w + 2)
+    acc = np.zeros((3, n))
+    for shift, a in ((0, (1 - fx) * (1 - fy)), (1, fx * (1 - fy)),
+                     (w + 2, (1 - fx) * fy), (w + 3, fx * fy)):
+        a = a * weight
+        idx = base + shift
+        for ch in range(3):
+            acc[ch] += np.bincount(idx, weights=a * rgb[:, ch], minlength=n)
+    for ch in range(3):
+        buf[..., ch] += acc[ch].reshape(h + 2, w + 2)[1:-1, 1:-1]
 
 
 def _splat_segments(buf, u0, v0, du, dv, energy, rgb):
