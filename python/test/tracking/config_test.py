@@ -519,6 +519,22 @@ def test_a_solver_built_at_a_precision_leaves_the_default_alone(mptype):
         assert all(b.precision(p) == 70 for p in solver.finite_solutions())
 
 
+@pytest.mark.parametrize("default", [20, 30, 70])
+def test_a_solution_comes_back_at_the_precision_of_its_endpoint(default):
+    # in user coordinates as in internal ones, whatever the default precision (#656): they used to
+    # be made at the thread's precision, so a path that ended in double came back at the default
+    import bertini as b
+    b.default_precision(default)
+    x = b.Variable('x'); s = b.System()
+    s.add_function(x * x - 2); s.add_variable_group(b.VariableGroup([x]))
+    solver = b.ZeroDimSolver(s, mptype='adaptive')
+    solver.solve()
+    internal, user = solver.all_solutions(False), solver.all_solutions(True)
+    assert len(user) == 2
+    for p_internal, p_user in zip(internal, user):
+        assert b.precision(p_user) == b.max_precision(p_internal)
+
+
 def test_double_precision_rejects_a_different_precision():
     import bertini as b
     from bertini.tracking import FixedPrecisionConfig

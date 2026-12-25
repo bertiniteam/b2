@@ -917,7 +917,9 @@ def test_retrack_says_what_is_missing(tmp_path):
 def test_a_refinement_is_recorded_and_belongs_to_the_chain(ambient_records):
     sys = circle_line()
     solved = pb.solve(sys, seed=42)
-    start = solved.solutions[0]
+    # a solution comes back at the precision of its endpoint (#656), double here; refinement works
+    # at the precision of the point it is given, so give it the digits 1e-25 needs
+    start = pb.at_precision(solved.solutions[0], 30)
     r = pb.newton_refine(sys, start, tolerance=1e-25)
     assert r.run_id and r.point.provenance == {'run': r.run_id, 'index': 0}
 

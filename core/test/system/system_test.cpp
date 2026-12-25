@@ -948,6 +948,30 @@ BOOST_AUTO_TEST_CASE(system_dehomogenize_FIFO_one_aff_group)
 }
 
 
+// A dehomogenized point is at the precision of the point, whatever the thread's (#656): the
+// quotients used to be made at the thread's precision, so a point that ended in double came back
+// at whatever precision the thread had.
+BOOST_AUTO_TEST_CASE(a_dehomogenized_point_is_at_the_precision_of_the_point)
+{
+    bertini::DefaultPrecision(30);
+    bertini::System sys;
+    Var x = Variable::Make("x"), y = Variable::Make("y");
+    sys.AddVariableGroup(VariableGroup{x, y});
+    sys.Homogenize();
+
+    for (unsigned point_digits : {16u, 30u, 50u})
+        for (unsigned thread_digits : {16u, 30u, 70u})
+        {
+            Vec<complex_mp> v(3);
+            v << complex_mp(2,3), complex_mp(3,4), complex_mp(4,5);
+            bertini::Precision(v, point_digits);
+            const bertini::ScopedThreadPrecision at_thread(thread_digits);
+            const auto d = sys.DehomogenizePoint(v);
+            BOOST_CHECK_EQUAL(bertini::PrecisionRequireUniform(d), point_digits);
+            BOOST_CHECK_EQUAL(bertini::ThreadPrecision(), thread_digits);
+        }
+}
+
 /**
 \class bertini::System
 \test \b system_dehomogenize_FIFO_two_aff_groups Test the dehomogenization of a point using the first-in-first-out variable ordering which is standard in Bertini 1.

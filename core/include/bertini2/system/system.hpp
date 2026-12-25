@@ -1493,6 +1493,8 @@ namespace bertini {
         /**
         \brief Dehomogenize a point, using the variable grouping / structure of the system.
 
+        The result is at the precision that contains the point (its largest), whatever the thread's.
+
         \tparam T the number-type for return.  Probably complex_dbl=std::complex<double>, or complex_mp=bertini::complex_mp.
 
         \throws std::runtime_error, if there is a mismatch between the number of variables in the input point, and the total number of var
@@ -1513,6 +1515,16 @@ namespace bertini {
                 if (!have_ordering_)
                     ConstructOrdering();
 
+                // The dehomogenized point is at the precision that contains the point, never the
+                // thread's: each coordinate is made, and divided, at the thread's precision, so a
+                // point that ended in double would otherwise come back at whatever precision the
+                // thread had (#656).
+                if constexpr (IsVariablePrecision<T>::value)
+                    if (x.size() > 0)
+                    {
+                        const ScopedThreadPrecision at_the_point(MaxPrecision(x));
+                        return DehomogenizePointFIFO(x);
+                    }
                 return DehomogenizePointFIFO(x);
             }
 
