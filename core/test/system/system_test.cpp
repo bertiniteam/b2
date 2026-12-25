@@ -32,6 +32,7 @@
 
 
 
+#include <cmath>
 #include <random>
 #include <sstream>
 
@@ -1081,7 +1082,8 @@ BOOST_AUTO_TEST_CASE(dehomogenization_error_growth_bounds_the_users_error)
     double const delta = 1e-8;
     auto const d = sys.DehomogenizePoint(v);
     std::mt19937 generator(605);
-    std::uniform_real_distribution<double> angle(0, 2 * M_PI), size(0, 1);
+    double const two_pi = 2 * std::acos(-1.0);    // M_PI is not standard C++ (MSVC's cmath lacks it)
+    std::uniform_real_distribution<double> angle(0, two_pi), size(0, 1);
     for (int trial = 0; trial < 200; ++trial)
     {
         Vec<complex_dbl> dv(8);
@@ -1169,7 +1171,9 @@ BOOST_AUTO_TEST_CASE(the_conjugate_patch_puts_a_point_at_unit_length_in_each_gro
     // a real point has a real patch, so a real path stays real
     Vec<complex_dbl> real_point(5);
     real_point << 1., 2., -3., 0.5, 4.;
-    for (auto const& group : Patch::ConjugateAt(std::vector<unsigned>{3, 2}, real_point).Coefficients())
+    // named: Coefficients() refers into the patch, which a temporary would not outlive the loop
+    auto const real_patch = Patch::ConjugateAt(std::vector<unsigned>{3, 2}, real_point);
+    for (auto const& group : real_patch.Coefficients())
         for (Eigen::Index k = 0; k < group.size(); ++k)
             BOOST_CHECK(group(k).imag() == 0);
 
