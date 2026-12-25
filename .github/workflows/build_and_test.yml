@@ -495,7 +495,7 @@ jobs:
           cache-environment: true
           # Unquoted: micromamba receives each word as written, quotes included.
           create-args: >-
-            python=3.13 numpy scipy tqdm pytest pytest-timeout
+            python=3.13 numpy scipy tqdm pytest>=9 pytest-timeout
             cmake ninja ccache gxx_linux-64 pkg-config
             gmp mpfr mpc libflint eigen eigenpy
             libboost-devel libboost-python-devel
@@ -527,20 +527,30 @@ jobs:
           cd /tmp
           python -c "import bertini, bertini.parallel as p; print(bertini.__version__, 'have_mpi', p.have_mpi()); assert p.have_mpi()"
 
-      # A rank that waits for another forever is a failure, not a 60-minute hang: after two
-      # minutes in one test (a healthy whole run is ~15 s) pytest-timeout prints every thread's
-      # stack and exits that rank, and mpirun then ends the others (#635).  The thread method,
-      # because a rank blocked inside an MPI call never runs Python's signal handler.
+      # A rank that waits for another forever is a failure in minutes, not a 60-minute hang (a
+      # healthy run is ~18 s per rank count).  Two stops:
+      # - faulthandler, after two minutes in one test: its watchdog is a C thread, so it prints
+      #   every thread's Python stack and exits that rank even when the rank holds the GIL; mpirun
+      #   then ends the others.  pytest-timeout's thread method needs the GIL to run, and a rank
+      #   held it in MPI_Comm_dup until solve() released it first: the job sat for an hour.
+      # - timeout around mpirun, for a hang outside any test (MPI_Init while collecting, MPI_Finalize
+      #   at exit), where no per-test timer runs.  Exit 124 is this stop.
       - name: Python MPI tests, 2 and 4 ranks
         run: |
           set -e
           ompi_info --version | head -1 || true
           for n in 2 4; do
             echo "::group::mpirun -n $n"
-            BERTINI_NUM_THREADS=1 mpirun -n $n --oversubscribe --bind-to none \
+            code=0
+            BERTINI_NUM_THREADS=1 timeout --kill-after=30 300 \
+              mpirun -n $n --oversubscribe --bind-to none \
               python -m pytest python/test/parallel -q -p no:cacheprovider \
-                --timeout=120 --timeout-method=thread
+                -o faulthandler_timeout=120 -o faulthandler_exit_on_timeout=true || code=$?
             echo "::endgroup::"
+            if [ "$code" = 124 ] || [ "$code" = 137 ]; then
+              echo "::error::mpirun -n $n was still running after 5 minutes and was stopped (a hang outside any test, or a rank that would not exit)"
+            fi
+            [ "$code" = 0 ] || exit "$code"
           done
 
       # This job passed on this tree: a later push of the same tree need not run it again (#629).

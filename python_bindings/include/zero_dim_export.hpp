@@ -366,8 +366,14 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
                 // The mpi4py communicator's Fortran handle, an integer, with the GIL held; the group
                 // comes from bertini2_mpi, if this build has it, and otherwise this throws (#620).
                 int const handle = boost::python::extract<int>(comm.attr("py2f")());
-                auto const group = bertini::parallel::GroupFromFortranHandle(handle);
+                // The GIL goes before the first MPI call and comes back after the last: duplicating
+                // the communicator and freeing the duplicate (the group's destructor, which runs
+                // first, being declared after) are collectives, and a rank waiting in one for a rank
+                // that never comes must leave Python free to report the hang and end the process
+                // (pytest-timeout, a signal handler).  Holding the GIL there turned a two-minute
+                // test timeout into a CI job's hour.
                 bertini::python::ScopedGILRelease unlock_gil;
+                auto const group = bertini::parallel::GroupFromFortranHandle(handle);
                 self.RunParallel(*group);
             }
         },
