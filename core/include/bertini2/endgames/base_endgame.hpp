@@ -403,10 +403,24 @@ public:
         }
     }
 
-    /// \brief Refine every sample point to the endgame's refinement tolerance.
+    /**
+    \brief Refine every sample point to the endgame's refinement tolerance.
+
+    A refinement that falls short is handled as ADR-0108 has it.  In the adaptive-numeric-type
+    endgame the code is returned at once, so that the driver raises the precision of every sample and
+    tries again.  Otherwise (fixed precision) no more digits are to be had: the sample stays as Newton
+    left it, the rest are still refined, and the first such code is returned for the caller to note.
+    The callers go on with the samples either way; no path ends because a refinement fell short.
+
+    \tparam ComplexT The complex number type.
+    \param[in,out] samples The samples, refined in place.
+    \param times Their times.
+    \return Success, or the code of the first refinement that fell short.
+    */
     template<typename ComplexT>
     SuccessCode RefineAllSamples(SampCont<ComplexT> & samples, TimeCont<ComplexT> & times)
     {
+        SuccessCode first_shortfall = SuccessCode::Success;
         for (size_t ii=0; ii<samples.size(); ++ii)
         {
             auto refine_success = this->RefineSample(samples[ii], samples[ii],  times[ii],
@@ -414,8 +428,12 @@ public:
                                         this->EndgameSettings().max_num_refinements);
             if (refine_success != SuccessCode::Success)
             {
-                // BOOST_LOG_TRIVIAL(severity_level::trace) << "refining failed, code " << int(refine_success);
-                return refine_success;
+                if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
+                    if (this->adaptive_numeric_type_active_)
+                        return refine_success;
+                if (first_shortfall == SuccessCode::Success)
+                    first_shortfall = refine_success;
+                continue;
             }
             NotifyObservers(SampleRefined<EmitterType>(AsFlavor()));
         }
@@ -425,7 +443,7 @@ public:
             auto max_precision = this->EnsureAtUniformPrecision(times, samples);
         }
 
-        return SuccessCode::Success;
+        return first_shortfall;
     }
 
 
