@@ -754,8 +754,8 @@ public:
             auto new_precision = this->EnsureAtUniformPrecision(times, samples);
         }
 
-        this->GetTracker().NewtonCorrect(samples.front(),samples.front(),times.front(),this->FinalTolerance(),this->EndgameSettings().max_num_refinements);
-        this->GetTracker().NewtonCorrect(samples.back(),samples.back(),times.back(),this->FinalTolerance(),this->EndgameSettings().max_num_refinements);
+        this->GetTracker().RefineAtTime(samples.front(),samples.front(),times.front(),this->FinalTolerance(),this->EndgameSettings().max_num_refinements);
+        this->GetTracker().RefineAtTime(samples.back(),samples.back(),times.back(),this->FinalTolerance(),this->EndgameSettings().max_num_refinements);
 
         if((samples.front() - samples.back()).template lpNorm<Eigen::Infinity>() < this->GetTracker().TrackingTolerance())
         {

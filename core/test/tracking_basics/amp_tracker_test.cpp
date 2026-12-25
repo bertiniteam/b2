@@ -1996,6 +1996,164 @@ BOOST_AUTO_TEST_CASE(every_step_is_at_most_the_max_step_size_the_first_included)
     }
 }
 
+
+
+namespace {
+// What a track of y = t did: how it ended, the time after each step, and where it stopped.
+struct LandedTrack
+{
+    bertini::SuccessCode code;               ///< How the track ended.
+    std::vector<bertini::complex_mp> times;  ///< The time after each successful step.
+    bertini::complex_mp end_time;            ///< The tracker's time when the track ended.
+};
+
+// Track y = t from start to end in double precision, with steps of at most max_step: y = t is a line,
+// so every step but the last is max_step.
+LandedTrack TrackLineInSteps(bertini::complex_mp const& start, bertini::complex_mp const& end,
+                             bertini::mpq_rational const& max_step)
+{
+    using namespace bertini::tracking;
+    auto y = Variable::Make("y");
+    auto t = Variable::Make("t");
+    System sys;
+    sys.AddFunction(y - t);
+    sys.AddPathVariable(t);
+    sys.AddVariableGroup(VariableGroup{y});
+
+    AMPTracker tracker(sys);
+    SteppingConfig stepping;
+    stepping.max_step_size = max_step;
+    stepping.initial_step_size = max_step;
+    stepping.max_num_steps = 10000;
+    tracker.Setup(Predictor::RKF45, 1e-5, 1e5, stepping, NewtonConfig());
+    tracker.PrecisionSetup(AMPConfigFrom(sys));
+
+    ComplexStepTimeRecorder recorder;
+    tracker.AddObserver(recorder);
+    bertini::Vec<bertini::complex_mp> start_point(1), end_point;
+    start_point << start;
+    auto code = tracker.TrackPath(end_point, start, end, start_point);
+    tracker.RemoveObserver(recorder);
+    return {code, recorder.times, tracker.CurrentTime()};
+}
+}
+
+
+/**
+A track ends exactly at the end time it was given, wherever that is (b2#617).
+
+The time used to be the sum of the steps, and the track stopped once that sum was within a unit of
+rounding of the end: tracking from 7 to 7 + i in sevenths stopped 2.8e-17 short, and returned the
+point at that time.
+*/
+BOOST_AUTO_TEST_CASE(a_track_ends_exactly_at_its_end_time)
+{
+    using Cmp = bertini::complex_mp;
+    using bertini::mpq_rational;
+    DefaultPrecision(16);
+
+    bertini::real_mp const arc = 2 * boost::math::constants::pi<bertini::real_mp>() / 3;
+    struct Case { Cmp start; Cmp end; mpq_rational step; char const* what; };
+    std::vector<Case> const cases{
+        {Cmp(7, 0), Cmp(7, 1), mpq_rational(1, 7), "7 to 7 + i in sevenths"},
+        {Cmp(1), Cmp(0), mpq_rational(1, 10), "1 to 0 in tenths"},
+        {Cmp(-3, 0), Cmp(-3, 0) + Cmp(0, arc), mpq_rational(1, 4), "an arc of a circle in log-polar time"},
+        {Cmp(-30, 1), Cmp(-30, 1) + Cmp(0, arc), mpq_rational(1, 3), "the same, deep in an endgame"},
+    };
+
+    for (auto const& c : cases)
+    {
+        BOOST_TEST_CONTEXT(c.what)
+        {
+            auto const track = TrackLineInSteps(c.start, c.end, c.step);
+            BOOST_CHECK(track.code == bertini::SuccessCode::Success);
+            BOOST_REQUIRE(!track.times.empty());
+            BOOST_CHECK(track.times.back() == c.end);
+            BOOST_CHECK(track.end_time == c.end);
+        }
+    }
+}
+
+
+/**
+When steps divide the interval, rounding can leave a remainder of a few units of rounding after the
+last full step.  That remainder is folded into the last step, which lands on the end; a remainder the
+precision can resolve is a step of its own, as before (b2#617).
+
+Taken as a step of its own, a remainder at the size of rounding is a step the precision cannot tell
+apart from the time it starts at.
+*/
+BOOST_AUTO_TEST_CASE(a_remainder_the_size_of_rounding_is_not_a_step_of_its_own)
+{
+    using Cmp = bertini::complex_mp;
+    using bertini::mpq_rational;
+    DefaultPrecision(16);
+
+    double const third = 2 * boost::math::constants::pi<double>() / 9;   // a third of an arc of a circle, a double
+    Cmp const start(-3, 7);                                                // |t| about 7.6, as deep in an endgame's turns
+    auto const three_thirds_and = [&](double remainder){ return start + Cmp(0, 3 * third + remainder); };
+
+    struct Case { double remainder; unsigned steps; char const* what; };
+    std::vector<Case> const cases{
+        {0,     3, "steps that divide the interval"},
+        {2e-15, 3, "a remainder of about one unit of rounding"},
+        {1e-14, 3, "a remainder of five units of rounding"},
+        {1e-9,  4, "a remainder the precision resolves"},
+        {1e-3,  4, "a remainder of a thousandth"},
+    };
+
+    for (auto const& c : cases)
+    {
+        BOOST_TEST_CONTEXT(c.what)
+        {
+            auto const end = three_thirds_and(c.remainder);
+            auto const track = TrackLineInSteps(start, end, mpq_rational(third));
+            BOOST_CHECK(track.code == bertini::SuccessCode::Success);
+            BOOST_CHECK_EQUAL(track.times.size(), c.steps);
+            BOOST_CHECK(track.end_time == end);
+        }
+    }
+}
+
+
+
+/**
+Refining a point on the path at a fixed time runs Newton and lets convergence decide (b2#580, b2#617).
+
+In double, toward 1e-15, AMP criterion C asks for more than double's sixteen digits, and refinement
+used to answer HigherPrecisionNecessary before its second step.  Newton in double reaches it: from
+1.41 on x^2 = 2 a few steps take x to sqrt(2) within a unit of rounding.  A tolerance that double
+cannot reach fails to converge, which a caller can measure and act on.
+*/
+BOOST_AUTO_TEST_CASE(refining_at_a_fixed_time_is_decided_by_convergence)
+{
+    using namespace bertini::tracking;
+    DefaultPrecision(16);
+
+    auto x = Variable::Make("x");
+    auto t = Variable::Make("t");
+    System sys;
+    sys.AddFunction(x*x - t - 1);   // x^2 = 2 at t = 1
+    sys.AddPathVariable(t);
+    sys.AddVariableGroup(VariableGroup{x});
+
+    AMPTracker tracker(sys);
+    tracker.Setup(Predictor::RKF45, 1e-5, 1e5, SteppingConfig(), NewtonConfig());
+    tracker.PrecisionSetup(AMPConfigFrom(sys));
+
+    bertini::Vec<complex_dbl> start(1), refined;
+    start << complex_dbl(1.41);
+    auto const code = tracker.RefineAtTime(refined, start, complex_dbl(1), 1e-15, 6);
+    BOOST_CHECK(code == bertini::SuccessCode::Success);
+    BOOST_CHECK_EQUAL(tracker.CurrentPrecision(), bertini::DoublePrecision());
+    BOOST_CHECK_LE(std::abs(refined(0) - std::sqrt(2.0)), 4e-16);
+    BOOST_CHECK_LT(tracker.LatestNormOfStep(), 1e-15);
+
+    auto const beyond = tracker.RefineAtTime(refined, start, complex_dbl(1), 1e-30, 6);
+    BOOST_CHECK(beyond == bertini::SuccessCode::FailedToConverge);
+    BOOST_CHECK_EQUAL(tracker.CurrentPrecision(), bertini::DoublePrecision());
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 } // namespace amp_tracker_test_tests

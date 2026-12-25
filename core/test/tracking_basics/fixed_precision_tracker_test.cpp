@@ -589,6 +589,55 @@ BOOST_AUTO_TEST_CASE(the_first_step_is_at_most_the_max_step_size)
 }
 
 
+namespace {
+// Tracks y = t from 7 to 7 + i in steps of 1/7, which divide the interval, and checks that the track
+// takes seven steps and ends exactly at 7 + i.
+template<typename TrackerT, typename ComplexT>
+void CheckTrackInSevenths()
+{
+    using namespace bertini::tracking;
+    Var y = Variable::Make("y");
+    Var t = Variable::Make("t");
+    System sys;
+    sys.AddFunction(y - t);
+    sys.AddPathVariable(t);
+    sys.AddVariableGroup(VariableGroup{y});
+
+    TrackerT tracker(sys);
+    SteppingConfig stepping;
+    stepping.max_step_size = bertini::mpq_rational(1, 7);
+    stepping.initial_step_size = bertini::mpq_rational(1, 7);
+    stepping.max_num_steps = 10000;
+    tracker.Setup(Predictor::RKF45, 1e-5, 1e5, stepping, NewtonConfig());
+
+    StepTimeRecorder<TrackerT> recorder;
+    tracker.AddObserver(recorder);
+    ComplexT const start(7, 0), end(7, 1);
+    Vec<ComplexT> start_point(1), end_point;
+    start_point << start;
+    auto code = tracker.TrackPath(end_point, start, end, start_point);
+    tracker.RemoveObserver(recorder);
+
+    BOOST_CHECK(code == bertini::SuccessCode::Success);
+    BOOST_CHECK_EQUAL(recorder.times.size(), 7);
+    BOOST_CHECK(tracker.CurrentTime() == end);
+}
+}
+
+
+/**
+A fixed-precision track ends exactly at the end time it was given, and a remainder the size of
+rounding left by steps that divide the interval is not a step of its own (b2#617).
+*/
+BOOST_AUTO_TEST_CASE(a_fixed_precision_track_ends_exactly_at_its_end_time)
+{
+    DefaultPrecision(30);
+    using namespace bertini::tracking;
+    CheckTrackInSevenths<DoublePrecisionTracker, complex_dbl>();
+    CheckTrackInSevenths<MultiplePrecisionTracker, mpfr>();
+}
+
+
 BOOST_AUTO_TEST_SUITE_END()
 
 } // namespace fixed_precision_tracker_test_tests

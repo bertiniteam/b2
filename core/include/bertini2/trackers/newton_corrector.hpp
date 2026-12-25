@@ -211,12 +211,15 @@ namespace bertini{
                                                 std::get< linalg::PartialPivLU<ComplexT> >(LU_), S);
                     };
 
-                    // Fixed precision: cheap convergence-only loop, no norms / probe / criteria.
+                    // No AMP configuration (fixed precision, and refinement at a fixed time): a
+                    // convergence-only loop, no Jacobian norms / probe / criteria.  The step's size
+                    // is kept, since it is the one norm already computed and callers report it.
                     if (AMP_config == nullptr)
                         return IterateNewton(next_space, step_ref, max_num_newton_iterations, compute_step,
                             [&](unsigned ii, Vec<ComplexT> const& step, Vec<ComplexT> const&) -> std::optional<SuccessCode>
                             {
-                                if ( (step.template lpNorm<Eigen::Infinity>() < tracking_tolerance) && (ii >= (min_num_newton_iterations-1)) )
+                                meta.norm_delta_z = NumErrorT(step.template lpNorm<Eigen::Infinity>());
+                                if ( (meta.norm_delta_z < tracking_tolerance) && (ii >= (min_num_newton_iterations-1)) )
                                     return SuccessCode::Success;
                                 return std::nullopt;
                             });
