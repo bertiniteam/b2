@@ -225,8 +225,8 @@ struct PathMetaData
     /// Spectral-norm condition number of the target system's Jacobian at the endpoint, in the
     /// solver's internal coordinates (the quantity `condition_number_threshold` is specified
     /// against).  For a patched system it is measured on the conjugate patch at the endpoint, so no
-    /// patch enters it: max(s_1, 1) / min(s_n, 1), s = `singular_values` (b2#645, ADR-0110).
-    NumErrorT condition_number;
+    /// patch enters it: max(s_1, 1) / min(s_n, 1), s = `singular_values_internal_coords` (b2#645, ADR-0110).
+    NumErrorT condition_number_internal_coords;
     /// Spectral-norm condition number of the user's functions' Jacobian with respect to the user's
     /// own variables, at the user's point (System::JacobianInUserCoordinates): the first of
     /// `singular_values_user_coords` over the last (b2#653).  It says how distorted that Jacobian is
@@ -243,11 +243,11 @@ struct PathMetaData
     /// The singular values of the target system's functions' Jacobian (homogenized, without the
     /// patch's rows) at the endpoint's unit representative, largest first, at the endpoint's own
     /// precision: one per function, and independent of the patch (b2#645).  An unpatched system's are
-    /// those of its whole Jacobian at the endpoint.  `condition_number` is made from them.  Published
+    /// those of its whole Jacobian at the endpoint.  `condition_number_internal_coords` is made from them.  Published
     /// raw so a caller can read a numerical rank at a tolerance of ITS choosing: no single tolerance
     /// is right for every endpoint, and a rank verdict baked in here would misjudge someone's regular
     /// root (b2#409).  Empty when the endgame did not succeed.
-    Vec<NumErrorT> singular_values;
+    Vec<NumErrorT> singular_values_internal_coords;
     NumErrorT newton_residual;              ///< The latest Newton residual.
     ComplexT final_time_used;               ///< The last time value the path reached: the endgame's latest time for a successful path, the tracker's time when it stopped for one that did not succeed in either stage.
     // Two accuracy estimates, and each says in its NAME which coordinates it is in (ADR-0069).
@@ -304,7 +304,7 @@ struct PathMetaData
              && this->time_of_first_prec_increase == other.time_of_first_prec_increase
              && this->max_precision_used == other.max_precision_used
              && this->pre_endgame_success_code == other.pre_endgame_success_code
-             && this->condition_number == other.condition_number
+             && this->condition_number_internal_coords == other.condition_number_internal_coords
              && (this->condition_number_user_coords == other.condition_number_user_coords
                  || (std::isnan(this->condition_number_user_coords) && std::isnan(other.condition_number_user_coords)))
              && this->newton_residual == other.newton_residual
@@ -327,9 +327,9 @@ struct PathMetaData
              && this->num_successful_steps == other.num_successful_steps
              && this->num_failed_steps == other.num_failed_steps
              && this->wall_clock_limit_seconds == other.wall_clock_limit_seconds
-             && this->singular_values.size() == other.singular_values.size()
-             && (this->singular_values.size() == 0
-                 || (this->singular_values.array() == other.singular_values.array()).all())
+             && this->singular_values_internal_coords.size() == other.singular_values_internal_coords.size()
+             && (this->singular_values_internal_coords.size() == 0
+                 || (this->singular_values_internal_coords.array() == other.singular_values_internal_coords.array()).all())
              && this->singular_values_user_coords.size() == other.singular_values_user_coords.size()
              && (this->singular_values_user_coords.size() == 0
                  || (this->singular_values_user_coords.array() == other.singular_values_user_coords.array()).all())
@@ -363,8 +363,8 @@ std::ostream& operator<<(std::ostream & out, const PathMetaData<NumT> & meta){
 
     out << "pre_endgame_success_code = " << meta.pre_endgame_success_code << std::endl;
 
-    out << "condition_number = " << meta.condition_number << std::endl;
-    out << "singular_values = " << meta.singular_values.transpose() << std::endl;
+    out << "condition_number_internal_coords = " << meta.condition_number_internal_coords << std::endl;
+    out << "singular_values_internal_coords = " << meta.singular_values_internal_coords.transpose() << std::endl;
     out << "condition_number_user_coords = " << meta.condition_number_user_coords << std::endl;
     out << "singular_values_user_coords = " << meta.singular_values_user_coords.transpose() << std::endl;
     out << "newton_residual = " << meta.newton_residual << std::endl;
@@ -543,8 +543,8 @@ SolveReport SummarizeSolve(std::vector<PathMetaData<ComplexT>> const& metadata,
                 finite_distinct += 1.0 / m.multiplicity;
                 if (m.is_singular) ++r.num_singular;
                 if (m.is_real)     ++r.num_real;
-                if (static_cast<double>(m.condition_number) > r.max_condition_number)
-                    r.max_condition_number = static_cast<double>(m.condition_number);
+                if (static_cast<double>(m.condition_number_internal_coords) > r.max_condition_number)
+                    r.max_condition_number = static_cast<double>(m.condition_number_internal_coords);
             }
             else
                 diverged = true;
@@ -2767,8 +2767,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     // from the point it is handed (#377)
                 }
                 smd.function_residual = static_cast<NumErrorT>(ctx.target_sys.Eval(solutions_post_endgame_[soln_ind]).template lpNorm<Eigen::Infinity>());
-                smd.singular_values  = EndpointSingularValues(ctx.target_sys, solutions_post_endgame_[soln_ind]);
-                smd.condition_number = SpectralConditionNumberOf(smd.singular_values, ctx.target_sys.IsPatched());
+                smd.singular_values_internal_coords  = EndpointSingularValues(ctx.target_sys, solutions_post_endgame_[soln_ind]);
+                smd.condition_number_internal_coords = SpectralConditionNumberOf(smd.singular_values_internal_coords, ctx.target_sys.IsPatched());
                 // computed for every successful endpoint; ClassifyFiniteAndReal withdraws them for one
                 // at infinity, where the user's coordinates do not exist
                 smd.singular_values_user_coords  = EndpointSingularValuesUserCoords(ctx.target_sys, solutions_post_endgame_[soln_ind]);
@@ -2927,7 +2927,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     auto& smd = path_metadata_[ii];
                     if (smd.endgame_success_code!=SuccessCode::Success)
                         continue;
-                    smd.is_singular = (smd.multiplicity > 1) || (smd.condition_number > cond_threshold);
+                    smd.is_singular = (smd.multiplicity > 1) || (smd.condition_number_internal_coords > cond_threshold);
                 }
             }
 
@@ -3088,16 +3088,16 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             A singular-to-working-precision Jacobian (smallest singular value 0, or an empty list)
             yields +infinity, which compares correctly against any threshold.
 
-            \param singular_values The singular values, largest first (see EndpointSingularValues).
+            \param singular_values_internal_coords The singular values, largest first (see EndpointSingularValues).
             \param with_conjugate_patch Whether to complete the spectrum with the conjugate patch's 1s.
             \return The spectral condition number, as `NumErrorT`.
             */
-            static NumErrorT SpectralConditionNumberOf(Vec<NumErrorT> const& singular_values, bool with_conjugate_patch)
+            static NumErrorT SpectralConditionNumberOf(Vec<NumErrorT> const& singular_values_internal_coords, bool with_conjugate_patch)
             {
-                if (singular_values.size() == 0)
+                if (singular_values_internal_coords.size() == 0)
                     return std::numeric_limits<NumErrorT>::infinity();
-                NumErrorT largest = singular_values(0);
-                NumErrorT smallest = singular_values(singular_values.size()-1);
+                NumErrorT largest = singular_values_internal_coords(0);
+                NumErrorT smallest = singular_values_internal_coords(singular_values_internal_coords.size()-1);
                 if (with_conjugate_patch)
                 {
                     if (largest < NumErrorT(1)) largest = NumErrorT(1);
@@ -3135,10 +3135,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 r.endgame_success_code   = smd.endgame_success_code;
                 r.solution    = solutions_post_endgame_[idx];
                 r.function_residual = smd.function_residual;
-                r.condition_number  = smd.condition_number;
+                r.condition_number_internal_coords  = smd.condition_number_internal_coords;
                 r.condition_number_user_coords = smd.condition_number_user_coords;
                 r.singular_values_user_coords  = smd.singular_values_user_coords;
-                r.singular_values   = smd.singular_values;
+                r.singular_values_internal_coords   = smd.singular_values_internal_coords;
                 r.newton_residual   = smd.newton_residual;
                 r.final_time_used   = smd.final_time_used;
                 r.accuracy_estimate_internal_coords = smd.accuracy_estimate_internal_coords;
@@ -3181,10 +3181,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 smd.pre_endgame_success_code = r.pre_endgame_success_code;
                 smd.endgame_success_code     = r.endgame_success_code;
                 smd.function_residual   = r.function_residual;
-                smd.condition_number    = r.condition_number;
+                smd.condition_number_internal_coords    = r.condition_number_internal_coords;
                 smd.condition_number_user_coords = r.condition_number_user_coords;
                 smd.singular_values_user_coords  = r.singular_values_user_coords;
-                smd.singular_values     = r.singular_values;
+                smd.singular_values_internal_coords     = r.singular_values_internal_coords;
                 smd.newton_residual     = r.newton_residual;
                 smd.final_time_used     = r.final_time_used;
                 smd.accuracy_estimate_internal_coords = r.accuracy_estimate_internal_coords;

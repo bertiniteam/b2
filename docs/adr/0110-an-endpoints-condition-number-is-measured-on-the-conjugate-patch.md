@@ -1,4 +1,4 @@
-# ADR-0110: An endpoint's condition number is measured on the conjugate patch, and in the user's coordinates its singular values are published raw
+# ADR-0110: An endpoint's condition number is measured on the conjugate patch, in the user's coordinates its singular values are published raw, and each measure is named for its coordinates
 
 **Status:** Accepted
 **Date:** 2026-12-25
@@ -28,8 +28,9 @@ is about the homogenized system, and the two differ, especially for solutions of
   patch would measure it** (`System::UnitRepresentative`).  There the patch's rows are orthonormal
   and orthogonal to the rows of the functions' Jacobian DF (Euler's relation, `DF x = 0` at a root,
   group by group), so the patched Jacobian's singular values are DF's and one 1 per group.
-  `condition_number = max(s_1, 1) / min(s_n, 1)`, s = DF's singular values, and no patch enters it.
-- **`singular_values` are DF's own**: one per function, without the patch's rows, at the unit
+  `condition_number_internal_coords = max(s_1, 1) / min(s_n, 1)`, s = DF's singular values, and no
+  patch enters it.
+- **`singular_values_internal_coords` are DF's own**: one per function, without the patch's rows, at the unit
   representative.  They no longer include the patch's (it was n + 1 values for n functions in one
   group; it is n).
 - **An unpatched system is measured as before**, `s_1 / s_n` of its whole Jacobian at the endpoint.
@@ -55,7 +56,16 @@ is about the homogenized system, and the two differ, especially for solutions of
   endgame did not succeed.  NaN means "not computed": two NaNs in one field compare equal, in C++ and
   in Python, and a path result carries the field through an archive by its bit pattern (a Boost text
   archive cannot read NaN back).
-- `is_singular` keeps using the internal `condition_number`.
+- `is_singular` keeps using `condition_number_internal_coords`.
+- **Every condition measure says in its name which coordinates it is in**, for ADR-0069's reason: a
+  reader takes an unqualified name to be in their own coordinates, and beside the `_user_coords`
+  pair the bare names would read that way.  `condition_number` and `singular_values` are retired,
+  not aliased: reading them in Python raises a `RuntimeError` naming both successors (not an
+  `AttributeError`, which `getattr(m, name, None)` would swallow).  The records and the metadata's
+  JSON are written under the new keys, and read under either, so what was written before still
+  loads (holding what was measured then, on the random patch).  The setting
+  `condition_number_threshold` keeps its name, Bertini 1's `CondNumThreshold`; it is compared with
+  the internal number.
 
 ## Consequences
 
@@ -64,15 +74,15 @@ is about the homogenized system, and the two differ, especially for solutions of
   one per symmetry class; cyclic-6's range from 49 to 628 (11.2 to 3650 before).  The singular
   verdicts were unchanged on the systems measured (x^2 + 1, a double root, (x - 10^6)(x + 1),
   cyclic-4 to 6).
-- `condition_number` is now at least 1 for a patched system.
+- `condition_number_internal_coords` is now at least 1 for a patched system.
 - **Do not measure an endpoint on the system's own random patch again**, and do not compare a
   condition number with one taken on another patch.
-- **Do not put the patch's rows back into `singular_values`**: they are 1s by construction and carry
+- **Do not put the patch's rows back into `singular_values_internal_coords`**: they are 1s by construction and carry
   no information about the root.
 - **Do not replace the user's singular values by one number of the library's choosing**, nor anchor
   `condition_number_user_coords` at 1: the choice of measure in the user's coordinates is the
   caller's.
 - Equation scaling still enters both numbers (multiplying an equation by a constant scales its row of
   DF); that is a separate question.
-- `condition_number` and `singular_values` keep their unqualified names, though ADR-0069's argument
-  (a reader takes an unqualified name to be in their own coordinates) now applies to them too.
+- **Do not give a bare name back to either measure**, nor alias a retired name to a successor: the
+  same name returning a different number is what a rename exists to prevent.

@@ -515,7 +515,7 @@ BOOST_AUTO_TEST_CASE(solve_report_buckets_metadata_and_flags_failures)
     auto set = [](PathMetaData<CT>& m, SC code, bool finite, int mult,
                   bool real, bool sing, double cond){
         m.endgame_success_code = code; m.is_finite = finite; m.multiplicity = mult;
-        m.is_real = real; m.is_singular = sing; m.condition_number = cond; m.max_precision_used = 16;
+        m.is_real = real; m.is_singular = sing; m.condition_number_internal_coords = cond; m.max_precision_used = 16;
     };
 
     std::vector<PathMetaData<CT>> md(8);
@@ -562,7 +562,7 @@ BOOST_AUTO_TEST_CASE(solve_report_security_truncation_counts_as_diverged)
 
     auto set = [](PathMetaData<CT>& m, SC code, bool finite){
         m.endgame_success_code = code; m.is_finite = finite; m.multiplicity = 1;
-        m.is_real = false; m.is_singular = false; m.condition_number = 1e3; m.max_precision_used = 16;
+        m.is_real = false; m.is_singular = false; m.condition_number_internal_coords = 1e3; m.max_precision_used = 16;
     };
 
     std::vector<PathMetaData<CT>> md(4);
@@ -2351,7 +2351,7 @@ BOOST_AUTO_TEST_CASE(a_clean_solve_records_a_crossing_check_that_passed)
 // b2#409: the singular values of the target Jacobian at each endpoint are kept, largest first,
 // so a caller can read a numerical rank at a tolerance of its own choosing instead of trusting one
 // fixed threshold.  Since b2#645 they are the functions' own (one per function, without the patch's
-// rows), at the endpoint's unit representative, and condition_number is made from them as the
+// rows), at the endpoint's unit representative, and condition_number_internal_coords is made from them as the
 // conjugate patch at the endpoint would: max(s_1, 1) / min(s_n, 1).
 BOOST_AUTO_TEST_CASE(endpoint_singular_values_are_the_spectrum_behind_the_condition_number)
 {
@@ -2374,11 +2374,11 @@ BOOST_AUTO_TEST_CASE(endpoint_singular_values_are_the_spectrum_behind_the_condit
     for (auto const& m : solve(x*x - 1))
     {
         if (m.endgame_success_code != SuccessCode::Success) continue;
-        BOOST_REQUIRE_EQUAL(m.singular_values.size(), 1);          // one function
-        BOOST_CHECK(m.singular_values(0) > 0);
-        auto const s = m.singular_values(0);
-        BOOST_CHECK_CLOSE(m.condition_number, std::max(s, 1.0) / std::min(s, 1.0), 1e-9);
-        BOOST_CHECK_LT(m.condition_number, 1e6);
+        BOOST_REQUIRE_EQUAL(m.singular_values_internal_coords.size(), 1);          // one function
+        BOOST_CHECK(m.singular_values_internal_coords(0) > 0);
+        auto const s = m.singular_values_internal_coords(0);
+        BOOST_CHECK_CLOSE(m.condition_number_internal_coords, std::max(s, 1.0) / std::min(s, 1.0), 1e-9);
+        BOOST_CHECK_LT(m.condition_number_internal_coords, 1e6);
         BOOST_CHECK(!m.is_singular);
     }
 
@@ -2387,8 +2387,8 @@ BOOST_AUTO_TEST_CASE(endpoint_singular_values_are_the_spectrum_behind_the_condit
     for (auto const& m : solve((x - 1) * (x - 1)))
     {
         if (m.endgame_success_code != SuccessCode::Success) continue;
-        BOOST_REQUIRE_EQUAL(m.singular_values.size(), 1);
-        if (m.singular_values(0) < 1e-3)
+        BOOST_REQUIRE_EQUAL(m.singular_values_internal_coords.size(), 1);
+        if (m.singular_values_internal_coords(0) < 1e-3)
             saw_collapse = true;
         BOOST_CHECK(m.is_singular);
     }
@@ -2420,8 +2420,8 @@ BOOST_AUTO_TEST_CASE(an_endpoints_condition_number_does_not_depend_on_the_patch)
         for (auto const& m : zd.PathMetadata())
         {
             BOOST_REQUIRE(m.endgame_success_code == SuccessCode::Success);
-            BOOST_CHECK_CLOSE(m.condition_number, 2.0, 1e-10);
-            BOOST_CHECK_CLOSE(m.singular_values(0), 2.0, 1e-10);
+            BOOST_CHECK_CLOSE(m.condition_number_internal_coords, 2.0, 1e-10);
+            BOOST_CHECK_CLOSE(m.singular_values_internal_coords(0), 2.0, 1e-10);
             BOOST_REQUIRE_EQUAL(m.singular_values_user_coords.size(), 1);
             BOOST_CHECK_CLOSE(m.singular_values_user_coords(0), 2.0, 1e-9);    // |2x| at x = +-i
             BOOST_CHECK_CLOSE(m.condition_number_user_coords, 1.0, 1e-10);
@@ -2780,14 +2780,14 @@ BOOST_AUTO_TEST_CASE(endpoint_on_positive_dimensional_component_is_singular)
             // number of a rank-deficient Jacobian exceeds any sane threshold.
             ++on_sphere;
             BOOST_CHECK(md[ii].is_singular);
-            BOOST_CHECK_GT(md[ii].condition_number, 1e8);
+            BOOST_CHECK_GT(md[ii].condition_number_internal_coords, 1e8);
         }
         else if (abs(p(0) - 5.0) < 1e-6 && abs(p(1)) < 1e-6 && abs(p(2)) < 1e-6)
         {
             // the line ∩ plane point: genuinely isolated and well-conditioned.
             ++isolated;
             BOOST_CHECK(!md[ii].is_singular);
-            BOOST_CHECK_LT(md[ii].condition_number, 1e8);
+            BOOST_CHECK_LT(md[ii].condition_number_internal_coords, 1e8);
         }
     }
     BOOST_CHECK_GE(on_sphere, 1u);               // the junk paths must actually be exercised

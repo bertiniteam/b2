@@ -249,7 +249,7 @@ PATH_METADATA_FIELDS = (
     'path_index',
     'is_finite', 'is_real', 'is_singular', 'is_nonsolution', 'crossing_unresolved',
     'multiplicity', 'multiplicity_representative',
-    'condition_number', 'singular_values', 'condition_number_user_coords', 'singular_values_user_coords',
+    'condition_number_internal_coords', 'singular_values_internal_coords', 'condition_number_user_coords', 'singular_values_user_coords',
     'function_residual', 'newton_residual',
     'accuracy_estimate_internal_coords', 'accuracy_estimate_user_coords',
     'precision_digits', 'accuracy_digits',
@@ -268,7 +268,7 @@ def _zerodim_to_dataframe(self, *, user_coords=True, omit_infinite=True, merge_m
 
     Columns are ``solution`` -- the whole solution point, kept in a single cell -- then every
     per-path metadata field (``is_finite``, ``is_real``, ``is_singular``, ``multiplicity``,
-    ``condition_number``, ``endgame_success_code``, ``max_precision_used``, ...), and finally ``system``,
+    ``condition_number_internal_coords``, ``endgame_success_code``, ``max_precision_used``, ...), and finally ``system``,
     a reference to the (target) system these solutions satisfy (so rows accumulated from several
     solves stay identifiable).  Each category is then a one-line filter, e.g.
     ``df[df.is_real & ~df.is_singular]`` (nonsingular real) or ``df[~df.is_finite]`` (at infinity).

@@ -279,7 +279,7 @@ struct Classic <HomotopySolver<A,B,C>>
         // result at its path's index, so the two are the same, and the path index is written twice.
         out << data.path_index << '\n'
             << data.path_index << '\n'
-            << data.condition_number << '\n'
+            << data.condition_number_internal_coords << '\n'
             << data.function_residual << '\n'
             << data.newton_residual << '\n';
         generators::Classic::generate(boost::spirit::ostream_iterator(out), data.final_time_used);
@@ -307,7 +307,7 @@ struct Classic <HomotopySolver<A,B,C>>
             << Precision(pt) << '\n';
         EndPoint(ind, out, zd);
         out << data.function_residual << '\n'
-            << data.condition_number << '\n'
+            << data.condition_number_internal_coords << '\n'
             << data.newton_residual << '\n';
         generators::Classic::generate(boost::spirit::ostream_iterator(out), data.final_time_used);
         out << '\n' << data.accuracy_estimate_internal_coords << '\n';

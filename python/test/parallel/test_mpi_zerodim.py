@@ -189,7 +189,7 @@ def _cyclic5_path_by_path(comm=None):
         return None
     return [([repr(c) for c in point],
              (int(md.endgame_success_code), int(md.num_successful_steps), int(md.num_failed_steps),
-              int(md.max_precision_used), repr(md.final_time_used), repr(md.condition_number)))
+              int(md.max_precision_used), repr(md.final_time_used), repr(md.condition_number_internal_coords)))
             for point, md in zip(solver.all_solutions(), solver.path_metadata())]
 
 

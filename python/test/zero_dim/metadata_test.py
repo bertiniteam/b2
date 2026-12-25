@@ -125,7 +125,7 @@ def test_singular_double_root():
 
 def test_singular_values_are_the_spectrum_behind_condition_number():
     """The endpoint Jacobian's singular values are published raw, largest first: the functions' own,
-    one per function, at the endpoint scaled to unit length (b2#645).  condition_number is made from
+    one per function, at the endpoint scaled to unit length (b2#645).  condition_number_internal_coords is made from
     them as the conjugate patch at the endpoint would, max(s_1, 1) / min(s_n, 1).  A clean solve
     flags no path as an unresolved crossing."""
     solver = _one_var_solver(lambda x: x * x - 1)        # two simple roots
@@ -135,10 +135,10 @@ def test_singular_values_are_the_spectrum_behind_condition_number():
         if int(m.endgame_success_code) != OK:
             continue
         seen += 1
-        sv = np.asarray(m.singular_values, dtype=float)
+        sv = np.asarray(m.singular_values_internal_coords, dtype=float)
         assert sv.shape == (1,)                          # one function
         assert sv[0] > 0
-        assert m.condition_number == pytest.approx(max(sv[0], 1) / min(sv[0], 1), rel=1e-9)
+        assert m.condition_number_internal_coords == pytest.approx(max(sv[0], 1) / min(sv[0], 1), rel=1e-9)
         # in your coordinates the Jacobian is 2x, one by one: its singular value is |2x| = 2, and
         # the ratio of one singular value to itself is 1 (it cannot see collapse; the values can)
         assert np.asarray(m.singular_values_user_coords, dtype=float) == pytest.approx([2.0], rel=1e-9)
@@ -149,7 +149,7 @@ def test_singular_values_are_the_spectrum_behind_condition_number():
     double = _one_var_solver(lambda x: (x - 1) * (x - 1))   # a double root: the singular value collapses
     double.solve()
     collapsed = [m for m in double.path_metadata()
-                 if int(m.endgame_success_code) == OK and m.singular_values[0] < 1e-3]
+                 if int(m.endgame_success_code) == OK and m.singular_values_internal_coords[0] < 1e-3]
     assert collapsed
 
 
