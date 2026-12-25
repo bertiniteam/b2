@@ -186,7 +186,7 @@ BOOST_AUTO_TEST_CASE(a_straight_line_program_evaluated_on_its_own)
     CheckInForce(ambient_digits, ambient_digits, "a program's evaluation over a box");
 
     // and on a thread whose precision is not the default
-    bertini::SetThreadPrecision(50);
+    bertini::ThreadPrecision(50);
     bertini::StraightLineProgram second(sys);
     second.Eval(PointAt(2, point_digits));
     CheckInForce(ambient_digits, 50, "compiling and evaluating a program on a thread at 50 digits");
@@ -288,7 +288,7 @@ BOOST_AUTO_TEST_CASE(the_first_use_of_a_system_on_a_thread_whose_precision_is_no
     for (unsigned thread_digits : {50u, 70u, 120u})
     {
         bertini::DefaultPrecision(ambient_digits);
-        bertini::SetThreadPrecision(thread_digits);
+        bertini::ThreadPrecision(thread_digits);
         const System sys = Parse(two_quadrics);
         Vec<complex_mp> values(2);
         sys.SetAndReset<complex_mp>(PointAt(2, point_digits));
@@ -406,12 +406,12 @@ BOOST_AUTO_TEST_CASE(a_system_first_used_on_another_thread)
 BOOST_AUTO_TEST_CASE(the_guard_restores_the_threads_precision_and_never_writes_the_default)
 {
     {
-        const bertini::scoped_thread_precision guard(95);
+        const bertini::ScopedThreadPrecision guard(95);
         BOOST_CHECK_EQUAL(bertini::ThreadPrecision(), 95u);
         BOOST_CHECK_EQUAL(bertini::DefaultPrecision(), ambient_digits);
         BOOST_CHECK_EQUAL(complex_mp(1).precision(), 95u);
         {
-            const bertini::scoped_thread_precision inner(40);
+            const bertini::ScopedThreadPrecision inner(40);
             BOOST_CHECK_EQUAL(bertini::ThreadPrecision(), 40u);
         }
         BOOST_CHECK_EQUAL(bertini::ThreadPrecision(), 95u);
@@ -420,7 +420,7 @@ BOOST_AUTO_TEST_CASE(the_guard_restores_the_threads_precision_and_never_writes_t
 
     // a guard at the precision already in force changes nothing, in or out
     {
-        const bertini::scoped_thread_precision same(ambient_digits);
+        const bertini::ScopedThreadPrecision same(ambient_digits);
         BOOST_CHECK_EQUAL(bertini::ThreadPrecision(), ambient_digits);
     }
     CheckInForce(ambient_digits, ambient_digits, "a guard at the precision in force");

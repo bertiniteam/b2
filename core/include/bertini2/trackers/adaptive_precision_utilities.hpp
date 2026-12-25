@@ -128,7 +128,7 @@ unsigned EnsureAtUniformPrecision(TimeCont<complex_mp> & times, SampCont<complex
     {
         auto max_precision = max(MaxPrecision(samples), MaxPrecision(times));
 
-        SetThreadPrecision(max_precision);
+        ThreadPrecision(max_precision);
         SetPrecision(times, max_precision);
         SetPrecision(samples, max_precision);
         return max_precision;
@@ -159,7 +159,7 @@ unsigned EnsureAtUniformPrecision(TimeCont<complex_mp> & times, SampCont<complex
     {
         auto max_precision = max(MaxPrecision(samples),MaxPrecision(times),MaxPrecision(derivatives));
 
-        SetThreadPrecision(max_precision);
+        ThreadPrecision(max_precision);
 
         SetPrecision(times, max_precision);
         SetPrecision(samples, max_precision);

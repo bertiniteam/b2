@@ -174,13 +174,13 @@ namespace bertini{
     // double holds comes out as that point; anything else as a narrow interval around it.
     template<>
     complex_iv_dbl ConstantRecipe::Produce<complex_iv_dbl>() const {
-        const scoped_thread_precision enclose_at(20);
+        const ScopedThreadPrecision enclose_at(20);
         return complex_iv_dbl(Produce<complex_iv_mp>());
     }
 
     template<>
     real_iv_dbl ConstantRecipe::ProduceReal<real_iv_dbl>() const {
-        const scoped_thread_precision enclose_at(20);
+        const ScopedThreadPrecision enclose_at(20);
         return real_iv_dbl(ProduceReal<real_iv_mp>());
     }
 
@@ -260,7 +260,7 @@ namespace bertini{
         // can be 0 on a fresh thread, which aborts.  Only this thread's precision is set, and it is
         // put back on the way out (#572): compiling a system is not a request to change the
         // precision new numbers are made at, least of all process-wide.
-        const scoped_thread_precision precision_while_sizing(memory_.precision_);
+        const ScopedThreadPrecision precision_while_sizing(memory_.precision_);
 #ifdef BMP_EXPRESSION_TEMPLATES
         // The copy and construction semantics b2 relies on, on a thread that may not have them yet
         // (see DefaultPrecision, which sets the same).
@@ -421,9 +421,9 @@ namespace bertini{
         };
 
         template <>
-        struct ThreadPrecisionWhileEvaluating<true> : scoped_thread_precision
+        struct ThreadPrecisionWhileEvaluating<true> : ScopedThreadPrecision
         {
-            using scoped_thread_precision::scoped_thread_precision;
+            using ScopedThreadPrecision::ScopedThreadPrecision;
         };
     }
 
@@ -1597,7 +1597,7 @@ namespace bertini{
 
         // ThreadPrecision (thread-local), not DefaultPrecision (global): SLPs are
         // (re)compiled lazily during Eval, which may run on a std::thread worker
-        // whose precision was set via SetThreadPrecision.  The global can be stale
+        // whose precision was set via ThreadPrecision.  The global can be stale
         // (e.g. still at the boost default) on MPI worker ranks.
         const unsigned prec = ThreadPrecision();
 

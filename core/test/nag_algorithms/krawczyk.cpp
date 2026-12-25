@@ -1063,7 +1063,7 @@ BOOST_AUTO_TEST_CASE(a_system_first_compiled_by_the_test_leaves_the_default_prec
     auto check = [&](const char* which, std::function<void(System const&)> const& call)
     {
         bertini::DefaultPrecision(working_digits);
-        bertini::SetThreadPrecision(thread_digits);
+        bertini::ThreadPrecision(thread_digits);
         const System fresh = Parse("function f; variable_group x; f = x^2 - 3;");
         call(fresh);
         BOOST_CHECK_MESSAGE(bertini::DefaultPrecision() == working_digits, which << ": default " << bertini::DefaultPrecision());

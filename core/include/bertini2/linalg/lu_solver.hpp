@@ -192,7 +192,7 @@ private:
             // under the thread's own policy and precision, as before.
             if (n_ > 0)
             {
-                scoped_uniform_precision_this_thread uniform(Precision(lu_(0, 0)));
+                ScopedUniformThreadPrecision uniform(Precision(lu_(0, 0)));
                 Eliminate();
             }
         }

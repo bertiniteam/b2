@@ -797,18 +797,16 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             struct ScopedSessionState
             {
-                unsigned precision_;               ///< The ambient default precision at solve entry.
+                ScopedDefaultPrecision precision_; ///< Restores the default precisions, global and this thread's.
                 records::DrawStream stream_;       ///< The calling thread's pinned draw stream at entry.
 
                 /// \brief Capture the ambient session state.
                 ScopedSessionState()
-                    : precision_(DefaultPrecision()),
-                      stream_(records::ThreadDrawStream())
+                    : stream_(records::ThreadDrawStream())
                 {}
                 /// \brief Restore it, whatever the solve did in between.
                 ~ScopedSessionState()
                 {
-                    DefaultPrecision(precision_);
                     records::ThreadDrawStream() = stream_;
                 }
                 ScopedSessionState(ScopedSessionState const&) = delete;             ///< Non-copyable.
@@ -1968,7 +1966,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             Vec<BaseComplexT> ComputeStartPoint(SolnIndT soln_ind)
             {
-                SetThreadPrecision(start_point_precision_);
+                ThreadPrecision(start_point_precision_);
                 static std::mutex start_point_mutex;
                 std::lock_guard<std::mutex> lock(start_point_mutex);
                 return StartSystem().template StartPoint<BaseComplexT>(soln_ind);
@@ -1978,7 +1976,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \brief Track one path from the start time to the endgame boundary, against `ctx`.
 
             The single before-endgame body, shared by the serial flow and the distributed worker.
-            Uses SetThreadPrecision (thread-local) throughout, so it is correct on the main thread
+            Uses ThreadPrecision (thread-local) throughout, so it is correct on the main thread
             and concurrently on worker threads alike.  Writes the boundary point + the pre-endgame
             portion of the metadata.
             */
@@ -2005,8 +2003,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     ctx.tracker.SetMaxWallClockTime(*solve_deadline_);
 
                 auto initial_prec = this->template Get<ZeroDimConf>().initial_ambient_precision;
-                // SetThreadPrecision: writes thread-local only, safe from concurrent threads.
-                SetThreadPrecision(initial_prec);
+                // ThreadPrecision: writes thread-local only, safe from concurrent threads.
+                ThreadPrecision(initial_prec);
 
                 // Draw the condition-number probe direction ONCE here, for the whole track of this
                 // point (pre-endgame AND endgame).  We have just reseeded this thread's RNG to a value
@@ -2242,7 +2240,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                                              GetTracker(), GetEndgame(), {}, Clone(GetTracker().GetSystem()) });
                     s->tracker.SetSystem(s->sys);       // re-point the copy at its own System
                     s->endgame.SetTracker(s->tracker);  // ... and the endgame at that tracker
-                    SetThreadPrecision(this->template Get<ZeroDimConf>().initial_ambient_precision);
+                    ThreadPrecision(this->template Get<ZeroDimConf>().initial_ambient_precision);
                     return s;
                 };
             }
@@ -2382,7 +2380,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 // Start from empty slots: what a path reports is about this run of it, never about an
                 // earlier solve or an earlier try (ADR-0071).
-                SetThreadPrecision(this->template Get<ZeroDimConf>().initial_ambient_precision);
+                ThreadPrecision(this->template Get<ZeroDimConf>().initial_ambient_precision);
                 auto& smd = path_metadata_[soln_ind];
                 smd = PathMetaDataT{};
                 smd.path_index     = soln_ind;
@@ -2692,7 +2690,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // rather than inferring it from the (always-multiprecision) point's mantissa, which
                 // is unreliable for paths that tracked in double.
                 auto start_prec = solutions_at_endgame_boundary_[soln_ind].precision;
-                SetThreadPrecision(start_prec);
+                ThreadPrecision(start_prec);
 
                 ctx.endgame.SetBoundaryTime(BaseComplexT(BaseRealT(this->template Get<ZeroDimConf>().endgame_boundary)));
                 ctx.endgame.SetTargetTime  (BaseComplexT(BaseRealT(this->template Get<ZeroDimConf>().target_time)));
@@ -2762,7 +2760,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 if (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
                 {
                     assert(Precision(solutions_post_endgame_[soln_ind])==Precision(ctx.endgame.template FinalApproximation<BaseComplexT>()));
-                    SetThreadPrecision(Precision(solutions_post_endgame_[soln_ind]));
+                    ThreadPrecision(Precision(solutions_post_endgame_[soln_ind]));
                     // the system no longer needs aligning by hand -- the Eval below does it
                     // from the point it is handed (#377)
                 }

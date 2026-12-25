@@ -385,6 +385,24 @@ namespace bertini {
                 Precision(v(jj,ii),prec);
     }
 
+    /**
+    \brief A copy of an Eigen object at a precision, each entry rounded once from the original; the
+    original is unchanged.
+
+    \param v the matrix to copy
+    \param prec the copy's precision, in digits
+    */
+    template<typename Derived>
+    typename Derived::PlainObject AtPrecision(Eigen::MatrixBase<Derived> const& v, unsigned prec)
+    {
+        using bertini::AtPrecision;
+        typename Derived::PlainObject result(v.rows(), v.cols());
+        for (Eigen::Index ii=0; ii<v.cols(); ++ii)
+            for (Eigen::Index jj=0; jj<v.rows(); ++jj)
+                result(jj,ii) = AtPrecision(v(jj,ii), prec);
+        return result;
+    }
+
 
 
     /**

@@ -258,17 +258,6 @@ struct Classic <HomotopySolver<A,B,C>>
         out << additional;
     }
 
-    /// \brief Write one endpoint in user (dehomogenized) coordinates.
-    template <typename IndexT, typename OutT>
-    static
-    void EndPointDehom(IndexT const& ind, OutT & out, ZDT const& zd, std::string const& additional = "")
-    {
-        DefaultPrecision(Precision(zd.SolutionsInternalCoords()[ind]));
-
-        generators::Classic::generate(boost::spirit::ostream_iterator(out), zd.SolutionsUserCoords()[ind]);
-        out << additional;
-    }
-
     /// \brief Write one endpoint's full metadata block (main-data form).
     template <typename IndexT, typename OutT>
     static

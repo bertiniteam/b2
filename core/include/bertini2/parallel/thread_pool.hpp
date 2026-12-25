@@ -41,7 +41,7 @@ Example:
   auto factory = [&]() {
       auto s = std::unique_ptr<TrackState>(new TrackState{ base_system, base_tracker });
       s->tracker.SetSystem(s->sys);       // repoint the copy at its own System
-      SetThreadPrecision(DefaultPrecision());
+      ThreadPrecision(DefaultPrecision());
       return s;
   };
   auto track_fn = [&](std::unique_ptr<TrackState>& state, SolnIndT const& idx) -> BeforeResult {

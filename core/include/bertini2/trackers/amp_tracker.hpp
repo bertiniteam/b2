@@ -639,7 +639,7 @@ namespace bertini{
                 #endif
 
                 NotifyObservers(Initializing<AMPTracker,complex_mp>(*this,start_time, end_time, start_point));
-                SetThreadPrecision(initial_precision_);
+                ThreadPrecision(initial_precision_);
                 // set up the master current time and the current step size
 
                 current_time_ = start_time;
@@ -1596,7 +1596,7 @@ namespace bertini{
                 #endif
 
                 current_precision_ = DoublePrecision();
-                SetThreadPrecision(DoublePrecision());
+                ThreadPrecision(DoublePrecision());
 
 
                 std::get<Vec<complex_dbl> >(current_space_) = source_point;
@@ -1749,7 +1749,7 @@ namespace bertini{
             {
                 previous_precision_ = current_precision_;
                 current_precision_ = new_precision;
-                SetThreadPrecision(new_precision);
+                ThreadPrecision(new_precision);
             }
 
 

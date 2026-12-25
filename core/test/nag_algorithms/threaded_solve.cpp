@@ -111,7 +111,7 @@ BOOST_AUTO_TEST_CASE(thread_pool_workers_that_filled_mpfr_caches_exit_cleanly)
     auto factory = []() { return std::unique_ptr<int>(new int(0)); };
     auto track   = [](std::unique_ptr<int>& state, int const& task) {
         ++(*state);
-        bertini::SetThreadPrecision(50);
+        bertini::ThreadPrecision(50);
         real_mp const log_of_factorial_plus_pi = lgamma(real_mp(task + 1)) + acos(real_mp(-1));
         return log_of_factorial_plus_pi.convert_to<double>();
     };

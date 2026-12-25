@@ -144,7 +144,7 @@ NewtonRefineResult<ComplexT> NewtonRefine(System const& S,
 
     // The refinement works at the precision of the point, and leaves the caller's precision as it
     // found it.  (Nothing for double.)
-    std::optional<scoped_thread_precision> working_precision;
+    std::optional<ScopedThreadPrecision> working_precision;
     if constexpr (IsVariablePrecision<ComplexT>::value)
         if (start.size() > 0)
             working_precision.emplace(Precision(start(0)));

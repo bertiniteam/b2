@@ -944,7 +944,7 @@ public:
         }
 
         // thread-local only: the endgame may run on a std::thread worker.
-        SetThreadPrecision(Precision(start_point));
+        ThreadPrecision(Precision(start_point));
 
         using RealT = typename Eigen::NumTraits<ComplexT>::Real;
         //Set up for the endgame.
@@ -1103,7 +1103,7 @@ public:
             {
                 auto const previous_precision = this->current_endgame_precision_;
                 this->current_endgame_precision_ = this->NextEscalatedPrecision();
-                SetThreadPrecision(this->current_endgame_precision_);
+                ThreadPrecision(this->current_endgame_precision_);
                 // the samples announced at the lower precision are superseded (the window is
                 // tracked again at the new one); say so, so a collector drops them as we do
                 NotifyObservers(PrecisionChanged<EmitterType>(*this, previous_precision, this->current_endgame_precision_));
@@ -1187,7 +1187,7 @@ public:
     template<typename ComplexT>
     SuccessCode SetupSegmentT(ComplexT const& start_time, Vec<ComplexT> const& start_point, ComplexT const& target_time)
     {
-        SetThreadPrecision(Precision(start_point));
+        ThreadPrecision(Precision(start_point));
         ClearTimesAndSamples<ComplexT>();
 
         auto& samples = std::get<SampCont<ComplexT> >(samples_);

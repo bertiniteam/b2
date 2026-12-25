@@ -436,7 +436,7 @@ namespace bertini{
                 {
 #ifndef NDEBUG
                     // ThreadPrecision: correct when running on a std::thread worker,
-                    // where precision is set via SetThreadPrecision (thread-local only).
+                    // where precision is set via ThreadPrecision (thread-local only).
                     assert(current_precision_==ThreadPrecision());
 
                     Vec<complex_mp>& dhdttemp = std::get< Vec<complex_mp> >(dh_dt_temp_);

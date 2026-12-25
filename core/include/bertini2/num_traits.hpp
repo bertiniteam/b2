@@ -246,6 +246,22 @@ namespace bertini
         }
     }
 
+    /// \brief A copy of a double at a precision: the double itself, since its precision cannot change.
+    /// \throws InvalidArgument unless \p prec is DoublePrecision.
+    inline double AtPrecision(double x, unsigned prec)
+    {
+        Precision(x, prec);
+        return x;
+    }
+
+    /// \brief A copy of a complex double at a precision: the number itself, since its precision cannot change.
+    /// \throws InvalidArgument unless \p prec is DoublePrecision.
+    inline complex_dbl AtPrecision(complex_dbl const& x, unsigned prec)
+    {
+        Precision(x, prec);
+        return x;
+    }
+
     /// \brief Get a random double-precision complex number (not unit modulus; see RandomUnit).
     inline
     complex_dbl rand_complex()

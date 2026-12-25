@@ -2748,7 +2748,7 @@ namespace bertini {
             {
                 using bertini::Precision;
                 auto const& staged = std::get<Vec<T> >(current_variable_values_);
-                const scoped_thread_precision working_precision(staged.size() ? Precision(staged) : ThreadPrecision());
+                const ScopedThreadPrecision working_precision(staged.size() ? Precision(staged) : ThreadPrecision());
                 work();
             }
         }

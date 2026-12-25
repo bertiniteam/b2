@@ -97,6 +97,14 @@ namespace bertini{
         num.precision(prec);
     }
 
+    /// \brief A copy of a real number at a precision, rounded once from the original; the original is unchanged.
+    /// \param num the number to copy
+    /// \param prec the copy's precision, in digits
+    inline real_mp AtPrecision(real_mp const& num, unsigned prec)
+    {
+        return real_mp(num, prec);
+    }
+
     /**
     \brief Free the calling thread's MPFR caches (constants, Bernoulli numbers).
 

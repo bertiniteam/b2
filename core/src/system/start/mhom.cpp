@@ -74,12 +74,11 @@ namespace bertini
             // NumHomVariableGroups) have homogeneous factors, so their constant is 0.  We
             // generate at MaxPrecisionAllowed so the block's master is precision-faithful.
             {
-                auto const saved_prec = DefaultPrecision();
+                const ScopedDefaultPrecision at_max_precision(MaxPrecisionAllowed());
                 // Only the AMBIENT default matters here: it governs the precision new mp values are
-            // BORN at, and this loop is building the block's exact MASTER.  The system's working
-            // precision is an evaluation concern and has no business in coefficient generation
-            // -- ADR-0057.
-            DefaultPrecision(MaxPrecisionAllowed());
+                // BORN at, and this loop is building the block's exact MASTER.  The system's working
+                // precision is an evaluation concern and has no business in coefficient generation
+                // -- ADR-0057.
 
                 linear_coeffs_ = Mat<Mat<complex_mp>>(degree_matrix_.rows(), degree_matrix_.cols());
                 for (Eigen::Index ii = 0; ii < degree_matrix_.rows(); ++ii)
@@ -101,7 +100,6 @@ namespace bertini
                         linear_coeffs_(ii, jj) = std::move(C);
                     }
 
-                DefaultPrecision(saved_prec);
             }
 
             // Homogenize the variable structure (adds a homogenizing variable per affine
@@ -124,12 +122,11 @@ namespace bertini
             // augmented constant in the trailing column.  Built at MaxPrecisionAllowed so the
             // block's master is precision-faithful.
             {
-                auto const saved_prec = DefaultPrecision();
+                const ScopedDefaultPrecision at_max_precision(MaxPrecisionAllowed());
                 // Only the AMBIENT default matters here: it governs the precision new mp values are
-            // BORN at, and this loop is building the block's exact MASTER.  The system's working
-            // precision is an evaluation concern and has no business in coefficient generation
-            // -- ADR-0057.
-            DefaultPrecision(MaxPrecisionAllowed());
+                // BORN at, and this loop is building the block's exact MASTER.  The system's working
+                // precision is an evaluation concern and has no business in coefficient generation
+                // -- ADR-0057.
 
                 const VariableGroup& vars = this->Variables();
                 std::map<node::Node const*, Eigen::Index> col_of;
@@ -180,7 +177,6 @@ namespace bertini
 
                 this->AddBlock(blocks::ProductsOfLinearsBlock(static_cast<size_t>(n), std::move(per_function)));
 
-                DefaultPrecision(saved_prec);
                 }
 
         }// M-Hom constructor

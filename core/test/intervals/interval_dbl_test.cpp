@@ -241,8 +241,7 @@ BOOST_AUTO_TEST_CASE(a_rational_is_enclosed_narrowly)
 
 BOOST_AUTO_TEST_CASE(a_multiprecision_number_is_enclosed_narrowly)
 {
-    const bertini::scoped_thread_precision fifty_digits(bertini::ThreadPrecision());
-    bertini::SetThreadPrecision(50);
+    const bertini::ScopedThreadPrecision fifty_digits(50);
     const real_mp third = real_mp(1) / real_mp(3);                   // 50 digits: no double
     const real_iv_dbl x(third);
     BOOST_CHECK(Exact(lower(x)) <= mpq_rational(third) && mpq_rational(third) <= Exact(upper(x)));
@@ -258,8 +257,7 @@ BOOST_AUTO_TEST_CASE(a_multiprecision_number_is_enclosed_narrowly)
 
 BOOST_AUTO_TEST_CASE(a_multiprecision_interval_is_enclosed_outward)
 {
-    const bertini::scoped_thread_precision forty_digits(bertini::ThreadPrecision());
-    bertini::SetThreadPrecision(40);
+    const bertini::ScopedThreadPrecision forty_digits(40);
     const real_iv_mp ball(real_mp(1) / real_mp(3), real_mp(2) / real_mp(3));     // neither end a double
     const real_iv_dbl x(ball);
     BOOST_CHECK(Exact(lower(x)) <= mpq_rational(lower(ball)));
@@ -1053,8 +1051,7 @@ BOOST_AUTO_TEST_CASE(what_is_not_finite_stays_not_finite_in_multiprecision)
 
 BOOST_AUTO_TEST_CASE(a_multiprecision_enclosure_has_at_least_twenty_digits)
 {
-    const bertini::scoped_thread_precision restore(bertini::ThreadPrecision());
-    bertini::SetThreadPrecision(45);
+    const bertini::ScopedThreadPrecision at_forty_five(45);
     BOOST_CHECK_EQUAL(EncloseInMultiprecision(real_iv_dbl(1.5, 2.5)).precision(), 45u);     // 0: the thread's
     BOOST_CHECK_EQUAL(EncloseInMultiprecision(real_iv_dbl(1.5, 2.5), 16).precision(), 20u);
 }

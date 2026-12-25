@@ -538,7 +538,7 @@ public:
         unsigned newprec = this->NextEscalatedPrecision();
         this->AsFlavor().template MigrateContainersToPrecision<>(newprec);
         this->current_endgame_precision_ = newprec;
-        SetThreadPrecision(newprec);
+        ThreadPrecision(newprec);
         return SuccessCode::Success;
     }
 

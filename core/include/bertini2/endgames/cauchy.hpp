@@ -1626,7 +1626,7 @@ public:
             {
                 auto const previous_precision = this->current_endgame_precision_;
                 this->current_endgame_precision_ = this->NextEscalatedPrecision();
-                SetThreadPrecision(this->current_endgame_precision_);
+                ThreadPrecision(this->current_endgame_precision_);
                 // the samples announced at the lower precision are superseded (the window is
                 // tracked again at the new one); say so, so a collector drops them as we do
                 NotifyObservers(PrecisionChanged<EmitterType>(*this, previous_precision, this->current_endgame_precision_));

@@ -131,7 +131,7 @@ public:
             // neither read nor write the global default precision.
             auto prev_precision = ThreadPrecision();
             auto higher_precision = max(prev_precision,LowestMultiplePrecision())+ PrecisionIncrement();
-            SetThreadPrecision(higher_precision);
+            ThreadPrecision(higher_precision);
             this->GetTracker().ChangePrecision(higher_precision);
 
             NotifyObservers(PrecisionChanged<EmitterType>(*this, prev_precision, higher_precision));
