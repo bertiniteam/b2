@@ -1189,6 +1189,86 @@ BOOST_AUTO_TEST_CASE(the_conjugate_patch_puts_a_point_at_unit_length_in_each_gro
 
 /**
 \class bertini::System
+\test \b the_jacobian_in_user_coordinates_is_the_users_own The two measurements behind an endpoint's
+condition numbers (b2#645, b2#653), on a system with an affine group and a projective one.
+JacobianInUserCoordinates at a homogenized, patched point is the Jacobian the user's own system
+(never homogenized) has at the user's point, with the projective group at unit length and the
+conjugate patch's row for it.  UnitRepresentative has length 1 in each patched group, and the
+singular values of the functions' Jacobian there do not depend on the scale the point came in with,
+so not on the patch it was on.
+*/
+BOOST_AUTO_TEST_CASE(the_jacobian_in_user_coordinates_is_the_users_own)
+{
+    Var x = Variable::Make("x"), y = Variable::Make("y"), u = Variable::Make("u"), v = Variable::Make("v");
+    auto make = [&]()
+    {
+        bertini::System s;
+        s.AddVariableGroup(VariableGroup{x, y});
+        s.AddHomVariableGroup(VariableGroup{u, v});
+        s.AddFunction(x * y - 2);
+        s.AddFunction(x * u - y * v);
+        s.AddFunction(u * u - 3 * v * v + x * u * v);
+        return s;
+    };
+    bertini::System users = make();     // the user's, as written
+    bertini::System sys = make();
+    sys.Homogenize();
+    sys.AutoPatch();
+
+    Vec<complex_dbl> p(4);    // a user point (x, y, u, v); the Jacobian identity holds at any point
+    p << complex_dbl(1.5, -0.25), complex_dbl(-0.75, 2), complex_dbl(3, 1), complex_dbl(-0.5, 0.125);
+    Vec<complex_dbl> const internal = sys.HomogenizePoint(p);   // (h, x, y, u, v), on the random patch
+
+    // the projective group of the user's point at unit length: the user's coordinates there have no scale
+    Vec<complex_dbl> q = p;
+    q.tail(2) /= p.tail(2).norm();
+    Mat<complex_dbl> expected(4, 4);
+    expected.topRows(3) = users.Jacobian(q);
+    expected.row(3) << 0, 0, std::conj(q(2)), std::conj(q(3));
+
+    Mat<complex_dbl> const got = sys.JacobianInUserCoordinates(internal);
+    BOOST_REQUIRE_EQUAL(got.rows(), 4);
+    BOOST_REQUIRE_EQUAL(got.cols(), 4);
+    // the projective group's phase is the patch's to choose: compare up to it.  The conjugate row
+    // carries the conjugate of the phase.
+    complex_dbl const phase = std::conj(got(3, 2) / expected(3, 2));
+    BOOST_CHECK_SMALL(std::abs(std::abs(phase) - 1), 1e-13);
+    Mat<complex_dbl> aligned = expected;
+    for (int row = 0; row < 3; ++row)     // f2 has degree 1 in (u, v), f3 degree 2: undo the phase each row picked up
+    {
+        int const degree = row;           // f1: 0, f2: 1, f3: 2
+        aligned.row(row).head(2) *= std::pow(phase, degree);
+        aligned.row(row).tail(2) *= std::pow(phase, degree - 1);
+    }
+    aligned.row(3) *= std::conj(phase);
+    BOOST_CHECK_SMALL((got - aligned).norm() / aligned.norm(), 1e-13);
+
+    // the unit representative: length 1 in each patched group, the same projective point
+    Vec<complex_dbl> const unit = sys.UnitRepresentative(internal);
+    BOOST_CHECK_SMALL(unit.head(3).norm() - 1, 1e-14);
+    BOOST_CHECK_SMALL(unit.tail(2).norm() - 1, 1e-14);
+    BOOST_CHECK_SMALL(std::abs(unit(1) / unit(0) - p(0)), 1e-13);
+
+    // the functions' singular values there do not depend on the scale of the point, group by group
+    Vec<complex_dbl> rescaled = internal;
+    rescaled.head(3) *= complex_dbl(-40, 3);
+    rescaled.tail(2) *= complex_dbl(0.01, -0.02);
+    auto functions_singular_values = [&sys](Vec<complex_dbl> const& w)
+    {
+        Mat<complex_dbl> const J = sys.Jacobian(sys.UnitRepresentative(w)).topRows(sys.NumNaturalFunctions());
+        return Eigen::JacobiSVD<Mat<complex_dbl>>(J).singularValues().eval();
+    };
+    BOOST_CHECK_SMALL((functions_singular_values(internal) - functions_singular_values(rescaled)).norm(), 1e-13);
+
+    // an unhomogenized, unpatched system's user coordinates are its own: its Jacobian, plus the
+    // conjugate row of its projective group
+    Mat<complex_dbl> const own = users.JacobianInUserCoordinates(q);
+    BOOST_CHECK_SMALL((own - expected).norm() / expected.norm(), 1e-14);
+}
+
+
+/**
+\class bertini::System
 \test \b system_homogenize_point_unhomogenized_is_identity HomogenizePoint on an unhomogenized, unpatched system returns the point unchanged.
 */
 BOOST_AUTO_TEST_CASE(system_homogenize_point_unhomogenized_is_identity)

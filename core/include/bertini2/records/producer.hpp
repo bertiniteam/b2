@@ -67,7 +67,7 @@ behavior` fails when a set of reference solves changed and this did not; it cann
 change, so when in doubt, raise it.  An unneeded raise costs a recomputation, a missed one
 returns an answer this build would not give (ADR-0090).
 */
-constexpr unsigned BehaviorNumber = 10;
+constexpr unsigned BehaviorNumber = 11;
 
 /**
 \brief What computed an answer, as every ask carries it: `<release line>/<BehaviorNumber>`.

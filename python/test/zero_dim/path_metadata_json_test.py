@@ -32,7 +32,7 @@ def _metadata(mptype):
 def _same(a, b):
     for name in FIELDS:
         assert repr(getattr(a, name)) == repr(getattr(b, name)), name
-    for name in ('singular_values', 'latest_path_point'):
+    for name in ('singular_values', 'singular_values_user_coords', 'latest_path_point'):
         assert repr(list(getattr(a, name))) == repr(list(getattr(b, name))), name
 
 
@@ -51,6 +51,7 @@ def test_metadata_pickles_and_copies_whole(mptype):
     were dropped when pickling went through the writable fields."""
     metadata = _metadata(mptype)
     assert any(len(m.singular_values) for m in metadata)
+    assert any(len(m.singular_values_user_coords) for m in metadata)
     for m in metadata:
         for metadata_loaded in (pickle.loads(pickle.dumps(m)), copy.copy(m), copy.deepcopy(m)):
             _same(metadata_loaded, m)

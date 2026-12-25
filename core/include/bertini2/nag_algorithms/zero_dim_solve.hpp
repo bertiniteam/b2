@@ -59,6 +59,7 @@
 #include "bertini2/common/numerical_error.hpp"
 #include "bertini2/common/stop_request.hpp"
 #include <cstdlib>
+#include <cmath>
 #include <limits>
 #include <mutex>
 #include <iostream>
@@ -221,12 +222,31 @@ struct PathMetaData
 
 
     ///// things computed in endgame only
-    NumErrorT condition_number;                 ///< Spectral-norm condition number of the target system's Jacobian at the endpoint (the quantity `condition_number_threshold` is specified against).
-    /// The singular values of the (homogenized, patched) target system's Jacobian at the endpoint,
-    /// largest first, at the endpoint's own precision -- `condition_number` is the ratio of the first
-    /// to the last.  Published raw so a caller can read a numerical rank at a tolerance of ITS
-    /// choosing: no single tolerance is right for every endpoint, and a rank verdict baked in here
-    /// would misjudge someone's regular root (b2#409).  Empty when the endgame did not succeed.
+    /// Spectral-norm condition number of the target system's Jacobian at the endpoint, in the
+    /// solver's internal coordinates (the quantity `condition_number_threshold` is specified
+    /// against).  For a patched system it is measured on the conjugate patch at the endpoint, so no
+    /// patch enters it: max(s_1, 1) / min(s_n, 1), s = `singular_values` (b2#645, ADR-0110).
+    NumErrorT condition_number;
+    /// Spectral-norm condition number of the user's functions' Jacobian with respect to the user's
+    /// own variables, at the user's point (System::JacobianInUserCoordinates): the first of
+    /// `singular_values_user_coords` over the last (b2#653).  It says how distorted that Jacobian is
+    /// -- how many digits a linear solve with it loses -- not how near the root is to singular: a
+    /// Jacobian that shrinks evenly reads well conditioned, and one equation in one variable always
+    /// reads 1.  `is_singular` does not use it.  NaN for an endpoint at infinity, where the user's
+    /// coordinates do not exist, and for one whose endgame did not succeed.
+    NumErrorT condition_number_user_coords = std::numeric_limits<NumErrorT>::quiet_NaN();
+    /// The singular values of System::JacobianInUserCoordinates at the endpoint, largest first, at
+    /// the endpoint's own precision (b2#653): the raw material for any measure in the user's
+    /// coordinates -- the last alone bounds the error of the point you receive per unit of residual,
+    /// in your units.  Empty for an endpoint at infinity and for one whose endgame did not succeed.
+    Vec<NumErrorT> singular_values_user_coords;
+    /// The singular values of the target system's functions' Jacobian (homogenized, without the
+    /// patch's rows) at the endpoint's unit representative, largest first, at the endpoint's own
+    /// precision: one per function, and independent of the patch (b2#645).  An unpatched system's are
+    /// those of its whole Jacobian at the endpoint.  `condition_number` is made from them.  Published
+    /// raw so a caller can read a numerical rank at a tolerance of ITS choosing: no single tolerance
+    /// is right for every endpoint, and a rank verdict baked in here would misjudge someone's regular
+    /// root (b2#409).  Empty when the endgame did not succeed.
     Vec<NumErrorT> singular_values;
     NumErrorT newton_residual;              ///< The latest Newton residual.
     ComplexT final_time_used;               ///< The last time value the path reached: the endgame's latest time for a successful path, the tracker's time when it stopped for one that did not succeed in either stage.
@@ -285,6 +305,8 @@ struct PathMetaData
              && this->max_precision_used == other.max_precision_used
              && this->pre_endgame_success_code == other.pre_endgame_success_code
              && this->condition_number == other.condition_number
+             && (this->condition_number_user_coords == other.condition_number_user_coords
+                 || (std::isnan(this->condition_number_user_coords) && std::isnan(other.condition_number_user_coords)))
              && this->newton_residual == other.newton_residual
              && this->final_time_used == other.final_time_used
              && this->accuracy_estimate_internal_coords == other.accuracy_estimate_internal_coords
@@ -308,6 +330,9 @@ struct PathMetaData
              && this->singular_values.size() == other.singular_values.size()
              && (this->singular_values.size() == 0
                  || (this->singular_values.array() == other.singular_values.array()).all())
+             && this->singular_values_user_coords.size() == other.singular_values_user_coords.size()
+             && (this->singular_values_user_coords.size() == 0
+                 || (this->singular_values_user_coords.array() == other.singular_values_user_coords.array()).all())
              && this->endgame_samples == other.endgame_samples
              && this->endgame_sample_times == other.endgame_sample_times
              && this->latest_path_point.size() == other.latest_path_point.size()
@@ -340,6 +365,8 @@ std::ostream& operator<<(std::ostream & out, const PathMetaData<NumT> & meta){
 
     out << "condition_number = " << meta.condition_number << std::endl;
     out << "singular_values = " << meta.singular_values.transpose() << std::endl;
+    out << "condition_number_user_coords = " << meta.condition_number_user_coords << std::endl;
+    out << "singular_values_user_coords = " << meta.singular_values_user_coords.transpose() << std::endl;
     out << "newton_residual = " << meta.newton_residual << std::endl;
     out << "final_time_used = " << meta.final_time_used << std::endl;
     out << "accuracy_estimate_internal_coords = " << meta.accuracy_estimate_internal_coords << std::endl;
@@ -2741,7 +2768,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 }
                 smd.function_residual = static_cast<NumErrorT>(ctx.target_sys.Eval(solutions_post_endgame_[soln_ind]).template lpNorm<Eigen::Infinity>());
                 smd.singular_values  = EndpointSingularValues(ctx.target_sys, solutions_post_endgame_[soln_ind]);
-                smd.condition_number = SpectralConditionNumberOf(smd.singular_values);
+                smd.condition_number = SpectralConditionNumberOf(smd.singular_values, ctx.target_sys.IsPatched());
+                // computed for every successful endpoint; ClassifyFiniteAndReal withdraws them for one
+                // at infinity, where the user's coordinates do not exist
+                smd.singular_values_user_coords  = EndpointSingularValuesUserCoords(ctx.target_sys, solutions_post_endgame_[soln_ind]);
+                smd.condition_number_user_coords = SpectralConditionNumberOf(smd.singular_values_user_coords, false);
                 smd.newton_residual = ctx.tracker.LatestNormOfStep();
 
                 smd.accuracy_estimate_internal_coords = ctx.endgame.ApproximateError();
@@ -2829,6 +2860,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     if (smd.is_finite)
                         smd.is_real = this->TargetSystem().IsReal(solutions_post_endgame_[ii],
                                                                   post.real_threshold);
+                    else    // at infinity the user's coordinates, and so what is measured in them, do not exist (b2#653)
+                    {
+                        smd.condition_number_user_coords = std::numeric_limits<NumErrorT>::quiet_NaN();
+                        smd.singular_values_user_coords.resize(0);
+                    }
                 }
             }
 
@@ -2899,9 +2935,22 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \brief The spectral-norm condition number of the system's Jacobian at an endpoint.
 
             This is the quantity Bertini 1's `CondNumThreshold` is specified against ("an
-            approximation of the condition number, in the spectral norm"): \f$\sigma_{max} /
-            \sigma_{min}\f$ of the homogenized, patched target system's Jacobian, evaluated AT the
-            endpoint, at the endpoint's own precision.
+            approximation of the condition number, in the spectral norm"), evaluated AT the endpoint,
+            at the endpoint's own precision.
+
+            For a patched system it is measured on the conjugate patch at the endpoint, never on the
+            system's own random patch (b2#645): the patched Jacobian's condition number depends on
+            the patch, and a random patch that is nearly degenerate at the endpoint made a regular
+            root look ill-conditioned (x^2+1: 8155 on seed 136, where the conjugate patch says 2).  At the endpoint's unit representative
+            (System::UnitRepresentative) the conjugate patch's rows are orthonormal and orthogonal to
+            the rows of the functions' Jacobian DF (Euler's relation, DF x = 0 at a root, group by
+            group), so the patched Jacobian's singular values are DF's and one 1 per patched group.
+            Its condition number is therefore max(s_1, 1) / min(s_n, 1), with s = DF's singular
+            values (EndpointSingularValues): no patch enters it.
+
+            An unpatched system -- one tracked in the user's own coordinates, as a real numerical
+            decomposition does to keep real paths real -- has no patch to choose, and its condition
+            number is the plain s_1 / s_n of its whole Jacobian at the endpoint.
 
             The tracker's running estimate (`LatestConditionNumber()`: `norm_J * norm_J_inverse`
             from a random-RHS LU probe, refreshed only every `frequency_of_CN_estimation` steps,
@@ -2914,38 +2963,93 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             A singular-to-working-precision Jacobian (smallest singular value 0, or an empty
             singular value list) yields +infinity, which compares correctly against any threshold.
 
-            \param sys The (homogenized, patched) system whose Jacobian to measure; its precision
-                       must already match the endpoint's.
-            \param endpoint The solution point, in the system's own (homogenized) coordinates.
+            \param sys The system whose Jacobian to measure; its precision must already match the
+                       endpoint's.
+            \param endpoint The solution point, in the system's internal coordinates.
             \return The spectral condition number, as `NumErrorT`.
             */
             static NumErrorT EndpointSpectralConditionNumber(SystemType const& sys, Vec<BaseComplexT> const& endpoint)
             {
-                return SpectralConditionNumberOf(EndpointSingularValues(sys, endpoint));
+                return SpectralConditionNumberOf(EndpointSingularValues(sys, endpoint), sys.IsPatched());
             }
 
             /**
             \brief The singular values of the system's Jacobian at an endpoint, largest first.
 
             The spectrum behind `EndpointSpectralConditionNumber`, kept whole: it is what a caller
-            needs to read a numerical rank at a tolerance of its own choosing (b2#409).  It is computed
-            at the endpoint's precision: in hardware double for an endpoint at DoublePrecision() digits,
-            and otherwise by linalg::SingularValues at the endpoint's own precision.
+            needs to read a numerical rank at a tolerance of its own choosing (b2#409).  For a
+            patched system they are the singular values of the functions' own Jacobian DF, without
+            the patch's rows, at the endpoint's unit representative (System::UnitRepresentative):
+            one per function, and none of them depends on the patch (b2#645).  For an unpatched
+            system they are those of its whole Jacobian at the endpoint.
 
-            \param sys The (homogenized, patched) system whose Jacobian to measure; its precision
-                       must already match the endpoint's.
-            \param endpoint The solution point, in the system's own (homogenized) coordinates.
+            They are computed at the endpoint's precision: in hardware double for an endpoint at
+            DoublePrecision() digits, and otherwise by linalg::SingularValues at the endpoint's own
+            precision.
+
+            \param sys The system whose Jacobian to measure; its precision must already match the
+                       endpoint's.
+            \param endpoint The solution point, in the system's internal coordinates.
             \return The singular values in decreasing order, as `NumErrorT`.
             */
             static Vec<NumErrorT> EndpointSingularValues(SystemType const& sys, Vec<BaseComplexT> const& endpoint)
             {
-                // An endpoint the endgame finished in double precision (an adaptive solve's double lane
-                // hands it back as complex_mp at DoublePrecision() digits) is measured in hardware double:
-                // the values differ from a 16-digit multiprecision SVD's at the level of roundoff, and it is
-                // about 180 times faster.  A higher-precision endpoint is measured at
-                // its own precision, by an SVD that allocates nothing per operation.
+                auto jacobian = [&sys](auto const& x)
+                {
+                    if (!sys.IsPatched())
+                        return sys.Jacobian(x);
+                    // the functions' rows, which come first; the conjugate patch's would be 1s
+                    auto J = sys.Jacobian(sys.UnitRepresentative(x));
+                    J.conservativeResize(static_cast<Eigen::Index>(sys.NumNaturalFunctions()), Eigen::NoChange);
+                    return J;
+                };
+                return AtEndpointPrecision(endpoint, jacobian);
+            }
+
+            /**
+            \brief The singular values of the system's Jacobian in the user's coordinates at an
+            endpoint, largest first (b2#653).
+
+            Those of System::JacobianInUserCoordinates at the endpoint: the user's functions
+            differentiated with respect to the user's own variables, at the user's point.  They are
+            published raw, beside their ratio `condition_number_user_coords`, because no one measure
+            made from them serves every caller: the ratio says how distorted the Jacobian is but not
+            how small, so it cannot see a root at which the Jacobian shrinks evenly; anchoring them
+            at 1, as the internal measure is by the conjugate patch, would make the number depend on
+            the units of the user's variables and equations; and the smallest alone bounds the error
+            in the user's units.  The solver computes them for every successful endpoint and withdraws
+            them for one at infinity, where the user's coordinates do not exist (ClassifyFiniteAndReal).
+
+            \param sys The system; its precision must already match the endpoint's.
+            \param endpoint The solution point, in the system's internal coordinates.
+            \return The singular values in decreasing order, as `NumErrorT`.
+            */
+            static Vec<NumErrorT> EndpointSingularValuesUserCoords(SystemType const& sys, Vec<BaseComplexT> const& endpoint)
+            {
+                auto jacobian = [&sys](auto const& x){ return sys.JacobianInUserCoordinates(x); };
+                return AtEndpointPrecision(endpoint, jacobian);
+            }
+
+            /**
+            \brief The singular values of a matrix made from an endpoint, at the endpoint's precision.
+
+            An endpoint the endgame finished in double precision (an adaptive solve's double lane hands
+            it back as complex_mp at DoublePrecision() digits) is measured in hardware double: the values
+            differ from a 16-digit multiprecision SVD's at the level of roundoff, and it is about 180
+            times faster.  A higher-precision endpoint is measured at its own precision, by an SVD that
+            allocates nothing per operation.
+
+            \tparam MakeMatrix A callable taking a point (complex_dbl or BaseComplexT) and returning the
+                    matrix to measure at it.
+            \param endpoint The solution point, in the system's internal coordinates.
+            \param make_matrix Makes the matrix.
+            \return Its singular values in decreasing order, as `NumErrorT`.
+            */
+            template<typename MakeMatrix>
+            static Vec<NumErrorT> AtEndpointPrecision(Vec<BaseComplexT> const& endpoint, MakeMatrix const& make_matrix)
+            {
                 if constexpr (std::is_same<BaseComplexT, complex_dbl>::value)
-                    return SingularValuesAsNumErrorT(linalg::SingularValues<complex_dbl>().Compute(sys.Jacobian(endpoint)));
+                    return SingularValuesAsNumErrorT(linalg::SingularValues<complex_dbl>().Compute(make_matrix(endpoint)));
                 else
                 {
                     if (endpoint.size() > 0 && Precision(endpoint) <= DoublePrecision())
@@ -2953,9 +3057,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         Vec<complex_dbl> endpoint_dbl(endpoint.size());
                         for (Eigen::Index i = 0; i < endpoint.size(); ++i)
                             endpoint_dbl(i) = complex_dbl(endpoint(i));
-                        return SingularValuesAsNumErrorT(linalg::SingularValues<complex_dbl>().Compute(sys.Jacobian(endpoint_dbl)));
+                        return SingularValuesAsNumErrorT(linalg::SingularValues<complex_dbl>().Compute(make_matrix(endpoint_dbl)));
                     }
-                    return SingularValuesAsNumErrorT(linalg::SingularValues<complex_mp>().Compute(sys.Jacobian(endpoint)));
+                    return SingularValuesAsNumErrorT(linalg::SingularValues<complex_mp>().Compute(make_matrix(endpoint)));
                 }
             }
 
@@ -2975,22 +3079,33 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             }
 
             /**
-            \brief The spectral condition number from a spectrum: largest over smallest singular value.
+            \brief The spectral condition number from a spectrum.
+
+            Without the conjugate patch, the largest singular value over the smallest.  With it, the
+            spectrum is completed by the patch's singular values, each exactly 1 (see
+            EndpointSpectralConditionNumber), so the ratio is max(s_1, 1) / min(s_n, 1).
 
             A singular-to-working-precision Jacobian (smallest singular value 0, or an empty list)
             yields +infinity, which compares correctly against any threshold.
 
             \param singular_values The singular values, largest first (see EndpointSingularValues).
+            \param with_conjugate_patch Whether to complete the spectrum with the conjugate patch's 1s.
             \return The spectral condition number, as `NumErrorT`.
             */
-            static NumErrorT SpectralConditionNumberOf(Vec<NumErrorT> const& singular_values)
+            static NumErrorT SpectralConditionNumberOf(Vec<NumErrorT> const& singular_values, bool with_conjugate_patch)
             {
                 if (singular_values.size() == 0)
                     return std::numeric_limits<NumErrorT>::infinity();
-                const NumErrorT smallest = singular_values(singular_values.size()-1);
+                NumErrorT largest = singular_values(0);
+                NumErrorT smallest = singular_values(singular_values.size()-1);
+                if (with_conjugate_patch)
+                {
+                    if (largest < NumErrorT(1)) largest = NumErrorT(1);
+                    if (smallest > NumErrorT(1)) smallest = NumErrorT(1);
+                }
                 if (smallest <= 0)
                     return std::numeric_limits<NumErrorT>::infinity();
-                return singular_values(0) / smallest;
+                return largest / smallest;
             }
 
 
@@ -3021,6 +3136,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 r.solution    = solutions_post_endgame_[idx];
                 r.function_residual = smd.function_residual;
                 r.condition_number  = smd.condition_number;
+                r.condition_number_user_coords = smd.condition_number_user_coords;
+                r.singular_values_user_coords  = smd.singular_values_user_coords;
                 r.singular_values   = smd.singular_values;
                 r.newton_residual   = smd.newton_residual;
                 r.final_time_used   = smd.final_time_used;
@@ -3065,6 +3182,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 smd.endgame_success_code     = r.endgame_success_code;
                 smd.function_residual   = r.function_residual;
                 smd.condition_number    = r.condition_number;
+                smd.condition_number_user_coords = r.condition_number_user_coords;
+                smd.singular_values_user_coords  = r.singular_values_user_coords;
                 smd.singular_values     = r.singular_values;
                 smd.newton_residual     = r.newton_residual;
                 smd.final_time_used     = r.final_time_used;

@@ -39,6 +39,7 @@ newly added algorithm and its configs get the whole interface for free:
 """
 
 import copyreg
+import math
 import re
 
 
@@ -213,11 +214,23 @@ def _make_repr(fields):
     return __repr__
 
 
+def _same_value(a, b):
+    """Whether two field values are the same: equal, or both NaN.  A NaN field means "not
+    computed" (a path's ``condition_number_user_coords`` at infinity, #653), and an object whose
+    field says so is the same as its copy."""
+    if a == b:
+        return True
+    try:
+        return math.isnan(a) and math.isnan(b)
+    except TypeError:
+        return False
+
+
 def _make_eq(fields):
     def __eq__(self, other):
         if type(self) is not type(other):
             return NotImplemented
-        return all(getattr(self, k) == getattr(other, k) for k in fields)
+        return all(_same_value(getattr(self, k), getattr(other, k)) for k in fields)
     return __eq__
 
 

@@ -49,6 +49,7 @@ homotopy identical, so recalled and computed results are directly comparable.
 #include "bertini2/records/solver_recording.hpp"
 #include "bertini2/records/config_encoding.hpp"
 #include "bertini2/records/path_metadata_json.hpp"
+#include <cmath>
 
 #include "test/utility/encoding_registry.hpp"
 #include "test/utility/scratch_dir.hpp"
@@ -1216,6 +1217,9 @@ BOOST_AUTO_TEST_CASE(multiprecision_metadata_reads_back_at_its_own_precision)
     m.latest_path_point(1).precision(60);
     m.pre_endgame_success_code = SuccessCode::MaxPrecisionReached;
     m.condition_number = 144181.98972868928;
+    m.condition_number_user_coords = 37518.546875;
+    m.singular_values_user_coords = Vec<double>(2);
+    m.singular_values_user_coords << 600.25, 0.015998840332031250;
     m.singular_values = Vec<double>(2);
     m.singular_values << 3.25, 1.5e-9;
     m.newton_residual = 2.5e-31;
@@ -1257,6 +1261,13 @@ BOOST_AUTO_TEST_CASE(metadata_without_a_cycle_number_reads_back_without_one)
     BOOST_CHECK(!object.if_contains("solution_index"));
     auto const loaded = records::PathMetaDataFromJson<complex_dbl>(records::PathMetaDataToJson(m));
     BOOST_CHECK(!loaded.cycle_number);
+    // nor a condition number in the user's coordinates (b2#653): NaN, written and read back as NaN,
+    // and what metadata written before the field existed reads as
+    BOOST_CHECK(std::isnan(loaded.condition_number_user_coords));
+    BOOST_CHECK(m == loaded);
+    auto older = object;
+    older.erase("condition_number_user_coords");
+    BOOST_CHECK(std::isnan(records::DecodePathMetaData<complex_dbl>(older).condition_number_user_coords));
 }
 
 BOOST_AUTO_TEST_CASE(text_that_is_not_such_metadata_is_refused)

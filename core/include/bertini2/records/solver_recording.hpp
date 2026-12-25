@@ -268,6 +268,13 @@ boost::json::object EncodeFullPathResult(parallel::FullPathResult<ComplexT> cons
     out["endpoint"] = EncodePoint(r.solution);
     out["function_residual"] = ExactDoubleText(r.function_residual);
     out["condition_number"] = ExactDoubleText(r.condition_number);
+    out["condition_number_user_coords"] = ExactDoubleText(r.condition_number_user_coords);
+    {
+        boost::json::array sv;
+        for (Eigen::Index i = 0; i < r.singular_values_user_coords.size(); ++i)
+            sv.push_back(boost::json::value(ExactDoubleText(r.singular_values_user_coords(i))));
+        out["singular_values_user_coords"] = std::move(sv);
+    }
     {
         boost::json::array sv;
         for (Eigen::Index i = 0; i < r.singular_values.size(); ++i)
@@ -335,6 +342,16 @@ parallel::FullPathResult<ComplexT> DecodeFullPathResult(boost::json::object cons
     r.solution = DecodePoint<ComplexT>(rec.at("endpoint").as_array());
     r.function_residual = DoubleFromText(std::string(rec.at("function_residual").as_string()));
     r.condition_number = DoubleFromText(std::string(rec.at("condition_number").as_string()));
+    // records written before it was measured lack it: not computed
+    if (auto const* c = rec.if_contains("condition_number_user_coords"))
+        r.condition_number_user_coords = DoubleFromText(std::string(c->as_string()));
+    if (auto const* sv = rec.if_contains("singular_values_user_coords"))
+    {
+        auto const& arr = sv->as_array();
+        r.singular_values_user_coords.resize(static_cast<Eigen::Index>(arr.size()));
+        for (std::size_t i = 0; i < arr.size(); ++i)
+            r.singular_values_user_coords(static_cast<Eigen::Index>(i)) = DoubleFromText(std::string(arr[i].as_string()));
+    }
     // records written before the spectrum was archived simply lack it
     if (auto const* sv = rec.if_contains("singular_values"))
     {

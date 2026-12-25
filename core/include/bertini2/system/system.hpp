@@ -1639,6 +1639,128 @@ namespace bertini {
 
 
         /**
+        \brief The point scaled to unit length in each patched variable group: its representative on
+        the conjugate patch at itself.
+
+        A projective point has no preferred scale, and a quantity measured at it -- a singular value of
+        the Jacobian, say -- depends on the scale the point happens to have.  The patch fixes one, but a
+        random patch fixes an arbitrary one, which can be nearly degenerate at the point (b2#645).  The
+        unit representative is the one scale that does not depend on the patch: it is the point's
+        rescaling onto the conjugate patch at itself (Patch::ConjugateAt), on which it has unit length
+        in each group.
+
+        Each homogenized affine group (its homogenizing coordinate and its variables) and each
+        projective group is scaled by the reciprocal of its 2-norm; an affine group the system does not
+        homogenize, and each ungrouped variable, is left as it is.  A group that is zero, which is no
+        point of projective space, is left as it is too.
+
+        \tparam T The point's number type.
+        \param x The point, in this system's internal coordinates.
+        \return The rescaled copy.
+        */
+        template<typename T>
+        Vec<T> UnitRepresentative(Vec<T> const& x) const
+        {
+            if (x.size()!=static_cast<Eigen::Index>(NumVariables()))
+                throw InvalidArgument("UnitRepresentative: a point with the wrong number of coordinates");
+
+            Vec<T> unit = x;
+            ScaleGroupsToUnitLength(unit, true);
+            return unit;
+        }
+
+
+        /**
+        \brief The Jacobian of the system's functions with respect to the user's coordinates, at the
+        user's version of a point.
+
+        The derivative a user means by "the Jacobian of my system at my solution": the system's own
+        functions (after any randomization, without the patch), differentiated with respect to the
+        coordinates the user's point is written in.  For an affine group that the system homogenized,
+        those are the group's own variables: the columns of its variables, evaluated with the
+        homogenizing coordinate at 1 (where the homogenized functions are the user's), and without the
+        homogenizing coordinate's column.  For a projective group the user's coordinates are themselves
+        homogeneous, so they have no scale of their own: the group is taken at unit length and the
+        conjugate patch's row for it is appended, which fixes the scale without depending on any
+        patch.  An ungrouped variable, and an affine group the system does not homogenize, is its own
+        column.
+
+        So the matrix has one row per function plus one per projective group, and one column per
+        coordinate of DehomogenizePoint(x).  It is meaningful only where the point is finite: at a
+        point at infinity the user's coordinates do not exist (b2#653).
+
+        \tparam T The point's number type.
+        \param x The point, in this system's internal coordinates.
+        \return The Jacobian in the user's coordinates.
+        */
+        template<typename T>
+        Mat<T> JacobianInUserCoordinates(Vec<T> const& x) const
+        {
+            using std::conj;
+
+            if (x.size()!=static_cast<Eigen::Index>(NumVariables()))
+                throw InvalidArgument("JacobianInUserCoordinates: a point with the wrong number of coordinates");
+
+            if (!have_ordering_)
+                ConstructOrdering();
+
+            // the user's point, lifted back with each homogenizing coordinate at 1, and each projective
+            // group at unit length
+            Vec<T> lifted = HomogenizePointFIFO(DehomogenizePoint(x));
+            ScaleGroupsToUnitLength(lifted, false);
+            Mat<T> const full = Jacobian(lifted);
+            auto const num_functions = static_cast<Eigen::Index>(NumNaturalFunctions());
+
+            Mat<T> user(num_functions + static_cast<Eigen::Index>(NumHomVariableGroups()),
+                        static_cast<Eigen::Index>(NumNaturalVariables()));
+            user.setZero();
+
+            bool const is_homogenized = homogenizing_variables_.size()!=0;
+            unsigned affine_group_counter = 0;
+            unsigned hom_group_counter = 0;
+            Eigen::Index internal = 0;  // column of `full`
+            Eigen::Index column = 0;    // column of `user`
+            Eigen::Index patch_row = num_functions;
+            for (auto& iter : time_order_of_variable_groups_)
+            {
+                switch (iter){
+                    case VariableGroupType::Affine:
+                    {
+                        auto const size = static_cast<Eigen::Index>(variable_groups_[affine_group_counter++].size());
+                        if (is_homogenized)
+                            ++internal;    // the homogenizing coordinate, held at 1
+                        user.block(0, column, num_functions, size) = full.block(0, internal, num_functions, size);
+                        internal += size;
+                        column += size;
+                        break;
+                    }
+                    case VariableGroupType::Homogeneous:
+                    {
+                        auto const size = static_cast<Eigen::Index>(hom_variable_groups_[hom_group_counter++].size());
+                        user.block(0, column, num_functions, size) = full.block(0, internal, num_functions, size);
+                        for (Eigen::Index k = 0; k < size; ++k)
+                            user(patch_row, column + k) = conj(lifted(internal + k));
+                        ++patch_row;
+                        internal += size;
+                        column += size;
+                        break;
+                    }
+                    case VariableGroupType::Ungrouped:
+                    {
+                        user.block(0, column++, num_functions, 1) = full.block(0, internal++, num_functions, 1);
+                        break;
+                    }
+                    default:
+                    {
+                        throw InternalError("unacceptable VariableGroupType in JacobianInUserCoordinates");
+                    }
+                }
+            }
+            return user;
+        }
+
+
+        /**
         \brief Is this point of mine finite, at the given threshold?
 
         The system owns the judgement, because the system is what knows which of its coordinates
@@ -2377,6 +2499,82 @@ namespace bertini {
             }
 
             return x_dehomogenized;
+        }
+
+
+        /**
+        \brief Scale each projective group of a point in internal coordinates, and optionally each
+        homogenized affine group (with its homogenizing coordinate), to unit 2-norm, in place.
+
+        An affine group the system does not homogenize, an ungrouped variable, and a group that is
+        zero are left as they are.
+
+        \tparam T The point's number type.
+        \param[in,out] x The point.
+        \param include_affine Whether to scale the homogenized affine groups too.
+        */
+        template<typename T>
+        void ScaleGroupsToUnitLength(Vec<T> & x, bool include_affine) const
+        {
+            using std::real; using std::imag; using std::sqrt;
+            using RealT = typename NumTraits<T>::Real;
+
+            if (!have_ordering_)
+                ConstructOrdering();
+
+            auto scale = [&x](Eigen::Index start, Eigen::Index size)
+            {
+                RealT squared{0};
+                for (Eigen::Index k = start; k < start + size; ++k)
+                {
+                    RealT const re = real(x(k)), im = imag(x(k));
+                    squared += re*re + im*im;
+                }
+                if (!(squared > 0))
+                    return;
+                RealT const length = sqrt(squared);
+                for (Eigen::Index k = start; k < start + size; ++k)
+                    x(k) /= length;
+            };
+
+            bool const is_homogenized = homogenizing_variables_.size()!=0;
+            unsigned affine_group_counter = 0;
+            unsigned hom_group_counter = 0;
+            Eigen::Index index = 0;
+            for (auto& iter : time_order_of_variable_groups_)
+            {
+                switch (iter){
+                    case VariableGroupType::Affine:
+                    {
+                        auto const size = static_cast<Eigen::Index>(variable_groups_[affine_group_counter++].size());
+                        if (is_homogenized)
+                        {
+                            if (include_affine)
+                                scale(index, size + 1);
+                            index += size + 1;
+                        }
+                        else
+                            index += size;
+                        break;
+                    }
+                    case VariableGroupType::Homogeneous:
+                    {
+                        auto const size = static_cast<Eigen::Index>(hom_variable_groups_[hom_group_counter++].size());
+                        scale(index, size);
+                        index += size;
+                        break;
+                    }
+                    case VariableGroupType::Ungrouped:
+                    {
+                        ++index;
+                        break;
+                    }
+                    default:
+                    {
+                        throw InternalError("unacceptable VariableGroupType in ScaleGroupsToUnitLength");
+                    }
+                }
+            }
         }
 
 

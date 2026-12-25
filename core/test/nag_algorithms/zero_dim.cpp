@@ -33,6 +33,7 @@
 #include "bertini2/trackers/observers.hpp"
 #include "bertini2/trackers/events.hpp"
 #include "bertini2/records/output_directory.hpp"
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <iostream>
@@ -2348,8 +2349,10 @@ BOOST_AUTO_TEST_CASE(a_clean_solve_records_a_crossing_check_that_passed)
 
 
 // b2#409: the singular values of the target Jacobian at each endpoint are kept, largest first,
-// and condition_number is their first-over-last -- so a caller can read a numerical rank at a
-// tolerance of its own choosing instead of trusting one fixed threshold.
+// so a caller can read a numerical rank at a tolerance of its own choosing instead of trusting one
+// fixed threshold.  Since b2#645 they are the functions' own (one per function, without the patch's
+// rows), at the endpoint's unit representative, and condition_number is made from them as the
+// conjugate patch at the endpoint would: max(s_1, 1) / min(s_n, 1).
 BOOST_AUTO_TEST_CASE(endpoint_singular_values_are_the_spectrum_behind_the_condition_number)
 {
     using namespace bertini;
@@ -2371,25 +2374,59 @@ BOOST_AUTO_TEST_CASE(endpoint_singular_values_are_the_spectrum_behind_the_condit
     for (auto const& m : solve(x*x - 1))
     {
         if (m.endgame_success_code != SuccessCode::Success) continue;
-        BOOST_REQUIRE_EQUAL(m.singular_values.size(), 2);          // the homogenized, patched target has two variables
-        BOOST_CHECK(m.singular_values(0) >= m.singular_values(1)); // largest first
-        BOOST_CHECK(m.singular_values(1) > 0);
-        BOOST_CHECK_CLOSE(m.condition_number, m.singular_values(0) / m.singular_values(1), 1e-9);
+        BOOST_REQUIRE_EQUAL(m.singular_values.size(), 1);          // one function
+        BOOST_CHECK(m.singular_values(0) > 0);
+        auto const s = m.singular_values(0);
+        BOOST_CHECK_CLOSE(m.condition_number, std::max(s, 1.0) / std::min(s, 1.0), 1e-9);
         BOOST_CHECK_LT(m.condition_number, 1e6);
         BOOST_CHECK(!m.is_singular);
     }
 
-    // a double root: the smallest singular value collapses, and the classification agrees
+    // a double root: the singular value collapses, and the classification agrees
     bool saw_collapse = false;
     for (auto const& m : solve((x - 1) * (x - 1)))
     {
         if (m.endgame_success_code != SuccessCode::Success) continue;
-        BOOST_REQUIRE_EQUAL(m.singular_values.size(), 2);
-        if (m.singular_values(1) < 1e-3 * m.singular_values(0))
+        BOOST_REQUIRE_EQUAL(m.singular_values.size(), 1);
+        if (m.singular_values(0) < 1e-3)
             saw_collapse = true;
         BOOST_CHECK(m.is_singular);
     }
     BOOST_CHECK(saw_collapse);
+}
+
+
+// b2#645, b2#653: an endpoint's condition number does not depend on the random patch.  For x^2 + 1,
+// homogenized to x^2 + h^2, the functions' Jacobian at a root's unit representative is (2h, 2x), of
+// norm exactly 2, so the condition number is 2 on every seed; on the random patch it ranged from 1.02
+// to 8155 over seeds 0 to 1999 (seed 136 the worst).  In the user's coordinates the Jacobian is 2x,
+// one by one, of singular value |2x| = 2, so that condition number is 1.  The seeds are the ones
+// whose patches were nearly degenerate at a root (b2#605).
+BOOST_AUTO_TEST_CASE(an_endpoints_condition_number_does_not_depend_on_the_patch)
+{
+    using namespace bertini;
+    using TrackerT = tracking::DoublePrecisionTracker;
+    auto x = Variable::Make("x");
+    System sys;
+    sys.AddVariableGroup(VariableGroup{x});
+    sys.AddFunction(x*x + 1);
+
+    for (unsigned seed : {136u, 1034u, 2113u, 51929u, 99735u, 0u, 1u})
+    {
+        SetGlobalSeed(seed);
+        auto zd = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::PSEG, System>(sys);
+        zd.DefaultSetup();
+        zd.Solve();
+        for (auto const& m : zd.PathMetadata())
+        {
+            BOOST_REQUIRE(m.endgame_success_code == SuccessCode::Success);
+            BOOST_CHECK_CLOSE(m.condition_number, 2.0, 1e-10);
+            BOOST_CHECK_CLOSE(m.singular_values(0), 2.0, 1e-10);
+            BOOST_REQUIRE_EQUAL(m.singular_values_user_coords.size(), 1);
+            BOOST_CHECK_CLOSE(m.singular_values_user_coords(0), 2.0, 1e-9);    // |2x| at x = +-i
+            BOOST_CHECK_CLOSE(m.condition_number_user_coords, 1.0, 1e-10);
+        }
+    }
 }
 
 
