@@ -237,7 +237,9 @@ def kuramoto_system(n, seed=0, spread=Fraction(1, 10)):
     coupling = bertini.to_symbolic(Fraction(1, n))          # K = 1
     for i in range(n - 1):
         interaction = None
-        for j in range(n):
+        # j = i contributes sin(0) = 0; written out, s_i c_i - c_i s_i would stay in the tree,
+        # and the degree read from the tree would count it (degree 2 in the pair (s_i, c_i)).
+        for j in (j for j in range(n) if j != i):
             term = s_all[i] * c_all[j] - c_all[i] * s_all[j]
             interaction = term if interaction is None else interaction + term
         sys_.add_function(bertini.to_symbolic(omega[i]) - coupling * interaction)
@@ -498,8 +500,10 @@ def track(system_name, seed=2, max_step_size=None, mptype='double', endgame='pow
     Returns
     -------
     dict
-        The cache: ``points`` (n_samples, n_vars+1) complex64 homogeneous coordinates, ``times``
-        (n_samples,) complex128, ``path_id`` (n_samples,) int32, plus provenance.
+        The cache: ``points`` (n_samples, n_vars+1) complex128 homogeneous coordinates, ``times``
+        (n_samples,) complex128, ``path_id`` (n_samples,) int32; per path, in path order,
+        ``path_index``, ``path_is_finite``, ``path_is_real`` and ``path_end_code`` (the endgame's
+        success code), as the solver classified them; plus provenance.
     """
     build, label, _ = _SYSTEMS[system_name]
     bertini.random.set_random_seed(seed)
@@ -515,11 +519,11 @@ def track(system_name, seed=2, max_step_size=None, mptype='double', endgame='pow
     # path is compacted to numpy and its collector released, so memory holds only the paths in
     # progress: cyclic-7's 1.7M samples kept as collectors would be gigabytes.  The splat does not
     # happen here; compacting is cheap, rendering is not.
-    steps = {}              # path index -> ((n_k, n_vars+1) complex64 homogeneous, (n_k,) complex128)
+    steps = {}              # path index -> ((n_k, n_vars+1) complex128 homogeneous, (n_k,) complex128)
 
     def keep(path):
         c = path.observers.steps
-        steps[path.index] = (c.points().astype(np.complex64), c.times())
+        steps[path.index] = (np.asarray(c.points(), dtype=np.complex128), c.times())
 
     solver.observe_paths(solver.observer_types.PathDataCollector, name='steps', on_path_complete=keep)
     t0 = time.perf_counter()
@@ -530,13 +534,21 @@ def track(system_name, seed=2, max_step_size=None, mptype='double', endgame='pow
     points = [steps[i][0] for i in order]
     times = [steps[i][1] for i in order]
     path_id = np.concatenate([np.full(len(t), i, dtype=np.int32) for i, t in zip(order, times)])
+    meta = [solver.paths[i].metadata for i in order]
     cache = dict(points=np.concatenate(points), times=np.concatenate(times),
-                 path_id=path_id, system=system_name, label=label, seed=seed,
+                 path_id=path_id,
+                 path_index=np.array(order, dtype=np.int32),
+                 path_is_finite=np.array([bool(md.is_finite) for md in meta]),
+                 path_is_real=np.array([bool(md.is_real) for md in meta]),
+                 path_end_code=np.array([str(md.endgame_success_code) for md in meta]),
+                 system=system_name, label=label, seed=seed,
                  mptype=mptype, endgame=endgame,
                  max_step_size=str(max_step_size), n_paths=len(order),
                  n_solutions=len(solver.finite_solutions()), seconds=dt)
+    cache['n_real_solutions'] = len(solver.real_solutions())
     print(f'  tracked {cache["n_paths"]} paths, {len(path_id):,} samples, '
-          f'{cache["n_solutions"]} finite solutions, {dt:.1f}s')
+          f'{cache["n_solutions"]} finite solutions ({cache["n_real_solutions"]} real), '
+          f'{int(cache["path_is_real"].sum())} paths end real, {dt:.1f}s')
     return cache
 
 
