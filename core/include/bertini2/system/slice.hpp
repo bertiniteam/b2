@@ -53,7 +53,7 @@ needs.
 
 namespace bertini {
 
-    // Slice::AddTo hands the slice's linear-forms block to a System; we only need System's
+    // Slice::AsSystem returns a System, and System::AddSlice takes a Slice; we only need System's
     // name here (the definition lives in slice.cpp, which includes system.hpp).
     class System;
 
@@ -297,9 +297,6 @@ namespace bertini {
         {
             return block_;
         }
-
-        /// Add this slice's linear forms to a System as a LinearFormsBlock.  (Defined in slice.cpp.)
-        void AddTo(System & s) const;
 
         /// A standalone System whose functions are exactly this slice's linear forms (over the slice's
         /// variable group).  Lets a slice be carried around and evaluated / tracked on its own.

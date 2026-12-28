@@ -62,6 +62,7 @@ block operand is a shared follow-up with BlendBlock).
 
 #pragma once
 
+#include <string_view>
 #include <vector>
 #include <memory>
 #include <stdexcept>
@@ -78,15 +79,19 @@ block operand is a shared follow-up with BlendBlock).
 #include "bertini2/function_tree.hpp"
 #include "bertini2/function_tree/reintern.hpp"
 #include "bertini2/system/blocks/describe.hpp"
+#include "bertini2/system/blocks/optionally_named.hpp"
 
 namespace bertini {
 namespace blocks {
 
 /// \brief A block that randomizes an overdetermined operand system down to a square one (with a constant coefficient matrix).
 template <typename SystemT>
-class RandomizationBlock
+class RandomizationBlock : public OptionallyNamed
 {
 public:
+    /// \brief What kind of block this is, for messages and printing.
+    static constexpr std::string_view kind = "randomization";
+
     using Var = std::shared_ptr<node::Variable>;  ///< Shorthand for a shared pointer to a variable node.
     using OperandPtr = std::shared_ptr<SystemT>;  ///< Shorthand for a shared pointer to the operand system.
 
@@ -124,7 +129,8 @@ public:
     // Clone a System into per-thread copies that share no mutable state.
     /// \brief Memory-isolating copy constructor (deep-copies the operand system; ADR-0027).
     RandomizationBlock(RandomizationBlock const& other)
-        : operand_(other.operand_ ? std::make_shared<SystemT>(*other.operand_) : nullptr),
+        : OptionallyNamed(other),
+          operand_(other.operand_ ? std::make_shared<SystemT>(*other.operand_) : nullptr),
           coefficients_highest_precision_(other.coefficients_highest_precision_),
           coefficients_working_(other.coefficients_working_),
           target_multidegrees_(other.target_multidegrees_),
@@ -141,6 +147,7 @@ public:
     {
         if (this != &other)
         {
+            OptionallyNamed::operator=(other);
             operand_ = other.operand_ ? std::make_shared<SystemT>(*other.operand_) : nullptr;
             coefficients_highest_precision_ = other.coefficients_highest_precision_;
             coefficients_working_ = other.coefficients_working_;
@@ -637,6 +644,7 @@ private:
     template <typename Archive>
     void save(Archive& ar, const unsigned /*version*/) const
     {
+        ar & name_;
         ar & operand_;
         ar & coefficients_highest_precision_;
         ar & std::get<0>(coefficients_working_);
@@ -653,6 +661,7 @@ private:
     template <typename Archive>
     void load(Archive& ar, const unsigned /*version*/)
     {
+        ar & name_;
         ar & operand_;
         ar & coefficients_highest_precision_;
         ar & std::get<0>(coefficients_working_);

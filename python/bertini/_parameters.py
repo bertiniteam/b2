@@ -34,11 +34,19 @@ values, and :meth:`System.specialize` picks a member::
     family.add_function(2*y - s)
 
     member = family.specialize(s='3/4')
+
+A slice may be a parameter too.  It is added with ``is_parameter=True``, the slice it was added
+with is its first value, and :meth:`System.specialize` gives it another::
+
+    sliced = F.clone().add(witness_slice, name='L', is_parameter=True)
+    L = sliced.parameters.L                     # a SliceParameter
+    elsewhere = sliced.specialize(L=another_slice)
 """
 
 from bertini._coefficients import to_symbolic, _is_float, _float_refusal
 from bertini._pybertini.function_tree.symbol import Variable as _Variable
 from bertini._pybertini.container import VariableGroup as _VariableGroup
+from bertini._pybertini.nag_algorithms import Slice as _Slice, SliceParameter as _SliceParameter
 
 _native = {}
 
@@ -71,19 +79,39 @@ def _exact_parameter_value(value):
     return to_symbolic(value)
 
 
+def _all_parameters(system):
+    """Every parameter of ``system``: its parameter symbols in the order they were added, then
+    its slice parameters in the order they were added."""
+    return list(_native['parameters'](system)) + list(_native['slice_parameters'](system))
+
+
 def _named_parameter(system, name):
-    """The parameter of ``system`` with this name."""
-    for p in _native['parameters'](system):
+    """The parameter of ``system`` with this name: a Variable, or a SliceParameter."""
+    everything = _all_parameters(system)
+    for p in everything:
         if p.name == name:
             return p
-    names = ', '.join(p.name for p in _native['parameters'](system)) or 'none'
-    raise KeyError(f"this system has no parameter named {name!r} (its parameters: {names})")
+    names = ', '.join(p.name for p in everything if p.name) or 'none'
+    raise KeyError(f"this system has no parameter named {name!r} (its named parameters: {names})")
+
+
+def _slice_value(parameter, value):
+    """A slice parameter's value: a Slice, and nothing else."""
+    if not isinstance(value, _Slice):
+        raise TypeError(f"{parameter} takes a Slice as its value, and was given a {type(value).__name__}")
+    return value
 
 
 def _parameters_and_values(system, values, named):
-    """Two parallel lists, parameters and exact values, from a dict keyed by parameters (or their
-    names) and/or keyword arguments named after parameters."""
+    """Four lists: the parameter symbols and their exact values, then the slice parameters and
+    their slices.  From a dict keyed by parameters (or their names) and/or keyword arguments named
+    after parameters."""
     pairs = {}
+
+    def key_of(parameter):
+        # a named parameter is its name; an unnamed slice parameter is its place
+        return parameter.name if parameter.name else ('place', parameter.place)
+
     if values is not None:
         try:
             items = list(values.items())
@@ -91,32 +119,38 @@ def _parameters_and_values(system, values, named):
             raise TypeError("give parameter values as keyword arguments, specialize(s=value), or as a "
                             "dict keyed by the parameters, specialize({s: value})") from None
         for key, value in items:
-            parameter = key if isinstance(key, _Variable) else _named_parameter(system, key)
-            pairs[parameter.name] = (parameter, value)
+            parameter = key if isinstance(key, (_Variable, _SliceParameter)) else _named_parameter(system, key)
+            pairs[key_of(parameter)] = (parameter, value)
     for name, value in named.items():
         if name in pairs:
             raise TypeError(f"the parameter {name!r} is given a value twice")
         pairs[name] = (_named_parameter(system, name), value)
     if not pairs:
         raise TypeError("no parameter values were given")
-    parameters = [p for p, _ in pairs.values()]
-    exact = [_exact_parameter_value(v) for _, v in pairs.values()]
-    return parameters, exact
+    symbols = [(p, v) for p, v in pairs.values() if isinstance(p, _Variable)]
+    slices = [(p, v) for p, v in pairs.values() if isinstance(p, _SliceParameter)]
+    return ([p for p, _ in symbols], [_exact_parameter_value(v) for _, v in symbols],
+            [p for p, _ in slices], [_slice_value(p, v) for p, v in slices])
 
 
 class Parameters:
     """The parameters of a system, by name: ``system.parameters.s`` is the parameter named ``s``.
 
-    A parameter is an object, the :class:`~bertini.Variable` itself, and it is what a dict of
-    parameter values is keyed by.  Iterating gives the parameters in the order they were added;
-    ``len`` counts them; ``p in system.parameters`` asks whether a variable is one of them.
+    A parameter is an object, and it is what a dict of parameter values is keyed by.  For a
+    parameter symbol it is the :class:`~bertini.Variable` itself.  For a slice added with
+    ``is_parameter=True`` it is a :class:`~bertini.SliceParameter`, whose values are slices.
+
+    Iterating gives the parameter symbols in the order they were added, then the slice parameters
+    in the order they were added; ``len`` counts them; ``p in system.parameters`` asks whether
+    something is one of them.  A slice parameter that was given no name is reached by its place:
+    ``system.parameters[0]`` when it is the only parameter.
     """
 
     def __init__(self, system):
         object.__setattr__(self, '_system', system)
 
     def _list(self):
-        return list(_native['parameters'](self._system))
+        return _all_parameters(self._system)
 
     def __getattr__(self, name):
         if name.startswith('_'):
@@ -127,7 +161,8 @@ class Parameters:
             raise AttributeError(e.args[0]) from None
 
     def __setattr__(self, name, value):
-        raise AttributeError("parameters are added with System.add_parameter, and given values with "
+        raise AttributeError("a parameter symbol is added with System.add_parameter, a slice with "
+                             "System.add(slice, is_parameter=True), and both are given values with "
                              "System.specialize")
 
     def __getitem__(self, key):
@@ -136,7 +171,7 @@ class Parameters:
         return self._list()[key]
 
     def __dir__(self):
-        return [p.name for p in self._list()]
+        return [p.name for p in self._list() if p.name]
 
     def __iter__(self):
         return iter(self._list())
@@ -144,11 +179,11 @@ class Parameters:
     def __len__(self):
         return len(self._list())
 
-    def __contains__(self, variable):
-        return any(p is variable or p == variable for p in self._list())
+    def __contains__(self, parameter):
+        return any(p is parameter or (type(p) is type(parameter) and p == parameter) for p in self._list())
 
     def __repr__(self):
-        names = ', '.join(p.name for p in self._list())
+        names = ', '.join(p.name if p.name else 'a slice with no name' for p in self._list())
         return f"<parameters: {names}>" if names else "<no parameters>"
 
 
@@ -196,6 +231,11 @@ def specialize(self, values=None, /, **named):
     ``Fraction`` or an exact string (``'3/4'``, ``'0.37'``) is held exactly at every precision, and
     a multiprecision number is the binary number it holds.  A Python float is refused.
 
+    A slice parameter takes a :class:`~bertini.Slice` of the system's variables, with as many
+    linear forms as the slice it was added with::
+
+        elsewhere = sliced.specialize(L=another_slice)
+
     Parameters
     ----------
     values : dict, optional
@@ -208,8 +248,7 @@ def specialize(self, values=None, /, **named):
     System
         The specialized system.
     """
-    parameters, exact = _parameters_and_values(self, values, named)
-    return _native['specialize'](self, parameters, exact)
+    return _native['specialize'](self, *_parameters_and_values(self, values, named))
 
 
 def set_parameter_values(self, values=None, /, **named):
@@ -224,8 +263,7 @@ def set_parameter_values(self, values=None, /, **named):
     **named
         Values by parameter name.
     """
-    parameters, exact = _parameters_and_values(self, values, named)
-    _native['set_parameter_values'](self, parameters, exact)
+    _native['set_parameter_values'](self, *_parameters_and_values(self, values, named))
     return self
 
 
@@ -233,9 +271,13 @@ def parameter_values(self):
     """The value of each parameter, as a dict keyed by the parameters, in the order they were
     added.  A value is the exact number it was given as (an ``Integer``, ``Rational`` or
     ``Complex`` node, as :func:`bertini.to_symbolic` makes).  A parameter that has no value yet
-    maps to ``None``."""
-    return {p: (_native['parameter_value'](self, p) if _native['has_parameter_value'](self, p) else None)
-            for p in _native['parameters'](self)}
+    maps to ``None``.  A slice parameter maps to the :class:`~bertini.Slice` it holds; it always
+    has one."""
+    values = {p: (_native['parameter_value'](self, p) if _native['has_parameter_value'](self, p) else None)
+              for p in _native['parameters'](self)}
+    for p in _native['slice_parameters'](self):
+        values[p] = _native['slice_parameter_value'](self, p)
+    return values
 
 
 def install(System):
@@ -248,6 +290,8 @@ def install(System):
     _native['set_parameter_values'] = System._set_parameter_values
     _native['parameter_value'] = System._parameter_value
     _native['has_parameter_value'] = System._has_parameter_value
+    _native['slice_parameters'] = System._slice_parameters
+    _native['slice_parameter_value'] = System._slice_parameter_value
     System.add_parameter = add_parameter
     System.add_parameters = add_parameters
     System.specialize = specialize

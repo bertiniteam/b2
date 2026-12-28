@@ -1201,8 +1201,89 @@ namespace bertini {
         A block-composed system evaluates its blocks (in the order added) instead of the
         function-tree / SLP functions; blocks contribute the leading "natural" rows, with
         any patch appended after, exactly as for a classic system.
+
+        The block keeps the name it has, if it has one.
+
+        \param b The block.
+        \throws InvalidArgument if the block has a name that another block of this system, or
+                one of its variables, already has.
         */
-        void AddBlock(Block b) { ThrowIfSealed("AddBlock"); blocks_.push_back(std::move(b)); }
+        void AddBlock(Block b);
+
+        /**
+        \brief Append an evaluation block and give it a name.
+
+        \param b The block.
+        \param name Its name in this system; empty for none.
+        \throws InvalidArgument if another block of this system, or one of its variables, has
+                that name already, or if the block is the polynomial block, which has no name.
+        */
+        void AddBlock(Block b, std::string const& name);
+
+        /**
+        \brief Add a slice's linear forms to this system: the full form.
+
+        The readable forms below call this one.  It has no default arguments, so that a string
+        literal meant as a name is never read as the flag.
+
+        If this system has been homogenized, the slice's constant terms are folded onto the
+        homogenizing variable, as the system's own functions were.
+
+        \param slice The slice, over this system's variables.
+        \param name A name for the block of linear forms; empty for none.
+        \param is_parameter Whether the slice is a parameter of this system.  One that is can be
+               given another slice with Specialize or SetParameterValues, and this slice is its
+               first value.
+        \throws InvalidArgument if the slice is over another number of variables, or the name is
+                already the name of a block or a variable of this system.
+        \throws NotSupported for a homogenized system with more than one affine variable group.
+        */
+        void AddSlice(Slice const& slice, std::string const& name, bool is_parameter);
+
+        /// \brief Add a slice's linear forms, with no name.
+        /// \param slice The slice, over this system's variables.
+        void AddSlice(Slice const& slice);
+
+        /// \brief Add a slice's linear forms, and name the block.
+        /// \param slice The slice, over this system's variables.
+        /// \param name The name.
+        void AddSlice(Slice const& slice, std::string const& name);
+
+        /// \brief Add a slice as a parameter of this system, with no name.  It is reached by its
+        /// place: `SliceParameters()`.
+        /// \param slice The slice, over this system's variables; it is the parameter's first value.
+        void AddSliceAsParameter(Slice const& slice);
+
+        /// \brief Add a slice as a parameter of this system, named.
+        /// \param slice The slice, over this system's variables; it is the parameter's first value.
+        /// \param name The parameter's name.
+        void AddSliceAsParameter(Slice const& slice, std::string const& name);
+
+        /// \brief How many of this system's slices are parameters.
+        /// \return The count.
+        size_t NumSliceParameters() const;
+
+        /// \brief This system's slice parameters, in the order they were added.
+        /// \return A handle to each.
+        std::vector<SliceParameter> SliceParameters() const;
+
+        /// \brief The slice parameter with a name.
+        /// \param name The name.
+        /// \return Its handle.
+        /// \throws InvalidArgument if no slice parameter of this system has that name.
+        SliceParameter SliceParameterNamed(std::string const& name) const;
+
+        /// \brief The slice a slice parameter has now, over this system's variables as the user
+        /// wrote them.
+        /// \param parameter The parameter.
+        /// \return The slice.
+        /// \throws InvalidArgument if it is not a slice parameter of this system.
+        Slice SliceParameterValue(SliceParameter const& parameter) const;
+
+        /// \brief Whether one of this system's blocks has a name.
+        /// \param name The name.
+        /// \return Whether a block has it.
+        bool HasBlockNamed(std::string const& name) const;
 
         /// Read-only access to the system's evaluation blocks (in evaluation order).  For
         /// introspection / testing -- e.g. reading a RandomizationBlock's matrix; the variant
@@ -2816,6 +2897,25 @@ namespace bertini {
         /// Where a variable is among the parameters, or NumParameters() if it is not one.
         size_t ParameterIndex(Var const& v) const;
 
+        /// Refuse a name for a block that a block or a variable of this system already has.
+        void RefuseABlockNameInUse(std::string const& name, std::string const& operation) const;
+
+        /// Refuse to add a variable whose name one of this system's blocks has.
+        void RefuseAVariableNamedAsABlock(Var const& v, std::string const& operation) const;
+
+        /// The linear-forms block that is the slice parameter at a place, or null.
+        blocks::LinearFormsBlock* SliceParameterBlock(SliceParameter const& parameter);
+
+        /// The linear-forms block that is the slice parameter at a place, or null.
+        blocks::LinearFormsBlock const* SliceParameterBlock(SliceParameter const& parameter) const;
+
+        /// A slice's block as this system holds one: as written if the system is not
+        /// homogenized, with the constant terms folded onto the homogenizing variable if it is.
+        blocks::LinearFormsBlock BlockOfASlice(Slice const& slice, std::string const& operation) const;
+
+        /// The variables a slice of this system is written over: the user's.
+        VariableGroup VariablesOfASlice() const;
+
         /// Refuse to evaluate a system one of whose parameters has no value, naming the parameter.
         void RequireEveryParameterValue() const;
 
@@ -2927,7 +3027,7 @@ namespace bertini {
         [[noreturn]] static void ThrowBlockNotOverIntervals(B const& b)
         {
             throw NotSupported(std::string("interval evaluation is not yet supported for a ")
-                + blocks::BlockName(b) + " block");
+                + std::string(B::kind) + " block");
         }
 
         /// \brief Whether evaluating block type B over number type T must be refused: T is an

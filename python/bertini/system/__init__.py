@@ -48,8 +48,9 @@ from bertini._pybertini.function_tree import AbstractNode as _AbstractNode
 from bertini._pybertini.container import VariableGroup as _VariableGroup
 
 
-def _system_add(self, *objects):
-    """Add functions and/or variable groups to the System, dispatched by type.
+def _system_add(self, *objects, name=None, is_parameter=False):
+    """Add functions, variable groups and slices to the System, dispatched by type.  Returns the
+    system.
 
     Each argument may be:
       * a function-tree expression (e.g. ``x**2 + y - 1``, or a lone ``Variable``) -> added
@@ -59,17 +60,45 @@ def _system_add(self, *objects):
       * a numpy array / list / tuple of the above -> each element is added (so
         ``sys.add(A @ x - lam*x)``, ``sys.add([f, g])``, and ``sys.add(grp, f, g)`` work).
 
+    A slice added alone may be named, and may be made a parameter of the system::
+
+        sliced = F.clone().add(witness_slice, name='L', is_parameter=True)
+        L = sliced.parameters.L
+        elsewhere = sliced.specialize(L=another_slice)
+
     Projective groups still use :meth:`add_hom_variable_group`; structured blocks use
-    :meth:`~bertini.System.add_linear`.  Returns ``self`` for chaining.
+    :meth:`~bertini.System.add_linear`.
+
+    Parameters
+    ----------
+    *objects
+        What to add.
+    name : str, optional
+        A name for the slice.  A slice has a name only when given one.  Accepted when one slice
+        is added.
+    is_parameter : bool
+        Whether the slice is a parameter of the system: its coefficients can then be given as
+        another slice with :meth:`~bertini.System.specialize`, and this slice is its first
+        value.  Accepted when one slice is added.
     """
     from bertini._pybertini.nag_algorithms import Slice as _Slice
+    if not isinstance(is_parameter, bool):
+        raise TypeError("is_parameter is True or False")
+    if name is not None or is_parameter:
+        if len(objects) != 1 or not isinstance(objects[0], _Slice):
+            raise TypeError("name= and is_parameter= are for one slice: add it in a call of its own, "
+                            "system.add(slice, name=..., is_parameter=...)")
+        if name is not None and (not isinstance(name, str) or not name):
+            raise TypeError("a slice's name is a non-empty string; leave name out for a slice with no name")
+        self._add_slice(objects[0], name or '', is_parameter)
+        return self
     for obj in objects:
         if isinstance(obj, _AbstractNode):
             self.add_function(obj)
         elif isinstance(obj, _VariableGroup):
             self.add_variable_group(obj)
         elif isinstance(obj, _Slice):
-            obj.add_to(self)                     # its linear forms, as a linear-forms block (#372)
+            self._add_slice(obj, '', False)       # its linear forms, as a linear-forms block (#372)
         elif isinstance(obj, (_np.ndarray, list, tuple)):
             for elt in (obj.ravel() if isinstance(obj, _np.ndarray) else obj):
                 self.add(elt)

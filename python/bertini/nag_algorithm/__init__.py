@@ -138,7 +138,7 @@ The vector view vs the matrix view is named (element index vs slice / coefficien
 from the form count -- so it is stable regardless of the binding library's shape conventions
 (docs/adr/0033).
 
-A slice does NOT own homogenization -- the system does.  ``slice.add_to(system)`` appends the forms
+A slice does NOT own homogenization -- the system does.  ``system.add(slice)`` appends the forms
 to a system (folding the constant onto the homogenizing variable if the system was homogenized);
 ``slice.as_system()`` returns a standalone System of just the forms.  Build slices with
 ``Slice.random_complex`` / ``Slice.random_real`` / ``Slice.from_coefficients`` (or
@@ -171,12 +171,12 @@ def _witness_system(self):
     with the slice's linear forms appended.  Requires the slice and system to share variables.
 
     Built by cloning the system (a copy sharing the variable nodes, so the witness set is left
-    unmutated) and slice.add_to()-ing the clone.  add_to is homogenization-aware -- if the system was
+    unmutated) and adding the slice to the clone.  That is homogenization-aware -- if the system was
     homogenized, it folds the slice's constant onto the homogenizing variable so the appended forms
     match the rest of the system -- which plain concatenate (a generic same-structure append) is not."""
     from bertini.system import clone
     sys = clone(self.get_system())
-    self.get_slice().add_to(sys)
+    sys.add(self.get_slice())
     return sys
 
 
@@ -693,8 +693,8 @@ def ZeroDimSolver(system, *, endgame='powerseries', mptype='adaptive', startsyst
         >>> from bertini.nag_algorithm import ZeroDimSolver
         >>> x = bertini.Variable('x')
         >>> sys = bertini.System()
-        >>> _ = sys.add_variable_group(bertini.VariableGroup([x]))    # returns the system
-        >>> sys.add_function(x * x - 1)
+        >>> _ = sys.add_variable_group(bertini.VariableGroup([x]))    # every add returns the system
+        >>> _ = sys.add_function(x * x - 1)
         >>> type(ZeroDimSolver(sys)).__name__
         'ZeroDimSolverPowerSeriesAdaptivePrecision'
         >>> type(ZeroDimSolver(sys, endgame='cauchy', mptype='double', startsystem='mhom')).__name__

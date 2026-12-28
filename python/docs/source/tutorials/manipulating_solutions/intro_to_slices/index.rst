@@ -122,16 +122,16 @@ linear forms, meant to be carried alongside a system. Two ways to put them toget
    only_slice = s.as_system()
    assert only_slice.num_functions() == 2
 
-   # add_to(): append the slice's forms to an existing system (over the same variables)
+   # add(): append the slice's forms to an existing system (over the same variables)
    sphere = bertini.System()
    sphere.add_variable_group(vg)
    sphere.add_function(x0*x0 + x1*x1 + x2*x2 - 1)      # the unit sphere: a surface in 3-space
-   generic.add_to(sphere)
+   sphere.add(generic)
    assert sphere.num_functions() == 3                  # 1 sphere equation + 2 slice forms
 
 .. note::
 
-   ``add_to`` is homogenization-aware. If the system has already been homogenized, the slice's
+   Adding a slice is homogenization-aware. If the system has already been homogenized, the slice's
    constant term is folded onto the homogenizing variable (exactly as the system did to its own
    functions), so the appended forms stay consistent. You never need to homogenize the slice yourself.
 

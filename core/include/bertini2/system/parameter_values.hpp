@@ -36,6 +36,8 @@
 #include "bertini2/common/error.hpp"
 #include "bertini2/function_tree.hpp"
 #include "bertini2/system/exact_number.hpp"
+#include "bertini2/system/slice.hpp"
+#include "bertini2/system/slice_parameter.hpp"
 
 namespace bertini {
 
@@ -49,6 +51,8 @@ handed to: the ones it leaves out keep whatever they had.
 
 Each value is an ExactNumber: an integer or a rational, exact at every precision, or a
 multiprecision number, kept as the binary number it is at the precision it arrives with.
+
+A slice parameter (SliceParameter) takes a Slice in the same way.
 
 \code
 ParameterValues values;
@@ -71,6 +75,14 @@ public:
     {
         for (auto const& v : values)
             Set(v.first, v.second);
+    }
+
+    /// \brief Construct from pairs of a slice parameter and the slice it is given.
+    /// \param slices The pairs, as `{{L, another_slice}}`.
+    ParameterValues(std::initializer_list<std::pair<SliceParameter, Slice>> slices)
+    {
+        for (auto const& s : slices)
+            Set(s.first, s.second);
     }
 
     /**
@@ -120,9 +132,58 @@ public:
                               + (parameter ? parameter->name() : std::string("(null)")) + "'");
     }
 
-    /// \brief How many parameters have a value here.
+    /**
+    \brief Give a slice parameter a slice.  A parameter given one twice keeps the second.
+
+    \param parameter The slice parameter, from the System it belongs to.
+    \param slice Its value: a slice of the parameter's variables with the parameter's dimension.
+           The System it is given to checks that.
+    \return This object, so calls chain.
+    */
+    ParameterValues& Set(SliceParameter const& parameter, Slice const& slice)
+    {
+        for (auto& entry : slices_)
+            if (entry.first == parameter)
+            {
+                entry.second = slice;
+                return *this;
+            }
+        slices_.emplace_back(parameter, slice);
+        return *this;
+    }
+
+    /// \brief Whether a slice parameter has a value here.
+    /// \param parameter The slice parameter.
+    /// \return Whether Set was called for it.
+    bool HasValueOf(SliceParameter const& parameter) const
+    {
+        for (auto const& entry : slices_)
+            if (entry.first == parameter)
+                return true;
+        return false;
+    }
+
+    /// \brief The slice a slice parameter has here.
+    /// \param parameter The slice parameter.
+    /// \return Its value.
+    /// \throws InvalidArgument if the parameter has no value here.
+    Slice const& ValueOf(SliceParameter const& parameter) const
+    {
+        for (auto const& entry : slices_)
+            if (entry.first == parameter)
+                return entry.second;
+        throw InvalidArgument("ParameterValues::ValueOf: no slice was given for the slice parameter"
+                              + (parameter.HasName() ? " '" + parameter.Name() + "'"
+                                                     : " at place " + std::to_string(parameter.Place())));
+    }
+
+    /// \brief How many parameters have a value here, slice parameters included.
     /// \return The number of distinct parameters Set was called for.
-    size_t NumValues() const { return values_.size(); }
+    size_t NumValues() const { return values_.size() + slices_.size(); }
+
+    /// \brief The slice parameters and their slices, in the order they were first given.
+    /// \return The pairs.
+    std::vector<std::pair<SliceParameter, Slice>> const& SliceEntries() const { return slices_; }
 
     /// \brief The parameters and their values, in the order they were first given.
     /// \return The pairs.
@@ -130,6 +191,7 @@ public:
 
 private:
     std::vector<std::pair<Var, ExactNumber>> values_;  ///< The parameters and their values, in the order first given.
+    std::vector<std::pair<SliceParameter, Slice>> slices_;  ///< The slice parameters and their slices, in the order first given.
 };
 
 } // namespace bertini

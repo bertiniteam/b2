@@ -254,12 +254,12 @@ def test_subslice_rows_match_parent():
 
 # ---- a slice as a System block -------------------------------------------------------------
 
-def test_slice_add_to_system_agrees_with_slice_eval():
+def test_a_slice_added_to_a_system_agrees_with_slice_eval():
     x, y = pb.Variable('x'), pb.Variable('y')
     sys = pb.System()
     sys.add_variable_group(pb.VariableGroup([x, y]))
     s = pb.Slice.from_coefficients([[2, 3, 1], [1, -1, 4]], [x, y])
-    s.add_to(sys)
+    sys.add(s)
     assert sys.num_functions() == 2
 
     pt = _mpvec(1, 1)
@@ -269,13 +269,13 @@ def test_slice_add_to_system_agrees_with_slice_eval():
     assert abs(complex(from_sys[1]) - complex(from_slice[1])) < 1e-12
 
 
-def test_add_to_rejects_variable_count_mismatch():
+def test_adding_a_slice_rejects_variable_count_mismatch():
     x, y, z = pb.Variable('x'), pb.Variable('y'), pb.Variable('z')
     s = Slice.random_complex(pb.VariableGroup([x, y, z]), 1)   # three variables
     sys = pb.System()
     sys.add_variable_group(pb.VariableGroup([x, y]))           # two variables
     with pytest.raises(RuntimeError):
-        s.add_to(sys)
+        sys.add(s)
 
 
 def test_add_slices_as_products_is_the_regen_bridge():
@@ -383,7 +383,7 @@ def test_witness_system_preserves_patch_on_a_projective_system():
 
 def test_witness_system_homogenizes_an_affine_slice_for_a_homogenized_system():
     # Adding a slice to an already-homogenized system folds the slice's constant onto the
-    # homogenizing variable (Slice.add_to is homogenization-aware), so witness_system stays
+    # homogenizing variable (adding a slice is homogenization-aware), so witness_system stays
     # consistent even when the witness set's system was homogenized and patched.
     x, y = pb.Variable('x'), pb.Variable('y')
     vg = pb.VariableGroup([x, y])
@@ -399,7 +399,7 @@ def test_witness_system_homogenizes_an_affine_slice_for_a_homogenized_system():
     s = pb.Slice.from_coefficients([[2, 3, 1]], [x, y])   # an affine slice over the 2 natural vars
     w = WitnessSetMultiplePrecision([], s, sys)
 
-    wsys = w.witness_system()        # clone + add_to: the slice's constant folds onto the hom var
+    wsys = w.witness_system()        # clone + add: the slice's constant folds onto the hom var
     assert wsys.is_patched()         # the system's patch carried through
     assert wsys.is_homogeneous()     # the appended slice form is homogeneous too -- it was folded
     assert wsys.eval(_mpvec(1, 1, 1)) is not None

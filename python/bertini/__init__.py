@@ -99,7 +99,8 @@ I = symbolics.Complex(0, 1)                     # imaginary unit -- no dedicated
 
 # the everyday classes, hoisted to the top level for tab-completion.  They still live in their
 # submodules (nag_algorithm.*, tracking.*); this just spares users the deep path.
-from .nag_algorithm import ZeroDimSolver, HomotopySolver, SolutionPathCollector, Slice, StartSystemType
+from .nag_algorithm import (ZeroDimSolver, HomotopySolver, SolutionPathCollector, Slice, SliceParameter,
+                            StartSystemType)
 from ._event_log import EventLog
 from .tracking import (AMPTracker, DoublePrecisionTracker, MultiplePrecisionTracker,
                        SuccessCode, Predictor)
@@ -217,7 +218,7 @@ __all__ = ['solve','save','load','annotate','solutions_of','provenance','recordi
            'tracking','endgame','logging','symbolics','parse','multiprec','random','parallel',
            'operators',
            # everyday classes hoisted to the top level
-           'ZeroDimSolver','HomotopySolver','SolutionPathCollector','Slice','EventLog',
+           'ZeroDimSolver','HomotopySolver','SolutionPathCollector','Slice','SliceParameter','EventLog',
            'AMPTracker','DoublePrecisionTracker','MultiplePrecisionTracker',
            # enums at the root
            'SuccessCode','Predictor','MonomialOrder','StartSystemType',

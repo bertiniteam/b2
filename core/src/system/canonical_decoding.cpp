@@ -167,6 +167,15 @@ namespace {
         return mds;
     }
 
+    // A structured block's name: `name `, then a netstring, or '-' for none.
+    std::string ReadBlockName(DecodingCursor& cur)
+    {
+        cur.Expect(" name ");
+        if (cur.TryConsume('-'))
+            return std::string();
+        return cur.ReadNetstring();
+    }
+
     // The path variable slot: a netstring name, or '-' for none.
     System::Var ReadOptionalVariable(DecodingCursor& cur)
     {
@@ -355,18 +364,28 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
         }
         else if (kind == "linforms")
         {
+            auto name = ReadBlockName(cur);
+            cur.Expect(" param ");
+            auto const is_parameter = cur.ReadUnsigned();
             cur.Expect(' ');
             auto const num_vars = cur.ReadUnsigned();
             cur.Expect(' ');
             auto const homogenized = cur.ReadUnsigned();
             cur.Expect(' ');
+            if (cur.ReadWord() != "coefficients")
+                cur.Fail("a slice parameter is written without its coefficients: this is the encoding of a "
+                         "family, which says what its members share and is not a system");
+            cur.Expect(' ');
             auto coefficients = ReadComplexMatrix(cur);
             cur.Expect(")\n");
-            blocks_.emplace_back(blocks::LinearFormsBlock(static_cast<size_t>(num_vars),
-                                                          std::move(coefficients), homogenized == 1));
+            blocks::LinearFormsBlock block(static_cast<size_t>(num_vars), std::move(coefficients), homogenized == 1);
+            block.Name(std::move(name));
+            block.IsParameter(is_parameter == 1);
+            blocks_.emplace_back(std::move(block));
         }
         else if (kind == "prodlin")
         {
+            auto name = ReadBlockName(cur);
             cur.Expect(' ');
             auto const num_vars = cur.ReadUnsigned();
             cur.Expect(' ');
@@ -382,10 +401,13 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
             // the encoding does not say whether the block was homogenized; its width does
             bool const homogenized = !factors.empty()
                 && static_cast<unsigned long long>(factors.front().cols()) == num_vars;
-            blocks_.emplace_back(blocks::ProductsOfLinearsBlock(static_cast<size_t>(num_vars), std::move(factors), homogenized));
+            blocks::ProductsOfLinearsBlock block(static_cast<size_t>(num_vars), std::move(factors), homogenized);
+            block.Name(std::move(name));
+            blocks_.emplace_back(std::move(block));
         }
         else if (kind == "randomization")
         {
+            auto name = ReadBlockName(cur);
             cur.Expect(" homogenized=");
             auto const homogenized = cur.ReadUnsigned();
             cur.Expect(" groups=");
@@ -415,10 +437,12 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
                                                      static_cast<size_t>(num_groups));
             if (homogenized == 1)
                 block.RestoreHomogenization(std::move(hom_vars));
+            block.Name(std::move(name));
             blocks_.emplace_back(std::move(block));
         }
         else if (kind == "blend")
         {
+            auto name = ReadBlockName(cur);
             cur.Expect(" pathvar ");
             auto path_variable = ReadOptionalVariable(cur);
             cur.Expect(" coefficients ");
@@ -443,8 +467,9 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
                 operands.push_back(std::move(operand));
             }
             cur.Expect(")\n");
-            blocks_.emplace_back(blocks::BlendBlock<System>(std::move(path_variable), std::move(coefficients),
-                                                            std::move(operands)));
+            blocks::BlendBlock<System> block(std::move(path_variable), std::move(coefficients), std::move(operands));
+            block.Name(std::move(name));
+            blocks_.emplace_back(std::move(block));
         }
         else
             cur.Fail("unknown block kind \"" + kind + "\"");

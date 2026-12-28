@@ -209,7 +209,17 @@ void System::EncodeCanonical(std::ostream& out, node::EncodingContext& ctx, bool
     }
     out << '\n';
 
-    // 4. blocks, in stored order, each with its exact payload
+    // 4. blocks, in stored order, each with its exact payload.  A structured block says its
+    // name first, `-` for none.  A linear-forms block then says whether its coefficients are a
+    // parameter; one that is writes, without the parameter values, its shape in their place.
+    auto emit_block_name = [&out](std::string const& name)
+    {
+        out << "name ";
+        if (name.empty())
+            out << '-';
+        else
+            EmitName(out, name);
+    };
     out << "blocks " << blocks_.size() << '\n';
     for (auto const& blk : blocks_)
     {
@@ -228,15 +238,26 @@ void System::EncodeCanonical(std::ostream& out, node::EncodingContext& ctx, bool
             }
             else if constexpr (std::is_same_v<BlockT, blocks::LinearFormsBlock>)
             {
-                out << "(block linforms " << b.NumVariables()
+                out << "(block linforms ";
+                emit_block_name(b.Name());
+                out << " param " << (b.IsParameter() ? 1 : 0)
+                    << ' ' << b.NumVariables()
                     << ' ' << (b.IsHomogenized() ? 1 : 0) << ' ';
-                EmitComplexMatrix(out, b.Coefficients());
+                if (b.IsParameter() && !with_parameter_values)
+                    out << "shape " << b.Coefficients().rows() << ' ' << b.Coefficients().cols();
+                else
+                {
+                    out << "coefficients ";
+                    EmitComplexMatrix(out, b.Coefficients());
+                }
                 out << ")\n";
             }
             else if constexpr (std::is_same_v<BlockT, blocks::ProductsOfLinearsBlock>)
             {
                 auto const& factors = b.Factors();
-                out << "(block prodlin " << b.NumVariables() << ' ' << factors.size();
+                out << "(block prodlin ";
+                emit_block_name(b.Name());
+                out << ' ' << b.NumVariables() << ' ' << factors.size();
                 for (auto const& m : factors)
                 {
                     out << ' ';
@@ -246,7 +267,9 @@ void System::EncodeCanonical(std::ostream& out, node::EncodingContext& ctx, bool
             }
             else if constexpr (std::is_same_v<BlockT, blocks::RandomizationBlock<System>>)
             {
-                out << "(block randomization homogenized=" << (b.IsHomogenized() ? 1 : 0)
+                out << "(block randomization ";
+                emit_block_name(b.Name());
+                out << " homogenized=" << (b.IsHomogenized() ? 1 : 0)
                     << " groups=" << b.NumGroups() << " R=";
                 EmitComplexMatrix(out, b.RandomizationMatrix());
                 out << " target=";
@@ -266,7 +289,9 @@ void System::EncodeCanonical(std::ostream& out, node::EncodingContext& ctx, bool
             }
             else if constexpr (std::is_same_v<BlockT, blocks::BlendBlock<System>>)
             {
-                out << "(block blend pathvar ";
+                out << "(block blend ";
+                emit_block_name(b.Name());
+                out << " pathvar ";
                 if (b.PathVariable())
                     EmitName(out, b.PathVariable()->name());
                 else

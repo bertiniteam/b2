@@ -302,6 +302,7 @@ set(system_headers
     include/bertini2/system/patch.hpp
     include/bertini2/system/precon.hpp
     include/bertini2/system/slice.hpp
+    include/bertini2/system/slice_parameter.hpp
     include/bertini2/system/start_base.hpp
     include/bertini2/system/start_systems.hpp
     include/bertini2/system/straight_line_program.hpp
@@ -1052,6 +1053,7 @@ endif()
         test/system/homogenization_test.cpp
         test/system/patch_test.cpp
         test/system/slice_test.cpp
+        test/system/slice_parameters_test.cpp
         test/system/auxiliary_coordinates_test.cpp
         test/system/system_printing_test.cpp
         test/system/parameters_test.cpp

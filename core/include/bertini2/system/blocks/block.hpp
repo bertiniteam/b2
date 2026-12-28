@@ -33,7 +33,11 @@ point type T in {complex_dbl, complex_mp}:
     template<typename T> void JacobianInPlace(Eigen::Ref<Mat<T>> blk, Vec<T> const& vars, T const& t) const;
     template<typename T> void TimeDerivInPlace(Eigen::Ref<Vec<T>> seg, Vec<T> const& vars, T const& t) const;
 
-plus the non-templated metadata / precision surface:
+plus what kind of block it is, known at compile time:
+
+    static constexpr std::string_view kind = "linear-forms";   // for messages and printing
+
+and the non-templated metadata / precision surface:
 
     size_t  NumFunctions() const;          // rows this block contributes
     bool    DependsOnPathVariable() const; // false => TimeDerivInPlace writes zeros, and dH/dt can skip it
@@ -64,11 +68,16 @@ detection trait below + static_assert), not via a C++20 concept.
 **Interval types** (`complex_iv_mp`) are opt-in per block: a block that evaluates over them says
 so by specializing `EvaluatesOverIntervals`, and then its three entry points must also compile
 and enclose for an interval T.  The System never instantiates the entry points of a block that
-has not opted in; it throws instead, naming the block (`BlockName`).
+has not opted in; it throws instead, saying what kind of block it is (`B::kind`).
+
+**Names.**  A block's kind is not its name.  A structured block may be given a name
+(`OptionallyNamed`, which each of them derives from); the polynomial block, which holds the
+System's functions and is made by the System, has none.
 */
 
 #pragma once
 
+#include <string_view>
 #include <type_traits>
 #include <variant>
 
@@ -96,6 +105,7 @@ struct is_block : std::false_type {};
 
 template <typename B>
 struct is_block<B, std::void_t<
+    decltype(std::string_view(B::kind)),
     decltype(std::declval<const B&>().NumFunctions()),
     decltype(std::declval<const B&>().DependsOnPathVariable()),
     decltype(std::declval<const B&>().Precision()),
@@ -160,19 +170,6 @@ struct EvaluatesOverIntervals<ProductsOfLinearsBlock> : std::true_type {};
 /// \brief The blend block evaluates over intervals: it has no coefficients of its own, and its operands and its coefficient system are Systems.
 template <typename SystemT>
 struct EvaluatesOverIntervals<BlendBlock<SystemT>> : std::true_type {};
-
-/// \brief What to call a polynomial block in a message.
-inline char const* BlockName(PolynomialBlock const&) { return "polynomial"; }
-/// \brief What to call a products-of-linears block in a message.
-inline char const* BlockName(ProductsOfLinearsBlock const&) { return "products-of-linears"; }
-/// \brief What to call a linear-forms block in a message.
-inline char const* BlockName(LinearFormsBlock const&) { return "linear-forms"; }
-/// \brief What to call a blend block in a message.
-template <typename SystemT>
-char const* BlockName(BlendBlock<SystemT> const&) { return "blend"; }
-/// \brief What to call a randomization block in a message.
-template <typename SystemT>
-char const* BlockName(RandomizationBlock<SystemT> const&) { return "randomization"; }
 
 } // namespace blocks
 

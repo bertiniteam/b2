@@ -49,6 +49,7 @@ plus per-type working copies, with Precision() recasting the mpfr copy.  bertini
 
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <tuple>
 
 #include "bertini2/num_traits.hpp"
@@ -57,6 +58,7 @@ plus per-type working copies, with Precision() recasting the mpfr copy.  bertini
 #include "bertini2/interval_mp.hpp"
 #include "bertini2/interval_dbl.hpp"
 #include "bertini2/system/blocks/describe.hpp"
+#include "bertini2/system/blocks/optionally_named.hpp"
 
 namespace bertini {
 namespace blocks {
@@ -66,10 +68,17 @@ namespace blocks {
 
 Value-in / value-out: evaluation takes the variable vector and writes into a caller-
 provided segment, so the block is self-contained and unit-testable without a System.
+
+**As a parameter.**  A block marked `IsParameter` has coefficients that are a parameter of the
+System it is in: `System::Specialize` gives it another slice's, through `SetCoefficients`, and the
+System's parameterized digest holds its shape and not its numbers.
 */
-class LinearFormsBlock
+class LinearFormsBlock : public OptionallyNamed
 {
 public:
+    /// \brief What kind of block this is, for messages and printing.
+    static constexpr std::string_view kind = "linear-forms";
+
     LinearFormsBlock() : num_vars_(0), precision_(DefaultPrecision()) {}
 
     /**
@@ -164,6 +173,42 @@ public:
     Mat<complex_mp> const& Coefficients() const { return coefficients_highest_precision_; }
     /// Whether Homogenize has folded the constant column onto a homogenizing variable.
     bool IsHomogenized() const { return homogeneous_; }
+
+    /// \brief Whether the block's coefficients are a parameter of the System it is in.
+    /// \return Whether they are.
+    bool IsParameter() const { return is_parameter_; }
+
+    /// \brief Say whether the block's coefficients are a parameter of the System it is in.
+    /// \param is_parameter Whether they are.
+    void IsParameter(bool is_parameter) { is_parameter_ = is_parameter; }
+
+    /**
+    \brief Replace the coefficients, keeping the block's shape, its homogenization state and
+    its working precision.
+
+    The working copies are derived again from the new master, never from the old copies.
+
+    \param coefficients The new master matrix, as `Coefficients()` returns it: the same number
+           of rows and columns.
+    \throws InvalidArgument if the shape differs.
+    */
+    void SetCoefficients(Mat<complex_mp> const& coefficients)
+    {
+        auto const& M = coefficients_highest_precision_;
+        if (coefficients.rows() != M.rows() || coefficients.cols() != M.cols())
+            throw InvalidArgument("LinearFormsBlock::SetCoefficients: the block's coefficients are "
+                + std::to_string(M.rows()) + " by " + std::to_string(M.cols()) + ", and the new ones are "
+                + std::to_string(coefficients.rows()) + " by " + std::to_string(coefficients.cols()));
+        coefficients_highest_precision_ = coefficients;
+        BuildWorking();
+        if (precision_ > DoublePrecision())
+        {
+            auto& wm = std::get<Mat<complex_mp>>(coefficients_working_);
+            for (Eigen::Index r = 0; r < wm.rows(); ++r)
+                for (Eigen::Index c = 0; c < wm.cols(); ++c)
+                    wm(r, c).precision(precision_);
+        }
+    }
 
     /// Human-facing description: each form prints as the placeholder 'f_k = c.[x, y, 1]' (structure
     /// stays legible) followed by its actual coefficient row in a 'c =' legend below -- short (4
@@ -404,6 +449,7 @@ private:
 
     size_t num_vars_;
     bool homogeneous_ = false; ///< false: augmented affine (M*[x;1]); true: post-Homogenize (M*x)
+    bool is_parameter_ = false; ///< whether the coefficients are a parameter of the System the block is in
     Mat<complex_mp> coefficients_highest_precision_; ///< master: rows = functions, cols = num_vars (homogeneous) or num_vars+1 (affine)
     mutable std::tuple<Mat<complex_dbl>, Mat<complex_mp>, Mat<complex_iv_mp>, Mat<complex_iv_dbl>> coefficients_working_;  ///< the working copies: double, multiprecision (the master rounded to the working precision), multiprecision interval (the master exactly), double interval (the master enclosed, rounded outward)
     mutable unsigned precision_;
@@ -413,6 +459,8 @@ private:
     template <typename Archive>
     void serialize(Archive& ar, const unsigned /*version*/)
     {
+        ar & name_;
+        ar & is_parameter_;
         ar & num_vars_;
         ar & homogeneous_;
         ar & precision_;

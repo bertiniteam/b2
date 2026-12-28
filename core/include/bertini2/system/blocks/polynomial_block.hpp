@@ -38,6 +38,7 @@ variable, functions, and derivatives this block owns (see SLPCompiler::Compile).
 
 #pragma once
 
+#include <string_view>
 #include <vector>
 #include <memory>
 #include <stdexcept>
@@ -62,6 +63,9 @@ namespace blocks {
 class PolynomialBlock
 {
 public:
+    /// \brief What kind of block this is, for messages and printing.
+    static constexpr std::string_view kind = "polynomial";
+
     using NE  = std::shared_ptr<node::NamedExpression>;  ///< Shorthand for a shared pointer to a named expression.
     using Nd  = std::shared_ptr<node::Node>;  ///< Shorthand for a shared pointer to a generic node.
     using Var = std::shared_ptr<node::Variable>;  ///< Shorthand for a shared pointer to a variable node.

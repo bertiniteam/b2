@@ -29,6 +29,7 @@
 #include "system_export.hpp"
 #include "matrix_to_numpy.hpp"
 #include <bertini2/system/slice.hpp>   // for System::Slices() -> list of Slice
+#include <bertini2/system/slice_parameter.hpp>
 #include <bertini2/io/classic_writer.hpp>
 
 
@@ -48,10 +49,22 @@ namespace bertini{
         /// value each is to take.
         /// \param parameters A list of Variables.
         /// \param values A list of number nodes (Integer, Rational, Complex, Pi or E), one per parameter.
+        /// \param slice_parameters A list of SliceParameters.
+        /// \param slices A list of Slices, one per slice parameter.
         /// \return The values, as System::Specialize and System::SetParameterValues take them.
         /// \throws InvalidArgument if the lists differ in length.
-        inline ParameterValues ParameterValuesFromLists(boost::python::list const& parameters, boost::python::list const& values)
+        inline ParameterValues ParameterValuesFromLists(boost::python::list const& parameters, boost::python::list const& values,
+                                                        boost::python::list const& slice_parameters, boost::python::list const& slices)
         {
+            std::vector<SliceParameter> const the_slice_parameters{
+                boost::python::stl_input_iterator<SliceParameter>(slice_parameters),
+                boost::python::stl_input_iterator<SliceParameter>() };
+            std::vector<Slice> const the_slices{
+                boost::python::stl_input_iterator<Slice>(slices),
+                boost::python::stl_input_iterator<Slice>() };
+            if (the_slice_parameters.size() != the_slices.size())
+                throw InvalidArgument("parameter values: " + std::to_string(the_slice_parameters.size()) + " slice parameters and "
+                                      + std::to_string(the_slices.size()) + " slices");
             std::vector<std::shared_ptr<node::Variable>> const the_parameters{
                 boost::python::stl_input_iterator<std::shared_ptr<node::Variable>>(parameters),
                 boost::python::stl_input_iterator<std::shared_ptr<node::Variable>>() };
@@ -64,6 +77,8 @@ namespace bertini{
             ParameterValues result;
             for (size_t ii = 0; ii < the_parameters.size(); ++ii)
                 result.Set(the_parameters[ii], ExactNumber::FromNode(the_values[ii]));
+            for (size_t ii = 0; ii < the_slice_parameters.size(); ++ii)
+                result.Set(the_slice_parameters[ii], the_slices[ii]);
             return result;
         }
 
@@ -213,17 +228,38 @@ namespace bertini{
                 (arg("self"), arg("parameter")),
                 "The value of a parameter of the system, held exactly, as a number node.  Use parameter_values.")
             .def("_specialize",
-                +[](SystemBaseT const& self, boost::python::list const& parameters, boost::python::list const& values) {
-                    return self.Specialize(ParameterValuesFromLists(parameters, values));
+                +[](SystemBaseT const& self, boost::python::list const& parameters, boost::python::list const& values,
+                    boost::python::list const& slice_parameters, boost::python::list const& slices) {
+                    return self.Specialize(ParameterValuesFromLists(parameters, values, slice_parameters, slices));
                 },
-                (arg("self"), arg("parameters"), arg("values")),
-                "A copy of the system with the listed parameters given the listed values (two lists of one length).  Use specialize.")
+                (arg("self"), arg("parameters"), arg("values"), arg("slice_parameters"), arg("slices")),
+                "A copy of the system with the listed parameters given the listed values, and the listed slice parameters the listed slices (two pairs of lists, each pair of one length).  Use specialize.")
             .def("_set_parameter_values",
-                +[](SystemBaseT& self, boost::python::list const& parameters, boost::python::list const& values) {
-                    self.SetParameterValues(ParameterValuesFromLists(parameters, values));
+                +[](SystemBaseT& self, boost::python::list const& parameters, boost::python::list const& values,
+                    boost::python::list const& slice_parameters, boost::python::list const& slices) {
+                    self.SetParameterValues(ParameterValuesFromLists(parameters, values, slice_parameters, slices));
                 },
-                (arg("self"), arg("parameters"), arg("values")),
-                "Give the listed parameters the listed values, in place (two lists of one length).  Use set_parameter_values.")
+                (arg("self"), arg("parameters"), arg("values"), arg("slice_parameters"), arg("slices")),
+                "Give the listed parameters the listed values, and the listed slice parameters the listed slices, in place.  Use set_parameter_values.")
+            .def("_add_slice",
+                +[](SystemBaseT& self, Slice const& slice, std::string const& name, bool is_parameter) {
+                    self.AddSlice(slice, name, is_parameter);
+                },
+                (arg("self"), arg("slice"), arg("name"), arg("is_parameter")),
+                "Add a slice's linear forms to the system, with a name (the empty string for none), as a parameter or not.  Use add.")
+            .def("_slice_parameters",
+                +[](SystemBaseT const& self) {
+                    boost::python::list out;
+                    for (auto const& p : self.SliceParameters())
+                        out.append(p);
+                    return out;
+                },
+                (arg("self")),
+                "The slice parameters of the system, in the order they were added.  Use the parameters property.")
+            .def("_slice_parameter_value", &SystemBaseT::SliceParameterValue, (arg("self"), arg("parameter")),
+                "The slice a slice parameter of the system has now.  Use parameter_values.")
+            .def("has_block_named", &SystemBaseT::HasBlockNamed, (arg("self"), arg("name")),
+                "Whether one of the system's blocks was given this name.  A block has a name only when given one.")
 
             .def("set_variables", &SystemBaseT::template SetVariables<complex_dbl>, (arg("self"), arg("values")), "Set the values of the variables. Expects a vector of doubles")
             .def("set_variables", &SystemBaseT::template SetVariables<mpfr>, (arg("self"), arg("values")), "Set the values of the variables. Expects a vector of complex mpfr's")
@@ -236,19 +272,19 @@ namespace bertini{
             .def("set_variable_groups", &System::SetVariableGroups, (arg("self"), arg("groups")), "Replace the entire variable-group structure of the System with the given list of (affine) variable groups.  Clears existing groups but preserves the path variable.")
             .def("add_hom_variable_group", &SystemBaseT::AddHomVariableGroup, (arg("self"), arg("group")), "Add a projective or homogeneous variable group to the System")
             .def("add_linear_forms_block",
-                +[](SystemBaseT& self, std::size_t num_vars, bertini::Mat<mpfr> const& coefficients) {
-                    self.AddBlock(bertini::blocks::LinearFormsBlock(num_vars, coefficients));
+                +[](SystemBaseT& self, std::size_t num_vars, bertini::Mat<mpfr> const& coefficients, std::string const& name) {
+                    self.AddBlock(bertini::blocks::LinearFormsBlock(num_vars, coefficients), name);
                 },
-                (arg("self"), arg("num_vars"), arg("coefficients")),
+                (arg("self"), arg("num_vars"), arg("coefficients"), arg("name")=std::string()),
                 "Add a block of affine linear forms f(x) = M [x;1] to the System, evaluated as a single matrix-vector product rather than as scalar expressions.  coefficients is an complex_mp matrix with one row per function and num_vars+1 columns; the trailing column carries each form's constant term.")
             .def("add_products_of_linears_block",
-                +[](SystemBaseT& self, std::size_t num_vars, boost::python::list const& factors) {
+                +[](SystemBaseT& self, std::size_t num_vars, boost::python::list const& factors, std::string const& name) {
                     std::vector<bertini::Mat<mpfr>> v{
                         boost::python::stl_input_iterator<bertini::Mat<mpfr>>(factors),
                         boost::python::stl_input_iterator<bertini::Mat<mpfr>>() };
-                    self.AddBlock(bertini::blocks::ProductsOfLinearsBlock(num_vars, std::move(v)));
+                    self.AddBlock(bertini::blocks::ProductsOfLinearsBlock(num_vars, std::move(v)), name);
                 },
-                (arg("self"), arg("num_vars"), arg("factors")),
+                (arg("self"), arg("num_vars"), arg("factors"), arg("name")=std::string()),
                 "Add a block of products-of-linear-forms f_i(x) = prod_r ( c_{i,r} . [x;1] ) to the System, evaluated as matrix-multiplies-then-row-products rather than as scalar expressions.  factors is a list with one entry per function; entry i is an complex_mp matrix with one row per linear factor and num_vars+1 columns (the trailing column carries each factor's constant term).  Each function's degree is its number of factors.")
             .def("slices",
                 +[](SystemBaseT const& self) {

@@ -156,7 +156,7 @@ def test_jacobian_slice_block():
     S = pb.System()
     S.add_variable_group(pb.VariableGroup([x, y]))
     sl = pb.Slice.from_coefficients([[2, 1, -1]], [x, y])          # a slice is a linear-forms block
-    sl.add_to(S)
+    S.add(sl)
     J = S.jacobian()
     assert J.shape == (1, 2)
     _assert_symbolic_matches_numeric(S, x=0.4, y=2.1)

@@ -215,6 +215,16 @@ namespace bertini{
                     summary["kind"] = std::visit(BlockKindName{}, b);
                     summary["num_functions"] = static_cast<std::int64_t>(
                         std::visit([](auto const& blk) { return blk.NumFunctions(); }, b));
+                    // a block's name, when it was given one, and whether a slice is a parameter
+                    std::visit([&summary](auto const& blk) {
+                        using B = std::decay_t<decltype(blk)>;
+                        if constexpr (!std::is_same_v<B, blocks::PolynomialBlock>)
+                            if (blk.HasName())
+                                summary["name"] = blk.Name();
+                        if constexpr (std::is_same_v<B, blocks::LinearFormsBlock>)
+                            if (blk.IsParameter())
+                                summary["is_parameter"] = true;
+                    }, b);
                     block_summaries.push_back(summary);
                 }
                 parts["blocks"] = block_summaries;

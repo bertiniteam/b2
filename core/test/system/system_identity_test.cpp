@@ -719,6 +719,26 @@ BOOST_AUTO_TEST_CASE(a_loaded_slice_is_over_the_same_variables)
     BOOST_CHECK(loaded.Variables() == vars);      // shared_ptr equality per entry
 }
 
+// A circle with a slice added: plain, and as a parameter with a name.  They put a structured
+// block's encoding (its name, the parameter flag, its coefficients) under the fixture and the
+// registry, which the parsed recipes, all polynomial, do not reach.
+void AddSlicedRecipes(std::map<std::string, System>& recipes)
+{
+    const bertini::ScopedDefaultPrecision precision_of_the_coefficients(30);
+    bertini::VariableGroup const variables{bertini::node::Variable::Make("x"), bertini::node::Variable::Make("y")};
+    bertini::Mat<bertini::complex_mp> coefficients(1, 3);
+    coefficients << bertini::complex_mp(2, -1), bertini::complex_mp(-3, 5), bertini::complex_mp(7, 4);
+    auto const slice = bertini::Slice::FromCoefficients(variables, coefficients);
+
+    auto plain = Parse("function f; variable_group x,y; f = x^2 + y^2 - 1;");
+    plain.AddSlice(slice);
+    recipes.emplace("circle_slice", std::move(plain));
+
+    auto with_parameter = Parse("function f; variable_group x,y; f = x^2 + y^2 - 1;");
+    with_parameter.AddSliceAsParameter(slice, "L");
+    recipes.emplace("circle_slice_parameter", std::move(with_parameter));
+}
+
 // ---- the golden fixture: cross-session digest stability ----
 
 BOOST_AUTO_TEST_CASE(golden_digests_match_committed_fixture)
@@ -737,6 +757,7 @@ BOOST_AUTO_TEST_CASE(golden_digests_match_committed_fixture)
         homogenized.Homogenize();   // deterministic: no random coefficients involved
         recipes.emplace("circle_line_homogenized", std::move(homogenized));
     }
+    AddSlicedRecipes(recipes);
 
     auto const fixture_path =
         std::filesystem::path(__FILE__).parent_path() / ".." / "data" / "system_digest_fixture.txt";
@@ -792,6 +813,7 @@ BOOST_AUTO_TEST_CASE(encoding_version_is_bumped_when_the_encoding_changes)
         homogenized.Homogenize();
         recipes.emplace("circle_line_homogenized", std::move(homogenized));
     }
+    AddSlicedRecipes(recipes);
 
     std::string current_version;
     std::string all;

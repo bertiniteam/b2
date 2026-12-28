@@ -57,6 +57,7 @@ follow-up (block-operand Clone semantics).
 
 #pragma once
 
+#include <string_view>
 #include <vector>
 #include <memory>
 #include <cassert>
@@ -70,15 +71,19 @@ follow-up (block-operand Clone semantics).
 #include "bertini2/function_tree.hpp"
 #include "bertini2/function_tree/reintern.hpp"
 #include "bertini2/system/blocks/describe.hpp"
+#include "bertini2/system/blocks/optionally_named.hpp"
 
 namespace bertini {
 namespace blocks {
 
 /// \brief A block forming the blend (coupling homotopy) H = sum_i c_i(t) * operand_i of several systems.
 template <typename SystemT>
-class BlendBlock
+class BlendBlock : public OptionallyNamed
 {
 public:
+    /// \brief What kind of block this is, for messages and printing.
+    static constexpr std::string_view kind = "blend";
+
     using Nd = std::shared_ptr<node::Node>;  ///< Shorthand for a shared pointer to a generic node.
     using Var = std::shared_ptr<node::Variable>;  ///< Shorthand for a shared pointer to a variable node.
     using OperandPtr = std::shared_ptr<const SystemT>;  ///< Shorthand for a shared pointer to a (const) operand system.
@@ -112,7 +117,8 @@ public:
     // no mutable state.
     /// \brief Memory-isolating copy constructor (deep-copies each operand system; ADR-0027).
     BlendBlock(BlendBlock const& other)
-        : path_variable_(other.path_variable_),
+        : OptionallyNamed(other),
+          path_variable_(other.path_variable_),
           coefficients_(other.coefficients_),
           derivative_coefficients_(other.derivative_coefficients_),
           precision_(other.precision_)
@@ -128,6 +134,7 @@ public:
     {
         if (this != &other)
         {
+            OptionallyNamed::operator=(other);
             path_variable_ = other.path_variable_;
             coefficients_ = other.coefficients_;
             derivative_coefficients_ = other.derivative_coefficients_;
@@ -447,6 +454,7 @@ private:
     template <typename Archive>
     void save(Archive& ar, const unsigned /*version*/) const
     {
+        ar & name_;
         ar & precision_;
         ar & path_variable_;
         ar & coefficients_;
@@ -461,6 +469,7 @@ private:
     template <typename Archive>
     void load(Archive& ar, const unsigned /*version*/)
     {
+        ar & name_;
         ar & precision_;
         ar & path_variable_;
         ar & coefficients_;

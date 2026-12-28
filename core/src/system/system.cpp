@@ -30,6 +30,7 @@
 
 #include <algorithm>
 #include <sstream>
+#include <utility>
 
 template<typename NumT> using Vec = bertini::Vec<NumT>;
 template<typename NumT> using Mat = bertini::Mat<NumT>;
@@ -779,6 +780,28 @@ namespace bertini
 
 
     namespace {
+        /// The name a block has; empty for the polynomial block, which has none.
+        std::string NameOf(Block const& block)
+        {
+            return std::visit([](auto const& b) -> std::string {
+                using B = std::decay_t<decltype(b)>;
+                if constexpr (std::is_same_v<B, blocks::PolynomialBlock>)
+                    return std::string();
+                else
+                    return b.Name();
+            }, block);
+        }
+
+        /// A slice parameter in words, for a message.
+        std::string DescribeForAMessage(SliceParameter const& parameter)
+        {
+            return parameter.HasName() ? "the slice parameter '" + parameter.Name() + "'"
+                                       : "the slice parameter at place " + std::to_string(parameter.Place());
+        }
+    }
+
+
+    namespace {
         /// Refuse to give a variable a second role in a system.
         void RefuseASecondRole(std::string const& role, System::Var const& v, std::string const& operation)
         {
@@ -792,8 +815,11 @@ namespace bertini
     {
         ThrowIfSealed("AddVariableGroup");
         for (auto const& var : v)
+        {
             if (var && ParameterIndex(var) != parameters_.size())
                 RefuseASecondRole("it is a parameter", var, "AddVariableGroup");
+            RefuseAVariableNamedAsABlock(var, "AddVariableGroup");
+        }
         variable_groups_.push_back(v);
         InvalidateDifferentiation();
         have_ordering_ = false;
@@ -831,8 +857,11 @@ namespace bertini
     {
         ThrowIfSealed("AddHomVariableGroup");
         for (auto const& var : v)
+        {
             if (var && ParameterIndex(var) != parameters_.size())
                 RefuseASecondRole("it is a parameter", var, "AddHomVariableGroup");
+            RefuseAVariableNamedAsABlock(var, "AddHomVariableGroup");
+        }
         hom_variable_groups_.push_back(v);
         InvalidateDifferentiation();
         have_ordering_ = false;
@@ -849,6 +878,7 @@ namespace bertini
         ThrowIfSealed("AddUngroupedVariable");
         if (v && ParameterIndex(v) != parameters_.size())
             RefuseASecondRole("it is a parameter", v, "AddUngroupedVariable");
+        RefuseAVariableNamedAsABlock(v, "AddUngroupedVariable");
         ungrouped_variables_.push_back(v);
         InvalidateDifferentiation();
         have_ordering_ = false;
@@ -863,8 +893,11 @@ namespace bertini
     {
         ThrowIfSealed("AddUngroupedVariables");
         for (auto const& var : v)
+        {
             if (var && ParameterIndex(var) != parameters_.size())
                 RefuseASecondRole("it is a parameter", var, "AddUngroupedVariables");
+            RefuseAVariableNamedAsABlock(var, "AddUngroupedVariables");
+        }
         ungrouped_variables_.insert( ungrouped_variables_.end(), v.begin(), v.end() );
         InvalidateDifferentiation();
         have_ordering_ = false;
@@ -891,6 +924,7 @@ namespace bertini
             if (!p)
                 throw InvalidArgument("AddParameters: a parameter is null");
             RefuseASecondRole(RoleOf(p), p, "AddParameters");
+            RefuseAVariableNamedAsABlock(p, "AddParameters");
             for (size_t jj = 0; jj < ii; ++jj)
                 if (parameters[jj] == p)
                     throw InvalidArgument("AddParameters: the variable '" + p->name() + "' is given twice");
@@ -914,6 +948,26 @@ namespace bertini
             if (ParameterIndex(entry.first) == parameters_.size())
                 throw InvalidArgument("SetParameterValues: '" + entry.first->name() + "' is not a parameter of this system");
 
+        // each slice as this system would hold it, checked against the parameter it is for
+        std::vector<Mat<complex_mp>> slice_coefficients;
+        for (auto const& entry : values.SliceEntries())
+        {
+            auto const* block = SliceParameterBlock(entry.first);
+            if (!block)
+                throw InvalidArgument("SetParameterValues: " + DescribeForAMessage(entry.first)
+                                      + " is not a slice parameter of this system");
+            auto const& slice = entry.second;
+            if (slice.Dimension() != block->NumFunctions())
+                throw InvalidArgument("SetParameterValues: " + DescribeForAMessage(entry.first) + " takes a slice of "
+                                      + std::to_string(block->NumFunctions()) + " linear forms, and was given one of "
+                                      + std::to_string(slice.Dimension()));
+            if (slice.Variables() != VariablesOfASlice())
+                throw InvalidArgument("SetParameterValues: " + DescribeForAMessage(entry.first)
+                                      + " takes a slice of this system's variables, in their order, and was "
+                                        "given a slice of other variables");
+            slice_coefficients.push_back(BlockOfASlice(slice, "SetParameterValues").Coefficients());
+        }
+
         for (auto const& entry : values.Entries())
         {
             auto const index = ParameterIndex(entry.first);
@@ -924,6 +978,8 @@ namespace bertini
                 --num_parameters_without_a_value_;
             }
         }
+        for (size_t ii = 0; ii < values.SliceEntries().size(); ++ii)
+            SliceParameterBlock(values.SliceEntries()[ii].first)->SetCoefficients(slice_coefficients[ii]);
         PushParameterValuesToPolyBlock();
     }
 
@@ -949,6 +1005,221 @@ namespace bertini
         System specialized(*this);   // an unsealed copy: it shares the compiled program
         specialized.SetParameterValues(values);
         return specialized;
+    }
+
+
+    ////////////////////
+    //
+    //  Blocks with names, and slices
+    //
+    //////////////////////
+
+    bool System::HasBlockNamed(std::string const& name) const
+    {
+        if (name.empty())
+            return false;
+        for (auto const& block : blocks_)
+            if (NameOf(block) == name)
+                return true;
+        return false;
+    }
+
+
+    void System::RefuseABlockNameInUse(std::string const& name, std::string const& operation) const
+    {
+        if (name.empty())
+            return;
+        if (HasBlockNamed(name))
+            throw InvalidArgument(operation + ": this system already has a block named '" + name
+                                  + "'; give this one another name, or none");
+        auto refuse_if_named = [&](VariableGroup const& group, char const* role)
+        {
+            for (auto const& v : group)
+                if (v && v->name() == name)
+                    throw InvalidArgument(operation + ": '" + name + "' is the name of " + role
+                                          + " of this system, so a block cannot have it");
+        };
+        for (auto const& group : variable_groups_)
+            refuse_if_named(group, "a variable");
+        for (auto const& group : hom_variable_groups_)
+            refuse_if_named(group, "a variable");
+        refuse_if_named(ungrouped_variables_, "a variable");
+        refuse_if_named(homogenizing_variables_, "a homogenizing variable");
+        refuse_if_named(parameters_, "a parameter");
+        if (have_path_variable_ && path_variable_ && path_variable_->name() == name)
+            throw InvalidArgument(operation + ": '" + name + "' is the name of the path variable of this "
+                                  "system, so a block cannot have it");
+    }
+
+
+    void System::RefuseAVariableNamedAsABlock(Var const& v, std::string const& operation) const
+    {
+        if (v && HasBlockNamed(v->name()))
+            throw InvalidArgument(operation + ": this system has a block named '" + v->name()
+                                  + "', so a variable of it cannot have that name");
+    }
+
+
+    void System::AddBlock(Block b)
+    {
+        ThrowIfSealed("AddBlock");
+        RefuseABlockNameInUse(NameOf(b), "AddBlock");
+        blocks_.push_back(std::move(b));
+    }
+
+
+    void System::AddBlock(Block b, std::string const& name)
+    {
+        ThrowIfSealed("AddBlock");
+        std::visit([&name](auto& block) {
+            using B = std::decay_t<decltype(block)>;
+            if constexpr (std::is_same_v<B, blocks::PolynomialBlock>)
+            {
+                if (!name.empty())
+                    throw InvalidArgument("AddBlock: the polynomial block holds the system's functions and has no name");
+            }
+            else
+                block.Name(name);
+        }, b);
+        AddBlock(std::move(b));
+    }
+
+
+    VariableGroup System::VariablesOfASlice() const
+    {
+        if (NumHomVariables() == 0)
+            return Variables();
+        // A homogenized system: a slice is written over the variables before the homogenizing
+        // one was added.  A linear-forms block folds its constants onto one homogenizing variable.
+        if (NumVariableGroups() != 1)
+            throw NotSupported("a slice of a homogenized system with multiple affine variable groups is not yet supported");
+        return VariableGroups()[0];
+    }
+
+
+    blocks::LinearFormsBlock System::BlockOfASlice(Slice const& slice, std::string const& operation) const
+    {
+        // If the system has been homogenized (it has minted homogenizing variables), a freshly
+        // added block is NOT homogenized by the system, so the slice's constant terms are folded
+        // onto the homogenizing variable here, exactly as System::Homogenize did to the system's
+        // other blocks.  Otherwise (an affine system, or a born-projective system whose
+        // homogeneous variable group carries no separate homogenizing variable) the slice is
+        // taken as authored.
+        if (NumHomVariables() == 0)
+        {
+            // The block's columns are indexed by the system's variable ordering; if the counts
+            // disagree the matrix-vector product is meaningless.
+            if (slice.NumVariables() != NumVariables())
+                throw InvalidArgument(operation + ": a slice on " + std::to_string(slice.NumVariables())
+                                      + " variables does not fit a system on " + std::to_string(NumVariables())
+                                      + " variables; build the slice over the system's variables");
+            return slice.AsLinearFormsBlock();
+        }
+
+        if (NumVariableGroups() != 1)
+            throw NotSupported(operation + ": a slice of a homogenized system with multiple affine "
+                               "variable groups is not yet supported");
+        if (slice.NumVariables() != NumNaturalVariables())
+            throw InvalidArgument(operation + ": a slice on " + std::to_string(slice.NumVariables())
+                                  + " variables does not fit a homogenized system on "
+                                  + std::to_string(NumNaturalVariables()) + " natural variables; build the slice "
+                                    "over the system's (affine) variables before it was homogenized");
+
+        blocks::LinearFormsBlock homogenized_block = slice.AsLinearFormsBlock();
+        homogenized_block.Homogenize(VariableGroups()[0], HomogenizingVariables()[0]);
+        return homogenized_block;
+    }
+
+
+    void System::AddSlice(Slice const& slice, std::string const& name, bool is_parameter)
+    {
+        ThrowIfSealed("AddSlice");
+        auto block = BlockOfASlice(slice, "AddSlice");
+        block.Name(name);
+        block.IsParameter(is_parameter);
+        AddBlock(std::move(block));
+    }
+
+    void System::AddSlice(Slice const& slice) { AddSlice(slice, std::string(), false); }
+
+    void System::AddSlice(Slice const& slice, std::string const& name) { AddSlice(slice, name, false); }
+
+    void System::AddSliceAsParameter(Slice const& slice) { AddSlice(slice, std::string(), true); }
+
+    void System::AddSliceAsParameter(Slice const& slice, std::string const& name) { AddSlice(slice, name, true); }
+
+
+    size_t System::NumSliceParameters() const
+    {
+        size_t count = 0;
+        for (auto const& block : blocks_)
+            if (auto const* linear = std::get_if<blocks::LinearFormsBlock>(&block))
+                count += linear->IsParameter() ? 1 : 0;
+        return count;
+    }
+
+
+    std::vector<SliceParameter> System::SliceParameters() const
+    {
+        std::vector<SliceParameter> parameters;
+        for (auto const& block : blocks_)
+            if (auto const* linear = std::get_if<blocks::LinearFormsBlock>(&block))
+                if (linear->IsParameter())
+                    parameters.emplace_back(linear->Name(), parameters.size(),
+                                            static_cast<unsigned>(linear->NumFunctions()), VariablesOfASlice());
+        return parameters;
+    }
+
+
+    SliceParameter System::SliceParameterNamed(std::string const& name) const
+    {
+        for (auto const& parameter : SliceParameters())
+            if (parameter.HasName() && parameter.Name() == name)
+                return parameter;
+        throw InvalidArgument("SliceParameterNamed: this system has no slice parameter named '" + name + "'");
+    }
+
+
+    blocks::LinearFormsBlock const* System::SliceParameterBlock(SliceParameter const& parameter) const
+    {
+        size_t place = 0;
+        for (auto const& block : blocks_)
+            if (auto const* linear = std::get_if<blocks::LinearFormsBlock>(&block))
+                if (linear->IsParameter())
+                {
+                    bool const is_this_one = (parameter.HasName() || linear->HasName())
+                                                 ? parameter.Name() == linear->Name()
+                                                 : parameter.Place() == place;
+                    if (is_this_one)
+                        return linear;
+                    ++place;
+                }
+        return nullptr;
+    }
+
+
+    blocks::LinearFormsBlock* System::SliceParameterBlock(SliceParameter const& parameter)
+    {
+        return const_cast<blocks::LinearFormsBlock*>(std::as_const(*this).SliceParameterBlock(parameter));
+    }
+
+
+    Slice System::SliceParameterValue(SliceParameter const& parameter) const
+    {
+        auto const* block = SliceParameterBlock(parameter);
+        if (!block)
+            throw InvalidArgument("SliceParameterValue: " + DescribeForAMessage(parameter)
+                                  + " is not a slice parameter of this system");
+        auto const& M = block->Coefficients();
+        if (!block->IsHomogenized())
+            return Slice::FromCoefficients(VariablesOfASlice(), M, /*homogeneous=*/false);
+
+        // The block folded the constant terms onto the homogenizing variable, whose column is the
+        // first: put them back as the trailing column of a slice of the user's variables.
+        Mat<complex_mp> augmented(M.rows(), M.cols());
+        augmented.leftCols(M.cols() - 1) = M.rightCols(M.cols() - 1);
+        augmented.col(M.cols() - 1) = M.col(0);
+        return Slice::FromCoefficients(VariablesOfASlice(), augmented, /*homogeneous=*/false);
     }
 
 
@@ -1922,7 +2193,24 @@ namespace bertini
         try { vars = VariableOrdering(); } catch (...) { /* unordered/malformed: print without var names */ }
         size_t row = 0;
         for (auto const& blk : blocks_)
-            std::visit([&](auto const& b){ b.Describe(out, row, vars, verbose); }, blk);
+            std::visit([&](auto const& b){
+                // a block that was given a name, or is a parameter, says so above its rows
+                using B = std::decay_t<decltype(b)>;
+                if constexpr (!std::is_same_v<B, blocks::PolynomialBlock>)
+                {
+                    bool is_parameter = false;
+                    if constexpr (std::is_same_v<B, blocks::LinearFormsBlock>)
+                        is_parameter = b.IsParameter();
+                    if (b.HasName() || is_parameter)
+                    {
+                        out << "  ";
+                        if (b.HasName())
+                            out << b.Name() << ", ";
+                        out << "a " << B::kind << " block" << (is_parameter ? " that is a parameter" : "") << ":\n";
+                    }
+                }
+                b.Describe(out, row, vars, verbose);
+            }, blk);
 
         // --- named subexpressions: the functions above print these by name; show each one's value
         // here.  They are not stored separately --- they are discovered (Find) in the function trees

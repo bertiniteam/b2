@@ -65,18 +65,52 @@ def _as_function_node(e, index=None):
     )
 
 
+def _block_name(name):
+    """A block's name as the native adds take it: the empty string for none."""
+    if name is None:
+        return ''
+    if not isinstance(name, str) or not name:
+        raise TypeError("a block's name is a non-empty string; leave name out for a block with no name")
+    return name
+
+
 def add_function(self, expression):
-    """Add a single expression as a function to the system.
+    """Add a single expression as a function to the system.  Returns the system.
 
     A thin guard over the native ``add_function`` that turns the common mistakes into a clear
     message -- most usefully, passing a SymPy expression instead of a bertini node (convert with
-    :func:`bertini.sympy_bridge.from_sympy` first).  Returns whatever the native call returns.
+    :func:`bertini.sympy_bridge.from_sympy` first).
     """
-    return _native['add_function'](self, _as_function_node(expression))
+    _native['add_function'](self, _as_function_node(expression))
+    return self
+
+
+def add_path_variable(self, path_variable):
+    """Give a variable the path-variable role in this system.  Returns the system.
+
+    Parameters
+    ----------
+    path_variable : Variable
+        The variable the system's functions use as the path variable.
+    """
+    _native['add_path_variable'](self, path_variable)
+    return self
+
+
+def add_hom_variable_group(self, group):
+    """Add a projective (homogeneous) variable group to the system.  Returns the system.
+
+    Parameters
+    ----------
+    group : VariableGroup
+        The variables of the projective space, its homogeneous coordinates.
+    """
+    _native['add_hom_variable_group'](self, group)
+    return self
 
 
 def add_functions(self, expressions):
-    """Add a vector/array of expressions as individual functions; returns the count added.
+    """Add a vector/array of expressions as individual functions.  Returns the system.
 
     ``expressions`` may be a numpy object array, a (possibly nested) list, or a single
     expression node::
@@ -88,14 +122,15 @@ def add_functions(self, expressions):
     flat = np.array(expressions, dtype=object).reshape(-1)
     for i in range(flat.size):
         _native['add_function'](self, _as_function_node(flat[i], i))
-    return int(flat.size)
+    return self
 
 
-def add_linear_forms(self, coefficients):
+def add_linear_forms(self, coefficients, *, name=None):
     """Add an affine-linear-forms block f(x) = M [x;1] (one LinearFormsBlock).
 
     ``coefficients`` is an (m x num_vars+1) array/list of EXACT values -- one row per function,
-    the trailing column being each form's constant term.  Python floats are refused.  Returns self.
+    the trailing column being each form's constant term.  Python floats are refused.  ``name``
+    names the block; a block has a name only when given one.  Returns self.
     """
     rows = [list(r) for r in coefficients]
     if not rows:
@@ -107,16 +142,17 @@ def add_linear_forms(self, coefficients):
             raise ValueError("coefficient matrix is ragged (rows of differing length)")
         for j, entry in enumerate(row):
             M[i, j] = _exact_to_mpfr(entry)
-    self.add_linear_forms_block(ncol - 1, M)
+    self.add_linear_forms_block(ncol - 1, M, _block_name(name))
     return self
 
 
-def add_linear(self, A, x, b=None):
+def add_linear(self, A, x, b=None, *, name=None):
     """Add the linear conditions ``A @ x + b == 0`` as one LinearFormsBlock.
 
     ``A`` is an exact (m x n) coefficient matrix; ``x`` a length-n vector of the system's variables
     (each already in a variable group); ``b`` an optional length-m exact constant vector (default
-    zero).  Coefficients must be exact.  Returns self.  Homogenization-aware.
+    zero).  Coefficients must be exact.  ``name`` names the block; a block has a name only when
+    given one.  Returns self.  Homogenization-aware.
     """
     rows = [list(r) for r in A]
     if not rows:
@@ -140,26 +176,27 @@ def add_linear(self, A, x, b=None):
         if len(rows[i]) != n:
             raise ValueError("A is ragged (rows of differing length)")
         for j in range(n):
-            name = xs[j].name
-            if name not in col_of:
+            variable_name = xs[j].name
+            if variable_name not in col_of:
                 raise ValueError(
-                    f"variable {name!r} is not in the system's variable ordering; "
+                    f"variable {variable_name!r} is not in the system's variable ordering; "
                     "add its variable group before calling add_linear"
                 )
-            M[i, col_of[name]] = _exact_to_mpfr(rows[i][j])
+            M[i, col_of[variable_name]] = _exact_to_mpfr(rows[i][j])
         if b is not None:
             M[i, num_vars] = _exact_to_mpfr(b[i])
 
-    self.add_linear_forms_block(num_vars, M)
+    self.add_linear_forms_block(num_vars, M, _block_name(name))
     return self
 
 
-def add_products_of_linears(self, factors):
+def add_products_of_linears(self, factors, *, name=None):
     """Add a products-of-linear-forms block: f_i(x) = prod_r ( c_{i,r} . [x;1] ).
 
     ``factors`` is a list with one entry per function; entry i is an exact (k_i x num_vars+1)
     matrix (one row per linear factor, trailing column the factor's constant).  A product of k
-    factors is one function of degree k.  Coefficients must be exact.  Returns self.
+    factors is one function of degree k.  Coefficients must be exact.  ``name`` names the block;
+    a block has a name only when given one.  Returns self.
     """
     mats = []
     ncol = None
@@ -179,7 +216,7 @@ def add_products_of_linears(self, factors):
         mats.append(M)
     if ncol is None:
         raise ValueError("factors must contain at least one function")
-    self.add_products_of_linears_block(ncol - 1, mats)
+    self.add_products_of_linears_block(ncol - 1, mats, _block_name(name))
     return self
 
 
@@ -217,14 +254,15 @@ def randomize(self, matrix=None, *, codimension=None):
     return _native['randomize'](self, M)
 
 
-def add_slices_as_products(self, slices):
+def add_slices_as_products(self, slices, *, name=None):
     """Add one products-of-linears function per slice (the regeneration bridge).
 
     Each :class:`Slice` becomes a single function that is the product of its linear forms.  Slice
-    coefficient columns must follow the system's variable ordering.  Returns self.
+    coefficient columns must follow the system's variable ordering.  ``name`` names the block.
+    Returns self.
     """
     factors = [np.asarray(s.coefficients()) for s in slices]
-    return add_products_of_linears(self, factors)
+    return add_products_of_linears(self, factors, name=name)
 
 
 def add_variable_group(self, *variables):
@@ -296,7 +334,11 @@ def install(System):
     _native['randomize'] = System.randomize
     _native['add_variable_group'] = System.add_variable_group
     _native['add_function'] = System.add_function
+    _native['add_path_variable'] = System.add_path_variable
+    _native['add_hom_variable_group'] = System.add_hom_variable_group
     System.add_function = add_function
+    System.add_path_variable = add_path_variable
+    System.add_hom_variable_group = add_hom_variable_group
     System.add_functions = add_functions
     System.add_variable_group = add_variable_group
     System.clone = clone

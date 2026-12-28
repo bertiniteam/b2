@@ -204,7 +204,7 @@ BOOST_AUTO_TEST_CASE(precision_roundtrip)
 
 
 // A slice added to a System evaluates identically through the System.
-BOOST_AUTO_TEST_CASE(add_to_system_agrees_with_slice_eval)
+BOOST_AUTO_TEST_CASE(a_slice_added_to_a_system_agrees_with_slice_eval)
 {
     DefaultPrecision(30);
     Var x = Variable::Make("x"), y = Variable::Make("y");
@@ -217,7 +217,7 @@ BOOST_AUTO_TEST_CASE(add_to_system_agrees_with_slice_eval)
 
     System sys;
     sys.AddVariableGroup(vars);
-    s.AddTo(sys);
+    sys.AddSlice(s);
 
     BOOST_CHECK_EQUAL(sys.NumNaturalFunctions(), 2u);
 
@@ -230,7 +230,7 @@ BOOST_AUTO_TEST_CASE(add_to_system_agrees_with_slice_eval)
 }
 
 
-BOOST_AUTO_TEST_CASE(add_to_homogenized_system_folds_constant_onto_hom_var)
+BOOST_AUTO_TEST_CASE(a_slice_added_to_a_homogenized_system_folds_its_constant_onto_the_hom_var)
 {
     DefaultPrecision(30);
     Var x = Variable::Make("x"), y = Variable::Make("y");
@@ -248,7 +248,7 @@ BOOST_AUTO_TEST_CASE(add_to_homogenized_system_folds_constant_onto_hom_var)
     // folds its constant onto the homogenizing variable, so the added form is homogeneous degree 1.
     Mat<complex_mp> M(1,3); M << complex_mp(2), complex_mp(3), complex_mp(1); // 2x + 3y + 1
     auto s = Slice::FromCoefficients(vars, M);
-    s.AddTo(sys);
+    sys.AddSlice(s);
 
     BOOST_CHECK_EQUAL(sys.NumNaturalFunctions(), 2u);
     BOOST_CHECK(sys.IsHomogeneous());   // the whole system, slice form included, is homogeneous
@@ -261,7 +261,7 @@ BOOST_AUTO_TEST_CASE(add_to_homogenized_system_folds_constant_onto_hom_var)
 }
 
 
-BOOST_AUTO_TEST_CASE(add_to_system_rejects_variable_count_mismatch)
+BOOST_AUTO_TEST_CASE(adding_a_slice_rejects_variable_count_mismatch)
 {
     Var x = Variable::Make("x"), y = Variable::Make("y"), z = Variable::Make("z");
 
@@ -271,7 +271,7 @@ BOOST_AUTO_TEST_CASE(add_to_system_rejects_variable_count_mismatch)
     System sys;
     sys.AddVariableGroup(VariableGroup{x,y});
 
-    BOOST_CHECK_THROW(s.AddTo(sys), std::runtime_error);
+    BOOST_CHECK_THROW(sys.AddSlice(s), std::runtime_error);
 }
 
 
