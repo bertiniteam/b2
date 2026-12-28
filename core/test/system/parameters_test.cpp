@@ -506,6 +506,31 @@ BOOST_AUTO_TEST_CASE(two_members_are_different_systems_of_one_parameterized_syst
     BOOST_CHECK_EQUAL(family.system.ParameterizedSystemDigest().Hex(), family.system.ContentDigest().Hex());
 }
 
+BOOST_AUTO_TEST_CASE(members_of_one_family_say_so_and_a_system_from_another_family_does_not)
+{
+    const bertini::ScopedDefaultPrecision precision_for_this_test(30);
+    Family family;
+    auto const member = family.system.Specialize(ParameterValues{{family.a, mpq_rational(3, 4)}, {family.b, mpq_rational(-5, 2)}});
+    auto const sibling = member.Specialize(ParameterValues{{family.b, mpq_rational(7, 3)}});
+    auto const partial = family.system.Specialize(ParameterValues{{family.a, mpq_rational(1, 9)}});
+
+    BOOST_CHECK(member.IsSameFamily(sibling));
+    BOOST_CHECK(sibling.IsSameFamily(member));
+    BOOST_CHECK(member.IsSameFamily(family.system));
+    BOOST_CHECK(family.system.IsSameFamily(partial));
+    BOOST_CHECK(member.IsSameFamily(member));
+
+    // the same functions with one more: another family
+    System other(family.system);
+    other.AddFunction(family.x - family.y*family.a);
+    BOOST_CHECK(!member.IsSameFamily(other));
+
+    // the numbers written in: no parameters at all, so not this family
+    auto const written = family.WithNumbersWrittenIn(complex_mp("0.75", "0"), complex_mp("-2.5", "0"));
+    BOOST_CHECK(!member.IsSameFamily(written));
+    BOOST_CHECK(written.IsSameFamily(written));
+}
+
 BOOST_AUTO_TEST_CASE(a_system_without_parameters_has_one_digest)
 {
     const bertini::ScopedDefaultPrecision precision_for_this_test(30);

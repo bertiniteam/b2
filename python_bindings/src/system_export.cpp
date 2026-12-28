@@ -198,6 +198,8 @@ namespace bertini{
                 +[](SystemBaseT const& self){ return self.ParameterizedSystemDigest().Hex(); },
                 (arg("self")),
                 "The digest of the system with its parameters' values left out, as hex: the identity of the parameterized system (the family), whichever member this is.  Two members of one family have the same parameterized_system_digest and different content digests; for a system without parameters the two are equal.")
+            .def("is_same_family", &SystemBaseT::IsSameFamily, (arg("self"), arg("other")),
+                "Whether this system and another are members of one family: the same parameterized system, whatever values their parameters have, or have not, been given.  A family and each of its members are in the same family.  The answer comes from what the systems are: neither holds a reference to the other.")
             .def("_parameters",
                 +[](SystemBaseT const& self){ return self.Parameters(); },
                 (arg("self")),

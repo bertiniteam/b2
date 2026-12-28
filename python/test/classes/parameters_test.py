@@ -200,6 +200,14 @@ def test_two_members_are_different_systems_of_one_parameterized_system(family):
     assert first.parameterized_system_digest() == family.system.content_digest()
 
 
+def test_members_of_one_family_say_so(family):
+    member = family.system.specialize(a='3/4', b='-5/2')
+    sibling = member.specialize(b='7/3')
+    assert member.is_same_family(sibling)
+    assert member.is_same_family(family.system)
+    assert not member.is_same_family(family.with_numbers_written_in('3/4', '-5/2'))
+
+
 @pytest.mark.parametrize("copier", [copy.deepcopy, lambda s: pickle.loads(pickle.dumps(s)), lambda s: s.clone()])
 def test_a_copy_of_a_member_keeps_its_values(family, copier):
     member = family.system.specialize(a='3/7', b='-5/4')

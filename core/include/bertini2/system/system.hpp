@@ -1313,6 +1313,19 @@ namespace bertini {
         detail::Digest256 ParameterizedSystemDigest() const;
 
         /**
+        \brief Whether this system and another are members of one family: the same parameterized
+        system, whatever values their parameters have, or have not, been given.
+
+        A family and each of its members are in the same family.  Two systems without parameters
+        are in the same family exactly when they are the same system.  The answer comes from what
+        the systems are, not from how they were made: neither holds a reference to the other.
+
+        \param other The other system.
+        \return Whether the two have equal ParameterizedSystemDigest().
+        */
+        bool IsSameFamily(System const& other) const;
+
+        /**
         \brief In-process hash derived from ContentDigest() (its first 8 bytes).
 
         IsSame(other) implies equal Hash() by construction.

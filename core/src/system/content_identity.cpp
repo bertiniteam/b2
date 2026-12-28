@@ -354,6 +354,11 @@ detail::Digest256 System::ParameterizedSystemDigest() const
     return detail::Sha256(out.str());
 }
 
+bool System::IsSameFamily(System const& other) const
+{
+    return ParameterizedSystemDigest() == other.ParameterizedSystemDigest();
+}
+
 void System::Seal()
 {
     // idempotent; also re-memoizes a freshly-deserialized sealed system (the flag round-trips
