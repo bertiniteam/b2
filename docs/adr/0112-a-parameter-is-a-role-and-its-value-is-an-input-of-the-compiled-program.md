@@ -30,6 +30,8 @@ is a `Variable` that one system gives the path-variable role.
 immutable, shared `SLPProgram` and a per-copy `SLPMemory`.  A program's constants are part of its
 content, so a value written in as a constant makes every member a different program.
 
+Thanks to Irem Portakal for helpful conversations about variables, parameters, and roles.
+
 ## Decision
 
 **A parameter is a `Variable` with the parameter role in a `System`.**  `AddParameter(variable)`
