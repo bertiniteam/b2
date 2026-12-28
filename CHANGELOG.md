@@ -197,6 +197,7 @@ A major version, because code written for 4.0 can behave differently: recording 
 
 ### Fixed
 
+- `StraightLineProgram::Precision(n)` makes the program's constants at `n` digits whatever precision the thread has.  It made them at the thread's precision and then gave them `n`, so a program moved to 100 digits on a thread working at 30 held pi to 30.  An evaluation through a `System` sets the thread's precision to the point's first, so no solve was affected; a program evaluated on its own was.
 - `solve(communicator=comm)` lets go of Python's GIL before its first MPI call, duplicating the communicator, and takes it back after its last, freeing the duplicate.  A rank waiting there for a rank that never came held the GIL, so nothing in Python could run: a timer (pytest-timeout), a signal handler or another thread could not report the hang or end the process.  In CI the Python MPI job, whose tests stop after two minutes, waited out its hour.  That job now also stops a test with faulthandler, whose watchdog needs no GIL, and stops `mpirun` itself after five minutes.
 - A build with asserts on did not compile the adaptive tracker: a check asked the system for a precision it no longer has (ADR-0057).
 - A polynomial block reported, through `Precision()`, a precision it no longer worked at: only its straight-line program followed the point it was evaluated at.

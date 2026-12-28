@@ -80,6 +80,11 @@ namespace bertini{
             auto& cmem = memory_.Get<complex_mp>();
             auto& rmem = memory_.Get<real_mp>();
 
+            // An exact number is produced at the thread's precision, so the thread works at the new
+            // precision while the constants are made: produced at a lower one and then given the
+            // new precision, pi or a rational has only the lower one's digits.
+            const ScopedThreadPrecision precision_while_refilling(new_precision);
+
             // Refill the constants from the exact numbers (no node evaluation) into the bank their
             // NumType selects, then normalize every slot of both banks to the new precision.
             for (auto const& c : program_->constants_){
