@@ -97,6 +97,37 @@ namespace {
         return z;
     }
 
+    // An exact number, as ExactNumber::CanonicalText writes one: `int <n>`, `rat <real> <imaginary>`,
+    // `lit <digits> <real> <imaginary>`, `pi` or `e`.
+    ExactNumber ReadExactNumber(DecodingCursor& cur)
+    {
+        auto const kind = cur.ReadWord();
+        if (kind == "int")
+        {
+            cur.Expect(' ');
+            return ExactNumber(mpz_int(cur.ReadWord()));
+        }
+        if (kind == "rat")
+        {
+            cur.Expect(' ');
+            auto const real = cur.ReadWord();
+            cur.Expect(' ');
+            auto const imaginary = cur.ReadWord();
+            return ExactNumber(mpq_rational(real), mpq_rational(imaginary));
+        }
+        if (kind == "lit")
+        {
+            cur.Expect(' ');
+            return ExactNumber(ReadComplexEntry(cur));
+        }
+        if (kind == "pi")
+            return ExactNumber::Pi();
+        if (kind == "e")
+            return ExactNumber::E();
+        cur.Fail("expected an exact number: int, rat, lit, pi or e");
+        return ExactNumber();   // not reached: Fail throws
+    }
+
     // An exact matrix: `<rows>x<cols>` then the entries in row-major order.
     Mat<complex_mp> ReadComplexMatrix(DecodingCursor& cur)
     {
@@ -142,14 +173,6 @@ namespace {
         if (cur.TryConsume('-'))
             return nullptr;
         return node::Variable::Make(cur.ReadNetstring());
-    }
-
-    System::NE AsNamedExpression(std::shared_ptr<node::Node> const& n, DecodingCursor const& cur)
-    {
-        auto named = std::dynamic_pointer_cast<node::NamedExpression>(n);
-        if (!named)
-            cur.Fail("expected a named expression");
-        return named;
     }
 
 } // unnamed namespace
@@ -204,8 +227,10 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
     pre_homogenization_functions_.clear();
     path_variable_ = nullptr;
     have_path_variable_ = false;
-    implicit_parameters_.clear();
-    explicit_parameters_.clear();
+    parameters_.clear();
+    parameter_values_.clear();
+    parameter_has_value_.clear();
+    num_parameters_without_a_value_ = 0;
     blocks_.clear();
     patch_ = Patch();
     is_patched_ = false;
@@ -278,18 +303,31 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
     have_path_variable_ = static_cast<bool>(path_variable_);
     cur.Expect('\n');
 
-    // 3. parameters
-    cur.Expect("implicit ");
-    implicit_parameters_ = ReadVariableGroup(cur);
+    // 3. parameters, then their values (`-` for a parameter that has none)
+    cur.Expect("parameters ");
+    parameters_ = ReadVariableGroup(cur);
     cur.Expect('\n');
 
-    cur.Expect("explicit ");
+    cur.Expect("parametervalues ");
     {
         auto const n = cur.ReadUnsigned();
+        if (n != parameters_.size())
+            throw std::runtime_error("System::FromCanonicalEncoding: " + std::to_string(n)
+                + " parameter values for " + std::to_string(parameters_.size()) + " parameters");
         for (unsigned long long ii = 0; ii < n; ++ii)
         {
             cur.Expect(' ');
-            explicit_parameters_.push_back(AsNamedExpression(node::DecodeCanonical(cur, ctx), cur));
+            if (cur.TryConsume('-'))
+            {
+                parameter_values_.emplace_back();   // a placeholder; never read
+                parameter_has_value_.push_back(0);
+                ++num_parameters_without_a_value_;
+            }
+            else
+            {
+                parameter_values_.push_back(ReadExactNumber(cur));
+                parameter_has_value_.push_back(1);
+            }
         }
     }
     cur.Expect('\n');

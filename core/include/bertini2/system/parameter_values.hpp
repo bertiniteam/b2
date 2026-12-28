@@ -1,0 +1,135 @@
+//This file is part of Bertini 2.
+//
+//parameter_values.hpp is free software: you can redistribute it and/or modify
+//it under the terms of the GNU General Public License as published by
+//the Free Software Foundation, either version 3 of the License, or
+//(at your option) any later version.
+//
+//parameter_values.hpp is distributed in the hope that it will be useful,
+//but WITHOUT ANY WARRANTY; without even the implied warranty of
+//MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//GNU General Public License for more details.
+//
+//You should have received a copy of the GNU General Public License
+//along with parameter_values.hpp.  If not, see <http://www.gnu.org/licenses/>.
+//
+// Copyright(C) Bertini2 Development Team
+//
+// See <http://www.gnu.org/licenses/> for a copy of the license,
+// as well as COPYING.  Bertini2 is provided with permitted
+// additional terms in the b2/licenses/ directory.
+
+/**
+\file bertini2/system/parameter_values.hpp
+
+\brief Values for some or all of a system's parameters.
+*/
+
+#pragma once
+
+#include <initializer_list>
+#include <memory>
+#include <utility>
+#include <vector>
+
+#include "bertini2/mpfr_complex.hpp"
+#include "bertini2/common/error.hpp"
+#include "bertini2/function_tree.hpp"
+#include "bertini2/system/exact_number.hpp"
+
+namespace bertini {
+
+/**
+\brief Values for some or all of a system's parameters: what System::Specialize and
+System::SetParameterValues take.
+
+A parameter is a Variable that has the parameter role in a system.  This class says which number
+each of several parameters is to take.  It need not name every parameter of the system it is
+handed to: the ones it leaves out keep whatever they had.
+
+Each value is an ExactNumber: an integer or a rational, exact at every precision, or a
+multiprecision number, kept as the binary number it is at the precision it arrives with.
+
+\code
+ParameterValues values;
+values.Set(a, mpq_rational(1, 3)).Set(b, complex_mp("0.37", "-1.21"));
+System member = family.Specialize(values);
+\endcode
+*/
+class ParameterValues
+{
+public:
+    using Var = std::shared_ptr<node::Variable>;  ///< Shorthand for a shared pointer to a variable node.
+
+    /// \brief Construct with no values.
+    ParameterValues() = default;
+
+    /// \brief Construct from parameter-value pairs.
+    /// \param values The pairs, as `{{a, value_of_a}, {b, value_of_b}}`.
+    /// \throws InvalidArgument if a parameter is null.
+    ParameterValues(std::initializer_list<std::pair<Var, ExactNumber>> values)
+    {
+        for (auto const& v : values)
+            Set(v.first, v.second);
+    }
+
+    /**
+    \brief Give a parameter a value.  A parameter given a value twice keeps the second.
+
+    \param parameter The parameter.
+    \param value Its value, held exactly.  An integer, a rational or a multiprecision number
+           converts to one.
+    \return This object, so calls chain.
+    \throws InvalidArgument if the parameter is null.
+    */
+    ParameterValues& Set(Var const& parameter, ExactNumber const& value)
+    {
+        if (!parameter)
+            throw InvalidArgument("ParameterValues::Set: the parameter is null");
+        for (auto& entry : values_)
+            if (entry.first == parameter)
+            {
+                entry.second = value;
+                return *this;
+            }
+        values_.emplace_back(parameter, value);
+        return *this;
+    }
+
+    /// \brief Whether a parameter has a value here.
+    /// \param parameter The parameter.
+    /// \return Whether Set was called for it.
+    bool HasValueOf(Var const& parameter) const
+    {
+        for (auto const& entry : values_)
+            if (entry.first == parameter)
+                return true;
+        return false;
+    }
+
+    /// \brief The value a parameter has here.
+    /// \param parameter The parameter.
+    /// \return Its value, held exactly.
+    /// \throws InvalidArgument if the parameter has no value here.
+    ExactNumber const& ValueOf(Var const& parameter) const
+    {
+        for (auto const& entry : values_)
+            if (entry.first == parameter)
+                return entry.second;
+        throw InvalidArgument("ParameterValues::ValueOf: no value was given for the parameter '"
+                              + (parameter ? parameter->name() : std::string("(null)")) + "'");
+    }
+
+    /// \brief How many parameters have a value here.
+    /// \return The number of distinct parameters Set was called for.
+    size_t NumValues() const { return values_.size(); }
+
+    /// \brief The parameters and their values, in the order they were first given.
+    /// \return The pairs.
+    std::vector<std::pair<Var, ExactNumber>> const& Entries() const { return values_; }
+
+private:
+    std::vector<std::pair<Var, ExactNumber>> values_;  ///< The parameters and their values, in the order first given.
+};
+
+} // namespace bertini

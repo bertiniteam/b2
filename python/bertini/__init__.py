@@ -129,6 +129,8 @@ from . import records
 # attach the friendly system-building methods and Slice.from_coefficients (was bertini.linalg.*)
 from . import _system_ops as _system_ops
 _system_ops.install(system.System)
+from . import _parameters as _parameters
+_parameters.install(system.System)
 from . import _slice_ops as _slice_ops
 _slice_ops.install(nag_algorithm.Slice)
 

@@ -132,7 +132,7 @@ namespace {
 } // unnamed namespace
 
 
-void System::EncodeCanonical(std::ostream& out, node::EncodingContext& ctx) const
+void System::EncodeCanonical(std::ostream& out, node::EncodingContext& ctx, bool with_parameter_values) const
 {
     // 1. format version + the session-global, identity-affecting canonicalization settings
     out << SystemEncodingVersion << " order=" << OrderName(node::CurrentMonomialOrder())
@@ -190,16 +190,22 @@ void System::EncodeCanonical(std::ostream& out, node::EncodingContext& ctx) cons
         out << '-';
     out << '\n';
 
-    // 3. parameters
-    out << "implicit ";
-    EmitVariableGroup(out, implicit_parameters_);
+    // 3. parameters, then their values: one entry per parameter, `-` for one that has none,
+    // and otherwise what ExactNumber::CanonicalText writes (`int`, `rat`, `lit`, `pi` or `e`).
+    // Without the values every entry is `-`, so a member's encoding without them is the
+    // encoding of its family before any value was given.
+    out << "parameters ";
+    EmitVariableGroup(out, parameters_);
     out << '\n';
 
-    out << "explicit " << explicit_parameters_.size();
-    for (auto const& p : explicit_parameters_)
+    out << "parametervalues " << parameters_.size();
+    for (size_t ii = 0; ii < parameters_.size(); ++ii)
     {
         out << ' ';
-        node::EncodeCanonical(p, out, ctx);
+        if (with_parameter_values && parameter_has_value_[ii])
+            out << parameter_values_[ii].CanonicalText();
+        else
+            out << '-';
     }
     out << '\n';
 
@@ -255,7 +261,7 @@ void System::EncodeCanonical(std::ostream& out, node::EncodingContext& ctx) cons
                     EmitName(out, v->name());
                 }
                 out << " operand=(\n";
-                b.Operand()->EncodeCanonical(out, ctx);  // recursion, same context
+                b.Operand()->EncodeCanonical(out, ctx, with_parameter_values);  // recursion, same context
                 out << "))\n";
             }
             else if constexpr (std::is_same_v<BlockT, blocks::BlendBlock<System>>)
@@ -275,7 +281,7 @@ void System::EncodeCanonical(std::ostream& out, node::EncodingContext& ctx) cons
                 for (auto const& op : b.Operands())
                 {
                     out << " (\n";
-                    op->EncodeCanonical(out, ctx);  // recursion, same context
+                    op->EncodeCanonical(out, ctx, with_parameter_values);  // recursion, same context
                     out << ')';
                 }
                 out << ")\n";
@@ -338,6 +344,14 @@ detail::Digest256 System::ContentDigest() const
     // across threads, and ContentDigest() must be safe to call concurrently.  Seal() (and the
     // load path, which re-seals single-threaded) are the only writers of sealed_digest_.
     return detail::Sha256(CanonicalEncodingText());
+}
+
+detail::Digest256 System::ParameterizedSystemDigest() const
+{
+    std::ostringstream out;
+    node::EncodingContext ctx;
+    EncodeCanonical(out, ctx, false);
+    return detail::Sha256(out.str());
 }
 
 void System::Seal()
@@ -439,10 +453,8 @@ void System::ReinternNodes(node::ReinternMemo& memo)
         reintern_group(g);
     reintern_group(homogenizing_variables_);
     reintern_variable(path_variable_);
-    reintern_group(implicit_parameters_);
+    reintern_group(parameters_);
 
-    for (auto& p : explicit_parameters_)
-        p = std::static_pointer_cast<node::NamedExpression>(node::Reintern(p, memo));
     for (auto& f : pre_homogenization_functions_)
         f = node::Reintern(f, memo);
 

@@ -273,8 +273,8 @@ BOOST_AUTO_TEST_CASE(every_structural_mutator_throws_when_sealed)
     BOOST_CHECK_THROW(sys.AddHomVariableGroup({w}), bertini::InvalidOperation);
     BOOST_CHECK_THROW(sys.AddUngroupedVariable(w), bertini::InvalidOperation);
     BOOST_CHECK_THROW(sys.AddUngroupedVariables({w}), bertini::InvalidOperation);
-    BOOST_CHECK_THROW(sys.AddImplicitParameter(w), bertini::InvalidOperation);
-    BOOST_CHECK_THROW(sys.AddImplicitParameters({w}), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys.AddParameter(w), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys.AddParameters({w}), bertini::InvalidOperation);
     BOOST_CHECK_THROW(sys.AddPathVariable(w), bertini::InvalidOperation);
     BOOST_CHECK_THROW(sys.Homogenize(), bertini::InvalidOperation);
     BOOST_CHECK_THROW(sys.AutoPatch(), bertini::InvalidOperation);

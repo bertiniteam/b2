@@ -1033,23 +1033,33 @@ BOOST_AUTO_TEST_CASE(a_function_declared_but_never_defined_says_which_one)
         });
 }
 
-BOOST_AUTO_TEST_CASE(a_constant_or_parameter_declared_but_never_defined_is_an_error_too)
+BOOST_AUTO_TEST_CASE(a_constant_declared_but_never_defined_is_an_error_too)
 {
-    // These already failed before b2#441 (they fail earlier, in the grammar), so this pins the
-    // behaviour rather than changing it: what matters is that neither reaches map::at.
+    // This already failed before b2#441 (it fails earlier, in the grammar), so this pins the
+    // behaviour rather than changing it: what matters is that it does not reach map::at.
     std::string const no_constant =
         "variable_group x;\n"
         "constant c;\n"
         "function f;\n"
         "f = x^2 - 1;\n";
-    std::string const no_parameter =
+
+    BOOST_CHECK_THROW(bertini::System{no_constant}, std::runtime_error);
+}
+
+BOOST_AUTO_TEST_CASE(a_parameter_declared_but_never_defined_is_a_parameter_of_the_system)
+{
+    // Bertini 1 writes a parameter homotopy's parameters this way: declared, with no defining
+    // line, their values coming from outside the input.
+    std::string const input =
         "variable_group x;\n"
         "parameter p;\n"
         "function f;\n"
-        "f = x^2 - 1;\n";
+        "f = x^2 - p;\n";
 
-    BOOST_CHECK_THROW(bertini::System{no_constant}, std::runtime_error);
-    BOOST_CHECK_THROW(bertini::System{no_parameter}, std::runtime_error);
+    bertini::System const system{input};
+    BOOST_REQUIRE_EQUAL(system.NumParameters(), 1u);
+    BOOST_CHECK_EQUAL(system.Parameters()[0]->name(), "p");
+    BOOST_CHECK(!system.HasEveryParameterValue());
 }
 
 BOOST_AUTO_TEST_CASE(declaring_two_path_variables_is_an_error)

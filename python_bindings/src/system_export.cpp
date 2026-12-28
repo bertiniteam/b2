@@ -44,6 +44,30 @@ namespace bertini{
         }; // re: StartSystemWrap
 
 
+        /// \brief Parameter values from two Python lists of one length: the parameters, and the
+        /// value each is to take.
+        /// \param parameters A list of Variables.
+        /// \param values A list of number nodes (Integer, Rational, Complex, Pi or E), one per parameter.
+        /// \return The values, as System::Specialize and System::SetParameterValues take them.
+        /// \throws InvalidArgument if the lists differ in length.
+        inline ParameterValues ParameterValuesFromLists(boost::python::list const& parameters, boost::python::list const& values)
+        {
+            std::vector<std::shared_ptr<node::Variable>> const the_parameters{
+                boost::python::stl_input_iterator<std::shared_ptr<node::Variable>>(parameters),
+                boost::python::stl_input_iterator<std::shared_ptr<node::Variable>>() };
+            std::vector<std::shared_ptr<node::Node>> const the_values{
+                boost::python::stl_input_iterator<std::shared_ptr<node::Node>>(values),
+                boost::python::stl_input_iterator<std::shared_ptr<node::Node>>() };
+            if (the_parameters.size() != the_values.size())
+                throw InvalidArgument("parameter values: " + std::to_string(the_parameters.size()) + " parameters and "
+                                      + std::to_string(the_values.size()) + " values");
+            ParameterValues result;
+            for (size_t ii = 0; ii < the_parameters.size(); ++ii)
+                result.Set(the_parameters[ii], ExactNumber::FromNode(the_values[ii]));
+            return result;
+        }
+
+
 
 
 
@@ -166,8 +190,38 @@ namespace bertini{
             .def("num_ungrouped_variables", &SystemBaseT::NumUngroupedVariables, (arg("self")),"The number of variables, not grouped into an affine or projective space")
             .def("num_hom_variable_groups", &SystemBaseT::NumHomVariableGroups, (arg("self")),"The number of homogeneous or projective variable groups.  The number of homogenizing variables should eventually equal this.")
             // .def("num_constants", &SystemBaseT::NumConstants,"Has no impact on anything.  The number of constants in the system.")
-            // .def("num_parameters", &SystemBaseT::NumParameters,"Has no impact on anything.  The number of 'parameters' in the system.")
-            // .def("num_implicit_parameters", &SystemBaseT::NumImplicitParameters,"Has no impact on anything.  The number of 'implicit parameters' in the system.") // commented out until implemented
+            .def("num_parameters", &SystemBaseT::NumParameters, (arg("self")),
+                "The number of parameters of the system: the variables that have the parameter role.  A parameter is not counted by num_variables.")
+            .def("has_every_parameter_value", &SystemBaseT::HasEveryParameterValue, (arg("self")),
+                "Whether every parameter of the system has a value.  A system without parameters answers yes.  A system for which this is false is a family that is not yet a member, and cannot be evaluated: give its parameters values with specialize.")
+            .def("parameterized_system_digest",
+                +[](SystemBaseT const& self){ return self.ParameterizedSystemDigest().Hex(); },
+                (arg("self")),
+                "The digest of the system with its parameters' values left out, as hex: the identity of the parameterized system (the family), whichever member this is.  Two members of one family have the same parameterized_system_digest and different content digests; for a system without parameters the two are equal.")
+            .def("_parameters",
+                +[](SystemBaseT const& self){ return self.Parameters(); },
+                (arg("self")),
+                "The parameters of the system, in the order they were added, as a VariableGroup.  Use the parameters property.")
+            .def("_add_parameters", &SystemBaseT::AddParameters, (arg("self"), arg("parameters")),
+                "Give the variables of a VariableGroup the parameter role.  Use add_parameter / add_parameters.")
+            .def("_has_parameter_value", &SystemBaseT::HasParameterValue, (arg("self"), arg("parameter")),
+                "Whether a parameter of the system has a value.  Use parameter_values.")
+            .def("_parameter_value",
+                +[](SystemBaseT const& self, std::shared_ptr<bertini::node::Variable> const& parameter){ return self.ParameterValue(parameter).AsNode(); },
+                (arg("self"), arg("parameter")),
+                "The value of a parameter of the system, held exactly, as a number node.  Use parameter_values.")
+            .def("_specialize",
+                +[](SystemBaseT const& self, boost::python::list const& parameters, boost::python::list const& values) {
+                    return self.Specialize(ParameterValuesFromLists(parameters, values));
+                },
+                (arg("self"), arg("parameters"), arg("values")),
+                "A copy of the system with the listed parameters given the listed values (two lists of one length).  Use specialize.")
+            .def("_set_parameter_values",
+                +[](SystemBaseT& self, boost::python::list const& parameters, boost::python::list const& values) {
+                    self.SetParameterValues(ParameterValuesFromLists(parameters, values));
+                },
+                (arg("self"), arg("parameters"), arg("values")),
+                "Give the listed parameters the listed values, in place (two lists of one length).  Use set_parameter_values.")
 
             .def("set_variables", &SystemBaseT::template SetVariables<complex_dbl>, (arg("self"), arg("values")), "Set the values of the variables. Expects a vector of doubles")
             .def("set_variables", &SystemBaseT::template SetVariables<mpfr>, (arg("self"), arg("values")), "Set the values of the variables. Expects a vector of complex mpfr's")
@@ -205,10 +259,6 @@ namespace bertini{
                 "The linear-form slices embedded in this system, one per linear-forms block (an empty list if none).  Lets you back out the slice structure of a system that was built from a slice -- the inverse of Slice.as_system().")
             // .def("add_ungrouped_variable", &SystemBaseT::AddUngroupedVariable,"Add an ungrouped variable to the system.  I honestly don't know why you'd do that.  This should be removed, and is a holdover from Bertini 1")
             // .def("add_ungrouped_variables", &SystemBaseT::AddUngroupedVariables,"Add some ungrouped variables to the system.  I honestly don't know why you'd do that.  This should be removed, and is a holdover from Bertini 1")
-            // .def("add_implicit_parameter", &SystemBaseT::AddImplicitParameter)
-            // .def("add_implicit_parameters", &SystemBaseT::AddImplicitParameters)
-            // .def("add_parameter", &SystemBaseT::AddParameter)
-            // .def("add_parameters", &SystemBaseT::AddParameters)
             // .def("add_subfunction", &SystemBaseT::AddSubfunction)
             // .def("add_subfunctions", &SystemBaseT::AddSubfunctions)
             .def("add_function", AddJustFn, (arg("self"), arg("f")), "Add a function (a bare expression) to the System")

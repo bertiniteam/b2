@@ -10,7 +10,7 @@
 > role is carried by **`NamedExpression`**, not a parallel `vector<string>` as written below;
 > and `Handle` does **not** survive (no remaining subclass once `Jacobian` was deleted).
 > **E1 DONE (2026-06-22, `f9ea0258`..`a5a17d3b`):** the SLP is split into an immutable, shareable
-> `SLPProgram` (instructions + exact node-free `ConstantRecipe`s + layout) and a per-thread
+> `SLPProgram` (instructions + exact node-free `ConstantRecipe`s, named `ExactConstant` since 5.0.0, + layout) and a per-thread
 > `SLPMemory` (registers + precision + freshness flags); the per-thread eval path writes **no**
 > shared node state (variables/path-value/precision are System-owned buffers + the SLP's own
 > Memory, all node-free); and `Clone(System)` is now a **Memory-isolating shallow copy** — it

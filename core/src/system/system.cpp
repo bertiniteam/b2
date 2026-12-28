@@ -69,8 +69,10 @@ namespace bertini
         swap(a.have_ordering_,b.have_ordering_);
         swap(a.variable_ordering_,b.variable_ordering_);
 
-        swap(a.implicit_parameters_,b.implicit_parameters_);
-        swap(a.explicit_parameters_,b.explicit_parameters_);
+        swap(a.parameters_,b.parameters_);
+        swap(a.parameter_values_,b.parameter_values_);
+        swap(a.parameter_has_value_,b.parameter_has_value_);
+        swap(a.num_parameters_without_a_value_,b.num_parameters_without_a_value_);
 
         // the polynomial path (functions / derivatives / SLP / eval+deriv method) lives in blocks_
         swap(a.blocks_,b.blocks_);
@@ -102,7 +104,10 @@ namespace bertini
         auxiliary_coordinates_ = other.auxiliary_coordinates_;
         have_path_variable_ = other.have_path_variable_;
         path_variable_ = other.path_variable_;
-        implicit_parameters_ = other.implicit_parameters_;
+        parameters_ = other.parameters_;
+        parameter_values_ = other.parameter_values_;
+        parameter_has_value_ = other.parameter_has_value_;
+        num_parameters_without_a_value_ = other.num_parameters_without_a_value_;
 
         patch_ = other.patch_;
         is_patched_ = other.is_patched_;
@@ -117,9 +122,6 @@ namespace bertini
 
         variable_ordering_ = other.variable_ordering_;
         have_ordering_ =  other.have_ordering_;
-
-
-        explicit_parameters_  = other .explicit_parameters_;
 
         // the polynomial path (functions / subfunctions / derivatives / SLP) lives in blocks_
         blocks_ = other.blocks_;
@@ -136,10 +138,6 @@ namespace bertini
         // functions_.resize(other.functions_.size());
         // for (unsigned ii = 0; ii < functions_.size(); ++ii)
         //  functions_[ii] = Function::Make(other.functions_[ii]->EntryNode());
-
-        // explicit_parameters_.resize(other.explicit_parameters_.size());
-        // for (unsigned ii = 0; ii < explicit_parameters_.size(); ++ii)
-        //  explicit_parameters_[ii] = Function::Make(other.explicit_parameters_[ii]->EntryNode());
     }
 
     // the assignment operator
@@ -309,12 +307,84 @@ namespace bertini
 
     size_t System::NumParameters() const
     {
-        return explicit_parameters_.size();
+        return parameters_.size();
     }
 
-    size_t System::NumImplicitParameters() const
+    VariableGroup const& System::Parameters() const
     {
-        return implicit_parameters_.size();
+        return parameters_;
+    }
+
+    bool System::HasEveryParameterValue() const
+    {
+        return num_parameters_without_a_value_ == 0;
+    }
+
+    size_t System::ParameterIndex(Var const& v) const
+    {
+        for (size_t ii = 0; ii < parameters_.size(); ++ii)
+            if (parameters_[ii] == v)
+                return ii;
+        return parameters_.size();
+    }
+
+    bool System::HasParameterValue(Var const& parameter) const
+    {
+        auto const index = ParameterIndex(parameter);
+        if (index == parameters_.size())
+            throw InvalidArgument("'" + (parameter ? parameter->name() : std::string("(null)"))
+                                  + "' is not a parameter of this system");
+        return parameter_has_value_[index] != 0;
+    }
+
+    ExactNumber const& System::ParameterValue(Var const& parameter) const
+    {
+        if (!HasParameterValue(parameter))
+            throw InvalidOperation("the parameter '" + parameter->name() + "' has no value; give it one with "
+                                   "Specialize or SetParameterValues");
+        return parameter_values_[ParameterIndex(parameter)];
+    }
+
+    void System::RequireEveryParameterValue() const
+    {
+        for (size_t ii = 0; ii < parameters_.size(); ++ii)
+            if (!parameter_has_value_[ii])
+                throw InvalidOperation("this system cannot be evaluated: its parameter '" + parameters_[ii]->name()
+                                       + "' has no value.  Give it one with Specialize or SetParameterValues");
+    }
+
+    void System::RequireEveryVariableHasARole() const
+    {
+        for (auto const& v : node::GatherVariables(PolyFunctions()))
+            if (RoleOf(v).empty())
+                throw InvalidOperation("the variable '" + v->name() + "' appears in a function of this system "
+                    "and has no role in it.  Put it in a variable group (AddVariableGroup), make it a parameter "
+                    "(AddParameter), or make it the path variable (AddPathVariable)");
+    }
+
+    std::string System::RoleOf(Var const& v) const
+    {
+        auto in = [&v](VariableGroup const& g) {
+            for (auto const& u : g)
+                if (u == v)
+                    return true;
+            return false;
+        };
+        for (auto const& g : variable_groups_)
+            if (in(g))
+                return "it is in a variable group";
+        for (auto const& g : hom_variable_groups_)
+            if (in(g))
+                return "it is in a homogeneous variable group";
+        if (in(ungrouped_variables_))
+            return "it is an ungrouped variable";
+        if (in(homogenizing_variables_))
+            return "it is a homogenizing variable";
+        if (have_path_variable_ && path_variable_ == v)
+            return "it is the path variable";
+        if (in(parameters_))
+            return "it is a parameter";
+        return {};
     }
 
 
@@ -332,7 +402,7 @@ namespace bertini
         // polynomial block, then let each block differentiate itself (the polynomial block
         // builds its derivatives + compiles its SLP; structured blocks are analytic no-ops).
         SyncPolyBlock();
-        for (auto const& blk : blocks_)
+        for (auto const& blk : BlocksOfTheWholeSystem())
             std::visit([](auto const& b){ b.Differentiate(); }, blk);
         is_differentiated_ = true;
     }
@@ -582,8 +652,9 @@ namespace bertini
         if (NumHomVariables()!=NumVariableGroups())
             return false;
 
+        auto const& blocks = BlocksOfTheWholeSystem();
         auto all_blocks_homogeneous = [&](VariableGroup const& tempvars) -> bool {
-            for (auto const& b : blocks_)
+            for (auto const& b : blocks)
                 if (!std::visit([&](auto const& blk){ return blk.IsHomogeneous(tempvars); }, b))
                     return false;
             return true;
@@ -654,8 +725,9 @@ namespace bertini
         if (have_homvars && NumHomVariables()!=NumVariableGroups())
             throw InvalidOperation("trying to check polynomiality on a partially-formed system.  mismatch between number of homogenizing variables, and number of variable groups");
 
+        auto const& blocks = BlocksOfTheWholeSystem();
         auto all_blocks_polynomial = [&](VariableGroup const& tempvars) -> bool {
-            for (auto const& b : blocks_)
+            for (auto const& b : blocks)
                 if (!std::visit([&](auto const& blk){ return blk.IsPolynomial(tempvars); }, b))
                     return false;
             return true;
@@ -706,9 +778,22 @@ namespace bertini
 
 
 
+    namespace {
+        /// Refuse to give a variable a second role in a system.
+        void RefuseASecondRole(std::string const& role, System::Var const& v, std::string const& operation)
+        {
+            if (!role.empty())
+                throw InvalidArgument(operation + ": the variable '" + v->name() + "' already has a role in this "
+                                      "system (" + role + "), and a variable has one role in a system");
+        }
+    }
+
     void System::AddVariableGroup(VariableGroup const& v)
     {
         ThrowIfSealed("AddVariableGroup");
+        for (auto const& var : v)
+            if (var && ParameterIndex(var) != parameters_.size())
+                RefuseASecondRole("it is a parameter", var, "AddVariableGroup");
         variable_groups_.push_back(v);
         InvalidateDifferentiation();
         have_ordering_ = false;
@@ -745,6 +830,9 @@ namespace bertini
     void System::AddHomVariableGroup(VariableGroup const& v)
     {
         ThrowIfSealed("AddHomVariableGroup");
+        for (auto const& var : v)
+            if (var && ParameterIndex(var) != parameters_.size())
+                RefuseASecondRole("it is a parameter", var, "AddHomVariableGroup");
         hom_variable_groups_.push_back(v);
         InvalidateDifferentiation();
         have_ordering_ = false;
@@ -759,6 +847,8 @@ namespace bertini
     void System::AddUngroupedVariable(Var const& v)
     {
         ThrowIfSealed("AddUngroupedVariable");
+        if (v && ParameterIndex(v) != parameters_.size())
+            RefuseASecondRole("it is a parameter", v, "AddUngroupedVariable");
         ungrouped_variables_.push_back(v);
         InvalidateDifferentiation();
         have_ordering_ = false;
@@ -772,6 +862,9 @@ namespace bertini
     void System::AddUngroupedVariables(VariableGroup const& v)
     {
         ThrowIfSealed("AddUngroupedVariables");
+        for (auto const& var : v)
+            if (var && ParameterIndex(var) != parameters_.size())
+                RefuseASecondRole("it is a parameter", var, "AddUngroupedVariables");
         ungrouped_variables_.insert( ungrouped_variables_.end(), v.begin(), v.end() );
         InvalidateDifferentiation();
         have_ordering_ = false;
@@ -782,36 +875,116 @@ namespace bertini
 
 
 
-    void System::AddImplicitParameter(Var const& v)
+    void System::AddParameter(Var const& parameter)
     {
-        ThrowIfSealed("AddImplicitParameter");
-        implicit_parameters_.push_back(v);
+        AddParameters(VariableGroup{parameter});
+    }
+
+
+    void System::AddParameters(VariableGroup const& parameters)
+    {
+        ThrowIfSealed("AddParameters");
+        // refuse the whole request before adding any of it
+        for (size_t ii = 0; ii < parameters.size(); ++ii)
+        {
+            auto const& p = parameters[ii];
+            if (!p)
+                throw InvalidArgument("AddParameters: a parameter is null");
+            RefuseASecondRole(RoleOf(p), p, "AddParameters");
+            for (size_t jj = 0; jj < ii; ++jj)
+                if (parameters[jj] == p)
+                    throw InvalidArgument("AddParameters: the variable '" + p->name() + "' is given twice");
+        }
+        for (auto const& p : parameters)
+        {
+            parameters_.push_back(p);
+            parameter_values_.emplace_back();   // a placeholder; never read
+            parameter_has_value_.push_back(0);
+            ++num_parameters_without_a_value_;
+        }
         InvalidateDifferentiation();
     }
 
 
-
-
-    void System::AddImplicitParameters(VariableGroup const& v)
+    void System::SetParameterValues(ParameterValues const& values)
     {
-        ThrowIfSealed("AddImplicitParameters");
-        implicit_parameters_.insert( implicit_parameters_.end(), v.begin(), v.end() );
-        InvalidateDifferentiation();
+        ThrowIfSealed("SetParameterValues");
+        // refuse the whole request before taking any of it
+        for (auto const& entry : values.Entries())
+            if (ParameterIndex(entry.first) == parameters_.size())
+                throw InvalidArgument("SetParameterValues: '" + entry.first->name() + "' is not a parameter of this system");
+
+        for (auto const& entry : values.Entries())
+        {
+            auto const index = ParameterIndex(entry.first);
+            parameter_values_[index] = entry.second;
+            if (!parameter_has_value_[index])
+            {
+                parameter_has_value_[index] = 1;
+                --num_parameters_without_a_value_;
+            }
+        }
+        PushParameterValuesToPolyBlock();
     }
 
 
-
-
-
-
-
-
-
-    void System::AddParameter(NE const& F)
+    void System::SetParameterValues(Vec<complex_mp> const& values)
     {
-        ThrowIfSealed("AddParameter");
-        explicit_parameters_.push_back(F);
-        InvalidateDifferentiation();
+        ThrowIfSealed("SetParameterValues");
+        if (values.size() != static_cast<Eigen::Index>(parameters_.size()))
+            throw InvalidArgument("SetParameterValues: " + std::to_string(values.size()) + " values given for "
+                                  + std::to_string(parameters_.size()) + " parameters");
+        for (size_t ii = 0; ii < parameters_.size(); ++ii)
+        {
+            parameter_values_[ii] = ExactNumber(values(static_cast<Eigen::Index>(ii)));
+            parameter_has_value_[ii] = 1;
+        }
+        num_parameters_without_a_value_ = 0;
+        PushParameterValuesToPolyBlock();
+    }
+
+
+    System System::Specialize(ParameterValues const& values) const
+    {
+        System specialized(*this);   // an unsealed copy: it shares the compiled program
+        specialized.SetParameterValues(values);
+        return specialized;
+    }
+
+
+    void System::AdoptParametersOf(System const& other, std::string const& operation)
+    {
+        ThrowIfSealed("AdoptParametersOf");
+        // refuse the whole request before taking any of it
+        for (size_t ii = 0; ii < other.parameters_.size(); ++ii)
+        {
+            auto const& p = other.parameters_[ii];
+            auto const index = ParameterIndex(p);
+            if (index == parameters_.size())
+                RefuseASecondRole(RoleOf(p), p, operation);
+            else if (parameter_has_value_[index] && other.parameter_has_value_[ii]
+                     && !parameter_values_[index].IsIdenticalTo(other.parameter_values_[ii]))
+                throw InvalidArgument(operation + ": the two systems give the parameter '" + p->name()
+                                      + "' two different values");
+        }
+
+        for (size_t ii = 0; ii < other.parameters_.size(); ++ii)
+        {
+            auto const& p = other.parameters_[ii];
+            if (ParameterIndex(p) == parameters_.size())
+                AddParameter(p);
+            if (other.parameter_has_value_[ii])
+            {
+                auto const index = ParameterIndex(p);
+                parameter_values_[index] = other.parameter_values_[ii];
+                if (!parameter_has_value_[index])
+                {
+                    parameter_has_value_[index] = 1;
+                    --num_parameters_without_a_value_;
+                }
+            }
+        }
+        PushParameterValuesToPolyBlock();
     }
 
 
@@ -870,7 +1043,7 @@ namespace bertini
         for (auto const& g : hom_variable_groups_)
             add_group(g);
         add_group(homogenizing_variables_);
-        add_group(implicit_parameters_);
+        add_group(parameters_);
         return names;
     }
 
@@ -886,6 +1059,8 @@ namespace bertini
             throw InvalidArgument("System::AddPathVariable: path-variable name \"" + v->name()
                 + "\" collides with an existing system variable.  Choose a different name "
                   "(see UniquePathVariableName).");
+        if (v && ParameterIndex(v) != parameters_.size())
+            RefuseASecondRole("it is a parameter", v, "AddPathVariable");
         path_variable_ = v;
         InvalidateDifferentiation();
         have_path_variable_ = true;
@@ -1145,8 +1320,13 @@ namespace bertini
 
     std::vector<int> System::Degrees() const
     {
+        // Degrees are in the variables: a parameter is a coefficient.  The count below takes every
+        // symbol a function mentions, so a system with parameters is asked about its variables.
+        if (!parameters_.empty())
+            return Degrees(Variables());
+
         std::vector<int> degs;
-        for (auto const& b : blocks_)
+        for (auto const& b : BlocksOfTheWholeSystem())
         {
             auto d = std::visit([](auto const& blk){ return blk.Degrees(); }, b);
             degs.insert(degs.end(), d.begin(), d.end());
@@ -1158,7 +1338,7 @@ namespace bertini
     std::vector<int> System::Degrees(VariableGroup const& vars) const
     {
         std::vector<int> degs;
-        for (auto const& b : blocks_)
+        for (auto const& b : BlocksOfTheWholeSystem())
         {
             auto d = std::visit([&](auto const& blk){ return blk.Degrees(vars); }, b);
             degs.insert(degs.end(), d.begin(), d.end());
@@ -1762,9 +1942,21 @@ namespace bertini
         // --- parameters / constants (only when present) ---
         if (NumParameters())
         {
-            out << "\n" << NumParameters() << " explicit parameters:\n";
-            for (const auto& p : explicit_parameters_)
-                out << "  " << p->name() << " = " << p->EntryNode() << "\n";
+            out << "\n" << NumParameters() << (NumParameters() == 1 ? " parameter:\n" : " parameters:\n");
+            for (size_t ii = 0; ii < parameters_.size(); ++ii)
+            {
+                out << "  " << parameters_[ii]->name();
+                if (parameter_has_value_[ii])
+                {
+                    auto const parts = parameter_values_[ii].DisplayParts();
+                    out << " = " << parts.first;
+                    if (parts.second != "0")
+                        out << " + (" << parts.second << ")*I";
+                }
+                else
+                    out << " (no value)";
+                out << "\n";
+            }
         }
         if (NumConstants())
         {
@@ -1988,6 +2180,9 @@ namespace bertini
         if (!this->IsPatched() && rhs.IsPatched())
             CopyPatches(rhs);
 
+        // the functions about to be added bring the parameters they mention
+        AdoptParametersOf(rhs, "System+=System");
+
         // the condition (this->IsPatched() && !rhs.IsPatched()) is ok.  nothing to do.
         // the condition (!this->IsPatched() && !rhs.IsPatched()) is ok.  nothing to do.
         // two patched systems with DIFFERENT patches were refused above.
@@ -2084,6 +2279,9 @@ namespace bertini
 
         if (sys2.IsPatched() && !sys1.IsPatched())
             sys1.CopyPatches(sys2); // give the unpatched result sys2's patch
+
+        // the functions about to be appended bring the parameters they mention
+        sys1.AdoptParametersOf(sys2, "Concatenate");
         // the other cases are automatically covered.  sys1 already patched, or neither patched.
 
         // Append sys2's functions to sys1, block by block.  We cannot just iterate
@@ -2377,14 +2575,6 @@ namespace bertini
                 // linear-forms and products-of-linears blocks have no path variable
             }, block);
 
-        // explicit parameters are functions of the path variable; substitution un-names an
-        // expression it changes, so the name is given back
-        for (auto& p : result.explicit_parameters_)
-        {
-            auto const substituted = p->Subs(substitution);
-            if (substituted != p)
-                p = node::NamedExpression::Make(substituted, p->name());
-        }
 
         result.path_variable_.reset();
         result.have_path_variable_ = false;

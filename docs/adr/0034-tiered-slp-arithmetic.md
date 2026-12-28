@@ -35,7 +35,7 @@ hit the same ceiling for even less of the work) is deferred.
 The SLP is the sole evaluator of polynomial systems (ADR-0027). It evaluates **everything in
 complex**: the register file is `tuple<vector<dbl_complex>, vector<mpfr_complex>>` — one bank per
 precision, both complex — and even an integer or rational coefficient is widened to a complex slot
-(`ConstantRecipe::Produce`) before any arithmetic touches it.
+(`ExactNumber::Produce`, then `ConstantRecipe::Produce`) before any arithmetic touches it.
 
 `mpfr_complex` arithmetic is the most expensive thing the library does: a complex multiply is ~4 real
 multiplies + 2 adds, each an arbitrary-precision mpfr operation. Yet polynomial systems are full of

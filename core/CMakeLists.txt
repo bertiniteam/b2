@@ -297,6 +297,8 @@ set(pool_headers
 )
 
 set(system_headers
+    include/bertini2/system/exact_number.hpp
+    include/bertini2/system/parameter_values.hpp
     include/bertini2/system/patch.hpp
     include/bertini2/system/precon.hpp
     include/bertini2/system/slice.hpp
@@ -418,6 +420,7 @@ set(system_source_files
     src/system/content_identity.cpp
     src/system/canonical_decoding.cpp
     src/system/straight_line_program.cpp
+    src/system/exact_number.cpp
     src/system/start/total_degree_linear_product.cpp
     src/system/start/total_degree_binomial.cpp
     src/system/start/mhom.cpp
@@ -1051,6 +1054,7 @@ endif()
         test/system/slice_test.cpp
         test/system/auxiliary_coordinates_test.cpp
         test/system/system_printing_test.cpp
+        test/system/parameters_test.cpp
     )
 
     b2_add_test_executable(test_start_systems LINK b2_test_class_globals SOURCES

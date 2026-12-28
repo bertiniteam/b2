@@ -51,7 +51,8 @@ the LAST `-` and the extension; the optional role label (givens carry `cli_input
   - **`systems/`** are JSON documents `{"schema", "digest", "system", "encoding"}`
     -- one `json.load` away.  The `system` value is the structured parts view:
     fields for `variable_groups`, `hom_variable_groups`, `homogenizing_variables`,
-    `path_variable`, `named_subexpressions`, `functions` (expression strings, cut off with
+    `path_variable`, `parameters` (each parameter's name with its value as `[real, imaginary]`
+    decimal strings, or `null` for one that has no value), `named_subexpressions`, `functions` (expression strings, cut off with
     ` ...` past 2000 characters), and `is_patched`/`num_patches`.  The `encoding` is the system's canonical form
     (`b2sysenc/<n>`): exact and complete (every block -- slices, randomization,
     blends -- patch, and gamma survives), and it is the *preimage* of

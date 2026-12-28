@@ -63,8 +63,13 @@ namespace bertini{
         No `INPUT`/`END;` wrapper -- WriteClassicInput adds that.  Functions are named `f0, f1, ...`
         positionally (Bertini 2 functions carry no user name after parsing).
 
+        A system's parameters are written as a `parameter` declaration with no defining line, which
+        parses back as the same parameters.
+
         \throws InvalidOperation if functions were added after the system was homogenized, so that
         its form in user coordinates is not known.  \see System::NaturalFunctionsInUserCoordinates.
+        \throws InvalidOperation if a parameter of the system has a value, which classic text
+        cannot say.
         */
         inline void EmitSystem(std::ostream& out, System const& sys)
         {
@@ -92,6 +97,20 @@ namespace bertini{
             // use it do not parse back and the file does not round-trip (b2#366)
             if (sys.HavePathVariable())
                 out << "pathvariable " << *sys.GetPathVariable() << ";\n";
+
+            // A parameter is declared and never defined, which is how Bertini 1 writes the
+            // parameters of a parameter homotopy, and how the parser reads one back.  Classic text
+            // has no place for a parameter's value, so a system some of whose parameters have
+            // values is not written: what would parse back is the family, not this member.
+            if (sys.NumParameters() > 0)
+            {
+                for (auto const& p : sys.Parameters())
+                    if (sys.HasParameterValue(p))
+                        throw InvalidOperation("classic text cannot say that the parameter '" + p->name()
+                            + "' has a value: it has no place for one.  Write the system as it was before "
+                              "its parameters were given values");
+                emit_group("parameter", sys.Parameters());
+            }
 
 
             // Named subexpressions are not stored separately; they are discovered inside the function

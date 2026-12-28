@@ -27,7 +27,7 @@
 
 The straight-line program is split (ADR-0027) into two collaborators:
 
-  * SLPProgram -- the immutable compiled program: the instruction tape, the constant recipe,
+  * SLPProgram -- the immutable compiled program: the instruction tape, the exact constants,
     and the memory layout.  Once compiled it never changes, so it is shareable read-only.
 
   * SLPMemory -- the per-thread mutable working state: the register file, the working precision,
@@ -48,6 +48,7 @@ the historical API unchanged.
 #include <memory>
 #include <tuple>
 
+#include "bertini2/system/exact_number.hpp"
 #include "bertini2/mpfr_complex.hpp"
 #include "bertini2/common/error.hpp"
 #include "bertini2/mpfr_extensions.hpp"
@@ -259,6 +260,7 @@ namespace bertini {
     struct SLPInputLocations{
         size_t Variables{0};  ///< Memory offset of the variable inputs.
         size_t Time{0};       ///< Memory offset of the path-variable (time) input.
+        size_t Parameters{0}; ///< Memory offset of the parameter inputs.
 
         friend class boost::serialization::access;
 
@@ -267,6 +269,7 @@ namespace bertini {
         void serialize(Archive& ar, const unsigned /*version*/) {
             ar & Variables;
             ar & Time;
+            ar & Parameters;
         }
         /// \endcond
     };
@@ -281,6 +284,7 @@ namespace bertini {
         size_t Variables{0};  ///< The number of variables in the system.
         size_t Jacobian{0};   ///< The number of Jacobian entries.
         size_t TimeDeriv{0};  ///< The number of time-derivative entries.
+        size_t Parameters{0}; ///< The number of parameters in the system.
 
         friend class boost::serialization::access;
 
@@ -291,6 +295,7 @@ namespace bertini {
             ar & Variables;
             ar & Jacobian;
             ar & TimeDeriv;
+            ar & Parameters;
         }
         /// \endcond
     };
@@ -298,59 +303,44 @@ namespace bertini {
 
 
     /**
-     \struct ConstantRecipe
+     \struct ExactConstant
 
-     An exact, node-independent description of a constant baked into the program: enough to
-     (re)produce the constant's value at any working precision, without evaluating a function-tree
-     node (ADR-0027; node evaluation is being retired).  Integers and rationals are stored exactly
-     (so they downsample to any precision without loss --- sidestepping any maximum-precision
-     setting); Pi/E are recomputed at the working precision; a Complex literal carries its
-     authored-precision value (its inherent ceiling).
+     One constant of a compiled program: the number, held exactly, and the slot its working copies
+     go to.  The number is enough to (re)produce the constant's value at any working precision
+     without evaluating a function-tree node (ADR-0027; \see ExactNumber).
      */
-    struct ConstantRecipe{
-        /// \brief Which kind of constant this recipe produces.
-        enum class Kind : int { Integer, Rational, Complex, Pi, E };
-
-        Kind kind = Kind::Integer;          ///< Which kind of constant this is.
-        mpz_int      int_value;             ///< Kind::Integer  (exact)
-        mpq_rational rat_real;              ///< Kind::Rational real part (exact).
-        mpq_rational rat_imag;              ///< Kind::Rational imaginary part (exact).
-        complex_mp float_value;             ///< Kind::Complex (authored-precision literal; also a fixed variable's value)
-        size_t slot = 0;                    ///< where this constant lives in the register file
-
-        /// Produce the constant's value at the ambient working precision (ThreadPrecision), matching
-        /// the corresponding number node's FreshEval exactly.  Definition + instantiations in the cpp.
-        ///
-        /// For an interval type the result ENCLOSES the constant: an integer and a Complex literal
-        /// are held exactly (a literal as stored, at its authored precision, never rounded to the
-        /// working precision), and a rational, Pi and E are enclosed at the working precision.
-        template<typename NumT> NumT Produce() const;
-
-        /// Produce just the REAL value (for a slot inferred NumType::Real).  Only valid when IsReal().
-        template<typename RealT> RealT ProduceReal() const;
-
-        /// Whether this constant is real-valued: Integer/Pi/E always; a Rational/Complex literal iff its
-        /// imaginary part is exactly zero.  Drives NumType::Real inference for constant slots (ADR-0034).
-        bool IsReal() const {
-            switch (kind) {
-                case Kind::Integer: case Kind::Pi: case Kind::E: return true;
-                case Kind::Rational: return rat_imag == 0;
-                case Kind::Complex:  return float_value.imag() == 0;
-            }
-            return false;
-        }
+    struct ExactConstant{
+        ExactNumber number;   ///< The constant, held exactly.
+        size_t slot = 0;      ///< Where this constant lives in the register file.
 
         friend class boost::serialization::access;
         /// \cond SLP_SERIALIZATION
         template <typename Archive>
         void serialize(Archive& ar, const unsigned /*version*/) {
-            int k = static_cast<int>(kind);
-            ar & k;
-            kind = static_cast<Kind>(k);
-            ar & int_value;
-            ar & rat_real;
-            ar & rat_imag;
-            ar & float_value;
+            ar & number;
+            ar & slot;
+        }
+        /// \endcond
+    };
+
+
+
+    /**
+     \struct ExactParameterValue
+
+     The value of one parameter of a program, held exactly, and the slot its working copies go to.
+     A working copy at any precision, or an enclosure for an interval type, is derived from
+     `number`; `number` itself is never rounded.
+     */
+    struct ExactParameterValue{
+        ExactNumber number;   ///< The value, held exactly as it was given.
+        size_t slot = 0;      ///< Where this parameter lives in the register file.
+
+        friend class boost::serialization::access;
+        /// \cond SLP_SERIALIZATION
+        template <typename Archive>
+        void serialize(Archive& ar, const unsigned /*version*/) {
+            ar & number;
             ar & slot;
         }
         /// \endcond
@@ -367,7 +357,7 @@ namespace bertini {
 
      The banks of the two interval families (the multiprecision intervals and the double intervals)
      are empty until that family is first used: setting an interval input or evaluating over the
-     family sizes its banks, and the first evaluation fills their constants from the exact recipes.
+     family sizes its banks, and the first evaluation fills their constants from the exact constants.
      A program never evaluated over intervals holds no interval register.  The interval banks are
      not archived: a loaded memory has none, so the archive is the same with and without them.
      */
@@ -391,6 +381,12 @@ namespace bertini {
                             std::vector<real_iv_dbl>, std::vector<complex_iv_dbl> > registers_;
 
         mutable unsigned precision_ = 16; ///< The current working number of digits.
+
+        /// The values of the program's parameters, each exactly as it was given, in the order of
+        /// the parameter slots.  Empty until the values are set.  Every working copy in the
+        /// registers is derived from these, at whatever precision is asked for, so a value is never
+        /// rounded in place.
+        mutable std::vector<ExactParameterValue> parameter_values_;
 
         /// \brief Size the register banks of interval type NumT's family to the slot count, if they are not.
         ///
@@ -467,6 +463,7 @@ namespace bertini {
             ar & std::get<std::vector<real_mp>>(registers_);
             ar & std::get<std::vector<complex_mp>>(registers_);
             ar & precision_;
+            ar & parameter_values_;
             // The archive keeps the one flag it always had, saved as false: a loaded memory evaluates
             // afresh before its outputs are read, whatever was saved.
             bool is_evaluated = false;
@@ -497,8 +494,8 @@ namespace bertini {
     /**
      \class SLPProgram
 
-     The immutable compiled straight-line program (ADR-0027): the instruction tape, the constant
-     recipe (true values of numbers + integer bank), and the memory layout (numbers of / locations
+     The immutable compiled straight-line program (ADR-0027): the instruction tape, the exact
+     constants (true values of numbers + integer bank), and the memory layout (numbers of / locations
      of things).  Built once by the SLPCompiler; thereafter read-only, so it is shareable across
      threads.  Evaluation runs the tape against a per-thread SLPMemory.
      */
@@ -525,13 +522,15 @@ namespace bertini {
         inline unsigned NumFunctions() const{ return static_cast<unsigned>(number_of_.Functions);}
         /// \brief Get the number of variables in the program.
         inline unsigned NumVariables() const{ return static_cast<unsigned>(number_of_.Variables);}
+        /// \brief Get the number of parameters in the program.
+        inline unsigned NumParameters() const{ return static_cast<unsigned>(number_of_.Parameters);}
         /// \brief Get the total number of memory slots (per register bank) the program needs.
         inline size_t NumSlots() const { return num_slots_; }
         /// \brief Get the word offset into the tape where the live (post-frozen-prologue) segment begins.
         inline size_t FirstLiveInstructionOffset() const { return first_live_instruction_; }
 
         /// In-process structural hash of the full immutable program content: the (specialized)
-        /// instruction tape, the exact constant recipes, the integer bank, and the memory layout.
+        /// instruction tape, the exact constants, the integer bank, and the memory layout.
         /// Keys the program intern table (ADR-0027 E4).  NOT stable across runs or compilers --
         /// persistent identity belongs to the owning System's ContentDigest (ADR-0042).
         std::size_t ContentHash() const;
@@ -607,16 +606,16 @@ namespace bertini {
         void AddInstruction(Operation unary_op, size_t in_loc, size_t out_loc);
 
         /**
-         \brief Register an exact constant recipe and the memory location it downsamples into.
+         \brief Register an exact constant and the memory location it downsamples into.
          */
-        void AddConstant(ConstantRecipe recipe);
+        void AddConstant(ExactConstant constant);
 
         // Reorder `instructions_` into [frozen | live] and set `first_live_instruction_`.  Called once
         // at the end of compilation, after `num_slots_` is set.
         void PartitionInstructions();
 
         // Fill slot_numtype_ by a forward pass over the (dependency-ordered) tape (ADR-0034): seed
-        // constant slots from ConstantRecipe::IsReal() and input slots as Complex, then propagate the
+        // constant slots from ExactNumber::IsReal() and input slots as Complex, then propagate the
         // NumType join through each instruction.  Called at the end of compilation.
         void ComputeSlotNumTypes();
 
@@ -636,15 +635,17 @@ namespace bertini {
         std::vector<IntT> integers_;  ///< The program's integer bank.
 
         std::vector<size_t> instructions_; ///< The instructions.  The opcodes are stored as size_t's, as well as the locations of operands and results.
-        std::vector<ConstantRecipe> constant_recipes_; ///< the exact constants, each carrying the slot to downsample into.
+        std::vector<ExactConstant> constants_; ///< the exact constants, each carrying the slot to downsample into.
 
         // Freeze-set tape partition (ADR-0027).  After compilation the instructions are stably
         // reordered so every "frozen" instruction (one whose result depends only on frozen input
-        // slots --- the literal numbers, Pi/E; i.e. the freeze set is currently the constants)
-        // precedes every "live" instruction.  `first_live_instruction_` is the word offset where the
-        // live segment begins.  The frozen prologue depends only on precision, so a point-only change
+        // slots --- the literal numbers, Pi/E, and the parameters; i.e. the freeze set is the
+        // constants and the parameters) precedes every "live" instruction.
+        // `first_live_instruction_` is the word offset where the live segment begins.  The frozen
+        // prologue depends only on precision and on the parameter values, so a point-only change
         // re-runs from `first_live_instruction_` and reuses the frozen slots already in memory; the
-        // whole tape runs only when the frozen values are not yet valid for the working precision.
+        // whole tape runs only when the frozen values are not yet valid for the working precision,
+        // which setting the parameter values also makes them.
         size_t first_live_instruction_ = 0;  ///< Word offset where the live segment of the tape begins.
 
         size_t num_slots_ = 0; ///< Total number of memory slots the program needs (per number bank).
@@ -666,7 +667,7 @@ namespace bertini {
             ar & input_locations_;
             ar & integers_;
             ar & instructions_;
-            ar & constant_recipes_;
+            ar & constants_;
             ar & first_live_instruction_;
             ar & num_slots_;
             ar & slot_numtype_;
@@ -933,6 +934,28 @@ namespace bertini {
         /// \brief Get the number of variables in the program.
         inline unsigned NumVariables() const{ return program_->NumVariables();}
 
+        /// \brief Get the number of parameters in the program.
+        inline unsigned NumParameters() const{ return program_->NumParameters();}
+
+        /// \brief Whether this facade's memory holds a value for every parameter of the program.
+        /// A program without parameters answers yes.
+        /// \return Whether an evaluation can run.
+        bool HasEveryParameterValue() const { return memory_.parameter_values_.size() == program_->number_of_.Parameters; }
+
+        /**
+        \brief Set the values of the program's parameters, in the order of its parameter slots.
+
+        Each value is kept exactly as given.  The double and multiprecision working copies are
+        derived from it here, and again at every change of precision; the interval copies at the
+        first evaluation over intervals.  What the program computes from constants and parameters
+        alone (the frozen part of the tape) is computed again by the next evaluation, in every
+        number family.
+
+        \param values One value per parameter.
+        \throws InvalidArgument if the number of values is not the number of parameters.
+        */
+        void SetParameterValues(std::vector<ExactNumber> const& values) const;
+
         /// Number of memory slots: one per distinct value the program holds (inputs, constants,
         /// and one per compiled subexpression).  Shared subexpressions get a single slot, so this
         /// is a measure of the compiled (CSE'd) size of the program.
@@ -967,7 +990,7 @@ namespace bertini {
 
         /**
         \brief Set the precision of the SLP's multiprecision memory: refill the constants from their
-        exact recipes at it, and round every other slot to it.
+        exact constants at it, and round every other slot to it.
 
         \param new_precision The new number of digits
         */
@@ -1034,7 +1057,7 @@ namespace bertini {
             // when the value they are handed already equals the one they hold.  See #377.
             //
             // An empty variable vector (a constant program with no variables) has no
-            // precision to read.  Re-tagging refills the constants from their exact recipes
+            // precision to read.  Re-tagging refills the constants from their exact constants
             // at the new precision, so accuracy is rebuilt rather than padded with zeros.
             SyncPrecision(variable_values);
 
@@ -1195,12 +1218,16 @@ namespace bertini {
         // by the compiler once the program is built and memory_.precision_ is set.
         void SetupMemory();
 
-        /// \brief Downsample the exact constant recipes into the working memory at number type NumT.
+        /// \brief Downsample the exact constants into the working memory at number type NumT.
         ///
         /// For the point types only.  The interval banks are filled by the first interval evaluation
         /// at each precision (SLPProgram::Eval), so a precision change costs them nothing.
         template<typename NumT>
         void CopyNumbersIntoMemory() const;
+
+        /// \brief Derive the double and multiprecision working copies of the parameter values, at
+        /// the memory's precision, from the values as given.  Does nothing while there are none.
+        void CopyParameterValuesIntoMemory() const;
 
 
         std::shared_ptr<const SLPProgram> program_; ///< The immutable compiled program (shareable).
@@ -1340,11 +1367,11 @@ namespace bertini {
 
             /**
              \brief Bake an exact constant into the program at the next available slot, and register
-             the node pointer so repeated references (CSE) share that slot.  The recipe is built from
-             the concrete number node by the Visit methods (see RecipeFor in the cpp), reading the
+             the node pointer so repeated references (CSE) share that slot.  The number is read from
+             the concrete number node by the Visit methods (see ExactNumberOf in the cpp), reading the
              node's true value directly --- no function-tree evaluation (ADR-0027).
              */
-            void RegisterConstant(Nd const& nd, ConstantRecipe recipe);
+            void RegisterConstant(Nd const& nd, ExactNumber number);
 
             /**
              \brief Emit a compute instruction, value-numbered.  Allocates a fresh result slot and

@@ -289,8 +289,9 @@ BOOST_AUTO_TEST_CASE(seed_42_homotopy_digest_is_pinned_cross_platform)
 
     // re-pinned for b2sysenc/3 (the content-key tie-break, ADR-0073), which is edited in place
     // while 5.0.0 is unreleased (ADR-0061), so this moves whenever the encoding does until release;
-    // re-pinned when the parser began building x^2 as the IntegerPower Python builds (#639)
-    char const* const pinned = "d6dc3cea47ac453519d0cf59d470c1d4e0be800cf3edec2f1610b7384cc08278";
+    // re-pinned when the parser began building x^2 as the IntegerPower Python builds (#639);
+    // re-pinned when the encoding's parameter lines became `parameters` and `parametervalues`
+    char const* const pinned = "3e2439b238adfd36b425795a4680572f949200403d972a9e6b355b7714e6d037";
     if (hex != pinned)
     {
         std::cout << "[diagnostic] canonical encoding of the mismatching homotopy follows\n"

@@ -55,6 +55,7 @@
 #include "bertini2/function_tree/reintern.hpp"
 #include "bertini2/function_tree/canonical_decoding.hpp"
 #include "bertini2/system/patch.hpp"
+#include "bertini2/system/parameter_values.hpp"
 
 #include "bertini2/system/straight_line_program.hpp"
 #include "bertini2/system/blocks/block.hpp"
@@ -890,15 +891,41 @@ namespace bertini {
         size_t NumConstants() const;
 
         /**
-         Get the number of explicit parameters in this system
+         \brief Get the number of parameters in this system: the variables that have the parameter role.
+         \return The number of parameters.
          */
         size_t NumParameters() const;
 
+        /**
+         \brief Get the parameters of this system, in the order they were added.
+         \return The variables that have the parameter role.
+         */
+        VariableGroup const& Parameters() const;
 
         /**
-         Get the number of implicit parameters in this system
+         \brief Whether every parameter of this system has a value.  A system without parameters
+         answers yes.  A system for which this is false is a family that is not yet a member, and
+         cannot be evaluated.
+         \return Whether the system can be evaluated, as far as its parameters go.
          */
-        size_t NumImplicitParameters() const;
+        bool HasEveryParameterValue() const;
+
+        /**
+         \brief Whether a parameter of this system has a value.
+         \param parameter The parameter.
+         \return Whether it has one.
+         \throws InvalidArgument if the variable is not a parameter of this system.
+         */
+        bool HasParameterValue(Var const& parameter) const;
+
+        /**
+         \brief Get the value of a parameter of this system, held exactly as it was given.
+         \param parameter The parameter.
+         \return Its value.
+         \throws InvalidArgument if the variable is not a parameter of this system.
+         \throws InvalidOperation if the parameter has no value.
+         */
+        ExactNumber const& ParameterValue(Var const& parameter) const;
 
 
 
@@ -1079,29 +1106,77 @@ namespace bertini {
 
 
         /**
-         Add an implicit parameter to the system.  Implicit parameters are advanced by the tracker akin to variable advancement.
+         \brief Give a variable the parameter role in this system.
 
-         \param v The implicit parameter to add.
+         A parameter is a variable the functions may mention that is not solved for: it is an
+         input of the system, given a value by Specialize or SetParameterValues, and it counts as
+         a coefficient for degrees.  A system with parameters is a family of systems, one for each
+         choice of their values.
+
+         A variable has one role in a system: one that is in a variable group, is ungrouped, is a
+         homogenizing variable or is the path variable cannot also be a parameter.
+
+         \param parameter The variable to make a parameter.
+         \throws InvalidArgument if the variable is null, or already has a role in this system.
          */
-        void AddImplicitParameter(Var const& v);
+        void AddParameter(Var const& parameter);
 
 
         /**
-         Add some implicit parameters to the system.  Implicit parameters are advanced by the tracker akin to variable advancement.
-
-         \param v The implicit parameters to add.
+         \brief Give several variables the parameter role in this system.  \see AddParameter
+         \param parameters The variables to make parameters, in order.
+         \throws InvalidArgument if one of them is null, or already has a role in this system; none is added then.
          */
-        void AddImplicitParameters(VariableGroup const& v);
-
-
+        void AddParameters(VariableGroup const& parameters);
 
 
         /**
-         Add an explicit parameter to the system.  Explicit parameters should depend only on the path variable, though this is not checked in this function.
+         \brief A copy of this system with the given parameters given the given values.
 
-         \param F The parameter to add.
+         The parameters stay parameters.  The copy shares this system's compiled program, and has
+         its own values.  Parameters the values do not name keep what they have here, so
+         specializing may be partial, and may be repeated.
+
+         \param values The values to give.
+         \return The specialized system.
+         \throws InvalidArgument if a value is for a variable that is not a parameter of this system.
          */
-        void AddParameter(NE const& F);
+        System Specialize(ParameterValues const& values) const;
+
+
+        /**
+         \brief Give parameters of this system values, in place.  \see Specialize
+
+         This is what a solver does to its own copy of a homotopy before a path.
+
+         \param values The values to give.  Parameters they do not name keep what they have.
+         \throws InvalidArgument if a value is for a variable that is not a parameter of this system.
+         */
+        void SetParameterValues(ParameterValues const& values);
+
+
+        /**
+         \brief Give every parameter of this system a value, in place, in the order of Parameters().
+
+         \param values One value per parameter, each kept as the binary number it is, at its own precision.
+         \throws InvalidArgument if the number of values is not the number of parameters.
+         */
+        void SetParameterValues(Vec<complex_mp> const& values);
+
+
+        /**
+         \brief Take another system's parameters, and their values, into this one.
+
+         What an operation that merges another system's functions into this system's does first
+         (Concatenate, +=): the functions bring the parameters they mention.  A parameter both
+         systems have is kept once.
+
+         \param other The system whose parameters to take.
+         \param operation The name of the operation, for an error message.
+         \throws InvalidArgument if a parameter of the other system has another role in this one,
+                 or if the two systems give one parameter two different values.
+         */
+        void AdoptParametersOf(System const& other, std::string const& operation);
 
 
 
@@ -1225,6 +1300,17 @@ namespace bertini {
         database references systems (and homotopies) by.
         */
         detail::Digest256 ContentDigest() const;
+
+        /**
+        \brief The digest of this system with its parameters' values left out: the identity of
+        the parameterized system (the family), whichever member this is.
+
+        Two members of one family have the same ParameterizedSystemDigest() and different
+        ContentDigest().  For a system without parameters the two are equal.
+
+        \return SHA-256 of the canonical encoding with no parameter values in it.
+        */
+        detail::Digest256 ParameterizedSystemDigest() const;
 
         /**
         \brief In-process hash derived from ContentDigest() (its first 8 bytes).
@@ -2696,7 +2782,45 @@ namespace bertini {
                 p->SetVariableOrdering(Variables());
                 if (have_path_variable_) p->SetPathVariable(path_variable_);
                 else                     p->ClearPathVariable();
+                p->SetParameters(parameters_);
+                PushParameterValuesToPolyBlock();
             }
+        }
+
+        /// Hand the parameter values to the polynomial block, whose compiled program reads them,
+        /// once every parameter has one.
+        void PushParameterValuesToPolyBlock() const
+        {
+            if (parameters_.empty() || !HasEveryParameterValue())
+                return;
+            if (auto* p = PolyBlockPtr())
+                p->SetParameterValues(parameter_values_);
+        }
+
+        /// The role a variable has in this system, in words for an error message; empty if it has none.
+        std::string RoleOf(Var const& v) const;
+
+        /// Where a variable is among the parameters, or NumParameters() if it is not one.
+        size_t ParameterIndex(Var const& v) const;
+
+        /// Refuse to evaluate a system one of whose parameters has no value, naming the parameter.
+        void RequireEveryParameterValue() const;
+
+        /// Refuse a system one of whose functions mentions a variable that has no role in it: not
+        /// in a variable group, not ungrouped, not a homogenizing variable, not the path variable
+        /// and not a parameter.  It is not asked when a function is added, since functions and
+        /// variables are added in any order; BlocksOfTheWholeSystem asks it.
+        void RequireEveryVariableHasARole() const;
+
+        /// The blocks, for a function that reads the system as a whole: its degrees, whether it is
+        /// polynomial or homogeneous, differentiating it and so compiling it.  Taking the blocks
+        /// from here is what checks that every variable has a role, so such a function has no
+        /// check of its own to remember.  A function that only adds to or copies the blocks uses
+        /// blocks_ itself.
+        std::vector<Block> const& BlocksOfTheWholeSystem() const
+        {
+            RequireEveryVariableHasARole();
+            return blocks_;
         }
 
         /**
@@ -2779,6 +2903,10 @@ namespace bertini {
         {
             if (std::get<Vec<T> >(current_variable_values_).size() != static_cast<Eigen::Index>(NumVariables()))
                 throw InvalidOperation("no point has been set for this number type: pass the variable values to the evaluation, or call SetVariables first");
+            // every evaluation passes through here, so this is also where a family that is not
+            // yet a member is refused
+            if (num_parameters_without_a_value_ != 0)
+                RequireEveryParameterValue();
         }
 
         /// \brief Refuse to evaluate a block over an interval type it does not evaluate over.
@@ -2857,7 +2985,9 @@ namespace bertini {
         // (randomization / blend) and cross-function node sharing back-reference deterministically
         // within one encoding unit.  The public CanonicalEncodingText() wraps this with a fresh
         // context; the recursion for operand systems passes the same one.  (ADR-0042)
-        void EncodeCanonical(std::ostream& out, node::EncodingContext& ctx) const;
+        // `with_parameter_values` false leaves every parameter's value out, here and in operand
+        // systems: the encoding of the family this system is a member of.
+        void EncodeCanonical(std::ostream& out, node::EncodingContext& ctx, bool with_parameter_values = true) const;
 
         // Read this system's canonical encoding from `cursor` (the inverse of EncodeCanonical,
         // section by section), sharing `ctx` so back-references into operand systems resolve
@@ -2886,8 +3016,10 @@ namespace bertini {
         bool have_path_variable_ = false; ///< Whether we have the variable or not.
         Var path_variable_; ///< the single path variable for this system.  Sometimes called time.
 
-        VariableGroup implicit_parameters_; ///< Implicit parameters.  These don't depend on anything, and will be moved from one parameter point to another by the tracker.  They should be algebraically constrained by some equations.
-        std::vector< NE > explicit_parameters_; ///< Explicit parameters.  These should be functions of the path variable only, NOT of other variables.
+        VariableGroup parameters_; ///< The variables that have the parameter role: inputs of the system that are not solved for.
+        std::vector<ExactNumber> parameter_values_; ///< The parameters' values, each held exactly, in the order of parameters_.  An entry is meaningful only where parameter_has_value_ says so.
+        std::vector<char> parameter_has_value_; ///< Whether each parameter has a value, in the order of parameters_ (char, not bool, so it archives as a plain vector).
+        size_t num_parameters_without_a_value_ = 0; ///< How many parameters have no value yet: zero for a system that can be evaluated.
 
         // The polynomial path -- functions_, subfunctions_, constant_subfunctions_, their
         // derivatives, the SLP, and eval_method_ -- has been folded into a
@@ -2933,8 +3065,10 @@ namespace bertini {
             ar & have_path_variable_;
             ar & path_variable_;
 
-            ar & implicit_parameters_;
-            ar & explicit_parameters_;
+            ar & parameters_;
+            ar & parameter_values_;
+            ar & parameter_has_value_;
+            ar & num_parameters_without_a_value_;
 
             ar & patch_;
             ar & is_patched_;

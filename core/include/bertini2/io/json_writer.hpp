@@ -112,7 +112,8 @@ namespace bertini{
 
         Fields: `variable_groups` / `hom_variable_groups` (arrays of arrays of names,
         declaration order), `homogenizing_variables` (names; present in homogenized
-        systems), `path_variable` (name, or null), `named_subexpressions`
+        systems), `path_variable` (name, or null), `parameters` (`{name: [real, imaginary]}`,
+        or `{name: null}` for a parameter that has no value), `named_subexpressions`
         (`{name: expression}`, discovered inside the function trees), `functions`
         (the polynomial functions as expression strings), `blocks` (one
         `{"kind", "num_functions"}` per evaluation block, in order -- so randomized,
@@ -154,6 +155,24 @@ namespace bertini{
                 parts["path_variable"] = sys.GetPathVariable()->name();
             else
                 parts["path_variable"] = nullptr;
+
+            {
+                // each parameter with its value as [real, imaginary] strings (an integer or a
+                // rational as written, a multiprecision number in decimal at the digits it holds),
+                // or null for one that has no value
+                json::object parameters;
+                for (auto const& p : sys.Parameters())
+                {
+                    if (sys.HasParameterValue(p))
+                    {
+                        auto const value = sys.ParameterValue(p).DisplayParts();
+                        parameters[p->name()] = json::array{ json::value(value.first), json::value(value.second) };
+                    }
+                    else
+                        parameters[p->name()] = nullptr;
+                }
+                parts["parameters"] = parameters;
+            }
 
             auto const functions = sys.NaturalFunctionsAsNodes();
             {
