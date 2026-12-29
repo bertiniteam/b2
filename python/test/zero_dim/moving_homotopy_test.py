@@ -149,16 +149,16 @@ def test_mixing_projective_and_affine_systems_is_refused():
 
     sm.homogenize()                                # one of the three, in other coordinates
     with pytest.raises(RuntimeError, match=r"projective and the other is affine"):
-        na.straight_line_homotopy(em, sm, fixed=fixed)
+        na.straight_line_homotopy(em, sm, fixed=fixed, gamma='random')
     with pytest.raises(RuntimeError, match=r"projective and the other is affine"):
-        na.straight_line_homotopy(em, sm, fixed=fixed, projectivize=False)   # refused either way
+        na.straight_line_homotopy(em, sm, fixed=fixed, projectivize=False, gamma='random')   # refused either way
 
     # and with no held rows at all
     T = pb.System(); T.add_variable_group(_vg(x, y)); T.add_functions([x*y - 1, x - 1])
     S = pb.System(); S.add_variable_group(_vg(x, y)); S.add_functions([x*x - 1, y - 1])
     S.homogenize()
     with pytest.raises(RuntimeError, match=r"projective and the other is affine"):
-        na.straight_line_homotopy(T, S)
+        na.straight_line_homotopy(T, S, gamma='random')
 
 
 def test_held_and_moving_rows_must_agree_in_count():
@@ -167,7 +167,7 @@ def test_held_and_moving_rows_must_agree_in_count():
     sm = pb.System(); sm.add_variable_group(_vg(x, y)); sm.add_function(y)
     em = pb.System(); em.add_variable_group(_vg(x, y)); em.add_function(y - x); em.add_function(x)  # 2 != 1
     with pytest.raises(RuntimeError):
-        na.straight_line_homotopy(em, sm, fixed=fixed)
+        na.straight_line_homotopy(em, sm, fixed=fixed, gamma='random')
 
 
 def test_rows_may_be_given_as_lists_of_functions():
@@ -193,7 +193,7 @@ def test_rows_may_be_given_as_lists_of_functions():
 def test_rows_as_lists_need_a_variable_structure():
     x, y = pb.Variable('x'), pb.Variable('y')
     with pytest.raises(ValueError, match=r"variable structure"):
-        na.straight_line_homotopy([y - x], [y])
+        na.straight_line_homotopy([y - x], [y], gamma='random')
 
 
 def test_the_start_system_is_what_you_solve_for_start_points():
@@ -217,7 +217,7 @@ def test_the_record_remembers_the_gamma_it_drew():
     x, y = pb.Variable('x'), pb.Variable('y')
     fixed = pb.System(); fixed.add_variable_group(_vg(x, y)); fixed.add_function(x*x + y*y - 1)
 
-    b = na.straight_line_homotopy([y - x], [y], fixed=fixed)
+    b = na.straight_line_homotopy([y - x], [y], fixed=fixed, gamma='random')
     assert b.gamma is not None
     assert b.path_variable == 't'
 

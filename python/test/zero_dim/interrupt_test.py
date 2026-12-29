@@ -181,7 +181,7 @@ def test_homotopy_solver_stops_too():
     first = pb.ZeroDimSolver(sys, mptype='adaptive')
     first.solve()
     start = pb.system.start_system.TotalDegreeLinearProduct(sys)
-    H = pb.system.make_homotopy(sys, start)
+    H = pb.nag_algorithm.straight_line_homotopy(sys, start, gamma='random', projectivize=False).homotopy
     points = [start.start_point_mp(i) for i in range(start.num_start_points())]
 
     solver = pb.HomotopySolver(H, points, sys, mptype='adaptive')

@@ -73,7 +73,7 @@ System HomotopyFromTheCurrentState()
     sys.Homogenize();
     sys.AutoPatch();
     start_system::TotalDegreeBinomial start(sys);
-    return MakeHomotopy(sys, start, "t");   // null gamma -> a seeded random gamma
+    return MakeStraightLineHomotopy(sys, start, bertini::Gamma::Random(), "t");   // a seeded random gamma
 }
 
 
@@ -283,7 +283,7 @@ BOOST_AUTO_TEST_CASE(seed_42_homotopy_digest_is_pinned_cross_platform)
     std::cout << "[stage] patched:     " << sys.ContentDigest().Hex() << "\n";
     start_system::TotalDegreeBinomial start(sys);
     std::cout << "[stage] td start:    " << start.ContentDigest().Hex() << "\n";
-    auto homotopy = MakeHomotopy(sys, start, "t");
+    auto homotopy = MakeStraightLineHomotopy(sys, start, bertini::Gamma::Random(), "t");
     auto const hex = homotopy.ContentDigest().Hex();
     std::cout << "[stage] homotopy:    " << hex << "\n";
 

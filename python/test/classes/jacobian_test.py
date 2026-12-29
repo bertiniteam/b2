@@ -202,7 +202,8 @@ def test_jacobian_blend_block_homotopy():
     start.add_variable_group(pb.VariableGroup([x, y]))
     start.add_function(x - 1)
     start.add_function(y - 1)
-    H = bsys.make_homotopy(target, start)         # a blend block, with a path variable t
+    H = pb.nag_algorithm.straight_line_homotopy(           # a blend block, with a path variable t
+        target, start, gamma='random', projectivize=False).homotopy
 
     J = H.jacobian(usercoordinates=True)          # space Jacobian: differentiates w.r.t. x, y only (not t)
     assert J.shape == (2, 2)

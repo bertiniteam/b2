@@ -55,7 +55,9 @@ def sine_homotopy(target_value='1/2'):
     start.add_function(bertini.symbolics.sin(x))
 
     gamma = (bertini.to_symbolic(GAMMA_RE) + bertini.I * bertini.to_symbolic(GAMMA_IM))
-    return bertini.system.make_homotopy(target, start, gamma=gamma), target
+    homotopy = bertini.nag_algorithm.straight_line_homotopy(
+        target, start, gamma=gamma, projectivize=False).homotopy
+    return homotopy, target
 
 
 def start_points():

@@ -530,7 +530,7 @@ def test_a_homotopy_solver_built_at_a_precision_starts_from_points_at_it(mptype)
     x = b.Variable('x')
     target = b.System(); target.add_function(x * x - 2); target.add_variable_group(b.VariableGroup([x]))
     start = b.System(); start.add_function(x * x - 1); start.add_variable_group(b.VariableGroup([x]))
-    solver = na.HomotopySolver(na.straight_line_homotopy(target, start), [[1.0], [-1.0]],
+    solver = na.HomotopySolver(na.straight_line_homotopy(target, start, gamma='random'), [[1.0], [-1.0]],
                                mptype=mptype, precision=70)
     solver.solve()
     assert b.default_precision() == 30

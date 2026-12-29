@@ -4231,8 +4231,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 owned_start_    = owned_factory_(owned_target_);                         // start system over the prepared target
                 // Treat the configured name as a BASE: mangle it only if it would collide with a
                 // user variable, so the injected path variable can never overlap a user symbol.
-                owned_homotopy_ = MakeHomotopy(owned_target_, *owned_start_,
-                                               UniquePathVariableName(owned_target_, path_variable_name));
+                owned_homotopy_ = MakeStraightLineHomotopy(owned_target_, *owned_start_, Gamma::Random(),
+                                                           UniquePathVariableName(owned_target_, path_variable_name));
             }
 
             /// \return The built (cloned, prepared) target system.

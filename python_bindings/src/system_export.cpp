@@ -590,12 +590,48 @@ namespace bertini{
             // free functions
             def("concatenate", &Concatenate,(arg("self"), arg("other")), "concatenate two Systems to produce a new one.  Appends the second's functions onto a copy of the first.  The two must be over the same variables, in the same groups and the same order; variables are canonical by name, so systems built over the same names, clones, deep copies and unpickled systems all qualify.  A system that declares no variables takes the other's.  If exactly one is patched, the result takes that patch.");
             def("clone", &Clone,(arg("self")), "Copy a System.  The copy shares the immutable node DAG (variables, functions, subexpressions) with the original but gets its own evaluation memory, so it is safe to evaluate concurrently AND its variables line up with the original's -- which is what lets you clone a set-up system, give the clone different functions, and concatenate the two (issue #256).  Adding/removing functions on one does not affect the other.  copy.deepcopy and pickle give a copy that combines with the original just as well; they go through an archive, which a clone does not need to.");
-            def("make_homotopy", &MakeHomotopy,
-                (arg("target"), arg("start"), arg("path_variable")="t", arg("gamma")=std::shared_ptr<node::Node>()),
-                "Form the gamma-trick straight-line homotopy H = (1-t)*target + gamma*t*start, with the path variable added.  At t=1 the homotopy is gamma*start (so start's solutions are its roots) and at t=0 it is target.  When start carries a structured block (e.g. a products-of-linears start system) the two systems are combined with a blend block; otherwise node arithmetic is used.  gamma=None generates a random rational gamma.  Pair with nag_algorithm.user_homotopy to solve.");
-            def("make_moving_homotopy", &MakeMovingHomotopy,
-                (arg("fixed"), arg("start_moving"), arg("end_moving"), arg("path_variable")="t", arg("gamma")=std::shared_ptr<node::Node>()),
-                "Form a homotopy that moves ONLY the moving rows, leaving the fixed system evaluated once.  H = [ fixed's blocks ; (1-t)*end_moving + gamma*t*start_moving ]: the fixed equations (polynomial system + any static slices) stay as their own blocks (evaluated once, contributing zero to dH/dt) while only the moving rows slide.  At t=1 the moving rows are gamma*start_moving, at t=0 they are end_moving.  start_moving and end_moving hold just the moving rows and share fixed's variable structure.  The fixed rows come first, then the moving rows; build the matching target as fixed concatenated with end_moving.  gamma=None generates a random rational gamma.  Pair with nag_algorithm.user_homotopy to solve.");
+            class_<Gamma>("Gamma",
+                "The gamma a homotopy is built with: none, a random one, or a stated number.  A builder takes one and has no default.  "
+                "From Python say gamma='none', gamma='random' or gamma=<a number> to the functions that build homotopies; they make this.",
+                no_init)
+                .def("none", &Gamma::None, "No gamma: the straight segment, with no gamma anywhere in the arithmetic.")
+                .staticmethod("none")
+                .def("random", &Gamma::Random, "A random gamma of modulus one, drawn where the homotopy that takes it says.")
+                .staticmethod("random")
+                .def("value",
+                    +[](std::shared_ptr<node::Node> const& number){ return Gamma::Value(ExactNumber::FromNode(number)); },
+                    (arg("number")),
+                    "A stated gamma, from a number node.  The number 1 is no gamma at all, so value(1) is none(); zero is refused.")
+                .staticmethod("value")
+                .def("is_none", &Gamma::IsNone, (arg("self")), "Whether there is no gamma.")
+                .def("is_random", &Gamma::IsRandom, (arg("self")), "Whether gamma is to be drawn.")
+                .def("is_stated", &Gamma::IsStated, (arg("self")), "Whether gamma is a stated number other than 1.")
+                .def("stated_value",
+                    +[](Gamma const& gamma){ return gamma.StatedValue().AsNode(); },
+                    (arg("self")), "The stated number, as a number node.  Raises unless is_stated().")
+                .def("__repr__",
+                    +[](Gamma const& gamma) -> std::string {
+                        if (gamma.IsNone())
+                            return "<gamma: none>";
+                        if (gamma.IsRandom())
+                            return "<gamma: random>";
+                        auto const parts = gamma.StatedValue().DisplayParts();
+                        return "<gamma: " + parts.first + (parts.second.empty() || parts.second == "0" ? "" : " + " + parts.second + "*I") + ">";
+                    })
+                ;
+
+            def("make_straight_line_homotopy",
+                +[](System const& target, System const& start, Gamma const& gamma, std::string const& path_variable) {
+                    return MakeStraightLineHomotopy(target, start, gamma, path_variable);
+                },
+                (arg("target"), arg("start"), arg("gamma"), arg("path_variable")="t"),
+                "Form the straight-line homotopy H = (1-t)*target + gamma*t*start, in which every row deforms, with the path variable added.  At t=1 the homotopy is gamma*start (so start's solutions are its roots) and at t=0 it is target.  When either system carries a structured block (e.g. a products-of-linears start system) the two are combined with a blend block; otherwise node arithmetic is used.  gamma is a Gamma and has no default.  Use nag_algorithm.straight_line_homotopy.");
+            def("make_straight_line_homotopy_with_fixed_rows",
+                +[](System const& target, System const& start, System const& fixed, Gamma const& gamma, std::string const& path_variable) {
+                    return MakeStraightLineHomotopy(target, start, fixed, gamma, path_variable);
+                },
+                (arg("target"), arg("start"), arg("fixed"), arg("gamma"), arg("path_variable")="t"),
+                "Form the straight-line homotopy that holds the rows of fixed and deforms only the others: H = [ fixed's blocks ; (1-t)*target + gamma*t*start ].  The fixed rows stay as their own blocks (evaluated once, with no gamma, contributing zero to dH/dt).  target and start hold just the rows that deform and share fixed's variable structure.  The fixed rows come first; the system the endpoints solve is fixed concatenated with target.  gamma is a Gamma and has no default.  Use nag_algorithm.straight_line_homotopy.");
 
 
 

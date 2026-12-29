@@ -1009,6 +1009,73 @@ def user_homotopy(homotopy, start_points, target=None, *, mptype='adaptive', pre
                           endgame=endgame)
 
 
+def _as_gamma(gamma, function_name):
+    """What a caller said for ``gamma=``, as the choice a homotopy is built with.
+
+    ``'none'`` is no gamma; ``'random'`` is a gamma to be drawn; a number is that number, and the
+    number 1 is no gamma.  An expression in numbers alone, such as ``a + bertini.I*b`` for two
+    exact numbers, is the number it evaluates to at the maximum precision.  Anything left unsaid,
+    and Python's ``None``, is refused: which gamma is right depends on what the two ends are, so
+    there is no default.
+
+    Parameters
+    ----------
+    gamma : str or number
+        What was passed as ``gamma=``.
+    function_name : str
+        The function it was passed to, for the message.
+
+    Returns
+    -------
+    Gamma
+        The choice.
+    """
+    from bertini._pybertini.system import Gamma as _Gamma
+    if gamma is _GAMMA_NOT_SAID or gamma is None:
+        raise TypeError(
+            f"{function_name} needs a gamma, and has no default for it.  Say gamma='random' to draw one "
+            "(the gamma trick, for a start that is not a member of the target's family), gamma='none' "
+            "for the straight segment (for a path between two members of one family), or pass a number")
+    if isinstance(gamma, str):
+        if gamma == 'none':
+            return _Gamma.none()
+        if gamma == 'random':
+            return _Gamma.random()
+        raise ValueError(f"gamma={gamma!r} is not understood: say 'none', 'random', or pass a number")
+    # by the rule every expression is built by (ADR-0105): a Fraction or a numpy int is its
+    # exact node, a float is refused in a sentence
+    from bertini._coefficients import _to_symbolic
+    import bertini as _b2
+    as_node = _to_symbolic(gamma, "as gamma")
+    try:
+        return _Gamma.value(as_node)
+    except _b2.InvalidArgument as refusal:
+        if 'this is an expression' not in str(refusal):
+            raise                                   # a number that is refused: zero
+    # an expression: it has to be one in numbers alone, and then it is the number it evaluates to
+    was = _b2.default_precision()
+    try:
+        _b2.default_precision(_b2.max_precision_allowed())
+        try:
+            value = as_node.eval()
+        except Exception as cannot:
+            raise TypeError("gamma is a number, or an expression in numbers alone; this one could "
+                            f"not be evaluated to a number ({cannot})") from cannot
+        return _Gamma.value(_b2.to_symbolic(value))
+    finally:
+        _b2.default_precision(was)
+
+
+class _GammaNotSaid:
+    """The default of a ``gamma=`` argument that has no default: its presence means nothing was said."""
+
+    def __repr__(self):
+        return "<gamma was not said>"
+
+
+_GAMMA_NOT_SAID = _GammaNotSaid()
+
+
 def _projectivize_operands(systems):
     """Clones of the systems a homotopy is about to be built from, homogenized and patched.
 
@@ -1024,6 +1091,10 @@ def _projectivize_operands(systems):
     The patch is a random draw, so exactly one clone draws it and the rest copy: independent draws
     would put the operands in different coordinates.
 
+    Systems that are already projective are taken as they are.  Systems that cannot be written
+    projectively are refused, with the reason: a homotopy asked to be projective is never quietly
+    built some other way.
+
     Parameters
     ----------
     systems : sequence of System
@@ -1032,7 +1103,12 @@ def _projectivize_operands(systems):
     Returns
     -------
     list of System
-        Projectivized clones, or the originals when this family cannot be written projectively.
+        Projectivized clones, or the originals when they are projective already.
+
+    Raises
+    ------
+    ValueError
+        If the systems are not polynomial, or a block of one of them cannot be homogenized.
     """
     # ADR-0020 and ADR-0026 fix a blend's operands at construction; b2#463 is the half-converted
     # state that used to result from trying to homogenize around one afterwards
@@ -1049,18 +1125,20 @@ def _projectivize_operands(systems):
         # one affine one has made a mistake far more often than they have made a request, and
         # repairing it here would hide the mistake in the cases where it is one.
         return list(systems)
+    as_given = "  Pass projectivize=False to build the homotopy over the coordinates the systems are given in."
     if not all(s.is_polynomial() for s in live):
-        return list(systems)    # homogenizing is about degrees, which these have not got
+        raise ValueError("this homotopy cannot be projectivized: a system in it is not polynomial, "
+                         "and homogenizing is about degrees." + as_given)
 
     # Not every block can homogenize -- a products-of-linears block over more than one affine group
     # refuses -- and a refusal partway through would leave some operands projective and some not.
-    # Convert them all or hand back what we were given.
+    # Convert them all, or none.
     clones = [_bsys.clone(s) for s in live]
     try:
         for s in clones:
             s.homogenize()
-    except _CANNOT_BE_PROJECTIVE:
-        return list(systems)    # this family cannot be written projectively; build it as authored
+    except _CANNOT_BE_PROJECTIVE as reason:
+        raise ValueError(f"this homotopy cannot be projectivized: {reason}." + as_given) from reason
 
     clones[0].auto_patch()
     for s in clones[1:]:
@@ -1097,8 +1175,9 @@ class StraightLineHomotopy:
     fixed : System or None
         The rows held throughout, which carry no path-variable dependence, or None if there were
         none.  They are evaluated once rather than blended, which is why naming them is worth it.
-    gamma : node
-        The gamma coefficient actually used, random by default -- keep it if you want the path back.
+    gamma : node or str
+        The gamma the homotopy was built with: the number itself, also when it was drawn
+        (``gamma='random'``), so that the path can be built again; or ``'none'`` when there is none.
     path_variable : str
         The name of the path variable in ``homotopy``.
     """
@@ -1118,8 +1197,8 @@ class StraightLineHomotopy:
             The system at t=1, up to gamma.
         fixed : System or None
             The held rows, if any.
-        gamma : node
-            The gamma coefficient used.
+        gamma : node or str
+            The gamma used, as a number, or ``'none'``.
         path_variable : str
             The path variable's name.
         """
@@ -1177,29 +1256,31 @@ def _as_system(rows, like):
     return s
 
 
-def straight_line_homotopy(target, start, *, fixed=None, path_variable='t', gamma=None,
+def straight_line_homotopy(target, start, *, gamma=_GAMMA_NOT_SAID, fixed=None, path_variable='t',
                            projectivize=True):
     """Build a straight-line continuation problem: the homotopy, and the systems at both ends.
 
-    The deformation is linear in the rows that move::
+    The deformation is linear in the rows that deform::
 
         H = [ fixed's rows ;  (1-t)*target_rows + gamma*t*start_rows ]
 
-    At t=1 the moving rows are ``gamma*start_rows``, so the start points are the solutions of the
+    At t=1 the deforming rows are ``gamma*start_rows``, so the start points are the solutions of the
     returned ``.start``; at t=0 they are ``target_rows``, so the answers solve the returned
     ``.target``.  With no ``fixed`` this is the whole system deforming, the ordinary straight-line
-    homotopy.  With ``fixed`` it is the regeneration / moving-slice construction: those rows are
-    held, evaluated once rather than blended, and carry no path-variable dependence at all -- they
-    contribute exactly zero to dH/dt, which is both cheaper and the mathematically honest statement
-    of what is moving.
+    homotopy.  With ``fixed`` it is the regeneration construction: those rows are held, evaluated
+    once rather than blended, and carry no path-variable dependence at all -- they contribute
+    exactly zero to dH/dt, which is both cheaper and the mathematically honest statement of what
+    is deforming.
 
-    Nothing to concatenate: the builder assembles both end systems in the same row order as the
-    homotopy, which is the part that is easy to get backwards by hand::
+    Gamma is always said.  Which one is right depends on what the two ends are::
 
-        b = nag_algorithm.straight_line_homotopy(target_rows, start_rows, fixed=fixed)
+        b = nag_algorithm.straight_line_homotopy(target_rows, start_rows, fixed=fixed, gamma='random')
         pts = nag_algorithm.ZeroDimSolver(b.start).solve().solutions
         solver = nag_algorithm.HomotopySolver(b.homotopy, pts, b.target)
         solver.solve()
+
+    Nothing to concatenate: the builder assembles both end systems in the same row order as the
+    homotopy, which is the part that is easy to get backwards by hand.
 
     This also works when a system carries a *structured evaluation block* -- a products-of-linears
     start built with :meth:`~bertini.System.add_products_of_linears`, say.  Such a block cannot be
@@ -1219,16 +1300,22 @@ def straight_line_homotopy(target, start, *, fixed=None, path_variable='t', gamm
         (default) means the whole system deforms.
     path_variable : str
         Name of the path variable t added to the homotopy (default ``'t'``).
-    gamma : node, int or None
-        The gamma coefficient.  ``None`` (default) draws a random one -- the gamma trick, which
-        is what makes the path generic, so leave it alone unless you have a reason.  Pass an exact
-        node (from :func:`bertini.to_symbolic`) off the real axis for a reproducible path.
+    gamma : 'none', 'random', or a number
+        The gamma coefficient.  It has no default: leaving it out raises.
 
-        Pass ``1`` for a **coefficient-parameter homotopy**, where the deformation is a path in
-        parameter space and no gamma belongs in it: then ``start`` is a generic member of the
-        family, solved once and reused for any number of targets that share it.  Its coefficients
-        should be genuinely generic (random complex), which is what keeps the straight path off
-        the (measure-zero) singular locus.
+        ``'random'`` draws one of modulus one, here, when the homotopy is built -- the gamma trick,
+        which is what makes the path generic when ``start`` is not a member of ``target``'s family.
+        The number drawn is the returned ``.gamma``.
+
+        ``'none'`` is the straight segment, with no gamma anywhere in the arithmetic.  It is what a
+        **coefficient-parameter homotopy** takes, where the deformation is a path in parameter
+        space: then ``start`` is a generic member of the family, solved once and reused for any
+        number of targets that share it.  Its coefficients should be genuinely generic (random
+        complex), which is what keeps the straight path off the (measure-zero) singular locus.
+        The number ``1`` is the same choice.
+
+        A number pins gamma: an exact one (see :func:`bertini.to_symbolic`), off the real axis,
+        for a path that can be built again.  A Python float is refused.
 
     projectivize : bool, default True
         Homogenize and patch ``target`` and ``start`` before combining them, so the homotopy is
@@ -1236,11 +1323,22 @@ def straight_line_homotopy(target, start, *, fixed=None, path_variable='t', gamm
         instead of somewhere it runs off to.  This is what :func:`ZeroDimSolver` does with the
         systems it builds for itself.  It works on clones, so the systems you pass are untouched,
         and :func:`HomotopySolver` brings your affine target and start points into the homotopy's
-        coordinates for you.  Pass False to build the homotopy affinely exactly as written -- the
-        right choice when the affine coordinates are the point, as in all-real tracking.
+        coordinates for you.  Systems that are projective already are taken as they are.
+
+        It raises when it cannot be done: for systems that are not polynomial, or with a block
+        that cannot be homogenized.  Pass False to build the homotopy over the coordinates the
+        systems are given in -- the right choice when the affine coordinates are the point, as in
+        all-real tracking, and the only one for a homotopy that is not polynomial.
 
         The two must be in the SAME coordinates to begin with: mixing a projective system with an
         affine one is refused rather than quietly repaired.
+
+    Raises
+    ------
+    TypeError
+        If ``gamma`` is left out.
+    ValueError
+        If ``projectivize`` is asked for and cannot be done.
 
     Returns
     -------
@@ -1249,11 +1347,7 @@ def straight_line_homotopy(target, start, *, fixed=None, path_variable='t', gamm
     """
     from bertini._pybertini import system as _system
     from bertini import system as _bsys
-    if gamma is not None:
-        # by the rule every expression is built by (ADR-0105): a Fraction or a numpy int is its
-        # exact node, a float is refused in a sentence (they reached the binding's C++ signature)
-        from bertini._coefficients import _to_symbolic
-        gamma = _to_symbolic(gamma, "as gamma")
+    chosen = _as_gamma(gamma, "straight_line_homotopy")
     fixed = _as_system(fixed, None) if fixed is not None else None
     target = _as_system(target, fixed)
     start = _as_system(start, fixed)
@@ -1263,10 +1357,10 @@ def straight_line_homotopy(target, start, *, fixed=None, path_variable='t', gamm
     if projectivize:
         fixed, target, start = _projectivize_operands([fixed, target, start])
 
-    if gamma is None:
+    if chosen.is_random():
         # Drawn HERE rather than left to the native builder, which keeps no handle on what it drew:
         # .gamma has to be the coefficient actually used, or the path is not reproducible from it.
-        # Unit modulus at the AMP ceiling, as the native default is -- a multiprecision node caps at
+        # Unit modulus at the AMP ceiling, as the native draw is -- a multiprecision node caps at
         # its creation precision, so a gamma minted at the working precision would pin the path
         # there, and adaptive tracking above it would be working with a truncated constant.
         # After the checks above, so a malformed call reports what is actually wrong with it.
@@ -1274,16 +1368,17 @@ def straight_line_homotopy(target, start, *, fixed=None, path_variable='t', gamm
         was = _b2.default_precision()
         try:
             _b2.default_precision(_b2.max_precision_allowed())
-            gamma = _b2.to_symbolic(_b2.random.complex_unit())
+            chosen = _system.Gamma.value(_b2.to_symbolic(_b2.random.complex_unit()))
         finally:
             _b2.default_precision(was)
+    gamma = 'none' if chosen.is_none() else chosen.stated_value()
 
     if fixed is None:
-        homotopy = _system.make_homotopy(target, start, path_variable, gamma)
+        homotopy = _system.make_straight_line_homotopy(target, start, chosen, path_variable)
         end_target, end_start = target, start
     else:
-        homotopy = _system.make_moving_homotopy(fixed, start, target, path_variable, gamma)
-        # held rows first, then the moving ones -- the homotopy's own row order, which is the
+        homotopy = _system.make_straight_line_homotopy_with_fixed_rows(target, start, fixed, chosen, path_variable)
+        # held rows first, then the deforming ones -- the homotopy's own row order, which is the
         # thing a caller assembling these by hand has to match and nothing would check
         end_target = _bsys.concatenate(fixed, target)
         end_start = _bsys.concatenate(fixed, start)
@@ -1368,7 +1463,7 @@ def parameter_sweep(make_system, generic_parameters, target_parameters,
         target = make_system(targets[i])
         # gamma=1: this is a coefficient-parameter homotopy, a path in parameter space, so the
         # gamma trick has no place in it
-        H = straight_line_homotopy(target, generic, gamma=1)
+        H = straight_line_homotopy(target, generic, gamma='none')
         solver = HomotopySolver(H, start_points, target, mptype=mptype, endgame=endgame)
         solver.solve()
         local.append((i, collect(solver) if collect is not None else solver))

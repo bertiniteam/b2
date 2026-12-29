@@ -82,7 +82,7 @@ target.
     start.add_function(bertini.symbolics.sin(x))
 
     gamma = bertini.to_symbolic('-24/25') + bertini.I * bertini.to_symbolic('7/25')
-    H = bertini.system.make_homotopy(target, start, gamma=gamma)
+    H = bertini.nag_algorithm.straight_line_homotopy(target, start, gamma=gamma, projectivize=False).homotopy
 
     print(H.have_path_variable(), H.num_functions(), H.degrees())
 
@@ -217,7 +217,7 @@ theory is usually stated for polynomials.  But check this out:
     target.add_variable_group(bertini.VariableGroup([x]))
     target.add_function(bertini.symbolics.sin(x) - bertini.to_symbolic(1))
 
-    H = bertini.system.make_homotopy(target, start, gamma=gamma)
+    H = bertini.nag_algorithm.straight_line_homotopy(target, start, gamma=gamma, projectivize=False).homotopy
     start_pts = [np.array([bertini.multiprec.complex_mp(pi * k)]) for k in (0, 1)]
 
     solver = bertini.HomotopySolver(H, start_pts, target, mptype='multiple')

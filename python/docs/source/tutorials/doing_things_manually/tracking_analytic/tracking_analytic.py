@@ -60,7 +60,7 @@ def sine_homotopy(right_hand_side):
     start.add_function(bertini.symbolics.sin(x))
 
     gamma = bertini.to_symbolic('-24/25') + bertini.I * bertini.to_symbolic('7/25')
-    return bertini.system.make_homotopy(target, start, gamma=gamma), target
+    return bertini.nag_algorithm.straight_line_homotopy(target, start, gamma=gamma, projectivize=False).homotopy, target
 
 
 def zeros_of_sine(multiples):

@@ -500,7 +500,7 @@ BOOST_AUTO_TEST_CASE(loaded_blend_homotopy_unifies_recursively)
 
 // ---- combining systems compares the VARIABLES (ADR-0068) ----
 //
-// Every operation that combines systems -- Concatenate, MakeHomotopy, MakeMovingHomotopy, += --
+// Every operation that combines systems -- Concatenate, MakeStraightLineHomotopy, += --
 // asks one question: are these over the same variables, in the same groups, in the same order?
 // The homotopy builders used to count instead, and blended (x, y) with (y, x) by position.
 
@@ -577,7 +577,7 @@ BOOST_AUTO_TEST_CASE(a_loaded_homogenized_system_recombines_with_its_original)
     end.Homogenize();
 
     BOOST_CHECK(fixed.VariableOrdering() == start.VariableOrdering());
-    BOOST_CHECK_NO_THROW(bertini::MakeMovingHomotopy(fixed, start, end, "t", bertini::node::Integer::Make(1)));
+    BOOST_CHECK_NO_THROW(bertini::MakeStraightLineHomotopy(end, start, fixed, bertini::Gamma::None(), "t"));
     BOOST_CHECK_NO_THROW(bertini::Concatenate(fixed, end));
 }
 
@@ -589,11 +589,11 @@ BOOST_AUTO_TEST_CASE(a_different_order_is_refused_by_every_combining_operation)
     auto yx = Over({{y, x}}, {y - 3});
     auto fixed = Over({{x, y}}, {x + y - 5});
 
-    auto const gamma = bertini::node::Integer::Make(1);
+    auto const gamma = bertini::Gamma::None();
     for (auto const& said : {
             Refusal([&]{ bertini::Concatenate(xy, yx); }),
-            Refusal([&]{ bertini::MakeHomotopy(xy, yx, "t", gamma); }),
-            Refusal([&]{ bertini::MakeMovingHomotopy(fixed, xy, yx, "t", gamma); }),
+            Refusal([&]{ bertini::MakeStraightLineHomotopy(xy, yx, gamma, "t"); }),
+            Refusal([&]{ bertini::MakeStraightLineHomotopy(yx, xy, fixed, gamma, "t"); }),
             Refusal([&]{ auto sum = xy; sum += yx; }) })
     {
         BOOST_CHECK_MESSAGE(said.find("same variables in a different order") != std::string::npos,
@@ -612,7 +612,7 @@ BOOST_AUTO_TEST_CASE(the_same_order_blends_the_rows_it_was_given)
     auto fixed = Over({{x, y}}, {x + y - 5});
     auto start = Over({{x, y}}, {x - 2});
     auto end   = Over({{x, y}}, {y - 3});
-    auto homotopy = bertini::MakeMovingHomotopy(fixed, start, end, "t", bertini::node::Integer::Make(1));
+    auto homotopy = bertini::MakeStraightLineHomotopy(end, start, fixed, bertini::Gamma::None(), "t");
 
     bertini::Vec<bertini::complex_dbl> point(2), values(2);
     point << bertini::complex_dbl(7.0, 0.0), bertini::complex_dbl(11.0, 0.0);
@@ -631,8 +631,8 @@ BOOST_AUTO_TEST_CASE(a_different_grouping_is_refused)
     BOOST_CHECK(one_group.VariableOrdering() == two_groups.VariableOrdering());   // same order...
     auto const said = Refusal([&]{ bertini::Concatenate(one_group, two_groups); });
     BOOST_CHECK_MESSAGE(said.find("the grouping does not") != std::string::npos, said);   // ...but
-    BOOST_CHECK(!Refusal([&]{ bertini::MakeHomotopy(one_group, two_groups, "t",
-                                                    bertini::node::Integer::Make(1)); }).empty());
+    BOOST_CHECK(!Refusal([&]{ bertini::MakeStraightLineHomotopy(one_group, two_groups,
+                                                                bertini::Gamma::None(), "t"); }).empty());
 }
 
 BOOST_AUTO_TEST_CASE(different_variables_are_refused)
@@ -645,7 +645,7 @@ BOOST_AUTO_TEST_CASE(different_variables_are_refused)
 
     BOOST_CHECK(Refusal([&]{ bertini::Concatenate(xy, xz); }).find("different variables") != std::string::npos);
     BOOST_CHECK(Refusal([&]{ bertini::Concatenate(xy, just_z); }).find("different variables") != std::string::npos);
-    BOOST_CHECK(!Refusal([&]{ bertini::MakeHomotopy(xy, xz, "t", bertini::node::Integer::Make(1)); }).empty());
+    BOOST_CHECK(!Refusal([&]{ bertini::MakeStraightLineHomotopy(xy, xz, bertini::Gamma::None(), "t"); }).empty());
 }
 
 BOOST_AUTO_TEST_CASE(a_projective_system_and_an_affine_one_are_refused_with_the_useful_diagnosis)
@@ -685,7 +685,7 @@ BOOST_AUTO_TEST_CASE(a_system_that_declares_no_variables_takes_the_others)
     // the homotopy builders too: moving rows given as bare functions are over the fixed system's
     auto start = Over({}, {x - 2});
     auto end = Over({}, {y - 3});
-    auto homotopy = bertini::MakeMovingHomotopy(declared, start, end, "t", bertini::node::Integer::Make(1));
+    auto homotopy = bertini::MakeStraightLineHomotopy(end, start, declared, bertini::Gamma::None(), "t");
     BOOST_CHECK(homotopy.VariableOrdering() == declared.VariableOrdering());
     homotopy.EvalInPlace(values, point, bertini::complex_dbl(0.0, 0.0));
     BOOST_CHECK_SMALL(abs(values(1) - bertini::complex_dbl(2.0, 0.0)), 1e-12);    // 5 - 3

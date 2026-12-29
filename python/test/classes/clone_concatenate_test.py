@@ -301,9 +301,9 @@ def test_a_different_order_is_refused_everywhere():
     fixed = _over([x, y], x + y - 5)
 
     for combine in (lambda: pb.system.concatenate(xy, yx),
-                    lambda: pb.nag_algorithm.straight_line_homotopy(yx, xy, projectivize=False),
+                    lambda: pb.nag_algorithm.straight_line_homotopy(yx, xy, projectivize=False, gamma='random'),
                     lambda: pb.nag_algorithm.straight_line_homotopy(yx, xy, fixed=fixed,
-                                                                    projectivize=False)):
+                                                                    projectivize=False, gamma='random')):
         with pytest.raises(RuntimeError, match='same variables in a different order'):
             combine()
 

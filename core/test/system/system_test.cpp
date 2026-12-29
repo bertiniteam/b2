@@ -2165,7 +2165,7 @@ BOOST_AUTO_TEST_CASE(make_homotopy_auto_names_a_safe_path_variable)
     start.AddVariableGroup(VariableGroup{x});
     start.AddFunction(x - 1);
 
-    auto H = MakeHomotopy(target, start);   // empty name -> auto-choose a safe one
+    auto H = MakeStraightLineHomotopy(target, start, bertini::Gamma::Random());   // empty name -> auto-choose a safe one
     BOOST_CHECK(H.HavePathVariable());
     BOOST_CHECK_EQUAL(H.GetPathVariable()->name(), std::string("t")); // "t" is free (only variable is x)
 }
@@ -2181,7 +2181,7 @@ BOOST_AUTO_TEST_CASE(make_homotopy_with_colliding_pathvar_throws)
     start.AddFunction(x - 1);
 
     // Forcing the path variable to be "x" collides with the user variable x.
-    BOOST_CHECK_THROW(MakeHomotopy(target, start, "x"), std::runtime_error);
+    BOOST_CHECK_THROW(MakeStraightLineHomotopy(target, start, bertini::Gamma::Random(), "x"), std::runtime_error);
 }
 
 

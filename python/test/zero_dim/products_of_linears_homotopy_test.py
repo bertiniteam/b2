@@ -13,6 +13,7 @@ import itertools
 import math
 
 import numpy as np
+import pytest
 
 import bertini as pb
 from bertini import multiprec as mp
@@ -142,7 +143,11 @@ def test_multi_affine_group_products_of_linears_solves():
 
     start_points = [np.array([mp.complex_mp(str(a)), mp.complex_mp(str(b))])
                     for a, b in itertools.product([1, -1], [1, -1])]
-    b = nag_algorithm.straight_line_homotopy(T, S, gamma=pb.to_symbolic(_GAMMA))
+    # a products-of-linears block over two affine groups cannot be homogenized, and a homotopy
+    # asked to be projective is never quietly built some other way: it says so
+    with pytest.raises(ValueError, match="cannot be projectivized.*Pass projectivize=False"):
+        nag_algorithm.straight_line_homotopy(T, S, gamma=pb.to_symbolic(_GAMMA))
+    b = nag_algorithm.straight_line_homotopy(T, S, gamma=pb.to_symbolic(_GAMMA), projectivize=False)
     solver = nag_algorithm.user_homotopy(b, start_points)
     solver.solve()
     sols = solver.all_solutions()

@@ -58,7 +58,7 @@ namespace bertini
         // swap is a hand-maintained mirror of the members, as the copy constructor is: these two
         // were missing, so a System that was MOVED or assigned lost its auxiliary declarations.
         // A function returning a System by value moves it whenever the copy cannot be elided,
-        // which is how MakeHomotopy came to hand back a homotopy judged on every coordinate.
+        // which is how MakeStraightLineHomotopy came to hand back a homotopy judged on every coordinate.
         swap(a.auxiliary_variable_groups_,b.auxiliary_variable_groups_);
         swap(a.auxiliary_coordinates_,b.auxiliary_coordinates_);
 
@@ -2703,20 +2703,36 @@ namespace bertini
     }
 
 
-    System MakeHomotopy(System const& target, System const& start,
-                        std::string const& path_variable_name,
-                        std::shared_ptr<node::Node> const& gamma)
+    namespace {
+        /// The gamma a straight-line homotopy multiplies its start by, as a node; null for no
+        /// gamma at all.  A random one is drawn here, when this is called.
+        std::shared_ptr<node::Node> GammaAsANode(Gamma const& gamma)
+        {
+            if (gamma.IsNone())
+                return nullptr;
+            if (gamma.IsStated())
+                return gamma.StatedValue().AsNode();
+            // gamma trick: norm-1 complex at max precision (a Complex node caps at its creation
+            // precision, so generate the constant at the AMP ceiling -- like patch coefficients --
+            // rather than the current default)
+            return node::Complex::Make(bertini::multiprecision::RandomUnit(MaxPrecisionAllowed()));
+        }
+    }
+
+
+    System MakeStraightLineHomotopy(System const& target, System const& start, Gamma const& gamma,
+                                    std::string const& path_variable_name)
     {
         // an end that declares no variables is over the other end's
         if (DeclaresNoVariables(target) != DeclaresNoVariables(start))
             return DeclaresNoVariables(target)
-                ? MakeHomotopy(OverTheVariablesOf(target, start), start, path_variable_name, gamma)
-                : MakeHomotopy(target, OverTheVariablesOf(start, target), path_variable_name, gamma);
+                ? MakeStraightLineHomotopy(OverTheVariablesOf(target, start), start, gamma, path_variable_name)
+                : MakeStraightLineHomotopy(target, OverTheVariablesOf(start, target), gamma, path_variable_name);
 
         // The two ends of a homotopy must describe points the same way, or the deformation runs
         // between things that do not correspond -- and nothing downstream notices, because the
         // shapes still agree and the tracking still runs.  Same check System+=System makes.
-        CheckVariableStructuresMatch(target, start, "MakeHomotopy",
+        CheckVariableStructuresMatch(target, start, "MakeStraightLineHomotopy",
                                      "the target system", "the start system");
 
         // Empty name means "choose a safe one": never inject a bare `t` that could
@@ -2725,8 +2741,8 @@ namespace bertini
             ? UniquePathVariableName(target, "t")
             : path_variable_name;
         auto t = node::Variable::Make(effective_name);
-        auto g = gamma ? gamma
-                       : std::static_pointer_cast<node::Node>(node::Complex::Make(bertini::multiprecision::RandomUnit(MaxPrecisionAllowed())));  // gamma trick: norm-1 complex at max precision (a Complex node caps at its creation precision, so generate the constant at the AMP ceiling -- like patch coefficients -- rather than the current default)
+        auto const g = GammaAsANode(gamma);   // null: no gamma anywhere in the arithmetic
+        std::shared_ptr<node::Node> const start_coefficient = g ? g * t : std::static_pointer_cast<node::Node>(t);
 
         System homotopy;
         if (start.HasStructuredBlocks() || target.HasStructuredBlocks())
@@ -2739,11 +2755,11 @@ namespace bertini
             // carries target's variable structure and patch; the blend contributes the natural
             // rows.  ClearBlocks drops the shell's own function blocks (a structured target's rows
             // live in a structured block, not a PolynomialBlock, so ClearFunctions would leave them
-            // to be evaluated a second time alongside the blend).  Mirrors ZeroDimSolver homotopy formation (MakeHomotopy).
+            // to be evaluated a second time alongside the blend).  This is how ZeroDimSolver forms its homotopy.
             homotopy = target;
             homotopy.ClearBlocks();
             homotopy.AddPathVariable(t);
-            std::vector<std::shared_ptr<node::Node>> coeffs{ 1 - t, g * t };
+            std::vector<std::shared_ptr<node::Node>> coeffs{ 1 - t, start_coefficient };
             std::vector<std::shared_ptr<const System>> operands{
                 std::make_shared<System>(target),
                 std::make_shared<System>(start) };
@@ -2751,7 +2767,7 @@ namespace bertini
         }
         else
         {
-            homotopy = (1-t)*target + g*t*start;
+            homotopy = (1-t)*target + start_coefficient*start;
             homotopy.AddPathVariable(t);
         }
         // The homotopy is what the TRACKER measures, so the target's auxiliary coordinates have
@@ -2764,12 +2780,15 @@ namespace bertini
     }
 
 
-    System MakeMovingHomotopy(System const& fixed, System const& start_moving, System const& end_moving,
-                              std::string const& path_variable_name,
-                              std::shared_ptr<node::Node> const& gamma)
+    System MakeStraightLineHomotopy(System const& target, System const& start, System const& fixed,
+                                    Gamma const& gamma, std::string const& path_variable_name)
     {
+        // the rows that deform, by what they are at each end of the path
+        System const& start_moving = start;
+        System const& end_moving = target;
+
         if (start_moving.NumNaturalFunctions() != end_moving.NumNaturalFunctions())
-            throw InvalidArgument("MakeMovingHomotopy: start_moving and end_moving must have the same number of functions (they are the two endpoints of the moving rows).");
+            throw InvalidArgument("MakeStraightLineHomotopy: the start and the target must have the same number of functions (they are the two ends of the rows that deform).");
 
         // an operand that declares no variables is over the variables of the first one that does
         {
@@ -2786,20 +2805,20 @@ namespace bertini
                 {
                     return DeclaresNoVariables(s) ? OverTheVariablesOf(s, *declared) : System(s);
                 };
-                return MakeMovingHomotopy(over(fixed), over(start_moving), over(end_moving),
-                                          path_variable_name, gamma);
+                return MakeStraightLineHomotopy(over(end_moving), over(start_moving), over(fixed),
+                                                gamma, path_variable_name);
             }
         }
 
         // Same variable structure across all three, including whether they are projective and
         // which patch they carry: a homotopy whose ends describe points differently deforms
         // between things that do not correspond, and nothing downstream notices.
-        CheckVariableStructuresMatch(fixed, start_moving, "MakeMovingHomotopy",
-                                     "the fixed system", "the start moving system");
-        CheckVariableStructuresMatch(fixed, end_moving, "MakeMovingHomotopy",
-                                     "the fixed system", "the end moving system");
+        CheckVariableStructuresMatch(fixed, start_moving, "MakeStraightLineHomotopy",
+                                     "the fixed system", "the start system");
+        CheckVariableStructuresMatch(fixed, end_moving, "MakeStraightLineHomotopy",
+                                     "the fixed system", "the target system");
         if (start_moving.HavePathVariable() || end_moving.HavePathVariable() || fixed.HavePathVariable())
-            throw InvalidArgument("MakeMovingHomotopy: the fixed and moving systems must not already have a path variable.");
+            throw InvalidArgument("MakeStraightLineHomotopy: the fixed, start and target systems must not already have a path variable.");
 
         // Catch the equations being placed in the wrong block.  Compare top-level functions
         // structurally, expanding any structured block via NaturalFunctionsAsNodes so polynomial
@@ -2840,35 +2859,35 @@ namespace bertini
             if (std::find(start_funcs.begin(), start_funcs.end(), fixed_funcs[i]) != start_funcs.end()
              || std::find(end_funcs.begin(),   end_funcs.end(),   fixed_funcs[i]) != end_funcs.end())
                 throw InvalidArgument(
-                    "MakeMovingHomotopy: the function `" + readable(fixed_nodes[i]) + "` appears in both "
-                    "the fixed system and the moving rows.  start_moving/end_moving must contain ONLY "
-                    "the rows that move (e.g. the sliding slice), not the fixed system as well -- did "
+                    "MakeStraightLineHomotopy: the function `" + readable(fixed_nodes[i]) + "` appears in both "
+                    "the fixed system and the rows that deform.  The start and the target must contain ONLY "
+                    "the rows that deform, not the fixed system as well -- did "
                     "you concatenate the fixed system into them?");
 
         for (size_t i = 0; i < start_funcs.size(); ++i)   // start/end agree in count (checked above)
             if (start_funcs[i] == end_funcs[i])
                 throw InvalidArgument(
-                    "MakeMovingHomotopy: moving row " + std::to_string(i) + " (`" + readable(start_nodes[i])
-                    + "`) is identical in start_moving and end_moving, so it does not move; put "
-                    "non-moving equations in `fixed` instead.");
+                    "MakeStraightLineHomotopy: row " + std::to_string(i) + " (`" + readable(start_nodes[i])
+                    + "`) is identical in the start and the target, so it does not deform; put "
+                    "equations that stay in `fixed` instead.");
 
         // Empty name means "choose a safe one" relative to the fixed system's variables.
         std::string const effective_name = path_variable_name.empty()
             ? UniquePathVariableName(fixed, "t")
             : path_variable_name;
         auto t = node::Variable::Make(effective_name);
-        auto g = gamma ? gamma
-                       : std::static_pointer_cast<node::Node>(node::Complex::Make(bertini::multiprecision::RandomUnit(MaxPrecisionAllowed())));  // gamma trick: norm-1 complex at max precision (a Complex node caps at its creation precision, so generate the constant at the AMP ceiling -- like patch coefficients -- rather than the current default)
+        auto const g = GammaAsANode(gamma);   // null: no gamma anywhere in the arithmetic
+        std::shared_ptr<node::Node> const start_coefficient = g ? g * t : std::static_pointer_cast<node::Node>(t);
 
         // Keep the fixed system's blocks as sibling blocks (do NOT clear them): they are autonomous,
         // so they are evaluated once per point and contribute nothing to dH/dt as the moving rows
         // slide.  Append a single blend block that moves only the moving rows:
         //   moving = (1-t)*end_moving + gamma*t*start_moving   (t=1 -> gamma*start, t=0 -> end).
-        // Mirrors MakeHomotopy's blend branch, but blends only the moving operands instead of whole
+        // As in the other overload's blend branch, but blending only the deforming operands instead of whole
         // systems, so the fixed equations are never duplicated or scaled.
         System homotopy = fixed;
         homotopy.AddPathVariable(t);
-        std::vector<std::shared_ptr<node::Node>> coeffs{ 1 - t, g * t };
+        std::vector<std::shared_ptr<node::Node>> coeffs{ 1 - t, start_coefficient };
         std::vector<std::shared_ptr<const System>> operands{
             std::make_shared<System>(end_moving),
             std::make_shared<System>(start_moving) };

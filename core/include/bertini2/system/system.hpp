@@ -56,6 +56,7 @@
 #include "bertini2/function_tree/canonical_decoding.hpp"
 #include "bertini2/system/patch.hpp"
 #include "bertini2/system/parameter_values.hpp"
+#include "bertini2/system/gamma.hpp"
 
 #include "bertini2/system/straight_line_program.hpp"
 #include "bertini2/system/blocks/block.hpp"
@@ -3322,28 +3323,30 @@ namespace bertini {
     std::string UniquePathVariableName(System const& target, std::string base = "t");
 
     /**
-    \brief Form the gamma-trick straight-line homotopy H = (1-t)*target + gamma*t*start.
+    \brief Form the straight-line homotopy H = (1-t)*target + gamma*t*start, in which every row deforms.
 
     The path variable `t` (named `path_variable_name`) is added to the returned homotopy, tracked
     from t=1 (where H is gamma*start, so its roots are start's solutions) down to t=0 (where H is
-    target).  When `start` carries a structured evaluation block (e.g. a products-of-linears start
-    system) it cannot be fused by node arithmetic, so the two systems are combined with a
+    target).  When either system carries a structured evaluation block (e.g. a products-of-linears
+    start system) it cannot be fused by node arithmetic, so the two systems are combined with a
     BlendBlock that evaluates whole Systems; otherwise the node-arithmetic combination is used.
-    This is the same construction the zero-dim solver's CloneGiven policy uses internally; it is
-    exposed so a user-authored start system can be turned into a trackable homotopy for the
-    user-homotopy solve path.
+    This is the construction the zero-dim solver uses for its own start systems.
+
+    To hold some rows as they are and deform only the others, give the held rows as `fixed`: see
+    the other overload.  To move between two members of one family, where only parameter values
+    change, see MakeParameterHomotopyProjectivized and MakeParameterHomotopyAsGiven.
 
     \param target The target system (H at t=0).
     \param start The start system whose solutions seed the homotopy (H at t=1).
+    \param gamma Which gamma: `Gamma::None()`, `Gamma::Random()` or `Gamma::Value(g)`.  There is
+           no default.  A random one is drawn here, of modulus one, at the maximum precision.
     \param path_variable_name The name to give the homotopy's path variable.  Defaults to empty,
            meaning "choose a safe name": a collision-free name based on `t` is generated via
            UniquePathVariableName(target).  Pass a non-empty name to force it (it must not collide
            with a variable in `target`, or AddPathVariable throws).
-    \param gamma The gamma coefficient (a node).  If null, a random rational gamma is generated.
     */
-    System MakeHomotopy(System const& target, System const& start,
-                        std::string const& path_variable_name = "",
-                        std::shared_ptr<node::Node> const& gamma = nullptr);
+    System MakeStraightLineHomotopy(System const& target, System const& start, Gamma const& gamma,
+                                    std::string const& path_variable_name = "");
 
     /**
     \brief Throw unless two systems describe points the same way, so that combining them is meaningful.
@@ -3359,7 +3362,7 @@ namespace bertini {
     evaluates one of them with its coordinates exchanged, and nothing downstream notices.
     The same goes for combining a projective system with an affine one, or two projective
     systems on different patches.  This is the check that notices, and every operation that
-    combines systems makes it: `Concatenate`, `MakeHomotopy`, `MakeMovingHomotopy`, `+=`.
+    combines systems makes it: `Concatenate`, `MakeStraightLineHomotopy`, `+=`.
 
     A system that declares no variables at all is not checked by those operations: it takes
     the other's variable structure (see AdoptVariableStructure).
@@ -3389,37 +3392,40 @@ namespace bertini {
     void AdoptVariableStructure(System& into, System const& from);
 
     /**
-    \brief Form a homotopy that moves ONLY some rows, leaving the rest fixed and evaluated once.
+    \brief Form the straight-line homotopy that holds the rows of `fixed` and deforms only the others.
 
-    The "regeneration" homotopy: `fixed` holds the equations that do not move (the polynomial system
-    and any static linear slices); `start_moving` and `end_moving` are systems holding just the rows
-    that move, agreeing in function count and variable structure.  The result is
+    `fixed` holds the equations that do not change (a polynomial system, linear rows that stay);
+    `start` and `target` hold just the rows that deform, agreeing in function count and variable
+    structure.  The result is
 
-        H = [ fixed's blocks (unchanged) ;  (1-t)*end_moving + gamma*t*start_moving ]
+        H = [ fixed's blocks (unchanged) ;  (1-t)*target + gamma*t*start ]
 
-    with the moving rows produced by a single `BlendBlock` over `end_moving`/`start_moving` and the
-    fixed rows kept as their own sibling blocks.  Because the fixed blocks are autonomous, they are
-    evaluated exactly once per point and contribute zero to `dH/dt` -- the fixed system is never
-    re-evaluated or scaled by the path coefficient as the moving rows slide.  At t=1 the moving rows
-    are `gamma*start_moving` (so the start points are roots of `fixed` together with `start_moving`),
-    at t=0 they are `end_moving`.
+    with the deforming rows produced by a single `BlendBlock` over `target`/`start` and the fixed
+    rows kept as their own sibling blocks.  The fixed blocks are autonomous: they are evaluated
+    once per point, carry no gamma, and contribute zero to `dH/dt`.  At t=1 the deforming rows are
+    `gamma*start` (so the start points are roots of `fixed` together with `start`), at t=0 they
+    are `target`.
 
-    The fixed rows come first, then the moving rows; build the matching target (for the user-homotopy
-    pipeline) as `fixed` concatenated with `end_moving`, and the start points as the roots of `fixed`
-    together with `start_moving`.
+    The fixed rows come first, then the deforming rows; the system the endpoints solve is `fixed`
+    concatenated with `target`.
 
-    \param fixed The equations that do not move (evaluated once per point).
-    \param start_moving The moving rows at t=1 (their roots, with `fixed`, are the start points).
-    \param end_moving The moving rows at t=0 (the target rows).
+    This is the regeneration step, a product of linears deformed into a polynomial while a slice
+    is held.  To move a slice, or any parameter, between two values, use a parameter homotopy.
+
+    \param target The deforming rows at t=0.
+    \param start The deforming rows at t=1 (their roots, with `fixed`, are the start points).
+    \param fixed The equations that do not change.
+    \param gamma Which gamma: `Gamma::None()`, `Gamma::Random()` or `Gamma::Value(g)`.  There is
+           no default.  A random one is drawn here, of modulus one, at the maximum precision.
     \param path_variable_name The name to give the homotopy's path variable.  Defaults to empty,
            meaning "choose a safe name": a collision-free name based on `t` is generated via
            UniquePathVariableName(fixed).  Pass a non-empty name to force it (it must not collide
            with a variable in `fixed`, or AddPathVariable throws).
-    \param gamma The gamma coefficient (a node).  If null, a random rational gamma is generated.
+    \throws InvalidArgument if a function of `fixed` is also among the deforming rows, or a
+            deforming row is the same at both ends.
     */
-    System MakeMovingHomotopy(System const& fixed, System const& start_moving, System const& end_moving,
-                              std::string const& path_variable_name = "",
-                              std::shared_ptr<node::Node> const& gamma = nullptr);
+    System MakeStraightLineHomotopy(System const& target, System const& start, System const& fixed,
+                                    Gamma const& gamma, std::string const& path_variable_name = "");
 
     /**
     \brief Do a deep clone of the system.  This includes the entire structure, variables, etc.  everything.

@@ -42,9 +42,9 @@ using namespace bertini;
 using bertini::node::Variable;
 
 
-std::shared_ptr<node::Node> Gamma()
+static bertini::Gamma FixedGamma()
 {
-    return node::Complex::Make(complex_mp("0.6", "0.8"));
+    return bertini::Gamma::Value(bertini::ExactNumber(complex_mp("0.6", "0.8")));
 }
 
 // t = c + e^w
@@ -110,7 +110,7 @@ System Plain(std::shared_ptr<Variable> const& x, std::shared_ptr<Variable> const
 
 
 
-// Both ends polynomial: MakeHomotopy fuses them into one polynomial block, t in its functions.
+// Both ends polynomial: MakeStraightLineHomotopy fuses them into one polynomial block, t in its functions.
 BOOST_AUTO_TEST_CASE(a_polynomial_block_homotopy)
 {
     DefaultPrecision(30);
@@ -118,7 +118,7 @@ BOOST_AUTO_TEST_CASE(a_polynomial_block_homotopy)
     auto one = node::Integer::Make(1);
     System target = Plain(x, y, x*x + y*y - one, x*y - node::Integer::Make(2));
     System start  = Plain(x, y, x*x - one, y*y - one);
-    System H = MakeHomotopy(target, start, "t", Gamma());
+    System H = MakeStraightLineHomotopy(target, start, FixedGamma(), "t");
 
     auto w = Variable::Make("w");
     complex_mp const c("0.25", "-0.5");
@@ -130,7 +130,7 @@ BOOST_AUTO_TEST_CASE(a_polynomial_block_homotopy)
     AgreesAtTheMappedTime(H, Hw, c);
 }
 
-// A structured end makes MakeHomotopy blend whole systems, t in the blend's coefficients.
+// A structured end makes MakeStraightLineHomotopy blend whole systems, t in the blend's coefficients.
 BOOST_AUTO_TEST_CASE(a_blend_block_homotopy)
 {
     DefaultPrecision(30);
@@ -142,7 +142,7 @@ BOOST_AUTO_TEST_CASE(a_blend_block_homotopy)
     M << complex_mp("1"), complex_mp("0.5"), complex_mp("-0.25", "0.75"),
          complex_mp("0.3", "0.1"), complex_mp("1"), complex_mp("2");
     start.AddBlock(blocks::LinearFormsBlock(2, M));
-    System H = MakeHomotopy(target, start, "t", Gamma());
+    System H = MakeStraightLineHomotopy(target, start, FixedGamma(), "t");
     BOOST_REQUIRE(H.HasStructuredBlocks());
 
     auto w = Variable::Make("w");
@@ -151,7 +151,7 @@ BOOST_AUTO_TEST_CASE(a_blend_block_homotopy)
     AgreesAtTheMappedTime(H, Hw, c);
 }
 
-// MakeMovingHomotopy keeps the fixed rows as their own block and blends only the moving rows.
+// MakeStraightLineHomotopy with fixed rows keeps them as their own block and blends only the others.
 BOOST_AUTO_TEST_CASE(a_moving_homotopy)
 {
     DefaultPrecision(30);
@@ -160,7 +160,7 @@ BOOST_AUTO_TEST_CASE(a_moving_homotopy)
     fixed.AddFunction(x*x + y*y - node::Integer::Make(1));
     System start_moving; start_moving.AddVariableGroup(VariableGroup{x, y}); start_moving.AddFunction(y);
     System end_moving;   end_moving.AddVariableGroup(VariableGroup{x, y});   end_moving.AddFunction(y - x);
-    System H = MakeMovingHomotopy(fixed, start_moving, end_moving, "t", Gamma());
+    System H = MakeStraightLineHomotopy(end_moving, start_moving, fixed, FixedGamma(), "t");
 
     auto w = Variable::Make("w");
     complex_mp const c("0", "0");
@@ -195,7 +195,7 @@ BOOST_AUTO_TEST_CASE(refuses_what_would_change_more_than_time)
     auto x = Variable::Make("x"), y = Variable::Make("y");
     System target = Plain(x, y, x*x - node::Integer::Make(2), y - x);
     System start  = Plain(x, y, x*x - node::Integer::Make(1), y*y - node::Integer::Make(1));
-    System H = MakeHomotopy(target, start, "t", Gamma());
+    System H = MakeStraightLineHomotopy(target, start, FixedGamma(), "t");
     auto w = Variable::Make("w");
 
     // an expression that uses a space variable would change the functions of x

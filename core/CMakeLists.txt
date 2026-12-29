@@ -298,6 +298,7 @@ set(pool_headers
 
 set(system_headers
     include/bertini2/system/exact_number.hpp
+    include/bertini2/system/gamma.hpp
     include/bertini2/system/parameter_values.hpp
     include/bertini2/system/patch.hpp
     include/bertini2/system/precon.hpp

@@ -152,7 +152,7 @@ build — and the records follow every hop.  Chain with ``homotopy=`` and ``star
    bigger.add_function(x**2 + y**2 - 4)     # the same family, radius 2
    bigger.add_function(x - y)
 
-   H = straight_line_homotopy(bigger, s)            # from the circle we already solved
+   H = straight_line_homotopy(bigger, s, gamma='random')            # from the circle we already solved
    sols2 = pb.solve(bigger, homotopy=H, start=sols, seed=42, directory=where)
    print(len(sols2))
 
