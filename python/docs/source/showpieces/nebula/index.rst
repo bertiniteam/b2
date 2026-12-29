@@ -135,7 +135,8 @@ Several showpieces trace the similar machinery at three different scales:
 * the :doc:`Monodromy Loom </showpieces/monodromy_loom/index>` -- one loop, a few paths, drawn as
   individual braided strands;
 * the Nebula -- one solve, every path, every step;
-* Homotopy Basins -- every solve, endpoints only, a raster of parameter space.
+* :doc:`Homotopy Basins </showpieces/homotopy_basins/index>` -- every solve, endpoints only, a
+  raster of parameter space.
 
 AI disclosure
 ===============

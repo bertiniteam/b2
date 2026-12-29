@@ -1,108 +1,172 @@
 🌀 Homotopy Basins
 ******************
 
-**Every pixel of this image is a zero-dimensional solve.**  Rasterize a window of the complex
-coefficient plane of :math:`f(x;c) = x^9 - 9x - c`; at each pixel, run the genuine total-degree
-gamma-trick homotopy
+Each pixel of this picture is one zero-dimensional solve.  The picture is a window of the complex
+plane of the parameter :math:`c` in the family
 
 .. math::
 
-   H(x,t) \;=\; \gamma\, t\,(x^9 - 1) \;+\; (1-t)\,(x^9 - 9x - c)
+   f(x; c) = x^9 - 9x - c .
 
-and track all nine start roots from :math:`t=1` to :math:`t=0`.  Nothing below is a synthetic
-texture — every channel is tracked data.
+For the value of :math:`c` at a pixel, the nine roots of :math:`f` are found by tracking the nine
+paths of the total-degree homotopy
+
+.. math::
+
+   H(x,t) = \gamma\, t\,(x^9 - 1) + (1-t)\,(x^9 - 9x - c)
+
+from the ninth roots of unity at :math:`t=1` to :math:`t=0`, in double precision, with the same
+:math:`\gamma` at every pixel.
 
 .. image:: homotopy_basins.png
    :width: 100%
    :align: center
-   :alt: neon comet cluster: eight glowing discriminant arcs with rainbow spiral vortices at their
-         curled roots, striped basins streaming to the right
+   :alt: regions of striped color in the complex c-plane, separated by eight bright arcs that
+         start on a circle and leave the frame toward the lower right
 
-The **hue** is the phase of the *start–end correlation*
-:math:`s(c) = \sum_k \zeta^k x_k(c)` — each path contributes (its start root) × (its landing
-point).  The naive unweighted sum of the landings would be permutation-blind (for this family it
-is the :math:`x^8` coefficient: identically zero); the start-root weights break that symmetry, so
-:math:`s` is holomorphic in :math:`c` inside each basin and *jumps* exactly where the homotopy's
-swept discriminant permutes which root each path reaches — swapping the destinations of paths
-:math:`j` and :math:`k` kicks it by :math:`(\zeta^j-\zeta^k)(x_j-x_k)`.  The **brightness** is the tracker's own step count — the
-blazing arcs are the set of :math:`c` for which the straight-line homotopy passes through a
-singular system at some :math:`t`, and the adaptive stepper piles up tiny steps exactly there.
-The **stripes** are level bands of :math:`\log|s|` — cosmetic contours of tracked data, not
-singularities — and the rainbow whirlpools are the zeros of :math:`s`, where its phase winds.
+What the picture shows
+======================
 
-The gamma trick, photographed
-=============================
+The nine roots of :math:`f` at :math:`c` do not depend on how they are found.  What changes from
+pixel to pixel is which path ends at which root, and the picture colors :math:`c` by that.
 
-Why arcs, and why do they all stream the same way?  The family's branch points — the
-:math:`c`-values where two roots of :math:`f` collide — form the ring
-:math:`c = -8\zeta,\ \zeta^8 = 1`.  The homotopy drags every pixel's system along a straight line
-through *system space*, and that line grazes the discriminant along one arc per branch point:
+Let :math:`\zeta = e^{2\pi i/9}`, and let :math:`x_k(c)` be the endpoint of the path that starts
+at :math:`\zeta^k`.  The picture is drawn from
 
 .. math::
 
-   c(\mu) \;=\; -\,\frac{8\,\zeta}{(1+\mu)^{1/8}} \;-\; \mu,
-   \qquad \mu = \frac{\gamma\,t}{1-t} \in \gamma\cdot(0,\infty),\quad \zeta^8 = 1,
+   s(c) = \sum_{k=0}^{8} \zeta^k\, x_k(c) .
 
-each arc leaving its branch point and trailing to infinity in the :math:`-\gamma` direction.
-Here is the same tracked data as a *map* — coordinates on, all eight arc centers marked:
+The plain sum of the endpoints is the sum of the roots, which is zero for every :math:`c`, because
+:math:`f` has no :math:`x^8` term.  The weights :math:`\zeta^k` make :math:`s` depend on the
+assignment of roots to paths: if the endpoints of paths :math:`j` and :math:`k` trade places,
+:math:`s` changes by :math:`(\zeta^j-\zeta^k)(x_k-x_j)`.
+
+* **Hue** is the phase of :math:`s`, with a small multiple of :math:`\log|s|` added.  Where the assignment does not change, :math:`s` is an
+  analytic function of :math:`c` and the hue varies smoothly; around a zero of :math:`s` it runs
+  once through every color.  Where the assignment changes, the hue jumps.
+* **Stripes** are level bands of :math:`\log|s|`.
+* **Brightness** adds the number of steps the tracker took at the pixel, counted above its
+  smooth background over the frame.  The bright arcs are where the tracker took the most steps.
+
+A region in which the assignment is constant is a basin, by analogy with the basins of Newton's
+method: the set of :math:`c` whose paths arrive the same way.
+
+The arcs
+========
+
+The boundary between two basins is made of the values of :math:`c` for which the homotopy passes
+through a singular system at some :math:`t` in :math:`(0,1)`.  Two paths meet there, and on the two
+sides of the boundary they continue to each other's roots.
+
+Dividing :math:`H` by :math:`1-t` and writing :math:`\mu = \gamma t/(1-t)`, the conditions
+:math:`H = 0` and :math:`\partial H/\partial x = 0` become :math:`x^8 = 1/(1+\mu)` and
+:math:`c = -8x - \mu`, so the boundary is
+
+.. math::
+
+   c(\mu) = -\,\frac{8\,\zeta_8}{(1+\mu)^{1/8}} - \mu,
+   \qquad \mu \in \gamma\cdot(0,\infty), \quad \zeta_8^8 = 1,
+
+one arc for each eighth root of unity.  As :math:`t \to 0` an arc ends at :math:`c = -8\zeta_8`,
+a branch point of the family: a value of :math:`c` at which :math:`f` itself has a double root.
+As :math:`t \to 1` it goes to infinity in the direction of :math:`-\gamma`.  Here
+:math:`\gamma = (-24+7i)/25`, so all eight arcs leave the frame about 16 degrees below the
+positive real axis.
+
+The same picture as a map, with the eight branch points marked on the circle :math:`|c| = 8`:
 
 .. image:: homotopy_basins_annotated.png
    :width: 100%
    :align: center
-   :alt: the degree-9 render with labeled Re(c)/Im(c) axes, the eight branch points marked on
-         the dotted ring |c| = 8
-That is the **gamma trick** made visible: the arcs are precisely the *bad* target systems for
-this choice of :math:`\gamma`, a measure-zero set that a different :math:`\gamma` re-aims
-elsewhere — rotate :math:`\gamma` and the whole comet cluster swings around the ring.  For a
-generic pixel the paths pass *near* but never *through* the discriminant, and the closer the
-brush, the harder the tracker works: the glow you see is `num_total_steps_taken` doing numerical
-algebraic geometry the hard way.  The rare white speckle marks pixels where a path genuinely
-failed — the gamma trick's measure-zero fine print, caught on camera.
+   :alt: the degree-9 picture with Re(c) and Im(c) axes and the eight branch points marked on
+         the dotted circle of radius 8
 
-Start simple: five roots, four arcs
-===================================
+The arcs are the reason a homotopy carries :math:`\gamma`.  For one fixed :math:`\gamma`, the
+target systems whose paths meet a singular system are exactly these arcs, a set of measure zero in
+the :math:`c`-plane; another :math:`\gamma` gives other arcs from the same eight branch points.  A
+target that is not on an arc has nine paths that stay apart.  Near an arc the paths pass near a
+singular system, the tracker shortens its steps, and the step count rises.
 
-The same construction for :math:`f(x;c) = x^5 - 5x - c` keeps every feature legible: four branch
-points at :math:`c = -4\zeta,\ \zeta^4=1`, one glowing arc each, five basins:
+Degree five
+===========
+
+The same construction for :math:`f(x;c) = x^5 - 5x - c` has four branch points, at
+:math:`c = \pm 4` and :math:`c = \pm 4i`, and four arcs:
 
 .. image:: homotopy_basins_teaching.png
    :width: 85%
    :align: center
-   :alt: the degree-5 version: four glowing arcs with spiral vortices, five striped basins
-
-Crossing an arc means the straight-line homotopy passed the discriminant on one side rather than
-the other, so the destinations of exactly two of the tracked paths trade places — the start–end correlation,
-and with it the hue, jumps by the transposition's kick :math:`(\zeta^j-\zeta^k)(x_j-x_k)`.
-With coordinates on, the four arc centers sit at :math:`c = \pm 4,\ \pm 4i`:
+   :alt: the degree-5 picture: four bright arcs between regions of striped color
 
 .. image:: homotopy_basins_teaching_annotated.png
    :width: 92%
    :align: center
-   :alt: the degree-5 render with labeled Re(c)/Im(c) axes and the four branch points marked on
-         the dotted ring |c| = 4  Walking a small loop *around* an arc's
-endpoint (the branch point itself) is precisely the monodromy loop of
-:doc:`the Monodromy Loom </showpieces/monodromy_loom/index>` — the two showpieces are the same
-mathematics seen from parameter space and from solution space.
+   :alt: the degree-5 picture with Re(c) and Im(c) axes and the four branch points marked on
+         the dotted circle of radius 4
 
-How it is built
-===============
+A small loop in the :math:`c`-plane around one of the branch points is a monodromy loop: it
+exchanges the two roots that meet there.  The
+:doc:`Monodromy Loom </showpieces/monodromy_loom/index>` tracks the five roots of this family
+as :math:`c` goes around all four.
 
-One exact homotopy per pixel (pixel coordinates are snapped to rationals — every coefficient the
-function tree sees is exact, and there is no randomness anywhere, so the tracked data is fully
-deterministic):
+Two paths, one root
+===================
+
+In the lower right of the degree-9 picture there are patches with a sharp edge that is not an
+arc; the map outlines them.  Inside a patch, two of the nine paths ended at the same root of
+:math:`f`, and one root was reached by no path.  Every path there returned
+``SuccessCode.Success``.  The tracker stepped from one path onto a neighboring one, a path
+crossing, and nothing in what it returned says so.  The patches are visible because :math:`s`
+depends on the assignment of roots to paths.  Counting the distinct endpoints at each pixel finds
+them without a picture.
+
+Of the 810,000 pixels of the degree-9 picture, 1784 (0.22%) have two paths at one root, and at
+each of them all nine paths reported success.  No path failed anywhere in either picture, and the
+degree-5 picture has no such pixel.
+
+They are where they are for a reason.  For a given :math:`c`, the homotopy is singular at nine
+complex values of :math:`t`, those with
+
+.. math::
+
+   (1+\mu)\,(c+\mu)^8 = 8^8, \qquad \mu = \frac{\gamma t}{1-t} .
+
+On an arc, one of the nine lies on the tracked segment :math:`0 < t < 1`.  Far from the origin in
+the direction of :math:`-\gamma`, eight of the nine lie close to the segment and to each other:
+at :math:`c = 18.46 - 3.67i`, inside a patch, they are between 0.002 and 0.02 from the segment,
+all near :math:`t = 0.95`.  At :math:`c = -18 + 3i`, as far from the origin in the opposite
+direction, none is closer than 0.044.  So for the pixels toward the lower right, all the paths
+pass near singular systems soon after they start.
+
+The tracking tolerance decides the outcome.  At :math:`c = 18.4557 - 3.6712i` a tolerance of
+:math:`10^{-6}`, the one used for the picture, gives eight distinct endpoints, and
+:math:`10^{-7}` gives nine.  Over the whole degree-9 picture, :math:`10^{-7}` leaves 620 pixels
+with two paths at one root (``homotopy_basins.py --frame hero --tolerance 1e-7``).
+
+A zero-dimensional solve checks for this: it compares the paths' points at the endgame boundary,
+and tracks again, with tighter settings, any two that agree
+(:doc:`/tutorials/settings_and_precision/crossed_paths/index`).  This picture uses the tracker
+alone, from :math:`t=1` to :math:`t=0`, so nothing makes that check.
+
+How the picture is made
+=======================
+
+The homotopy at one pixel is built from exact numbers and tracked with a
+``DoublePrecisionTracker``:
 
 .. literalinclude:: homotopy_basins.py
    :language: python
    :start-at: def _track_pixel(
-   :end-at: return (lands
+   :end-at: return (ends
 
-The rest — the start–end correlation reduction, the stress normalization, the banding and bloom — is
-rendering; see ``homotopy_basins.py`` in full.
+Pixel coordinates are rounded to millionths so that :math:`c` is an exact rational, and
+:math:`\gamma` is fixed, so nothing in the computation is random.  The tracked numbers are saved,
+and ``homotopy_basins.py --render-only`` draws the images from them without tracking again.
 
-.. note::
+See also
+========
 
-   This is a raster showpiece: PNG only (the image *is* a raster of solves; there is no
-   meaningful vector form), regenerated through ``tools/refresh_doc_artifacts.py``.  It is the
-   heaviest doc artifact — about 17 million tracked paths across the two frames (roughly 10–15
-   minutes on 12 cores).  It is not a doctest — run the generator directly with
-   ``python homotopy_basins.py``.
+* the :doc:`Monodromy Loom </showpieces/monodromy_loom/index>` -- one loop around the branch
+  points, a few paths;
+* :doc:`the Nebula </showpieces/nebula/index>` -- one solve, every path, every step.
