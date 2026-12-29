@@ -1,7 +1,13 @@
 🌀 Homotopy Basins
 ******************
 
-Each pixel of this picture is one zero-dimensional solve.  The picture is a window of the complex
+.. image:: homotopy_basins.png
+   :width: 100%
+   :align: center
+   :alt: regions of striped color in the complex c-plane, separated by eight bright arcs that
+         start on a circle and leave the frame toward the lower right
+
+The Homotopy Basins image depicts twist and computational effort in running a numerical homotopy.  Each pixel of this picture is a single zero-dimensional solve.  The coordinates are the complex
 plane of the parameter :math:`c` in the family
 
 .. math::
@@ -17,43 +23,33 @@ paths of the total-degree homotopy
 
 from the ninth roots of unity at :math:`t=1` to :math:`t=0`, in double precision, with the same
 :math:`\gamma` at every pixel.
+Of course, the nine roots of :math:`f` at :math:`c` do not depend on how they are computed.  
+Instead, each pixel's color depicts which path ends at which root.
 
-.. image:: homotopy_basins.png
-   :width: 100%
-   :align: center
-   :alt: regions of striped color in the complex c-plane, separated by eight bright arcs that
-         start on a circle and leave the frame toward the lower right
-
-What the picture shows
-======================
-
-The nine roots of :math:`f` at :math:`c` do not depend on how they are found.  What changes from
-pixel to pixel is which path ends at which root, and the picture colors :math:`c` by that.
-
-Let :math:`\zeta = e^{2\pi i/9}`, and let :math:`x_k(c)` be the endpoint of the path that starts
+Let :math:`\zeta = e^{2\pi i/9}` (a ninth root of unity), and let :math:`x_k(c)` be the endpoint of the path that starts
 at :math:`\zeta^k`.  The picture is drawn from
 
 .. math::
 
-   s(c) = \sum_{k=0}^{8} \zeta^k\, x_k(c) .
+   s(c) = \sum_{k=0}^{8} \zeta^k \cdot x_k(c) .
 
-The plain sum of the endpoints is the sum of the roots, which is zero for every :math:`c`, because
-:math:`f` has no :math:`x^8` term.  The weights :math:`\zeta^k` make :math:`s` depend on the
+The plain sum of the endpoints would be the sum of the roots.  
+Weighting by :math:`\zeta^k` makes :math:`s` depend on the
 assignment of roots to paths: if the endpoints of paths :math:`j` and :math:`k` trade places,
 :math:`s` changes by :math:`(\zeta^j-\zeta^k)(x_k-x_j)`.
 
-* **Hue** is the phase of :math:`s`, with a small multiple of :math:`\log|s|` added.  Where the assignment does not change, :math:`s` is an
+* **Hue** is the phase of :math:`s`, with a small multiple of :math:`\log|s|` added.  
+  Where the assignment does not change, :math:`s` is an
   analytic function of :math:`c` and the hue varies smoothly; around a zero of :math:`s` it runs
-  once through every color.  Where the assignment changes, the hue jumps.
-* **Stripes** are level bands of :math:`\log|s|`.
+  once through every color.  
 * **Brightness** adds the number of steps the tracker took at the pixel, counted above its
   smooth background over the frame.  The bright arcs are where the tracker took the most steps.
 
 A region in which the assignment is constant is a basin, by analogy with the basins of Newton's
-method: the set of :math:`c` whose paths arrive the same way.
+method.  Where the assignment changes, the hue jumps.
 
-The arcs
-========
+Basin boundaries
+=================
 
 The boundary between two basins is made of the values of :math:`c` for which the homotopy passes
 through a singular system at some :math:`t` in :math:`(0,1)`.  Two paths meet there, and on the two
@@ -70,9 +66,7 @@ Dividing :math:`H` by :math:`1-t` and writing :math:`\mu = \gamma t/(1-t)`, the 
 
 one arc for each eighth root of unity.  As :math:`t \to 0` an arc ends at :math:`c = -8\zeta_8`,
 a branch point of the family: a value of :math:`c` at which :math:`f` itself has a double root.
-As :math:`t \to 1` it goes to infinity in the direction of :math:`-\gamma`.  Here
-:math:`\gamma = (-24+7i)/25`, so all eight arcs leave the frame about 16 degrees below the
-positive real axis.
+As :math:`t \to 1` it goes to infinity in the direction of :math:`-\gamma`.
 
 The same picture as a map, with the eight branch points marked on the circle :math:`|c| = 8`:
 
@@ -110,11 +104,13 @@ exchanges the two roots that meet there.  The
 :doc:`Monodromy Loom </showpieces/monodromy_loom/index>` tracks the five roots of this family
 as :math:`c` goes around all four.
 
-Two paths, one root
-===================
+Evidence of numerical mistakes
+================================
 
-In the lower right of the degree-9 picture there are patches with a sharp edge that is not an
-arc; the map outlines them.  Inside a patch, two of the nine paths ended at the same root of
+The degree-9 image is super interesting because it contains visual evidence of numerical problems.
+
+In the lower right of the degree-9 picture there are "patches" with a sharp edge that is not an
+arc.  Inside, two of the nine paths ended at the same root of
 :math:`f`, and one root was reached by no path.  Every path there returned
 ``SuccessCode.Success``.  The tracker stepped from one path onto a neighboring one, a path
 crossing, and nothing in what it returned says so.  The patches are visible because :math:`s`
@@ -125,7 +121,7 @@ Of the 810,000 pixels of the degree-9 picture, 1784 (0.22%) have two paths at on
 each of them all nine paths reported success.  No path failed anywhere in either picture, and the
 degree-5 picture has no such pixel.
 
-They are where they are for a reason.  For a given :math:`c`, the homotopy is singular at nine
+For a given :math:`c`, the homotopy is singular at nine
 complex values of :math:`t`, those with
 
 .. math::
@@ -137,20 +133,23 @@ the direction of :math:`-\gamma`, eight of the nine lie close to the segment and
 at :math:`c = 18.46 - 3.67i`, inside a patch, they are between 0.002 and 0.02 from the segment,
 all near :math:`t = 0.95`.  At :math:`c = -18 + 3i`, as far from the origin in the opposite
 direction, none is closer than 0.044.  So for the pixels toward the lower right, all the paths
-pass near singular systems soon after they start.
+pass near singular systems soon after they start.  (Claude wrote this)
 
 The tracking tolerance decides the outcome.  At :math:`c = 18.4557 - 3.6712i` a tolerance of
 :math:`10^{-6}`, the one used for the picture, gives eight distinct endpoints, and
 :math:`10^{-7}` gives nine.  Over the whole degree-9 picture, :math:`10^{-7}` leaves 620 pixels
 with two paths at one root (``homotopy_basins.py --frame hero --tolerance 1e-7``).
 
-A zero-dimensional solve checks for this: it compares the paths' points at the endgame boundary,
+A zero-dimensional solve checks for path crossings at the endgame boundary: it compares the paths' points at the endgame boundary,
 and tracks again, with tighter settings, any two that agree
 (:doc:`/tutorials/settings_and_precision/crossed_paths/index`).  This picture uses the tracker
 alone, from :math:`t=1` to :math:`t=0`, so nothing makes that check.
 
-How the picture is made
-=======================
+Interpret this as a need for better path crossing detection methods, 
+and that tracker settings really matter.
+
+Rendering
+============
 
 The homotopy at one pixel is built from exact numbers and tracked with a
 ``DoublePrecisionTracker``:
@@ -170,3 +169,14 @@ See also
 * the :doc:`Monodromy Loom </showpieces/monodromy_loom/index>` -- one loop around the branch
   points, a few paths;
 * :doc:`the Nebula </showpieces/nebula/index>` -- one solve, every path, every step.
+
+
+
+AI disclosure
+===============
+
+I wrote this using the help of agentic AI.  I hope you enjoy my content.  I'm having fun experimenting
+and creating, doing my best to make high-quality beautiful mathematical art, and explain it.
+My dreams are big, and using AI is helping.
+
+This piece is the result of prompting Claude to help make something fractal-like, something psychedelic, that could only be made using homotopy continuation. I asked the AI to propose three ideas, and this was the one I liked the best.  I was in Vienna for FoCM 2026.
