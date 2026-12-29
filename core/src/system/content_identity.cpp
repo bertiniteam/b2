@@ -316,7 +316,7 @@ void System::EncodeCanonical(std::ostream& out, node::EncodingContext& ctx, bool
             }
             else if constexpr (std::is_same_v<BlockT, blocks::MovingLinearFormsBlock>)
             {
-                // A slice of a parameter homotopy.  Its two ends, and its gamma when it has one,
+                // A slice of a parameter homotopy.  Its a start and a target, and its gamma when it has one,
                 // are values: without the parameter values only its shape is written.
                 out << "(block movinglinforms ";
                 emit_block_name(b.Name());
@@ -327,7 +327,7 @@ void System::EncodeCanonical(std::ostream& out, node::EncodingContext& ctx, bool
                     out << "shape " << b.NumFunctions() << ' ' << b.NumColumns();
                 else
                 {
-                    if (b.HasEnds())
+                    if (b.HasStartAndTarget())
                     {
                         out << "ends ";
                         EmitComplexMatrix(out, b.StartCoefficients());

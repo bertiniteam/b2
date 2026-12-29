@@ -750,7 +750,7 @@ void AddSystemsWithLinearForms(std::map<std::string, System>& systems_by_name)
     systems_by_name.emplace("circle_linear_forms", std::move(with_linear_forms));
 
     // the parameter homotopy of the circle with a slice of two forms, of which one moves: with
-    // its ends and a stated gamma, and with a gamma to be drawn and no ends yet
+    // its start and target and a stated gamma, and with a gamma to be drawn and no start and target yet
     bertini::Mat<bertini::complex_mp> two_forms(2, 3);
     two_forms << bertini::complex_mp(2, -1), bertini::complex_mp(-3, 5), bertini::complex_mp(7, 4),
                  bertini::complex_mp(1, 6), bertini::complex_mp(4, -2), bertini::complex_mp(-5, 3);
@@ -765,7 +765,7 @@ void AddSystemsWithLinearForms(std::map<std::string, System>& systems_by_name)
             .Specialize(bertini::ParameterValues{{L, bertini::Slice::FromCoefficients(variables, two_forms)}},
                         bertini::ParameterValues{{L, bertini::Slice::FromCoefficients(variables, second_form_moved)}})
             .AsSystem());
-    systems_by_name.emplace("circle_slice_moving_with_no_ends",
+    systems_by_name.emplace("circle_slice_moving_with_no_start_and_target",
         bertini::MakeParameterHomotopyAsGiven(with_two_forms, bertini::Gamma::Random()).AsSystem());
 }
 

@@ -502,7 +502,7 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
             cur.Expect(' ');
             auto const payload = cur.ReadWord();
             if (payload == "shape")
-                cur.Fail("a moving slice is written without its ends: this is the encoding of a "
+                cur.Fail("a moving slice is written without its start and target: this is the encoding of a "
                          "family of homotopies, which says what its members share and is not a system");
             if (payload != "ends" && payload != "noends")
                 cur.Fail("a moving-linear-forms block is followed by `ends`, `noends` or `shape`");
@@ -527,7 +527,7 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
             blocks::MovingLinearFormsBlock block(shape, has_gamma == 1);
             block.Name(std::move(name));
             if (payload == "ends")
-                block.SetEnds(at_start, at_target);
+                block.SetStartAndTarget(at_start, at_target);
             cur.Expect(" gammavalue ");
             if (cur.Peek() == '-')
                 cur.Expect('-');

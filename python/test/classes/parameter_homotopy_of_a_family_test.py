@@ -19,7 +19,7 @@
 #  as well as COPYING.  Bertini2 is provided with permitted
 #  additional terms in the b2/licenses/ directory.
 
-"""The homotopy between two members of a family, from Python: making one, giving it its ends,
+"""The homotopy between two members of a family, from Python: making one, giving it its start and target,
 what is held and what moves, what is refused, and a path tracked along one."""
 
 from fractions import Fraction
@@ -82,18 +82,18 @@ def coefficients(a_slice):
 
 # ---- making one ----
 
-def test_a_family_has_a_parameter_homotopy_with_no_ends_yet(sliced):
+def test_a_family_has_a_parameter_homotopy_with_no_start_and_target_yet(sliced):
     homotopy = bertini.parameter_homotopy(sliced.family, gamma='none', projectivize=False)
     assert isinstance(homotopy, bertini.ParameterHomotopy)
     assert homotopy.gamma == 'none'
     assert not homotopy.is_projectivized
-    assert not homotopy.has_ends() and not homotopy.has_every_value()
+    assert not homotopy.has_start_and_target() and not homotopy.has_every_value()
     assert homotopy.family.content_digest() == sliced.family.content_digest()
     assert homotopy.system.have_path_variable()
-    assert repr(homotopy) == "<parameter homotopy of a family with 1 slice, gamma none, as given: no ends yet>"
+    assert repr(homotopy) == "<parameter homotopy of a family with 1 slice, gamma none, as given: no start and target yet>"
     with pytest.raises(bertini.InvalidOperation, match="has no start and target yet"):
         homotopy.system.eval(POINT3, 0.5)
-    with pytest.raises(bertini.InvalidOperation, match="no ends yet"):
+    with pytest.raises(bertini.InvalidOperation, match="no start and target yet"):
         homotopy.what_moves()
 
 
@@ -125,18 +125,18 @@ def test_a_family_that_cannot_be_projectivized_says_so():
     assert bertini.parameter_homotopy(family, gamma='none', projectivize=False).system.num_variables() == 2
 
 
-# ---- its two ends ----
+# ---- its start and target ----
 
 def test_with_no_gamma_it_is_the_start_member_at_one_and_the_target_member_at_zero(sliced):
     L = sliced.L
     one_path = bertini.parameter_homotopy(sliced.family, gamma='none', projectivize=False).specialize(
         start={L: sliced.witness_slice}, target={L: sliced.far_slice})
-    assert one_path.has_ends() and one_path.has_every_value()
+    assert one_path.has_start_and_target() and one_path.has_every_value()
     at_start = sliced.family.specialize({L: sliced.witness_slice}).eval(POINT3)
     at_target = sliced.family.specialize({L: sliced.far_slice}).eval(POINT3)
     assert np.allclose(one_path.system.eval(POINT3, 1.0), at_start, rtol=0, atol=1e-14)
     assert np.allclose(one_path.system.eval(POINT3, 0.0), at_target, rtol=0, atol=1e-14)
-    # the homotopy it was made from still has no ends
+    # the homotopy it was made from still has no start and target
     assert str(one_path.what_moves()) == "moving: rows 0, 1 of the slice 'L'"
 
 
@@ -236,17 +236,17 @@ def test_a_family_needs_parameters_that_its_functions_mention():
 
 # ---- a random gamma is a value ----
 
-def test_a_random_gamma_is_given_with_the_ends(sliced):
+def test_a_random_gamma_is_given_with_the_start_and_target(sliced):
     L = sliced.L
     homotopy = bertini.parameter_homotopy(sliced.family, gamma='random', projectivize=False)
-    ends = dict(start={L: sliced.witness_slice}, target={L: sliced.far_slice})
-    without = homotopy.specialize(**ends)
-    assert without.has_ends() and not without.has_every_value()
+    start_and_target = dict(start={L: sliced.witness_slice}, target={L: sliced.far_slice})
+    without = homotopy.specialize(**start_and_target)
+    assert without.has_start_and_target() and not without.has_every_value()
     with pytest.raises(bertini.InvalidOperation, match="has no gamma yet"):
         without.system.eval(POINT3, 0.5)
 
     gamma = bertini.multiprec.complex_mp('0.6', '0.8')
-    drawn = homotopy.specialize(gamma=gamma, **ends)
+    drawn = homotopy.specialize(gamma=gamma, **start_and_target)
     assert drawn.has_every_value()
     at_start = sliced.family.specialize({L: sliced.witness_slice}).eval(POINT3)
     value = drawn.system.eval(POINT3, 1.0)
@@ -255,7 +255,7 @@ def test_a_random_gamma_is_given_with_the_ends(sliced):
 
     fixed = bertini.parameter_homotopy(sliced.family, gamma='none', projectivize=False)
     with pytest.raises(bertini.InvalidOperation, match="was not built with a random gamma"):
-        fixed.specialize(gamma=gamma, **ends)
+        fixed.specialize(gamma=gamma, **start_and_target)
 
 
 # ---- a path tracked along one ----
@@ -274,9 +274,9 @@ def test_the_points_on_one_line_are_moved_to_another_line(gamma):
     assert len(on_the_first) == 2
 
     homotopy = bertini.parameter_homotopy(family, gamma=gamma, projectivize=False)
-    ends = dict(start={line: first_line}, target={line: second_line})
-    one_path = (homotopy.specialize(**ends) if gamma == 'none'
-                else homotopy.specialize(gamma=bertini.multiprec.complex_mp('0.6', '0.8'), **ends))
+    start_and_target = dict(start={line: first_line}, target={line: second_line})
+    one_path = (homotopy.specialize(**start_and_target) if gamma == 'none'
+                else homotopy.specialize(gamma=bertini.multiprec.complex_mp('0.6', '0.8'), **start_and_target))
     target_member = family.specialize({line: second_line})
 
     solver = nag_algorithm.HomotopySolver(one_path.system, on_the_first, target_member)

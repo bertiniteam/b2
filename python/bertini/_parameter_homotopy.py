@@ -82,8 +82,8 @@ def parameter_homotopy(family, *, gamma=None, projectivize=True):
     """The homotopy between two members of a family.
 
     It is the family's system with a path variable, in which every parameter runs from a start
-    value at t = 1 to a target value at t = 0.  Build it once for a family; give each use its two
-    ends with :meth:`~bertini.ParameterHomotopy.specialize`::
+    value at t = 1 to a target value at t = 0.  Build it once for a family; give each use its
+    start and target with :meth:`~bertini.ParameterHomotopy.specialize`::
 
         slice_homotopy = bertini.parameter_homotopy(sliced, gamma='none')
         one_path = slice_homotopy.specialize(start={L: witness_slice}, target={L: another_slice})
@@ -100,8 +100,8 @@ def parameter_homotopy(family, *, gamma=None, projectivize=True):
 
         ``'none'`` is the straight segment in parameter space, the usual choice between two
         members of one family.  ``'random'`` is a gamma of modulus one that is a value of the
-        homotopy, like its ends: whoever draws it, a solver from its seed, gives it with the
-        ends.  A number pins it; the number 1 is ``'none'``.  Gamma is on what moves: a parameter
+        homotopy, like its start and target: whoever draws it, a solver from its seed, gives it with the
+        start and target.  A number pins it; the number 1 is ``'none'``.  Gamma is on what moves: a parameter
         that is held never sees it.
     projectivize : bool, default True
         Homogenize and patch the family first, on a copy, so that the homotopy is over projective
@@ -113,7 +113,7 @@ def parameter_homotopy(family, *, gamma=None, projectivize=True):
     Returns
     -------
     ParameterHomotopy
-        The homotopy, with no ends yet.
+        The homotopy, with no start and target yet.
 
     Raises
     ------
@@ -172,12 +172,12 @@ def specialize(self, *, start, target, gamma=None):
         The values that differ at the end of the path, keyed the same way, or by rows of a slice.
     gamma : number, optional
         The gamma drawn for a homotopy built with ``gamma='random'``.  Without it such a homotopy
-        has its ends and cannot be evaluated yet.  Refused for a homotopy built any other way.
+        has its start and target and cannot be evaluated yet.  Refused for a homotopy built any other way.
 
     Returns
     -------
     ParameterHomotopy
-        The copy, with its ends.
+        The copy, with its start and target.
     """
     from bertini._parameters import _values_as_lists
     from bertini._coefficients import _to_symbolic
@@ -189,7 +189,7 @@ def specialize(self, *, start, target, gamma=None):
 
 
 def what_moves(self):
-    """What moves between the ends this homotopy was given: the parameter symbols whose value
+    """What moves between the start and target this homotopy was given: the parameter symbols whose value
     changes, and for each slice the rows that change.  Everything else is held.
 
     Returns
@@ -202,7 +202,7 @@ def what_moves(self):
 
 
 def _repr(self):
-    """One line: what family, which gamma, which coordinates, and whether it has its ends."""
+    """One line: what family, which gamma, which coordinates, and whether it has its start and target."""
     family = self.family
     parts = []
     if len(family.parameters):
@@ -212,8 +212,8 @@ def _repr(self):
     chosen = self._gamma
     gamma = 'none' if chosen.is_none() else ('random' if chosen.is_random() else 'stated')
     coordinates = 'projectivized' if self.is_projectivized else 'as given'
-    ends = str(self.what_moves()) if self.has_ends() else 'no ends yet'
-    return f"<parameter homotopy of a family with {' and '.join(parts)}, gamma {gamma}, {coordinates}: {ends}>"
+    moving = str(self.what_moves()) if self.has_start_and_target() else 'no start and target yet'
+    return f"<parameter homotopy of a family with {' and '.join(parts)}, gamma {gamma}, {coordinates}: {moving}>"
 
 
 def install():

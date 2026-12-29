@@ -182,14 +182,14 @@ complex_mp OnTheCurve(complex_mp const& start, complex_mp const& target, complex
 
 BOOST_AUTO_TEST_SUITE(system_parameter_homotopy)
 
-// ---- the two ends, and in between ----
+// ---- the start and target, and in between ----
 
 BOOST_AUTO_TEST_CASE(with_no_gamma_the_homotopy_is_the_start_member_at_one_and_the_target_member_at_zero)
 {
     const bertini::ScopedDefaultPrecision precision_for_this_test(40);
     WithSymbols with;
     auto const homotopy = MakeParameterHomotopyAsGiven(with.family, Gamma::None()).Specialize(with.Start(), with.Target());
-    BOOST_CHECK(homotopy.HasEnds());
+    BOOST_CHECK(homotopy.HasStartAndTarget());
     BOOST_CHECK(homotopy.HasEveryValue());
     BOOST_CHECK(!homotopy.IsProjectivized());
     BOOST_CHECK(homotopy.ChosenGamma().IsNone());
@@ -394,16 +394,16 @@ BOOST_AUTO_TEST_CASE(a_solve_in_which_nothing_moves_is_refused)
     WithSymbols with;
     auto built = MakeParameterHomotopyAsGiven(with.family, Gamma::None());
     auto nothing_moves = [](bertini::InvalidArgument const& e){ return MessageNames(e, "nothing moves"); };
-    BOOST_CHECK_EXCEPTION(built.SetEnds(with.Start(), ParameterValues{}), bertini::InvalidArgument, nothing_moves);
-    BOOST_CHECK_EXCEPTION(built.SetEnds(with.Start(), with.Start()), bertini::InvalidArgument, nothing_moves);
-    BOOST_CHECK(!built.HasEnds());                      // a refused request leaves the homotopy as it was
+    BOOST_CHECK_EXCEPTION(built.SetStartAndTarget(with.Start(), ParameterValues{}), bertini::InvalidArgument, nothing_moves);
+    BOOST_CHECK_EXCEPTION(built.SetStartAndTarget(with.Start(), with.Start()), bertini::InvalidArgument, nothing_moves);
+    BOOST_CHECK(!built.HasStartAndTarget());                      // a refused request leaves the homotopy as it was
 
     Sliced sliced;
     auto const L = sliced.family.SliceNamed("L");
     auto built_sliced = MakeParameterHomotopyAsGiven(sliced.family, Gamma::None());
     ParameterValues const start{{L, sliced.WitnessSlice()}};
-    BOOST_CHECK_EXCEPTION(built_sliced.SetEnds(start, start), bertini::InvalidArgument, nothing_moves);
-    BOOST_CHECK_EXCEPTION(built_sliced.SetEnds(start, ParameterValues{{L.Rows({0}), sliced.WitnessSlice().Head(1)}}),
+    BOOST_CHECK_EXCEPTION(built_sliced.SetStartAndTarget(start, start), bertini::InvalidArgument, nothing_moves);
+    BOOST_CHECK_EXCEPTION(built_sliced.SetStartAndTarget(start, ParameterValues{{L.Rows({0}), sliced.WitnessSlice().Head(1)}}),
                           bertini::InvalidArgument, nothing_moves);
 }
 
@@ -434,7 +434,7 @@ BOOST_AUTO_TEST_CASE(gamma_one_is_no_gamma_and_another_gamma_is_another_homotopy
     BOOST_CHECK_THROW(Gamma::Value(ExactNumber(0)), bertini::InvalidArgument);
 }
 
-BOOST_AUTO_TEST_CASE(a_random_gamma_is_a_value_given_like_the_ends)
+BOOST_AUTO_TEST_CASE(a_random_gamma_is_a_value_given_like_the_start_and_target)
 {
     const bertini::ScopedDefaultPrecision precision_for_this_test(40);
     WithSymbols with;
@@ -443,8 +443,8 @@ BOOST_AUTO_TEST_CASE(a_random_gamma_is_a_value_given_like_the_ends)
     complex_mp const t("0.37", "0.11");
 
     auto drawn_later = MakeParameterHomotopyAsGiven(with.family, Gamma::Random());
-    drawn_later.SetEnds(with.Start(), with.Target());
-    BOOST_CHECK(drawn_later.HasEnds());
+    drawn_later.SetStartAndTarget(with.Start(), with.Target());
+    BOOST_CHECK(drawn_later.HasStartAndTarget());
     BOOST_CHECK(!drawn_later.HasEveryValue());
     BOOST_CHECK_THROW(drawn_later.AsSystem().Eval(point, t), bertini::InvalidOperation);
     drawn_later.SetGamma(AGamma());
@@ -495,9 +495,9 @@ BOOST_AUTO_TEST_CASE(the_start_states_every_parameter_and_the_target_only_parame
     const bertini::ScopedDefaultPrecision precision_for_this_test(40);
     WithSymbols with;
     auto built = MakeParameterHomotopyAsGiven(with.family, Gamma::None());
-    BOOST_CHECK_EXCEPTION(built.SetEnds(ParameterValues{{with.a, ExactNumber(2)}}, with.Target()), bertini::InvalidArgument,
+    BOOST_CHECK_EXCEPTION(built.SetStartAndTarget(ParameterValues{{with.a, ExactNumber(2)}}, with.Target()), bertini::InvalidArgument,
                           [](bertini::InvalidArgument const& e){ return MessageNames(e, "it has none for 'b'"); });
-    BOOST_CHECK_EXCEPTION(built.SetEnds(with.Start(), ParameterValues{{with.x, ExactNumber(2)}}), bertini::InvalidArgument,
+    BOOST_CHECK_EXCEPTION(built.SetStartAndTarget(with.Start(), ParameterValues{{with.x, ExactNumber(2)}}), bertini::InvalidArgument,
                           [](bertini::InvalidArgument const& e){ return MessageNames(e, "'x' is not a parameter of this family"); });
     BOOST_CHECK_THROW(built.WhatMoves(), bertini::InvalidOperation);
     BOOST_CHECK_THROW(built.AsSystem().Eval(WithSymbols::APoint(), complex_mp("0.5")), bertini::InvalidOperation);
@@ -506,14 +506,14 @@ BOOST_AUTO_TEST_CASE(the_start_states_every_parameter_and_the_target_only_parame
     auto const L = sliced.family.SliceNamed("L");
     auto built_sliced = MakeParameterHomotopyAsGiven(sliced.family, Gamma::None());
     ParameterValues const start{{L, sliced.WitnessSlice()}};
-    BOOST_CHECK_EXCEPTION(built_sliced.SetEnds(ParameterValues{}, ParameterValues{{L, sliced.FarSlice()}}), bertini::InvalidArgument,
+    BOOST_CHECK_EXCEPTION(built_sliced.SetStartAndTarget(ParameterValues{}, ParameterValues{{L, sliced.FarSlice()}}), bertini::InvalidArgument,
                           [](bertini::InvalidArgument const& e){ return MessageNames(e, "it has none for the slice 'L'"); });
-    BOOST_CHECK_EXCEPTION(built_sliced.SetEnds(ParameterValues{{L.Rows({0}), sliced.AnotherLinear()}}, ParameterValues{{L, sliced.FarSlice()}}),
+    BOOST_CHECK_EXCEPTION(built_sliced.SetStartAndTarget(ParameterValues{{L.Rows({0}), sliced.AnotherLinear()}}, ParameterValues{{L, sliced.FarSlice()}}),
                           bertini::InvalidArgument,
                           [](bertini::InvalidArgument const& e){ return MessageNames(e, "the start gives each slice whole"); });
-    BOOST_CHECK_EXCEPTION(built_sliced.SetEnds(start, ParameterValues{{L, sliced.AnotherLinear()}}), bertini::InvalidArgument,
+    BOOST_CHECK_EXCEPTION(built_sliced.SetStartAndTarget(start, ParameterValues{{L, sliced.AnotherLinear()}}), bertini::InvalidArgument,
                           [](bertini::InvalidArgument const& e){ return MessageNames(e, "takes a slice of 2 linear forms, and the target gives one of 1"); });
-    BOOST_CHECK_EXCEPTION(built_sliced.SetEnds(start, ParameterValues{{L.Rows({1}), sliced.FarSlice()}}), bertini::InvalidArgument,
+    BOOST_CHECK_EXCEPTION(built_sliced.SetStartAndTarget(start, ParameterValues{{L.Rows({1}), sliced.FarSlice()}}), bertini::InvalidArgument,
                           [](bertini::InvalidArgument const& e){ return MessageNames(e, "names 1 rows"); });
     BOOST_CHECK_THROW(built_sliced.AsSystem().Eval(Sliced::APoint(), complex_mp("0.5")), bertini::InvalidOperation);
 
@@ -521,7 +521,7 @@ BOOST_AUTO_TEST_CASE(the_start_states_every_parameter_and_the_target_only_parame
     System other;
     other.AddVariableGroup(sliced.variables);
     other.AddSlice(sliced.AnotherLinear(), "M");
-    BOOST_CHECK_EXCEPTION(built_sliced.SetEnds(start, ParameterValues{{other.SliceNamed("M"), sliced.AnotherLinear()}}),
+    BOOST_CHECK_EXCEPTION(built_sliced.SetStartAndTarget(start, ParameterValues{{other.SliceNamed("M"), sliced.AnotherLinear()}}),
                           bertini::InvalidArgument,
                           [](bertini::InvalidArgument const& e){ return MessageNames(e, "the slice 'M' is not a slice of this family"); });
 }
@@ -563,7 +563,7 @@ BOOST_AUTO_TEST_CASE(the_values_a_family_holds_play_no_part_and_the_family_is_le
     auto const from_a_member = MakeParameterHomotopyAsGiven(member, Gamma::None());
     BOOST_CHECK_EQUAL(from_a_member.AsSystem().ParameterizedSystemDigest().Hex(),
                       from_the_family.AsSystem().ParameterizedSystemDigest().Hex());
-    BOOST_CHECK(!from_a_member.HasEnds());
+    BOOST_CHECK(!from_a_member.HasStartAndTarget());
     BOOST_CHECK(from_a_member.Family().IsSameFamily(with.family));
     BOOST_CHECK_EQUAL(from_a_member.Family().ContentDigest().Hex(), member.ContentDigest().Hex());
 
@@ -581,18 +581,18 @@ BOOST_AUTO_TEST_CASE(the_values_a_family_holds_play_no_part_and_the_family_is_le
     BOOST_CHECK_EQUAL(of_no_value.AsSystem().ContentDigest().Hex(), of_a_value.AsSystem().ContentDigest().Hex());
 }
 
-BOOST_AUTO_TEST_CASE(a_copy_has_its_own_ends)
+BOOST_AUTO_TEST_CASE(a_copy_has_its_own_start_and_target)
 {
-    // what a solver does: one homotopy, a copy for each thread, each given its own ends
+    // what a solver does: one homotopy, a copy for each thread, each given its own start and target
     const bertini::ScopedDefaultPrecision precision_for_this_test(40);
     Sliced sliced;
     auto const L = sliced.family.SliceNamed("L");
     ParameterValues const start{{L, sliced.WitnessSlice()}};
     auto original = MakeParameterHomotopyAsGiven(sliced.family, Gamma::None());
-    original.SetEnds(start, ParameterValues{{L, sliced.AnotherSlice()}});
+    original.SetStartAndTarget(start, ParameterValues{{L, sliced.AnotherSlice()}});
 
     ParameterHomotopy copy(original);
-    copy.SetEnds(start, ParameterValues{{L, sliced.FarSlice()}});
+    copy.SetStartAndTarget(start, ParameterValues{{L, sliced.FarSlice()}});
 
     auto const point = Sliced::APoint();
     complex_mp const t("0.5");
@@ -644,10 +644,10 @@ BOOST_AUTO_TEST_CASE(a_homotopy_is_read_back_from_its_encoding_and_from_an_archi
     auto const point = Sliced::APoint();
     complex_mp const t("0.52", "-0.2");
 
-    auto const with_ends = MakeParameterHomotopyAsGiven(sliced.family, Gamma::Value(AGamma())).Specialize(start, target);
-    auto const no_ends_yet = MakeParameterHomotopyAsGiven(sliced.family, Gamma::Random());
+    auto const with_a_start_and_target = MakeParameterHomotopyAsGiven(sliced.family, Gamma::Value(AGamma())).Specialize(start, target);
+    auto const no_start_and_target_yet = MakeParameterHomotopyAsGiven(sliced.family, Gamma::Random());
 
-    for (System const* homotopy : {&with_ends.AsSystem(), &no_ends_yet.AsSystem()})
+    for (System const* homotopy : {&with_a_start_and_target.AsSystem(), &no_start_and_target_yet.AsSystem()})
     {
         auto const read_back = System::FromCanonicalEncoding(homotopy->CanonicalEncodingText());
         BOOST_CHECK_EQUAL(read_back.ContentDigest().Hex(), homotopy->ContentDigest().Hex());
@@ -675,9 +675,9 @@ BOOST_AUTO_TEST_CASE(a_homotopy_is_read_back_from_its_encoding_and_from_an_archi
             BOOST_CHECK_THROW(read_back.Eval(point, t), bertini::InvalidOperation);
     }
 
-    // the two are one family of homotopies, and with ends a member of it
-    BOOST_CHECK(with_ends.AsSystem().IsSameFamily(no_ends_yet.AsSystem()));
-    BOOST_CHECK(with_ends.AsSystem().ContentDigest().Hex() != no_ends_yet.AsSystem().ContentDigest().Hex());
+    // the two are one family of homotopies, and the one with a start and target is a member of it
+    BOOST_CHECK(with_a_start_and_target.AsSystem().IsSameFamily(no_start_and_target_yet.AsSystem()));
+    BOOST_CHECK(with_a_start_and_target.AsSystem().ContentDigest().Hex() != no_start_and_target_yet.AsSystem().ContentDigest().Hex());
 }
 
 BOOST_AUTO_TEST_CASE(a_printed_homotopy_says_which_rows_are_held_and_which_move)
@@ -690,9 +690,9 @@ BOOST_AUTO_TEST_CASE(a_printed_homotopy_says_which_rows_are_held_and_which_move)
     before << built.AsSystem();
     BOOST_CHECK(before.str().find("c_start and c_target have no values yet") != std::string::npos);
 
-    auto const with_ends = built.Specialize(ParameterValues{{L, sliced.WitnessSlice()}}, ParameterValues{{L, sliced.AnotherSlice()}});
+    auto const with_a_start_and_target = built.Specialize(ParameterValues{{L, sliced.WitnessSlice()}}, ParameterValues{{L, sliced.AnotherSlice()}});
     std::ostringstream printed;
-    printed << with_ends.AsSystem();
+    printed << with_a_start_and_target.AsSystem();
     auto const text = printed.str();
     BOOST_CHECK(text.find("  f_1 = c.[x, y, z, 1]   (held)\n") != std::string::npos);
     BOOST_CHECK(text.find("  f_2 = (1-t)*c_target.[x, y, z, 1] + gamma*t*c_start.[x, y, z, 1]\n") != std::string::npos);

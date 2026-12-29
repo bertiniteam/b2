@@ -208,7 +208,7 @@ ParameterHomotopy::ParameterHomotopy(System const& family, System prepared, Gamm
     if (gamma_.IsStated())
         RequireAGammaTheSymbolsCanTake(gamma_.StatedValue());
 
-    // ---- names nothing in the system has, for the path variable and the two ends of each symbol
+    // ---- names nothing in the system has, for the path variable and the start and target of each symbol
     std::set<std::string> taken = prepared_.VariableNameSet();
     for (auto const& symbol : symbols_)
         taken.insert(symbol->name());
@@ -249,7 +249,7 @@ ParameterHomotopy::ParameterHomotopy(System const& family, System prepared, Gamm
     }
 
     // ---- the homotopy: the prepared family, each symbol replaced by its curve, each slice by a
-    // block that holds its two ends
+    // block that holds its start and target
     homotopy_ = prepared_;                      // an unsealed copy
     homotopy_.pre_homogenization_functions_.clear();   // the functions as written are the family's, not the homotopy's
     homotopy_.ForgetParameters();
@@ -277,16 +277,16 @@ ParameterHomotopy::ParameterHomotopy(System const& family, System prepared, Gamm
     }
     homotopy_.AddPathVariable(t);
     {
-        VariableGroup ends;
+        VariableGroup parameters_of_the_homotopy;
         for (size_t ii = 0; ii < symbols_.size(); ++ii)
         {
-            ends.push_back(starts_[ii]);
-            ends.push_back(targets_[ii]);
+            parameters_of_the_homotopy.push_back(starts_[ii]);
+            parameters_of_the_homotopy.push_back(targets_[ii]);
         }
         if (gamma_symbol_)
-            ends.push_back(gamma_symbol_);
-        if (!ends.empty())
-            homotopy_.AddParameters(ends);
+            parameters_of_the_homotopy.push_back(gamma_symbol_);
+        if (!parameters_of_the_homotopy.empty())
+            homotopy_.AddParameters(parameters_of_the_homotopy);
     }
 
     if (gamma_.IsStated())
@@ -326,7 +326,7 @@ void ParameterHomotopy::SetGamma(ExactNumber const& gamma)
 }
 
 
-void ParameterHomotopy::SetEnds(ParameterValues const& start, ParameterValues const& target)
+void ParameterHomotopy::SetStartAndTarget(ParameterValues const& start, ParameterValues const& target)
 {
     auto const slices = prepared_.Slices();
 
@@ -348,34 +348,34 @@ void ParameterHomotopy::SetEnds(ParameterValues const& start, ParameterValues co
     {
         for (auto const& entry : values->Entries())
             if (!is_a_symbol(entry.first))
-                throw InvalidArgument("SetEnds: '" + entry.first->name() + "' is not a parameter of this family");
+                throw InvalidArgument("SetStartAndTarget: '" + entry.first->name() + "' is not a parameter of this family");
         for (auto const& entry : values->SliceEntries())
             if (!whole_slice_of(entry.first))
-                throw InvalidArgument("SetEnds: " + InWords(entry.first) + " is not a slice of this family");
+                throw InvalidArgument("SetStartAndTarget: " + InWords(entry.first) + " is not a slice of this family");
     }
     for (auto const& symbol : symbols_)
         if (!start.HasValueOf(symbol))
-            throw InvalidArgument("SetEnds: the start gives every parameter a value, and it has none for '"
+            throw InvalidArgument("SetStartAndTarget: the start gives every parameter a value, and it has none for '"
                                   + symbol->name() + "'");
     for (auto const& entry : start.SliceEntries())
         if (entry.first.IsPart())
-            throw InvalidArgument("SetEnds: the start gives each slice whole, and it gives only some rows of "
+            throw InvalidArgument("SetStartAndTarget: the start gives each slice whole, and it gives only some rows of "
                                   + InWords(entry.first));
     for (auto const& slice : slices)
         if (!start.HasValueOf(slice))
-            throw InvalidArgument("SetEnds: the start gives every slice a value, and it has none for " + InWords(slice));
+            throw InvalidArgument("SetStartAndTarget: the start gives every slice a value, and it has none for " + InWords(slice));
 
-    // ---- each slice at the two ends: over the user's variables, and as the homotopy's block holds it
+    // ---- each slice at the start and target: over the user's variables, and as the homotopy's block holds it
     MovingParameters moving;
     std::vector<Mat<complex_mp>> start_blocks, target_blocks;
     for (auto const& slice : slices)
     {
         Slice const& at_start = start.ValueOf(slice);
         if (at_start.Dimension() != slice.Dimension())
-            throw InvalidArgument("SetEnds: " + InWords(slice) + " takes a slice of " + std::to_string(slice.Dimension())
+            throw InvalidArgument("SetStartAndTarget: " + InWords(slice) + " takes a slice of " + std::to_string(slice.Dimension())
                                   + " linear forms, and the start gives one of " + std::to_string(at_start.Dimension()));
         if (at_start.Variables() != prepared_.VariablesOfASlice())
-            throw InvalidArgument("SetEnds: " + InWords(slice) + " takes a slice of this family's variables, in "
+            throw InvalidArgument("SetStartAndTarget: " + InWords(slice) + " takes a slice of this family's variables, in "
                                   "their order, and the start gives a slice of other variables");
 
         Mat<complex_mp> target_coefficients = at_start.Coefficients();   // what the target does not name is held
@@ -385,12 +385,12 @@ void ParameterHomotopy::SetEnds(ParameterValues const& start, ParameterValues co
                 continue;
             Slice const& given = entry.second;
             if (given.Variables() != prepared_.VariablesOfASlice())
-                throw InvalidArgument("SetEnds: " + InWords(slice) + " takes a slice of this family's variables, in "
+                throw InvalidArgument("SetStartAndTarget: " + InWords(slice) + " takes a slice of this family's variables, in "
                                       "their order, and the target gives a slice of other variables");
             if (!entry.first.IsPart())
             {
                 if (given.Dimension() != slice.Dimension())
-                    throw InvalidArgument("SetEnds: " + InWords(slice) + " takes a slice of "
+                    throw InvalidArgument("SetStartAndTarget: " + InWords(slice) + " takes a slice of "
                                           + std::to_string(slice.Dimension()) + " linear forms, and the target gives one of "
                                           + std::to_string(given.Dimension()));
                 target_coefficients = given.Coefficients();
@@ -399,7 +399,7 @@ void ParameterHomotopy::SetEnds(ParameterValues const& start, ParameterValues co
             {
                 auto const& rows = entry.first.PartRows();
                 if (given.Dimension() != rows.size())
-                    throw InvalidArgument("SetEnds: the target names " + std::to_string(rows.size()) + " rows of "
+                    throw InvalidArgument("SetStartAndTarget: the target names " + std::to_string(rows.size()) + " rows of "
                                           + InWords(slice) + ", and gives a slice of "
                                           + std::to_string(given.Dimension()) + " linear forms for them");
                 for (size_t ii = 0; ii < rows.size(); ++ii)
@@ -416,41 +416,41 @@ void ParameterHomotopy::SetEnds(ParameterValues const& start, ParameterValues co
             moving.rows_of_slices.emplace_back(slice, moving_rows);
 
         auto const at_target = Slice::FromCoefficients(prepared_.VariablesOfASlice(), target_coefficients, /*homogeneous=*/false);
-        start_blocks.push_back(prepared_.BlockOfASlice(at_start, "SetEnds").Coefficients());
-        target_blocks.push_back(prepared_.BlockOfASlice(at_target, "SetEnds").Coefficients());
+        start_blocks.push_back(prepared_.BlockOfASlice(at_start, "SetStartAndTarget").Coefficients());
+        target_blocks.push_back(prepared_.BlockOfASlice(at_target, "SetStartAndTarget").Coefficients());
     }
 
-    // ---- each symbol at the two ends
-    ParameterValues ends;
+    // ---- each symbol at the start and target
+    ParameterValues values_of_the_symbols;
     for (size_t ii = 0; ii < symbols_.size(); ++ii)
     {
         ExactNumber const& at_start = start.ValueOf(symbols_[ii]);
         ExactNumber const& at_target = target.HasValueOf(symbols_[ii]) ? target.ValueOf(symbols_[ii]) : at_start;
         if (!SameValue(at_start, at_target))
             moving.symbols.push_back(symbols_[ii]);
-        ends.Set(starts_[ii], at_start).Set(targets_[ii], at_target);
+        values_of_the_symbols.Set(starts_[ii], at_start).Set(targets_[ii], at_target);
     }
 
     if (moving.IsEmpty())
-        throw InvalidArgument("SetEnds: nothing moves.  Every parameter has, at the target, the value it has at the "
+        throw InvalidArgument("SetStartAndTarget: nothing moves.  Every parameter has, at the target, the value it has at the "
                               "start, so every path of this homotopy would stand still.  The target names what "
                               "moves: give it the values that differ");
 
     // ---- take it
-    if (ends.NumValues() != 0)
-        homotopy_.SetParameterValues(ends);
+    if (values_of_the_symbols.NumValues() != 0)
+        homotopy_.SetParameterValues(values_of_the_symbols);
     for (size_t ii = 0; ii < moving_blocks_.size(); ++ii)
         std::get<blocks::MovingLinearFormsBlock>(homotopy_.blocks_[moving_blocks_[ii]])
-            .SetEnds(start_blocks[ii], target_blocks[ii]);
+            .SetStartAndTarget(start_blocks[ii], target_blocks[ii]);
     what_moves_ = std::move(moving);
-    has_ends_ = true;
+    has_start_and_target_ = true;
 }
 
 
 ParameterHomotopy ParameterHomotopy::Specialize(ParameterValues const& start, ParameterValues const& target) const
 {
     ParameterHomotopy specialized(*this);
-    specialized.SetEnds(start, target);
+    specialized.SetStartAndTarget(start, target);
     return specialized;
 }
 
@@ -460,16 +460,16 @@ ParameterHomotopy ParameterHomotopy::Specialize(ParameterValues const& start, Pa
 {
     ParameterHomotopy specialized(*this);
     specialized.SetGamma(gamma);
-    specialized.SetEnds(start, target);
+    specialized.SetStartAndTarget(start, target);
     return specialized;
 }
 
 
 MovingParameters const& ParameterHomotopy::WhatMoves() const
 {
-    if (!has_ends_)
-        throw InvalidOperation("WhatMoves: this homotopy has no ends yet, so nothing can be said to move.  Give it "
-                               "a start and a target with SetEnds");
+    if (!has_start_and_target_)
+        throw InvalidOperation("WhatMoves: this homotopy has no start and target yet, so nothing can be said to move.  Give it "
+                               "a start and a target with SetStartAndTarget");
     return what_moves_;
 }
 

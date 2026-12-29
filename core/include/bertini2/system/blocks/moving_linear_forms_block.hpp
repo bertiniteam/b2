@@ -47,7 +47,7 @@ namespace blocks {
 \brief A slice in a parameter homotopy: linear forms that are one slice at t = 1 and another at
 t = 0.
 
-It holds two ends, a start and a target, each a block of linear forms of the same shape.  A row
+It holds a start and a target, each a block of linear forms of the same shape.  A row
 that is the same at both ends is held: it is evaluated as the row itself, with no gamma and no
 dependence on t.  A row that differs is the blend
 
@@ -57,9 +57,9 @@ with `gamma` left out when the homotopy has none.  So at t = 1 a moving row is g
 start's, which has the start's zeros, and at t = 0 it is the target's.  The blend is bounded by
 the two rows and divides by nothing.
 
-The ends, and gamma when there is one, are values: a ParameterHomotopy sets them on its own copy
+The start and target, and gamma when there is one, are values: a ParameterHomotopy sets them on its own copy
 before a path is tracked, and until then the block refuses to be evaluated.  Which rows are held
-is decided when the ends are set, by comparing the coefficients as they were given, exactly.
+is decided when the start and target are set, by comparing the coefficients as they were given, exactly.
 
 The block is not evaluated over intervals: a homotopy is tracked, and what is certified is the
 system at its end.
@@ -74,7 +74,7 @@ public:
     MovingLinearFormsBlock() : precision_(DefaultPrecision()) {}
 
     /**
-    \brief Construct the moving counterpart of a slice of a family, with no ends yet.
+    \brief Construct the moving counterpart of a slice of a family, with no start and target yet.
 
     \param slice_of_the_family The slice's block in the family: its shape, its homogenization
            state and its name are taken; its coefficients are not.
@@ -116,23 +116,23 @@ public:
     /// \return True for a block with no gamma, and for one whose gamma was set.
     bool HasGammaValue() const { return !has_gamma_ || has_gamma_value_; }
 
-    /// \brief Whether both ends have been given.
-    /// \return Whether SetEnds was called.
-    bool HasEnds() const { return start_.HasCoefficients() && target_.HasCoefficients(); }
+    /// \brief Whether the start and target have been given.
+    /// \return Whether SetStartAndTarget was called.
+    bool HasStartAndTarget() const { return start_.HasCoefficients() && target_.HasCoefficients(); }
 
-    /// \brief Whether the block can be evaluated: it has its ends, and its gamma if it has one.
+    /// \brief Whether the block can be evaluated: it has its start and target, and its gamma if it has one.
     /// \return Whether nothing is missing.
-    bool HasEveryValue() const { return HasEnds() && HasGammaValue(); }
+    bool HasEveryValue() const { return HasStartAndTarget() && HasGammaValue(); }
 
     /**
-    \brief Give the block its two ends.
+    \brief Give the block its start and target.
 
     \param start The coefficients at t = 1, as a linear-forms block in this homogenization state
            holds them: the same shape as this block's.
     \param target The coefficients at t = 0, likewise.
     \throws InvalidArgument if a shape differs.
     */
-    void SetEnds(Mat<complex_mp> const& start, Mat<complex_mp> const& target)
+    void SetStartAndTarget(Mat<complex_mp> const& start, Mat<complex_mp> const& target)
     {
         start_.SetCoefficients(start);
         target_.SetCoefficients(target);
@@ -162,12 +162,12 @@ public:
 
     /// \brief The coefficients at t = 1.
     /// \return The start's master matrix.
-    /// \throws InvalidOperation if the ends have not been given.
+    /// \throws InvalidOperation if the start and target have not been given.
     Mat<complex_mp> const& StartCoefficients() const { return start_.Coefficients(); }
 
     /// \brief The coefficients at t = 0.
     /// \return The target's master matrix.
-    /// \throws InvalidOperation if the ends have not been given.
+    /// \throws InvalidOperation if the start and target have not been given.
     Mat<complex_mp> const& TargetCoefficients() const { return target_.Coefficients(); }
 
     /// \brief The gamma, as given.
@@ -182,7 +182,7 @@ public:
 
     /// \brief Whether a row is held: the same at both ends, so it does not move.
     /// \param row The row.
-    /// \return Whether it is held.  False for every row until the ends are given.
+    /// \return Whether it is held.  False for every row until the start and target are given.
     bool IsHeld(size_t row) const { return held_[row] != 0; }
 
     /// \brief The rows that move.
@@ -360,7 +360,7 @@ public:
         }
     }
 
-    /// \brief Print the rows: a held row as its linear form, a moving one as the blend of its ends.
+    /// \brief Print the rows: a held row as its linear form, a moving one as the blend of its start and its target.
     /// \param out The stream.
     /// \param row The running row index, advanced by the rows printed.
     /// \param vars The system's variables, for the bracketed list.
@@ -369,11 +369,11 @@ public:
     {
         const auto n = static_cast<Eigen::Index>(NumFunctions());
         const bool homogenized = IsHomogenized();
-        const bool has_ends = HasEnds();
+        const bool has_start_and_target = HasStartAndTarget();
         for (Eigen::Index r = 0; r < n; ++r)
         {
             out << "  f_" << row++ << " = ";
-            if (has_ends && held_[static_cast<size_t>(r)])
+            if (has_start_and_target && held_[static_cast<size_t>(r)])
             {
                 out << "c.";
                 describe_detail::PrintAugmentedVars(out, vars, NumVariables(), homogenized);
@@ -388,7 +388,7 @@ public:
                 out << "\n";
             }
         }
-        if (!has_ends)
+        if (!has_start_and_target)
         {
             out << "    c_start and c_target have no values yet\n";
             return;
@@ -422,12 +422,12 @@ public:
     }
 
 private:
-    /// A block without its ends, or without the gamma it needs, has nothing to evaluate.
+    /// A block without its start and target, or without the gamma it needs, has nothing to evaluate.
     void RequireEveryValue() const
     {
-        if (!HasEnds())
+        if (!HasStartAndTarget())
             throw InvalidOperation(std::string("the moving slice") + (HasName() ? " '" + Name() + "'" : "")
-                + " has no start and target yet.  A parameter homotopy is given them with SetEnds");
+                + " has no start and target yet.  A parameter homotopy is given them with SetStartAndTarget");
         if (!HasGammaValue())
             throw InvalidOperation(std::string("the moving slice") + (HasName() ? " '" + Name() + "'" : "")
                 + " has no gamma yet.  A parameter homotopy with a random gamma is given it with SetGamma");

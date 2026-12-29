@@ -1915,7 +1915,7 @@ namespace bertini
                 }
                 else if constexpr (std::is_same_v<B, blocks::MovingLinearFormsBlock>)
                 {
-                    // a held row is its linear form; a moving one is the blend of its two ends
+                    // a held row is its linear form; a moving one is the blend of its start and target
                     auto const& at_start = b.StartCoefficients();
                     auto const& at_target = b.TargetCoefficients();
                     const size_t n = b.NumVariables();
@@ -2797,7 +2797,7 @@ namespace bertini
                 ? MakeStraightLineHomotopy(OverTheVariablesOf(target, start), start, gamma, path_variable_name)
                 : MakeStraightLineHomotopy(target, OverTheVariablesOf(start, target), gamma, path_variable_name);
 
-        // The two ends of a homotopy must describe points the same way, or the deformation runs
+        // The a start and a target of a homotopy must describe points the same way, or the deformation runs
         // between things that do not correspond -- and nothing downstream notices, because the
         // shapes still agree and the tracking still runs.  Same check System+=System makes.
         CheckVariableStructuresMatch(target, start, "MakeStraightLineHomotopy",
@@ -2856,7 +2856,7 @@ namespace bertini
         System const& end_moving = target;
 
         if (start_moving.NumNaturalFunctions() != end_moving.NumNaturalFunctions())
-            throw InvalidArgument("MakeStraightLineHomotopy: the start and the target must have the same number of functions (they are the two ends of the rows that deform).");
+            throw InvalidArgument("MakeStraightLineHomotopy: the start and the target must have the same number of functions (they are the start and target of the rows that deform).");
 
         // an operand that declares no variables is over the variables of the first one that does
         {
