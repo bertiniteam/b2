@@ -222,6 +222,7 @@ inline std::string CanonicalName(SuccessCode code)
         case SuccessCode::FailedToSelectPrecisionAndStepsize: return "FailedToSelectPrecisionAndStepsize";
         case SuccessCode::WallClockLimitReached: return "WallClockLimitReached";
         case SuccessCode::NumericalError: return "NumericalError";
+        case SuccessCode::NotSelected: return "NotSelected";
     }
     return "UnknownSuccessCode";
 }

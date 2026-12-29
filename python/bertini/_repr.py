@@ -254,6 +254,10 @@ def _path_event_repr(self):
     return _described(self, ', '.join(parts))
 
 
+def _paths_recalled_repr(self):
+    return _described(self, _count(_ask(lambda: self.num_recalled()), 'path'))
+
+
 # ----- collectors --------------------------------------------------------------------
 
 def _path_data_collector_repr(self):
@@ -402,6 +406,7 @@ def _install_events(native):
     algorithm = getattr(native.nag_algorithms, 'observers', None)
     if algorithm is not None:
         _each(_classes(algorithm, ('PathStarted', 'PathComplete')), _path_event_repr)
+        _each(_classes(algorithm, ('PathsRecalled',)), _paths_recalled_repr)
         _each(_classes(algorithm, ('AlgorithmEvent', 'AlgorithmStarted',
                                    'AlgorithmComplete')), _bare_repr)
 

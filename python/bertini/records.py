@@ -291,7 +291,7 @@ class ZeroDimResult:
         finite = [Solution(all_sols[int(path_index)],
                            provenance=({'run': run_id, 'index': int(path_index)} if run_id else None),
                            index=place, result=result)
-                  for place, path_index in enumerate(result.representative_paths())]
+                  for place, path_index in enumerate(result._representative_paths())]
         return cls(finite=finite,
                    real=list(result.real_solutions()),
                    singular=list(result.singular_solutions()),
@@ -321,7 +321,7 @@ class SolveResult:
     Iterating, indexing and ``len`` give the distinct finite solutions, and :attr:`solutions` is the
     list of them.  The typed :attr:`answer` holds the categories of the solve (:class:`ZeroDimResult`
     today; an ``NIDResult`` once numerical irreducible decomposition lands).  The rest of what the
-    solve computed is read with methods, by the names the solver's results have always had:
+    solve computed is read with methods:
 
     * the points: :meth:`all_solutions` (one for each path), :meth:`finite_solutions`,
       :meth:`real_solutions`, :meth:`nonsingular_solutions`, :meth:`singular_solutions`,
@@ -513,7 +513,7 @@ _OTHER_READERS = ('path_metadata', 'metadata_for', 'default_point_match_toleranc
 
 def _reader_of_the_bound_result(name, takes_group):
     """A method of SolveResult that forwards to the bound result's method of the same name."""
-    from ._pybertini.nag_algorithms import _ZeroDimResultMultiPrec as _bound
+    from ._pybertini.nag_algorithms import _ZeroDimResultMultiplePrecision as _bound
     native = getattr(_bound, name)
     doc = native.__doc__ or ''
     if not takes_group:
@@ -1318,7 +1318,7 @@ def retrack(run, paths=None, directory=None, observers=(), show_progress=False):
     run : str or SolveResult
         The run id, or the result of the recorded solve.
     paths : iterable of int, optional
-        Track only these path indices; the others read ``NeverStarted``.  Default: all of them.
+        Track only these path indices; the others read ``NotSelected``.  Default: all of them.
         With only some of the paths there is no crossing check, so a path the original solve
         tracked a second time, because it had crossed another, is tracked here as it was the first.
     directory : path-like, optional

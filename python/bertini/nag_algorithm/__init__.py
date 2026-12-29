@@ -335,7 +335,7 @@ def _solver_partial_result(self):
     was interrupted with Ctrl-C, did not return a result, and the paths that had finished are kept
     here as a :class:`~bertini.records.SolveResult` until the next ``solve`` begins.
     """
-    return self.__dict__.get('_partial_result_of_last_solve')
+    return getattr(self, '_partial_result_of_last_solve', None)
 
 
 def _make_solve_returning_result(native_solve):
@@ -350,7 +350,7 @@ def _make_solve_returning_result(native_solve):
         if combined:
             self.set(**combined)
 
-        self.__dict__['_partial_result_of_last_solve'] = None
+        self._partial_result_of_last_solve = None
 
         def result_of(bound_result):
             return SolveResult(bound_result, directory=self.records_path())
@@ -361,12 +361,12 @@ def _make_solve_returning_result(native_solve):
                 bound_result, was_interrupted = native_solve(self, communicator)
             except BaseException:
                 if self._has_partial_result():
-                    self.__dict__['_partial_result_of_last_solve'] = result_of(self._partial_result())
+                    self._partial_result_of_last_solve = result_of(self._partial_result())
                 raise
             result = result_of(bound_result)
             if was_interrupted:
                 # the solve stopped and returned, and its result is kept before the interrupt is raised
-                self.__dict__['_partial_result_of_last_solve'] = result
+                self._partial_result_of_last_solve = result
                 raise KeyboardInterrupt
         return result
     solve.__name__ = 'solve'

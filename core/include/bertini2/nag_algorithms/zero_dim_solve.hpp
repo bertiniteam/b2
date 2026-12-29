@@ -509,7 +509,8 @@ SuccessCode, and exposes all_paths_resolved as the one-line health check.
 */
 struct SolveReport
 {
-    unsigned long long num_paths_tracked = 0;    ///< total paths tracked (the Bezout / start count)
+    unsigned long long num_paths_tracked = 0;    ///< paths the solve was asked to track (the Bezout / start count, less the paths not selected); every one is in exactly one of finite endpoints, nonsolutions, diverged and failed
+    unsigned long long num_paths_not_selected = 0;     ///< paths the solve was told not to track (SetPathsToTrack); they are in none of the categories below
     unsigned long long num_finite_solutions = 0; ///< DISTINCT finite solutions (round of sum 1/multiplicity)
     unsigned long long num_finite_endpoints = 0; ///< raw count of finite, successful endpoints
     unsigned long long num_diverged = 0;         ///< paths ending at infinity (Success & !finite, GoingToInfinity, or SecurityMaxNormReached truncation)
@@ -534,11 +535,17 @@ SolveReport SummarizeSolve(std::vector<PathMetaData<ComplexT>> const& metadata,
                            MidpathCheckReport const& midpath)
 {
     SolveReport r;
-    r.num_paths_tracked = metadata.size();
     r.midpath = midpath;
     double finite_distinct = 0;
     for (auto const& m : metadata)
     {
+        if (m.endgame_success_code == SuccessCode::NotSelected)
+        {
+            ++r.num_paths_not_selected;
+            continue;
+        }
+        ++r.num_paths_tracked;
+
         if (m.max_precision_used > r.max_precision_used)
             r.max_precision_used = m.max_precision_used;
 
@@ -587,6 +594,8 @@ inline
 std::ostream& operator<<(std::ostream & out, const SolveReport & r)
 {
     out << "zero-dim solve -- " << r.num_paths_tracked << " paths tracked\n";
+    if (r.num_paths_not_selected)
+        out << "  not selected        " << r.num_paths_not_selected << "   (the solve was told not to track them)\n";
     out << "  finite solutions    " << r.num_finite_solutions << "   (distinct)\n";
     out << "  diverged            " << r.num_diverged << "\n";
     out << "  FAILED              " << r.num_failed;
@@ -761,7 +770,7 @@ public:
                 if (s.size() == 0)
                     solutions_user_coords_.emplace_back();
                 else
-                    solutions_user_coords_.push_back(system_.DehomogenizePoint(s));
+                    solutions_user_coords_.push_back(target_system_.DehomogenizePoint(s));
             }
             solutions_user_coords_fresh_ = true;
         }
@@ -1104,7 +1113,7 @@ public:
             auto const& internal = SolutionInternalCoords();
             if (internal.size() == 0)
                 return {};
-            return result_->system_.DehomogenizePoint(internal);
+            return result_->target_system_.DehomogenizePoint(internal);
         }
 
         /// \brief How many attempts at this path have observers stored: more than one if it was tracked again after a crossing.
@@ -1191,7 +1200,7 @@ public:
     \brief The system the paths of this solve ended on: the homogenized, patched system the endpoints
     in SolutionsInternalCoords lie on.
     */
-    System const& TargetSystem() const { return system_; }
+    System const& TargetSystem() const { return target_system_; }
 
     /// \brief The requests for observers on each path, as they were when the solve began, in the order they were made.
     std::vector<PathObserverRequest> const& PathObserverRequests() const { return path_observer_requests_; }
@@ -1320,7 +1329,7 @@ private:
     std::string run_id_;                          ///< The solve's run id in the records; empty when it was not recording.
     std::vector<PathObserverRequest> path_observer_requests_;   ///< The observers asked for on each path, as they were when the solve began.
 
-    System system_;                               ///< The system the paths end on, as it was tracked: it turns an endpoint into the user's coordinates.
+    System target_system_;                               ///< The system the paths end on, as it was tracked: it turns an endpoint into the user's coordinates.
     NumErrorT final_tolerance_ = 0;               ///< The accuracy each endpoint was computed to.
     NumErrorT same_point_tolerance_ = 0;          ///< The distance within which two endpoints were taken as one solution.
 
@@ -1635,6 +1644,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                             indices_to_run = RecallRecordedPaths(indices_to_run);
                         }
                         KeepOnlyRequestedPaths(indices_to_run);
+                        MarkPathsNotSelected();
+                        AnnouncePathsRecalled();
 
                         for (auto idx : indices_to_run)
                             queue.push(Task{ idx, start_points[idx] });
@@ -2097,6 +2108,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     indices_to_run = RecallRecordedPaths(all_indices);
                 }
                 KeepOnlyRequestedPaths(indices_to_run);
+                MarkPathsNotSelected();
+                AnnouncePathsRecalled();
 
                 // num_threads: 0 = not set (BERTINI_NUM_THREADS if set, else every CPU this process
                 // may run on), 1 = serial, N = N threads, whatever the variable says (ADR-0100).
@@ -2337,7 +2350,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 }
 
                 // what the result needs to answer for itself once it is read without the solver
-                result_.system_ = TargetSystem();
+                result_.target_system_ = TargetSystem();
                 result_.final_tolerance_ = DefaultPointMatchTolerance();
                 result_.same_point_tolerance_ = SamePointTolerance();
 
@@ -3935,7 +3948,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             depends on the systems, settings, seed and its index, not on the paths before it
             (ADR-0071).  What a full solve does to paths *together* is left out: the crossing
             check at the endgame boundary, and so any re-track it would have asked for.  The
-            other paths read NeverStarted.
+            other paths read NotSelected, and are not counted as never started.
 
             \param indices The path indices to track, each below the number of start points.
             */
@@ -4228,6 +4241,33 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 indices.erase(std::remove_if(indices.begin(), indices.end(),
                                              [this](SolnIndT idx){ return paths_to_track_.count(idx) == 0; }),
                               indices.end());
+            }
+
+            /**
+            \brief Mark the paths SetPathsToTrack did not ask for as NotSelected (nothing, when it asked for all).
+
+            A path that was recalled from records keeps what was recalled for it.
+            */
+            void MarkPathsNotSelected()
+            {
+                if (paths_to_track_.empty())
+                    return;
+                for (SolnIndT idx = 0; idx < result_.path_metadata_.size(); ++idx)
+                {
+                    auto& metadata = result_.path_metadata_[idx];
+                    if (paths_to_track_.count(idx) != 0 || metadata.pre_endgame_success_code != SuccessCode::NeverStarted)
+                        continue;
+                    metadata.pre_endgame_success_code = SuccessCode::NotSelected;
+                    metadata.endgame_success_code = SuccessCode::NotSelected;
+                    result_.solutions_at_endgame_boundary_[idx].success_code = SuccessCode::NotSelected;
+                }
+            }
+
+            /// \brief Tell the observers how many paths were recalled from the records; nothing, when none were.
+            void AnnouncePathsRecalled()
+            {
+                if (result_.num_recalled_ > 0)
+                    this->NotifyObservers(PathsRecalled<AnyZeroDim>(*this, result_.num_recalled_));
             }
 
             /**
@@ -4766,7 +4806,7 @@ namespace algorithm {
 /// \brief The result of this solver's own type, which the writers read; throws if \p result is another kind.
 template<typename TrackerType, typename EndgameType, typename SystemType>
 inline ZeroDimResult<typename HomotopySolver<TrackerType,EndgameType,SystemType>::BaseComplexT> const&
-ResultOfThisSolver(AnyZeroDimResult const& result)
+AsResultOfThisSolver(AnyZeroDimResult const& result)
 {
     using ResultT = ZeroDimResult<typename HomotopySolver<TrackerType,EndgameType,SystemType>::BaseComplexT>;
     auto const* typed = dynamic_cast<ResultT const*>(&result);
@@ -4779,49 +4819,49 @@ template<typename TrackerType, typename EndgameType, typename SystemType>
 inline void
 HomotopySolver<TrackerType,EndgameType,SystemType>::WriteMainData(std::ostream& out, AnyZeroDimResult const& result) const
 {
-    output::Classic<HomotopySolver>::MainData(out, *this, ResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
+    output::Classic<HomotopySolver>::MainData(out, *this, AsResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
 }
 
 template<typename TrackerType, typename EndgameType, typename SystemType>
 inline void
 HomotopySolver<TrackerType,EndgameType,SystemType>::WriteRawData(std::ostream& out, AnyZeroDimResult const& result) const
 {
-    output::Classic<HomotopySolver>::RawData(out, *this, ResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
+    output::Classic<HomotopySolver>::RawData(out, *this, AsResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
 }
 
 template<typename TrackerType, typename EndgameType, typename SystemType>
 inline void
 HomotopySolver<TrackerType,EndgameType,SystemType>::WriteFiniteSolutions(std::ostream& out, AnyZeroDimResult const& result) const
 {
-    output::Classic<HomotopySolver>::FiniteSolutions(out, *this, ResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
+    output::Classic<HomotopySolver>::FiniteSolutions(out, *this, AsResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
 }
 
 template<typename TrackerType, typename EndgameType, typename SystemType>
 inline void
 HomotopySolver<TrackerType,EndgameType,SystemType>::WriteRealFiniteSolutions(std::ostream& out, AnyZeroDimResult const& result) const
 {
-    output::Classic<HomotopySolver>::RealFiniteSolutions(out, *this, ResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
+    output::Classic<HomotopySolver>::RealFiniteSolutions(out, *this, AsResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
 }
 
 template<typename TrackerType, typename EndgameType, typename SystemType>
 inline void
 HomotopySolver<TrackerType,EndgameType,SystemType>::WriteNonsingularSolutions(std::ostream& out, AnyZeroDimResult const& result) const
 {
-    output::Classic<HomotopySolver>::NonsingularSolutions(out, *this, ResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
+    output::Classic<HomotopySolver>::NonsingularSolutions(out, *this, AsResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
 }
 
 template<typename TrackerType, typename EndgameType, typename SystemType>
 inline void
 HomotopySolver<TrackerType,EndgameType,SystemType>::WriteSingularSolutions(std::ostream& out, AnyZeroDimResult const& result) const
 {
-    output::Classic<HomotopySolver>::SingularSolutions(out, *this, ResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
+    output::Classic<HomotopySolver>::SingularSolutions(out, *this, AsResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
 }
 
 template<typename TrackerType, typename EndgameType, typename SystemType>
 inline void
 HomotopySolver<TrackerType,EndgameType,SystemType>::WriteRawSolutions(std::ostream& out, AnyZeroDimResult const& result) const
 {
-    output::Classic<HomotopySolver>::RawSolutions(out, *this, ResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
+    output::Classic<HomotopySolver>::RawSolutions(out, *this, AsResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
 }
 
 } // ns algorithm

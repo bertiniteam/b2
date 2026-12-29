@@ -140,7 +140,7 @@ def test_two_solves_on_one_solver_give_two_independent_results():
 
     assert second is not first
     assert second.path_metadata()[4].endgame_success_code == Code.Success
-    assert all(m.pre_endgame_success_code == Code.NeverStarted for k, m in enumerate(second.path_metadata()) if k != 4)
+    assert all(m.pre_endgame_success_code == Code.NotSelected for k, m in enumerate(second.path_metadata()) if k != 4)
     assert len(second) == 1
     # the first is what it was
     assert len(first) == 9
@@ -195,6 +195,28 @@ def test_the_result_has_every_accessor_the_solver_had():
     assert not result.was_stopped_early() and result.num_paths_never_started() == 0
     assert result.records_run_id() == result.run_id == ''
     assert result.answer.finite[0] is result[0] is result.solutions[0]
+
+
+def test_paths_a_solve_was_told_not_to_track_are_not_selected_rather_than_never_started():
+    solver = _nine_paths()
+    solver.set_paths_to_track([4])
+    result = solver.solve(show_progress=False)
+
+    codes = [m.pre_endgame_success_code for m in result.path_metadata()]
+    assert codes[4] == Code.Success
+    assert all(code == Code.NotSelected for place, code in enumerate(codes) if place != 4)
+    assert result.num_paths_never_started() == 0
+    assert not result.was_stopped_early()
+
+    report = result.report()
+    assert report.num_paths_not_selected == 8
+    assert report.num_paths_tracked == 1
+    assert report.num_finite_endpoints + report.num_diverged + report.num_failed == report.num_paths_tracked
+
+    solver.set_paths_to_track([])                       # no restriction: every path is tracked
+    everything = solver.solve(show_progress=False)
+    assert all(m.pre_endgame_success_code == Code.Success for m in everything.path_metadata())
+    assert everything.report().num_paths_not_selected == 0
 
 
 # --- a solve that did not return ----------------------------------------------------------------
@@ -376,7 +398,7 @@ def test_the_completion_event_carries_the_concrete_result():
     solver.add_observer(Completes())
     returned = solver.solve(show_progress=False)
 
-    assert heard == [('_ZeroDimResultDoublePrec', 6, 2, True)]
+    assert heard == [('_ZeroDimResultDoublePrecision', 6, 2, True)]
     assert len(returned) == 2
 
 

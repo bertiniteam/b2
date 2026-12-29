@@ -303,8 +303,9 @@ class Path:
 
     @property
     def was_tracked(self):
-        """Whether the solve tracked this path.  A path that was recalled from records, not
-        asked for, or never started was not tracked, and nothing watched it."""
+        """Whether the solve tracked this path.  A path that was recalled from records, one the solve
+        was told not to track (``NotSelected``) and one that never started were not tracked, and nothing
+        watched them."""
         return self._result._num_path_attempts(self.index) > 0
 
     @property

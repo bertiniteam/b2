@@ -84,6 +84,37 @@ namespace bertini {
 
 
         /**
+        \brief The algorithm took some paths from the records instead of tracking them.
+
+        Emitted once in a solve, after the recorded paths have been recalled and before the first
+        path is tracked, and only when at least one path was recalled.  A watcher that counts the
+        paths being tracked takes the recalled ones from the total here.
+        */
+        template<class ObservedT>
+        class PathsRecalled : public AlgorithmEvent<ObservedT>
+        { BOOST_TYPE_INDEX_REGISTER_CLASS
+        public:
+            /// The held-observer type the event carries.
+            using HeldT = typename AlgorithmEvent<ObservedT>::HeldT;
+            /**
+            \brief Construct the event.
+            \param obs The observed object emitting the event.
+            \param num_recalled How many paths were recalled.
+            */
+            PathsRecalled(HeldT obs, unsigned long long num_recalled)
+                : AlgorithmEvent<ObservedT>(obs), num_recalled_(num_recalled)
+            {}
+
+            /// \return How many paths the solve took from the records.
+            unsigned long long NumRecalled() const { return num_recalled_; }
+
+            virtual ~PathsRecalled() = default;
+            PathsRecalled() = delete;
+        private:
+            unsigned long long num_recalled_;
+        };
+
+        /**
         \brief The algorithm is beginning work on one solution path, carrying its index.
 
         Between this and the matching PathComplete, the algorithm runs everything for

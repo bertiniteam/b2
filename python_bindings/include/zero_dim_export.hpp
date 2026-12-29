@@ -481,7 +481,7 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
         (boost::python::arg("self"), boost::python::arg("indices")),
         "Track only these paths in the solves that follow; an empty list means all of them.  "
         "Each is tracked as it would be in a full solve.  The crossing check, which compares "
-        "every path with every other, does not run, and the other paths read NeverStarted.")
+        "every path with every other, does not run, and the other paths read SuccessCode.NotSelected.")
     .def("num_paths",
         +[](AlgoT const& self){ return self.NumPaths(); },
         (boost::python::arg("self")),
@@ -828,7 +828,7 @@ void ExposeZeroDimResult(std::string const& class_name)
         (boost::python::arg("self"), boost::python::arg("solution_index")),
         "The indices of the paths that ended at the solution with this place in finite_solutions(): the "
         "representative of its multiplicity cluster first, then the others in path order.")
-    .def("representative_paths",
+    .def("_representative_paths",
         +[](ResultT const& self) -> boost::python::list {
             boost::python::list out;
             for (auto const path_index : self.RepresentativePathsOfFiniteSolutions())

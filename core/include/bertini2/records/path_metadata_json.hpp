@@ -67,7 +67,8 @@ inline SuccessCode SuccessCodeFromName(std::string const& name)
                       SuccessCode::SingularStartPoint, SuccessCode::ExternallyTerminated,
                       SuccessCode::MinTrackTimeReached, SuccessCode::SecurityMaxNormReached,
                       SuccessCode::CycleNumTooHigh, SuccessCode::FailedToSelectPrecisionAndStepsize,
-                      SuccessCode::WallClockLimitReached, SuccessCode::NumericalError})
+                      SuccessCode::WallClockLimitReached, SuccessCode::NumericalError,
+                      SuccessCode::NotSelected})
         if (CanonicalName(code) == name)
             return code;
     throw ParseError("no success code is named \"" + name + "\"");

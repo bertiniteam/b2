@@ -214,7 +214,11 @@ namespace bertini{
             // SolveReport: the end-of-solve diagnostic summary (see the result's report() method).
             class_<SolveReport>("SolveReport", init<>())
             .def_readonly("num_paths_tracked", &SolveReport::num_paths_tracked,
-                "Total number of paths tracked (the start-system / Bezout count).")
+                "Number of paths the solve was asked to track (the start-system / Bezout count, less the "
+                "paths not selected).  Each is exactly one of: a finite endpoint, a nonsolution, diverged, failed.")
+            .def_readonly("num_paths_not_selected", &SolveReport::num_paths_not_selected,
+                "Number of paths the solve was told not to track (set_paths_to_track); they read "
+                "SuccessCode.NotSelected and are in none of the other categories.")
             .def_readonly("num_finite_solutions", &SolveReport::num_finite_solutions,
                 "Number of DISTINCT finite solutions (multiple roots counted once).")
             .def_readonly("num_finite_endpoints", &SolveReport::num_finite_endpoints,

@@ -87,6 +87,11 @@ namespace bertini{
             auto complete_tracker = +[](const PathComplete<AZ>& e) -> bertini::Observable* {
                 return const_cast<bertini::Observable*>(e.Tracker()); };
 
+            class_<PathsRecalled<AZ>, bases<AlgorithmEvent<AZ>>, boost::noncopyable>("PathsRecalled", no_init)
+                .def("num_recalled", &PathsRecalled<AZ>::NumRecalled,
+                     "how many paths the solve took from the records instead of tracking them.  Emitted "
+                     "once, before the first path begins, and only when at least one path was recalled");
+
             class_<PathStarted<AZ>, bases<AlgorithmEvent<AZ>>, boost::noncopyable>("PathStarted", no_init)
                 .def("path_index", &PathStarted<AZ>::PathIndex, "index of the solution path that is starting")
                 .def("tracker", started_tracker, return_value_policy<reference_existing_object>(),
