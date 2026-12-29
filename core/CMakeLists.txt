@@ -299,6 +299,7 @@ set(pool_headers
 set(system_headers
     include/bertini2/system/exact_number.hpp
     include/bertini2/system/gamma.hpp
+    include/bertini2/system/parameter_homotopy.hpp
     include/bertini2/system/parameter_values.hpp
     include/bertini2/system/patch.hpp
     include/bertini2/system/precon.hpp
@@ -420,6 +421,7 @@ set(system_source_files
     src/system/start_base.cpp
     src/system/system.cpp
     src/system/content_identity.cpp
+    src/system/parameter_homotopy.cpp
     src/system/canonical_decoding.cpp
     src/system/straight_line_program.cpp
     src/system/exact_number.cpp
@@ -1055,6 +1057,7 @@ endif()
         test/system/patch_test.cpp
         test/system/slice_test.cpp
         test/system/slice_parameters_test.cpp
+        test/system/parameter_homotopy_test.cpp
         test/system/auxiliary_coordinates_test.cpp
         test/system/system_printing_test.cpp
         test/system/parameters_test.cpp

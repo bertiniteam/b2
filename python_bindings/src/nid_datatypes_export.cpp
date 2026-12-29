@@ -140,6 +140,27 @@ namespace bertini{
             .def("variables",
                 +[](SliceValuedParameter const& p){ return p.Variables(); },
                 (arg("self")), "the variables a value of this parameter is a slice of, as a VariableGroup")
+            .def("_rows",
+                +[](SliceValuedParameter const& p, boost::python::list const& rows){
+                    std::vector<unsigned> const the_rows{
+                        boost::python::stl_input_iterator<unsigned>(rows),
+                        boost::python::stl_input_iterator<unsigned>() };
+                    return p.Rows(the_rows);
+                },
+                (arg("self"), arg("rows")),
+                "A handle to some of the slice's linear forms, listed by row.  Index the handle: L[-1], L[1:], L[[0, 2]].")
+            .def("is_part", &SliceValuedParameter::IsPart, (arg("self")),
+                "whether this handle is to some rows of a slice, not the whole slice")
+            .def("part_rows",
+                +[](SliceValuedParameter const& p){
+                    boost::python::list rows;
+                    for (auto const row : p.PartRows())
+                        rows.append(row);
+                    return rows;
+                },
+                (arg("self")), "the rows a handle to some rows stands for; empty for a handle to a whole slice")
+            .def("whole", &SliceValuedParameter::Whole, (arg("self")),
+                "the handle to the whole slice: this one, or for a handle to some rows, the one it was taken from")
             .def("__eq__",
                 +[](SliceValuedParameter const& p, boost::python::object const& other){
                     boost::python::extract<SliceValuedParameter const&> as_slice_parameter(other);
@@ -152,7 +173,10 @@ namespace bertini{
                 })
             .def("__hash__",
                 +[](SliceValuedParameter const& p){
-                    return p.HasName() ? std::hash<std::string>()(p.Name()) : std::hash<std::size_t>()(p.Place());
+                    std::size_t h = p.HasName() ? std::hash<std::string>()(p.Name()) : std::hash<std::size_t>()(p.Place());
+                    for (auto const row : p.PartRows())
+                        h = h * 1000003u + std::hash<unsigned>()(row) + 1u;
+                    return h;
                 })
             .def("__str__", +[](SliceValuedParameter const& p){ std::ostringstream oss; oss << p; return oss.str(); })
             .def("__repr__", +[](SliceValuedParameter const& p){ std::ostringstream oss; oss << p; return oss.str(); })

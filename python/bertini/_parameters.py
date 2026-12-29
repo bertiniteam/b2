@@ -127,15 +127,19 @@ def _value_of_a_slice(self):
 
 
 
-def _parameters_and_values(system, values, named):
+def _parameters_and_values(system, values, named, may_be_empty=False):
     """Four lists: the parameter symbols and their exact values, then the slices of the system
     and the slices they are given.  From a dict keyed by parameters (or their names) and/or
     keyword arguments named after parameters."""
     pairs = {}
 
     def key_of(parameter):
-        # a named one is its name; a slice with no name is its place among the system's slices
-        return parameter.name if parameter.name else ('place', parameter.place)
+        # a named one is its name; a slice with no name is its place among the system's slices;
+        # a handle to some rows of a slice is another key than the slice
+        which = parameter.name if parameter.name else ('place', parameter.place)
+        if isinstance(parameter, _SliceValuedParameter) and parameter.is_part():
+            return (which, tuple(parameter.part_rows()))
+        return which
 
     if values is not None:
         try:
@@ -154,12 +158,51 @@ def _parameters_and_values(system, values, named):
         if name in pairs:
             raise TypeError(f"the parameter {name!r} is given a value twice")
         pairs[name] = (_named_parameter(system, name), value)
-    if not pairs:
+    if not pairs and not may_be_empty:
         raise TypeError("no parameter values were given")
     symbols = [(p, v) for p, v in pairs.values() if isinstance(p, _Variable)]
     slices = [(p, v) for p, v in pairs.values() if isinstance(p, _SliceValuedParameter)]
     return ([p for p, _ in symbols], [_exact_parameter_value(v) for _, v in symbols],
             [p for p, _ in slices], [_slice_value(p, v) for p, v in slices])
+
+
+def _values_as_lists(system, values, which_end):
+    """The start or the target of a parameter homotopy, as the four lists the binding takes.  An
+    end is a dict keyed by parameters; the target may name nothing, which the homotopy then
+    refuses in its own words."""
+    if not isinstance(values, dict):
+        raise TypeError(f"the {which_end} of a parameter homotopy is a dict of values keyed by the "
+                        f"parameters, as in {which_end}={{L: a_slice}}")
+    return _parameters_and_values(system, values, {}, may_be_empty=True)
+
+
+def _rows_of_a_slice(self, key):
+    """A handle to some of this slice's linear forms: ``L[-1]`` the last, ``L[1:]`` all but the
+    first, ``L[[0, 2]]`` the listed ones.  It takes a :class:`~bertini.Slice` of that many linear
+    forms, and is how one form of a slice is given another value while the rest stay::
+
+        one_form_replaced = sliced.specialize({L[-1]: another_linear})
+
+    Indexing follows :class:`~bertini.Slice`: an index gives part of the same kind of thing."""
+    if self.is_part():
+        raise TypeError("this handle is already to some rows of a slice; index the handle to the whole slice")
+    n = self.dimension()
+    if isinstance(key, slice):
+        rows = list(range(*key.indices(n)))
+    elif isinstance(key, (list, tuple)):
+        rows = [int(k) + n if int(k) < 0 else int(k) for k in key]
+    else:
+        k = int(key)
+        if k < 0:
+            k += n
+        if not (0 <= k < n):
+            raise IndexError(f"linear form index {key!r} out of range [0, {n})")
+        rows = [k]
+    part = _native['rows_of_a_slice'](self, rows)
+    system = getattr(self, '_system', None)
+    if system is not None:
+        part._system = system
+    return part
 
 
 class _ByNameOrPlace:
@@ -398,6 +441,9 @@ def install(System):
     System.slices = property(lambda self: Slices(self),
                              doc="The slices of this system: ``system.slices.L``, ``system.slices[0]``.")
     _SliceValuedParameter.value = property(_value_of_a_slice, doc=_value_of_a_slice.__doc__)
+    _native['rows_of_a_slice'] = _SliceValuedParameter._rows
+    _SliceValuedParameter.__getitem__ = _rows_of_a_slice
+    _SliceValuedParameter.__iter__ = None       # indexed, and never walked: Python would try the indices
     System.add_parameter = add_parameter
     System.add_parameters = add_parameters
     System.specialize = specialize

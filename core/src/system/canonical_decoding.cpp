@@ -490,6 +490,52 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
             block.Name(std::move(name));
             blocks_.emplace_back(std::move(block));
         }
+        else if (kind == "movinglinforms")
+        {
+            auto name = ReadBlockName(cur);
+            cur.Expect(" gamma ");
+            auto const has_gamma = cur.ReadUnsigned();
+            cur.Expect(' ');
+            auto const num_vars = cur.ReadUnsigned();
+            cur.Expect(' ');
+            auto const homogenized = cur.ReadUnsigned();
+            cur.Expect(' ');
+            auto const payload = cur.ReadWord();
+            if (payload == "shape")
+                cur.Fail("a moving slice is written without its ends: this is the encoding of a "
+                         "family of homotopies, which says what its members share and is not a system");
+            if (payload != "ends" && payload != "noends")
+                cur.Fail("a moving-linear-forms block is followed by `ends`, `noends` or `shape`");
+            cur.Expect(' ');
+            Mat<complex_mp> at_start, at_target;
+            unsigned long long num_forms = 0;
+            if (payload == "ends")
+            {
+                at_start = ReadComplexMatrix(cur);
+                cur.Expect(' ');
+                at_target = ReadComplexMatrix(cur);
+                num_forms = static_cast<unsigned long long>(at_start.rows());
+            }
+            else
+            {
+                num_forms = cur.ReadUnsigned();
+                cur.Expect(' ');
+                cur.ReadUnsigned();   // the columns, which the variables and the homogenization fix
+            }
+            auto const shape = blocks::LinearFormsBlock::WithNoCoefficients(
+                static_cast<size_t>(num_vars), static_cast<size_t>(num_forms), homogenized == 1);
+            blocks::MovingLinearFormsBlock block(shape, has_gamma == 1);
+            block.Name(std::move(name));
+            if (payload == "ends")
+                block.SetEnds(at_start, at_target);
+            cur.Expect(" gammavalue ");
+            if (cur.Peek() == '-')
+                cur.Expect('-');
+            else
+                block.SetGamma(ReadComplexEntry(cur));
+            cur.Expect(")\n");
+            blocks_.emplace_back(std::move(block));
+        }
         else
             cur.Fail("unknown block kind \"" + kind + "\"");
     }

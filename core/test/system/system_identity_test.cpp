@@ -41,6 +41,7 @@ regenerate the fixture in the same commit, never silently.
 
 #include "bertini2/system/system.hpp"
 #include "bertini2/system/slice.hpp"
+#include "bertini2/system/parameter_homotopy.hpp"
 #include "bertini2/system/start_systems.hpp"
 #include "bertini2/io/parsing/system_parsers.hpp"
 #include "bertini2/function_tree/canonical.hpp"
@@ -747,6 +748,25 @@ void AddSystemsWithLinearForms(std::map<std::string, System>& systems_by_name)
     auto with_linear_forms = circle();
     with_linear_forms.AddBlock(slice.AsLinearFormsBlock());
     systems_by_name.emplace("circle_linear_forms", std::move(with_linear_forms));
+
+    // the parameter homotopy of the circle with a slice of two forms, of which one moves: with
+    // its ends and a stated gamma, and with a gamma to be drawn and no ends yet
+    bertini::Mat<bertini::complex_mp> two_forms(2, 3);
+    two_forms << bertini::complex_mp(2, -1), bertini::complex_mp(-3, 5), bertini::complex_mp(7, 4),
+                 bertini::complex_mp(1, 6), bertini::complex_mp(4, -2), bertini::complex_mp(-5, 3);
+    bertini::Mat<bertini::complex_mp> second_form_moved = two_forms;
+    second_form_moved.row(1) << bertini::complex_mp(-8, 1), bertini::complex_mp(3, 3), bertini::complex_mp(2, -7);
+    auto with_two_forms = circle();
+    with_two_forms.AddSlice(bertini::Slice::FromCoefficients(variables, two_forms), "L");
+    auto const L = with_two_forms.SliceNamed("L");
+    auto const stated_gamma = bertini::Gamma::Value(bertini::ExactNumber(bertini::mpq_rational(3, 5), bertini::mpq_rational(4, 5)));
+    systems_by_name.emplace("circle_slice_moving",
+        bertini::MakeParameterHomotopyAsGiven(with_two_forms, stated_gamma)
+            .Specialize(bertini::ParameterValues{{L, bertini::Slice::FromCoefficients(variables, two_forms)}},
+                        bertini::ParameterValues{{L, bertini::Slice::FromCoefficients(variables, second_form_moved)}})
+            .AsSystem());
+    systems_by_name.emplace("circle_slice_moving_with_no_ends",
+        bertini::MakeParameterHomotopyAsGiven(with_two_forms, bertini::Gamma::Random()).AsSystem());
 }
 
 // ---- the golden fixture: cross-session digest stability ----

@@ -314,6 +314,36 @@ void System::EncodeCanonical(std::ostream& out, node::EncodingContext& ctx, bool
                 }
                 out << ")\n";
             }
+            else if constexpr (std::is_same_v<BlockT, blocks::MovingLinearFormsBlock>)
+            {
+                // A slice of a parameter homotopy.  Its two ends, and its gamma when it has one,
+                // are values: without the parameter values only its shape is written.
+                out << "(block movinglinforms ";
+                emit_block_name(b.Name());
+                out << " gamma " << (b.HasGamma() ? 1 : 0)
+                    << ' ' << b.NumVariables()
+                    << ' ' << (b.IsHomogenized() ? 1 : 0) << ' ';
+                if (!with_parameter_values)
+                    out << "shape " << b.NumFunctions() << ' ' << b.NumColumns();
+                else
+                {
+                    if (b.HasEnds())
+                    {
+                        out << "ends ";
+                        EmitComplexMatrix(out, b.StartCoefficients());
+                        out << ' ';
+                        EmitComplexMatrix(out, b.TargetCoefficients());
+                    }
+                    else
+                        out << "noends " << b.NumFunctions() << ' ' << b.NumColumns();
+                    out << " gammavalue ";
+                    if (b.HasGamma() && b.HasGammaValue())
+                        EmitComplexEntry(out, b.Gamma());
+                    else
+                        out << '-';
+                }
+                out << ")\n";
+            }
             else
             {
                 static_assert(!sizeof(BlockT), "unencodable block kind: extend the canonical "

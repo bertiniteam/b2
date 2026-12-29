@@ -87,6 +87,7 @@ System's functions and is made by the System, has none.
 #include "bertini2/system/blocks/polynomial_block.hpp"
 #include "bertini2/system/blocks/products_of_linears_block.hpp"
 #include "bertini2/system/blocks/linear_forms_block.hpp"
+#include "bertini2/system/blocks/moving_linear_forms_block.hpp"
 #include "bertini2/system/blocks/blend_block.hpp"
 #include "bertini2/system/blocks/randomization_block.hpp"
 
@@ -141,6 +142,8 @@ static_assert(is_block_v<ProductsOfLinearsBlock>,
               "ProductsOfLinearsBlock must satisfy the evaluation-block contract");
 static_assert(is_block_v<LinearFormsBlock>,
               "LinearFormsBlock must satisfy the evaluation-block contract");
+static_assert(is_block_v<MovingLinearFormsBlock>,
+              "MovingLinearFormsBlock must satisfy the evaluation-block contract");
 
 /**
 \brief Whether block type B evaluates over the interval number types.
@@ -183,6 +186,6 @@ class System;
 
 /// The closed set of evaluation blocks a System can be composed of.  Grows as block
 /// types are added (eventually a PolynomialBlock so the polynomial part is uniform too).
-using Block = std::variant<blocks::PolynomialBlock, blocks::ProductsOfLinearsBlock, blocks::LinearFormsBlock, blocks::BlendBlock<System>, blocks::RandomizationBlock<System>>;
+using Block = std::variant<blocks::PolynomialBlock, blocks::ProductsOfLinearsBlock, blocks::LinearFormsBlock, blocks::BlendBlock<System>, blocks::RandomizationBlock<System>, blocks::MovingLinearFormsBlock>;
 
 } // namespace bertini

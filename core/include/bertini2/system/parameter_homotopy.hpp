@@ -1,0 +1,226 @@
+//This file is part of Bertini 2.
+//
+//parameter_homotopy.hpp is free software: you can redistribute it and/or modify
+//it under the terms of the GNU General Public License as published by
+//the Free Software Foundation, either version 3 of the License, or
+//(at your option) any later version.
+//
+//parameter_homotopy.hpp is distributed in the hope that it will be useful,
+//but WITHOUT ANY WARRANTY; without even the implied warranty of
+//MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//GNU General Public License for more details.
+//
+//You should have received a copy of the GNU General Public License
+//along with parameter_homotopy.hpp.  If not, see <http://www.gnu.org/licenses/>.
+//
+// Copyright(C) Bertini2 Development Team
+//
+// See <http://www.gnu.org/licenses/> for a copy of the license,
+// as well as COPYING.  Bertini2 is provided with permitted
+// additional terms in the b2/licenses/ directory.
+
+/**
+\file bertini2/system/parameter_homotopy.hpp
+
+\brief Provides bertini::ParameterHomotopy, the homotopy between two members of a family, and
+the two functions that make one.
+*/
+
+#pragma once
+
+#include <ostream>
+#include <utility>
+#include <vector>
+
+#include "bertini2/system/system.hpp"
+#include "bertini2/system/slice.hpp"
+#include "bertini2/system/gamma.hpp"
+#include "bertini2/system/parameter_values.hpp"
+#include "bertini2/system/slice_valued_parameter.hpp"
+
+namespace bertini {
+
+/**
+\brief What moves along a parameter homotopy, between a start and a target: the parameter symbols
+whose value changes, and for each slice the linear forms that change.
+
+Everything else is held.  It is decided by comparing the values as they were given, exactly.
+*/
+struct MovingParameters
+{
+    VariableGroup symbols;  ///< The parameter symbols whose start and target values differ.
+    std::vector<std::pair<SliceValuedParameter, std::vector<unsigned>>> rows_of_slices;  ///< Each slice with a form that differs, and which of its forms do.
+
+    /// \brief Whether nothing moves.
+    /// \return Whether there is no symbol and no row.
+    bool IsEmpty() const { return symbols.empty() && rows_of_slices.empty(); }
+};
+
+/// \brief Print what moves, as `moving: s; rows 1 of the slice 'L'`.
+/// \param out The stream.
+/// \param moving What moves.
+/// \return The stream.
+std::ostream& operator<<(std::ostream& out, MovingParameters const& moving);
+
+/**
+\brief The homotopy between two members of a family: the family's system, with a path variable,
+in which every parameter runs from a start value at t = 1 to a target value at t = 0.
+
+It is built once for a family and a choice of gamma.  Each use then gives it two ends:
+
+\code
+auto homotopy = MakeParameterHomotopyAsGiven(sliced, Gamma::None());
+auto L = sliced.SliceNamed("L");
+homotopy.SetEnds(ParameterValues{{L, witness_slice}}, ParameterValues{{L, another_slice}});
+tracker.Setup(..., homotopy.AsSystem());
+\endcode
+
+**The ends.**  The start gives every parameter of the family a value: each symbol, and each slice
+whole.  The target names what moves; a parameter it does not name, and one it names with the
+value it has at the start, is held.  A linear form of a slice is named with `L.Rows({k})`.  If
+nothing moves, SetEnds refuses.
+
+**What a parameter does along the path.**  A symbol `s` follows
+`(gamma*t*s0 + (1-t)*s1) / (gamma*t + (1-t))`, or `t*s0 + (1-t)*s1` with no gamma.  A linear form
+of a slice that moves is `gamma*t*(the form at the start) + (1-t)*(the form at the target)`, with
+`gamma` left out when there is none.  A linear form that is the same at both ends is evaluated
+as itself.
+
+**Gamma.**  `Gamma::None()` and a stated gamma are part of the homotopy as it is built.  A random
+gamma is a value, like the ends: it is given with SetGamma by whoever draws it, a solver from
+its seed, and until then the homotopy cannot be evaluated.
+
+The tracker is given `AsSystem()`, a System like any other.  A copy of a ParameterHomotopy shares
+the compiled program and has its own values, so a solver gives each thread a copy and sets the
+ends on it.
+*/
+class ParameterHomotopy
+{
+public:
+    /// \brief The family the homotopy is of, as it was given.
+    /// \return The system.
+    System const& Family() const { return family_; }
+
+    /// \brief The gamma the homotopy was built with.
+    /// \return The choice.
+    Gamma const& ChosenGamma() const { return gamma_; }
+
+    /// \brief Whether the homotopy is over projective coordinates that the family was not given in.
+    /// \return Whether it was made by MakeParameterHomotopyProjectivized from an affine family.
+    bool IsProjectivized() const { return is_projectivized_; }
+
+    /**
+    \brief Give the homotopy its two ends.
+
+    \param start A value for every parameter of the family: each symbol, and each slice whole.
+    \param target The values that differ at the end of the path.  What it does not name is held.
+    \throws InvalidArgument if the start leaves a parameter out, if either names something that is
+            not a parameter of the family, if a slice has another shape or other variables, or
+            if nothing moves.
+    */
+    void SetEnds(ParameterValues const& start, ParameterValues const& target);
+
+    /**
+    \brief Give a homotopy built with a random gamma the gamma that was drawn for it.
+
+    \param gamma The number.
+    \throws InvalidOperation unless the homotopy was built with `Gamma::Random()`.
+    \throws InvalidArgument if the number is zero, or is a negative real number while the family
+            has parameter symbols, whose path would pass through infinity.
+    */
+    void SetGamma(ExactNumber const& gamma);
+
+    /// \brief A copy of the homotopy with these two ends.  \see SetEnds
+    /// \param start A value for every parameter of the family.
+    /// \param target The values that differ at the end of the path.
+    /// \return The copy.
+    ParameterHomotopy Specialize(ParameterValues const& start, ParameterValues const& target) const;
+
+    /// \brief A copy of the homotopy with these two ends and this gamma.  \see SetEnds, SetGamma
+    /// \param start A value for every parameter of the family.
+    /// \param target The values that differ at the end of the path.
+    /// \param gamma The gamma drawn for a homotopy built with `Gamma::Random()`.
+    /// \return The copy.
+    ParameterHomotopy Specialize(ParameterValues const& start, ParameterValues const& target,
+                                 ExactNumber const& gamma) const;
+
+    /// \brief Whether the two ends have been given.
+    /// \return Whether SetEnds was called.
+    bool HasEnds() const { return has_ends_; }
+
+    /// \brief Whether the homotopy can be evaluated: it has its ends, and its gamma if that is drawn.
+    /// \return Whether nothing is missing.
+    bool HasEveryValue() const { return has_ends_ && (!gamma_.IsRandom() || has_random_gamma_value_); }
+
+    /// \brief The homotopy as a System with a path variable: what a tracker is given.
+    /// \return The system.  It refuses to be evaluated until `HasEveryValue()`.
+    System const& AsSystem() const { return homotopy_; }
+
+    /// \brief What moves between the ends that were given.
+    /// \return The symbols, and the rows of each slice.
+    /// \throws InvalidOperation if the ends have not been given.
+    MovingParameters const& WhatMoves() const;
+
+private:
+    friend ParameterHomotopy MakeParameterHomotopyProjectivized(System const&, Gamma const&);
+    friend ParameterHomotopy MakeParameterHomotopyAsGiven(System const&, Gamma const&);
+
+    /// Build the homotopy of a family that has been prepared: homogenized and patched, or as given.
+    ParameterHomotopy(System const& family, System prepared, Gamma const& gamma, bool is_projectivized);
+
+    /// Refuse a gamma the family's parameter symbols cannot take.
+    void RequireAGammaTheSymbolsCanTake(ExactNumber const& gamma) const;
+
+    /// Give the gamma's value to everything in the homotopy that reads it.
+    void PutGammaInPlace(ExactNumber const& gamma);
+
+    System family_;             ///< the family as given
+    System prepared_;           ///< the family as the homotopy was built from it: projectivized, or as given
+    System homotopy_;           ///< the homotopy: the prepared family with a path variable and two ends for each parameter
+    Gamma gamma_ = Gamma::None();  ///< the choice the homotopy was built with
+    bool is_projectivized_ = false;
+    VariableGroup symbols_;     ///< the family's parameter symbols
+    VariableGroup starts_;      ///< for each, the homotopy's parameter that is its value at t = 1
+    VariableGroup targets_;     ///< for each, the homotopy's parameter that is its value at t = 0
+    std::shared_ptr<node::Variable> gamma_symbol_;  ///< the homotopy's parameter that is gamma; null when no symbol reads one
+    std::vector<size_t> moving_blocks_;  ///< for each slice of the family, by place, the index of its moving block in the homotopy
+    bool has_ends_ = false;
+    bool has_random_gamma_value_ = false;
+    MovingParameters what_moves_;
+};
+
+/**
+\brief The parameter homotopy of a family, over projective coordinates.
+
+The family is homogenized and patched first, on a copy, so that infinity is an ordinary place a
+path can reach.  A family that is projective already is taken as it is.
+
+\param family A system with parameters: symbols, slices, or both.  Their values, if they have
+       any, play no part.
+\param gamma Which gamma: `Gamma::None()`, `Gamma::Random()` or `Gamma::Value(g)`.  No default.
+\return The homotopy, with no ends yet.
+\throws InvalidArgument if the family has no parameters, has a parameter no function mentions,
+        or is a homotopy already; or for a stated gamma that is a negative real number while
+        the family has parameter symbols.
+\throws UnsuitableSystem if the family cannot be written projectively: it is not polynomial, or
+        a block of it cannot be homogenized.  The message says so, and names
+        MakeParameterHomotopyAsGiven.
+*/
+ParameterHomotopy MakeParameterHomotopyProjectivized(System const& family, Gamma const& gamma);
+
+/**
+\brief The parameter homotopy of a family, over the coordinates the family is given in.
+
+The choice when the affine coordinates are the point, as in tracking over the reals, and the
+only one for a family that is not polynomial.
+
+\param family A system with parameters: symbols, slices, or both.
+\param gamma Which gamma: `Gamma::None()`, `Gamma::Random()` or `Gamma::Value(g)`.  No default.
+\return The homotopy, with no ends yet.
+\throws InvalidArgument if the family has no parameters, has a parameter no function mentions,
+        or is a homotopy already; or for a stated gamma that is a negative real number while
+        the family has parameter symbols.
+*/
+ParameterHomotopy MakeParameterHomotopyAsGiven(System const& family, Gamma const& gamma);
+
+} // namespace bertini

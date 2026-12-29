@@ -206,6 +206,7 @@ namespace bertini{
                     std::string operator()(blocks::LinearFormsBlock const&) const { return "linear_forms"; }
                     std::string operator()(blocks::ProductsOfLinearsBlock const&) const { return "products_of_linears"; }
                     std::string operator()(blocks::BlendBlock<System> const&) const { return "blend"; }
+                    std::string operator()(blocks::MovingLinearFormsBlock const&) const { return "moving_linear_forms"; }
                     std::string operator()(blocks::RandomizationBlock<System> const&) const { return "randomization"; }
                 };
                 json::array block_summaries;

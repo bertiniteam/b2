@@ -321,10 +321,26 @@ namespace bertini
         if (num_parameters_without_a_value_ != 0)
             return false;
         for (auto const& block : blocks_)
+        {
             if (auto const* linear = std::get_if<blocks::LinearFormsBlock>(&block))
                 if (!linear->HasCoefficients())
                     return false;
+            if (auto const* moving = std::get_if<blocks::MovingLinearFormsBlock>(&block))
+                if (!moving->HasEveryValue())
+                    return false;
+        }
         return true;
+    }
+
+
+    void System::ForgetParameters()
+    {
+        ThrowIfSealed("ForgetParameters");
+        parameters_.clear();
+        parameter_values_.clear();
+        parameter_has_value_.clear();
+        num_parameters_without_a_value_ = 0;
+        InvalidateDifferentiation();
     }
 
     size_t System::ParameterIndex(Var const& v) const
@@ -963,15 +979,40 @@ namespace bertini
                 throw InvalidArgument("SetParameterValues: " + DescribeForAMessage(entry.first)
                                       + " is not a slice of this system");
             auto const& slice = entry.second;
-            if (slice.Dimension() != block->NumFunctions())
-                throw InvalidArgument("SetParameterValues: " + DescribeForAMessage(entry.first) + " takes a slice of "
-                                      + std::to_string(block->NumFunctions()) + " linear forms, and was given one of "
-                                      + std::to_string(slice.Dimension()));
             if (slice.Variables() != VariablesOfASlice())
                 throw InvalidArgument("SetParameterValues: " + DescribeForAMessage(entry.first)
                                       + " takes a slice of this system's variables, in their order, and was "
                                         "given a slice of other variables");
-            slice_coefficients.push_back(BlockOfASlice(slice, "SetParameterValues").Coefficients());
+            if (!entry.first.IsPart())
+            {
+                if (slice.Dimension() != block->NumFunctions())
+                    throw InvalidArgument("SetParameterValues: " + DescribeForAMessage(entry.first) + " takes a slice of "
+                                          + std::to_string(block->NumFunctions()) + " linear forms, and was given one of "
+                                          + std::to_string(slice.Dimension()));
+                slice_coefficients.push_back(BlockOfASlice(slice, "SetParameterValues").Coefficients());
+                continue;
+            }
+
+            // some rows of the slice: the slice it has now, with those rows replaced
+            auto const& rows = entry.first.PartRows();
+            if (slice.Dimension() != rows.size())
+                throw InvalidArgument("SetParameterValues: " + std::to_string(rows.size()) + " rows of "
+                                      + DescribeForAMessage(entry.first) + " are named, and a slice of "
+                                      + std::to_string(slice.Dimension()) + " linear forms was given for them");
+            if (!block->HasCoefficients())
+                throw InvalidOperation("SetParameterValues: " + DescribeForAMessage(entry.first) + " has no value yet, so "
+                                       "some of its rows cannot be replaced.  Give it a whole slice first");
+            for (auto const row : rows)
+                if (row >= block->NumFunctions())
+                    throw InvalidArgument("SetParameterValues: row " + std::to_string(row) + " is not one of the "
+                                          + std::to_string(block->NumFunctions()) + " linear forms of "
+                                          + DescribeForAMessage(entry.first));
+            Mat<complex_mp> replaced = SliceCoefficientsInUserCoordinates(*block);
+            for (size_t ii = 0; ii < rows.size(); ++ii)
+                replaced.row(static_cast<Eigen::Index>(rows[ii])) = slice.Coefficients().row(static_cast<Eigen::Index>(ii));
+            slice_coefficients.push_back(
+                BlockOfASlice(Slice::FromCoefficients(VariablesOfASlice(), replaced, /*homogeneous=*/false),
+                              "SetParameterValues").Coefficients());
         }
 
         for (auto const& entry : values.Entries())
@@ -1209,6 +1250,7 @@ namespace bertini
             if (auto const* linear = std::get_if<blocks::LinearFormsBlock>(&block))
                 if (linear->IsParameter())
                 {
+                    // a handle to some rows of a slice is found by the slice it is of
                     bool const is_this_one = (parameter.HasName() || linear->HasName())
                                                  ? parameter.Name() == linear->Name()
                                                  : parameter.Place() == place;
@@ -1245,8 +1287,9 @@ namespace bertini
         if (!block->HasCoefficients())
             throw InvalidOperation("SliceValue: " + DescribeForAMessage(parameter) + " has no value yet.  "
                                    "Give it a slice with Specialize or SetParameterValues");
-        return Slice::FromCoefficients(VariablesOfASlice(), SliceCoefficientsInUserCoordinates(*block),
-                                       /*homogeneous=*/false);
+        auto const whole = Slice::FromCoefficients(VariablesOfASlice(), SliceCoefficientsInUserCoordinates(*block),
+                                                   /*homogeneous=*/false);
+        return parameter.IsPart() ? whole.Rows(parameter.PartRows()) : whole;
     }
 
 
@@ -1868,6 +1911,31 @@ namespace bertini
                         {
                             out.push_back(LinearFormNode(M, r, vars, n, true));   // augmented: last col is the constant
                         }
+                    }
+                }
+                else if constexpr (std::is_same_v<B, blocks::MovingLinearFormsBlock>)
+                {
+                    // a held row is its linear form; a moving one is the blend of its two ends
+                    auto const& at_start = b.StartCoefficients();
+                    auto const& at_target = b.TargetCoefficients();
+                    const size_t n = b.NumVariables();
+                    if (static_cast<size_t>(vars.size()) != n)
+                        throw InternalError("ExpandToFunctionTree: moving-linear-forms variable count mismatch");
+                    if (!have_path_variable_)
+                        throw InternalError("ExpandToFunctionTree: a moving slice in a system with no path variable");
+                    const bool augmented = !b.IsHomogenized();
+                    Nd const t = path_variable_;
+                    for (Eigen::Index r = 0; r < at_start.rows(); ++r)
+                    {
+                        Nd const start_form = LinearFormNode(at_start, r, vars, n, augmented);
+                        if (b.IsHeld(static_cast<size_t>(r)))
+                        {
+                            out.push_back(start_form);
+                            continue;
+                        }
+                        Nd const target_form = LinearFormNode(at_target, r, vars, n, augmented);
+                        Nd const start_weight = b.HasGamma() ? Nd(Complex::Make(b.Gamma())) * t : t;
+                        out.push_back(start_weight * start_form + (1 - t) * target_form);
                     }
                 }
                 else // any future block
@@ -2969,6 +3037,10 @@ namespace bertini
                                                "and a randomization does not evaluate the path variable of what "
                                                "it randomizes.  Randomize the target before making the homotopy.");
                 }
+                else if constexpr (std::is_same_v<B, blocks::MovingLinearFormsBlock>)
+                    throw NotSupported("SubstitutePathVariable: this system is a parameter homotopy with a slice "
+                                       "that moves, whose block reads the path variable itself.  Substituting "
+                                       "the path variable of one is not yet supported");
                 // linear-forms and products-of-linears blocks have no path variable
             }, block);
 

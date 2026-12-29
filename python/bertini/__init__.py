@@ -134,6 +134,10 @@ from . import _parameters as _parameters
 _parameters.install(system.System)
 from . import _slice_ops as _slice_ops
 _slice_ops.install(nag_algorithm.Slice)
+from . import _parameter_homotopy as _parameter_homotopy
+_parameter_homotopy.install()
+from ._parameter_homotopy import parameter_homotopy
+from ._pybertini.system import ParameterHomotopy
 
 # --- sympy interop (#295) ----------------------------------------------------------------------
 # Make every function-tree node auto-convert to sympy (the `_sympy_` protocol), so sympy.sympify(node),
@@ -218,7 +222,7 @@ __all__ = ['solve','save','load','annotate','solutions_of','provenance','recordi
            'tracking','endgame','logging','symbolics','parse','multiprec','random','parallel',
            'operators',
            # everyday classes hoisted to the top level
-           'ZeroDimSolver','HomotopySolver','SolutionPathCollector','Slice','SliceValuedParameter','EventLog',
+           'ZeroDimSolver','HomotopySolver','SolutionPathCollector','Slice','SliceValuedParameter','ParameterHomotopy','parameter_homotopy','EventLog',
            'AMPTracker','DoublePrecisionTracker','MultiplePrecisionTracker',
            # enums at the root
            'SuccessCode','Predictor','MonomialOrder','StartSystemType',

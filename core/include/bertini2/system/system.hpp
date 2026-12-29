@@ -73,6 +73,7 @@ namespace bertini {
 
     namespace node { struct EncodingContext; }  // function_tree/canonical_encoding.hpp (ADR-0042)
 
+    class ParameterHomotopy;  // system/parameter_homotopy.hpp
     class Slice;  // system/slice.hpp -- a thin wrapper over a LinearFormsBlock; System::LinearFormsAsSlices()
                   // recovers them from a slice-derived system without binding the block variant.
 
@@ -2942,6 +2943,10 @@ namespace bertini {
         /// The variables a slice of this system is written over: the user's.
         VariableGroup VariablesOfASlice() const;
 
+        /// Take the parameter role from every parameter symbol, with the values they had.  A
+        /// parameter homotopy does this to its copy of a family, whose symbols it replaces.
+        void ForgetParameters();
+
         /// A slice block's coefficients over the user's variables, the constant terms in the
         /// trailing column, whether or not this system folded them onto a homogenizing variable.
         Mat<complex_mp> SliceCoefficientsInUserCoordinates(blocks::LinearFormsBlock const& block) const;
@@ -3201,6 +3206,7 @@ namespace bertini {
 
 
         friend class boost::serialization::access;
+        friend class ParameterHomotopy;   // it builds a homotopy from a family's blocks, and sets its ends
 
         /*definition of serialize function*/
         template<class Archive>

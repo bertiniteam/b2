@@ -30,6 +30,7 @@
 #include "matrix_to_numpy.hpp"
 #include <bertini2/system/slice.hpp>   // for System::Slices() -> list of Slice
 #include <bertini2/system/slice_valued_parameter.hpp>
+#include <bertini2/system/parameter_homotopy.hpp>
 #include <bertini2/io/classic_writer.hpp>
 
 
@@ -619,6 +620,66 @@ namespace bertini{
                         return "<gamma: " + parts.first + (parts.second.empty() || parts.second == "0" ? "" : " + " + parts.second + "*I") + ">";
                     })
                 ;
+
+            class_<ParameterHomotopy>("ParameterHomotopy",
+                "The homotopy between two members of a family: the family's system, with a path variable, in which every parameter runs from a start value at t = 1 to a target value at t = 0.  "
+                "Made by bertini.parameter_homotopy(family, gamma=...).  It is built once for a family and a choice of gamma; specialize(start=..., target=...) gives a copy its two ends, "
+                "and system is the System a tracker is given.  The start gives every parameter a value; the target names what moves, and what it does not name, or names with the value it has at the start, is held.",
+                no_init)
+                .add_property("family", +[](ParameterHomotopy const& self){ return self.Family(); },
+                    "The family the homotopy is of, as it was given.")
+                .add_property("system", +[](ParameterHomotopy const& self){ return self.AsSystem(); },
+                    "The homotopy as a System with a path variable: what a tracker is given.  It refuses to be evaluated until the homotopy has its ends, and its gamma if that is drawn.")
+                .add_property("is_projectivized", &ParameterHomotopy::IsProjectivized,
+                    "Whether the homotopy is over projective coordinates that the family was not given in.")
+                .add_property("_gamma", +[](ParameterHomotopy const& self){ return self.ChosenGamma(); },
+                    "The gamma the homotopy was built with, as a Gamma.  Use gamma.")
+                .def("has_ends", &ParameterHomotopy::HasEnds, (arg("self")), "Whether the two ends have been given.")
+                .def("has_every_value", &ParameterHomotopy::HasEveryValue, (arg("self")),
+                    "Whether the homotopy can be evaluated: it has its ends, and its gamma if that is drawn.")
+                .def("_specialize",
+                    +[](ParameterHomotopy const& self,
+                        boost::python::list const& start_parameters, boost::python::list const& start_values,
+                        boost::python::list const& start_slices_of_the_system, boost::python::list const& start_slices,
+                        boost::python::list const& target_parameters, boost::python::list const& target_values,
+                        boost::python::list const& target_slices_of_the_system, boost::python::list const& target_slices,
+                        boost::python::object const& gamma) {
+                        auto const start = ParameterValuesFromLists(start_parameters, start_values, start_slices_of_the_system, start_slices);
+                        auto const target = ParameterValuesFromLists(target_parameters, target_values, target_slices_of_the_system, target_slices);
+                        if (gamma.is_none())
+                            return self.Specialize(start, target);
+                        std::shared_ptr<node::Node> const as_a_node = boost::python::extract<std::shared_ptr<node::Node>>(gamma)();
+                        return self.Specialize(start, target, ExactNumber::FromNode(as_a_node));
+                    },
+                    (arg("self"), arg("start_parameters"), arg("start_values"), arg("start_slices_of_the_system"), arg("start_slices"),
+                     arg("target_parameters"), arg("target_values"), arg("target_slices_of_the_system"), arg("target_slices"), arg("gamma")),
+                    "A copy of the homotopy with two ends, each as two pairs of lists, and the gamma drawn for it as a number node, or None.  Use specialize.")
+                .def("_what_moves",
+                    +[](ParameterHomotopy const& self) {
+                        auto const& moving = self.WhatMoves();
+                        boost::python::list symbols;
+                        for (auto const& symbol : moving.symbols)
+                            symbols.append(symbol);
+                        boost::python::list rows_of_slices;
+                        for (auto const& entry : moving.rows_of_slices)
+                        {
+                            boost::python::list rows;
+                            for (auto const row : entry.second)
+                                rows.append(row);
+                            rows_of_slices.append(boost::python::make_tuple(entry.first, rows));
+                        }
+                        std::ostringstream in_words;
+                        in_words << moving;
+                        return boost::python::make_tuple(symbols, rows_of_slices, in_words.str());
+                    },
+                    (arg("self")),
+                    "What moves between the ends: the symbols, the rows of each slice, and both in words.  Use what_moves.")
+                ;
+
+            def("make_parameter_homotopy_projectivized", &MakeParameterHomotopyProjectivized, (arg("family"), arg("gamma")),
+                "The parameter homotopy of a family, over projective coordinates: the family is homogenized and patched first, on a copy.  A family that is projective already is taken as it is.  Raises UnsuitableSystem when the family cannot be written projectively.  gamma is a Gamma.  Use bertini.parameter_homotopy.");
+            def("make_parameter_homotopy_as_given", &MakeParameterHomotopyAsGiven, (arg("family"), arg("gamma")),
+                "The parameter homotopy of a family, over the coordinates the family is given in.  gamma is a Gamma.  Use bertini.parameter_homotopy(family, gamma=..., projectivize=False).");
 
             def("make_straight_line_homotopy",
                 +[](System const& target, System const& start, Gamma const& gamma, std::string const& path_variable) {

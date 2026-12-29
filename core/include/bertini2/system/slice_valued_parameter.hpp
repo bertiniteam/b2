@@ -31,7 +31,9 @@
 #include <ostream>
 #include <string>
 #include <utility>
+#include <vector>
 
+#include "bertini2/common/error.hpp"
 #include "bertini2/function_tree.hpp"
 
 namespace bertini {
@@ -48,10 +50,15 @@ out (`System::Slices`, `System::SliceNamed`); `ParameterValues` is keyed by them
 the homotopy built from them.  One without a name is its place among the System's slices, so
 after two Systems are combined it is taken again from the result.
 
+**Some of its linear forms.**  `L.Rows({1})` stands for the listed linear forms of the slice, in
+that order, and takes a `Slice` of that many forms: the way to give one linear form of a slice
+another value and leave the rest.
+
 \code
 sliced.AddSlice(witness_slice, "L");
 auto L = sliced.SliceNamed("L");
 auto elsewhere = sliced.Specialize(ParameterValues{{L, another_slice}});
+auto one_form_replaced = sliced.Specialize(ParameterValues{{L.Rows({1}), another_linear}});
 \endcode
 */
 class SliceValuedParameter
@@ -81,9 +88,59 @@ public:
     /// \return The place, counted from 0.
     std::size_t Place() const { return place_; }
 
-    /// \brief The number of linear forms a value of this parameter has.
+    /// \brief The number of linear forms a value given to this handle has: all of the slice's, or
+    /// for a handle to some rows, that many.
     /// \return The dimension.
-    unsigned Dimension() const { return dimension_; }
+    unsigned Dimension() const { return is_part_ ? static_cast<unsigned>(rows_.size()) : dimension_; }
+
+    /**
+    \brief A handle to some of the slice's linear forms.
+
+    \param rows Which linear forms, counted from 0, in the order their values will be given.
+    \return The handle.  It takes a `Slice` of `rows.size()` linear forms.
+    \throws InvalidArgument if no row is listed, a row is listed twice, or a row is not one of
+            the slice's.
+    \throws InvalidOperation if this handle is itself to some rows.
+    */
+    SliceValuedParameter Rows(std::vector<unsigned> const& rows) const
+    {
+        if (is_part_)
+            throw InvalidOperation("SliceValuedParameter::Rows: this handle is already to some rows of a slice; "
+                                   "take the rows from the handle to the whole slice");
+        if (rows.empty())
+            throw InvalidArgument("SliceValuedParameter::Rows: no row was listed");
+        for (size_t ii = 0; ii < rows.size(); ++ii)
+        {
+            if (rows[ii] >= dimension_)
+                throw InvalidArgument("SliceValuedParameter::Rows: row " + std::to_string(rows[ii])
+                                      + " is not one of the slice's " + std::to_string(dimension_) + " linear forms");
+            for (size_t jj = 0; jj < ii; ++jj)
+                if (rows[jj] == rows[ii])
+                    throw InvalidArgument("SliceValuedParameter::Rows: row " + std::to_string(rows[ii]) + " is listed twice");
+        }
+        SliceValuedParameter part(*this);
+        part.is_part_ = true;
+        part.rows_ = rows;
+        return part;
+    }
+
+    /// \brief Whether this handle is to some rows of a slice, not the whole slice.
+    /// \return Whether it came from `Rows`.
+    bool IsPart() const { return is_part_; }
+
+    /// \brief The rows a handle to some rows stands for.
+    /// \return The rows, in the order their values are given; empty for a handle to a whole slice.
+    std::vector<unsigned> const& PartRows() const { return rows_; }
+
+    /// \brief The handle to the whole slice.
+    /// \return This handle, or for a handle to some rows, the one it was taken from.
+    SliceValuedParameter Whole() const
+    {
+        SliceValuedParameter whole(*this);
+        whole.is_part_ = false;
+        whole.rows_.clear();
+        return whole;
+    }
 
     /// \brief The variables a value of this parameter is a slice of.
     /// \return The variables, in the System's order.
@@ -100,6 +157,8 @@ public:
     /// \return Whether they are the same parameter.
     bool operator==(SliceValuedParameter const& other) const
     {
+        if (is_part_ != other.is_part_ || rows_ != other.rows_)
+            return false;
         if (HasName() || other.HasName())
             return name_ == other.name_;
         return place_ == other.place_;
@@ -113,17 +172,28 @@ public:
 private:
     std::string name_;        ///< the name, empty when it has none
     std::size_t place_;       ///< the place among the System's slices
-    unsigned dimension_;      ///< the number of linear forms a value has
+    unsigned dimension_;      ///< the number of linear forms the whole slice has
     VariableGroup variables_; ///< the variables a value is a slice of
+    bool is_part_ = false;    ///< whether this handle is to some rows only
+    std::vector<unsigned> rows_;  ///< those rows, for a handle to some rows
 };
 
-/// \brief Print a slice-valued parameter as `<slice-valued parameter L: 2 linear forms in x, y, z>`.
+/// \brief Print a slice-valued parameter as `<slice-valued parameter L: 2 linear forms in x, y, z>`,
+/// and a handle to some rows as `<rows 1 of slice-valued parameter L: 1 linear form in x, y, z>`.
 /// \param out The stream.
 /// \param parameter The parameter.
 /// \return The stream.
 inline std::ostream& operator<<(std::ostream& out, SliceValuedParameter const& parameter)
 {
-    out << "<slice-valued parameter";
+    out << '<';
+    if (parameter.IsPart())
+    {
+        out << (parameter.PartRows().size() == 1 ? "row " : "rows ");
+        for (std::size_t ii = 0; ii < parameter.PartRows().size(); ++ii)
+            out << (ii ? ", " : "") << parameter.PartRows()[ii];
+        out << " of ";
+    }
+    out << "slice-valued parameter";
     if (parameter.HasName())
         out << ' ' << parameter.Name();
     out << ": " << parameter.Dimension() << " linear form" << (parameter.Dimension() == 1 ? "" : "s") << " in ";

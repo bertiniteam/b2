@@ -1,0 +1,507 @@
+//This file is part of Bertini 2.
+//
+//parameter_homotopy.cpp is free software: you can redistribute it and/or modify
+//it under the terms of the GNU General Public License as published by
+//the Free Software Foundation, either version 3 of the License, or
+//(at your option) any later version.
+//
+//parameter_homotopy.cpp is distributed in the hope that it will be useful,
+//but WITHOUT ANY WARRANTY; without even the implied warranty of
+//MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//GNU General Public License for more details.
+//
+//You should have received a copy of the GNU General Public License
+//along with parameter_homotopy.cpp.  If not, see <http://www.gnu.org/licenses/>.
+//
+// Copyright(C) Bertini2 Development Team
+//
+// See <http://www.gnu.org/licenses/> for a copy of the license,
+// as well as COPYING.  Bertini2 is provided with permitted
+// additional terms in the b2/licenses/ directory.
+
+#include "bertini2/system/parameter_homotopy.hpp"
+
+#include <algorithm>
+#include <set>
+#include <sstream>
+
+#include "bertini2/function_tree/gather.hpp"
+
+namespace bertini {
+
+namespace {
+
+    using Nd = std::shared_ptr<node::Node>;
+    using Var = std::shared_ptr<node::Variable>;
+
+    /// Whether an integer is a power of two (and positive).
+    bool IsAPowerOfTwo(mpz_int const& n)
+    {
+        return n > 0 && (n & (n - 1)) == 0;
+    }
+
+    /// The real and imaginary parts of an integer or a rational.
+    std::pair<mpq_rational, mpq_rational> RationalParts(ExactNumber const& n)
+    {
+        if (n.kind == ExactNumber::Kind::Integer)
+            return {mpq_rational(n.int_value), mpq_rational(0)};
+        return {n.rat_real, n.rat_imag};
+    }
+
+    /// Whether a rational equals a multiprecision number, exactly.  A rational whose denominator
+    /// is not a power of two is no binary number; one whose denominator is has an exact binary
+    /// form, made here at enough digits to hold it.
+    bool RationalEqualsLiteral(mpq_rational const& rational, real_mp const& literal)
+    {
+        mpz_int const numerator = boost::multiprecision::numerator(rational);
+        mpz_int const denominator = boost::multiprecision::denominator(rational);
+        if (!IsAPowerOfTwo(denominator))
+            return false;
+        // bits to hold the numerator and the shift, in decimal digits, with room to spare
+        unsigned const bits = (numerator == 0 ? 1u : static_cast<unsigned>(msb(abs(numerator))) + 1u)
+                              + static_cast<unsigned>(msb(denominator)) + 1u;
+        unsigned const digits = std::max<unsigned>(bertini::Precision(literal), bits / 3u + 10u);
+        const ScopedDefaultPrecision enough_digits(digits);
+        real_mp exact(numerator);
+        exact /= real_mp(denominator);     // a division by a power of two is exact
+        return exact == literal;
+    }
+
+    /// Whether two exact numbers are the same number, however each is held.  An integer equals
+    /// the rational and the multiprecision number of its value; nothing is rounded to decide.
+    bool SameValue(ExactNumber const& a, ExactNumber const& b)
+    {
+        using K = ExactNumber::Kind;
+        if (a.kind == K::Pi || a.kind == K::E || b.kind == K::Pi || b.kind == K::E)
+            return a.kind == b.kind;
+        const bool a_is_literal = a.kind == K::Complex;
+        const bool b_is_literal = b.kind == K::Complex;
+        if (a_is_literal && b_is_literal)
+            return a.float_value.real() == b.float_value.real() && a.float_value.imag() == b.float_value.imag();
+        if (!a_is_literal && !b_is_literal)
+            return RationalParts(a) == RationalParts(b);
+        ExactNumber const& literal = a_is_literal ? a : b;
+        auto const parts = RationalParts(a_is_literal ? b : a);
+        return RationalEqualsLiteral(parts.first, literal.float_value.real())
+            && RationalEqualsLiteral(parts.second, literal.float_value.imag());
+    }
+
+    /// Whether an exact number is real and negative.
+    bool IsANegativeReal(ExactNumber const& n)
+    {
+        switch (n.kind)
+        {
+            case ExactNumber::Kind::Integer:  return n.int_value < 0;
+            case ExactNumber::Kind::Rational: return n.rat_imag == 0 && n.rat_real < 0;
+            case ExactNumber::Kind::Complex:  return n.float_value.imag() == 0 && n.float_value.real() < 0;
+            default:                          return false;
+        }
+    }
+
+    /// Whether an exact number is zero.
+    bool IsZero(ExactNumber const& n)
+    {
+        switch (n.kind)
+        {
+            case ExactNumber::Kind::Integer:  return n.int_value == 0;
+            case ExactNumber::Kind::Rational: return n.rat_imag == 0 && n.rat_real == 0;
+            case ExactNumber::Kind::Complex:  return n.float_value.imag() == 0 && n.float_value.real() == 0;
+            default:                          return false;
+        }
+    }
+
+    /// A name built on `base` that nothing in `taken` has; it is added to `taken`.
+    std::string UniqueName(std::set<std::string>& taken, std::string const& base)
+    {
+        std::string candidate = base;
+        for (unsigned long k = 1; taken.count(candidate); ++k)
+            candidate = base + "_" + std::to_string(k);
+        taken.insert(candidate);
+        return candidate;
+    }
+
+    /// A slice of a system in words, for a message.
+    std::string InWords(SliceValuedParameter const& slice)
+    {
+        return slice.HasName() ? "the slice '" + slice.Name() + "'"
+                               : "the slice at place " + std::to_string(slice.Place());
+    }
+
+    /// Whether two rows of two matrices of one shape hold the same numbers.
+    bool SameRow(Mat<complex_mp> const& A, Mat<complex_mp> const& B, Eigen::Index row)
+    {
+        for (Eigen::Index c = 0; c < A.cols(); ++c)
+            if (!(A(row, c) == B(row, c)))
+                return false;
+        return true;
+    }
+
+} // anonymous namespace
+
+
+std::ostream& operator<<(std::ostream& out, MovingParameters const& moving)
+{
+    if (moving.IsEmpty())
+        return out << "nothing moves";
+    out << "moving: ";
+    bool first = true;
+    for (auto const& symbol : moving.symbols)
+    {
+        out << (first ? "" : "; ") << symbol->name();
+        first = false;
+    }
+    for (auto const& entry : moving.rows_of_slices)
+    {
+        out << (first ? "" : "; ") << (entry.second.size() == 1 ? "row " : "rows ");
+        for (size_t ii = 0; ii < entry.second.size(); ++ii)
+            out << (ii ? ", " : "") << entry.second[ii];
+        out << " of " << InWords(entry.first);
+        first = false;
+    }
+    return out;
+}
+
+
+ParameterHomotopy::ParameterHomotopy(System const& family, System prepared, Gamma const& gamma, bool is_projectivized)
+    : family_(family), prepared_(std::move(prepared)), gamma_(gamma), is_projectivized_(is_projectivized)
+{
+    // ---- what cannot be the family of a parameter homotopy
+    if (prepared_.HavePathVariable())
+        throw InvalidArgument("a parameter homotopy is made from a family, and this system has a path variable: "
+                              "it is a homotopy already");
+    for (auto const& block : prepared_.blocks_)
+        if (std::holds_alternative<blocks::BlendBlock<System>>(block)
+            || std::holds_alternative<blocks::MovingLinearFormsBlock>(block))
+            throw InvalidArgument("a parameter homotopy is made from a family, and this system is a homotopy already");
+
+    symbols_ = prepared_.Parameters();
+    auto const slices = prepared_.Slices();
+    if (symbols_.empty() && slices.empty())
+        throw InvalidArgument("a parameter homotopy needs something to move, and this system has no parameters "
+                              "and no slices.  Give a variable the parameter role with AddParameter, or add a "
+                              "slice with AddSlice");
+
+    // every parameter symbol is mentioned by a function of the system
+    {
+        auto const mentioned = node::GatherVariables(prepared_.PolyFunctions());
+        for (auto const& symbol : symbols_)
+        {
+            if (std::find(mentioned.begin(), mentioned.end(), symbol) != mentioned.end())
+                continue;
+            bool in_an_operand = false;
+            for (auto const& block : prepared_.blocks_)
+                if (auto const* randomization = std::get_if<blocks::RandomizationBlock<System>>(&block))
+                {
+                    auto const inside = node::GatherVariables(randomization->Operand()->NaturalFunctionsAsNodes());
+                    in_an_operand = in_an_operand
+                                    || std::find(inside.begin(), inside.end(), symbol) != inside.end();
+                }
+            if (in_an_operand)
+                throw NotSupported("the parameter '" + symbol->name() + "' is mentioned only inside a randomized "
+                                   "block, and a parameter homotopy does not yet reach into one.  Make the "
+                                   "parameter homotopy of the system before it is randomized");
+            throw InvalidArgument("no function of this system mentions the parameter '" + symbol->name()
+                                  + "', so moving it would move nothing.  Remove it from the family, or use it");
+        }
+    }
+
+    if (gamma_.IsStated())
+        RequireAGammaTheSymbolsCanTake(gamma_.StatedValue());
+
+    // ---- names nothing in the system has, for the path variable and the two ends of each symbol
+    std::set<std::string> taken = prepared_.VariableNameSet();
+    for (auto const& symbol : symbols_)
+        taken.insert(symbol->name());
+    for (auto const& block : prepared_.blocks_)
+        std::visit([&taken](auto const& b) {
+            using B = std::decay_t<decltype(b)>;
+            if constexpr (!std::is_same_v<B, blocks::PolynomialBlock>)
+                if (b.HasName())
+                    taken.insert(b.Name());
+        }, block);
+
+    auto const t = node::Variable::Make(UniqueName(taken, "t"));
+    const bool has_gamma = !gamma_.IsNone();
+    if (has_gamma && !symbols_.empty())
+        gamma_symbol_ = node::Variable::Make(UniqueName(taken, "gamma"));
+
+    SubstitutionMap curve_of;
+    {
+        Nd const t_node = t;
+        for (auto const& symbol : symbols_)
+        {
+            auto const at_start = node::Variable::Make(UniqueName(taken, symbol->name() + "_start"));
+            auto const at_target = node::Variable::Make(UniqueName(taken, symbol->name() + "_target"));
+            starts_.push_back(at_start);
+            targets_.push_back(at_target);
+            Nd const a = at_start;
+            Nd const b = at_target;
+            if (has_gamma)
+            {
+                Nd const g = gamma_symbol_;
+                // the segment from a to b as it looks through gamma: an arc that is a at t = 1
+                // and b at t = 0
+                curve_of[symbol->name()] = (g * t_node * a + (1 - t_node) * b) / (g * t_node + (1 - t_node));
+            }
+            else
+                curve_of[symbol->name()] = t_node * a + (1 - t_node) * b;
+        }
+    }
+
+    // ---- the homotopy: the prepared family, each symbol replaced by its curve, each slice by a
+    // block that holds its two ends
+    homotopy_ = prepared_;                      // an unsealed copy
+    homotopy_.pre_homogenization_functions_.clear();   // the functions as written are the family's, not the homotopy's
+    homotopy_.ForgetParameters();
+    for (size_t index = 0; index < homotopy_.blocks_.size(); ++index)
+    {
+        auto& block = homotopy_.blocks_[index];
+        if (auto* polynomial = std::get_if<blocks::PolynomialBlock>(&block))
+        {
+            if (!curve_of.empty())
+            {
+                for (auto& f : polynomial->Functions())
+                    f = f->Subs(curve_of);
+                polynomial->Invalidate();
+            }
+        }
+        else if (auto const* linear = std::get_if<blocks::LinearFormsBlock>(&block))
+        {
+            if (linear->IsParameter())
+            {
+                blocks::MovingLinearFormsBlock moving(*linear, has_gamma);
+                block = std::move(moving);
+                moving_blocks_.push_back(index);
+            }
+        }
+    }
+    homotopy_.AddPathVariable(t);
+    {
+        VariableGroup ends;
+        for (size_t ii = 0; ii < symbols_.size(); ++ii)
+        {
+            ends.push_back(starts_[ii]);
+            ends.push_back(targets_[ii]);
+        }
+        if (gamma_symbol_)
+            ends.push_back(gamma_symbol_);
+        if (!ends.empty())
+            homotopy_.AddParameters(ends);
+    }
+
+    if (gamma_.IsStated())
+        PutGammaInPlace(gamma_.StatedValue());
+}
+
+
+void ParameterHomotopy::RequireAGammaTheSymbolsCanTake(ExactNumber const& gamma) const
+{
+    if (IsZero(gamma))
+        throw InvalidArgument("gamma is zero, which would remove the start from the homotopy");
+    if (!symbols_.empty() && IsANegativeReal(gamma))
+        throw InvalidArgument("gamma is a negative real number, and this family has parameter symbols: along the "
+                              "path each follows (gamma*t*start + (1-t)*target) / (gamma*t + (1-t)), whose "
+                              "denominator is then zero at a time between 0 and 1.  Choose a gamma off the "
+                              "negative real axis");
+}
+
+
+void ParameterHomotopy::PutGammaInPlace(ExactNumber const& gamma)
+{
+    if (gamma_symbol_)
+        homotopy_.SetParameterValues(ParameterValues{{gamma_symbol_, gamma}});
+    complex_mp const as_a_number = gamma.AtPrecision(MaxPrecisionAllowed());
+    for (auto const index : moving_blocks_)
+        std::get<blocks::MovingLinearFormsBlock>(homotopy_.blocks_[index]).SetGamma(as_a_number);
+}
+
+
+void ParameterHomotopy::SetGamma(ExactNumber const& gamma)
+{
+    if (!gamma_.IsRandom())
+        throw InvalidOperation("SetGamma: this homotopy was not built with a random gamma, so there is none to give it");
+    RequireAGammaTheSymbolsCanTake(gamma);
+    PutGammaInPlace(gamma);
+    has_random_gamma_value_ = true;
+}
+
+
+void ParameterHomotopy::SetEnds(ParameterValues const& start, ParameterValues const& target)
+{
+    auto const slices = prepared_.Slices();
+
+    auto is_a_symbol = [this](Var const& v)
+    {
+        return std::find(symbols_.begin(), symbols_.end(), v) != symbols_.end();
+    };
+    auto whole_slice_of = [&slices](SliceValuedParameter const& handle) -> SliceValuedParameter const*
+    {
+        auto const whole = handle.Whole();
+        for (auto const& s : slices)
+            if (s == whole)
+                return &s;
+        return nullptr;
+    };
+
+    // ---- refuse the whole request before taking any of it
+    for (auto const* values : {&start, &target})
+    {
+        for (auto const& entry : values->Entries())
+            if (!is_a_symbol(entry.first))
+                throw InvalidArgument("SetEnds: '" + entry.first->name() + "' is not a parameter of this family");
+        for (auto const& entry : values->SliceEntries())
+            if (!whole_slice_of(entry.first))
+                throw InvalidArgument("SetEnds: " + InWords(entry.first) + " is not a slice of this family");
+    }
+    for (auto const& symbol : symbols_)
+        if (!start.HasValueOf(symbol))
+            throw InvalidArgument("SetEnds: the start gives every parameter a value, and it has none for '"
+                                  + symbol->name() + "'");
+    for (auto const& entry : start.SliceEntries())
+        if (entry.first.IsPart())
+            throw InvalidArgument("SetEnds: the start gives each slice whole, and it gives only some rows of "
+                                  + InWords(entry.first));
+    for (auto const& slice : slices)
+        if (!start.HasValueOf(slice))
+            throw InvalidArgument("SetEnds: the start gives every slice a value, and it has none for " + InWords(slice));
+
+    // ---- each slice at the two ends: over the user's variables, and as the homotopy's block holds it
+    MovingParameters moving;
+    std::vector<Mat<complex_mp>> start_blocks, target_blocks;
+    for (auto const& slice : slices)
+    {
+        Slice const& at_start = start.ValueOf(slice);
+        if (at_start.Dimension() != slice.Dimension())
+            throw InvalidArgument("SetEnds: " + InWords(slice) + " takes a slice of " + std::to_string(slice.Dimension())
+                                  + " linear forms, and the start gives one of " + std::to_string(at_start.Dimension()));
+        if (at_start.Variables() != prepared_.VariablesOfASlice())
+            throw InvalidArgument("SetEnds: " + InWords(slice) + " takes a slice of this family's variables, in "
+                                  "their order, and the start gives a slice of other variables");
+
+        Mat<complex_mp> target_coefficients = at_start.Coefficients();   // what the target does not name is held
+        for (auto const& entry : target.SliceEntries())
+        {
+            if (!(entry.first.Whole() == slice))
+                continue;
+            Slice const& given = entry.second;
+            if (given.Variables() != prepared_.VariablesOfASlice())
+                throw InvalidArgument("SetEnds: " + InWords(slice) + " takes a slice of this family's variables, in "
+                                      "their order, and the target gives a slice of other variables");
+            if (!entry.first.IsPart())
+            {
+                if (given.Dimension() != slice.Dimension())
+                    throw InvalidArgument("SetEnds: " + InWords(slice) + " takes a slice of "
+                                          + std::to_string(slice.Dimension()) + " linear forms, and the target gives one of "
+                                          + std::to_string(given.Dimension()));
+                target_coefficients = given.Coefficients();
+            }
+            else
+            {
+                auto const& rows = entry.first.PartRows();
+                if (given.Dimension() != rows.size())
+                    throw InvalidArgument("SetEnds: the target names " + std::to_string(rows.size()) + " rows of "
+                                          + InWords(slice) + ", and gives a slice of "
+                                          + std::to_string(given.Dimension()) + " linear forms for them");
+                for (size_t ii = 0; ii < rows.size(); ++ii)
+                    target_coefficients.row(static_cast<Eigen::Index>(rows[ii])) =
+                        given.Coefficients().row(static_cast<Eigen::Index>(ii));
+            }
+        }
+
+        std::vector<unsigned> moving_rows;
+        for (Eigen::Index r = 0; r < target_coefficients.rows(); ++r)
+            if (!SameRow(at_start.Coefficients(), target_coefficients, r))
+                moving_rows.push_back(static_cast<unsigned>(r));
+        if (!moving_rows.empty())
+            moving.rows_of_slices.emplace_back(slice, moving_rows);
+
+        auto const at_target = Slice::FromCoefficients(prepared_.VariablesOfASlice(), target_coefficients, /*homogeneous=*/false);
+        start_blocks.push_back(prepared_.BlockOfASlice(at_start, "SetEnds").Coefficients());
+        target_blocks.push_back(prepared_.BlockOfASlice(at_target, "SetEnds").Coefficients());
+    }
+
+    // ---- each symbol at the two ends
+    ParameterValues ends;
+    for (size_t ii = 0; ii < symbols_.size(); ++ii)
+    {
+        ExactNumber const& at_start = start.ValueOf(symbols_[ii]);
+        ExactNumber const& at_target = target.HasValueOf(symbols_[ii]) ? target.ValueOf(symbols_[ii]) : at_start;
+        if (!SameValue(at_start, at_target))
+            moving.symbols.push_back(symbols_[ii]);
+        ends.Set(starts_[ii], at_start).Set(targets_[ii], at_target);
+    }
+
+    if (moving.IsEmpty())
+        throw InvalidArgument("SetEnds: nothing moves.  Every parameter has, at the target, the value it has at the "
+                              "start, so every path of this homotopy would stand still.  The target names what "
+                              "moves: give it the values that differ");
+
+    // ---- take it
+    if (ends.NumValues() != 0)
+        homotopy_.SetParameterValues(ends);
+    for (size_t ii = 0; ii < moving_blocks_.size(); ++ii)
+        std::get<blocks::MovingLinearFormsBlock>(homotopy_.blocks_[moving_blocks_[ii]])
+            .SetEnds(start_blocks[ii], target_blocks[ii]);
+    what_moves_ = std::move(moving);
+    has_ends_ = true;
+}
+
+
+ParameterHomotopy ParameterHomotopy::Specialize(ParameterValues const& start, ParameterValues const& target) const
+{
+    ParameterHomotopy specialized(*this);
+    specialized.SetEnds(start, target);
+    return specialized;
+}
+
+
+ParameterHomotopy ParameterHomotopy::Specialize(ParameterValues const& start, ParameterValues const& target,
+                                                ExactNumber const& gamma) const
+{
+    ParameterHomotopy specialized(*this);
+    specialized.SetGamma(gamma);
+    specialized.SetEnds(start, target);
+    return specialized;
+}
+
+
+MovingParameters const& ParameterHomotopy::WhatMoves() const
+{
+    if (!has_ends_)
+        throw InvalidOperation("WhatMoves: this homotopy has no ends yet, so nothing can be said to move.  Give it "
+                               "a start and a target with SetEnds");
+    return what_moves_;
+}
+
+
+ParameterHomotopy MakeParameterHomotopyAsGiven(System const& family, Gamma const& gamma)
+{
+    return ParameterHomotopy(family, System(family), gamma, /*is_projectivized=*/false);
+}
+
+
+ParameterHomotopy MakeParameterHomotopyProjectivized(System const& family, Gamma const& gamma)
+{
+    System prepared(family);      // an unsealed copy: the family the caller holds is untouched
+    if (prepared.NumVariableGroups() == 0 && prepared.NumHomVariableGroups() != 0)
+        return ParameterHomotopy(family, std::move(prepared), gamma, /*is_projectivized=*/false);   // projective already
+
+    char const* const as_given = "  MakeParameterHomotopyAsGiven makes the homotopy over the coordinates the "
+                                 "family is given in.";
+    if (!prepared.IsPolynomial())
+        throw UnsuitableSystem(std::string("this family cannot be projectivized: it is not polynomial, and "
+                                           "homogenizing is about degrees.") + as_given);
+    try
+    {
+        prepared.Homogenize();
+    }
+    catch (std::exception const& reason)
+    {
+        throw UnsuitableSystem(std::string("this family cannot be projectivized: ") + reason.what() + "." + as_given);
+    }
+    if (!prepared.IsPatched())
+        prepared.AutoPatch();
+    return ParameterHomotopy(family, std::move(prepared), gamma, /*is_projectivized=*/true);
+}
+
+} // namespace bertini
