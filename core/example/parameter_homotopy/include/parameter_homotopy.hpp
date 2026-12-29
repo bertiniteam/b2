@@ -45,9 +45,9 @@ auto StepOne(bertini::System const& sys)
     eg.final_tolerance = 1e-11;
     zd.SetToEndgame(eg);
 
-    zd.Solve();
+    auto const result = zd.Solve();
 
-    return output::NonsingularSolutions::Extract(zd);
+    return output::NonsingularSolutions::Extract(result);
 }
 
 template <typename SolnContT>
@@ -74,9 +74,9 @@ auto StepTwo(bertini::System const& target_sys, bertini::System const& start_sys
     eg.final_tolerance = 1e-12;
     zd.SetToEndgame(eg);
 
-    zd.Solve();
+    auto const result = zd.Solve();
 
-    return output::AllSolutions::Extract(zd);
+    return output::AllSolutions::Extract(result);
 }
 
 

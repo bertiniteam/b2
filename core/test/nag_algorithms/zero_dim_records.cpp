@@ -97,8 +97,8 @@ BOOST_AUTO_TEST_CASE(recording_solve_then_full_recall)
     ZD a(sys_a);
     a.DefaultSetup();
     a.RecordTo(std::make_shared<records::OutputDirectory>(dir));
-    a.Solve();
-    BOOST_CHECK_EQUAL(a.NumPathsRecalled(), 0u);
+    auto const a_result = a.Solve();
+    BOOST_CHECK_EQUAL(a_result.NumPathsRecalled(), 0u);
 
     unsigned runs = 0;
     for (auto const& rec : a.Records()->Scan())
@@ -161,10 +161,10 @@ BOOST_AUTO_TEST_CASE(recording_solve_then_full_recall)
     // the payload store: line 1 self-describes the run (a wandering file says what it
     // is), then one path record per completed path, metadata and endpoint together
     unsigned tracks = 0;
-    auto const payloads = a.Records()->ResultsOf(a.RecordsRunId());
+    auto const payloads = a.Records()->ResultsOf(a_result.RunId());
     BOOST_REQUIRE(!payloads.empty());
     BOOST_CHECK_EQUAL(std::string(payloads.front().at("kind").as_string()), "results_header");
-    BOOST_CHECK_EQUAL(std::string(payloads.front().at("run").as_string()), a.RecordsRunId());
+    BOOST_CHECK_EQUAL(std::string(payloads.front().at("run").as_string()), a_result.RunId());
     BOOST_CHECK(payloads.front().at("ask").as_object().contains("seed"));
     for (auto const& rec : payloads)
         if (std::string(rec.at("kind").as_string()) == "path")
@@ -186,8 +186,8 @@ BOOST_AUTO_TEST_CASE(recording_solve_then_full_recall)
     ZD b(sys_b);
     b.DefaultSetup();
     b.RecordTo(std::make_shared<records::OutputDirectory>(dir));
-    b.Solve();
-    BOOST_CHECK_EQUAL(b.NumPathsRecalled(), 4u);
+    auto const b_result = b.Solve();
+    BOOST_CHECK_EQUAL(b_result.NumPathsRecalled(), 4u);
 
     // the narrative stays complete: the re-ask left exactly one recall event
     unsigned recall_events = 0;
@@ -195,7 +195,7 @@ BOOST_AUTO_TEST_CASE(recording_solve_then_full_recall)
         if (std::string(rec.at("kind").as_string()) == "recall")
         {
             ++recall_events;
-            BOOST_CHECK_EQUAL(std::string(rec.at("run").as_string()), b.RecordsRunId());
+            BOOST_CHECK_EQUAL(std::string(rec.at("run").as_string()), b_result.RunId());
             BOOST_CHECK_EQUAL(rec.at("num_recalled").as_int64(), 4);
             BOOST_CHECK_EQUAL(rec.at("num_computed").as_int64(), 0);
             BOOST_CHECK(rec.contains("when"));
@@ -204,8 +204,8 @@ BOOST_AUTO_TEST_CASE(recording_solve_then_full_recall)
     BOOST_CHECK_EQUAL(recall_events, 1u);
 
     // recalled state is identical to computed state (same installer, same records)
-    auto const& first = a.SolutionsInternalCoords();
-    auto const& again = b.SolutionsInternalCoords();
+    auto const& first = a_result.SolutionsInternalCoords();
+    auto const& again = b_result.SolutionsInternalCoords();
     BOOST_REQUIRE_EQUAL(first.size(), again.size());
     for (std::size_t ii = 0; ii < first.size(); ++ii)
         BOOST_CHECK_SMALL((first[ii] - again[ii]).norm(), 1e-14);
@@ -223,8 +223,8 @@ BOOST_AUTO_TEST_CASE(recall_false_forces_a_fresh_retrack)
     ZD a(sys_a);
     a.DefaultSetup();
     a.RecordTo(std::make_shared<records::OutputDirectory>(dir));
-    a.Solve();
-    BOOST_CHECK_EQUAL(a.NumPathsRecalled(), 0u);
+    auto const a_result = a.Solve();
+    BOOST_CHECK_EQUAL(a_result.NumPathsRecalled(), 0u);
 
     // identical ask, recall = true (the default): recalls all four, tracks nothing
     SetGlobalSeed(42);
@@ -232,8 +232,8 @@ BOOST_AUTO_TEST_CASE(recall_false_forces_a_fresh_retrack)
     ZD b(sys_b);
     b.DefaultSetup();
     b.RecordTo(std::make_shared<records::OutputDirectory>(dir));
-    b.Solve();
-    BOOST_CHECK_EQUAL(b.NumPathsRecalled(), 4u);
+    auto const b_result = b.Solve();
+    BOOST_CHECK_EQUAL(b_result.NumPathsRecalled(), 4u);
 
     // identical ask, recall = false: re-tracks everything (recalls nothing) and still finds the roots
     SetGlobalSeed(42);
@@ -244,9 +244,9 @@ BOOST_AUTO_TEST_CASE(recall_false_forces_a_fresh_retrack)
     cfg.recall = algorithm::RecallPolicy::Nothing;
     c.Set(cfg);
     c.RecordTo(std::make_shared<records::OutputDirectory>(dir));
-    c.Solve();
-    BOOST_CHECK_EQUAL(c.NumPathsRecalled(), 0u);
-    BOOST_CHECK_EQUAL(c.Report().num_finite_solutions, 4u);
+    auto const c_result = c.Solve();
+    BOOST_CHECK_EQUAL(c_result.NumPathsRecalled(), 0u);
+    BOOST_CHECK_EQUAL(c_result.Report().num_finite_solutions, 4u);
 }
 
 BOOST_AUTO_TEST_CASE(partial_directory_resumes_computing_only_the_missing)
@@ -259,13 +259,13 @@ BOOST_AUTO_TEST_CASE(partial_directory_resumes_computing_only_the_missing)
     ZD full(sys_full);
     full.DefaultSetup();
     full.RecordTo(std::make_shared<records::OutputDirectory>(full_dir));
-    full.Solve();
+    auto const full_result = full.Solve();
 
     // build the partial directory: the run header + only paths 0 and 2 of the payload
     // store (a crash after two of four paths, in effect)
     {
         records::OutputDirectory partial(partial_dir);
-        auto const run_id = full.RecordsRunId();
+        auto const run_id = full_result.RunId();
         for (auto const& rec : full.Records()->Scan())
             if (std::string(rec.at("kind").as_string()) == "run")
                 partial.Append(rec);
@@ -298,8 +298,8 @@ BOOST_AUTO_TEST_CASE(partial_directory_resumes_computing_only_the_missing)
     ZD resumed(sys_resumed);
     resumed.DefaultSetup();
     resumed.RecordTo(std::make_shared<records::OutputDirectory>(partial_dir));
-    resumed.Solve();
-    BOOST_CHECK_EQUAL(resumed.NumPathsRecalled(), 2u);
+    auto const resumed_result = resumed.Solve();
+    BOOST_CHECK_EQUAL(resumed_result.NumPathsRecalled(), 2u);
 
     // the kill-and-rerun story, in the record: 2 from the store, 2 computed now
     {
@@ -314,8 +314,8 @@ BOOST_AUTO_TEST_CASE(partial_directory_resumes_computing_only_the_missing)
         BOOST_CHECK(found);
     }
 
-    auto const& expected = full.SolutionsInternalCoords();
-    auto const& actual = resumed.SolutionsInternalCoords();
+    auto const& expected = full_result.SolutionsInternalCoords();
+    auto const& actual = resumed_result.SolutionsInternalCoords();
     BOOST_REQUIRE_EQUAL(expected.size(), actual.size());
     for (std::size_t ii = 0; ii < expected.size(); ++ii)
         BOOST_CHECK_SMALL((expected[ii] - actual[ii]).norm(), 1e-14);
@@ -326,8 +326,8 @@ BOOST_AUTO_TEST_CASE(partial_directory_resumes_computing_only_the_missing)
     ZD again(sys_again);
     again.DefaultSetup();
     again.RecordTo(std::make_shared<records::OutputDirectory>(partial_dir));
-    again.Solve();
-    BOOST_CHECK_EQUAL(again.NumPathsRecalled(), 4u);
+    auto const again_result = again.Solve();
+    BOOST_CHECK_EQUAL(again_result.NumPathsRecalled(), 4u);
 }
 
 BOOST_AUTO_TEST_CASE(different_seed_is_a_different_ask)
@@ -346,8 +346,8 @@ BOOST_AUTO_TEST_CASE(different_seed_is_a_different_ask)
     ZD b(sys_b);
     b.DefaultSetup();
     b.RecordTo(std::make_shared<records::OutputDirectory>(dir));
-    b.Solve();
-    BOOST_CHECK_EQUAL(b.NumPathsRecalled(), 0u);
+    auto const b_result = b.Solve();
+    BOOST_CHECK_EQUAL(b_result.NumPathsRecalled(), 0u);
 
     unsigned runs = 0;
     for (auto const& rec : b.Records()->Scan())
@@ -397,10 +397,10 @@ BOOST_AUTO_TEST_CASE(at_infinity_paths_are_success_or_diverged_never_failed)
     ZD zd(sys);
     zd.DefaultSetup();
     zd.RecordTo(std::make_shared<records::OutputDirectory>(dir));
-    zd.Solve();
+    auto const zd_result = zd.Solve();
 
     unsigned paths = 0, successes = 0, diverged = 0, failed = 0;
-    for (auto const& rec : zd.Records()->ResultsOf(zd.RecordsRunId()))
+    for (auto const& rec : zd.Records()->ResultsOf(zd_result.RunId()))
     {
         if (std::string(rec.at("kind").as_string()) != "path")
             continue;
@@ -429,8 +429,8 @@ BOOST_AUTO_TEST_CASE(at_infinity_paths_are_success_or_diverged_never_failed)
     ZD again(sys_again);
     again.DefaultSetup();
     again.RecordTo(std::make_shared<records::OutputDirectory>(dir));
-    again.Solve();
-    BOOST_CHECK_EQUAL(again.NumPathsRecalled(), 4u);
+    auto const again_result = again.Solve();
+    BOOST_CHECK_EQUAL(again_result.NumPathsRecalled(), 4u);
 }
 
 // A path that did not succeed is recorded WITH where it got to -- the last point beside the
@@ -450,11 +450,11 @@ BOOST_AUTO_TEST_CASE(an_abandoned_path_is_recorded_with_where_it_got_to_and_reca
     stepping.max_num_steps = 3;                 // every path runs out of steps long before the boundary
     a.GetTracker().template Set<tracking::SteppingConfig>(stepping);
     a.RecordTo(std::make_shared<records::OutputDirectory>(dir));
-    a.Solve();
+    auto const a_result = a.Solve();
 
     auto const num_vars = static_cast<std::size_t>(a.GetTracker().GetSystem().NumVariables());
     unsigned paths = 0;
-    for (auto const& rec : a.Records()->ResultsOf(a.RecordsRunId()))
+    for (auto const& rec : a.Records()->ResultsOf(a_result.RunId()))
     {
         if (std::string(rec.at("kind").as_string()) != "path")
             continue;
@@ -473,11 +473,11 @@ BOOST_AUTO_TEST_CASE(an_abandoned_path_is_recorded_with_where_it_got_to_and_reca
     b.DefaultSetup();
     b.GetTracker().template Set<tracking::SteppingConfig>(stepping);
     b.RecordTo(std::make_shared<records::OutputDirectory>(dir));
-    b.Solve();
-    BOOST_CHECK_EQUAL(b.NumPathsRecalled(), 4u);
+    auto const b_result = b.Solve();
+    BOOST_CHECK_EQUAL(b_result.NumPathsRecalled(), 4u);
 
-    auto const& first = a.PathMetadata();
-    auto const& again = b.PathMetadata();
+    auto const& first = a_result.PathMetadata();
+    auto const& again = b_result.PathMetadata();
     BOOST_REQUIRE_EQUAL(first.size(), again.size());
     for (std::size_t ii = 0; ii < first.size(); ++ii)
     {
@@ -499,6 +499,12 @@ BOOST_AUTO_TEST_CASE(recall_policy_decides_whether_an_abandonment_stands_in_for_
 {
     auto const dir = FreshDir("recall_policy");
 
+    struct Solved
+    {
+        std::unique_ptr<ZD> solver;   ///< The solver that ran.
+        ZD::ResultT result;           ///< What its solve returned.
+    };
+
     auto solve = [&](double limit, algorithm::RecallPolicy policy) {
         SetGlobalSeed(42);
         auto sys = TwoQuadrics();
@@ -511,20 +517,20 @@ BOOST_AUTO_TEST_CASE(recall_policy_decides_whether_an_abandonment_stands_in_for_
         rc.recall = policy;
         zd->Set(rc);
         zd->RecordTo(std::make_shared<records::OutputDirectory>(dir));
-        zd->Solve();
-        return zd;
+        auto result = zd->Solve();
+        return Solved{ std::move(zd), std::move(result) };
     };
-    auto abandoned = [](ZD const& zd) {
+    auto abandoned = [](ZD::ResultT const& result) {
         unsigned n = 0;
-        for (auto const& m : zd.PathMetadata())
+        for (auto const& m : result.PathMetadata())
             if (m.pre_endgame_success_code == SuccessCode::WallClockLimitReached) ++n;
         return n;
     };
 
     auto a = solve(1e-9, algorithm::RecallPolicy::Completed);
-    BOOST_CHECK_EQUAL(a->NumPathsRecalled(), 0u);
-    BOOST_CHECK_EQUAL(abandoned(*a), 4u);
-    for (auto const& rec : a->Records()->ResultsOf(a->RecordsRunId()))
+    BOOST_CHECK_EQUAL(a.result.NumPathsRecalled(), 0u);
+    BOOST_CHECK_EQUAL(abandoned(a.result), 4u);
+    for (auto const& rec : a.solver->Records()->ResultsOf(a.result.RunId()))
         if (std::string(rec.at("kind").as_string()) == "path")
         {
             BOOST_CHECK_EQUAL(std::string(rec.at("pre_endgame_success_code_name").as_string()), "WallClockLimitReached");
@@ -533,32 +539,32 @@ BOOST_AUTO_TEST_CASE(recall_policy_decides_whether_an_abandonment_stands_in_for_
         }
 
     auto b = solve(1e-9, algorithm::RecallPolicy::Completed);   // same patience: reused
-    BOOST_CHECK_EQUAL(b->NumPathsRecalled(), 4u);
-    BOOST_CHECK_EQUAL(abandoned(*b), 4u);
+    BOOST_CHECK_EQUAL(b.result.NumPathsRecalled(), 4u);
+    BOOST_CHECK_EQUAL(abandoned(b.result), 4u);
 
     auto c = solve(3600, algorithm::RecallPolicy::Everything);  // more patience, but told to reuse anyway
-    BOOST_CHECK_EQUAL(c->NumPathsRecalled(), 4u);
-    BOOST_CHECK_EQUAL(abandoned(*c), 4u);
+    BOOST_CHECK_EQUAL(c.result.NumPathsRecalled(), 4u);
+    BOOST_CHECK_EQUAL(abandoned(c.result), 4u);
 
     auto d = solve(3600, algorithm::RecallPolicy::Completed);   // more patience: re-tracked, and they finish
-    BOOST_CHECK_EQUAL(d->NumPathsRecalled(), 0u);
-    BOOST_CHECK_EQUAL(abandoned(*d), 0u);
-    BOOST_CHECK_EQUAL(d->Report().num_finite_solutions, 4u);
+    BOOST_CHECK_EQUAL(d.result.NumPathsRecalled(), 0u);
+    BOOST_CHECK_EQUAL(abandoned(d.result), 0u);
+    BOOST_CHECK_EQUAL(d.result.Report().num_finite_solutions, 4u);
 
     auto e = solve(3600, algorithm::RecallPolicy::Completed);   // now they are completed paths: reused
-    BOOST_CHECK_EQUAL(e->NumPathsRecalled(), 4u);
+    BOOST_CHECK_EQUAL(e.result.NumPathsRecalled(), 4u);
 
     auto f = solve(3600, algorithm::RecallPolicy::Nothing);
-    BOOST_CHECK_EQUAL(f->NumPathsRecalled(), 0u);
-    BOOST_CHECK_EQUAL(f->Report().num_finite_solutions, 4u);
+    BOOST_CHECK_EQUAL(f.result.NumPathsRecalled(), 0u);
+    BOOST_CHECK_EQUAL(f.result.Report().num_finite_solutions, 4u);
 
     // and with no budget at all, an abandonment under a budget is not reusable either: the
     // ceiling moved to infinity
     auto g = solve(1e-9, algorithm::RecallPolicy::Nothing);     // put four abandonments back on top
-    BOOST_CHECK_EQUAL(abandoned(*g), 4u);
+    BOOST_CHECK_EQUAL(abandoned(g.result), 4u);
     auto h = solve(0, algorithm::RecallPolicy::Completed);
-    BOOST_CHECK_EQUAL(h->NumPathsRecalled(), 0u);
-    BOOST_CHECK_EQUAL(h->Report().num_finite_solutions, 4u);
+    BOOST_CHECK_EQUAL(h.result.NumPathsRecalled(), 0u);
+    BOOST_CHECK_EQUAL(h.result.Report().num_finite_solutions, 4u);
 }
 
 /**
@@ -655,9 +661,9 @@ void DescribeBehavior(std::ostream& out, std::string const& name, System const& 
     SetGlobalSeed(42);
     algorithm::ZeroDimSolver<MP, EndgameOf<MP>, System> zd(sys);
     zd.DefaultSetup();
-    zd.Solve();
+    auto const zd_result = zd.Solve();
     out << name;
-    for (auto const& m : zd.PathMetadata())
+    for (auto const& m : zd_result.PathMetadata())
         out << " | " << m.num_successful_steps << ' ' << m.num_failed_steps << ' '
             << m.cycle_number.value_or(0) << ' '    // 0: the endgame estimated none
             << records::CanonicalName(m.endgame_success_code);
@@ -737,7 +743,7 @@ BOOST_AUTO_TEST_CASE(ambient_records_attach_from_the_environment)
     auto sys = TwoQuadrics();
     ZD zd(sys);
     zd.DefaultSetup();
-    zd.Solve();   // no RecordTo: the environment supplies the directory
+    auto const zd_result = zd.Solve();   // no RecordTo: the environment supplies the directory
 
     // restore the module's hermeticity sentinel: later tests must stay recordless
 #ifdef _WIN32
@@ -752,7 +758,7 @@ BOOST_AUTO_TEST_CASE(ambient_records_attach_from_the_environment)
     // the paths live in the payload store: header + 4 path records + the crossing check's verdict.
     // Counted by kind rather than in total, so a new payload kind does not read as a broken solve.
     std::map<std::string, unsigned> by_kind;
-    for (auto const& rec : zd.Records()->ResultsOf(zd.RecordsRunId()))
+    for (auto const& rec : zd.Records()->ResultsOf(zd_result.RunId()))
         ++by_kind[std::string(rec.at("kind").as_string())];
     BOOST_CHECK_EQUAL(by_kind["results_header"], 1u);
     BOOST_CHECK_EQUAL(by_kind["path"], 4u);
@@ -794,8 +800,8 @@ BOOST_AUTO_TEST_CASE(a_solve_leaves_the_session_as_it_found_it)
     ZD c(sys_c);
     c.DefaultSetup();
     c.RecordTo(std::make_shared<records::OutputDirectory>(dir));
-    c.Solve();
-    BOOST_CHECK_EQUAL(c.NumPathsRecalled(), 4u);
+    auto const c_result = c.Solve();
+    BOOST_CHECK_EQUAL(c_result.NumPathsRecalled(), 4u);
     BOOST_CHECK_EQUAL(DefaultPrecision(), precision_before);
     BOOST_CHECK_EQUAL(RandomRat(), draw_without_solving);
 }
@@ -831,14 +837,14 @@ BOOST_AUTO_TEST_CASE(bare_solvers_record_nothing_when_env_unset)
         auto sys = TwoQuadrics();
         ZD zd(sys);
         zd.DefaultSetup();
-        zd.Solve();
+        auto const zd_result = zd.Solve();
 
         // restore the module's hermeticity sentinel and the cwd before asserting
         records_off_again.Restore();
         in_sandbox.Restore();
 
         BOOST_CHECK(zd.Records() == nullptr);
-        BOOST_CHECK(zd.RecordsRunId().empty());
+        BOOST_CHECK(zd_result.RunId().empty());
     }
     BOOST_CHECK(fs::is_empty(sandbox));
 }
@@ -857,8 +863,8 @@ BOOST_AUTO_TEST_CASE(a_new_solve_does_not_read_the_history_or_build_the_index)
         ZD zd(sys);
         zd.DefaultSetup();
         zd.RecordTo(records::OutputDirectory::Shared(dir));
-        zd.Solve();
-        return zd.NumPathsRecalled();
+        auto const zd_result = zd.Solve();
+        return zd_result.NumPathsRecalled();
     };
     BOOST_CHECK_NO_THROW(solve(1));
     BOOST_CHECK_NO_THROW(solve(2));
@@ -879,8 +885,8 @@ BOOST_AUTO_TEST_CASE(a_run_killed_before_its_header_gets_one_on_rerun)
         ZD zd(sys);
         zd.DefaultSetup();
         zd.RecordTo(std::make_shared<records::OutputDirectory>(dir));
-        zd.Solve();
-        return zd.NumPathsRecalled();
+        auto const zd_result = zd.Solve();
+        return zd_result.NumPathsRecalled();
     };
     solve();
     for (auto const& entry : fs::directory_iterator(dir / "history"))
@@ -924,8 +930,8 @@ BOOST_AUTO_TEST_CASE(randomized_system_records_and_recalls)
     ZD a(squared_a);
     a.DefaultSetup();
     a.RecordTo(records::OutputDirectory::Shared(dir));
-    a.Solve();
-    BOOST_CHECK_EQUAL(a.NumPathsRecalled(), 0u);
+    auto const a_result = a.Solve();
+    BOOST_CHECK_EQUAL(a_result.NumPathsRecalled(), 0u);
 
     // the archived definition: id == content digest, encoding hashes to it, and the
     // parts view SAYS the system is randomized
@@ -947,9 +953,9 @@ BOOST_AUTO_TEST_CASE(randomized_system_records_and_recalls)
     ZD b(squared_b);
     b.DefaultSetup();
     b.RecordTo(records::OutputDirectory::Shared(dir));
-    b.Solve();
-    BOOST_CHECK_EQUAL(b.NumPathsRecalled(), 4u);   // randomized square: degrees {2,2}
-    BOOST_CHECK_EQUAL(b.RecordsRunId(), a.RecordsRunId());
+    auto const b_result = b.Solve();
+    BOOST_CHECK_EQUAL(b_result.NumPathsRecalled(), 4u);   // randomized square: degrees {2,2}
+    BOOST_CHECK_EQUAL(b_result.RunId(), a_result.RunId());
 
     // a DIFFERENT seed draws a different randomization: a different ask, no recall
     SetGlobalSeed(43);
@@ -957,9 +963,9 @@ BOOST_AUTO_TEST_CASE(randomized_system_records_and_recalls)
     ZD c(squared_c);
     c.DefaultSetup();
     c.RecordTo(records::OutputDirectory::Shared(dir));
-    c.Solve();
-    BOOST_CHECK_EQUAL(c.NumPathsRecalled(), 0u);
-    BOOST_CHECK_NE(c.RecordsRunId(), a.RecordsRunId());
+    auto const c_result = c.Solve();
+    BOOST_CHECK_EQUAL(c_result.NumPathsRecalled(), 0u);
+    BOOST_CHECK_NE(c_result.RunId(), a_result.RunId());
 }
 
 BOOST_AUTO_TEST_CASE(sliced_system_records_and_recalls)
@@ -989,8 +995,8 @@ BOOST_AUTO_TEST_CASE(sliced_system_records_and_recalls)
     ZD a(sliced_a);
     a.DefaultSetup();
     a.RecordTo(records::OutputDirectory::Shared(dir));
-    a.Solve();
-    BOOST_CHECK_EQUAL(a.NumPathsRecalled(), 0u);
+    auto const a_result = a.Solve();
+    BOOST_CHECK_EQUAL(a_result.NumPathsRecalled(), 0u);
 
     auto const header = RunHeaderOf(*a.Records());
     BOOST_REQUIRE(header.contains("target_digest"));
@@ -1010,9 +1016,9 @@ BOOST_AUTO_TEST_CASE(sliced_system_records_and_recalls)
     ZD b(sliced_b);
     b.DefaultSetup();
     b.RecordTo(records::OutputDirectory::Shared(dir));
-    b.Solve();
-    BOOST_CHECK_EQUAL(b.NumPathsRecalled(), 2u);   // degrees {2,1,1}: two paths
-    BOOST_CHECK_EQUAL(b.RecordsRunId(), a.RecordsRunId());
+    auto const b_result = b.Solve();
+    BOOST_CHECK_EQUAL(b_result.NumPathsRecalled(), 2u);   // degrees {2,1,1}: two paths
+    BOOST_CHECK_EQUAL(b_result.RunId(), a_result.RunId());
 }
 
 // The archive is reloadable: the system and the homotopy a solve recorded come back from the
@@ -1182,9 +1188,9 @@ BOOST_AUTO_TEST_CASE(a_solves_metadata_reads_back_equal_in_every_field)
     auto sys = TwoQuadrics();
     ZD solver(sys);
     solver.DefaultSetup();
-    solver.Solve();
+    auto const solver_result = solver.Solve();
 
-    auto const& metadata = solver.PathMetadata();
+    auto const& metadata = solver_result.PathMetadata();
     BOOST_REQUIRE_EQUAL(metadata.size(), 4u);
     for (auto m : metadata)
     {

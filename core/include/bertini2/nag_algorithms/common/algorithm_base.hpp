@@ -29,9 +29,23 @@
 
 #include "bertini2/detail/observable.hpp"
 
+#include <memory>
+
 namespace bertini{
 
 namespace algorithm {
+
+    /**
+    \brief Type-erased base for what an algorithm's run produces.
+
+    An algorithm's own result type derives from it, so that code which holds only an
+    AnyAlgorithm can carry a result without knowing its type, and recover the type with
+    dynamic_cast.
+    */
+    struct AnyResult
+    {
+        virtual ~AnyResult() = default;
+    };
 
     /**
     \brief Type-erased base for all nag algorithms, exposing a single Run() entry point.
@@ -45,9 +59,9 @@ namespace algorithm {
     struct AnyAlgorithm : public virtual Observable
     {
 
-        /// \brief Run the algorithm.
+        /// \brief Run the algorithm and return what it produced; null if it produces nothing.
         virtual
-        void Run() = 0;
+        std::unique_ptr<AnyResult> Run() = 0;
 
         virtual ~AnyAlgorithm() = default;
     };

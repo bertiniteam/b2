@@ -116,11 +116,8 @@ PathByPath Solve(MakeSystem make_system, unsigned long seed, bertini::parallel::
     zd.DefaultSetup();
     if (!records.empty() && (!group || group->IsManager()))
         zd.RecordTo(bertini::records::OutputDirectory::Shared(records));
-    if (group)
-        zd.RunParallel(*group);
-    else
-        zd.Solve();
-    return PathByPath{ zd.SolutionsInternalCoords(), zd.PathMetadata() };
+    auto const result = group ? zd.RunParallel(*group) : zd.Solve();   // a worker's is empty
+    return PathByPath{ result.SolutionsInternalCoords(), result.PathMetadata() };
 }
 
 // Only BOOST_CHECK here, never REQUIRE: this runs on a group's manager alone, and a REQUIRE would

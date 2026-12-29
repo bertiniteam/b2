@@ -184,13 +184,13 @@ Seen SolveAndSee(unsigned num_threads)
     auto steps = zd.template ObservePaths<Steps>("steps");
     auto runs = zd.template ObservePaths<EndgameRuns<EndgameT>>("runs");
     auto both = zd.template ObservePaths<Both<EndgameT>>("both");
-    zd.Solve();
+    auto const result = zd.Solve();
 
     Seen seen;
-    auto const& md = zd.PathMetadata();
+    auto const& md = result.PathMetadata();
     for (std::size_t i = 0; i < md.size(); ++i)
     {
-        auto const path = zd.Path(i);
+        auto const path = result.Path(i);
         BOOST_CHECK_EQUAL(path.Index(), i);
         BOOST_CHECK_GE(path.NumAttempts(), 1u);
         seen.steps.push_back(path.Get(steps).record);
@@ -281,17 +281,19 @@ BOOST_AUTO_TEST_CASE(a_second_solve_stores_the_same_again)
         SetUp(zd, num_threads);
         auto steps = zd.ObservePaths<Steps>("steps");
 
-        zd.Solve();
+        auto const first_result = zd.Solve();
         std::vector<std::vector<std::string>> first;
         for (std::size_t i = 0; i < 24; ++i)
-            first.push_back(zd.Path(i).Get(steps).record);
+            first.push_back(first_result.Path(i).Get(steps).record);
 
-        zd.Solve();
+        auto const second_result = zd.Solve();
         for (std::size_t i = 0; i < 24; ++i)
             BOOST_TEST_CONTEXT(num_threads << " threads, path " << i)
             {
-                BOOST_CHECK_EQUAL(zd.Path(i).NumAttempts(), 1u);
-                BOOST_CHECK(zd.Path(i).Get(steps).record == first[i]);
+                BOOST_CHECK_EQUAL(second_result.Path(i).NumAttempts(), 1u);
+                BOOST_CHECK(second_result.Path(i).Get(steps).record == first[i]);
+                // the first result is as it was when it was returned
+                BOOST_CHECK(first_result.Path(i).Get(steps).record == first[i]);
             }
     }
 }
@@ -323,35 +325,38 @@ BOOST_AUTO_TEST_CASE(selection_and_storing_are_the_solvers_and_a_missing_observe
         auto unstored = zd.ObservePaths<Counts>("unstored",
             [heard](){ auto c = std::make_shared<Counts>(); c->heard = heard; return c; }, not_stored);
 
-        zd.Solve();
+        auto const result = zd.Solve();
 
-        BOOST_CHECK(!zd.Path(3).Get(some).record.empty());
-        BOOST_CHECK(!zd.Path(17).Get(some).record.empty());
-        BOOST_CHECK(zd.Path(3).Get("some") != nullptr);     // by name, whatever its type
-        BOOST_CHECK_EXCEPTION(zd.Path(5).Get(some), InvalidOperation,
+        BOOST_CHECK(!result.Path(3).Get(some).record.empty());
+        BOOST_CHECK(!result.Path(17).Get(some).record.empty());
+        BOOST_CHECK(result.Path(3).Get("some") != nullptr);     // by name, whatever its type
+        BOOST_CHECK_EXCEPTION(result.Path(5).Get(some), InvalidOperation,
             [](InvalidOperation const& e){ return std::string(e.what()).find("path 5 was not selected for observer 'some'") != std::string::npos; });
 
         BOOST_CHECK_GT(heard->load(), 24u);
-        BOOST_CHECK_EXCEPTION(zd.Path(3).Get(unstored), InvalidOperation,
+        BOOST_CHECK_EXCEPTION(result.Path(3).Get(unstored), InvalidOperation,
             [](InvalidOperation const& e){ return std::string(e.what()).find("store = false") != std::string::npos; });
 
-        BOOST_CHECK_THROW(zd.Path(24), InvalidArgument);
-        BOOST_CHECK_THROW(zd.Path(3).Get("nobody"), InvalidArgument);
+        BOOST_CHECK_THROW(result.Path(24), InvalidArgument);
+        BOOST_CHECK_THROW(result.Path(3).Get("nobody"), InvalidArgument);
 
-        // asked for after the solve: it watched nothing, and says so
+        // asked for after the solve: that result does not have it, and says so
         auto late = zd.ObservePaths<Steps>("late");
-        BOOST_CHECK_EXCEPTION(zd.Path(3).Get(late), InvalidOperation,
-            [](InvalidOperation const& e){ return std::string(e.what()).find("asked for after") != std::string::npos; });
+        BOOST_CHECK_EXCEPTION(result.Path(3).Get(late), InvalidArgument,
+            [](InvalidArgument const& e){ return std::string(e.what()).find("was not asked for on each path in this solve") != std::string::npos; });
 
         // a path the solve was told not to track was not watched
         zd.SetPathsToTrack({3});
-        zd.Solve();
-        BOOST_CHECK(!zd.Path(3).Get(late).record.empty());
-        BOOST_CHECK_EXCEPTION(zd.Path(17).Get(late), InvalidOperation,
+        auto const later_result = zd.Solve();
+        BOOST_CHECK(!later_result.Path(3).Get(late).record.empty());
+        BOOST_CHECK_EXCEPTION(later_result.Path(17).Get(late), InvalidOperation,
             [](InvalidOperation const& e){ return std::string(e.what()).find("path 17 was not tracked") != std::string::npos; });
 
+        // a request that is stopped is not in the next result; a result keeps the requests it was made with
         zd.StopObservingPaths("late");
-        BOOST_CHECK_THROW(zd.Path(3).Get(late), InvalidArgument);
+        BOOST_CHECK(!later_result.Path(3).Get(late).record.empty());
+        auto const last_result = zd.Solve();
+        BOOST_CHECK_THROW(last_result.Path(3).Get(late), InvalidArgument);
         BOOST_CHECK_EQUAL(zd.PathObserverRequests().size(), 2u);
     }
 }
@@ -374,7 +379,7 @@ BOOST_AUTO_TEST_CASE(on_path_complete_gets_each_path_and_then_the_observer_is_re
         bool on_another_thread = false;
 
         ZD<Cauchy>::PathObserverOptions options;
-        options.on_path_complete = [&](ZD<Cauchy>::PathView const& path)
+        options.on_path_complete = [&](ZD<Cauchy>::ResultT::PathView const& path)
         {
             on_another_thread = on_another_thread || std::this_thread::get_id() != solving_thread;
             auto const observer = path.Get("steps");
@@ -384,15 +389,15 @@ BOOST_AUTO_TEST_CASE(on_path_complete_gets_each_path_and_then_the_observer_is_re
         };
         auto steps = zd.ObservePaths<Steps>("steps", options);
         auto kept = zd.ObservePaths<Steps>("kept");     // another request on the same paths is not released
-        zd.Solve();
+        auto const result = zd.Solve();
 
         BOOST_CHECK(!on_another_thread);
         BOOST_CHECK_EQUAL(num_steps_by_path.size(), 24u);
         for (std::size_t i = 0; i < 24; ++i)
             BOOST_TEST_CONTEXT(num_threads << " threads, path " << i)
             {
-                BOOST_CHECK_EQUAL(num_steps_by_path.at(i), zd.Path(i).Get(kept).record.size());
-                BOOST_CHECK_EXCEPTION(zd.Path(i).Get(steps), InvalidOperation,
+                BOOST_CHECK_EQUAL(num_steps_by_path.at(i), result.Path(i).Get(kept).record.size());
+                BOOST_CHECK_EXCEPTION(result.Path(i).Get(steps), InvalidOperation,
                     [](InvalidOperation const& e){ return std::string(e.what()).find("released") != std::string::npos; });
             }
         for (auto const& observer : given)
@@ -414,7 +419,7 @@ BOOST_AUTO_TEST_CASE(an_error_in_on_path_complete_ends_the_solve)
 
         unsigned calls = 0;
         ZD<Cauchy>::PathObserverOptions options;
-        options.on_path_complete = [&](ZD<Cauchy>::PathView const&)
+        options.on_path_complete = [&](ZD<Cauchy>::ResultT::PathView const&)
         {
             if (++calls == 5)
                 throw std::logic_error("from on_path_complete");
@@ -422,16 +427,18 @@ BOOST_AUTO_TEST_CASE(an_error_in_on_path_complete_ends_the_solve)
         zd.ObservePaths<Steps>("steps", options);
         BOOST_CHECK_EXCEPTION(zd.Solve(), std::logic_error,
             [](std::logic_error const& e){ return std::string(e.what()) == "from on_path_complete"; });
-        BOOST_CHECK(zd.WasStoppedEarly());
+        BOOST_REQUIRE(zd.HasPartialResult());
+        BOOST_CHECK(zd.PartialResult().WasStoppedEarly());
         BOOST_CHECK_GE(calls, 5u);
 
         // and the solver is fit for another solve
         zd.StopObservingPaths("steps");
         auto again = zd.ObservePaths<Steps>("again");
-        zd.Solve();
-        BOOST_CHECK(!zd.WasStoppedEarly());
+        auto const result = zd.Solve();
+        BOOST_CHECK(!zd.HasPartialResult());
+        BOOST_CHECK(!result.WasStoppedEarly());
         for (std::size_t i = 0; i < 24; ++i)
-            BOOST_CHECK(!zd.Path(i).Get(again).record.empty());
+            BOOST_CHECK(!result.Path(i).Get(again).record.empty());
     }
 }
 
@@ -450,7 +457,7 @@ BOOST_AUTO_TEST_CASE(a_request_that_cannot_work_is_refused_when_made)
 
     ZD<Cauchy>::PathObserverOptions contradictory;
     contradictory.store = false;
-    contradictory.on_path_complete = [](ZD<Cauchy>::PathView const&){};
+    contradictory.on_path_complete = [](ZD<Cauchy>::ResultT::PathView const&){};
     BOOST_CHECK_THROW(zd.ObservePaths<Steps>("contradictory", contradictory), InvalidArgument);
 
     BOOST_CHECK_THROW(zd.ObservePaths<Steps>("null", [](){ return std::shared_ptr<Steps>(); }), InvalidArgument);
@@ -660,8 +667,8 @@ BOOST_AUTO_TEST_CASE(a_solve_refuses_observers_on_its_own_tracker_and_endgame)
             [](InvalidOperation const& e){ return std::string(e.what()).find("this solver's endgame has observers attached") != std::string::npos; });
         zd.GetEndgame().RemoveObserver(on_the_endgame);
 
-        zd.Solve();
-        BOOST_CHECK(!zd.Path(0).Get(steps).record.empty());
+        auto const result = zd.Solve();
+        BOOST_CHECK(!result.Path(0).Get(steps).record.empty());
         BOOST_CHECK(!zd.GetTracker().HasObservers());   // what a solve puts on, it takes off
         BOOST_CHECK(!zd.GetEndgame().HasObservers());
     }

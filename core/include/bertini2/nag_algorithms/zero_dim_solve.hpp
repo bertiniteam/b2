@@ -123,31 +123,47 @@ struct AlgoTraits <HomotopySolver<TrackerType, EndgameType, SystemType>>
 };
 
 
+struct AnyZeroDimResult;
+
 /// \brief Type-erased base for a zero-dimensional solve, exposing output and config entry points.
 struct AnyZeroDim : public virtual AnyAlgorithm
 {
-    /// \brief Write the human-readable main-data report to \p out.
-    virtual void WriteMainData(std::ostream& out) const = 0;
-    /// \brief Write the raw-data report to \p out.
-    virtual void WriteRawData(std::ostream& out)  const = 0;
+    /// \brief Write the human-readable main-data report of a solve of this solver to \p out.
+    /// \param out Where to write.
+    /// \param result What the solve returned.
+    /// \throws InvalidArgument if \p result is not a result of this kind of solver.
+    virtual void WriteMainData(std::ostream& out, AnyZeroDimResult const& result) const = 0;
+    /// \brief Write the raw-data report of a solve of this solver to \p out.
+    /// \param out Where to write.
+    /// \param result What the solve returned.
+    /// \throws InvalidArgument if \p result is not a result of this kind of solver.
+    virtual void WriteRawData(std::ostream& out, AnyZeroDimResult const& result)  const = 0;
     // Bertini 1.7-compatible machine-readable solution files (count-led coordinate blocks).
-    /// \brief Write the finite solutions (Bertini 1.7 format) to \p out.
-    virtual void WriteFiniteSolutions(std::ostream& out)      const = 0;
-    /// \brief Write the real finite solutions (Bertini 1.7 format) to \p out.
-    virtual void WriteRealFiniteSolutions(std::ostream& out)  const = 0;
-    /// \brief Write the nonsingular solutions (Bertini 1.7 format) to \p out.
-    virtual void WriteNonsingularSolutions(std::ostream& out) const = 0;
-    /// \brief Write the singular solutions (Bertini 1.7 format) to \p out.
-    virtual void WriteSingularSolutions(std::ostream& out)    const = 0;
-    /// \brief Write the raw solutions (Bertini 1.7 format) to \p out.
-    virtual void WriteRawSolutions(std::ostream& out)         const = 0;
+    /// \brief Write the finite solutions of a result (Bertini 1.7 format) to \p out.
+    /// \param out Where to write.
+    /// \param result What the solve returned.
+    virtual void WriteFiniteSolutions(std::ostream& out, AnyZeroDimResult const& result)      const = 0;
+    /// \brief Write the real finite solutions of a result (Bertini 1.7 format) to \p out.
+    /// \param out Where to write.
+    /// \param result What the solve returned.
+    virtual void WriteRealFiniteSolutions(std::ostream& out, AnyZeroDimResult const& result)  const = 0;
+    /// \brief Write the nonsingular solutions of a result (Bertini 1.7 format) to \p out.
+    /// \param out Where to write.
+    /// \param result What the solve returned.
+    virtual void WriteNonsingularSolutions(std::ostream& out, AnyZeroDimResult const& result) const = 0;
+    /// \brief Write the singular solutions of a result (Bertini 1.7 format) to \p out.
+    /// \param out Where to write.
+    /// \param result What the solve returned.
+    virtual void WriteSingularSolutions(std::ostream& out, AnyZeroDimResult const& result)    const = 0;
+    /// \brief Write the raw solutions of a result (Bertini 1.7 format) to \p out.
+    /// \param out Where to write.
+    /// \param result What the solve returned.
+    virtual void WriteRawSolutions(std::ostream& out, AnyZeroDimResult const& result)         const = 0;
     /// \brief Apply configuration settings parsed from a classic-input config string.
     virtual void ApplyParsedConfigs(std::string const& config_str) = 0;
     /// \brief Attach a structured output directory at \p path (records + resume; ADR-0046).
     /// Default no-op so non-recording derivers are unaffected; HomotopySolver overrides.
     virtual void RecordToPath(std::string const& /*path*/) {}
-    /// \brief This solve's run id in the records (empty when not recording).
-    virtual std::string RecordsRunIdentity() const { return {}; }
     /// \brief Append one raw record (a JSON object as text) to the attached directory;
     /// no-op when not recording.  Lets the CLI archive its input file as a `given`.
     virtual void AppendRecordJson(std::string const& /*record_json*/) {}
@@ -668,18 +684,52 @@ std::vector<std::size_t> GroupSamePoints(std::vector<Vec<ComplexT>> const& point
 }
 
 /**
+\brief What a zero-dimensional solve's result says whatever the number type of its tracker.
+
+A result of any solver type is held and passed on through this base; the typed result
+(ZeroDimResult) gives the solutions.
+*/
+struct AnyZeroDimResult : public AnyResult
+{
+    /// \brief How many paths the solve had: one for each start point.
+    virtual unsigned long long NumPaths() const = 0;
+
+    /// \brief How many paths were taken from records and not computed.
+    virtual unsigned long long NumPathsRecalled() const = 0;
+
+    /// \brief Whether the solve was stopped before every path had finished.
+    virtual bool WasStoppedEarly() const = 0;
+
+    /// \brief How many paths were never begun, because the solve was stopped.
+    virtual unsigned long long NumPathsNeverStarted() const = 0;
+
+    /// \brief A concise summary of the solve: how every path ended, by category, and whether any path was lost.
+    virtual SolveReport Report() const = 0;
+
+    /// \brief The report of the midpath (path-crossing) check at the endgame boundary.
+    virtual MidpathCheckReport const& EndgameBoundaryMetadata() const = 0;
+
+    /// \brief The solve's run id in the records; empty when it was not recording.
+    virtual std::string const& RunId() const = 0;
+
+    virtual ~AnyZeroDimResult() = default;
+};
+
+/**
 \brief What one zero-dimensional solve computed: its paths, their endpoints, and what was found out
 about them afterwards.
 
-A solver makes one for each solve and fills it as the paths finish.  It answers for itself: it
-holds the system it was solved for, to turn its endpoints into the user's coordinates, and the two
-tolerances a point is matched to a solution with, as they were when the solve began.  Everything in
-it is indexed by path: entry `i` belongs to the path that began at start point `i`.
+A solver makes one for each solve and fills it as the paths finish, and gives it to the caller when
+the solve returns.  It answers for itself, and outlives the solver: it holds the system it was
+solved for, to turn its endpoints into the user's coordinates, the two tolerances a point is matched
+to a solution with, and the requests for observers on each path, all as they were when the solve
+began.  Everything in it is indexed by path: entry `i` belongs to the path that began at start
+point `i`.
 
 \tparam ComplexT The complex number type of the tracker that ran the paths.
 */
 template<typename ComplexT>
-class ZeroDimResult
+class ZeroDimResult : public AnyZeroDimResult
 {
 public:
     using PathMetaDataT = PathMetaData<ComplexT>;              ///< What is known of one path at its end.
@@ -978,7 +1028,7 @@ public:
 
     \see MidpathCheckReport
     */
-    const MidpathCheckReport& EndgameBoundaryMetadata() const
+    const MidpathCheckReport& EndgameBoundaryMetadata() const override
     {
         return midpath_report_;
     }
@@ -989,26 +1039,177 @@ public:
 
     \see SolveReport
     */
-    SolveReport Report() const
+    SolveReport Report() const override
     {
         return SummarizeSolve(PathMetadata(), EndgameBoundaryMetadata());
     }
 
     /// \brief How many paths the solve had: one for each start point.
-    unsigned long long NumPaths() const { return path_metadata_.size(); }
+    unsigned long long NumPaths() const override { return path_metadata_.size(); }
 
     /// \brief How many paths were taken from records and not computed.
-    unsigned long long NumPathsRecalled() const { return num_recalled_; }
+    unsigned long long NumPathsRecalled() const override { return num_recalled_; }
 
     /// \brief Whether the solve was stopped before every path had finished.
-    bool WasStoppedEarly() const { return stopped_early_; }
+    bool WasStoppedEarly() const override { return stopped_early_; }
 
     /// \brief How many paths were never begun, because the solve was stopped.
-    unsigned long long NumPathsNeverStarted() const { return num_never_started_; }
+    unsigned long long NumPathsNeverStarted() const override { return num_never_started_; }
+
+    /// \brief The solve's run id in the records; empty when it was not recording.
+    std::string const& RunId() const override { return run_id_; }
+
+    /**
+    \brief One path of this solve: its index, its result, and the observers that watched it.
+
+    A view, not a copy: it reads the result it came from, and is good for as long as that
+    result is.  An observer taken from it is held by shared_ptr and outlives the result.
+
+    An observer that is not there is never given as an empty one: Get throws InvalidOperation
+    and says why (the path was not selected, the observer was not stored, the path was not
+    tracked, or the observer was released).
+    */
+    struct PathView
+    {
+        /// \brief The view of the path with the given index, as its last attempt left it.
+        PathView(ZeroDimResult const& result, std::size_t index) : result_(&result), index_(index)
+        {}
+
+        /// \brief The path's index: the position of its start point.
+        std::size_t Index() const { return index_; }
+
+        /// \brief The path's metadata.  Only the last attempt's is kept.
+        /// \throws InvalidOperation for an earlier attempt.
+        PathMetaDataT const& Metadata() const
+        {
+            RequireLastAttempt("metadata");
+            return result_->path_metadata_[index_];
+        }
+
+        /// \brief The path's endpoint in the solver's internal coordinates; empty if it reached none.
+        /// \throws InvalidOperation for an earlier attempt.
+        Vec<ComplexT> const& SolutionInternalCoords() const
+        {
+            RequireLastAttempt("solution");
+            return result_->solutions_post_endgame_[index_];
+        }
+
+        /// \brief The path's endpoint in the user's coordinates; empty if it reached none.
+        /// \throws InvalidOperation for an earlier attempt.
+        Vec<ComplexT> SolutionUserCoords() const
+        {
+            auto const& internal = SolutionInternalCoords();
+            if (internal.size() == 0)
+                return {};
+            return result_->system_.DehomogenizePoint(internal);
+        }
+
+        /// \brief How many attempts at this path have observers stored: more than one if it was tracked again after a crossing.
+        std::size_t NumAttempts() const { return result_->path_observers_[index_].size(); }
+
+        /// \brief The view of one attempt at this path, 0 being the first.
+        PathView Attempt(std::size_t which) const
+        {
+            if (which >= NumAttempts())
+                throw InvalidArgument("path " + std::to_string(index_) + " has " + std::to_string(NumAttempts())
+                                      + " attempt(s) with observers stored; there is no attempt " + std::to_string(which));
+            PathView view(*result_, index_);
+            view.attempt_ = which;
+            return view;
+        }
+
+        /**
+        \brief The observer that a request made for this path.
+
+        \param key What ObservePaths returned for the request.
+        \throws InvalidOperation with the reason, when there is no such observer to give.
+        */
+        template<class ObserverT>
+        ObserverT const& Get(PathObserverKey<ObserverT> key) const
+        {
+            return static_cast<ObserverT const&>(*Stored(result_->PathObserverRequestWithId(key.request_id)));
+        }
+
+        /// \brief The observer that the request with this name made for this path, whatever its type.
+        /// \throws InvalidOperation with the reason, when there is no such observer to give.
+        std::shared_ptr<AnyObserver> Get(std::string const& name) const
+        {
+            return Stored(result_->PathObserverRequestNamed(name));
+        }
+
+    private:
+        void RequireLastAttempt(std::string const& what) const
+        {
+            if (attempt_ && *attempt_ + 1 != NumAttempts())
+                throw InvalidOperation("only the last attempt's " + what + " is kept; this is attempt "
+                                       + std::to_string(*attempt_) + " of " + std::to_string(NumAttempts())
+                                       + " at path " + std::to_string(index_));
+        }
+
+        std::shared_ptr<AnyObserver> const& Stored(PathObserverRequest const& request) const
+        {
+            auto const path = "path " + std::to_string(index_);
+            auto const observer = "observer '" + request.name + "'";
+            if (!request.store)
+                throw InvalidOperation(observer + " is not stored (it was asked for with store = false), so " + path + " has none to give");
+            if (!request.Selects(index_))
+                throw InvalidOperation(path + " was not selected for " + observer);
+            auto const& attempts = result_->path_observers_[index_];
+            if (attempts.empty())
+                throw InvalidOperation(path + " was not tracked in this solve, so " + observer
+                                       + " did not watch it: the path was recalled from records, never started, or stopped by an error");
+            for (auto const& slot : attempts[attempt_ ? *attempt_ : attempts.size() - 1])
+            {
+                if (slot.request_id != request.id)
+                    continue;
+                if (slot.released)
+                    throw InvalidOperation(observer + " for " + path + " was given to its on_path_complete function and released");
+                return slot.observer;
+            }
+            throw InvalidOperation(observer + " was asked for after " + path + " was tracked; solve again to have it watch");
+        }
+
+        ZeroDimResult const* result_;         ///< The result this views.
+        std::size_t index_;                   ///< The path.
+        std::optional<std::size_t> attempt_;  ///< Which attempt; none means the last.
+    };
+
+    /// \brief The view of one path of this solve.
+    /// \throws InvalidArgument if there is no path with that index.
+    PathView Path(std::size_t index) const
+    {
+        if (index >= path_observers_.size())
+            throw InvalidArgument("there is no path " + std::to_string(index) + ": this solve had "
+                                  + std::to_string(path_observers_.size()));
+        return PathView(*this, index);
+    }
 
 private:
     template<typename, typename, typename> friend struct HomotopySolver;   // the machine that fills it
     template<typename, typename, typename> friend struct ZeroDimSolver;
+
+    /// \brief The request for observers with this name, as it was when the solve began.
+    /// \throws InvalidArgument if there is none.
+    PathObserverRequest const& PathObserverRequestNamed(std::string const& name) const
+    {
+        for (auto const& request : path_observer_requests_)
+            if (request.name == name)
+                return request;
+        throw InvalidArgument("no observer named '" + name + "' was asked for on each path in this solve");
+    }
+
+    /// \brief The request for observers with this id, as it was when the solve began.
+    /// \throws InvalidArgument if there is none.
+    PathObserverRequest const& PathObserverRequestWithId(std::size_t id) const
+    {
+        for (auto const& request : path_observer_requests_)
+            if (request.id == id)
+                return request;
+        throw InvalidArgument("this key's observer was not asked for on each path in this solve");
+    }
+
+    std::string run_id_;                          ///< The solve's run id in the records; empty when it was not recording.
+    std::vector<PathObserverRequest> path_observer_requests_;   ///< The observers asked for on each path, as they were when the solve began.
 
     System system_;                               ///< The system the paths end on, as it was tracked: it turns an endpoint into the user's coordinates.
     NumErrorT final_tolerance_ = 0;               ///< The accuracy each endpoint was computed to.
@@ -1082,6 +1283,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             using EGBoundaryMetaDataT = EGBoundaryMetaData<BaseComplexT>;  ///< Endgame-boundary metadata type.
             using PathMetaDataT = PathMetaData<BaseComplexT>;      ///< Per-path metadata type.
+            using ResultT = ZeroDimResult<BaseComplexT>;           ///< What a solve returns.
 
 
 // a few more using statements
@@ -1177,19 +1379,17 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             /**
             \brief Main Run() function provided for calling from the blackbox mode
+
+            Solves on every process of the world when there are several, and alone otherwise.
+
+            \return The result, as a ZeroDimResult of this solver's number type; on a process that is not the
+            manager of a distributed solve, an empty one.
             */
-            void Run() override
+            std::unique_ptr<AnyResult> Run() override
             {
-                // TODO(Phase 2 Python): AnyZeroDim lacks GetSolutions() -- solutions are only
-                // accessible via the concrete type's member arrays or WriteMainData().
-                // Resolve when designing Python bindings; the right approach depends on whether
-                // Python holds AnyZeroDim or the concrete ZeroDim<...> type directly.
                 if (parallel::World().Size() > 1)
-                {
-                    RunParallel(parallel::World());
-                    return;
-                }
-                Solve();
+                    return std::make_unique<ZeroDimResult<BaseComplexT>>(RunParallel(parallel::World()));
+                return std::make_unique<ZeroDimResult<BaseComplexT>>(Solve());
             }
 
             /// \brief What the manager tells the workers after each round of paths.
@@ -1217,15 +1417,15 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             Phase 2: manager distributes successful paths (with boundary data) to workers.
                      Workers run the endgame, send final solutions back.
             Manager runs PostEGAction (multiplicities, same-point detection).
+
+            \param group The processes that run this solve.
+            \return The result on the manager; an empty one on a worker, which has none to give.
+            If an error ends the solve, the manager's result so far is HasPartialResult().
             */
-            /// \param group The processes that run this solve.
-            void RunParallel(parallel::ProcessGroup& group)
+            ZeroDimResult<BaseComplexT> RunParallel(parallel::ProcessGroup& group)
             {
                 if (group.Size() == 1)
-                {
-                    Solve();    // no workers to send paths to
-                    return;
-                }
+                    return Solve();    // no workers to send paths to
 
                 using Result = SentPathResult;
                 using Task   = parallel::StartPointTask<BaseComplexT>;
@@ -1239,7 +1439,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 mpfr_free_cache(); // reproducibility: clear this rank's mpfr constant cache (see Solve())
                 member_endgame_homotopy_.reset();   // the homotopy may have changed in place since the last solve
 
-                result_.solutions_user_coords_fresh_ = false;
+                BeginResult();
+                KeepsPartialResultOnError const keep_on_error{*this, group.IsManager()};
 
                 // Each rank built its homotopy independently in the constructor -- with its OWN
                 // random patch, start-system coefficients, and gamma -- so a given path index would
@@ -1420,7 +1621,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                     DeclareFiniteSolutionsResult();
 
-                    this->NotifyObservers(AlgorithmComplete<AnyZeroDim>(*this));
+                    result_.run_id_ = records_run_id_;
+                    this->NotifyObservers(AlgorithmComplete<AnyZeroDim>(*this, &result_));
+                    return TakeResult();
                 }
                 else // worker
                 {
@@ -1479,18 +1682,19 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         // round's thread clones inherit it.
                         EscalateRetrackSettings();
                     }
+                    return ZeroDimResult<BaseComplexT>{};
                 }
             }
 
             // Definitions are out-of-line at the bottom of this file, after
             // output.hpp is included (avoiding a circular-include chicken-and-egg).
-            void WriteMainData(std::ostream& out) const override;
-            void WriteRawData(std::ostream& out)  const override;
-            void WriteFiniteSolutions(std::ostream& out)      const override;
-            void WriteRealFiniteSolutions(std::ostream& out)  const override;
-            void WriteNonsingularSolutions(std::ostream& out) const override;
-            void WriteSingularSolutions(std::ostream& out)    const override;
-            void WriteRawSolutions(std::ostream& out)         const override;
+            void WriteMainData(std::ostream& out, AnyZeroDimResult const& result) const override;
+            void WriteRawData(std::ostream& out, AnyZeroDimResult const& result)  const override;
+            void WriteFiniteSolutions(std::ostream& out, AnyZeroDimResult const& result)      const override;
+            void WriteRealFiniteSolutions(std::ostream& out, AnyZeroDimResult const& result)  const override;
+            void WriteNonsingularSolutions(std::ostream& out, AnyZeroDimResult const& result) const override;
+            void WriteSingularSolutions(std::ostream& out, AnyZeroDimResult const& result)    const override;
+            void WriteRawSolutions(std::ostream& out, AnyZeroDimResult const& result)         const override;
             // defined in bertini2/nag_algorithms/zero_dim_parsed_configs.hpp, which brings the
             // settings parsers with it; this header does not (ADR-0004)
             void ApplyParsedConfigs(std::string const& config_str) override;
@@ -1718,8 +1922,13 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             Finally, results are post-processed.
 
             It is up to you to put the output somewhere.
+
+            \return What the solve computed.  The solver keeps none of it.  A solve that was stopped
+            (a stop request, the wall-clock budget) returns normally, with WasStoppedEarly() true.
+            \throws Whatever ended the solve, when an error does; the paths that had finished are then
+            kept in PartialResult(), until the next solve.
             */
-            void Solve()
+            ZeroDimResult<BaseComplexT> Solve()
             {
                 // Reproducibility: clear this thread's mpfr constant cache (pi, etc.) at the solve
                 // boundary.  mpfr caches transcendental constants at the precision last requested; the
@@ -1735,7 +1944,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 ScopedSessionState const session_state_guard{};   // a solve leaves the session as it found it
 
-                result_.solutions_user_coords_fresh_ = false;
+                BeginResult();
+                KeepsPartialResultOnError const keep_on_error{*this, true};
 
                 PreSolveChecks();
 
@@ -1849,58 +2059,34 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 DeclareFiniteSolutionsResult();
 
-                this->NotifyObservers(AlgorithmComplete<AnyZeroDim>(*this));
+                result_.run_id_ = records_run_id_;
+                this->NotifyObservers(AlgorithmComplete<AnyZeroDim>(*this, &result_));
+                return TakeResult();
             }
 
+            /**
+            \brief Whether an error ended the last solve and its result so far is kept.
 
+            False before any solve, and after any solve that returned.
+            */
+            bool HasPartialResult() const { return partial_result_.has_value(); }
 
+            /**
+            \brief What the paths that finished computed, when an error ended the last solve.
 
-            /// \brief The last solve's solutions in the user's coordinates.  \see ZeroDimResult::SolutionsUserCoords
-            const auto& SolutionsUserCoords() const { return result_.SolutionsUserCoords(); }
+            Kept until the next solve begins.  A solve that returns has no partial result.
 
-            /// \brief The last solve's solutions in the solver's internal coordinates.  \see ZeroDimResult::SolutionsInternalCoords
-            const auto& SolutionsInternalCoords() const { return result_.SolutionsInternalCoords(); }
-
-            /// \brief The last solve's solutions whose metadata satisfies a predicate.  \see ZeroDimResult::SolutionsWhere
-            template<typename Pred>
-            SolnCont<Vec<BaseComplexT>> SolutionsWhere(Pred pred, bool user_coords = true,
-                                                       bool merge_multiplicities = false) const
+            \throws InvalidOperation if there is none.
+            */
+            ZeroDimResult<BaseComplexT> const& PartialResult() const
             {
-                return result_.SolutionsWhere(pred, user_coords, merge_multiplicities);
+                if (!partial_result_)
+                    throw InvalidOperation("this solver has no partial result: none of its solves ended on an error, or another solve has begun since");
+                return *partial_result_;
             }
 
-            /// \brief The last solve's finite solutions.  \see ZeroDimResult::FiniteSolutions
-            SolnCont<Vec<BaseComplexT>> FiniteSolutions(bool user_coords = true, bool merge_multiplicities = false) const
-            {
-                return result_.FiniteSolutions(user_coords, merge_multiplicities);
-            }
 
-            /// \brief The last solve's real finite solutions.  \see ZeroDimResult::RealSolutions
-            SolnCont<Vec<BaseComplexT>> RealSolutions(bool user_coords = true, bool merge_multiplicities = false) const
-            {
-                return result_.RealSolutions(user_coords, merge_multiplicities);
-            }
 
-            /// \brief The last solve's nonsingular finite solutions.  \see ZeroDimResult::NonsingularSolutions
-            SolnCont<Vec<BaseComplexT>> NonsingularSolutions(bool user_coords = true, bool merge_multiplicities = false) const
-            {
-                return result_.NonsingularSolutions(user_coords, merge_multiplicities);
-            }
-
-            /// \brief The last solve's singular finite solutions.  \see ZeroDimResult::SingularSolutions
-            SolnCont<Vec<BaseComplexT>> SingularSolutions(bool user_coords = true, bool merge_multiplicities = false) const
-            {
-                return result_.SingularSolutions(user_coords, merge_multiplicities);
-            }
-
-            /// \brief The last solve's nonsolutions.  \see ZeroDimResult::Nonsolutions
-            SolnCont<Vec<BaseComplexT>> Nonsolutions(bool user_coords = true) const { return result_.Nonsolutions(user_coords); }
-
-            /// \brief The last solve's endpoints not classified finite.  \see ZeroDimResult::InfiniteSolutions
-            SolnCont<Vec<BaseComplexT>> InfiniteSolutions(bool user_coords = true) const { return result_.InfiniteSolutions(user_coords); }
-
-            /// \brief The last solve's metadata, one entry per path.  \see ZeroDimResult::PathMetadata
-            const auto& PathMetadata() const { return result_.PathMetadata(); }
 
             /**
             \brief The tolerance a point is matched to a solution with unless another is given: the
@@ -1922,28 +2108,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 return endgame_.FinalTolerance() *
                        this->template Get<PostProcessing>().same_point_tolerance_multiplier;
             }
-
-            /// \brief The metadata of the path of the last solve whose endpoint matches a point.  \see ZeroDimResult::MetadataForPoint
-            PathMetaDataT MetadataForPoint(Vec<BaseComplexT> const& point, NumErrorT tol,
-                                               bool user_coords = true, bool representatives_only = true) const
-            {
-                return result_.MetadataForPoint(point, tol, user_coords, representatives_only);
-            }
-
-            /// \brief The metadata of every path of the last solve that ended at a point.  \see ZeroDimResult::CoincidentMetadataForPoint
-            std::vector<PathMetaDataT> CoincidentMetadataForPoint(Vec<BaseComplexT> const& point, NumErrorT tol, bool user_coords = true) const
-            {
-                return result_.CoincidentMetadataForPoint(point, tol, user_coords);
-            }
-
-            /// \brief The last solve's paths as they were at the endgame boundary.  \see ZeroDimResult::EndgameBoundarySolutions
-            const auto& EndgameBoundarySolutions() const { return result_.EndgameBoundarySolutions(); }
-
-            /// \brief The last solve's midpath check report.  \see ZeroDimResult::EndgameBoundaryMetadata
-            const MidpathCheckReport& EndgameBoundaryMetadata() const { return result_.EndgameBoundaryMetadata(); }
-
-            /// \brief A summary of the last solve.  \see ZeroDimResult::Report
-            SolveReport Report() const { return result_.Report(); }
 
         private:
 
@@ -1968,9 +2132,57 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     + " has observers attached, and a solve does not use them: each path is run by the tracker and endgame of "
                       "its own thread or rank, which are copies in a threaded or MPI solve.  Remove them, and ask for an observer on "
                       "each path instead: solver.observe_paths(ObserverType, name='...') in Python, solver.ObservePaths<ObserverType>(\"...\") "
-                      "in C++; the observers are then at solver.paths[i].observers / solver.Path(i).Get(key), however the solve is run.  "
+                      "in C++; the observers are then at result.paths[i].observers / result.Path(i).Get(key), however the solve is run.  "
                       "Tracking or running an endgame yourself, outside a solve, still uses the attached observers.";
             }
+
+            /**
+            \brief Make the result of the solve that is beginning: empty, with the observers asked for
+            on each path as they are now.  Drops the partial result of an earlier solve.
+            */
+            void BeginResult()
+            {
+                partial_result_.reset();
+                result_ = ResultT{};
+                result_.path_observer_requests_ = path_observer_requests_;
+            }
+
+            /// \brief Give the finished result to the caller, leaving the solver's empty.
+            ResultT TakeResult()
+            {
+                ResultT finished = std::move(result_);
+                result_ = ResultT{};
+                return finished;
+            }
+
+            /**
+            \brief Keep the result as far as it got, for PartialResult(), when an error ends a solve.
+
+            Does nothing when a solve has set up no paths, or one was already kept.
+            */
+            void KeepAsPartialResult() noexcept
+            {
+                if (partial_result_ || result_.path_metadata_.empty())
+                    return;
+                result_.run_id_ = records_run_id_;
+                partial_result_.emplace(std::move(result_));
+                result_ = ResultT{};
+            }
+
+            /// \brief Keeps the result of a solve that is ended by an exception, for PartialResult().
+            struct KeepsPartialResultOnError
+            {
+                HomotopySolver& solver_;   ///< The solver whose solve this watches.
+                bool active_;              ///< Whether this process keeps a result: not a worker of a distributed solve.
+                int uncaught_ = std::uncaught_exceptions();   ///< The exceptions in flight when the solve began.
+
+                /// \brief Keep the result if an exception is leaving the solve.
+                ~KeepsPartialResultOnError()
+                {
+                    if (active_ && std::uncaught_exceptions() > uncaught_)
+                        solver_.KeepAsPartialResult();
+                }
+            };
 
             void PreSolveChecks() const
             {
@@ -2617,7 +2829,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     auto const found = on_path_complete_.find(slot.request_id);
                     if (found == on_path_complete_.end())
                         continue;
-                    found->second(Path(idx));
+                    found->second(result_.Path(idx));
                     slot.observer.reset();
                     slot.released = true;
                 }
@@ -3383,9 +3595,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 RecordTo(records::OutputDirectory::Shared(path));
             }
 
-            /// \brief This solve's run id (the AnyZeroDim polymorphic hook).
-            std::string RecordsRunIdentity() const override { return records_run_id_; }
-
             /**
             \brief The system the records name as this solve's TARGET: what the user
             asked about.
@@ -3447,149 +3656,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             /// watcher can size itself from the AlgorithmStarted event.  Zero before that.
             unsigned long long NumPaths() const { return num_start_points_; }
 
-            /// \brief How many paths the last Solve() recalled from records instead of computing.
-            unsigned long long NumPathsRecalled() const { return result_.num_recalled_; }
-
-            /**
-            \brief Was the last Solve() stopped before it finished?
-
-            True when somebody asked the process to stop (see bertini2/common/stop_request.hpp)
-            while this solve was running, or an error that was not one path's ended it.  The results are then a PARTIAL set: paths in flight
-            were abandoned and carry `SuccessCode::ExternallyTerminated`, paths not yet begun
-            are still `NeverStarted`, and every count derived from them -- how many solutions,
-            how many at infinity -- describes only what was tracked.  Anything reporting on a
-            solve must say so rather than present a partial count as a total.
-            */
-            bool WasStoppedEarly() const { return result_.stopped_early_; }
-
-            /// \brief How many paths the last Solve() never began, because it was stopped.
-            unsigned long long NumPathsNeverStarted() const { return result_.num_never_started_; }
-
-            /**
-            \brief One path of the last solve: its index, its result, and the observers that watched it.
-
-            A view, not a copy: it reads the solver it came from, and is good for as long as that
-            solver is.  An observer taken from it is held by shared_ptr and outlives the solver.
-
-            An observer that is not there is never given as an empty one: Get throws InvalidOperation
-            and says why (the path was not selected, the observer was not stored, the path was not
-            tracked, or the observer was released).
-            */
-            struct PathView
-            {
-                /// \brief The view of the path with the given index, as its last attempt left it.
-                PathView(HomotopySolver const& solver, SolnIndT index) : solver_(&solver), index_(index)
-                {}
-
-                /// \brief The path's index: the position of its start point.
-                SolnIndT Index() const { return index_; }
-
-                /// \brief The path's metadata.  Only the last attempt's is kept.
-                /// \throws InvalidOperation for an earlier attempt.
-                PathMetaDataT const& Metadata() const
-                {
-                    RequireLastAttempt("metadata");
-                    return solver_->result_.path_metadata_[index_];
-                }
-
-                /// \brief The path's endpoint in the solver's internal coordinates; empty if it reached none.
-                /// \throws InvalidOperation for an earlier attempt.
-                Vec<BaseComplexT> const& SolutionInternalCoords() const
-                {
-                    RequireLastAttempt("solution");
-                    return solver_->result_.solutions_post_endgame_[index_];
-                }
-
-                /// \brief The path's endpoint in the user's coordinates; empty if it reached none.
-                /// \throws InvalidOperation for an earlier attempt.
-                Vec<BaseComplexT> SolutionUserCoords() const
-                {
-                    auto const& internal = SolutionInternalCoords();
-                    if (internal.size() == 0)
-                        return {};
-                    return solver_->TargetSystem().DehomogenizePoint(internal);
-                }
-
-                /// \brief How many attempts at this path have observers stored: more than one if it was tracked again after a crossing.
-                std::size_t NumAttempts() const { return solver_->result_.path_observers_[index_].size(); }
-
-                /// \brief The view of one attempt at this path, 0 being the first.
-                PathView Attempt(std::size_t which) const
-                {
-                    if (which >= NumAttempts())
-                        throw InvalidArgument("path " + std::to_string(index_) + " has " + std::to_string(NumAttempts())
-                                              + " attempt(s) with observers stored; there is no attempt " + std::to_string(which));
-                    PathView view(*solver_, index_);
-                    view.attempt_ = which;
-                    return view;
-                }
-
-                /**
-                \brief The observer that a request made for this path.
-
-                \param key What ObservePaths returned for the request.
-                \throws InvalidOperation with the reason, when there is no such observer to give.
-                */
-                template<class ObserverT>
-                ObserverT const& Get(PathObserverKey<ObserverT> key) const
-                {
-                    return static_cast<ObserverT const&>(*Stored(solver_->PathObserverRequestWithId(key.request_id)));
-                }
-
-                /// \brief The observer that the request with this name made for this path, whatever its type.
-                /// \throws InvalidOperation with the reason, when there is no such observer to give.
-                std::shared_ptr<AnyObserver> Get(std::string const& name) const
-                {
-                    return Stored(solver_->PathObserverRequestNamed(name));
-                }
-
-            private:
-                void RequireLastAttempt(std::string const& what) const
-                {
-                    if (attempt_ && *attempt_ + 1 != NumAttempts())
-                        throw InvalidOperation("only the last attempt's " + what + " is kept; this is attempt "
-                                               + std::to_string(*attempt_) + " of " + std::to_string(NumAttempts())
-                                               + " at path " + std::to_string(index_));
-                }
-
-                std::shared_ptr<AnyObserver> const& Stored(PathObserverRequest const& request) const
-                {
-                    auto const path = "path " + std::to_string(index_);
-                    auto const observer = "observer '" + request.name + "'";
-                    if (!request.store)
-                        throw InvalidOperation(observer + " is not stored (it was asked for with store = false), so " + path + " has none to give");
-                    if (!request.Selects(static_cast<std::size_t>(index_)))
-                        throw InvalidOperation(path + " was not selected for " + observer);
-                    auto const& attempts = solver_->result_.path_observers_[index_];
-                    if (attempts.empty())
-                        throw InvalidOperation(path + " was not tracked in the last solve, so " + observer
-                                               + " did not watch it: the path was recalled from records, never started, or stopped by an error");
-                    for (auto const& slot : attempts[attempt_ ? *attempt_ : attempts.size() - 1])
-                    {
-                        if (slot.request_id != request.id)
-                            continue;
-                        if (slot.released)
-                            throw InvalidOperation(observer + " for " + path + " was given to its on_path_complete function and released");
-                        return slot.observer;
-                    }
-                    throw InvalidOperation(observer + " was asked for after " + path + " was tracked; solve again to have it watch");
-                }
-
-                HomotopySolver const* solver_;        ///< The solver this views.
-                SolnIndT index_;                      ///< The path.
-                std::optional<std::size_t> attempt_;  ///< Which attempt; none means the last.
-            };
-
-            /// \brief The view of one path of the last solve.
-            /// \throws InvalidArgument if there is no path with that index.
-            PathView Path(SolnIndT index) const
-            {
-                if (static_cast<std::size_t>(index) >= result_.path_observers_.size())
-                    throw InvalidArgument("there is no path " + std::to_string(index) + ": the last solve had "
-                                          + std::to_string(result_.path_observers_.size()));
-                return PathView(*this, index);
-            }
-
             /**
             \brief What may be said when asking for an observer on each path, besides its type and name.
             */
@@ -3597,7 +3663,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             {
                 std::function<bool(std::size_t)> paths;  ///< Whether the path with this index gets an observer; empty means every path.
                 bool store = true;  ///< Whether the observer is stored with its path when the path ends.  If not, it hears its path and is let go.
-                std::function<void(PathView const&)> on_path_complete;  ///< Called with each finished path, on the thread running Solve(), one call at a time; the observer is then released.  Requires store.
+                std::function<void(typename ResultT::PathView const&)> on_path_complete;  ///< Called with each finished path, on the thread running Solve(), one call at a time; the observer is then released.  Requires store.
             };
 
             /**
@@ -3610,14 +3676,14 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             \code
             auto steps = solver.template ObservePaths<StepCounter<TrackerType>>("steps");
-            solver.Solve();
-            auto const& counter = solver.Path(17).Get(steps);
+            auto const result = solver.Solve();
+            auto const& counter = result.Path(17).Get(steps);
             \endcode
 
             Do not call it while a solve is running.
 
             \tparam ObserverT The observer type.  This overload default-constructs it.
-            \param name The name of the request, used by Path(i).Get(name) and in error messages.
+            \param name The name of the request, used by result.Path(i).Get(name) and in error messages.
             \param options Which paths, whether to store, and a function to call with each finished path.
             \return The key that gets this request's observer from a path.
             \throws InvalidArgument if the name is empty or taken, or the options contradict each other.
@@ -3695,7 +3761,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             /**
             \brief Stop making the observer with this name on each path.
 
-            Observers it made in the last solve are no longer reachable through Path(i).
+            The results of earlier solves keep the observers they hold.
 
             \throws InvalidArgument if there is no request with that name.
             */
@@ -3780,9 +3846,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             {
                 return detail::Sha256(CanonicalSettingsText()).Hex();
             }
-
-            /// \brief This solve's run id in the records (empty when not recording).
-            std::string const& RecordsRunId() const { return records_run_id_; }
 
             /**
             \brief Attach the ambient output directory (manager rank only; workers never
@@ -4319,7 +4382,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             System const* member_endgame_homotopy_source_ = nullptr;   ///< The homotopy member_endgame_homotopy_ was cloned from.
 
             std::vector<PathObserverRequest> path_observer_requests_;  ///< The observers asked for on each path (ObservePaths), in the order asked.
-            std::map<std::size_t, std::function<void(PathView const&)>> on_path_complete_;  ///< For a request, by id, the function to call with each finished path.
+            std::map<std::size_t, std::function<void(typename ResultT::PathView const&)>> on_path_complete_;  ///< For a request, by id, the function to call with each finished path.
             std::size_t next_path_observer_request_id_ = 1;            ///< The id the next request gets.
 
 
@@ -4330,7 +4393,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
 
 
-            ZeroDimResult<BaseComplexT> result_;  ///< What the solve in progress, or the last one, computed.
+            ZeroDimResult<BaseComplexT> result_;  ///< What the solve in progress has computed; empty between solves.
+            std::optional<ZeroDimResult<BaseComplexT>> partial_result_;  ///< What an error that ended the last solve left; none when it returned.
 
 
         }; // struct HomotopySolver
@@ -4590,53 +4654,65 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 namespace bertini {
 namespace algorithm {
 
+/// \brief The result of this solver's own type, which the writers read; throws if \p result is another kind.
 template<typename TrackerType, typename EndgameType, typename SystemType>
-inline void
-HomotopySolver<TrackerType,EndgameType,SystemType>::WriteMainData(std::ostream& out) const
+inline ZeroDimResult<typename HomotopySolver<TrackerType,EndgameType,SystemType>::BaseComplexT> const&
+ResultOfThisSolver(AnyZeroDimResult const& result)
 {
-    output::Classic<HomotopySolver>::MainData(out, *this);
+    using ResultT = ZeroDimResult<typename HomotopySolver<TrackerType,EndgameType,SystemType>::BaseComplexT>;
+    auto const* typed = dynamic_cast<ResultT const*>(&result);
+    if (!typed)
+        throw InvalidArgument("this result is not of this solver's number type, so it cannot be written from this solver: write it with the solver that made it");
+    return *typed;
 }
 
 template<typename TrackerType, typename EndgameType, typename SystemType>
 inline void
-HomotopySolver<TrackerType,EndgameType,SystemType>::WriteRawData(std::ostream& out) const
+HomotopySolver<TrackerType,EndgameType,SystemType>::WriteMainData(std::ostream& out, AnyZeroDimResult const& result) const
 {
-    output::Classic<HomotopySolver>::RawData(out, *this);
+    output::Classic<HomotopySolver>::MainData(out, *this, ResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
 }
 
 template<typename TrackerType, typename EndgameType, typename SystemType>
 inline void
-HomotopySolver<TrackerType,EndgameType,SystemType>::WriteFiniteSolutions(std::ostream& out) const
+HomotopySolver<TrackerType,EndgameType,SystemType>::WriteRawData(std::ostream& out, AnyZeroDimResult const& result) const
 {
-    output::Classic<HomotopySolver>::FiniteSolutions(out, *this);
+    output::Classic<HomotopySolver>::RawData(out, *this, ResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
 }
 
 template<typename TrackerType, typename EndgameType, typename SystemType>
 inline void
-HomotopySolver<TrackerType,EndgameType,SystemType>::WriteRealFiniteSolutions(std::ostream& out) const
+HomotopySolver<TrackerType,EndgameType,SystemType>::WriteFiniteSolutions(std::ostream& out, AnyZeroDimResult const& result) const
 {
-    output::Classic<HomotopySolver>::RealFiniteSolutions(out, *this);
+    output::Classic<HomotopySolver>::FiniteSolutions(out, *this, ResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
 }
 
 template<typename TrackerType, typename EndgameType, typename SystemType>
 inline void
-HomotopySolver<TrackerType,EndgameType,SystemType>::WriteNonsingularSolutions(std::ostream& out) const
+HomotopySolver<TrackerType,EndgameType,SystemType>::WriteRealFiniteSolutions(std::ostream& out, AnyZeroDimResult const& result) const
 {
-    output::Classic<HomotopySolver>::NonsingularSolutions(out, *this);
+    output::Classic<HomotopySolver>::RealFiniteSolutions(out, *this, ResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
 }
 
 template<typename TrackerType, typename EndgameType, typename SystemType>
 inline void
-HomotopySolver<TrackerType,EndgameType,SystemType>::WriteSingularSolutions(std::ostream& out) const
+HomotopySolver<TrackerType,EndgameType,SystemType>::WriteNonsingularSolutions(std::ostream& out, AnyZeroDimResult const& result) const
 {
-    output::Classic<HomotopySolver>::SingularSolutions(out, *this);
+    output::Classic<HomotopySolver>::NonsingularSolutions(out, *this, ResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
 }
 
 template<typename TrackerType, typename EndgameType, typename SystemType>
 inline void
-HomotopySolver<TrackerType,EndgameType,SystemType>::WriteRawSolutions(std::ostream& out) const
+HomotopySolver<TrackerType,EndgameType,SystemType>::WriteSingularSolutions(std::ostream& out, AnyZeroDimResult const& result) const
 {
-    output::Classic<HomotopySolver>::RawSolutions(out, *this);
+    output::Classic<HomotopySolver>::SingularSolutions(out, *this, ResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
+}
+
+template<typename TrackerType, typename EndgameType, typename SystemType>
+inline void
+HomotopySolver<TrackerType,EndgameType,SystemType>::WriteRawSolutions(std::ostream& out, AnyZeroDimResult const& result) const
+{
+    output::Classic<HomotopySolver>::RawSolutions(out, *this, ResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
 }
 
 } // ns algorithm

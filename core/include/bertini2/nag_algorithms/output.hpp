@@ -56,44 +56,47 @@ struct Classic
 
 A collection of static formatting helpers, each writing one section of classic
 Bertini output (main data, raw data, solution lists, the systems, per-endpoint
-metadata) to a stream.  ZeroDimSolver reuses this verbatim via its HomotopySolver base.
+metadata) to a stream.  The solutions and their metadata are read from a solve's result,
+and the systems from the solver that made it.  ZeroDimSolver reuses this verbatim via its
+HomotopySolver base.
 */
 template <typename A, typename B, typename C>
 struct Classic <HomotopySolver<A,B,C>>
 {
     using ZDT = HomotopySolver<A,B,C>;  ///< The solver type whose results are formatted.
+    using ResultT = ZeroDimResult<typename ZDT::BaseComplexT>;  ///< The type of result that solver returns.
 
     /// \brief Write both the main-data and raw-data sections.
     template <typename OutT>
     static
-    void All(OutT & out, ZDT const& zd)
+    void All(OutT & out, ZDT const& zd, ResultT const& result)
     {
         out << "\n\n\n MAINDATA \n\n\n";
-        MainData(out, zd);
+        MainData(out, zd, result);
 
         out << "\n\n\n RAWDATA \n\n\n";
-        RawData(out, zd);
+        RawData(out, zd, result);
     }
 
 
     /// \brief Write the human-readable "main data" section (variables, endpoints, and systems).
     template <typename OutT>
     static
-    void MainData(OutT & out, ZDT const& zd)
+    void MainData(OutT & out, ZDT const& zd, ResultT const& result)
     {
         NumVariables(out, zd);
         Variables(out, zd,"\n\n");
 
-        const auto& s = zd.SolutionsInternalCoords();
+        const auto& s = result.SolutionsInternalCoords();
         const auto n = s.size();
         for (decltype(s.size()) ii{0}; ii<n; ++ii)
         {
             // only successful endgames have a final approximation to report
-            if (zd.PathMetadata()[ii].endgame_success_code != SuccessCode::Success)
+            if (result.PathMetadata()[ii].endgame_success_code != SuccessCode::Success)
                 continue;
 
-            EndPointMDFull(ii, out, zd);
-            EndPoint(ii, out, zd,"\n\n");
+            EndPointMDFull(ii, out, result);
+            EndPoint(ii, out, result, "\n\n");
         }
 
         out << "\n\n";
@@ -107,16 +110,16 @@ struct Classic <HomotopySolver<A,B,C>>
     /// \brief Write the "raw data" section (per-endpoint raw metadata and the target system).
     template <typename OutT>
     static
-    void RawData(OutT & out, ZDT const& zd)
+    void RawData(OutT & out, ZDT const& zd, ResultT const& result)
     {
-        const auto n = zd.SolutionsInternalCoords().size();
+        const auto n = result.SolutionsInternalCoords().size();
         NumVariables(out, zd,"\n\n");
-        for (decltype(zd.SolutionsInternalCoords().size()) ii{0}; ii<n; ++ii)
+        for (decltype(result.SolutionsInternalCoords().size()) ii{0}; ii<n; ++ii)
         {
             // only successful endgames have a final approximation to report
-            if (zd.PathMetadata()[ii].endgame_success_code != SuccessCode::Success)
+            if (result.PathMetadata()[ii].endgame_success_code != SuccessCode::Success)
                 continue;
-            EndPointMDRaw(ii,out,zd,"\n\n");
+            EndPointMDRaw(ii, out, result, "\n\n");
         }
 
         out << "\n\n";
@@ -149,28 +152,28 @@ struct Classic <HomotopySolver<A,B,C>>
 
     /// \brief Write the finite solutions as a classic solution list.
     template <typename OutT>
-    static void FiniteSolutions(OutT & out, ZDT const& zd)      { SolutionList(out, zd.FiniteSolutions()); }
+    static void FiniteSolutions(OutT & out, ZDT const&, ResultT const& result)      { SolutionList(out, result.FiniteSolutions()); }
 
     /// \brief Write the real finite solutions as a classic solution list.
     template <typename OutT>
-    static void RealFiniteSolutions(OutT & out, ZDT const& zd)  { SolutionList(out, zd.RealSolutions()); }
+    static void RealFiniteSolutions(OutT & out, ZDT const&, ResultT const& result)  { SolutionList(out, result.RealSolutions()); }
 
     /// \brief Write the nonsingular solutions as a classic solution list.
     template <typename OutT>
-    static void NonsingularSolutions(OutT & out, ZDT const& zd) { SolutionList(out, zd.NonsingularSolutions()); }
+    static void NonsingularSolutions(OutT & out, ZDT const&, ResultT const& result) { SolutionList(out, result.NonsingularSolutions()); }
 
     /// \brief Write the singular solutions as a classic solution list.
     template <typename OutT>
-    static void SingularSolutions(OutT & out, ZDT const& zd)    { SolutionList(out, zd.SingularSolutions()); }
+    static void SingularSolutions(OutT & out, ZDT const&, ResultT const& result)    { SolutionList(out, result.SingularSolutions()); }
 
     // raw_solutions: every successful endpoint, each preceded by its path number (Bertini 1 lists
     // the raw endpoints before finite/infinite classification, tagged by path).
     /// \brief Write every successful raw endpoint, each tagged by its path number (Bertini 1 order).
     template <typename OutT>
-    static void RawSolutions(OutT & out, ZDT const& zd)
+    static void RawSolutions(OutT & out, ZDT const&, ResultT const& result)
     {
-        auto const& md   = zd.PathMetadata();
-        auto const& sols = zd.SolutionsUserCoords();
+        auto const& md   = result.PathMetadata();
+        auto const& sols = result.SolutionsUserCoords();
         const auto m = std::min(md.size(), sols.size());
 
         std::size_t count{0};
@@ -252,18 +255,18 @@ struct Classic <HomotopySolver<A,B,C>>
     /// \brief Write one endpoint in internal (homogeneous) coordinates.
     template <typename IndexT, typename OutT>
     static
-    void EndPoint(IndexT const& ind, OutT & out, ZDT const& zd, std::string const& additional = "")
+    void EndPoint(IndexT const& ind, OutT & out, ResultT const& result, std::string const& additional = "")
     {
-        generators::Classic::generate(boost::spirit::ostream_iterator(out), zd.SolutionsInternalCoords()[ind]);
+        generators::Classic::generate(boost::spirit::ostream_iterator(out), result.SolutionsInternalCoords()[ind]);
         out << additional;
     }
 
     /// \brief Write one endpoint's full metadata block (main-data form).
     template <typename IndexT, typename OutT>
     static
-    void EndPointMDFull(IndexT const& ind, OutT & out, ZDT const& zd, std::string const& additional = "\n")
+    void EndPointMDFull(IndexT const& ind, OutT & out, ResultT const& result, std::string const& additional = "\n")
     {
-        const auto& data = zd.PathMetadata()[ind];
+        const auto& data = result.PathMetadata()[ind];
         // Bertini 1's main_data gives a path number and then a solution number.  b2 stores every
         // result at its path's index, so the two are the same, and the path index is written twice.
         out << data.path_index << '\n'
@@ -288,13 +291,13 @@ struct Classic <HomotopySolver<A,B,C>>
     /// \brief Write one endpoint's metadata block (raw-data form).
     template <typename IndexT, typename OutT>
     static
-    void EndPointMDRaw(IndexT const& ind, OutT & out, ZDT const& zd, std::string const& additional = "\n")
+    void EndPointMDRaw(IndexT const& ind, OutT & out, ResultT const& result, std::string const& additional = "\n")
     {
-        const auto& pt = zd.SolutionsInternalCoords()[ind];
-        const auto& data = zd.PathMetadata()[ind];
+        const auto& pt = result.SolutionsInternalCoords()[ind];
+        const auto& data = result.PathMetadata()[ind];
         out << data.path_index << '\n'
             << Precision(pt) << '\n';
-        EndPoint(ind, out, zd);
+        EndPoint(ind, out, result);
         out << data.function_residual << '\n'
             << data.condition_number_internal_coords << '\n'
             << data.newton_residual << '\n';
@@ -317,21 +320,19 @@ struct Classic <ZeroDimSolver<A,B,C>> : Classic <HomotopySolver<A,B,C>>
 {};
 
 
-/// \brief Extracts the nonsingular (multiplicity-one) solutions from a solver's results.
+/// \brief Extracts the nonsingular (multiplicity-one) solutions from a solve's result.
 struct NonsingularSolutions
 {
 
     /// \brief Collect the user-coordinate points of every successful, multiplicity-one solution.
-    template<typename AlgoT>
+    template<typename ComplexT>
     static
-    auto Extract(AlgoT const& alg)
+    auto Extract(ZeroDimResult<ComplexT> const& result)
     {
-        using BCT = typename AlgoTraits<AlgoT>::BaseComplexT;
+        SampCont<ComplexT> solns;
 
-        SampCont<BCT> solns;
-
-        const auto& s = alg.SolutionsUserCoords();
-        const auto& m = alg.PathMetadata();
+        const auto& s = result.SolutionsUserCoords();
+        const auto& m = result.PathMetadata();
         const auto n = s.size();
         for (decltype(s.size()) ii{0}; ii<n; ++ii)
         {
@@ -348,20 +349,18 @@ struct NonsingularSolutions
 };
 
 
-/// \brief Extracts all solutions from a solver's results.
+/// \brief Extracts all solutions from a solve's result.
 struct AllSolutions
 {
 
     /// \brief Collect the user-coordinate points of every solution.
-    template<typename AlgoT>
+    template<typename ComplexT>
     static
-    auto Extract(AlgoT const& alg)
+    auto Extract(ZeroDimResult<ComplexT> const& result)
     {
-        using BCT = typename AlgoTraits<AlgoT>::BaseComplexT;
+        SampCont<ComplexT> solns;
 
-        SampCont<BCT> solns;
-
-        const auto& s = alg.SolutionsUserCoords();
+        const auto& s = result.SolutionsUserCoords();
         const auto n = s.size();
         for (decltype(s.size()) ii{0}; ii<n; ++ii)
         {
