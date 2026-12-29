@@ -14,7 +14,7 @@ seven coupled oscillators: 4096 paths, ending at 126 equilibria, of which 72 are
 frame is the complex plane of one coordinate, :math:`s_0 = \sin\theta_0`, around the real segment
 :math:`-1 \le s_0 \le 1` where every real equilibrium lies.  The gold strands are the 72 paths that
 end at real equilibria: they come in, turn orange as they become real, and land on the real
-axis.  The paths that remained complex are the blue web behind.  
+axis.  The paths that remained complex are the blue web behind.
 This solve runs in double precision in about six
 seconds on one thread.
 
@@ -46,7 +46,7 @@ violet, to white as the endgame closes in, so the direction of time can be seen.
 Depicting paths becoming real
 ===============================
 
-The Kuramoto frame counts time differently, to show how a path becomes real.  
+The Kuramoto frame counts time differently, to show how a path becomes real.
 
 Let's measure how far a point is from real space by
 
@@ -88,7 +88,7 @@ which gives a square polynomial system with :math:`s_i = \sin\theta_i`, :math:`c
 and :math:`s_i^2 + c_i^2 = 1`.  Rotating every phase by the same angle maps equilibria to
 equilibria, so one oscillator is fixed at :math:`\theta = 0`; and summing the equations shows the
 frequencies must sum to zero, so the last one is derived from the others.  For :math:`n = 7` and
-:math:`K = 1` we have 12 equations in 12 unknowns, each of degree 2, 
+:math:`K = 1` we have 12 equations in 12 unknowns, each of degree 2,
 so 4096 paths in a total degree start system.
 
 The model on any graph of :math:`n` vertices has at most :math:`\binom{2n-2}{n-1}` isolated complex
@@ -105,7 +105,7 @@ synchrony, the real equilibria leave in pairs.
 Other notes about these images
 =================================
 
-**Use the power-series endgame to get monotone paths in t.**  
+**Use the power-series endgame to get monotone paths in t.**
 Do not use Cauchy to draw this picture.  The Cauchy endgame samples in circles around
 :math:`t = 0`, so :math:`|t|` is not monotone along a path and its samples can jump back to the
 endgame boundary, which the exposure would draw as a streak across the frame.  In contrast, the power-series
@@ -113,9 +113,9 @@ endgame approaches :math:`t = 0` along the real segment.  (The :doc:`Flight Reco
 same choice for the same reason.)
 
 **Collect paths using an observer.**  The solver used for this piece
- puts a ``PathDataCollector`` on each path
+puts a ``PathDataCollector`` on each path
 (see ``solver.observe_paths``) and hands each finished path to a callback which keeps its samples as
-arrays and releases the collector. 
+arrays and releases the collector.
 
 
 **Reproducible.**  The start system is drawn from a fixed seed, set immediately before the solver is
@@ -140,9 +140,9 @@ Several showpieces trace the similar machinery at three different scales:
 AI disclosure
 ===============
 
-I wrote this using the help of agentic AI.  I hope you enjoy my content.  I'm having fun experimenting 
+I wrote this using the help of agentic AI.  I hope you enjoy my content.  I'm having fun experimenting
 and creating, doing my best to make high-quality beautiful mathematical art, and explain it.
-My dreams are big, and using AI is helping.  
+My dreams are big, and using AI is helping.
 
 Hyper-specific AI-generated rendering notes
 ----------------------------------------------
