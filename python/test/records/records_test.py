@@ -63,7 +63,7 @@ def test_homotopy_solver_also_produces_a_zerodim_result():
 
     tgt = System(); tgt.add_variable_group(VariableGroup([x])); tgt.add_function(x * x - 3)
     H = nag.straight_line_homotopy(tgt, gen, gamma=1)
-    hr = nag.HomotopySolver(H, gsol.all_solutions(), tgt).solve()
+    hr = nag.HomotopySolver(H, gr.all_solutions(), tgt).solve()
     assert isinstance(hr.answer, ZeroDimResult)                      # HomotopySolver too
     assert len(hr.answer.finite) == 2 and len(hr.answer.real) == 2   # +-sqrt(3)
 
@@ -134,19 +134,18 @@ def test_bare_solver_solve_returns_a_solveresult(tmp_path):
     assert result.run_id                         # it recorded on its own
     assert result.directory == d
     assert result.num_recalled == 0
-    assert result.solver is solver
+    assert not hasattr(result, 'solver')         # a result does not hold the solver that made it
 
 
-def test_solver_result_re_derives_the_solveresult(tmp_path):
-    # result() re-derives the SolveResult if the caller dropped solve()'s return
-    from bertini.records import SolveResult
+def test_the_solver_holds_no_result_after_solve_returns(tmp_path):
+    # the result is what solve() returned; the solver has none to give again
     d = str(tmp_path / 'records')
     solver = pb.ZeroDimSolver(circle_line())
     solver.record_to(d)
-    solver.solve()                               # return value discarded
-    again = solver.result()
-    assert isinstance(again, SolveResult)
-    assert again.run_id and len(again) == 2
+    result = solver.solve()
+    assert not hasattr(solver, 'result')
+    assert not hasattr(pb.SolveResult, 'from_solver')
+    assert result.run_id and len(result) == 2
 
 
 def test_bare_solver_result_recalls_like_bertini_solve(tmp_path):
@@ -467,8 +466,7 @@ def test_bare_solvers_record_and_recall_when_recording(ambient_records):
 
     pb.random.set_random_seed(4004)
     again = pb.ZeroDimSolver(circle_line(), mptype='adaptive')
-    again.solve()
-    assert again.num_paths_recalled() == 2
+    assert again.solve().num_paths_recalled() == 2
 
     pb.recording(False)
     bare = pb.ZeroDimSolver(circle_line(), mptype='adaptive')
@@ -748,7 +746,7 @@ def test_chained_deficient_target_paths_never_junk_success(tmp_path):
     d = str(tmp_path / 'records')
     r1 = pb.solve(A, seed=42, directory=d)
     r2 = pb.solve(B, homotopy=straight_line_homotopy(B, A, gamma='random'), start=r1, seed=42, directory=d)
-    for m in r2.solver.path_metadata():
+    for m in r2.path_metadata():
         # a path recorded successful must actually sit on a root
         assert float(m.function_residual) < 1e-6
 
@@ -785,7 +783,7 @@ pb.default_precision(47)                       # nothing may lean on this sessio
 r = pb.records.retrack(sys.argv[1], directory=sys.argv[2],
                        paths=json.loads(sys.argv[3]))
 print(json.dumps([[[repr(c.real), repr(c.imag)] for c in p.tolist()] if len(p) else None
-                  for p in r.solver.all_solutions(user_coords=False)]))
+                  for p in r.all_solutions(user_coords=False)]))
 '''
 
 
@@ -799,9 +797,9 @@ def _retrack_elsewhere(run, directory, paths=None):
     return json.loads(out.stdout.splitlines()[-1])
 
 
-def _exact_endpoints(solver):
+def _exact_endpoints(result):
     return [[[repr(c.real), repr(c.imag)] for c in p.tolist()]
-            for p in solver.all_solutions(user_coords=False)]
+            for p in result.all_solutions(user_coords=False)]
 
 
 def _overdetermined():
@@ -820,7 +818,7 @@ def test_a_run_tracks_again_from_its_records_alone(tmp_path, build, mptype, endg
                               max_step_size='7/100', path_truncation_threshold=3e4, final_tolerance=1e-9)   # not the defaults
     solver.record_to(str(d))
     result = solver.solve()
-    expected = _exact_endpoints(solver)
+    expected = _exact_endpoints(result)
 
     assert _retrack_elsewhere(result.run_id, d) == expected
     last = len(expected) - 1
@@ -852,7 +850,7 @@ def test_a_homotopy_solver_run_records_the_points_it_was_given(tmp_path):
     paths = [r for r in pb.records._scan_results(d, run=result.run_id) if r['kind'] == 'path']
     assert sorted((p['start']['kind'], p['start']['given'], p['start']['index']) for p in paths) \
         == [('given_ref', given['source'], 0), ('given_ref', given['source'], 1)]
-    assert _retrack_elsewhere(result.run_id, d) == _exact_endpoints(solver)
+    assert _retrack_elsewhere(result.run_id, d) == _exact_endpoints(result)
 
 
 def test_the_start_points_are_filed_before_any_path_is_tracked(tmp_path):
@@ -887,10 +885,10 @@ def test_retrack_leaves_the_session_and_the_directory_alone(ambient_records):
 
 
 def test_the_endgames_samples_are_recorded_and_recalled(ambient_records):
-    first = pb.solve(circle_line(), seed=42).solver.path_metadata()
+    first = pb.solve(circle_line(), seed=42).path_metadata()
     again = pb.solve(circle_line(), seed=42)
     assert again.num_recalled == 2
-    for a, b in zip(first, again.solver.path_metadata()):
+    for a, b in zip(first, again.path_metadata()):
         assert len(a.endgame_samples) >= 2
         assert a.endgame_sample_times == b.endgame_sample_times
         assert all((np.asarray(p) == np.asarray(q)).all()

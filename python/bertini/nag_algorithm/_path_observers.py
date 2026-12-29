@@ -19,12 +19,13 @@
 #  as well as COPYING.  Bertini2 is provided with permitted
 #  additional terms in the b2/licenses/ directory.
 
-"""Observers on each path of a solve: ``observe_paths``, ``observer_types`` and ``solver.paths``.
+"""Observers on each path of a solve: ``observe_paths``, ``observer_types`` and ``result.paths``.
 
 An observer of a solve belongs to a path.  The solver is asked for a kind of observer; it makes a
 fresh one for each path, attaches it to whatever runs that path, and stores it with the path.  That
 is the same in a serial, a threaded and an MPI solve.  The observer itself is an ordinary one and is
-told nothing about the path or the solve.
+told nothing about the path or the solve.  What a solve stored is read from its result:
+``result.paths[i].observers``.
 """
 
 import pickle
@@ -102,8 +103,8 @@ def _observe_paths(self, what, *, name, paths=None, store=True, on_path_complete
     MPI solves give the same::
 
         solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
-        solver.solve()
-        solver.paths[17].observers.steps
+        result = solver.solve()
+        result.paths[17].observers.steps
 
     An observer written in Python is called with the GIL held, once for each event it hears, so
     on many threads it slows the solve: about twice the time on 8 threads for an observer of every
@@ -117,7 +118,7 @@ def _observe_paths(self, what, *, name, paths=None, store=True, on_path_complete
         request is made, to check it.  An observer that is already made is refused: one object
         cannot watch several paths at once.
     name : str
-        The name of the request: where the observer appears under ``solver.paths[i].observers``,
+        The name of the request: where the observer appears under ``result.paths[i].observers``,
         and how errors refer to it.
     paths : iterable of int or callable, optional
         Which paths get an observer: their indices, or a function of the index that says.  All
@@ -128,9 +129,11 @@ def _observe_paths(self, what, *, name, paths=None, store=True, on_path_complete
         rank that ran the path, so it has to be sendable; ``solve`` says so at its start if it
         is not.
     on_path_complete : callable, optional
-        Called with each finished path (what ``solver.paths[i]`` gives), right after the path
+        Called with each finished path (what ``result.paths[i]`` gives), right after the path
         finishes, one call at a time, also in a threaded solve.  The observer is then released, so
-        memory holds only the paths in progress.  Requires ``store``.
+        memory holds only the paths in progress.  The path reads the solve while it is running, so
+        use it inside the function: it raises ``RuntimeError`` once the function has returned.
+        Requires ``store``.
     """
     if isinstance(what, _AnyObserver):
         raise TypeError(
@@ -159,9 +162,12 @@ def _observe_paths(self, what, *, name, paths=None, store=True, on_path_complete
 
     call = None
     if on_path_complete is not None:
-        solver = weakref.ref(self)
-        def call(path_index):
-            on_path_complete(Path(solver(), path_index))
+        def call(result, path_index):
+            lent = _LentResult(result)
+            try:
+                on_path_complete(Path(lent, path_index))
+            finally:
+                lent._take_back()
 
     if paths is not None and not callable(paths):
         paths = [int(i) for i in paths]
@@ -174,35 +180,59 @@ def _observe_paths(self, what, *, name, paths=None, store=True, on_path_complete
 def _stop_observing_paths(self, name):
     """Stop making the observer with this name on each path.
 
-    Observers it made in the last solve are no longer reachable through ``solver.paths``.
+    Observers it made in a solve that has finished stay with the result of that solve.
     """
     self._stop_observing_paths(name)
+
+
+class _LentResult:
+    """A solve's result, lent for the length of one call of an ``on_path_complete`` function.
+
+    The result of a solve that is running is still being filled in, and it is handed over to the
+    caller only when the solve returns.  A path given to the function reads it through this, which
+    stops answering when the function returns.
+    """
+
+    def __init__(self, result):
+        object.__setattr__(self, '_lent', result)
+
+    def _take_back(self):
+        object.__setattr__(self, '_lent', None)
+
+    def __getattr__(self, name):
+        result = object.__getattribute__(self, '_lent')
+        if result is None:
+            raise RuntimeError(
+                "this path belongs to a solve that was still running when it was given to your "
+                "on_path_complete function, which has returned: read what you need from the path "
+                "inside the function, or from the result the solve returns")
+        return getattr(result, name)
 
 
 class _Observers:
     """The observers that watched one attempt at one path, by the names they were asked for with."""
 
-    def __init__(self, solver, path_index, attempt=None):
-        object.__setattr__(self, '_where', (solver, path_index, attempt))
+    def __init__(self, result, path_index, attempt=None):
+        object.__setattr__(self, '_where', (result, path_index, attempt))
 
     def __getattr__(self, name):
-        solver, path_index, attempt = object.__getattribute__(self, '_where')
-        if name.startswith('__') or name not in solver._path_observer_names():
+        result, path_index, attempt = object.__getattribute__(self, '_where')
+        if name.startswith('__') or name not in result._path_observer_names():
             raise AttributeError(
                 "no observer named {!r} was asked for on each path; there are: {}".format(
-                    name, ', '.join(solver._path_observer_names()) or 'none'))
-        return solver._path_observer(path_index, name, attempt)
+                    name, ', '.join(result._path_observer_names()) or 'none'))
+        return result._path_observer(path_index, name, attempt)
 
     def __getitem__(self, name):
         return getattr(self, name)
 
     def __dir__(self):
-        solver, _, _ = object.__getattribute__(self, '_where')
-        return list(solver._path_observer_names())
+        result, _, _ = object.__getattribute__(self, '_where')
+        return list(result._path_observer_names())
 
     def __repr__(self):
-        solver, path_index, _ = object.__getattribute__(self, '_where')
-        return '<observers of path {}: {}>'.format(path_index, ', '.join(solver._path_observer_names()) or 'none')
+        result, path_index, _ = object.__getattribute__(self, '_where')
+        return '<observers of path {}: {}>'.format(path_index, ', '.join(result._path_observer_names()) or 'none')
 
 
 class Attempt:
@@ -212,17 +242,19 @@ class Attempt:
     Only the last attempt's solution and metadata are kept; every attempt's observers are.
     """
 
-    def __init__(self, solver, path_index, attempt):
+    def __init__(self, result, path_index, attempt):
         self.index = path_index
         self.attempt = attempt
-        self.observers = _Observers(solver, path_index, attempt)
+        self.observers = _Observers(result, path_index, attempt)
 
     def __repr__(self):
         return '<attempt {} at path {}>'.format(self.attempt, self.index)
 
 
 class Path:
-    """One path of the last solve: ``solver.paths[i]``.
+    """One path of a solve: ``result.paths[i]``.
+
+    A path reads the result of its solve, and keeps it alive.
 
     Attributes
     ----------
@@ -234,62 +266,79 @@ class Path:
         for it raises :class:`bertini.InvalidOperation`, which says why: the path was not selected,
         the observer was not stored, the path was not tracked, or the observer was released.
 
-    Its ``solution``, ``metadata``, ``attempts`` and ``was_tracked`` are described below.
+    Its ``solution``, ``endpoint``, ``metadata``, ``attempts`` and ``was_tracked`` are described below.
     """
 
-    def __init__(self, solver, path_index):
-        self._solver = solver
+    def __init__(self, result, path_index):
+        self._result = result
         self.index = path_index
-        self.observers = _Observers(solver, path_index)
+        self.observers = _Observers(result, path_index)
 
     @property
     def solution(self):
-        """The path's endpoint in your coordinates; empty if it reached none."""
-        return self._solver._path_solution(self.index, True)
+        """The solution this path ended at: the entry of ``result.solutions`` that has the path among
+        its ``paths``, or ``None`` if the path did not end at a finite solution (it went to infinity,
+        failed, was not run, or ended at a nonsolution).  A path of a multiple solution that is not its
+        representative ended at the representative's solution.  It is ``None`` while the solve is
+        still running."""
+        place = self._result.ended_at_solution(self.index)
+        if place is None:
+            return None
+        from bertini.records import Solution
+        representative = self._result.paths_ending_at_solution(place)[0]
+        run_id = self._result.records_run_id()
+        return Solution(self._result._path_solution(representative, True),
+                        provenance=({'run': run_id, 'index': representative} if run_id else None),
+                        index=place, result=self._result)
+
+    @property
+    def endpoint(self):
+        """The path's own endpoint in your coordinates, whatever it is; empty if it reached none."""
+        return self._result._path_solution(self.index, True)
 
     @property
     def metadata(self):
-        """The path's metadata, as in ``solver.path_metadata()``."""
-        return self._solver.path_metadata()[self.index]
+        """The path's metadata, as in ``result.path_metadata()``."""
+        return self._result.path_metadata()[self.index]
 
     @property
     def was_tracked(self):
-        """Whether the last solve tracked this path.  A path that was recalled from records, not
+        """Whether the solve tracked this path.  A path that was recalled from records, not
         asked for, or never started was not tracked, and nothing watched it."""
-        return self._solver._num_path_attempts(self.index) > 0
+        return self._result._num_path_attempts(self.index) > 0
 
     @property
     def attempts(self):
         """Every attempt at the path that has observers stored, oldest first."""
-        return [Attempt(self._solver, self.index, k)
-                for k in range(self._solver._num_path_attempts(self.index))]
+        return [Attempt(self._result, self.index, k)
+                for k in range(self._result._num_path_attempts(self.index))]
 
     def __repr__(self):
         return '<path {}>'.format(self.index)
 
 
 class Paths:
-    """The paths of the last solve, by index: ``solver.paths[i]``, ``for path in solver.paths``."""
+    """The paths of a solve, by index: ``result.paths[i]``, ``for path in result.paths``."""
 
-    def __init__(self, solver):
-        self._solver = solver
+    def __init__(self, result):
+        self._result = result
 
     def __len__(self):
-        return self._solver._num_paths()
+        return self._result._num_paths()
 
     def __getitem__(self, path_index):
         if isinstance(path_index, slice):
-            return [Path(self._solver, i) for i in range(*path_index.indices(len(self)))]
+            return [Path(self._result, i) for i in range(*path_index.indices(len(self)))]
         n = len(self)
         i = int(path_index)
         if i < 0:
             i += n
         if not 0 <= i < n:
-            raise IndexError('there is no path {}: the last solve had {}'.format(path_index, n))
-        return Path(self._solver, i)
+            raise IndexError('there is no path {}: the solve had {}'.format(path_index, n))
+        return Path(self._result, i)
 
     def __iter__(self):
-        return (Path(self._solver, i) for i in range(len(self)))
+        return (Path(self._result, i) for i in range(len(self)))
 
     def __repr__(self):
         return '<{} paths>'.format(len(self))

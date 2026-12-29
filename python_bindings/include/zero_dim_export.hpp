@@ -90,7 +90,7 @@ void ExposePathMetaData(std::string const& class_name){
                 "PathMetaData.solution_index was retired in bertini 5.0.  It always equaled "
                 "path_index, which is the position of the path's endpoint in all_solutions(); it "
                 "was never a position in solutions() or the other filtered lists.  Read "
-                "path_index, or use solver.paths[i].solution.");
+                "path_index, or use result.paths[i].solution.");
             boost::python::throw_error_already_set();
             return 0;
         },
@@ -289,7 +289,7 @@ void ExposePathMetaData(std::string const& class_name){
     .def_readwrite("multiplicity_representative",&MDT::multiplicity_representative,
         "For a multiplicity-m solution the solver returns m coincident endpoints; exactly one of "
         "them is the chosen representative (True) and the other m-1 are duplicates (False).  Use it "
-        "to collapse a multiple solution to a single row -- which is what ZeroDim.to_dataframe() does "
+        "to collapse a multiple solution to a single row -- which is what SolveResult.to_dataframe() does "
         "by default (merge_multiplicities=True).  Simple solutions and at-infinity/failed endpoints "
         "are each their own representative (True).")
     .def_readwrite("is_real",&MDT::is_real,
@@ -383,8 +383,9 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
     cl
     .def(ConfiguredVisitor<AlgoT>())
     .def(ObservableVisitor<AlgoT>())
-    .def("solve",
-        +[](AlgoT& self, boost::python::object comm) -> void {
+    .def("_solve",
+        +[](AlgoT& self, boost::python::object comm) -> boost::python::tuple {
+            using ResultT = algorithm::ZeroDimResult<typename AlgoT::BaseComplexT>;
             // The GIL must be HELD while touching Python objects (e.g. extracting the mpi4py
             // communicator), and RELEASED only around the actual C++ solve so the worker threads
             // run truly in parallel on stock CPython (no free-threaded build needed).  Python
@@ -395,28 +396,30 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
             // solve() secretly drive MPI_COMM_WORLD.  That breaks the common "MPI at an outer level,
             // independent local solves per rank" pattern (e.g. parameter_sweep across ranks).  MPI is
             // opt-in: you get it only by explicitly passing communicator=.
+            //
+            // What comes back is the result and whether Ctrl-C stopped the solve.  A stopped solve
+            // returns normally from C++, and the caller raises KeyboardInterrupt only once it has kept
+            // the result, so that it is not lost with the exception.
             if (comm.is_none()) {
                 // Ctrl-C during the solve stops it (see ScopedInterruptWatch) instead of being
                 // ignored until the solve finishes.  Read Fired() while the watch is still
                 // installed; on leaving the block the GIL comes back, the previous handler is
-                // restored, and the stop request is withdrawn -- then raise, with the solver
-                // left exactly as the stop found it, for the user to inspect.
+                // restored, and the stop request is withdrawn.
                 bool interrupted = false;
+                std::shared_ptr<ResultT> result;
                 {
                     bertini::python::ScopedInterruptWatch watch;
                     bertini::python::ScopedGILRelease unlock_gil;
-                    self.Solve();
+                    result = std::make_shared<ResultT>(self.Solve());
                     interrupted = bertini::python::ScopedInterruptWatch::Fired();
                 }
-                if (interrupted) {
-                    PyErr_SetNone(PyExc_KeyboardInterrupt);
-                    boost::python::throw_error_already_set();
-                }
+                return boost::python::make_tuple(result, interrupted);
             }
-            else {
-                // The mpi4py communicator's Fortran handle, an integer, with the GIL held; the group
-                // comes from bertini2_mpi, if this build has it, and otherwise this throws (#620).
-                int const handle = boost::python::extract<int>(comm.attr("py2f")());
+            // The mpi4py communicator's Fortran handle, an integer, with the GIL held; the group
+            // comes from bertini2_mpi, if this build has it, and otherwise this throws (#620).
+            int const handle = boost::python::extract<int>(comm.attr("py2f")());
+            std::shared_ptr<ResultT> result;
+            {
                 // The GIL goes before the first MPI call and comes back after the last: duplicating
                 // the communicator and freeing the duplicate (the group's destructor, which runs
                 // first, being declared after) are collectives, and a rank waiting in one for a rank
@@ -425,14 +428,23 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
                 // test timeout into a CI job's hour.
                 bertini::python::ScopedGILRelease unlock_gil;
                 auto const group = bertini::parallel::GroupFromFortranHandle(handle);
-                self.RunParallel(*group);
+                result = std::make_shared<ResultT>(self.RunParallel(*group));
             }
+            return boost::python::make_tuple(result, false);
         },
-        (boost::python::arg("communicator") = boost::python::object()),
-        "Run the zero-dim algorithm. Pass an mpi4py communicator for parallel execution.  A numerical "
-        "error on one path ends that path, as SuccessCode.NumericalError; any other error, such as an "
-        "exception raised by an observer, stops the solve and is raised from here on any number of "
-        "threads, with the paths that finished kept in the solver.")
+        (boost::python::arg("self"), boost::python::arg("communicator")),
+        "What solve is built on, which returns a SolveResult; use that.  Returns the pair (result, "
+        "was_interrupted).")
+    .def("_has_partial_result",
+        +[](AlgoT const& self){ return self.HasPartialResult(); },
+        (boost::python::arg("self")),
+        "Whether an error ended the last solve and what its paths had computed is kept.")
+    .def("_partial_result",
+        +[](AlgoT const& self) {
+            return std::make_shared<algorithm::ZeroDimResult<typename AlgoT::BaseComplexT>>(self.PartialResult());
+        },
+        (boost::python::arg("self")),
+        "A copy of what the paths that finished computed, when an error ended the last solve.")
     .def("record_to",
         +[](AlgoT& self, std::string const& directory){
             self.RecordTo(bertini::records::OutputDirectory::Shared(directory));
@@ -454,11 +466,6 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
         },
         (boost::python::arg("self")),
         "The attached output directory's path, or None when not recording.")
-    .def("records_run_id",
-        +[](AlgoT const& self){ return self.RecordsRunId(); },
-        (boost::python::arg("self")),
-        "This solve's run id in the records (empty until a recording solve() runs).  "
-        "Points are referenced as {run, index} pairs; this is the run half.")
     .def("settings_digest",
         +[](AlgoT const& self){ return self.SettingsDigestHex(); },
         (boost::python::arg("self")),
@@ -481,23 +488,6 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
         "How many paths this solve has to answer -- the start system's start point count.  "
         "Known once a solve has begun its setup, which is before the first path event, and 0 "
         "before that.")
-    .def("num_paths_recalled",
-        +[](AlgoT const& self){ return self.NumPathsRecalled(); },
-        (boost::python::arg("self")),
-        "How many paths the last solve() recalled from the records instead of computing "
-        "(0 on a fresh solve; num_paths on a full memo hit).")
-    .def("was_stopped_early",
-        +[](AlgoT const& self){ return self.WasStoppedEarly(); },
-        (boost::python::arg("self")),
-        "Was the last solve() stopped before it finished -- by Ctrl-C, or by request_stop()?  "
-        "If so the results are a PARTIAL set: paths in flight were abandoned and read "
-        "SuccessCode.ExternallyTerminated, paths not yet begun still read NeverStarted, and "
-        "every count derived from them describes only what was tracked.  Re-running the same "
-        "solve recalls the finished paths and tracks only the rest, if the solve was recorded.")
-    .def("num_paths_never_started",
-        +[](AlgoT const& self){ return self.NumPathsNeverStarted(); },
-        (boost::python::arg("self")),
-        "How many paths the last solve() never began, because it was stopped first.")
     .def("set_recorded_start_provenance",
         +[](AlgoT& self, std::string const& refs_json, std::string const& start_identity){
             auto const parsed = boost::json::parse(refs_json).as_array();
@@ -541,9 +531,17 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
             if (!on_path_complete.is_none())
             {
                 auto const call = HeldPythonObject(on_path_complete);
-                options.on_path_complete = [call](typename AlgoT::PathView const& path)
+                // The function is given the result the path belongs to -- the one still being filled
+                // in, which only lives for this call -- and the path's index.
+                options.on_path_complete = [call](typename AlgoT::ResultT::PathView const& path)
                 {
-                    WithPython([&]() -> int { (*call)(static_cast<std::size_t>(path.Index())); return 0; });
+                    WithPython([&]() -> int
+                    {
+                        typename boost::python::reference_existing_object::apply<typename AlgoT::ResultT const&>::type to_python;
+                        boost::python::object const result{boost::python::handle<>(to_python(path.Result()))};
+                        (*call)(result, static_cast<std::size_t>(path.Index()));
+                        return 0;
+                    });
                 };
             }
 
@@ -587,180 +585,12 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
         "What observe_paths is built on; use that.")
     .def("_stop_observing_paths", &AlgoT::StopObservingPaths, (boost::python::arg("self"), boost::python::arg("name")),
         "What stop_observing_paths is built on; use that.")
-    .def("_path_observer_names",
-        +[](AlgoT const& self) -> boost::python::list
-        {
-            boost::python::list names;
-            for (auto const& request : self.PathObserverRequests())
-                names.append(request.name);
-            return names;
-        },
-        "The names of the observers asked for on each path, in the order asked.")
-    .def("_path_observer",
-        +[](AlgoT const& self, std::size_t path_index, std::string const& name, boost::python::object attempt) -> boost::python::object
-        {
-            auto path = self.Path(path_index);
-            if (!attempt.is_none())
-                path = path.Attempt(boost::python::extract<std::size_t>(attempt));
-            return bertini::python::PythonObjectOfObserver(path.Get(name));
-        },
-        (boost::python::arg("self"), boost::python::arg("path_index"), boost::python::arg("name"), boost::python::arg("attempt") = boost::python::object()),
-        "The observer with this name that watched this path; what solver.paths[i].observers is built on.")
-    .def("_num_path_attempts",
-        +[](AlgoT const& self, std::size_t path_index) -> std::size_t { return self.Path(path_index).NumAttempts(); },
-        (boost::python::arg("self"), boost::python::arg("path_index")),
-        "How many attempts at this path have observers stored.")
-    .def("_num_paths",
-        +[](AlgoT const& self) -> std::size_t { return self.PathMetadata().size(); },
-        "How many paths the last solve had.")
-    .def("_path_solution",
-        +[](AlgoT const& self, std::size_t path_index, bool user_coords)
-        {
-            auto const path = self.Path(path_index);
-            return user_coords ? path.SolutionUserCoords() : path.SolutionInternalCoords();
-        },
-        (boost::python::arg("self"), boost::python::arg("path_index"), boost::python::arg("user_coords") = true),
-        "One path's endpoint; empty if it reached none.")
     .def("get_tracker", GetTrackerMutable(), return_internal_reference<>(), "get a mutable reference to the Tracker being used")
     .def("get_endgame", GetEndgameMutable(), return_internal_reference<>(), "get a mutable reference to the Endgame being used")
-    .def("all_solutions",
-        +[](AlgoT const& self, bool user_coords) -> decltype(self.SolutionsInternalCoords()) {
-            return user_coords ? self.SolutionsUserCoords() : self.SolutionsInternalCoords();
-        },
-        (boost::python::arg("self"), boost::python::arg("user_coords") = true),
-        return_internal_reference<>(),
-        "get ALL the computed solutions, one per tracked path (finite, at-infinity, and failed alike).  by default they are in the coordinates of YOUR variables (dehomogenized, depatched).  pass user_coords=False to decline, getting the solver's internal coordinates instead: homogenized, lying on the target system's patch -- the representation to use for continuing work.  the container is computed at most once per solve; repeated calls and indexing do not recompute it.  for the filtered view see solutions(); for the at-infinity ones see infinite_solutions.")
-    .def("solutions",
-        +[](AlgoT const& self, bool singular, bool real, bool nonreal, bool nonsingular,
-            bool infinite, bool nonsolution, bool user_coords, bool merge_multiplicities){
-            boost::python::list out;
-            // Each category flag toggles inclusion of one kind of endpoint.  A genuine finite
-            // solution is returned iff its singular-class AND its real-class are both enabled; the
-            // at-infinity and nonsolution endpoints are opt-in.  Default = every finite genuine
-            // solution (real + complex, simple + multiple), no at-infinity, no nonsolutions.
-            auto pred = [=](auto const& m) -> bool {
-                if (m.is_nonsolution) return nonsolution;   // finite, but not a solution of the target
-                if (!m.is_finite)     return infinite;      // at infinity (or a failed path's placeholder)
-                bool sing_ok = m.is_singular ? singular : nonsingular;
-                bool real_ok = m.is_real    ? real     : nonreal;
-                return sing_ok && real_ok;
-            };
-            for (auto const& p : self.SolutionsWhere(pred, user_coords, merge_multiplicities)) out.append(p);
-            return out;
-        },
-        (boost::python::arg("self"),
-         boost::python::arg("singular") = true, boost::python::arg("real") = true,
-         boost::python::arg("nonreal") = true, boost::python::arg("nonsingular") = true,
-         boost::python::arg("infinite") = false, boost::python::arg("nonsolution") = false,
-         boost::python::arg("user_coords") = true, boost::python::arg("merge_multiplicities") = true),
-        "the solutions, filtered by category (returns points, not metadata).  By DEFAULT every finite "
-        "genuine solution -- real and complex, simple and multiple -- and nothing else.  Each keyword "
-        "toggles a category: singular / nonsingular select by conditioning, real / nonreal by realness "
-        "(a finite solution is returned only if BOTH its conditioning class and its realness class are "
-        "enabled), infinite=True also returns the at-infinity endpoints, and nonsolution=True also "
-        "returns the nonsolutions.  E.g. solutions(real=False) -> complex finite solutions only; "
-        "solutions(singular=False) -> nonsingular finite solutions; solutions(infinite=True) adds the "
-        "divergent paths.  merge_multiplicities=True (the DEFAULT) collapses a multiplicity-m solution "
-        "to its single representative (pass False to get all m coincident copies).  user_coords=False "
-        "gives the solver's internal coordinates.  See also real_solutions / nonsingular_solutions / "
-        "singular_solutions / infinite_solutions / nonsolutions for the common single-category views, "
-        "and all_solutions for the raw per-path list.")
-    .def("finite_solutions",
-        +[](AlgoT const& self, bool user_coords, bool merge_multiplicities){
-            boost::python::list out;
-            for (auto const& p : self.FiniteSolutions(user_coords, merge_multiplicities)) out.append(p);
-            return out;
-        },
-        (boost::python::arg("self"), boost::python::arg("user_coords") = true, boost::python::arg("merge_multiplicities") = true),
-        "the FINITE solutions: successful endpoints the solver calls finite (is_finite applies endpoint_finite_threshold).  includes singular, nonsingular, and real solutions alike.  merge_multiplicities=True (default) collapses each multiple solution to one representative.  user coordinates by default; user_coords=False for internal coordinates.")
-    .def("real_solutions",
-        +[](AlgoT const& self, bool user_coords, bool merge_multiplicities){
-            boost::python::list out;
-            for (auto const& p : self.RealSolutions(user_coords, merge_multiplicities)) out.append(p);
-            return out;
-        },
-        (boost::python::arg("self"), boost::python::arg("user_coords") = true, boost::python::arg("merge_multiplicities") = true),
-        "the REAL finite solutions (is_real applies the configured tolerance).  merge_multiplicities=True (default) collapses each multiple solution to one representative.")
-    .def("nonsingular_solutions",
-        +[](AlgoT const& self, bool user_coords, bool merge_multiplicities){
-            boost::python::list out;
-            for (auto const& p : self.NonsingularSolutions(user_coords, merge_multiplicities)) out.append(p);
-            return out;
-        },
-        (boost::python::arg("self"), boost::python::arg("user_coords") = true, boost::python::arg("merge_multiplicities") = true),
-        "the NONSINGULAR finite solutions (simple, well-conditioned roots).  (Nonsingular solutions are simple, so merge_multiplicities is a no-op; kept for a uniform signature.)")
-    .def("singular_solutions",
-        +[](AlgoT const& self, bool user_coords, bool merge_multiplicities){
-            boost::python::list out;
-            for (auto const& p : self.SingularSolutions(user_coords, merge_multiplicities)) out.append(p);
-            return out;
-        },
-        (boost::python::arg("self"), boost::python::arg("user_coords") = true, boost::python::arg("merge_multiplicities") = true),
-        "the SINGULAR finite solutions (multiple or ill-conditioned roots).  merge_multiplicities=True (default) collapses each multiple solution to one representative.")
-    .def("nonsolutions",
-        +[](AlgoT const& self, bool user_coords){
-            boost::python::list out;
-            for (auto const& p : self.Nonsolutions(user_coords)) out.append(p);
-            return out;
-        },
-        (boost::python::arg("self"), boost::python::arg("user_coords") = true),
-        "the NONSOLUTIONS: finite, successful endpoints that are NOT solutions of the target system "
-        "-- the extraneous nonsolutions a squared-up over-determined system introduces (empty otherwise).  "
-        "Excluded from finite_solutions/real/singular; a regeneration cascade reads these to discard them.")
-    .def("infinite_solutions",
-        +[](AlgoT const& self, bool user_coords){
-            boost::python::list out;
-            for (auto const& p : self.InfiniteSolutions(user_coords)) out.append(p);
-            return out;
-        },
-        (boost::python::arg("self"), boost::python::arg("user_coords") = true),
-        "the solutions AT INFINITY: endpoints not classified finite (is_finite is False).  these are the paths the endgame resolved as diverging -- its GoingToInfinity / SecurityMaxNormReached verdict, or a successful endpoint whose dehomogenized infinity norm exceeds endpoint_finite_threshold.  the complement of finite_solutions within all_solutions.  NOTE a path that FAILED before the endgame also has is_finite False (its point is not a real solution at infinity); inspect path_metadata()/report() to tell a true divergence from a tracking failure.")
     .def("target_system",
         +[](AlgoT& self) -> decltype(self.TargetSystem()) { return self.TargetSystem(); },
         return_internal_reference<>(),
         "get the prepared target system: the homogenized, auto-patched clone of the system you supplied.  its patch is the one internal-coordinate solutions lie on; use its dehomogenize_point/homogenize_point/variable_ordering to move between representations.")
-    .def("path_metadata", &AlgoT::PathMetadata, return_internal_reference<>(),
-        "The metadata of every path of the last solve, one entry per path in path order: where the "
-        "path got to, how its endgame ended, and what is known about its endpoint.  Entry i is "
-        "solver.paths[i].metadata, and its endpoint is all_solutions()[i].  Its fields are listed in "
-        "bertini.nag_algorithm.PATH_METADATA_FIELDS.")
-    .def("metadata_for",
-        // point taken BY VALUE (a copy from numpy) -- no writable Eigen::Ref, so the ADR-0001
-        // adjacent-scalar hazard does not apply.  tol defaults to a sentinel (<= 0): when the caller
-        // omits it, use the solver's own point-match tolerance (final_tolerance) so metadata_for(pt)
-        // Just Works on a point taken from the solver's own solution lists (the common case, issue's
-        // motivation).  Matching is against the multiplicity REPRESENTATIVES by default, so a fed-back
-        // solution point resolves to its representative and can never be reported ambiguous.
-        +[](AlgoT const& self,
-            Vec<typename AlgoT::BaseComplexT> point,
-            NumErrorT tol, bool coincident, bool user_coords, bool representatives_only) -> boost::python::object {
-            if (tol <= 0.0)
-                tol = self.DefaultPointMatchTolerance();
-            if (coincident) {
-                boost::python::list out;
-                for (auto const& m : self.CoincidentMetadataForPoint(point, tol, user_coords)) out.append(m);
-                return out;
-            }
-            return boost::python::object(self.MetadataForPoint(point, tol, user_coords, representatives_only));
-        },
-        (boost::python::arg("self"), boost::python::arg("point"), boost::python::arg("tol") = -1.0,
-         boost::python::arg("coincident") = false, boost::python::arg("user_coords") = true,
-         boost::python::arg("representatives_only") = true),
-        "the PathMetaData for the solution matching `point` (issue #302).  Matches by the infinity-norm "
-        "tolerance `tol` (see is_distinct_up_to) against the multiplicity REPRESENTATIVES -- one candidate per "
-        "distinct solution.  tol is OPTIONAL: omit it (or pass a non-positive value) to use "
-        "default_point_match_tolerance() (the solver's final_tolerance).  Because representatives are at least "
-        "the same-point tolerance apart and the default window is smaller, a `pt` taken straight from "
-        "solutions() / real_solutions() / etc. (which return representatives) matches its own representative "
-        "back and is NEVER reported ambiguous -- feed a solver result straight back in and it Just Works.  The "
-        "return type NEVER depends on the point's multiplicity: by default returns exactly ONE record -- the "
-        "multiplicity-cluster representative (it carries .multiplicity, so you still learn m).  coincident=True "
-        "instead ALWAYS returns a LIST of every coincident copy's record (their per-path condition number / "
-        "residual / precision), length 1 for a simple root.  representatives_only=False matches against EVERY "
-        "endpoint including non-representative multiplicity copies -- a debugging view, rarely what you want.  "
-        "Raises if no solution matches within tol, or (only for a deliberately coarse tol) if the point matches "
-        "more than one distinct cluster.  `point` is in user coordinates unless user_coords=False.  Accepts any "
-        "numpy array of the solver's complex type -- which is exactly what the solution lists return.")
     .def("default_point_match_tolerance", &AlgoT::DefaultPointMatchTolerance,
         "the default infinity-norm tolerance metadata_for() uses when you omit `tol`: the solver's "
         "final_tolerance (the accuracy each endpoint is computed to).  Since metadata_for matches against "
@@ -770,9 +600,6 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
         "the same-point (clustering) tolerance, final_tolerance * same_point_tolerance_multiplier: the looser "
         "tolerance the solver uses to decide two endpoints are the SAME solution and cluster them into one "
         "multiplicity (and that metadata_for(coincident=True) uses to gather a cluster's copies).")
-    .def("endgame_boundary_solutions", &AlgoT::EndgameBoundarySolutions, return_internal_reference<>(), "get the solutions (per-path point data) at the endgame boundary, where regular tracking switches to the endgame")
-    .def("endgame_boundary_metadata", &AlgoT::EndgameBoundaryMetadata, return_internal_reference<>(), "get the MidpathCheckReport from the path-crossing check at the endgame boundary: how many crossings were detected, which paths, how many re-track attempts were made, and whether the check ultimately passed")
-    .def("report", &AlgoT::Report, "a concise end-of-solve diagnostic summary (a SolveReport): how every path ended up -- finite solutions, diverged, or FAILED (by named reason) -- plus singular/real counts, max condition number, the path-crossing outcome, and all_paths_resolved.  print(solver.report()) for a human-readable summary; a count alone can hide a path the tracker silently lost.")
     .def("to_classic_input",
         +[](AlgoT const& self, System const& sys) -> std::string {
             using namespace bertini::tracking;
@@ -818,6 +645,233 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
         "patches its internal copy.  Use this to re-run the exact same problem with the exact same knobs "
         "in Bertini 1 for cross-validation (the random start system aside).  For sweeping settings without "
         "a solver, see ``system.to_classic_input(**kwargs)``.")
+    ;
+}
+
+
+// What a zero-dimensional solve computed, bound for the Python layer to wrap.  The classes are an
+// implementation detail, so their names begin with an underscore: bertini.records.SolveResult is
+// what a person holds, and it forwards to these.  The part that does not depend on the number type
+// is bound once, on AnyZeroDimResult; the typed accessors on each ZeroDimResult<ComplexT>.
+void ExportZeroDimResultBases();
+
+template<typename ComplexT>
+void ExposeZeroDimResult(std::string const& class_name)
+{
+    using ResultT = algorithm::ZeroDimResult<ComplexT>;
+    class_<ResultT, std::shared_ptr<ResultT>, bases<algorithm::AnyZeroDimResult>>(class_name.c_str(), no_init)
+    .def("all_solutions",
+        +[](ResultT const& self, bool user_coords) -> decltype(self.SolutionsInternalCoords()) {
+            return user_coords ? self.SolutionsUserCoords() : self.SolutionsInternalCoords();
+        },
+        (boost::python::arg("self"), boost::python::arg("user_coords") = true),
+        return_internal_reference<>(),
+        "get ALL the computed solutions, one per tracked path (finite, at-infinity, and failed alike).  by default they are in the coordinates of YOUR variables (dehomogenized, depatched).  pass user_coords=False to decline, getting the solver's internal coordinates instead: homogenized, lying on the target system's patch -- the representation to use for continuing work.  the container is computed at most once; repeated calls and indexing do not recompute it.  for the filtered view see solutions(); for the at-infinity ones see infinite_solutions.")
+    .def("solutions",
+        +[](ResultT const& self, bool singular, bool real, bool nonreal, bool nonsingular,
+            bool infinite, bool nonsolution, bool user_coords, bool merge_multiplicities){
+            boost::python::list out;
+            // Each category flag toggles inclusion of one kind of endpoint.  A genuine finite
+            // solution is returned iff its singular-class AND its real-class are both enabled; the
+            // at-infinity and nonsolution endpoints are opt-in.  Default = every finite genuine
+            // solution (real + complex, simple + multiple), no at-infinity, no nonsolutions.
+            auto pred = [=](auto const& m) -> bool {
+                if (m.is_nonsolution) return nonsolution;   // finite, but not a solution of the target
+                if (!m.is_finite)     return infinite;      // at infinity (or a failed path's placeholder)
+                bool sing_ok = m.is_singular ? singular : nonsingular;
+                bool real_ok = m.is_real    ? real     : nonreal;
+                return sing_ok && real_ok;
+            };
+            for (auto const& p : self.SolutionsWhere(pred, user_coords, merge_multiplicities)) out.append(p);
+            return out;
+        },
+        (boost::python::arg("self"),
+         boost::python::arg("singular") = true, boost::python::arg("real") = true,
+         boost::python::arg("nonreal") = true, boost::python::arg("nonsingular") = true,
+         boost::python::arg("infinite") = false, boost::python::arg("nonsolution") = false,
+         boost::python::arg("user_coords") = true, boost::python::arg("merge_multiplicities") = true),
+        "the solutions, filtered by category (returns points, not metadata).  By DEFAULT every finite "
+        "genuine solution -- real and complex, simple and multiple -- and nothing else.  Each keyword "
+        "toggles a category: singular / nonsingular select by conditioning, real / nonreal by realness "
+        "(a finite solution is returned only if BOTH its conditioning class and its realness class are "
+        "enabled), infinite=True also returns the at-infinity endpoints, and nonsolution=True also "
+        "returns the nonsolutions.  E.g. solutions(real=False) -> complex finite solutions only; "
+        "solutions(singular=False) -> nonsingular finite solutions; solutions(infinite=True) adds the "
+        "divergent paths.  merge_multiplicities=True (the DEFAULT) collapses a multiplicity-m solution "
+        "to its single representative (pass False to get all m coincident copies).  user_coords=False "
+        "gives the solver's internal coordinates.  See also real_solutions / nonsingular_solutions / "
+        "singular_solutions / infinite_solutions / nonsolutions for the common single-category views, "
+        "and all_solutions for the raw per-path list.")
+    .def("finite_solutions",
+        +[](ResultT const& self, bool user_coords, bool merge_multiplicities){
+            boost::python::list out;
+            for (auto const& p : self.FiniteSolutions(user_coords, merge_multiplicities)) out.append(p);
+            return out;
+        },
+        (boost::python::arg("self"), boost::python::arg("user_coords") = true, boost::python::arg("merge_multiplicities") = true),
+        "the FINITE solutions: successful endpoints the solver calls finite (is_finite applies endpoint_finite_threshold).  includes singular, nonsingular, and real solutions alike.  merge_multiplicities=True (default) collapses each multiple solution to one representative.  user coordinates by default; user_coords=False for internal coordinates.")
+    .def("real_solutions",
+        +[](ResultT const& self, bool user_coords, bool merge_multiplicities){
+            boost::python::list out;
+            for (auto const& p : self.RealSolutions(user_coords, merge_multiplicities)) out.append(p);
+            return out;
+        },
+        (boost::python::arg("self"), boost::python::arg("user_coords") = true, boost::python::arg("merge_multiplicities") = true),
+        "the REAL finite solutions (is_real applies the configured tolerance).  merge_multiplicities=True (default) collapses each multiple solution to one representative.")
+    .def("nonsingular_solutions",
+        +[](ResultT const& self, bool user_coords, bool merge_multiplicities){
+            boost::python::list out;
+            for (auto const& p : self.NonsingularSolutions(user_coords, merge_multiplicities)) out.append(p);
+            return out;
+        },
+        (boost::python::arg("self"), boost::python::arg("user_coords") = true, boost::python::arg("merge_multiplicities") = true),
+        "the NONSINGULAR finite solutions (simple, well-conditioned roots).  (Nonsingular solutions are simple, so merge_multiplicities is a no-op; kept for a uniform signature.)")
+    .def("singular_solutions",
+        +[](ResultT const& self, bool user_coords, bool merge_multiplicities){
+            boost::python::list out;
+            for (auto const& p : self.SingularSolutions(user_coords, merge_multiplicities)) out.append(p);
+            return out;
+        },
+        (boost::python::arg("self"), boost::python::arg("user_coords") = true, boost::python::arg("merge_multiplicities") = true),
+        "the SINGULAR finite solutions (multiple or ill-conditioned roots).  merge_multiplicities=True (default) collapses each multiple solution to one representative.")
+    .def("nonsolutions",
+        +[](ResultT const& self, bool user_coords){
+            boost::python::list out;
+            for (auto const& p : self.Nonsolutions(user_coords)) out.append(p);
+            return out;
+        },
+        (boost::python::arg("self"), boost::python::arg("user_coords") = true),
+        "the NONSOLUTIONS: finite, successful endpoints that are NOT solutions of the target system "
+        "-- the extraneous nonsolutions a squared-up over-determined system introduces (empty otherwise).  "
+        "Excluded from finite_solutions/real/singular; a regeneration cascade reads these to discard them.")
+    .def("infinite_solutions",
+        +[](ResultT const& self, bool user_coords){
+            boost::python::list out;
+            for (auto const& p : self.InfiniteSolutions(user_coords)) out.append(p);
+            return out;
+        },
+        (boost::python::arg("self"), boost::python::arg("user_coords") = true),
+        "the solutions AT INFINITY: endpoints not classified finite (is_finite is False).  these are the paths the endgame resolved as diverging -- its GoingToInfinity / SecurityMaxNormReached verdict, or a successful endpoint whose dehomogenized infinity norm exceeds endpoint_finite_threshold.  the complement of finite_solutions within all_solutions.  NOTE a path that FAILED before the endgame also has is_finite False (its point is not a real solution at infinity); inspect path_metadata()/report() to tell a true divergence from a tracking failure.")
+    .def("target_system",
+        +[](ResultT const& self) -> System const& { return self.TargetSystem(); },
+        return_internal_reference<>(),
+        "get the prepared target system the paths ended on: the homogenized, auto-patched clone of the system you supplied.  its patch is the one internal-coordinate solutions lie on; use its dehomogenize_point/homogenize_point/variable_ordering to move between representations.")
+    .def("path_metadata", &ResultT::PathMetadata, return_internal_reference<>(),
+        "The metadata of every path of the solve, one entry per path in path order: where the "
+        "path got to, how its endgame ended, and what is known about its endpoint.  Entry i is "
+        "paths[i].metadata, and its endpoint is all_solutions()[i].  Its fields are listed in "
+        "bertini.nag_algorithm.PATH_METADATA_FIELDS.")
+    .def("metadata_for",
+        // point taken BY VALUE (a copy from numpy) -- no writable Eigen::Ref, so the ADR-0001
+        // adjacent-scalar hazard does not apply.  tol defaults to a sentinel (<= 0): when the caller
+        // omits it, use the result's own point-match tolerance (final_tolerance) so metadata_for(pt)
+        // Just Works on a point taken from the result's own solution lists (the common case, issue's
+        // motivation).  Matching is against the multiplicity REPRESENTATIVES by default, so a fed-back
+        // solution point resolves to its representative and can never be reported ambiguous.
+        +[](ResultT const& self,
+            Vec<ComplexT> point,
+            NumErrorT tol, bool coincident, bool user_coords, bool representatives_only) -> boost::python::object {
+            if (tol <= 0.0)
+                tol = self.DefaultPointMatchTolerance();
+            if (coincident) {
+                boost::python::list out;
+                for (auto const& m : self.CoincidentMetadataForPoint(point, tol, user_coords)) out.append(m);
+                return out;
+            }
+            return boost::python::object(self.MetadataForPoint(point, tol, user_coords, representatives_only));
+        },
+        (boost::python::arg("self"), boost::python::arg("point"), boost::python::arg("tol") = -1.0,
+         boost::python::arg("coincident") = false, boost::python::arg("user_coords") = true,
+         boost::python::arg("representatives_only") = true),
+        "the PathMetaData for the solution matching `point` (issue #302).  Matches by the infinity-norm "
+        "tolerance `tol` (see is_distinct_up_to) against the multiplicity REPRESENTATIVES -- one candidate per "
+        "distinct solution.  tol is OPTIONAL: omit it (or pass a non-positive value) to use "
+        "default_point_match_tolerance() (the solver's final_tolerance).  Because representatives are at least "
+        "the same-point tolerance apart and the default window is smaller, a `pt` taken straight from "
+        "solutions() / real_solutions() / etc. (which return representatives) matches its own representative "
+        "back and is NEVER reported ambiguous -- feed a result straight back in and it Just Works.  The "
+        "return type NEVER depends on the point's multiplicity: by default returns exactly ONE record -- the "
+        "multiplicity-cluster representative (it carries .multiplicity, so you still learn m).  coincident=True "
+        "instead ALWAYS returns a LIST of every coincident copy's record (their per-path condition number / "
+        "residual / precision), length 1 for a simple root.  representatives_only=False matches against EVERY "
+        "endpoint including non-representative multiplicity copies -- a debugging view, rarely what you want.  "
+        "Raises if no solution matches within tol, or (only for a deliberately coarse tol) if the point matches "
+        "more than one distinct cluster.  `point` is in user coordinates unless user_coords=False.  Accepts any "
+        "numpy array of the solver's complex type -- which is exactly what the solution lists return.")
+    .def("default_point_match_tolerance", &ResultT::DefaultPointMatchTolerance,
+        "the default infinity-norm tolerance metadata_for() uses when you omit `tol`: the solver's "
+        "final_tolerance (the accuracy each endpoint is computed to).  Since metadata_for matches against "
+        "representatives -- which are at least the same-point clustering tolerance apart -- this tight default "
+        "still resolves a fed-back solution to itself while making an ambiguous match structurally impossible.")
+    .def("same_point_tolerance", &ResultT::SamePointTolerance,
+        "the same-point (clustering) tolerance, final_tolerance * same_point_tolerance_multiplier: the looser "
+        "tolerance the solver used to decide two endpoints are the SAME solution and cluster them into one "
+        "multiplicity (and that metadata_for(coincident=True) uses to gather a cluster's copies).")
+    .def("endgame_boundary_solutions", &ResultT::EndgameBoundarySolutions, return_internal_reference<>(),
+        "get the solutions (per-path point data) at the endgame boundary, where regular tracking switches to the endgame")
+    .def("ended_at_solution",
+        +[](ResultT const& self, std::size_t path_index) -> boost::python::object {
+            auto const place = self.EndedAtSolution(path_index);
+            return place ? boost::python::object(*place) : boost::python::object();
+        },
+        (boost::python::arg("self"), boost::python::arg("path_index")),
+        "The place, among the distinct finite solutions finite_solutions() lists, of the solution this path "
+        "ended at; None if the path did not end at a finite solution.  A path of a multiple solution that is "
+        "not its representative ended at the representative's solution.")
+    .def("paths_ending_at_solution",
+        +[](ResultT const& self, std::size_t solution_index) -> boost::python::list {
+            boost::python::list out;
+            for (auto const path_index : self.PathsEndingAtSolution(solution_index))
+                out.append(path_index);
+            return out;
+        },
+        (boost::python::arg("self"), boost::python::arg("solution_index")),
+        "The indices of the paths that ended at the solution with this place in finite_solutions(): the "
+        "representative of its multiplicity cluster first, then the others in path order.")
+    .def("representative_paths",
+        +[](ResultT const& self) -> boost::python::list {
+            boost::python::list out;
+            for (auto const path_index : self.RepresentativePathsOfFiniteSolutions())
+                out.append(path_index);
+            return out;
+        },
+        (boost::python::arg("self")),
+        "The index of the path that stands for each of the distinct finite solutions finite_solutions() "
+        "lists, in that order: the representative of its multiplicity cluster.")
+    .def("_path_observer_names",
+        +[](ResultT const& self) -> boost::python::list
+        {
+            boost::python::list names;
+            for (auto const& request : self.PathObserverRequests())
+                names.append(request.name);
+            return names;
+        },
+        "The names of the observers asked for on each path, in the order asked.")
+    .def("_path_observer",
+        +[](ResultT const& self, std::size_t path_index, std::string const& name, boost::python::object attempt) -> boost::python::object
+        {
+            auto path = self.Path(path_index);
+            if (!attempt.is_none())
+                path = path.Attempt(boost::python::extract<std::size_t>(attempt));
+            return bertini::python::PythonObjectOfObserver(path.Get(name));
+        },
+        (boost::python::arg("self"), boost::python::arg("path_index"), boost::python::arg("name"), boost::python::arg("attempt") = boost::python::object()),
+        "The observer with this name that watched this path; what paths[i].observers is built on.")
+    .def("_num_path_attempts",
+        +[](ResultT const& self, std::size_t path_index) -> std::size_t { return self.Path(path_index).NumAttempts(); },
+        (boost::python::arg("self"), boost::python::arg("path_index")),
+        "How many attempts at this path have observers stored.")
+    .def("_num_paths",
+        +[](ResultT const& self) -> std::size_t { return self.PathMetadata().size(); },
+        "How many paths the solve had.")
+    .def("_path_solution",
+        +[](ResultT const& self, std::size_t path_index, bool user_coords)
+        {
+            auto const path = self.Path(path_index);
+            return user_coords ? path.SolutionUserCoords() : path.SolutionInternalCoords();
+        },
+        (boost::python::arg("self"), boost::python::arg("path_index"), boost::python::arg("user_coords") = true),
+        "One path's endpoint; empty if it reached none.")
     ;
 }
 

@@ -1078,6 +1078,9 @@ public:
         /// \brief The path's index: the position of its start point.
         std::size_t Index() const { return index_; }
 
+        /// \brief The result this is a view of.
+        ZeroDimResult const& Result() const { return *result_; }
+
         /// \brief The path's metadata.  Only the last attempt's is kept.
         /// \throws InvalidOperation for an earlier attempt.
         PathMetaDataT const& Metadata() const
@@ -1184,7 +1187,113 @@ public:
         return PathView(*this, index);
     }
 
+    /**
+    \brief The system the paths of this solve ended on: the homogenized, patched system the endpoints
+    in SolutionsInternalCoords lie on.
+    */
+    System const& TargetSystem() const { return system_; }
+
+    /// \brief The requests for observers on each path, as they were when the solve began, in the order they were made.
+    std::vector<PathObserverRequest> const& PathObserverRequests() const { return path_observer_requests_; }
+
+    /**
+    \brief The place, among the distinct finite solutions, of the solution that a path ended at.
+
+    The distinct finite solutions are the ones FiniteSolutions(true, true) lists: the paths that are
+    successful, finite and not nonsolutions, one for each multiplicity cluster, in path order.  A path
+    of a multiplicity cluster that is not its representative ended at the representative's solution.
+    Finding the place reads every path's metadata.
+
+    \param path_index The index of the path.
+    \return The index into FiniteSolutions(true, true); empty if the path did not end at a finite solution.
+    \throws InvalidArgument if there is no path with that index.
+    */
+    std::optional<std::size_t> EndedAtSolution(std::size_t path_index) const
+    {
+        if (path_index >= path_metadata_.size())
+            throw InvalidArgument("there is no path " + std::to_string(path_index) + ": this solve had "
+                                  + std::to_string(path_metadata_.size()));
+        if (!EndsAtFiniteSolution(path_index))
+            return std::nullopt;
+
+        auto const representative = ClusterRepresentativeOf(path_index);
+        if (!representative || !EndsAtFiniteSolution(*representative))
+            return std::nullopt;
+
+        std::size_t place = 0;
+        for (std::size_t ii = 0; ii < *representative; ++ii)
+            if (IsDistinctFiniteSolution(ii))
+                ++place;
+        return place;
+    }
+
+    /**
+    \brief The path that stands for each of the distinct finite solutions: the representative of its
+    multiplicity cluster.
+
+    \return The path indices, in path order; entry `k` is the first of PathsEndingAtSolution(k).
+    */
+    std::vector<std::size_t> RepresentativePathsOfFiniteSolutions() const
+    {
+        std::vector<std::size_t> paths;
+        for (std::size_t ii = 0; ii < path_metadata_.size(); ++ii)
+            if (IsDistinctFiniteSolution(ii))
+                paths.push_back(ii);
+        return paths;
+    }
+
+    /**
+    \brief The paths that ended at one of the distinct finite solutions.
+
+    \param solution_index The place of the solution in FiniteSolutions(true, true).
+    \return The indices of the paths that ended there: the representative of the solution's multiplicity
+    cluster first, then the others in path order.  There are as many as the solution's multiplicity.
+    \throws InvalidArgument if there is no solution with that index.
+    */
+    std::vector<std::size_t> PathsEndingAtSolution(std::size_t solution_index) const
+    {
+        std::size_t place = 0;
+        for (std::size_t ii = 0; ii < path_metadata_.size(); ++ii)
+        {
+            if (!IsDistinctFiniteSolution(ii))
+                continue;
+            if (place++ != solution_index)
+                continue;
+
+            std::vector<std::size_t> paths{ii};
+            for (std::size_t jj = 0; jj < path_metadata_.size(); ++jj)
+                if (jj != ii && EndsAtFiniteSolution(jj) && ClusterRepresentativeOf(jj) == std::optional<std::size_t>(ii))
+                    paths.push_back(jj);
+            return paths;
+        }
+        throw InvalidArgument("there is no solution " + std::to_string(solution_index) + ": this result has "
+                              + std::to_string(place));
+    }
+
 private:
+    /// \brief Whether the path was successful, finite and not a nonsolution.
+    bool EndsAtFiniteSolution(std::size_t path_index) const
+    {
+        auto const& m = path_metadata_[path_index];
+        return m.endgame_success_code == SuccessCode::Success && m.is_finite && !m.is_nonsolution;
+    }
+
+    /// \brief Whether the path is the representative of the cluster of a finite solution: the paths FiniteSolutions(true, true) lists.
+    bool IsDistinctFiniteSolution(std::size_t path_index) const
+    {
+        return EndsAtFiniteSolution(path_index) && path_metadata_[path_index].multiplicity_representative;
+    }
+
+    /// \brief The representative of the cluster the path belongs to; empty if the clusters were not formed.
+    std::optional<std::size_t> ClusterRepresentativeOf(std::size_t path_index) const
+    {
+        if (path_metadata_[path_index].multiplicity_representative)
+            return path_index;
+        if (path_index < cluster_representative_.size())
+            return cluster_representative_[path_index];
+        return std::nullopt;
+    }
+
     template<typename, typename, typename> friend struct HomotopySolver;   // the machine that fills it
     template<typename, typename, typename> friend struct ZeroDimSolver;
 

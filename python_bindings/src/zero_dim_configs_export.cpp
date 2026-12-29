@@ -211,7 +211,7 @@ namespace bertini{
                 "Indices of the paths flagged as crossed on the first check.")
             ;
 
-            // SolveReport: the end-of-solve diagnostic summary (see the solver's report() method).
+            // SolveReport: the end-of-solve diagnostic summary (see the result's report() method).
             class_<SolveReport>("SolveReport", init<>())
             .def_readonly("num_paths_tracked", &SolveReport::num_paths_tracked,
                 "Total number of paths tracked (the start-system / Bezout count).")

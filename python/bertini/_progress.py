@@ -110,7 +110,8 @@ class ProgressReport(_observers.CustomObserver):
     Parameters
     ----------
     solver : the solver to watch
-        Read for its path counts, which the events do not carry.
+        Read for its path count, which the events do not carry.  What a solve computed is read from
+        the events: the number of paths recalled from the records comes with the last of them.
     every : int, optional
         Redraw once per this many finished paths.  The default divides the path count to
         give about :data:`TARGET_UPDATES` redraws over the solve.
@@ -162,31 +163,31 @@ class ProgressReport(_observers.CustomObserver):
         elif kind == 'PathComplete':
             self._path_done(event)
         elif kind == 'AlgorithmComplete':
-            self._finish()
+            self._finish(event)
 
     # ----- the phases ----------------------------------------------------------------
 
     def _start(self):
         self.began = _time.time()
         self.total = int(self._ask('num_paths', 0))
+        self.recalled = 0
         self.tallies = {}
         self.finished = 0
         self._sized = False
 
     def _size_to_the_work(self):
-        """Once recall has been resolved, the bar counts only the paths being tracked."""
+        """The bar is sized to every path when the first one finishes.  A path recalled from the
+        records never finishes in this solve, so when some were recalled the bar is shortened to
+        the tracked ones once the solve is complete."""
         self._sized = True
-        self.recalled = int(self._ask('num_paths_recalled', 0))
-
-        tracking = max(self.total - self.recalled, 0)
         if self.every is None:
-            self.every = max(1, tracking // TARGET_UPDATES)
+            self.every = max(1, self.total // TARGET_UPDATES)
 
         tqdm = _tqdm()
-        if tqdm is None or not self.reports_here or tracking == 0:
+        if tqdm is None or not self.reports_here or self.total == 0:
             return
 
-        self._bar = tqdm(total=tracking, desc='paths', unit='path',
+        self._bar = tqdm(total=self.total, desc='paths', unit='path',
                          disable=False if self.force else None,   # None: off when not a terminal
                          delay=self.delay, file=self.stream,
                          leave=True, smoothing=0.1)
@@ -205,14 +206,14 @@ class ProgressReport(_observers.CustomObserver):
             self._bar.set_postfix_str(self.tally_text(), refresh=False)
             self._since_redraw = 0
 
-    def _finish(self):
-        if not self._sized:
-            self._size_to_the_work()
-
+    def _finish(self, event):
+        self.recalled = self._recalled_by(event)
         if self._bar is not None:
             if self._since_redraw:
                 self._bar.update(self._since_redraw)
                 self._since_redraw = 0
+            if self.recalled:
+                self._bar.total = max(self.total - self.recalled, self._bar.n)
             self._bar.set_postfix_str(self.tally_text(), refresh=False)
             self._bar.close()
             self._bar = None
@@ -254,6 +255,15 @@ class ProgressReport(_observers.CustomObserver):
             return member() if callable(member) else member
         except Exception:
             return default
+
+    @staticmethod
+    def _recalled_by(event):
+        """How many paths the solve that this event ends took from the records; 0 if it ended on an error."""
+        try:
+            result = event.result()
+            return int(result.num_paths_recalled()) if result is not None else 0
+        except Exception:
+            return 0
 
     @staticmethod
     def _outcome_of(event):

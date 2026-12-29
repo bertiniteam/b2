@@ -264,160 +264,6 @@ PATH_METADATA_FIELDS = (
 )
 
 
-def _zerodim_to_dataframe(self, *, user_coords=True, omit_infinite=True, merge_multiplicities=True,
-                          group=None):
-    """The solve as a pandas DataFrame -- one row per solution, the "database of solutions".
-
-    Columns are ``solution`` -- the whole solution point, kept in a single cell -- then every
-    per-path metadata field (``is_finite``, ``is_real``, ``is_singular``, ``multiplicity``,
-    ``condition_number_internal_coords``, ``endgame_success_code``, ``max_precision_used``, ...), and finally ``system``,
-    a reference to the (target) system these solutions satisfy (so rows accumulated from several
-    solves stay identifiable).  Each category is then a one-line filter, e.g.
-    ``df[df.is_real & ~df.is_singular]`` (nonsingular real) or ``df[~df.is_finite]`` (at infinity).
-
-    The ``solution`` cell is an independent copy of the solution vector (a numpy array of Python
-    ``complex`` for a double solve, of :class:`bertini.complex_mp` for a multiprecision one,
-    so no precision is lost).  Coordinates are deliberately **not** exploded into ``x0, x1, ...``
-    columns; split them yourself if you want them, e.g.
-    ``df['x'] = [v[0] for v in df.solution]``.
-
-    Parameters
-    ----------
-    user_coords : bool
-        Coordinates in YOUR variables (dehomogenized; default), or the solver's internal
-        homogenized on-patch coordinates when ``False`` -- the same choice as :meth:`all_solutions`.
-    omit_infinite : bool
-        Drop the endpoints not classified finite (``is_finite`` False) -- the at-infinity and
-        failed paths.  ``True`` by default, so the frame holds just the genuine finite solutions;
-        pass ``False`` to get every tracked path (their coordinate cells may be empty/NaN).
-    merge_multiplicities : bool
-        Collapse a multiplicity-``m`` solution -- which the solver returns as ``m`` coincident
-        endpoints -- to its single representative row (``multiplicity`` still records ``m``).
-        ``True`` by default.  Pass ``False`` to keep every endpoint, including the ``m-1``
-        duplicate copies.  The grouping is the solver's own (the C++ clustering that computes
-        multiplicity), read off ``multiplicity_representative``; this does not re-cluster.
-    group : VariableGroup or int, optional
-        Project each solution onto one variable group -- the ``solution`` cell then holds only that
-        group's coordinates (Cluster G).  Pass the ``VariableGroup`` object or its 0-based FIFO index.
-        ``None`` (default) keeps the whole point.
-
-    Returns
-    -------
-    pandas.DataFrame
-        One row per solution; the ``solution`` cell is a copied vector whose elements are Python
-        ``complex`` for a double-precision solve and :class:`bertini.complex_mp` for a
-        multiprecision one (kept native, so no precision is lost).
-
-    Notes
-    -----
-    ``pandas`` is an optional dependency; this raises :class:`ImportError` if it is absent.  The
-    point accessors -- :meth:`all_solutions`, :meth:`finite_solutions`, :meth:`path_metadata`
-    -- are the no-pandas path.
-    """
-    try:
-        import pandas as pd
-    except ImportError as e:
-        raise ImportError(
-            "ZeroDim.to_dataframe() needs the optional 'pandas' dependency (install it, e.g. "
-            "`pip install pandas`).  Without pandas, use the point accessors instead: "
-            "all_solutions(), finite_solutions(), path_metadata()."
-        ) from e
-
-    points = self.all_solutions(user_coords)
-    metadata = self.path_metadata()
-    system = self.target_system()       # the system these solutions satisfy (one shared reference)
-    rows = []
-    for i in range(min(len(points), len(metadata))):
-        m = metadata[i]
-        if omit_infinite and not m.is_finite:
-            continue
-        if merge_multiplicities and not m.multiplicity_representative:
-            continue                    # a duplicate copy of an already-kept multiple solution
-        # The whole solution lives in one cell.  .copy() snapshots the eigenpy vector's buffer --
-        # essential, because indexing that vector lazily returns scalars that alias a reused
-        # internal buffer, so storing the live vector (or its elements) and letting pandas read it
-        # later would collapse every cell to one value.  The copy keeps the native element type, so
-        # a multiprecision solve loses no precision.
-        sol = points[i].copy()
-        if group is not None:
-            sol = system.coordinates_of(sol, group)   # project onto one variable group (Cluster G)
-        row = {'solution': sol}
-        for field in PATH_METADATA_FIELDS:
-            value = getattr(m, field)
-            if isinstance(value, (_np.ndarray, list)):
-                value = value.copy()    # a vector field, snapshotted for the same reason as sol
-            row[field] = value
-        row['system'] = system          # a reference, so rows from different solves stay identifiable
-        rows.append(row)
-
-    frame = pd.DataFrame(rows)
-    # Whole numbers, some of them absent (a path with no cycle number): pandas' own nullable integer
-    # type keeps them integers, where a plain column would turn them into floats with NaN.
-    if 'cycle_number' in frame.columns:
-        frame['cycle_number'] = frame['cycle_number'].astype('Int64')
-    return frame
-
-
-def _attach_to_dataframe():
-    """Give every bound solver class (ZeroDimSolver*, HomotopySolver*) a to_dataframe method (idempotent)."""
-    for name in dir(_pybnalag):
-        if not name.startswith(('ZeroDimSolver', 'HomotopySolver')):
-            continue
-        cls = getattr(_pybnalag, name)
-        if isinstance(cls, type) and not getattr(cls, '_b2_has_to_dataframe', False):
-            cls.to_dataframe = _zerodim_to_dataframe
-            cls._b2_has_to_dataframe = True
-
-
-_attach_to_dataframe()
-
-
-# --- group= : project each returned solution onto one variable group (Cluster G) ------------
-#
-# The reusable primitive is C++ (System.coordinates_of); here we just surface a `group=` keyword on
-# every point getter so `solver.solutions(group=xyz)` returns only that group's coordinates.  The
-# projection goes through the solver's target_system (whose FIFO layout the user-coord points follow).
-_POINT_GETTERS_FOR_GROUP = (
-    'all_solutions', 'solutions', 'finite_solutions', 'real_solutions',
-    'nonsingular_solutions', 'singular_solutions', 'infinite_solutions', 'nonsolutions',
-)
-
-
-def _make_group_getter(native):
-    def getter(self, *args, group=None, **kwargs):
-        points = native(self, *args, **kwargs)
-        if group is None:
-            return points
-        sysm = self.target_system()
-        # all_solutions() holds an empty placeholder for a path that reached no endpoint (at
-        # infinity, or failed); there is nothing to project, and it stays empty so the list
-        # keeps one entry per path, aligned with path_metadata()
-        return [sysm.coordinates_of(p, group) if len(p) else p for p in points]
-    getter.__name__ = getattr(native, '__name__', 'solutions')
-    getter.__doc__ = (getattr(native, '__doc__', '') or '') + (
-        "\n\ngroup=<VariableGroup or 0-based FIFO index>: project each returned point onto that "
-        "variable group -- return only its coordinates (Cluster G).  Default None keeps the whole point.")
-    return getter
-
-
-def _attach_group_kwarg():
-    """Give every solver class a group= keyword on its point getters (idempotent)."""
-    for name in dir(_pybnalag):
-        if not name.startswith(('ZeroDimSolver', 'HomotopySolver')):
-            continue
-        cls = getattr(_pybnalag, name)
-        if not isinstance(cls, type) or getattr(cls, '_b2_has_group_kwarg', False):
-            continue
-        for getter_name in _POINT_GETTERS_FOR_GROUP:
-            native = getattr(cls, getter_name, None)
-            if native is not None:
-                setattr(cls, getter_name, _make_group_getter(native))
-        cls._b2_has_group_kwarg = True
-
-
-_attach_group_kwarg()
-
-
 # --- observers on each path: observe_paths, observer_types, paths ----------------------------
 from . import _path_observers
 from ._path_observers import Path, Paths, Attempt, ObserverTypes, EventTypes
@@ -437,14 +283,8 @@ def _solver_event_types(self):
                       endgame=type(self.get_endgame())._observers_module)
 
 
-def _solver_paths(self):
-    """The paths of the last solve: ``solver.paths[i]`` has ``.solution``, ``.metadata``,
-    ``.observers`` and ``.attempts``."""
-    return Paths(self)
-
-
 def _attach_path_observers():
-    """Give every solver class observe_paths, stop_observing_paths, observer_types, event_types and paths (idempotent)."""
+    """Give every solver class observe_paths, stop_observing_paths, observer_types and event_types (idempotent)."""
     for name in dir(_pybnalag):
         if not name.startswith(('ZeroDimSolver', 'HomotopySolver')):
             continue
@@ -457,31 +297,16 @@ def _attach_path_observers():
         cls.stop_observing_paths.__name__ = 'stop_observing_paths'
         cls.observer_types = property(_solver_observer_types)
         cls.event_types = property(_solver_event_types)
-        cls.paths = property(_solver_paths)
         cls._b2_has_path_observers = True
 
 
 _attach_path_observers()
 
 
-# --- solve() returns a SolveResult; result() re-derives it -----------------------------------
+# --- solve() returns a SolveResult; partial_result holds what a solve that did not return got to ---
 #
-# The solver records ITSELF (record_to / the ambient directory), so it can hand back the same
-# records-aware SolveResult that bertini.solve returns -- no dependence on the records-layer
-# orchestration.  This makes solver.solve() and bertini.solve() return the same type (removing the
-# "the bare solver returns nothing" inconsistency), and result() re-derives it if the caller
-# dropped the return value.
-def _solver_result(self):
-    """This solve's :class:`~bertini.records.SolveResult`: the finite solutions plus the records
-    ticket (run id, directory, recall count), read from the solver's own recorded state.
-
-    A bare ``solver.solve()`` already returns this; ``result()`` re-derives it (call it after
-    ``solve()``) if you did not keep the return value.
-    """
-    from bertini.records import SolveResult
-    return SolveResult.from_solver(self)
-
-
+# A result belongs to its solve: the solver keeps none of it.  The one thing a solver keeps is the
+# result of a solve that did not return, in partial_result, until the next solve begins.
 def _describe_solver_class(cls_name):
     """A friendly label from a bound solver class name, e.g.
     'ZeroDimSolverCauchyAdaptivePrecision' -> 'ZeroDimSolver[cauchy, adaptive precision]'."""
@@ -498,34 +323,25 @@ def _describe_solver_class(cls_name):
 
 
 def _solver_repr(self):
-    """A readable one-line summary: the solver kind, and once solved its solution tally.
+    """A readable one-line summary of the solver: its kind, its endgame and its precision model."""
+    return '<{}>'.format(_describe_solver_class(type(self).__name__))
 
-    Replaces the useless default ``<...object at 0x...>``.  Before solving: the kind plus a nudge
-    to call ``.solve()``.  After: finite/real/singular counts out of the paths tracked, and the
-    records run id when the solve recorded.
+
+def _solver_partial_result(self):
+    """What the last solve had computed when it did not return, or ``None``.
+
+    A solve that returns, and one that was stopped with :func:`bertini.request_stop`, leave this
+    ``None``: the result is what ``solve`` returned.  A solve that raised an error, and one that
+    was interrupted with Ctrl-C, did not return a result, and the paths that had finished are kept
+    here as a :class:`~bertini.records.SolveResult` until the next ``solve`` begins.
     """
-    label = _describe_solver_class(type(self).__name__)
-    try:
-        md = self.path_metadata()
-    except Exception:
-        return '<{}>'.format(label)
-    if not len(md):
-        return '<{}: not yet solved -- call .solve()>'.format(label)
-    # count DISTINCT finite solutions (multiplicity representatives), matching the default
-    # merge_multiplicities view of finite_solutions(); len(md) is the raw path count.
-    reps = [m for m in md if m.is_finite and m.multiplicity_representative]
-    n_finite = len(reps)
-    n_real = sum(1 for m in reps if m.is_real)
-    n_sing = sum(1 for m in reps if m.is_singular)
-    run = self.records_run_id()
-    tail = ', run {}'.format(run) if run else ''
-    return ('<{}: {} finite solution{} ({} real, {} singular) of {} path{}{}>'
-            .format(label, n_finite, '' if n_finite == 1 else 's',
-                    n_real, n_sing, len(md), '' if len(md) == 1 else 's', tail))
+    return self.__dict__.get('_partial_result_of_last_solve')
 
 
 def _make_solve_returning_result(native_solve):
     def solve(self, communicator=None, settings=None, show_progress=True, **field_settings):
+        from bertini.records import SolveResult
+
         # settings= : a dict of config fields; **field_settings: the same by keyword.  Both are
         # applied via set() before solving -- collapsing make/set/solve to one line.  communicator,
         # settings and show_progress are reserved names (MPI and display are solve-time choices,
@@ -534,35 +350,71 @@ def _make_solve_returning_result(native_solve):
         if combined:
             self.set(**combined)
 
+        self.__dict__['_partial_result_of_last_solve'] = None
+
+        def result_of(bound_result):
+            return SolveResult(bound_result, directory=self.records_path())
+
         from bertini._progress import watching
         with watching(self, show_progress, communicator=communicator):
-            native_solve(self, communicator)
-        return self.result()
+            try:
+                bound_result, was_interrupted = native_solve(self, communicator)
+            except BaseException:
+                if self._has_partial_result():
+                    self.__dict__['_partial_result_of_last_solve'] = result_of(self._partial_result())
+                raise
+            result = result_of(bound_result)
+            if was_interrupted:
+                # the solve stopped and returned, and its result is kept before the interrupt is raised
+                self.__dict__['_partial_result_of_last_solve'] = result
+                raise KeyboardInterrupt
+        return result
     solve.__name__ = 'solve'
-    solve.__doc__ = ((getattr(native_solve, '__doc__', '') or '') +
-        "\n\nSettings: pass config fields either as a dict (settings={'final_tolerance': 1e-13}) or by "
-        "keyword (solve(final_tolerance=1e-13)); each is applied via set() before solving, so "
-        "make/set/solve becomes a single call.  communicator= is reserved for MPI (never a setting).\n\n"
-        "show_progress=True (the default) reports how far the solve has got.  It draws nothing "
-        "unless the solve runs past a few seconds AND stderr is a terminal, so scripts, pipelines "
-        "and test runs see nothing; pass show_progress=False to be certain of silence.\n\n"
-        "Returns a bertini.records.SolveResult -- the finite solutions plus this solve's records "
-        "ticket (run id, directory, recall count), read from the solver's own records (the solver "
-        "records itself, on by default).  Drop it freely: solver.result() re-derives it, and the "
-        "records hold the truth.")
+    solve.__doc__ = """Run the solve and return what it computed.
+
+    A numerical error on one path ends that path, as ``SuccessCode.NumericalError``; any other
+    error, such as an exception raised by an observer, stops the solve and is raised from here on
+    any number of threads.  The paths that finished are then kept in :attr:`partial_result`, until
+    the next ``solve``.  Ctrl-C stops the solve in the same way and raises ``KeyboardInterrupt``;
+    :attr:`partial_result` holds what it had computed.  A stop asked for with
+    :func:`bertini.request_stop`, or by a wall-clock budget, is not an error: the result comes back
+    with ``was_stopped_early()`` true.
+
+    Parameters
+    ----------
+    communicator : mpi4py communicator, optional
+        Solve across the processes of this communicator.  On a rank other than the manager's the
+        result is empty.
+    settings : dict, optional
+        Config fields to set before solving, by name.  The same by keyword: ``solve(final_tolerance=1e-13)``.
+        Each is applied with ``set()``, so make/set/solve becomes a single call.  ``communicator``,
+        ``settings`` and ``show_progress`` are never config fields.
+    show_progress : bool, optional
+        Report how far the solve has got.  On by default; it draws nothing unless the solve runs
+        past a few seconds and stderr is a terminal, so scripts, pipelines and test runs see
+        nothing.  Pass ``False`` to be certain of silence.
+
+    Returns
+    -------
+    SolveResult
+        What this solve computed -- the finite solutions, every other accessor of the solve, and
+        its records ticket (run id, directory, recall count).  The solver keeps none of it: solving
+        again makes another result, and this one outlives the solver.  Drop it freely if the solve
+        recorded: the records hold the truth.
+    """
     return solve
 
 
 def _attach_result_and_solve():
-    """Make every solver's solve() return a SolveResult and give it result() (idempotent)."""
+    """Make every solver's solve() return a SolveResult and give it partial_result (idempotent)."""
     for name in dir(_pybnalag):
         if not name.startswith(('ZeroDimSolver', 'HomotopySolver')):
             continue
         cls = getattr(_pybnalag, name)
         if not isinstance(cls, type) or getattr(cls, '_b2_has_result', False):
             continue
-        cls.result = _solver_result
-        cls.solve = _make_solve_returning_result(cls.solve)
+        cls.solve = _make_solve_returning_result(cls._solve)
+        cls.partial_result = property(_solver_partial_result)
         cls.__repr__ = _solver_repr
         cls._b2_has_result = True
 
@@ -684,7 +536,8 @@ def ZeroDimSolver(system, *, endgame='powerseries', mptype='adaptive', startsyst
         built yourself with given start points, use :class:`HomotopySolver` / :func:`straight_line_homotopy`
         instead (their construction needs the homotopy and start points, not just a system).
 
-    Returns a solver; call ``.solve()`` then ``.all_solutions()`` as for any zero-dim solver.
+    Returns a solver; ``.solve()`` returns the result, and the result has the solutions, as for any
+    zero-dim solver.
 
     Examples
     --------
@@ -702,9 +555,10 @@ def ZeroDimSolver(system, *, endgame='powerseries', mptype='adaptive', startsyst
         >>> type(ZeroDimSolver(sys, endgame='cauchy', mptype='double', startsystem='mhom')).__name__
         'ZeroDimSolverCauchyDoublePrecision'
         >>> solver = ZeroDimSolver(sys)
-        >>> solver.solve(show_progress=False)
+        >>> result = solver.solve(show_progress=False)
+        >>> result
         SolveResult(2 solutions)
-        >>> len(solver.finite_solutions())
+        >>> len(result.finite_solutions())
         2
     """
     mptype, digits = _precision_model(mptype, precision)
@@ -758,8 +612,7 @@ class _HomotopySolverHolder:
 
     The underlying solver keeps *references* to the homotopy, the target system, and the start
     system, so this holder retains all three to keep them alive, and forwards every attribute
-    and method (``solve``, ``all_solutions``, ``path_metadata``, ``get_tracker``, ...) to the
-    wrapped solver.
+    and method (``solve``, ``partial_result``, ``get_tracker``, ...) to the wrapped solver.
     """
 
     def __init__(self, solver, *kept_alive):
@@ -853,7 +706,7 @@ def HomotopySolver(homotopy, start_points, target=None, *, mptype='adaptive', pr
         down to 0.  Its t=1 slice must vanish at the given ``start_points``.  Pass the record
         :func:`straight_line_homotopy` returns and the target comes with it.
     start_points : iterable of vectors
-        The start points (at the start time).  An earlier solve's ``all_solutions()`` works directly
+        The start points (at the start time).  An earlier solve's result, ``result.all_solutions()``, works directly
         when the variable coordinates line up (e.g. an affine homotopy).  Each point may be a list,
         tuple, or numpy array; coordinates may be multiprecision scalars (``complex_mp`` /
         ``real_mp``), Python or numpy numbers, or constant symbolic nodes -- they are all coerced
@@ -882,7 +735,7 @@ def HomotopySolver(homotopy, start_points, target=None, *, mptype='adaptive', pr
     Returns
     -------
     solver
-        Call ``.solve()`` then ``.all_solutions()`` as for any solver.
+        Call ``.solve()``; it returns the result, which has the solutions, as for any solver.
 
     Notes
     -----
@@ -915,14 +768,14 @@ def HomotopySolver(homotopy, start_points, target=None, *, mptype='adaptive', pr
     # A frequent mix-up (issue #258): passing the start-point *solver* instead of its
     # start *points*.  A solver is not iterable, so list(start_points) below would
     # raise a cryptic "object is not iterable" naming an opaque class.  Catch it here and
-    # say what to do.  (A list / numpy array / tuple of vectors has no .all_solutions/.get_tracker.)
-    if hasattr(start_points, 'all_solutions') and hasattr(start_points, 'get_tracker'):
+    # say what to do.  (A list / numpy array / tuple of vectors has no .solve/.get_tracker.)
+    if hasattr(start_points, 'solve') and hasattr(start_points, 'get_tracker'):
         raise TypeError(
             "HomotopySolver: start_points must be the actual start *points* (an iterable of "
             "solution vectors), but a {} solver was passed.  Call its .solve() and then pass "
-            "its .all_solutions():\n"
-            "    start_solver.solve()\n"
-            "    nag_algorithm.HomotopySolver(homotopy, start_solver.all_solutions(), target)"
+            "the result's .all_solutions():\n"
+            "    start_result = start_solver.solve()\n"
+            "    nag_algorithm.HomotopySolver(homotopy, start_result.all_solutions(), target)"
             .format(type(start_points).__name__))
     points = _coerce_start_points(start_points)
     if digits is not None:
@@ -1277,7 +1130,7 @@ def straight_line_homotopy(target, start, *, gamma=_GAMMA_NOT_SAID, fixed=None, 
         b = nag_algorithm.straight_line_homotopy(target_rows, start_rows, fixed=fixed, gamma='random')
         pts = nag_algorithm.ZeroDimSolver(b.start).solve().solutions
         solver = nag_algorithm.HomotopySolver(b.homotopy, pts, b.target)
-        solver.solve()
+        result = solver.solve()
 
     Nothing to concatenate: the builder assembles both end systems in the same row order as the
     homotopy, which is the part that is easy to get backwards by hand.
@@ -1409,10 +1262,11 @@ def parameter_sweep(make_system, generic_parameters, target_parameters,
     target_parameters : iterable
         The parameter values you want solved.  Results line up with this order.
     collect : callable, optional
-        ``collect(solver) -> value``.  If given, each solved point is reduced to ``collect(solver)``
-        and the return is the list of those values (instead of the solvers).  **Required** when
-        ``comm`` is given -- solver objects cannot cross MPI ranks, so what is gathered must be a
-        picklable value (e.g. a solution count, or ``solver.to_dataframe()``).
+        ``collect(result) -> value``.  If given, each solved point is reduced to ``collect(result)``,
+        where ``result`` is the :class:`~bertini.records.SolveResult` of that solve, and the return is
+        the list of those values (instead of the results).  **Required** when ``comm`` is given --
+        results cannot cross MPI ranks, so what is gathered must be a picklable value (e.g. a
+        solution count, or ``result.to_dataframe()``).
     comm : mpi4py communicator, optional
         If given, ``target_parameters`` is split across the ranks (each rank solves the generic
         once, then tracks its slice -- with the path tracking inside each solve threaded across the
@@ -1424,17 +1278,17 @@ def parameter_sweep(make_system, generic_parameters, target_parameters,
 
     Returns
     -------
-    list, one entry per ``target_parameters``: the solved :class:`ZeroDim` solvers, or -- if
-    ``collect`` is given -- the ``collect(solver)`` values.  A solver exposes ``.all_solutions()``,
-    ``.path_metadata()`` and ``.to_dataframe()`` (let the solver do the real/finite
-    classification -- don't redo it by hand).
+    list, one entry per ``target_parameters``: the :class:`~bertini.records.SolveResult` of each
+    solve, or -- if ``collect`` is given -- the ``collect(result)`` values.  A result exposes
+    ``.all_solutions()``, ``.path_metadata()`` and ``.to_dataframe()`` (let the solver do the
+    real/finite classification -- don't redo it by hand).
 
     Examples
     --------
     Serial / threaded (threads are automatic -- a solve uses all cores by default)::
 
-        solvers = parameter_sweep(make_system, generic, targets)
-        counts  = [positive_real_count(s) for s in solvers]
+        results = parameter_sweep(make_system, generic, targets)
+        counts  = [positive_real_count(r) for r in results]
 
     Across MPI ranks, threads within -- the user-facing MPI code is just ``comm=`` and ``collect=``::
 
@@ -1445,8 +1299,8 @@ def parameter_sweep(make_system, generic_parameters, target_parameters,
     """
     targets = list(target_parameters)
     if comm is not None and collect is None:
-        raise ValueError("parameter_sweep(comm=...) needs collect=<solver -> picklable value>: "
-                         "solver objects cannot be gathered across MPI ranks.")
+        raise ValueError("parameter_sweep(comm=...) needs collect=<result -> picklable value>: "
+                         "results cannot be gathered across MPI ranks.")
 
     if comm is None:
         my_indices = range(len(targets))
@@ -1455,18 +1309,17 @@ def parameter_sweep(make_system, generic_parameters, target_parameters,
 
     generic = make_system(generic_parameters)
     gen_solver = ZeroDimSolver(generic, mptype=mptype, endgame=endgame)
-    gen_solver.solve()
-    start_points = gen_solver.all_solutions()
+    start_points = gen_solver.solve().all_solutions()
 
-    local = []   # (index, solver-or-collected) for this rank's slice, in index order
+    local = []   # (index, result-or-collected) for this rank's slice, in index order
     for i in my_indices:
         target = make_system(targets[i])
         # gamma=1: this is a coefficient-parameter homotopy, a path in parameter space, so the
         # gamma trick has no place in it
         H = straight_line_homotopy(target, generic, gamma='none')
         solver = HomotopySolver(H, start_points, target, mptype=mptype, endgame=endgame)
-        solver.solve()
-        local.append((i, collect(solver) if collect is not None else solver))
+        result = solver.solve()
+        local.append((i, collect(result) if collect is not None else result))
 
     if comm is None:
         return [value for _, value in local]
@@ -1493,8 +1346,8 @@ class SolutionPathCollector(_pybnalag.observers.CustomObserver):
     Use ``observe_paths`` instead; this is removed in 6.0::
 
         solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
-        solver.solve()
-        for path in solver.paths:
+        result = solver.solve()
+        for path in result.paths:
             t, z = path.observers.steps.times(), path.observers.steps.points()
 
     This collector does the per-path work by hand, from the solver's events, and so collects
@@ -1515,7 +1368,7 @@ class SolutionPathCollector(_pybnalag.observers.CustomObserver):
         import warnings
         warnings.warn("SolutionPathCollector is deprecated and removed in 6.0: it collects nothing on rank 0 "
                       "of an MPI solve.  Use solver.observe_paths(solver.observer_types.PathDataCollector, "
-                      "name='steps') and read solver.paths[i].observers.steps", DeprecationWarning, stacklevel=2)
+                      "name='steps') and read result.paths[i].observers.steps", DeprecationWarning, stacklevel=2)
         super().__init__()
         self.series = []        # finished PathDataCollector per solution path, in completion order
         self._active = {}       # path_index -> (tracker, collector)
@@ -1560,7 +1413,7 @@ _pybnalag.observers.SolutionPathCollector = SolutionPathCollector
 # (import * / tab-completion / docs) until it works.  They stay importable by explicit name.
 _HIDDEN = tuple(n for n in dir(_pybnalag)
                 if n.startswith(('NID', 'NumericalIrreducibleDecomposition', 'WitnessSet')))
-__all__ = [n for n in dir(_pybnalag) if n not in _HIDDEN]
+__all__ = [n for n in dir(_pybnalag) if n not in _HIDDEN and not n.startswith('_')]
 __all__.append('ZeroDimSolver')
 __all__.append('HomotopySolver')
 __all__.append('PATH_METADATA_FIELDS')

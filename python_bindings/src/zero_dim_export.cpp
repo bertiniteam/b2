@@ -67,7 +67,14 @@ namespace bertini{
                 .def("solver", solver_getter, return_value_policy<reference_existing_object>());
 
             class_<AlgorithmStarted<AZ>,  bases<AlgorithmEvent<AZ>>, boost::noncopyable>("AlgorithmStarted",  no_init);
-            class_<AlgorithmComplete<AZ>, bases<AlgorithmEvent<AZ>>, boost::noncopyable>("AlgorithmComplete", no_init);
+            // .result() is what the algorithm computed, as the concrete result class (RTTI gives it
+            // from the base pointer), or None when the algorithm is ending on an error.  It is the
+            // algorithm's own, which only lives while the event is being handled: read it there.
+            auto result_getter = +[](const AlgorithmComplete<AZ>& e) -> AnyResult const* { return e.Result(); };
+            class_<AlgorithmComplete<AZ>, bases<AlgorithmEvent<AZ>>, boost::noncopyable>("AlgorithmComplete", no_init)
+                .def("result", result_getter, return_value_policy<reference_existing_object>(),
+                     "what the algorithm computed, valid while this event is handled; None when the "
+                     "algorithm is ending on an error");
 
             // .tracker() returns the tracker that actually executed this path; RTTI resolves the
             // Observable base pointer to the concrete tracker (registered with bases<Observable>),
@@ -96,6 +103,38 @@ namespace bertini{
                      "settled after every path is done.");
         }
 
+        // Registers the bases of the bound results: what any algorithm produces, and what any
+        // zero-dimensional solve computed whatever its number type.  Must run before the typed
+        // results (ExposeZeroDimResult), which declare bases<AnyZeroDimResult>.
+        void ExportZeroDimResultBases(){
+            using namespace bertini::algorithm;
+
+            class_<AnyResult, boost::noncopyable>("_AnyResult", no_init);
+
+            class_<AnyZeroDimResult, bases<AnyResult>, boost::noncopyable>("_AnyZeroDimResult", no_init)
+                .def("num_paths", &AnyZeroDimResult::NumPaths,
+                    "How many paths the solve had: one for each start point.")
+                .def("num_paths_recalled", &AnyZeroDimResult::NumPathsRecalled,
+                    "How many paths the solve recalled from the records instead of computing "
+                    "(0 on a fresh solve; num_paths on a full memo hit).")
+                .def("was_stopped_early", &AnyZeroDimResult::WasStoppedEarly,
+                    "Was the solve stopped before it finished -- by Ctrl-C, or by request_stop()?  "
+                    "If so these results are a PARTIAL set: paths in flight were abandoned and read "
+                    "SuccessCode.ExternallyTerminated, paths not yet begun still read NeverStarted, and "
+                    "every count derived from them describes only what was tracked.  Solving again "
+                    "recalls the finished paths and tracks only the rest, if the solve was recorded.")
+                .def("num_paths_never_started", &AnyZeroDimResult::NumPathsNeverStarted,
+                    "How many paths the solve never began, because it was stopped first.")
+                .def("records_run_id", &AnyZeroDimResult::RunId, return_value_policy<copy_const_reference>(),
+                    "This solve's run id in the records (empty when the solve did not record).  "
+                    "Points are referenced as {run, index} pairs; this is the run half.")
+                .def("report", &AnyZeroDimResult::Report,
+                    "a concise end-of-solve diagnostic summary (a SolveReport): how every path ended up -- finite solutions, diverged, or FAILED (by named reason) -- plus singular/real counts, max condition number, the path-crossing outcome, and all_paths_resolved.  print(result.report()) for a human-readable summary; a count alone can hide a path the tracker silently lost.")
+                .def("endgame_boundary_metadata", &AnyZeroDimResult::EndgameBoundaryMetadata, return_internal_reference<>(),
+                    "get the MidpathCheckReport from the path-crossing check at the endgame boundary: how many crossings were detected, which paths, how many re-track attempts were made, and whether the check ultimately passed")
+                ;
+        }
+
         void ExportZeroDim(){
             scope current_scope;
             std::string new_submodule_name(extract<const char*>(current_scope.attr("__name__")));
@@ -107,6 +146,7 @@ namespace bertini{
             new_submodule_scope.attr("__doc__") = "Algorithms for computing things, like point solutions to square systems (zerodim algorithm).";
 
             ExportNagObservers();    // registers AnyZeroDim before the ZeroDim classes below
+            ExportZeroDimResultBases();   // and the result bases before the typed results
 
             ExportZDConfigs();
             ExportZDDouble();

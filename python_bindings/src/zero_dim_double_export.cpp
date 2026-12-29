@@ -9,6 +9,7 @@ namespace bertini{
             using TrackerT = bertini::tracking::DoublePrecisionTracker;
             // the start-system selector enum + factory are not tracker-specific; register them once,
             // here, and BEFORE the ZeroDim classes (whose 2nd constructor takes a StartSystemFactory).
+            ExposeZeroDimResult<bertini::complex_dbl>("_ZeroDimResultDoublePrec");
             ExportStartSystemEnum();
             ExportStartSystemFactory();
             ExportZeroDimSpecific<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::PSEG>("ZeroDimSolverPowerSeriesDoublePrecision");

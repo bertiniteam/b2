@@ -19,7 +19,7 @@
 #  as well as COPYING.  Bertini2 is provided with permitted
 #  additional terms in the b2/licenses/ directory.
 
-"""Observers on each path: observe_paths, observer_types, event_types and solver.paths (ADR-0095).
+"""Observers on each path: observe_paths, observer_types, event_types and result.paths (ADR-0095).
 
 An observer asked for on each path hears its path, and only its path, and is stored with it,
 whatever number of threads the solve uses.  One that is not there is never given as an empty one.
@@ -88,11 +88,11 @@ def _seen(num_threads, monkeypatch, endgame):
     solver.observe_paths(_step_recorder(solver), name='steps')
     solver.observe_paths(_event_counter(solver), name='endgame_events')
     solver.observe_paths(solver.observer_types.SampleSequenceCollector, name='samples')
-    solver.solve(show_progress=False)
+    result = solver.solve(show_progress=False)
     return [(path.index, path.observers.steps.times, path.observers.endgame_events.heard,
              path.observers.samples.num_runs(), [repr(t) for t in path.observers.samples.path_times()],
              path.metadata.pre_endgame_success_code == pb.SuccessCode.Success)
-            for path in solver.paths]
+            for path in result.paths]
 
 
 @pytest.mark.parametrize('endgame', ['cauchy', 'powerseries'])
@@ -113,14 +113,14 @@ def test_each_path_is_heard_the_same_on_any_number_of_threads(endgame, monkeypat
 def test_a_path_has_its_path_metadata_and_observers(num_threads, monkeypatch):
     solver = _solver(num_threads, monkeypatch)
     solver.observe_paths(_step_recorder(solver), name='steps')
-    assert len(solver.paths) == 0       # nothing is solved yet
-    solver.solve(show_progress=False)
+    assert not hasattr(solver, 'paths')     # a solver has no paths: its results do
+    result = solver.solve(show_progress=False)
 
-    paths = solver.paths
+    paths = result.paths
     assert len(paths) == 24
-    solutions, metadata = solver.all_solutions(), solver.path_metadata()
+    solutions, metadata = result.all_solutions(), result.path_metadata()
     for path in paths:
-        assert np.array_equal(path.solution, solutions[path.index])
+        assert np.array_equal(path.endpoint, solutions[path.index])
         assert path.metadata.path_index == path.index
         assert path.metadata.num_successful_steps == metadata[path.index].num_successful_steps
         assert path.was_tracked
@@ -134,13 +134,13 @@ def test_a_path_has_its_path_metadata_and_observers(num_threads, monkeypatch):
         paths[24]
 
     # the observer is the very object that watched: the same each time it is asked for, of the
-    # class it was made as, and it outlives the solver
+    # class it was made as, and it outlives the solver and the result
     one = paths[3].observers.steps
     assert one is paths[3].observers.steps is paths[3].observers['steps']
     assert type(one).__name__ == 'Steps'
     assert 'steps' in dir(paths[3].observers)
     times = list(one.times)
-    del solver, paths
+    del solver, result, paths
     assert one.times == times
 
 
@@ -158,25 +158,27 @@ def test_which_paths_and_whether_to_store_are_the_solvers(num_threads, monkeypat
     solver.observe_paths(make_and_note, name='unstored', store=False)
     assert len(made) == 1       # made once when asked for, to check the request; that one watches the first path
 
-    solver.solve(show_progress=False)
+    result = solver.solve(show_progress=False)
 
-    assert solver.paths[3].observers.two.times and solver.paths[17].observers.two.times
+    assert result.paths[3].observers.two.times and result.paths[17].observers.two.times
     with pytest.raises(pb.InvalidOperation, match="path 5 was not selected for observer 'two'"):
-        solver.paths[5].observers.two
-    assert solver.paths[4].observers.even.times
+        result.paths[5].observers.two
+    assert result.paths[4].observers.even.times
     with pytest.raises(pb.InvalidOperation, match="path 5 was not selected for observer 'even'"):
-        solver.paths[5].observers.even
+        result.paths[5].observers.even
 
     assert len(made) == 24 and all(observer.times for observer in made)     # each heard a path
     with pytest.raises(pb.InvalidOperation, match="observer 'unstored' is not stored"):
-        solver.paths[3].observers.unstored
+        result.paths[3].observers.unstored
 
     with pytest.raises(AttributeError, match="no observer named 'nobody'.*there are: two, even, unstored"):
-        solver.paths[3].observers.nobody
+        result.paths[3].observers.nobody
 
+    # a result keeps what its solve was asked to observe; the next solve is asked for less
     solver.stop_observing_paths('two')
+    assert result.paths[3].observers.two.times
     with pytest.raises(AttributeError, match="no observer named 'two'"):
-        solver.paths[3].observers.two
+        solver.solve(show_progress=False).paths[3].observers.two
     with pytest.raises(pb.InvalidArgument):
         solver.stop_observing_paths('two')
 
@@ -193,11 +195,24 @@ def test_on_path_complete_gets_each_finished_path_and_the_observer_is_then_relea
 
     solver.observe_paths(Steps, name='streamed', on_path_complete=keep_the_count)
     solver.observe_paths(Steps, name='stored')
-    solver.solve(show_progress=False)
+    result = solver.solve(show_progress=False)
 
-    assert seen == {path.index: len(path.observers.stored.times) for path in solver.paths}
+    assert seen == {path.index: len(path.observers.stored.times) for path in result.paths}
     with pytest.raises(pb.InvalidOperation, match="'streamed' for path 3 was given to its on_path_complete function and released"):
-        solver.paths[3].observers.streamed
+        result.paths[3].observers.streamed
+
+
+@pytest.mark.parametrize('num_threads', THREADS)
+def test_a_path_given_to_on_path_complete_is_good_only_during_the_call(num_threads, monkeypatch):
+    solver = _solver(num_threads, monkeypatch)
+    kept = []
+    solver.observe_paths(_step_recorder(solver), name='streamed', on_path_complete=kept.append)
+    result = solver.solve(show_progress=False)
+
+    assert sorted(path.index for path in kept) == list(range(24))
+    with pytest.raises(RuntimeError, match='on_path_complete function, which has returned'):
+        kept[0].metadata
+    assert result.paths[kept[0].index].metadata.path_index == kept[0].index
 
 
 @pytest.mark.parametrize('num_threads', THREADS)
@@ -227,8 +242,8 @@ def test_an_error_in_on_path_complete_or_in_a_paths_observer_is_raised_by_solve(
 
     # the trackers were left as found, and the solver solves again
     solver.observe_paths(Steps, name='steps')
-    solver.solve(show_progress=False)
-    assert all(path.observers.steps.times for path in solver.paths)
+    result = solver.solve(show_progress=False)
+    assert all(path.observers.steps.times for path in result.paths)
 
 
 def test_a_request_that_cannot_work_is_refused_when_made(monkeypatch):
@@ -258,7 +273,7 @@ def test_a_request_that_cannot_work_is_refused_when_made(monkeypatch):
     with pytest.raises(TypeError, match="observer 'other' observes"):
         solver.observe_paths(pb.tracking.observers.double.CustomObserver, name='other')
 
-    assert solver._path_observer_names() == ['steps']
+    assert dir(solver.solve(show_progress=False).paths[0].observers) == ['steps']
 
 
 def test_observer_types_and_event_types_are_those_of_the_object_and_apart(monkeypatch):
@@ -305,8 +320,7 @@ def test_a_recalled_path_was_not_watched_and_says_so(tmp_path, monkeypatch):
         cfg.recall = recall
         solver.set_config(cfg)
         solver.observe_paths(_step_recorder(solver), name='steps')
-        solver.solve(show_progress=False)
-        return solver
+        return solver.solve(show_progress=False)
 
     first = solve(recall=True)
     assert all(path.was_tracked and path.observers.steps.times for path in first.paths)
@@ -314,7 +328,7 @@ def test_a_recalled_path_was_not_watched_and_says_so(tmp_path, monkeypatch):
     recalled = solve(recall=True)
     recalled_paths = [path for path in recalled.paths if not path.was_tracked]
     assert recalled_paths                       # most paths are recalled (a failed one is tracked again)
-    with pytest.raises(pb.InvalidOperation, match='was not tracked in the last solve.*recalled from records'):
+    with pytest.raises(pb.InvalidOperation, match='was not tracked in this solve.*recalled from records'):
         recalled_paths[0].observers.steps
 
     tracked_again = solve(recall=False)
@@ -325,11 +339,11 @@ def test_a_path_the_solve_was_not_asked_for_was_not_watched(monkeypatch):
     solver = _solver(1, monkeypatch)
     solver.observe_paths(_step_recorder(solver), name='steps')
     solver.set_paths_to_track([17])
-    solver.solve(show_progress=False)
-    assert solver.paths[17].observers.steps.times
-    assert not solver.paths[3].was_tracked
+    result = solver.solve(show_progress=False)
+    assert result.paths[17].observers.steps.times
+    assert not result.paths[3].was_tracked
     with pytest.raises(pb.InvalidOperation, match='path 3 was not tracked'):
-        solver.paths[3].observers.steps
+        result.paths[3].observers.steps
 
 
 @pytest.mark.parametrize('num_threads', THREADS)
@@ -358,10 +372,10 @@ def test_the_path_data_collector_records_what_the_tracker_reports(num_threads, m
     solver.observe_paths(InPython, name='python')
     solver.observe_paths(Collector, name='internal')
     solver.observe_paths(lambda: Collector(coordinates='user'), name='user')
-    solver.solve(show_progress=False)
+    result = solver.solve(show_progress=False)
 
-    target = solver.target_system()
-    for path in solver.paths:
+    target = result.target_system()
+    for path in result.paths:
         python, internal, user = path.observers.python, path.observers.internal, path.observers.user
         assert len(internal) == len(python.times) > 0
         assert internal.coordinates == 'internal' and user.coordinates == 'user'
@@ -390,15 +404,14 @@ def _log_of_path_17(num_threads, monkeypatch, endgame):
     assert solver.observer_types.EventLog is pb.EventLog
     solver.observe_paths(pb.EventLog, name='log', paths=[17])
     solver.set_paths_to_track([17])
-    solver.solve(show_progress=False)
-    return solver
+    return solver.solve(show_progress=False)
 
 
 @pytest.mark.parametrize('endgame', ['cauchy', 'powerseries'])
 def test_the_event_log_of_one_path_run_alone(endgame, monkeypatch):
     """The tool for a path that misbehaves: run it alone, and read everything it did."""
-    solver = _log_of_path_17(1, monkeypatch, endgame)
-    path = solver.paths[17]
+    result = _log_of_path_17(1, monkeypatch, endgame)
+    path = result.paths[17]
     log = path.observers.log
     assert path.metadata.endgame_success_code == pb.SuccessCode.Success
 
@@ -437,7 +450,7 @@ def test_the_event_log_of_one_path_run_alone(endgame, monkeypatch):
 
     # only the path asked for has one
     with pytest.raises(pb.InvalidOperation, match='path 3 was not selected'):
-        solver.paths[3].observers.log
+        result.paths[3].observers.log
 
     # run alone on four threads, the path did the same
     again = _log_of_path_17(4, monkeypatch, endgame).paths[17].observers.log

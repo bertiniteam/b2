@@ -150,8 +150,8 @@ def _make_path_observers(obs_mod):
         (or, optionally, a pandas DataFrame)::
 
             solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
-            solver.solve()
-            b = solver.paths[3].observers.steps
+            result = solver.solve()
+            b = result.paths[3].observers.steps
             t   = b.times()          # complex, shape (n_steps,)
             z   = b.points()         # complex, shape (n_steps, n_coordinates)
             dgn = b.diagnostics()    # float,   shape (n_steps, 4): |t|, cond, prec, stepsize
@@ -286,8 +286,8 @@ def _make_path_observers(obs_mod):
         endgame's::
 
             solver.observe_paths(solver.observer_types.PathCollectionObserver, name='tracks')
-            solver.solve()
-            solver.paths[3].observers.tracks.series
+            result = solver.solve()
+            result.paths[3].observers.tracks.series
         """
 
         def __init__(self):

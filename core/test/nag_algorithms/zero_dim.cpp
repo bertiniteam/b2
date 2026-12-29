@@ -3413,6 +3413,86 @@ BOOST_AUTO_TEST_CASE(the_completion_event_carries_the_result)
     BOOST_CHECK_EQUAL(collector.num_paths, result.NumPaths());
 }
 
+
+// {x y - 1, (x - 1)^2 (x + 1)} has two finite solutions, (1,1) of multiplicity 2 and (-1,-1), and its
+// other paths end at infinity or fail.
+BOOST_AUTO_TEST_CASE(a_path_and_the_solution_it_ended_at_name_each_other)
+{
+    using namespace bertini;
+
+    auto x = node::Variable::Make("x");
+    auto y = node::Variable::Make("y");
+    System sys;
+    sys.AddFunction(x*y - 1);
+    sys.AddFunction(pow(x - 1, 2) * (x + 1));
+    sys.AddVariableGroup(VariableGroup{x, y});
+
+    SolverT zd(sys);
+    zd.DefaultSetup();
+    auto const result = zd.Solve();
+
+    auto const solutions = result.FiniteSolutions(true, true);
+    auto const& metadata = result.PathMetadata();
+    BOOST_REQUIRE_EQUAL(solutions.size(), 2u);
+
+    std::size_t num_ended_at_a_solution = 0;
+    bool some_path_did_not = false;
+    for (std::size_t ii = 0; ii < metadata.size(); ++ii)
+    {
+        auto const place = result.EndedAtSolution(ii);
+        bool const finite_solution = metadata[ii].endgame_success_code == SuccessCode::Success
+                                     && metadata[ii].is_finite && !metadata[ii].is_nonsolution;
+        BOOST_CHECK_EQUAL(place.has_value(), finite_solution);
+        if (!place)
+        {
+            some_path_did_not = true;
+            continue;
+        }
+        ++num_ended_at_a_solution;
+        BOOST_REQUIRE_LT(*place, solutions.size());
+
+        // the path ended where its solution is
+        auto const& endpoint = result.SolutionsUserCoords()[ii];
+        BOOST_CHECK_SMALL(static_cast<double>((endpoint - solutions[*place]).template lpNorm<Eigen::Infinity>()), 1e-5);
+
+        // and the solution names the path back
+        auto const paths = result.PathsEndingAtSolution(*place);
+        BOOST_CHECK(std::find(paths.begin(), paths.end(), ii) != paths.end());
+    }
+    BOOST_CHECK(some_path_did_not);
+
+    std::size_t num_named = 0;
+    bool some_solution_is_multiple = false;
+    for (std::size_t kk = 0; kk < solutions.size(); ++kk)
+    {
+        auto const paths = result.PathsEndingAtSolution(kk);
+        BOOST_REQUIRE(!paths.empty());
+        num_named += paths.size();
+        some_solution_is_multiple = some_solution_is_multiple || paths.size() > 1;
+
+        BOOST_CHECK(metadata[paths.front()].multiplicity_representative);
+        BOOST_CHECK_EQUAL(static_cast<std::size_t>(metadata[paths.front()].multiplicity), paths.size());
+        BOOST_CHECK(std::is_sorted(paths.begin() + 1, paths.end()));
+        for (auto path : paths)
+            BOOST_CHECK(result.EndedAtSolution(path) == std::optional<std::size_t>(kk));
+    }
+    BOOST_CHECK(some_solution_is_multiple);
+    BOOST_CHECK_EQUAL(num_named, num_ended_at_a_solution);
+}
+
+BOOST_AUTO_TEST_CASE(there_is_no_solution_or_path_past_the_last)
+{
+    auto sys = bertini::system::Precon::GriewankOsborn();
+    SolverT zd(sys);
+    zd.DefaultSetup();
+    auto const result = zd.Solve();
+
+    auto const num_solutions = result.FiniteSolutions(true, true).size();
+    BOOST_CHECK_NO_THROW(result.PathsEndingAtSolution(num_solutions - 1));
+    BOOST_CHECK_THROW(result.PathsEndingAtSolution(num_solutions), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(result.EndedAtSolution(result.NumPaths()), bertini::InvalidArgument);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 } // namespace zero_dim_tests

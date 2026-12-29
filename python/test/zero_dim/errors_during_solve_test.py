@@ -2,7 +2,7 @@
 
 A numerical error on one path ends that path.  Any other error, such as an observer's exception,
 stops the solve and is raised by solve() with its own type and message, and the paths that finished
-are kept.  Both hold on any number of threads: an exception on a worker thread used to end the
+are kept in the solver's partial_result.  Both hold on any number of threads: an exception on a worker thread used to end the
 process.
 """
 import traceback
@@ -69,17 +69,18 @@ class _Raises(pb.nag_algorithm.observers.CustomObserver):
 @pytest.mark.parametrize('num_threads', THREADS)
 def test_a_numerical_error_fails_its_path_and_the_solve_goes_on(num_threads):
     solver = _one_target_value_overflows(num_threads)
-    solver.solve(show_progress=False)
+    result = solver.solve(show_progress=False)
 
-    assert [m.endgame_success_code for m in solver.path_metadata()] \
+    assert [m.endgame_success_code for m in result.path_metadata()] \
         == [Code.Success, Code.NumericalError, Code.Success]
-    messages = [m.error_message for m in solver.path_metadata()]
+    messages = [m.error_message for m in result.path_metadata()]
     assert messages[0] == messages[2] == ''
     assert 'verflow' in messages[1]
-    assert [len(s) for s in solver.all_solutions()] == [1, 0, 1]
-    assert not solver.was_stopped_early()
+    assert [len(s) for s in result.all_solutions()] == [1, 0, 1]
+    assert not result.was_stopped_early()
+    assert solver.partial_result is None
 
-    report = solver.report()
+    report = result.report()
     assert report.num_failed == 1
     assert report.failures_by_reason == {Code.NumericalError: 1}
     assert report.numerical_errors == {messages[1]: 1}
@@ -89,14 +90,14 @@ def test_a_numerical_error_fails_its_path_and_the_solve_goes_on(num_threads):
 def test_a_numerical_error_is_recorded_and_recalled(tmp_path):
     first = _one_target_value_overflows(1)
     first.record_to(str(tmp_path / 'records'))
-    first.solve(show_progress=False)
+    first_result = first.solve(show_progress=False)
     again = _one_target_value_overflows(1)
     again.record_to(str(tmp_path / 'records'))
-    again.solve(show_progress=False)
+    again_result = again.solve(show_progress=False)
 
-    assert again.num_paths_recalled() == 3
-    message = list(again.path_metadata())[1].error_message
-    assert message and message == list(first.path_metadata())[1].error_message
+    assert again_result.num_paths_recalled() == 3
+    message = list(again_result.path_metadata())[1].error_message
+    assert message and message == list(first_result.path_metadata())[1].error_message
 
 
 @pytest.mark.parametrize('num_threads', THREADS)
@@ -120,16 +121,19 @@ def test_finished_paths_are_kept_when_an_observer_raises(num_threads):
     with pytest.raises(ValueError, match='stop here'):
         solver.solve(show_progress=False)
 
-    metadata = list(solver.path_metadata())
+    partial = solver.partial_result
+    metadata = list(partial.path_metadata())
     assert all(m.endgame_success_code == Code.Success for m in metadata[:4])
     assert metadata[4].pre_endgame_success_code == Code.ExternallyTerminated
-    assert len(solver.finite_solutions()) >= 4
-    assert solver.was_stopped_early()
+    assert len(partial.finite_solutions()) >= 4
+    assert partial.was_stopped_early()
 
     solver.remove_observer(trouble)
-    solver.solve(show_progress=False)
-    assert len(solver.finite_solutions()) == 9
-    assert not solver.was_stopped_early()
+    result = solver.solve(show_progress=False)
+    assert len(result.finite_solutions()) == 9
+    assert not result.was_stopped_early()
+    assert solver.partial_result is None            # the next solve began by dropping it
+    assert partial.was_stopped_early()              # and the partial result is its own
 
 
 @pytest.mark.parametrize('num_threads', THREADS)
@@ -175,12 +179,13 @@ def test_a_solve_refuses_observers_on_its_own_tracker_and_endgame(num_threads, w
     member.add_observer(observer)
     with pytest.raises(pb.InvalidOperation, match="this solver's {} has observers attached.*observe_paths".format(which[4:])):
         solver.solve(show_progress=False)
-    assert all(m.pre_endgame_success_code == Code.NeverStarted for m in solver.path_metadata()) \
-        or len(solver.path_metadata()) == 0     # no path ran
+    assert solver.partial_result is None or all(
+        m.pre_endgame_success_code == Code.NeverStarted
+        for m in solver.partial_result.path_metadata())     # no path ran
 
     member.remove_observer(observer)
-    solver.solve(show_progress=False)
-    assert all(m.endgame_success_code == Code.Success for m in solver.path_metadata())
+    result = solver.solve(show_progress=False)
+    assert all(m.endgame_success_code == Code.Success for m in result.path_metadata())
 
 
 class _TrackerRaises(pb.tracking.observers.amp.CustomObserver):
@@ -196,5 +201,6 @@ def test_a_solve_forgets_what_the_last_one_found(monkeypatch):
     solver.add_observer(_Raises(ValueError('at once'), path=0))
     with pytest.raises(ValueError):
         solver.solve(show_progress=False)
-    assert len(solver.finite_solutions()) == 0
-    assert solver.num_paths_never_started() == 8
+    partial = solver.partial_result
+    assert len(partial.finite_solutions()) == 0
+    assert partial.num_paths_never_started() == 8
