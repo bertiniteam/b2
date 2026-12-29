@@ -668,6 +668,368 @@ std::vector<std::size_t> GroupSamePoints(std::vector<Vec<ComplexT>> const& point
 }
 
 /**
+\brief What one zero-dimensional solve computed: its paths, their endpoints, and what was found out
+about them afterwards.
+
+A solver makes one for each solve and fills it as the paths finish.  It answers for itself: it
+holds the system it was solved for, to turn its endpoints into the user's coordinates, and the two
+tolerances a point is matched to a solution with, as they were when the solve began.  Everything in
+it is indexed by path: entry `i` belongs to the path that began at start point `i`.
+
+\tparam ComplexT The complex number type of the tracker that ran the paths.
+*/
+template<typename ComplexT>
+class ZeroDimResult
+{
+public:
+    using PathMetaDataT = PathMetaData<ComplexT>;              ///< What is known of one path at its end.
+    using EGBoundaryMetaDataT = EGBoundaryMetaData<ComplexT>;  ///< What is known of one path at the endgame boundary.
+
+    /**
+    \brief Get the computed solutions, in the coordinates of the user's
+    original variables.
+
+    The stored internal solutions are dehomogenized through the target
+    system, once, lazily, into a cache; repeated calls return the cached
+    container by const reference.  Assumes post-solve serial access, like
+    the other accessors here.
+
+    \see SolutionsInternalCoords
+    */
+    const auto& SolutionsUserCoords() const
+    {
+        if (!solutions_user_coords_fresh_)
+        {
+            solutions_user_coords_.clear();
+            solutions_user_coords_.reserve(solutions_post_endgame_.size());
+            for (const auto& s : solutions_post_endgame_)
+            {
+                // A path that failed before or during the endgame leaves its endpoint
+                // slot default-constructed (zero coordinates); keep index alignment with
+                // PathMetadata (output filters on it) by emitting an empty
+                // placeholder rather than trying to dehomogenize an unset point.
+                if (s.size() == 0)
+                    solutions_user_coords_.emplace_back();
+                else
+                    solutions_user_coords_.push_back(system_.DehomogenizePoint(s));
+            }
+            solutions_user_coords_fresh_ = true;
+        }
+        return solutions_user_coords_;
+    }
+
+    /**
+    \brief Get the computed solutions in the solver's internal coordinates:
+    homogenized, and lying on the target system's patch.
+
+    These are the coordinates for continuing work -- start points for further
+    tracking re-using the target system's patch, refinement, etc.  Take a
+    user-coordinates point back to this representation with
+    System::HomogenizePoint on the target system.
+
+    \see SolutionsUserCoords
+    */
+    const auto& SolutionsInternalCoords() const
+    {
+        return solutions_post_endgame_;
+    }
+
+    /**
+    \brief Select the solution points whose parallel metadata satisfies a predicate.
+
+    The backing for the FiniteSolutions / RealSolutions / Singular / Nonsingular convenience
+    accessors.  Returns points in user coordinates by default (pass user_coords=false for the
+    solver's internal coordinates), mirroring SolutionsUserCoords / SolutionsInternalCoords.
+    */
+    template<typename Pred>
+    SolnCont<Vec<ComplexT>> SolutionsWhere(Pred pred, bool user_coords = true,
+                                               bool merge_multiplicities = false) const
+    {
+        auto const& sols = user_coords ? SolutionsUserCoords() : SolutionsInternalCoords();
+        auto const& md   = PathMetadata();
+        SolnCont<Vec<ComplexT>> out;
+        for (size_t i = 0; i < md.size() && i < sols.size(); ++i)
+        {
+            // merge_multiplicities: keep only the chosen representative of each multiplicity
+            // cluster, so a multiplicity-m solution appears once rather than m times.  A no-op for
+            // simple / at-infinity / failed endpoints (each is its own representative).  Issue #299.
+            if (merge_multiplicities && !md[i].multiplicity_representative)
+                continue;
+            if (pred(md[i]))
+                out.push_back(sols[i]);
+        }
+        return out;
+    }
+
+    /**
+    \brief The finite solutions: successful, finite endpoints that ARE solutions of the target
+    (is_finite applies the configured endpoint_finite_threshold; nonsolutions are excluded).
+    Includes singular, nonsingular, and real solutions alike.
+    \see RealSolutions, SingularSolutions, NonsingularSolutions, Nonsolutions
+    */
+    SolnCont<Vec<ComplexT>> FiniteSolutions(bool user_coords = true, bool merge_multiplicities = false) const
+    {
+        return SolutionsWhere([](auto const& m){
+            return m.endgame_success_code == SuccessCode::Success && m.is_finite && !m.is_nonsolution; }, user_coords, merge_multiplicities);
+    }
+
+    /// \brief The real finite solutions (is_real applies the configured tolerance).
+    SolnCont<Vec<ComplexT>> RealSolutions(bool user_coords = true, bool merge_multiplicities = false) const
+    {
+        return SolutionsWhere([](auto const& m){
+            return m.endgame_success_code == SuccessCode::Success && m.is_finite && !m.is_nonsolution && m.is_real; }, user_coords, merge_multiplicities);
+    }
+
+    /// \brief The nonsingular finite solutions (simple, well-conditioned roots).
+    SolnCont<Vec<ComplexT>> NonsingularSolutions(bool user_coords = true, bool merge_multiplicities = false) const
+    {
+        return SolutionsWhere([](auto const& m){
+            return m.endgame_success_code == SuccessCode::Success && m.is_finite && !m.is_nonsolution && !m.is_singular; }, user_coords, merge_multiplicities);
+    }
+
+    /// \brief The singular finite solutions (multiple or ill-conditioned roots).
+    SolnCont<Vec<ComplexT>> SingularSolutions(bool user_coords = true, bool merge_multiplicities = false) const
+    {
+        return SolutionsWhere([](auto const& m){
+            return m.endgame_success_code == SuccessCode::Success && m.is_finite && !m.is_nonsolution && m.is_singular; }, user_coords, merge_multiplicities);
+    }
+
+    /**
+    \brief The NONSOLUTIONS: finite, successful endpoints that are NOT solutions of the target
+    system -- the extraneous nonsolutions squaring up an over-determined system introduces.
+    Empty for a system solved without randomization.  These are excluded from FiniteSolutions /
+    RealSolutions / etc.; a regeneration cascade reads them to discard nonsolutions.  \see is_nonsolution
+    */
+    SolnCont<Vec<ComplexT>> Nonsolutions(bool user_coords = true) const
+    {
+        return SolutionsWhere([](auto const& m){
+            return m.endgame_success_code == SuccessCode::Success && m.is_nonsolution; }, user_coords);
+    }
+
+    /**
+    \brief The solutions at infinity: endpoints not classified finite (is_finite is false) --
+    the complement of FiniteSolutions within the full solution list.  These are the paths the
+    endgame resolved as diverging (its GoingToInfinity / SecurityMaxNormReached verdict, or a
+    successful endpoint whose dehomogenized infinity norm exceeds endpoint_finite_threshold).
+
+    \note A path that FAILED before the endgame also leaves is_finite at its default (false) and
+    so appears here; its stored point is not a meaningful solution at infinity.  Consult the
+    endgame_success_code in PathMetadata (or Report()) to distinguish a true divergence from a
+    tracking failure.  \see FiniteSolutions
+    */
+    SolnCont<Vec<ComplexT>> InfiniteSolutions(bool user_coords = true) const
+    {
+        return SolutionsWhere([](auto const& m){ return !m.is_finite; }, user_coords);
+    }
+
+    /**
+    \brief Get the metadat associated with the final computed solutions
+    */
+    const auto& PathMetadata() const
+    {
+        return path_metadata_;
+    }
+
+    /**
+    \brief The default point-match tolerance for MetadataForPoint / CoincidentMetadataForPoint.
+
+    The solver's ``final_tolerance`` -- the accuracy each endpoint is computed to.  This is the right
+    scale for "does this point equal that solution", and it is deliberately NOT the (looser)
+    same-point clustering tolerance (\ref SamePointTolerance).  MetadataForPoint matches against the
+    multiplicity REPRESENTATIVES, which are at least SamePointTolerance apart by construction; since
+    ``final_tolerance`` is that divided by ``same_point_tolerance_multiplier`` (>= 1), a match window
+    this size holds at most one representative -- so a point taken straight from this solver's own
+    solution lists (solutions(), real_solutions(), ..., which return representatives by default)
+    matches its own representative back and can never be reported ambiguous.  Returned as
+    \ref NumErrorT, the error/tolerance type (an alias for double), matching \ref IsDistinct.
+    \see SamePointTolerance
+    */
+    NumErrorT DefaultPointMatchTolerance() const
+    {
+        return final_tolerance_;
+    }
+
+    /**
+    \brief The same-point (clustering) tolerance: ``final_tolerance * same_point_tolerance_multiplier``.
+
+    The tolerance ComputeMultiplicities uses to decide two endpoints are the SAME solution and cluster
+    them into one multiplicity.  Looser than \ref DefaultPointMatchTolerance on purpose: distinct
+    paths to a single (especially singular) solution land farther apart than one endpoint's own
+    accuracy.  CoincidentMetadataForPoint uses it to gather all copies of a matched cluster.
+    \see DefaultPointMatchTolerance
+    */
+    NumErrorT SamePointTolerance() const
+    {
+        return same_point_tolerance_;
+    }
+
+    /**
+    \brief The metadata of the path whose endpoint matches \p point -- the cluster REPRESENTATIVE (issue #302).
+
+    Matches \p point against the solutions (user coordinates by default) with the infinity-norm
+    tolerance \p tol (see IsDistinct), and returns the representative's metadata.  The return type
+    never depends on the point's multiplicity: this ALWAYS returns exactly one record (it carries
+    ``multiplicity``, so you still learn m).  Throws if no solution matches, or if \p point matches
+    more than one distinct cluster (reduce \p tol).
+
+    \param point The point to look up, in user (dehomogenized) coordinates unless \p user_coords is false.
+    \param tol The infinity-norm match tolerance.  Defaults (via the binding sentinel) to
+               \ref DefaultPointMatchTolerance.
+    \param user_coords Whether \p point is in user coordinates (else the solver's internal coordinates).
+    \param representatives_only Match \p point only against the multiplicity representatives (the
+               default -- one candidate per distinct solution, so a point fed back from the solver's
+               own solution lists resolves to its representative and never reports ambiguity).  Pass
+               false to match against EVERY endpoint including non-representative multiplicity copies
+               -- a debugging view, not the usual case.
+    \see CoincidentMetadataForPoint
+    */
+    PathMetaDataT MetadataForPoint(Vec<ComplexT> const& point, NumErrorT tol,
+                                       bool user_coords = true, bool representatives_only = true) const
+    {
+        auto const& sols = user_coords ? SolutionsUserCoords() : SolutionsInternalCoords();
+        auto const& md   = PathMetadata();
+
+        std::vector<size_t> matches;
+        for (size_t i = 0; i < md.size() && i < sols.size(); ++i)
+        {
+            if (representatives_only && !md[i].multiplicity_representative)
+                continue;
+            if (!bertini::IsDistinct(sols[i], point, tol))
+                matches.push_back(i);
+        }
+
+        if (matches.empty())
+            throw InvalidArgument("metadata_for: no solution matches the given point within tol");
+
+        // More than one representative among the matches => tol grouped two distinct clusters.
+        // With representatives_only (the default) and the default tol this cannot happen -- distinct
+        // representatives are at least SamePointTolerance apart and the window is smaller -- so it
+        // only fires for a deliberately coarse user-supplied tol, where it is the honest answer.
+        std::vector<size_t> reps;
+        for (auto i : matches)
+            if (md[i].multiplicity_representative)
+                reps.push_back(i);
+        if (reps.size() > 1)
+            throw InvalidArgument("metadata_for: the point matches more than one distinct solution cluster; reduce tol");
+        if (reps.size() == 1)
+            return md[reps.front()];
+        // No representative matched (only reachable with representatives_only=false, when the point
+        // is a non-representative copy whose representative fell outside tol); return the matched
+        // copy's own record (it still carries the cluster's multiplicity).
+        return md[matches.front()];
+    }
+
+    /**
+    \brief All metadata records for the paths coincident with \p point (issue #302).
+
+    Like MetadataForPoint, but returns EVERY coincident copy's record -- their individual per-path
+    diagnostics (condition number, residual, precision) -- ALWAYS as a list (length 1 for a simple
+    root).  The point is matched to its cluster REPRESENTATIVE (nearest representative within \p tol,
+    like MetadataForPoint), then the whole cluster is gathered: exactly the paths
+    ComputeMultiplicities grouped together, which may lie farther than \ref SamePointTolerance
+    from the representative when a chain of endpoints joins them.  So the returned count is the multiplicity, independent of \p tol.  Throws if no
+    representative matches within \p tol.
+
+    \param point The point to look up.
+    \param tol The infinity-norm match tolerance for finding the cluster's representative.
+    \param user_coords Whether \p point is in user coordinates.
+    \see MetadataForPoint
+    */
+    std::vector<PathMetaDataT> CoincidentMetadataForPoint(Vec<ComplexT> const& point, NumErrorT tol, bool user_coords = true) const
+    {
+        auto const& sols = user_coords ? SolutionsUserCoords() : SolutionsInternalCoords();
+        auto const& md   = PathMetadata();
+
+        // Find the representative NEAREST the point (within tol).  Nearest, not "all within tol", so
+        // the cluster is identified unambiguously even for a coarse tol.
+        size_t rep = md.size();
+        NumErrorT best = std::numeric_limits<NumErrorT>::infinity();
+        for (size_t i = 0; i < md.size() && i < sols.size(); ++i)
+        {
+            // a path that did not succeed has no endpoint to compare with (#535)
+            if (!md[i].multiplicity_representative || sols[i].size() != point.size())
+                continue;
+            NumErrorT d = static_cast<NumErrorT>((sols[i] - point).template lpNorm<Eigen::Infinity>());
+            if (d <= tol && d < best) { best = d; rep = i; }
+        }
+        if (rep == md.size())
+            throw InvalidArgument("metadata_for: no solution matches the given point within tol");
+
+        // Gather the whole cluster, as ComputeMultiplicities formed it.
+        std::vector<PathMetaDataT> out;
+        for (size_t i = 0; i < md.size(); ++i)
+            if (i == rep || (i < cluster_representative_.size() && cluster_representative_[i] == rep))
+                out.push_back(md[i]);
+        return out;
+    }
+
+    /**
+    \brief Get the solutions as computed at the endgame boundary
+    */
+    const auto& EndgameBoundarySolutions() const
+    {
+        return solutions_at_endgame_boundary_;
+    }
+
+    /**
+    \brief Get the report from the midpath (path-crossing) check performed at the endgame
+    boundary: how many crossings were detected, which paths, how many re-track attempts were
+    made, and whether the check ultimately passed.
+
+    \see MidpathCheckReport
+    */
+    const MidpathCheckReport& EndgameBoundaryMetadata() const
+    {
+        return midpath_report_;
+    }
+
+    /**
+    \brief A concise summary of the solve: how every path ended, by category, and whether any
+    path was lost.  Computed on demand from the final path metadata and the midpath report.
+
+    \see SolveReport
+    */
+    SolveReport Report() const
+    {
+        return SummarizeSolve(PathMetadata(), EndgameBoundaryMetadata());
+    }
+
+    /// \brief How many paths the solve had: one for each start point.
+    unsigned long long NumPaths() const { return path_metadata_.size(); }
+
+    /// \brief How many paths were taken from records and not computed.
+    unsigned long long NumPathsRecalled() const { return num_recalled_; }
+
+    /// \brief Whether the solve was stopped before every path had finished.
+    bool WasStoppedEarly() const { return stopped_early_; }
+
+    /// \brief How many paths were never begun, because the solve was stopped.
+    unsigned long long NumPathsNeverStarted() const { return num_never_started_; }
+
+private:
+    template<typename, typename, typename> friend struct HomotopySolver;   // the machine that fills it
+    template<typename, typename, typename> friend struct ZeroDimSolver;
+
+    System system_;                               ///< The system the paths end on, as it was tracked: it turns an endpoint into the user's coordinates.
+    NumErrorT final_tolerance_ = 0;               ///< The accuracy each endpoint was computed to.
+    NumErrorT same_point_tolerance_ = 0;          ///< The distance within which two endpoints were taken as one solution.
+
+    SolnCont<EGBoundaryMetaDataT> solutions_at_endgame_boundary_;   ///< For each path, its state at the endgame boundary.
+    SolnCont<Vec<ComplexT>> solutions_post_endgame_;                ///< For each path, its endpoint in the solver's internal coordinates; empty if it reached none.
+    mutable SolnCont<Vec<ComplexT>> solutions_user_coords_;         ///< The endpoints in the user's coordinates, made at the first request.
+    mutable bool solutions_user_coords_fresh_ = false;              ///< Whether solutions_user_coords_ is current.
+    SolnCont<PathMetaDataT> path_metadata_;                         ///< For each path, its metadata.
+    std::vector<std::size_t> cluster_representative_;               ///< For each path, the path that represents its solution's cluster; empty before the multiplicities are computed.
+    MidpathCheckReport midpath_report_;                             ///< What the midpath check at the endgame boundary found.
+    std::vector<std::vector<PathObserverSet>> path_observers_;      ///< For each path, the observers stored for each attempt at it, oldest first.
+    unsigned long long num_recalled_ = 0;                           ///< Paths taken from records.
+    bool stopped_early_ = false;                                    ///< Whether the solve was stopped partway.
+    unsigned long long num_never_started_ = 0;                      ///< Paths never begun, because the solve stopped.
+};
+
+
+
+/**
 \brief The continuation engine -- track a set of start points through a (caller-owned) homotopy,
 run the endgame, classify the endpoints, report.  See the forward-declare doc above.
 */
@@ -877,7 +1239,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 mpfr_free_cache(); // reproducibility: clear this rank's mpfr constant cache (see Solve())
                 member_endgame_homotopy_.reset();   // the homotopy may have changed in place since the last solve
 
-                solutions_user_coords_fresh_ = false;
+                result_.solutions_user_coords_fresh_ = false;
 
                 // Each rank built its homotopy independently in the constructor -- with its OWN
                 // random patch, start-system coefficients, and gamma -- so a given path index would
@@ -979,17 +1341,17 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     // they know whether to run again (and escalate their settings first), or to throw.
                     // The check compares paths with each other, so it needs all of them.
                     bool passed = true;
-                    midpath_report_ = MidpathCheckReport{};
+                    result_.midpath_report_ = MidpathCheckReport{};
                     try
                     {
                         if (!error.happened && paths_to_track_.empty())
                         {
-                            passed = midpath_.Check(solutions_at_endgame_boundary_, StartSystem());
-                            midpath_report_.passed = passed;
+                            passed = midpath_.Check(result_.solutions_at_endgame_boundary_, StartSystem());
+                            result_.midpath_report_.passed = passed;
                             for (auto const& v : midpath_.GetCrossedPaths())
-                                midpath_report_.crossed_path_indices.push_back(v.index());
-                            midpath_report_.num_crossings_detected =
-                                static_cast<unsigned>(midpath_report_.crossed_path_indices.size());
+                                result_.midpath_report_.crossed_path_indices.push_back(v.index());
+                            result_.midpath_report_.num_crossings_detected =
+                                static_cast<unsigned>(result_.midpath_report_.crossed_path_indices.size());
                         }
                     }
                     catch (...) { note_error_here(); }
@@ -1019,7 +1381,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         try
                         {
                             if (!error.happened)
-                                passed = midpath_.Check(solutions_at_endgame_boundary_, StartSystem());
+                                passed = midpath_.Check(result_.solutions_at_endgame_boundary_, StartSystem());
                         }
                         catch (...) { note_error_here(); }
                         ++num_resolve_attempts;
@@ -1040,15 +1402,15 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         throw Error(message);
                     }
 
-                    midpath_report_.num_resolve_attempts = num_resolve_attempts;
-                    midpath_report_.passed = passed;
+                    result_.midpath_report_.num_resolve_attempts = num_resolve_attempts;
+                    result_.midpath_report_.passed = passed;
                     if (paths_to_track_.empty())
                     {
                         FlagUnresolvedCrossings(passed);
                         RecordMidpathOutcome();
                     }
                     if (!passed)
-                        std::cerr << "warning: " << midpath_report_.num_crossings_detected
+                        std::cerr << "warning: " << result_.midpath_report_.num_crossings_detected
                                   << " path crossing(s) detected at the endgame boundary remained unresolved "
                                   << "after " << num_resolve_attempts << " re-track attempt(s); "
                                   << "the affected solutions may be wrong.  Consider a higher-order predictor "
@@ -1373,7 +1735,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 ScopedSessionState const session_state_guard{};   // a solve leaves the session as it found it
 
-                solutions_user_coords_fresh_ = false;
+                result_.solutions_user_coords_fresh_ = false;
 
                 PreSolveChecks();
 
@@ -1459,7 +1821,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // number of paths never ran has nothing meaningful to compare.  Re-tracking
                 // under a standing stop request would also just abandon each path again.
                 // A solve asked for only some of its paths cannot compare them all either.
-                if (!stopped_early_ && paths_to_track_.empty())
+                if (!result_.stopped_early_ && paths_to_track_.empty())
                 {
                     try
                     {
@@ -1493,164 +1855,57 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
 
 
-            /**
-            \brief Get the computed solutions, in the coordinates of the user's
-            original variables.
+            /// \brief The last solve's solutions in the user's coordinates.  \see ZeroDimResult::SolutionsUserCoords
+            const auto& SolutionsUserCoords() const { return result_.SolutionsUserCoords(); }
 
-            The stored internal solutions are dehomogenized through the target
-            system, once, lazily, into a cache; repeated calls return the cached
-            container by const reference.  Assumes post-solve serial access, like
-            the other accessors here.
+            /// \brief The last solve's solutions in the solver's internal coordinates.  \see ZeroDimResult::SolutionsInternalCoords
+            const auto& SolutionsInternalCoords() const { return result_.SolutionsInternalCoords(); }
 
-            \see SolutionsInternalCoords
-            */
-            const auto& SolutionsUserCoords() const
-            {
-                if (!solutions_user_coords_fresh_)
-                {
-                    solutions_user_coords_.clear();
-                    solutions_user_coords_.reserve(solutions_post_endgame_.size());
-                    for (const auto& s : solutions_post_endgame_)
-                    {
-                        // A path that failed before or during the endgame leaves its endpoint
-                        // slot default-constructed (zero coordinates); keep index alignment with
-                        // PathMetadata (output filters on it) by emitting an empty
-                        // placeholder rather than trying to dehomogenize an unset point.
-                        if (s.size() == 0)
-                            solutions_user_coords_.emplace_back();
-                        else
-                            solutions_user_coords_.push_back(this->TargetSystem().DehomogenizePoint(s));
-                    }
-                    solutions_user_coords_fresh_ = true;
-                }
-                return solutions_user_coords_;
-            }
-
-            /**
-            \brief Get the computed solutions in the solver's internal coordinates:
-            homogenized, and lying on the target system's patch.
-
-            These are the coordinates for continuing work -- start points for further
-            tracking re-using the target system's patch, refinement, etc.  Take a
-            user-coordinates point back to this representation with
-            System::HomogenizePoint on the target system.
-
-            \see SolutionsUserCoords
-            */
-            const auto& SolutionsInternalCoords() const
-            {
-                return solutions_post_endgame_;
-            }
-
-            /**
-            \brief Select the solution points whose parallel metadata satisfies a predicate.
-
-            The backing for the FiniteSolutions / RealSolutions / Singular / Nonsingular convenience
-            accessors.  Returns points in user coordinates by default (pass user_coords=false for the
-            solver's internal coordinates), mirroring SolutionsUserCoords / SolutionsInternalCoords.
-            */
+            /// \brief The last solve's solutions whose metadata satisfies a predicate.  \see ZeroDimResult::SolutionsWhere
             template<typename Pred>
             SolnCont<Vec<BaseComplexT>> SolutionsWhere(Pred pred, bool user_coords = true,
                                                        bool merge_multiplicities = false) const
             {
-                auto const& sols = user_coords ? SolutionsUserCoords() : SolutionsInternalCoords();
-                auto const& md   = PathMetadata();
-                SolnCont<Vec<BaseComplexT>> out;
-                for (size_t i = 0; i < md.size() && i < sols.size(); ++i)
-                {
-                    // merge_multiplicities: keep only the chosen representative of each multiplicity
-                    // cluster, so a multiplicity-m solution appears once rather than m times.  A no-op for
-                    // simple / at-infinity / failed endpoints (each is its own representative).  Issue #299.
-                    if (merge_multiplicities && !md[i].multiplicity_representative)
-                        continue;
-                    if (pred(md[i]))
-                        out.push_back(sols[i]);
-                }
-                return out;
+                return result_.SolutionsWhere(pred, user_coords, merge_multiplicities);
             }
 
-            /**
-            \brief The finite solutions: successful, finite endpoints that ARE solutions of the target
-            (is_finite applies the configured endpoint_finite_threshold; nonsolutions are excluded).
-            Includes singular, nonsingular, and real solutions alike.
-            \see RealSolutions, SingularSolutions, NonsingularSolutions, Nonsolutions
-            */
+            /// \brief The last solve's finite solutions.  \see ZeroDimResult::FiniteSolutions
             SolnCont<Vec<BaseComplexT>> FiniteSolutions(bool user_coords = true, bool merge_multiplicities = false) const
             {
-                return SolutionsWhere([](auto const& m){
-                    return m.endgame_success_code == SuccessCode::Success && m.is_finite && !m.is_nonsolution; }, user_coords, merge_multiplicities);
+                return result_.FiniteSolutions(user_coords, merge_multiplicities);
             }
 
-            /// \brief The real finite solutions (is_real applies the configured tolerance).
+            /// \brief The last solve's real finite solutions.  \see ZeroDimResult::RealSolutions
             SolnCont<Vec<BaseComplexT>> RealSolutions(bool user_coords = true, bool merge_multiplicities = false) const
             {
-                return SolutionsWhere([](auto const& m){
-                    return m.endgame_success_code == SuccessCode::Success && m.is_finite && !m.is_nonsolution && m.is_real; }, user_coords, merge_multiplicities);
+                return result_.RealSolutions(user_coords, merge_multiplicities);
             }
 
-            /// \brief The nonsingular finite solutions (simple, well-conditioned roots).
+            /// \brief The last solve's nonsingular finite solutions.  \see ZeroDimResult::NonsingularSolutions
             SolnCont<Vec<BaseComplexT>> NonsingularSolutions(bool user_coords = true, bool merge_multiplicities = false) const
             {
-                return SolutionsWhere([](auto const& m){
-                    return m.endgame_success_code == SuccessCode::Success && m.is_finite && !m.is_nonsolution && !m.is_singular; }, user_coords, merge_multiplicities);
+                return result_.NonsingularSolutions(user_coords, merge_multiplicities);
             }
 
-            /// \brief The singular finite solutions (multiple or ill-conditioned roots).
+            /// \brief The last solve's singular finite solutions.  \see ZeroDimResult::SingularSolutions
             SolnCont<Vec<BaseComplexT>> SingularSolutions(bool user_coords = true, bool merge_multiplicities = false) const
             {
-                return SolutionsWhere([](auto const& m){
-                    return m.endgame_success_code == SuccessCode::Success && m.is_finite && !m.is_nonsolution && m.is_singular; }, user_coords, merge_multiplicities);
+                return result_.SingularSolutions(user_coords, merge_multiplicities);
             }
 
-            /**
-            \brief The NONSOLUTIONS: finite, successful endpoints that are NOT solutions of the target
-            system -- the extraneous nonsolutions squaring up an over-determined system introduces.
-            Empty for a system solved without randomization.  These are excluded from FiniteSolutions /
-            RealSolutions / etc.; a regeneration cascade reads them to discard nonsolutions.  \see is_nonsolution
-            */
-            SolnCont<Vec<BaseComplexT>> Nonsolutions(bool user_coords = true) const
-            {
-                return SolutionsWhere([](auto const& m){
-                    return m.endgame_success_code == SuccessCode::Success && m.is_nonsolution; }, user_coords);
-            }
+            /// \brief The last solve's nonsolutions.  \see ZeroDimResult::Nonsolutions
+            SolnCont<Vec<BaseComplexT>> Nonsolutions(bool user_coords = true) const { return result_.Nonsolutions(user_coords); }
+
+            /// \brief The last solve's endpoints not classified finite.  \see ZeroDimResult::InfiniteSolutions
+            SolnCont<Vec<BaseComplexT>> InfiniteSolutions(bool user_coords = true) const { return result_.InfiniteSolutions(user_coords); }
+
+            /// \brief The last solve's metadata, one entry per path.  \see ZeroDimResult::PathMetadata
+            const auto& PathMetadata() const { return result_.PathMetadata(); }
 
             /**
-            \brief The solutions at infinity: endpoints not classified finite (is_finite is false) --
-            the complement of FiniteSolutions within the full solution list.  These are the paths the
-            endgame resolved as diverging (its GoingToInfinity / SecurityMaxNormReached verdict, or a
-            successful endpoint whose dehomogenized infinity norm exceeds endpoint_finite_threshold).
-
-            \note A path that FAILED before the endgame also leaves is_finite at its default (false) and
-            so appears here; its stored point is not a meaningful solution at infinity.  Consult the
-            endgame_success_code in PathMetadata (or Report()) to distinguish a true divergence from a
-            tracking failure.  \see FiniteSolutions
-            */
-            SolnCont<Vec<BaseComplexT>> InfiniteSolutions(bool user_coords = true) const
-            {
-                return SolutionsWhere([](auto const& m){ return !m.is_finite; }, user_coords);
-            }
-
-            /**
-            \brief Get the metadat associated with the final computed solutions
-            */
-            const auto& PathMetadata() const
-            {
-                return path_metadata_;
-            }
-
-            /**
-            \brief The default point-match tolerance for MetadataForPoint / CoincidentMetadataForPoint.
-
-            The solver's ``final_tolerance`` -- the accuracy each endpoint is computed to.  This is the right
-            scale for "does this point equal that solution", and it is deliberately NOT the (looser)
-            same-point clustering tolerance (\ref SamePointTolerance).  MetadataForPoint matches against the
-            multiplicity REPRESENTATIVES, which are at least SamePointTolerance apart by construction; since
-            ``final_tolerance`` is that divided by ``same_point_tolerance_multiplier`` (>= 1), a match window
-            this size holds at most one representative -- so a point taken straight from this solver's own
-            solution lists (solutions(), real_solutions(), ..., which return representatives by default)
-            matches its own representative back and can never be reported ambiguous.  Returned as
-            \ref NumErrorT, the error/tolerance type (an alias for double), matching \ref IsDistinct.
-            \see SamePointTolerance
+            \brief The tolerance a point is matched to a solution with unless another is given: the
+            solver's `final_tolerance`, the accuracy each endpoint is computed to.
+            \see SamePointTolerance, ZeroDimResult::DefaultPointMatchTolerance
             */
             NumErrorT DefaultPointMatchTolerance() const
             {
@@ -1658,13 +1913,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             }
 
             /**
-            \brief The same-point (clustering) tolerance: ``final_tolerance * same_point_tolerance_multiplier``.
-
-            The tolerance ComputeMultiplicities uses to decide two endpoints are the SAME solution and cluster
-            them into one multiplicity.  Looser than \ref DefaultPointMatchTolerance on purpose: distinct
-            paths to a single (especially singular) solution land farther apart than one endpoint's own
-            accuracy.  CoincidentMetadataForPoint uses it to gather all copies of a matched cluster.
-            \see DefaultPointMatchTolerance
+            \brief The tolerance within which two endpoints are one solution:
+            `final_tolerance * same_point_tolerance_multiplier`.  ComputeMultiplicities clusters with it.
+            \see DefaultPointMatchTolerance, ZeroDimResult::SamePointTolerance
             */
             NumErrorT SamePointTolerance() const
             {
@@ -1672,136 +1923,27 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                        this->template Get<PostProcessing>().same_point_tolerance_multiplier;
             }
 
-            /**
-            \brief The metadata of the path whose endpoint matches \p point -- the cluster REPRESENTATIVE (issue #302).
-
-            Matches \p point against the solutions (user coordinates by default) with the infinity-norm
-            tolerance \p tol (see IsDistinct), and returns the representative's metadata.  The return type
-            never depends on the point's multiplicity: this ALWAYS returns exactly one record (it carries
-            ``multiplicity``, so you still learn m).  Throws if no solution matches, or if \p point matches
-            more than one distinct cluster (reduce \p tol).
-
-            \param point The point to look up, in user (dehomogenized) coordinates unless \p user_coords is false.
-            \param tol The infinity-norm match tolerance.  Defaults (via the binding sentinel) to
-                       \ref DefaultPointMatchTolerance.
-            \param user_coords Whether \p point is in user coordinates (else the solver's internal coordinates).
-            \param representatives_only Match \p point only against the multiplicity representatives (the
-                       default -- one candidate per distinct solution, so a point fed back from the solver's
-                       own solution lists resolves to its representative and never reports ambiguity).  Pass
-                       false to match against EVERY endpoint including non-representative multiplicity copies
-                       -- a debugging view, not the usual case.
-            \see CoincidentMetadataForPoint
-            */
+            /// \brief The metadata of the path of the last solve whose endpoint matches a point.  \see ZeroDimResult::MetadataForPoint
             PathMetaDataT MetadataForPoint(Vec<BaseComplexT> const& point, NumErrorT tol,
                                                bool user_coords = true, bool representatives_only = true) const
             {
-                auto const& sols = user_coords ? SolutionsUserCoords() : SolutionsInternalCoords();
-                auto const& md   = PathMetadata();
-
-                std::vector<size_t> matches;
-                for (size_t i = 0; i < md.size() && i < sols.size(); ++i)
-                {
-                    if (representatives_only && !md[i].multiplicity_representative)
-                        continue;
-                    if (!bertini::IsDistinct(sols[i], point, tol))
-                        matches.push_back(i);
-                }
-
-                if (matches.empty())
-                    throw InvalidArgument("metadata_for: no solution matches the given point within tol");
-
-                // More than one representative among the matches => tol grouped two distinct clusters.
-                // With representatives_only (the default) and the default tol this cannot happen -- distinct
-                // representatives are at least SamePointTolerance apart and the window is smaller -- so it
-                // only fires for a deliberately coarse user-supplied tol, where it is the honest answer.
-                std::vector<size_t> reps;
-                for (auto i : matches)
-                    if (md[i].multiplicity_representative)
-                        reps.push_back(i);
-                if (reps.size() > 1)
-                    throw InvalidArgument("metadata_for: the point matches more than one distinct solution cluster; reduce tol");
-                if (reps.size() == 1)
-                    return md[reps.front()];
-                // No representative matched (only reachable with representatives_only=false, when the point
-                // is a non-representative copy whose representative fell outside tol); return the matched
-                // copy's own record (it still carries the cluster's multiplicity).
-                return md[matches.front()];
+                return result_.MetadataForPoint(point, tol, user_coords, representatives_only);
             }
 
-            /**
-            \brief All metadata records for the paths coincident with \p point (issue #302).
-
-            Like MetadataForPoint, but returns EVERY coincident copy's record -- their individual per-path
-            diagnostics (condition number, residual, precision) -- ALWAYS as a list (length 1 for a simple
-            root).  The point is matched to its cluster REPRESENTATIVE (nearest representative within \p tol,
-            like MetadataForPoint), then the whole cluster is gathered: exactly the paths
-            ComputeMultiplicities grouped together, which may lie farther than \ref SamePointTolerance
-            from the representative when a chain of endpoints joins them.  So the returned count is the multiplicity, independent of \p tol.  Throws if no
-            representative matches within \p tol.
-
-            \param point The point to look up.
-            \param tol The infinity-norm match tolerance for finding the cluster's representative.
-            \param user_coords Whether \p point is in user coordinates.
-            \see MetadataForPoint
-            */
+            /// \brief The metadata of every path of the last solve that ended at a point.  \see ZeroDimResult::CoincidentMetadataForPoint
             std::vector<PathMetaDataT> CoincidentMetadataForPoint(Vec<BaseComplexT> const& point, NumErrorT tol, bool user_coords = true) const
             {
-                auto const& sols = user_coords ? SolutionsUserCoords() : SolutionsInternalCoords();
-                auto const& md   = PathMetadata();
-
-                // Find the representative NEAREST the point (within tol).  Nearest, not "all within tol", so
-                // the cluster is identified unambiguously even for a coarse tol.
-                size_t rep = md.size();
-                NumErrorT best = std::numeric_limits<NumErrorT>::infinity();
-                for (size_t i = 0; i < md.size() && i < sols.size(); ++i)
-                {
-                    // a path that did not succeed has no endpoint to compare with (#535)
-                    if (!md[i].multiplicity_representative || sols[i].size() != point.size())
-                        continue;
-                    NumErrorT d = static_cast<NumErrorT>((sols[i] - point).template lpNorm<Eigen::Infinity>());
-                    if (d <= tol && d < best) { best = d; rep = i; }
-                }
-                if (rep == md.size())
-                    throw InvalidArgument("metadata_for: no solution matches the given point within tol");
-
-                // Gather the whole cluster, as ComputeMultiplicities formed it.
-                std::vector<PathMetaDataT> out;
-                for (size_t i = 0; i < md.size(); ++i)
-                    if (i == rep || (i < cluster_representative_.size() && cluster_representative_[i] == rep))
-                        out.push_back(md[i]);
-                return out;
+                return result_.CoincidentMetadataForPoint(point, tol, user_coords);
             }
 
-            /**
-            \brief Get the solutions as computed at the endgame boundary
-            */
-            const auto& EndgameBoundarySolutions() const
-            {
-                return solutions_at_endgame_boundary_;
-            }
+            /// \brief The last solve's paths as they were at the endgame boundary.  \see ZeroDimResult::EndgameBoundarySolutions
+            const auto& EndgameBoundarySolutions() const { return result_.EndgameBoundarySolutions(); }
 
-            /**
-            \brief Get the report from the midpath (path-crossing) check performed at the endgame
-            boundary: how many crossings were detected, which paths, how many re-track attempts were
-            made, and whether the check ultimately passed.
+            /// \brief The last solve's midpath check report.  \see ZeroDimResult::EndgameBoundaryMetadata
+            const MidpathCheckReport& EndgameBoundaryMetadata() const { return result_.EndgameBoundaryMetadata(); }
 
-            \see MidpathCheckReport
-            */
-            const MidpathCheckReport& EndgameBoundaryMetadata() const
-            {
-                return midpath_report_;
-            }
-
-            /**
-            \brief A concise summary of the solve: how every path ended, by category, and whether any
-            path was lost.  Computed on demand from the final path metadata and the midpath report.
-
-            \see SolveReport
-            */
-            SolveReport Report() const
-            {
-                return SummarizeSolve(PathMetadata(), EndgameBoundaryMetadata());
-            }
+            /// \brief A summary of the last solve.  \see ZeroDimResult::Report
+            SolveReport Report() const { return result_.Report(); }
 
         private:
 
@@ -1835,7 +1977,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 if (auto const why_not = WhyNotWithMemberObservers(); !why_not.empty())
                     throw InvalidOperation(why_not);
 
-                if (num_start_points_ > solutions_at_endgame_boundary_.max_size())
+                if (num_start_points_ > result_.solutions_at_endgame_boundary_.max_size())
                     throw NotSupported("start system has more solutions than container for results.  I refuse to continue until this has been addressed.");
             }
 
@@ -1873,14 +2015,19 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         }
                 }
 
+                // what the result needs to answer for itself once it is read without the solver
+                result_.system_ = TargetSystem();
+                result_.final_tolerance_ = DefaultPointMatchTolerance();
+                result_.same_point_tolerance_ = SamePointTolerance();
+
                 auto num_as_size_t = static_cast<SolnIndT>(num_start_points_);
 
                 // Emptied, not only sized: a path this solve does not reach must not show what an
                 // earlier solve found for it.
-                path_metadata_.assign(num_as_size_t, PathMetaDataT{});
-                solutions_at_endgame_boundary_.assign(num_as_size_t, EGBoundaryMetaDataT{});
-                solutions_post_endgame_.assign(num_as_size_t, Vec<BaseComplexT>{});
-                path_observers_.assign(num_as_size_t, {});
+                result_.path_metadata_.assign(num_as_size_t, PathMetaDataT{});
+                result_.solutions_at_endgame_boundary_.assign(num_as_size_t, EGBoundaryMetaDataT{});
+                result_.solutions_post_endgame_.assign(num_as_size_t, Vec<BaseComplexT>{});
+                result_.path_observers_.assign(num_as_size_t, {});
 
                 SetMidpathRetrackTol(this->template Get<Tolerances>().newton_before_endgame);
 
@@ -1984,7 +2131,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             {
                 ReseedThisThread(static_cast<uint64_t>(soln_ind));
 
-                auto& smd = path_metadata_[soln_ind];
+                auto& smd = result_.path_metadata_[soln_ind];
 
                 // The step tally spans the whole path -- this track and every sub-track the
                 // endgame will issue -- so it starts here and is read after each stage.
@@ -2046,7 +2193,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 Vec<BaseComplexT> result;
                 auto tracking_success = ctx.tracker.TrackPath(result, t_start, t_endgame_boundary, start_point);
 
-                solutions_at_endgame_boundary_[soln_ind] =
+                result_.solutions_at_endgame_boundary_[soln_ind] =
                     EGBoundaryMetaDataT({ result, tracking_success, ctx.tracker.CurrentStepsize(), ctx.tracker.Precision() });
 
                 // Clear the start-precision override so it does not leak into the endgame, which
@@ -2381,11 +2528,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // Start from empty slots: what a path reports is about this run of it, never about an
                 // earlier solve or an earlier try (ADR-0071).
                 ThreadPrecision(this->template Get<ZeroDimConf>().initial_precision);
-                auto& smd = path_metadata_[soln_ind];
+                auto& smd = result_.path_metadata_[soln_ind];
                 smd = PathMetaDataT{};
                 smd.path_index     = soln_ind;
-                solutions_at_endgame_boundary_[soln_ind] = EGBoundaryMetaDataT{};
-                solutions_post_endgame_[soln_ind].resize(0);
+                result_.solutions_at_endgame_boundary_[soln_ind] = EGBoundaryMetaDataT{};
+                result_.solutions_post_endgame_[soln_ind].resize(0);
 
                 // The observers asked for on each path (ObservePaths).  This thread makes this path's,
                 // and nothing else touches them until the path is done.
@@ -2464,8 +2611,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             {
                 if (!made)
                     return;     // the path was not begun
-                path_observers_[idx].push_back(std::move(*made));
-                for (auto& slot : path_observers_[idx].back())
+                result_.path_observers_[idx].push_back(std::move(*made));
+                for (auto& slot : result_.path_observers_[idx].back())
                 {
                     auto const found = on_path_complete_.find(slot.request_id);
                     if (found == on_path_complete_.end())
@@ -2488,7 +2635,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             SuccessCode TrackOnePath(DuringEGContext ctx, SolnIndT soln_ind, Vec<BaseComplexT> const& start_point,
                                      std::chrono::steady_clock::time_point path_start_clock)
             {
-                auto& smd = path_metadata_[soln_ind];
+                auto& smd = result_.path_metadata_[soln_ind];
                 constexpr bool adaptive = tracking::TrackerTraits<TrackerType>::IsAdaptivePrec;
 
                 try
@@ -2529,15 +2676,15 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             /// \brief Give a path that an error cut short its code, in the stage it was in, and no solution.
             void EndPathWithCode(SolnIndT soln_ind, SuccessCode code)
             {
-                auto& smd = path_metadata_[soln_ind];
+                auto& smd = result_.path_metadata_[soln_ind];
                 if (smd.pre_endgame_success_code == SuccessCode::Success)
                     smd.endgame_success_code = code;
                 else
                 {
                     smd.pre_endgame_success_code = code;
-                    solutions_at_endgame_boundary_[soln_ind].success_code = code;
+                    result_.solutions_at_endgame_boundary_[soln_ind].success_code = code;
                 }
-                solutions_post_endgame_[soln_ind].resize(0);
+                result_.solutions_post_endgame_[soln_ind].resize(0);
             }
 
             /// \brief Take off the tracker what was put on it for one path, however the path ended.
@@ -2556,7 +2703,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \brief Detect path crossings from the collected boundary points and, for each crossed
             path, re-run it via `redo_one` (a full-path redo) with escalated settings.
 
-            Shared by the serial flow and the distributed manager.  Populates midpath_report_.
+            Shared by the serial flow and the distributed manager.  Populates result_.midpath_report_.
             Bounded by max_num_crossed_path_resolve_attempts (0 = detect-and-report only), so it always
             terminates.  Unresolved crossings stay tracked but observable (report.passed == false +
             warning).
@@ -2564,14 +2711,14 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             template<typename RedoOne>
             void RunMidpathResolution(RedoOne&& redo_one)
             {
-                auto passed = midpath_.Check(solutions_at_endgame_boundary_, StartSystem());
+                auto passed = midpath_.Check(result_.solutions_at_endgame_boundary_, StartSystem());
 
-                midpath_report_ = MidpathCheckReport{};
-                midpath_report_.passed = passed;
+                result_.midpath_report_ = MidpathCheckReport{};
+                result_.midpath_report_.passed = passed;
                 for (auto const& v : midpath_.GetCrossedPaths())
-                    midpath_report_.crossed_path_indices.push_back(v.index());
-                midpath_report_.num_crossings_detected =
-                    static_cast<unsigned>(midpath_report_.crossed_path_indices.size());
+                    result_.midpath_report_.crossed_path_indices.push_back(v.index());
+                result_.midpath_report_.num_crossings_detected =
+                    static_cast<unsigned>(result_.midpath_report_.crossed_path_indices.size());
 
                 const auto max_attempts = this->template Get<ZeroDimConf>().max_num_crossed_path_resolve_attempts;
                 unsigned num_resolve_attempts = 0;
@@ -2581,17 +2728,17 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     for (auto const& v : midpath_.GetCrossedPaths())
                         if (v.rerun())
                             redo_one(static_cast<SolnIndT>(v.index()));
-                    passed = midpath_.Check(solutions_at_endgame_boundary_, StartSystem());
+                    passed = midpath_.Check(result_.solutions_at_endgame_boundary_, StartSystem());
                     ++num_resolve_attempts;
                 }
 
-                midpath_report_.num_resolve_attempts = num_resolve_attempts;
-                midpath_report_.passed = passed;
+                result_.midpath_report_.num_resolve_attempts = num_resolve_attempts;
+                result_.midpath_report_.passed = passed;
                 FlagUnresolvedCrossings(passed);
                 RecordMidpathOutcome();
 
                 if (!passed)
-                    std::cerr << "warning: " << midpath_report_.num_crossings_detected
+                    std::cerr << "warning: " << result_.midpath_report_.num_crossings_detected
                               << " path crossing(s) detected at the endgame boundary remained unresolved "
                               << "after " << num_resolve_attempts << " re-track attempt(s); "
                               << "the affected solutions may be wrong.  Consider a higher-order predictor "
@@ -2617,12 +2764,12 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             void FlagUnresolvedCrossings(bool passed)
             {
-                for (auto& smd : path_metadata_)
+                for (auto& smd : result_.path_metadata_)
                     smd.crossing_unresolved = false;
                 if (passed)
                     return;
                 for (auto const& v : midpath_.GetCrossedPaths())
-                    path_metadata_[static_cast<SolnIndT>(v.index())].crossing_unresolved = true;
+                    result_.path_metadata_[static_cast<SolnIndT>(v.index())].crossing_unresolved = true;
             }
 
             /**
@@ -2650,20 +2797,20 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     return;
 
                 boost::json::array crossed;
-                for (auto const i : midpath_report_.crossed_path_indices)
+                for (auto const i : result_.midpath_report_.crossed_path_indices)
                     crossed.push_back(boost::json::value(static_cast<std::int64_t>(i)));
                 records_->AppendResult(records_run_id_,
                     {{"kind", "midpath"},
                      {"run", records_run_id_},
-                     {"passed", midpath_report_.passed},
+                     {"passed", result_.midpath_report_.passed},
                      {"num_crossings_detected",
-                      static_cast<std::int64_t>(midpath_report_.num_crossings_detected)},
+                      static_cast<std::int64_t>(result_.midpath_report_.num_crossings_detected)},
                      {"num_resolve_attempts",
-                      static_cast<std::int64_t>(midpath_report_.num_resolve_attempts)},
+                      static_cast<std::int64_t>(result_.midpath_report_.num_resolve_attempts)},
                      {"crossed_path_indices", std::move(crossed)}});
 
-                for (SolnIndT idx = 0; idx < path_metadata_.size(); ++idx)
-                    if (path_metadata_[idx].crossing_unresolved)
+                for (SolnIndT idx = 0; idx < result_.path_metadata_.size(); ++idx)
+                    if (result_.path_metadata_[idx].crossing_unresolved)
                         RecordCompletedPath(PackFullPathResult(idx));
             }
 
@@ -2672,24 +2819,24 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             The single during-endgame body, shared by the serial flow and the distributed worker.
             Resumes at the precision the path was using at the boundary
-            (`solutions_at_endgame_boundary_[idx].precision`) and writes the final solution + the
+            (`result_.solutions_at_endgame_boundary_[idx].precision`) and writes the final solution + the
             endgame portion of the metadata.
             */
             void ExecuteDuringEG(DuringEGContext ctx, SolnIndT soln_ind)
             {
                 ReseedThisThread(static_cast<uint64_t>(soln_ind) + static_cast<uint64_t>(num_start_points_));
 
-                auto& smd = path_metadata_[soln_ind];
+                auto& smd = result_.path_metadata_[soln_ind];
 
-                const auto& bdry_point = solutions_at_endgame_boundary_[soln_ind].path_point;
+                const auto& bdry_point = result_.solutions_at_endgame_boundary_[soln_ind].path_point;
 
-                ctx.tracker.SetStepSize(solutions_at_endgame_boundary_[soln_ind].last_used_stepsize);
+                ctx.tracker.SetStepSize(result_.solutions_at_endgame_boundary_[soln_ind].last_used_stepsize);
                 ctx.tracker.ReinitializeInitialStepSize(false);
 
                 // Resume the endgame at the precision the path was actually using at the boundary,
                 // rather than inferring it from the (always-multiprecision) point's mantissa, which
                 // is unreliable for paths that tracked in double.
-                auto start_prec = solutions_at_endgame_boundary_[soln_ind].precision;
+                auto start_prec = result_.solutions_at_endgame_boundary_[soln_ind].precision;
                 ThreadPrecision(start_prec);
 
                 ctx.endgame.SetBoundaryTime(BaseComplexT(BaseRealT(this->template Get<ZeroDimConf>().endgame_boundary)));
@@ -2730,11 +2877,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // (latest_path_point, final_time_used) says where it got to.
                 if (eg_success == SuccessCode::Success)
                 {
-                    solutions_post_endgame_[soln_ind] = ctx.endgame.template FinalApproximation<BaseComplexT>();
-                    on_common_patch(solutions_post_endgame_[soln_ind]);
+                    result_.solutions_post_endgame_[soln_ind] = ctx.endgame.template FinalApproximation<BaseComplexT>();
+                    on_common_patch(result_.solutions_post_endgame_[soln_ind]);
                 }
                 else
-                    solutions_post_endgame_[soln_ind].resize(0);
+                    result_.solutions_post_endgame_[soln_ind].resize(0);
 
                 smd.endgame_success_code = eg_success;
                 // whatever the outcome: how a path that failed was approaching is the evidence
@@ -2759,23 +2906,23 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     return;
                 if (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
                 {
-                    assert(Precision(solutions_post_endgame_[soln_ind])==Precision(ctx.endgame.template FinalApproximation<BaseComplexT>()));
-                    ThreadPrecision(Precision(solutions_post_endgame_[soln_ind]));
+                    assert(Precision(result_.solutions_post_endgame_[soln_ind])==Precision(ctx.endgame.template FinalApproximation<BaseComplexT>()));
+                    ThreadPrecision(Precision(result_.solutions_post_endgame_[soln_ind]));
                     // the system no longer needs aligning by hand -- the Eval below does it
                     // from the point it is handed (#377)
                 }
-                smd.function_residual = static_cast<NumErrorT>(ctx.target_sys.Eval(solutions_post_endgame_[soln_ind]).template lpNorm<Eigen::Infinity>());
-                smd.singular_values_internal_coords  = EndpointSingularValues(ctx.target_sys, solutions_post_endgame_[soln_ind]);
+                smd.function_residual = static_cast<NumErrorT>(ctx.target_sys.Eval(result_.solutions_post_endgame_[soln_ind]).template lpNorm<Eigen::Infinity>());
+                smd.singular_values_internal_coords  = EndpointSingularValues(ctx.target_sys, result_.solutions_post_endgame_[soln_ind]);
                 smd.condition_number_internal_coords = SpectralConditionNumberOf(smd.singular_values_internal_coords, ctx.target_sys.IsPatched());
                 // computed for every successful endpoint; ClassifyFiniteAndReal withdraws them for one
                 // at infinity, where the user's coordinates do not exist
-                smd.singular_values_user_coords  = EndpointSingularValuesUserCoords(ctx.target_sys, solutions_post_endgame_[soln_ind]);
+                smd.singular_values_user_coords  = EndpointSingularValuesUserCoords(ctx.target_sys, result_.solutions_post_endgame_[soln_ind]);
                 smd.condition_number_user_coords = SpectralConditionNumberOf(smd.singular_values_user_coords, false);
                 smd.newton_residual = ctx.tracker.LatestNormOfStep();
 
                 smd.accuracy_estimate_internal_coords = ctx.endgame.ApproximateError();
                 smd.accuracy_estimate_user_coords =
-                    static_cast<NumErrorT>( (ctx.target_sys.DehomogenizePoint(solutions_post_endgame_[soln_ind]) -
+                    static_cast<NumErrorT>( (ctx.target_sys.DehomogenizePoint(result_.solutions_post_endgame_[soln_ind]) -
                     ctx.target_sys.DehomogenizePoint(ctx.endgame.template PreviousApproximation<BaseComplexT>())).template lpNorm<Eigen::Infinity>() );
                 smd.cycle_number = ctx.endgame.CycleNumber();
 
@@ -2784,7 +2931,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // stored solution point (DoublePrecision() for a fast-lane path, the mpfr precision for an
                 // escalated one).  accuracy_digits is how many of those digits the convergence agreement
                 // supports: floor(-log10(ConvergenceError())), clamped to [0, precision_digits].
-                smd.precision_digits = static_cast<unsigned>(Precision(solutions_post_endgame_[soln_ind]));
+                smd.precision_digits = static_cast<unsigned>(Precision(result_.solutions_post_endgame_[soln_ind]));
                 {
                     using std::log10; using std::floor; using std::min; using std::max;
                     double err = static_cast<double>(ctx.endgame.ConvergenceError());
@@ -2840,7 +2987,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 for (decltype(num_start_points_) ii{0}; ii < num_start_points_; ++ii)
                 {
-                    auto& smd = path_metadata_[ii];
+                    auto& smd = result_.path_metadata_[ii];
 
                     if (smd.endgame_success_code==SuccessCode::GoingToInfinity ||
                         smd.endgame_success_code==SuccessCode::SecurityMaxNormReached)
@@ -2853,10 +3000,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                     // the system renders both verdicts: it is what knows which of its coordinates
                     // the questions are about (b2#403)
-                    smd.is_finite = this->TargetSystem().IsFinite(solutions_post_endgame_[ii],
+                    smd.is_finite = this->TargetSystem().IsFinite(result_.solutions_post_endgame_[ii],
                                                                   post.endpoint_finite_threshold);
                     if (smd.is_finite)
-                        smd.is_real = this->TargetSystem().IsReal(solutions_post_endgame_[ii],
+                        smd.is_real = this->TargetSystem().IsReal(result_.solutions_post_endgame_[ii],
                                                                   post.real_threshold);
                     else    // at infinity the user's coordinates, and so what is measured in them, do not exist (b2#653)
                     {
@@ -2886,25 +3033,25 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 std::vector<char> eligible(num_start_points_, 0);
                 for (decltype(num_start_points_) ii{0}; ii < num_start_points_; ++ii)
                 {
-                    auto const& smd = path_metadata_[ii];
+                    auto const& smd = result_.path_metadata_[ii];
                     if (smd.endgame_success_code==SuccessCode::Success && smd.is_finite)
                     {
-                        user_pts[ii] = this->TargetSystem().DehomogenizePoint(solutions_post_endgame_[ii]);
+                        user_pts[ii] = this->TargetSystem().DehomogenizePoint(result_.solutions_post_endgame_[ii]);
                         eligible[ii] = 1;
                     }
                 }
 
-                cluster_representative_ = GroupSamePoints(user_pts, eligible, this->SamePointTolerance());
+                result_.cluster_representative_ = GroupSamePoints(user_pts, eligible, this->SamePointTolerance());
 
                 std::vector<int> cluster_size(num_start_points_, 0);
-                for (auto rep : cluster_representative_)
+                for (auto rep : result_.cluster_representative_)
                     ++cluster_size[rep];
 
                 for (decltype(num_start_points_) ii{0}; ii < num_start_points_; ++ii)
                 {
-                    auto& smd = path_metadata_[ii];
-                    smd.multiplicity = cluster_size[cluster_representative_[ii]];
-                    smd.multiplicity_representative = (cluster_representative_[ii] == ii);
+                    auto& smd = result_.path_metadata_[ii];
+                    smd.multiplicity = cluster_size[result_.cluster_representative_[ii]];
+                    smd.multiplicity_representative = (result_.cluster_representative_[ii] == ii);
                 }
             }
 
@@ -2922,7 +3069,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 const NumErrorT cond_threshold = this->template Get<PostProcessing>().condition_number_threshold;
                 for (decltype(num_start_points_) ii{0}; ii < num_start_points_; ++ii)
                 {
-                    auto& smd = path_metadata_[ii];
+                    auto& smd = result_.path_metadata_[ii];
                     if (smd.endgame_success_code!=SuccessCode::Success)
                         continue;
                     smd.is_singular = (smd.multiplicity > 1) || (smd.condition_number_internal_coords > cond_threshold);
@@ -3124,14 +3271,14 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             {
                 parallel::FullPathResult<BaseComplexT> r;
                 r.path_index          = idx;
-                r.pre_endgame_success_code = solutions_at_endgame_boundary_[idx].success_code;
-                r.boundary_point      = solutions_at_endgame_boundary_[idx].path_point;
-                r.boundary_stepsize   = solutions_at_endgame_boundary_[idx].last_used_stepsize;
-                r.boundary_precision  = solutions_at_endgame_boundary_[idx].precision;
+                r.pre_endgame_success_code = result_.solutions_at_endgame_boundary_[idx].success_code;
+                r.boundary_point      = result_.solutions_at_endgame_boundary_[idx].path_point;
+                r.boundary_stepsize   = result_.solutions_at_endgame_boundary_[idx].last_used_stepsize;
+                r.boundary_precision  = result_.solutions_at_endgame_boundary_[idx].precision;
 
-                auto const& smd = path_metadata_[idx];
+                auto const& smd = result_.path_metadata_[idx];
                 r.endgame_success_code   = smd.endgame_success_code;
-                r.solution    = solutions_post_endgame_[idx];
+                r.solution    = result_.solutions_post_endgame_[idx];
                 r.function_residual = smd.function_residual;
                 r.condition_number_internal_coords  = smd.condition_number_internal_coords;
                 r.condition_number_user_coords = smd.condition_number_user_coords;
@@ -3170,11 +3317,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             void StoreFullPathResult(parallel::FullPathResult<BaseComplexT> const& r)
             {
                 auto idx = static_cast<SolnIndT>(r.path_index);
-                solutions_at_endgame_boundary_[idx] =
+                result_.solutions_at_endgame_boundary_[idx] =
                     EGBoundaryMetaDataT{ r.boundary_point, r.pre_endgame_success_code, r.boundary_stepsize, r.boundary_precision };
-                solutions_post_endgame_[idx] = r.solution;
+                result_.solutions_post_endgame_[idx] = r.solution;
 
-                auto& smd = path_metadata_[idx];
+                auto& smd = result_.path_metadata_[idx];
                 smd.path_index          = idx;
                 smd.pre_endgame_success_code = r.pre_endgame_success_code;
                 smd.endgame_success_code     = r.endgame_success_code;
@@ -3277,7 +3424,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 if (!records_ || records_run_id_.empty())
                     return;
                 boost::json::array points;
-                for (auto const& smd : path_metadata_)
+                for (auto const& smd : result_.path_metadata_)
                     if (smd.is_finite)
                         points.push_back(boost::json::object{
                             {"run", records_run_id_},
@@ -3301,7 +3448,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             unsigned long long NumPaths() const { return num_start_points_; }
 
             /// \brief How many paths the last Solve() recalled from records instead of computing.
-            unsigned long long NumPathsRecalled() const { return num_recalled_; }
+            unsigned long long NumPathsRecalled() const { return result_.num_recalled_; }
 
             /**
             \brief Was the last Solve() stopped before it finished?
@@ -3313,10 +3460,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             how many at infinity -- describes only what was tracked.  Anything reporting on a
             solve must say so rather than present a partial count as a total.
             */
-            bool WasStoppedEarly() const { return stopped_early_; }
+            bool WasStoppedEarly() const { return result_.stopped_early_; }
 
             /// \brief How many paths the last Solve() never began, because it was stopped.
-            unsigned long long NumPathsNeverStarted() const { return num_never_started_; }
+            unsigned long long NumPathsNeverStarted() const { return result_.num_never_started_; }
 
             /**
             \brief One path of the last solve: its index, its result, and the observers that watched it.
@@ -3342,7 +3489,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 PathMetaDataT const& Metadata() const
                 {
                     RequireLastAttempt("metadata");
-                    return solver_->path_metadata_[index_];
+                    return solver_->result_.path_metadata_[index_];
                 }
 
                 /// \brief The path's endpoint in the solver's internal coordinates; empty if it reached none.
@@ -3350,7 +3497,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 Vec<BaseComplexT> const& SolutionInternalCoords() const
                 {
                     RequireLastAttempt("solution");
-                    return solver_->solutions_post_endgame_[index_];
+                    return solver_->result_.solutions_post_endgame_[index_];
                 }
 
                 /// \brief The path's endpoint in the user's coordinates; empty if it reached none.
@@ -3364,7 +3511,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 }
 
                 /// \brief How many attempts at this path have observers stored: more than one if it was tracked again after a crossing.
-                std::size_t NumAttempts() const { return solver_->path_observers_[index_].size(); }
+                std::size_t NumAttempts() const { return solver_->result_.path_observers_[index_].size(); }
 
                 /// \brief The view of one attempt at this path, 0 being the first.
                 PathView Attempt(std::size_t which) const
@@ -3413,7 +3560,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         throw InvalidOperation(observer + " is not stored (it was asked for with store = false), so " + path + " has none to give");
                     if (!request.Selects(static_cast<std::size_t>(index_)))
                         throw InvalidOperation(path + " was not selected for " + observer);
-                    auto const& attempts = solver_->path_observers_[index_];
+                    auto const& attempts = solver_->result_.path_observers_[index_];
                     if (attempts.empty())
                         throw InvalidOperation(path + " was not tracked in the last solve, so " + observer
                                                + " did not watch it: the path was recalled from records, never started, or stopped by an error");
@@ -3437,9 +3584,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             /// \throws InvalidArgument if there is no path with that index.
             PathView Path(SolnIndT index) const
             {
-                if (static_cast<std::size_t>(index) >= path_observers_.size())
+                if (static_cast<std::size_t>(index) >= result_.path_observers_.size())
                     throw InvalidArgument("there is no path " + std::to_string(index) + ": the last solve had "
-                                          + std::to_string(path_observers_.size()));
+                                          + std::to_string(result_.path_observers_.size()));
                 return PathView(*this, index);
             }
 
@@ -3959,7 +4106,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 auto const policy = this->template Get<RecordsConfig>().recall;
                 auto const current_limit = this->template Get<ZeroDimConf>().max_path_wall_clock_duration;
 
-                num_recalled_ = 0;
+                result_.num_recalled_ = 0;
                 recalling_ = true;
                 std::vector<SolnIndT> missing;
                 for (auto const idx : all_indices)
@@ -3994,7 +4141,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     }
 
                     StoreFullPathResult(std::move(decoded));
-                    ++num_recalled_;
+                    ++result_.num_recalled_;
                 }
                 recalling_ = false;
 
@@ -4006,7 +4153,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     records_->Append({{"kind", "recall"},
                                       {"run", records_run_id_},
                                       {"when", records::TimeStampNow()},
-                                      {"num_recalled", static_cast<std::int64_t>(num_recalled_)},
+                                      {"num_recalled", static_cast<std::int64_t>(result_.num_recalled_)},
                                       {"num_computed", static_cast<std::int64_t>(missing.size())},
                                       {"producer", records::ProducerInfo()}});
                 return missing;
@@ -4027,23 +4174,23 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             void TallyStoppedSolve(std::vector<SolnIndT> const& dispatched, bool ended_by_error)
             {
-                num_never_started_ = 0;
+                result_.num_never_started_ = 0;
                 bool abandoned_any = false;
 
                 for (auto idx : dispatched)
                 {
-                    auto const code = path_metadata_[idx].pre_endgame_success_code;
+                    auto const code = result_.path_metadata_[idx].pre_endgame_success_code;
                     if (code == SuccessCode::NeverStarted)
-                        ++num_never_started_;
+                        ++result_.num_never_started_;
                     else if (code == SuccessCode::ExternallyTerminated)
                         abandoned_any = true;
 
-                    if (path_metadata_[idx].endgame_success_code
+                    if (result_.path_metadata_[idx].endgame_success_code
                             == SuccessCode::ExternallyTerminated)
                         abandoned_any = true;
                 }
 
-                stopped_early_ = ended_by_error || abandoned_any || num_never_started_ > 0;
+                result_.stopped_early_ = ended_by_error || abandoned_any || result_.num_never_started_ > 0;
             }
 
             /**
@@ -4121,9 +4268,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             std::set<SolnIndT> paths_to_track_;  ///< The paths SetPathsToTrack asked for; empty = all.
             bool recalling_ = false;          ///< True while replaying recorded paths (suppresses re-emission).
             bool records_run_resumed_ = false; ///< True when this ask's run header pre-existed (a re-ask: emit a recall event).
-            unsigned long long num_recalled_ = 0;  ///< Paths recalled from records in the last Solve().
 
-            bool stopped_early_ = false;          ///< True when the last Solve() was asked to stop partway.
             std::optional<std::chrono::steady_clock::time_point> solve_deadline_;  ///< The whole-solve wall-clock deadline of the current Solve(), when one was asked for.
 
             /// \brief Whether the whole-solve wall-clock budget has run out.
@@ -4160,11 +4305,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 }
                 code = SuccessCode::ExternallyTerminated;
             }
-            unsigned long long num_never_started_ = 0;  ///< Paths the last Solve() never began, because it stopped.
 
             unsigned long long num_start_points_;  ///< Number of start points the start system produces.
             NumErrorT midpath_retrack_tolerance_;  ///< Tolerance used when re-tracking paths flagged by the midpath check.
-            MidpathCheckReport midpath_report_; ///< populated by EGBoundaryAction; exposed via EndgameBoundaryMetadata()
             unsigned start_point_precision_ = DoublePrecision(); ///< precision at which start points are computed; defaults to initial ambient precision (see PreSolveSetup)
             bool start_point_precision_set_by_user_ = false;  ///< Whether the start-point precision was set explicitly by the user.
 
@@ -4178,7 +4321,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             std::vector<PathObserverRequest> path_observer_requests_;  ///< The observers asked for on each path (ObservePaths), in the order asked.
             std::map<std::size_t, std::function<void(PathView const&)>> on_path_complete_;  ///< For a request, by id, the function to call with each finished path.
             std::size_t next_path_observer_request_id_ = 1;            ///< The id the next request gets.
-            std::vector<std::vector<PathObserverSet>> path_observers_; ///< For each path, the observers stored for each attempt at it in the last solve, oldest first.
 
 
             /// function objects used during the algorithm
@@ -4188,13 +4330,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
 
 
-            /// computed data
-            SolnCont< EGBoundaryMetaDataT > solutions_at_endgame_boundary_; ///< Per-path state captured at the endgame boundary.
-            SolnCont<Vec<BaseComplexT> > solutions_post_endgame_;          ///< Solution points after the endgame (internal coordinates).
-            mutable SolnCont<Vec<BaseComplexT> > solutions_user_coords_; ///< lazy cache for SolutionsUserCoords; serial post-solve access assumed
-            mutable bool solutions_user_coords_fresh_ = false;            ///< Whether the user-coordinate cache is up to date.
-            SolnCont<PathMetaDataT> path_metadata_;        ///< Final per-path metadata.
-            std::vector<std::size_t> cluster_representative_;            ///< For each path, the path that represents its solution's cluster (see ComputeMultiplicities); empty before a solve.
+            ZeroDimResult<BaseComplexT> result_;  ///< What the solve in progress, or the last one, computed.
 
 
         }; // struct HomotopySolver
@@ -4406,11 +4542,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 for (decltype(this->num_start_points_) ii{0}; ii < this->num_start_points_; ++ii)
                 {
-                    auto& smd = this->path_metadata_[ii];
+                    auto& smd = this->result_.path_metadata_[ii];
                     if (smd.endgame_success_code != SuccessCode::Success || !smd.is_finite)
                         continue;
 
-                    auto user_pt = this->TargetSystem().DehomogenizePoint(this->solutions_post_endgame_[ii]);
+                    auto user_pt = this->TargetSystem().DehomogenizePoint(this->result_.solutions_post_endgame_[ii]);
                     // Evaluate the original system in DOUBLE precision: the filter only needs to tell a
                     // genuine root (tiny residual) from an extraneous one (O(1)), and a double residual
                     // does that robustly without a precision mismatch between the (possibly AMP/high
