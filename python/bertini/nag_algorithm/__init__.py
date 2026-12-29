@@ -70,8 +70,8 @@ def _slice_coefficients(self):
     Shape ``(num_forms, num_variables + 1)``: one row per linear form, the trailing column carrying
     each form's constant term.  This holds for a single-form slice too.  The 2-D shape is part of
     *this* accessor's contract -- ours, not the binding's -- so it is stable across binding
-    libraries; see ``docs/adr/0033``.  For one form's coefficient *vector*, index an
-    element: ``slice[i]``.
+    libraries; see ``docs/adr/0033``.  One form's coefficient *vector* is a row of it:
+    ``slice.coefficients()[i]``.
 
     Examples
     --------
@@ -89,37 +89,39 @@ def _slice_coefficients(self):
 def _slice_getitem(self, key):
     """Index a slice like a Python sequence of its linear forms.
 
-    * ``slice[i]`` (an integer) -> the i-th form's coefficient **vector**, a 1-D array of length
-      ``num_variables + 1`` (trailing entry = constant term).  Iterating (``for form in slice``)
-      yields these vectors.  "A single linear form is a vector."
-    * ``slice[i:j]`` (a Python slice) -> a **sub-Slice**, a new Slice of those forms.  A list/tuple
-      of indices (``slice[[0, 2]]``) likewise -> a sub-Slice.
+    Every index gives a Slice: a slice stays a slice.
 
-    So the vector view and the matrix view are *named* (element index vs slice / :meth:`coefficients`),
-    never inferred from the form count.  See ``docs/adr/0033``.
+    * ``slice[i]`` (an integer) -> the i-th linear form, as a Slice of one form.  Iterating
+      (``for form in slice``) yields these.
+    * ``slice[i:j]`` (a Python slice) -> a Slice of those forms.  A list/tuple of indices
+      (``slice[[0, 2]]``) likewise.
+
+    The numbers are asked for by name: :meth:`coefficients` is the matrix, always 2-D, and
+    ``slice.coefficients()[i]`` is one form's coefficient vector.  See ``docs/adr/0033``.
 
     Examples
     --------
     >>> import bertini                                                   # doctest: +SKIP
-    >>> import bertini                                                   # doctest: +SKIP
     >>> x, y = bertini.Variable('x'), bertini.Variable('y')             # doctest: +SKIP
     >>> s = bertini.Slice.from_coefficients([[2, 3, 1], [1, -1, 4]], [x, y])  # doctest: +SKIP
-    >>> s[0]                       # an ELEMENT: the first form's vector  # doctest: +SKIP
-    array([2, 3, 1], dtype=object)
-    >>> s[:1].dimension()          # a SUB-COLLECTION: a one-form Slice   # doctest: +SKIP
+    >>> s[0].dimension()           # the first form, a Slice of one form  # doctest: +SKIP
     1
+    >>> s[:1].dimension()          # the same forms, by a range           # doctest: +SKIP
+    1
+    >>> (s[1] & s[0]).dimension()  # put together again, in another order # doctest: +SKIP
+    2
     """
     n = self.dimension()
     if isinstance(key, slice):
-        return self.rows(list(range(*key.indices(n))))                 # sub-Slice (a sub-collection)
+        return self.rows(list(range(*key.indices(n))))
     if isinstance(key, (list, tuple)):
-        return self.rows([int(k) + n if int(k) < 0 else int(k) for k in key])   # sub-Slice
+        return self.rows([int(k) + n if int(k) < 0 else int(k) for k in key])
     k = int(key)
     if k < 0:
         k += n
     if not (0 <= k < n):
         raise IndexError("slice form index {!r} out of range [0, {})".format(key, n))
-    return self.coefficients()[k]                                      # element: the form's vector
+    return self.rows([k])                                              # one form, still a Slice
 
 
 _SLICE_DOC = """A linear slice: a stack of linear forms M [x ; 1] that cuts a positive-dimensional
@@ -128,14 +130,14 @@ component down to witness points.  The linear part of a witness set.
 A slice is a Python **sequence of its linear forms**:
 
 * ``len(slice)`` -- the number of forms (the slice's dimension).
-* ``slice[i]`` (integer) -- the i-th form's coefficient **vector** (1-D, length num_variables+1).
-  Iterating yields these vectors.  A single linear form is a vector.
-* ``slice[i:j]`` / ``slice[[i, j]]`` -- a **sub-Slice** (a sub-collection of forms).
+* ``slice[i]`` (integer) -- the i-th form, as a Slice of one form.  Iterating yields these.
+* ``slice[i:j]`` / ``slice[[i, j]]`` -- a Slice of those forms.
+* ``top & bottom`` -- the Slice with the forms of both.
 * ``slice.coefficients()`` -- the whole augmented coefficient matrix, **always 2-D**
-  ``(num_forms, num_variables+1)``.
+  ``(num_forms, num_variables+1)``; ``slice.coefficients()[i]`` is one form's coefficient vector.
 
-The vector view vs the matrix view is named (element index vs slice / coefficients), never inferred
-from the form count -- so it is stable regardless of the binding library's shape conventions
+Every index gives a Slice, and the numbers are asked for by name -- so a shape is never inferred
+from the form count, and it is stable regardless of the binding library's shape conventions
 (docs/adr/0033).
 
 A slice does NOT own homogenization -- the system does.  ``system.add(slice)`` appends the forms

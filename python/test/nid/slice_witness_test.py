@@ -179,23 +179,30 @@ def test_slice_getitem_list_is_a_subcollection():
     assert [complex(rows[0, j]).real for j in range(3)] == [1.0, -1.0, 4.0]   # form 1 came first
 
 
-def test_slice_int_index_is_a_form_vector():
-    # s[i] selects an ELEMENT -> the i-th form's coefficient VECTOR (1-D), "a line is a vector".
+def test_an_integer_index_gives_a_slice_of_one_form():
+    # s[i] is the i-th linear form, still a Slice; its numbers are s.coefficients()[i]
     s = _known_slice()
-    v0 = np.asarray(s[0])
-    assert v0.shape == (3,)
-    assert [complex(c).real for c in v0] == [2.0, 3.0, 1.0]
-    v_last = np.asarray(s[-1])
-    assert [complex(c).real for c in v_last] == [1.0, -1.0, 4.0]
+    first = s[0]
+    assert isinstance(first, pb.Slice) and first.dimension() == 1
+    assert first.coefficients().shape == (1, 3)
+    assert [complex(c).real for c in np.asarray(first.coefficients())[0]] == [2.0, 3.0, 1.0]
+    assert [complex(c).real for c in np.asarray(s[-1].coefficients())[0]] == [1.0, -1.0, 4.0]
+    assert np.array_equal(np.asarray(s[0].coefficients()), np.asarray(s[:1].coefficients()))
+    assert np.asarray(s.coefficients()[0]).shape == (3,)       # the vector, asked for by name
     with pytest.raises(IndexError):
         _ = s[5]
+    with pytest.raises(IndexError):
+        _ = s[-3]
 
 
-def test_iterating_slice_yields_form_vectors():
+def test_iterating_a_slice_gives_its_forms_as_slices_of_one_form():
     s = _known_slice()
-    forms = list(s)               # iteration yields elements = form vectors
+    forms = list(s)
     assert len(forms) == 2
-    assert all(np.asarray(f).shape == (3,) for f in forms)
+    assert all(isinstance(f, pb.Slice) and f.dimension() == 1 for f in forms)
+    # and they go back together with &
+    again = forms[0] & forms[1]
+    assert np.array_equal(np.asarray(again.coefficients()), np.asarray(s.coefficients()))
 
 
 def test_coefficients_always_2d_even_for_one_form():

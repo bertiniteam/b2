@@ -57,6 +57,11 @@ library). A `Slice` is a Python sequence of linear forms, with list semantics:**
 - `slice[i]` (integer) → an **element**: the i-th form's coefficient **vector** (1-D). Iterating a
   slice yields these form vectors. "A single linear form *is* a vector" — but you get it by indexing
   an element, explicitly, not because the form count happened to be 1.
+  **Amended 2026-12-29:** `slice[i]` is now the i-th form as a `Slice` of one form, and iterating
+  yields those. Callers wrote `s[i:i+1]` to get exactly that, nothing used the vector, and with
+  `&` (ADR-0113) a form taken out goes straight back in: `s[:k] & other[0] & s[k+1:]`. The vector
+  is `slice.coefficients()[i]`, a row of the matrix that is always 2-D, so the contract of this
+  ADR, that a shape is never inferred from the form count, is unchanged.
 - `slice[i:j]` (and a list/tuple of indices) → a **sub-collection**: a new (sub-)`Slice`.
 
 Mental model: a slice is a *stack of form-vectors*; the matrix is the stack, a form is a vector. The

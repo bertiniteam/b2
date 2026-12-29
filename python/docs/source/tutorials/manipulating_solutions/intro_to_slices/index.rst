@@ -65,28 +65,32 @@ Slicing ``Slice`` is Pythonic (i hope)
 
 This is the part with "lots of semantics running around," so it is worth being precise.
 This part is very much on the way to interact with ``bertini.Slice`` in Python.
-A slice behaves like a **Python sequence of its linear forms**, with the usual list semantics:
+A slice behaves like a **Python sequence of its linear forms**, and every index gives a
+``Slice``: a slice stays a slice.
 
-* an **integer index** selects an *element* -- the i-th form's coefficient **vector**;
-* a **slice** ``[i:j]`` (or a list of indices) selects a *sub-collection* -- a new (sub-)``Slice``;
-* the whole coefficient matrix is :meth:`~bertini.Slice.coefficients`, **always 2-D**.
+* an **integer index** gives the i-th form, as a ``Slice`` of one form;
+* a **range** ``[i:j]`` (or a list of indices) gives a ``Slice`` of those forms;
+* ``top & bottom`` puts two slices' forms together;
+* the numbers are :meth:`~bertini.Slice.coefficients`, a matrix that is **always 2-D**.
 
 .. testcode::
 
-   # an ELEMENT: slice[i] is the i-th form's coefficient VECTOR (1-D), "a line is a vector"
-   v = np.asarray(s[0])
-   assert v.shape == (3,)
-   assert [complex(c).real for c in v] == [2.0, 3.0, 1.0]      # 2x + 3y + 1
-
-   # iterating yields the form vectors
-   assert len(list(s)) == 2
-
-   # a SUB-COLLECTION: slice[i:j] is a new Slice
-   first = s[:1]
+   # slice[i] is the i-th linear form, a Slice of one form
+   first = s[0]
    assert first.dimension() == 1
 
-   # the whole matrix: always 2-D, (num_forms, num_variables + 1)
+   # iterating gives the forms, each a Slice of one form
+   assert [form.dimension() for form in s] == [1, 1]
+
+   # slice[i:j] is a Slice of those forms
+   assert s[:1].dimension() == 1
+
+   # & puts forms together: here, the two forms in the other order
+   assert (s[1] & s[0]).dimension() == 2
+
+   # the numbers: always 2-D, (num_forms, num_variables + 1); one row is one form's vector
    assert s.coefficients().shape == (2, 3)
+   assert [complex(c).real for c in s.coefficients()[0]] == [2.0, 3.0, 1.0]      # 2x + 3y + 1
 
 The "always 2-D" is the important guarantee.  A shape that depends on the data silently breaks code
 written for the many-row case, and a **curve** (dimension 1) has a **single-form** slice, so its
@@ -94,14 +98,15 @@ coefficient matrix has exactly one row.  Every matrix Bertini returns keeps its 
 however few rows or columns it has.
 
 So you do not have to think about it: ``coefficients()`` is **always** 2-D,
-even for one form, and the 1-D "vector" view is something you *ask for* by indexing an element
-(``s[i]``) -- never something the form count hands you by surprise.
+even for one form, and the 1-D "vector" view is something you *ask for* by taking a row of it
+(``s.coefficients()[i]``) -- never something the form count hands you by surprise.
 
 .. testcode::
 
    one_form = Slice.from_coefficients([[2, 3, 1]], [x, y])
-   assert one_form.coefficients().shape == (1, 3)     # one row, still a matrix
-   assert np.asarray(one_form[0]).shape == (3,)       # the vector view is explicit
+   assert one_form.coefficients().shape == (1, 3)                 # one row, still a matrix
+   assert np.asarray(one_form.coefficients()[0]).shape == (3,)    # the vector view is explicit
+   assert one_form[0].dimension() == 1                            # and a form is still a Slice
 
 
 .. note::
