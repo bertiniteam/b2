@@ -164,7 +164,7 @@ def test_a_float_is_refused_as_a_parameter_value(family):
 
 
 def test_a_value_for_something_that_is_not_a_parameter_is_refused(family):
-    with pytest.raises(KeyError, match="no parameter named 'x'"):
+    with pytest.raises(KeyError, match="no parameter or slice named 'x'"):
         family.system.specialize(x=1)
     with pytest.raises(bertini.InvalidArgument, match="'x' is not a parameter"):
         family.system.specialize({family.x: 1})

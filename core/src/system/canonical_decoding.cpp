@@ -372,16 +372,35 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
             cur.Expect(' ');
             auto const homogenized = cur.ReadUnsigned();
             cur.Expect(' ');
-            if (cur.ReadWord() != "coefficients")
-                cur.Fail("a slice parameter is written without its coefficients: this is the encoding of a "
+            auto const payload = cur.ReadWord();
+            if (payload == "shape")
+                cur.Fail("a slice is written without its coefficients: this is the encoding of a "
                          "family, which says what its members share and is not a system");
-            cur.Expect(' ');
-            auto coefficients = ReadComplexMatrix(cur);
-            cur.Expect(")\n");
-            blocks::LinearFormsBlock block(static_cast<size_t>(num_vars), std::move(coefficients), homogenized == 1);
-            block.Name(std::move(name));
-            block.IsParameter(is_parameter == 1);
-            blocks_.emplace_back(std::move(block));
+            if (payload == "novalue")
+            {
+                // a slice that was added with no value and has not been given one
+                cur.Expect(' ');
+                auto const num_forms = cur.ReadUnsigned();
+                cur.Expect(' ');
+                cur.ReadUnsigned();   // the columns, which the variables and the homogenization fix
+                cur.Expect(")\n");
+                auto block = blocks::LinearFormsBlock::WithNoCoefficients(
+                    static_cast<size_t>(num_vars), static_cast<size_t>(num_forms), homogenized == 1);
+                block.Name(std::move(name));
+                blocks_.emplace_back(std::move(block));
+            }
+            else
+            {
+                if (payload != "coefficients")
+                    cur.Fail("a linear-forms block is followed by `coefficients`, `novalue` or `shape`");
+                cur.Expect(' ');
+                auto coefficients = ReadComplexMatrix(cur);
+                cur.Expect(")\n");
+                blocks::LinearFormsBlock block(static_cast<size_t>(num_vars), std::move(coefficients), homogenized == 1);
+                block.Name(std::move(name));
+                block.IsParameter(is_parameter == 1);
+                blocks_.emplace_back(std::move(block));
+            }
         }
         else if (kind == "prodlin")
         {

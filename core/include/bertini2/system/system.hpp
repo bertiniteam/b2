@@ -72,7 +72,7 @@ namespace bertini {
 
     namespace node { struct EncodingContext; }  // function_tree/canonical_encoding.hpp (ADR-0042)
 
-    class Slice;  // system/slice.hpp -- a thin wrapper over a LinearFormsBlock; System::Slices()
+    class Slice;  // system/slice.hpp -- a thin wrapper over a LinearFormsBlock; System::LinearFormsAsSlices()
                   // recovers them from a slice-derived system without binding the block variant.
 
     /**
@@ -903,9 +903,9 @@ namespace bertini {
         VariableGroup const& Parameters() const;
 
         /**
-         \brief Whether every parameter of this system has a value.  A system without parameters
-         answers yes.  A system for which this is false is a family that is not yet a member, and
-         cannot be evaluated.
+         \brief Whether every parameter of this system has a value, its slices included.  A system
+         without parameters or slices answers yes.  A system for which this is false is a family
+         that is not yet a member, and cannot be evaluated.
          \return Whether the system can be evaluated, as far as its parameters go.
          */
         bool HasEveryParameterValue() const;
@@ -1221,64 +1221,85 @@ namespace bertini {
         void AddBlock(Block b, std::string const& name);
 
         /**
-        \brief Add a slice's linear forms to this system: the full form.
+        \brief Add a slice to this system, with no name.
 
-        The readable forms below call this one.  It has no default arguments, so that a string
-        literal meant as a name is never read as the flag.
+        Every slice of a system is a parameter of it: the slice given here is its first value,
+        and Specialize or SetParameterValues give it another.  It is reached by its place:
+        `Slices()`.  Linear rows that are equations of the problem, with coefficients that stay,
+        are added as a linear-forms block (`AddBlock`) and are not slices.
 
         If this system has been homogenized, the slice's constant terms are folded onto the
         homogenizing variable, as the system's own functions were.
 
         \param slice The slice, over this system's variables.
-        \param name A name for the block of linear forms; empty for none.
-        \param is_parameter Whether the slice is a parameter of this system.  One that is can be
-               given another slice with Specialize or SetParameterValues, and this slice is its
-               first value.
+        \throws InvalidArgument if the slice is over another number of variables.
+        \throws NotSupported for a homogenized system with more than one affine variable group.
+        */
+        void AddSlice(Slice const& slice);
+
+        /**
+        \brief Add a slice to this system, and name it.  \see AddSlice(Slice const&)
+
+        \param slice The slice, over this system's variables.
+        \param name Its name in this system; empty for none.
         \throws InvalidArgument if the slice is over another number of variables, or the name is
                 already the name of a block or a variable of this system.
         \throws NotSupported for a homogenized system with more than one affine variable group.
         */
-        void AddSlice(Slice const& slice, std::string const& name, bool is_parameter);
-
-        /// \brief Add a slice's linear forms, with no name.
-        /// \param slice The slice, over this system's variables.
-        void AddSlice(Slice const& slice);
-
-        /// \brief Add a slice's linear forms, and name the block.
-        /// \param slice The slice, over this system's variables.
-        /// \param name The name.
         void AddSlice(Slice const& slice, std::string const& name);
 
-        /// \brief Add a slice as a parameter of this system, with no name.  It is reached by its
-        /// place: `SliceParameters()`.
-        /// \param slice The slice, over this system's variables; it is the parameter's first value.
-        void AddSliceAsParameter(Slice const& slice);
+        /**
+        \brief Add a slice that has no value yet, with no name: a number of linear forms over this
+        system's variables, to be given coefficients by Specialize or SetParameterValues.
 
-        /// \brief Add a slice as a parameter of this system, named.
-        /// \param slice The slice, over this system's variables; it is the parameter's first value.
-        /// \param name The parameter's name.
-        void AddSliceAsParameter(Slice const& slice, std::string const& name);
+        Until it has them the system cannot be evaluated, as with a parameter symbol that has no
+        value.
 
-        /// \brief How many of this system's slices are parameters.
+        \param dimension The number of linear forms; at least one.
+        \throws InvalidArgument if the dimension is zero.
+        \throws NotSupported for a homogenized system with more than one affine variable group.
+        */
+        void AddSliceOfDimension(unsigned dimension);
+
+        /**
+        \brief Add a slice that has no value yet, and name it.  \see AddSliceOfDimension(unsigned)
+
+        \param dimension The number of linear forms; at least one.
+        \param name Its name in this system; empty for none.
+        \throws InvalidArgument if the dimension is zero, or the name is already the name of a
+                block or a variable of this system.
+        \throws NotSupported for a homogenized system with more than one affine variable group.
+        */
+        void AddSliceOfDimension(unsigned dimension, std::string const& name);
+
+        /// \brief How many slices this system has.
         /// \return The count.
-        size_t NumSliceParameters() const;
+        size_t NumSlices() const;
 
-        /// \brief This system's slice parameters, in the order they were added.
+        /// \brief This system's slices, in the order they were added.
         /// \return A handle to each.
-        std::vector<SliceParameter> SliceParameters() const;
+        std::vector<SliceValuedParameter> Slices() const;
 
-        /// \brief The slice parameter with a name.
+        /// \brief The slice with a name.
         /// \param name The name.
         /// \return Its handle.
-        /// \throws InvalidArgument if no slice parameter of this system has that name.
-        SliceParameter SliceParameterNamed(std::string const& name) const;
+        /// \throws InvalidArgument if no slice of this system has that name.
+        SliceValuedParameter SliceNamed(std::string const& name) const;
 
-        /// \brief The slice a slice parameter has now, over this system's variables as the user
-        /// wrote them.
-        /// \param parameter The parameter.
+        /// \brief Whether a slice of this system has a value.  One added with `AddSliceOfDimension`
+        /// has none until it is given one.
+        /// \param slice The handle.
+        /// \return Whether it has coefficients.
+        /// \throws InvalidArgument if it is not a slice of this system.
+        bool HasSliceValue(SliceValuedParameter const& slice) const;
+
+        /// \brief The value a slice of this system has now, over this system's variables as the
+        /// user wrote them.
+        /// \param slice The handle.
         /// \return The slice.
-        /// \throws InvalidArgument if it is not a slice parameter of this system.
-        Slice SliceParameterValue(SliceParameter const& parameter) const;
+        /// \throws InvalidArgument if it is not a slice of this system.
+        /// \throws InvalidOperation if it has no value yet.
+        Slice SliceValue(SliceValuedParameter const& slice) const;
 
         /// \brief Whether one of this system's blocks has a name.
         /// \param name The name.
@@ -1290,11 +1311,14 @@ namespace bertini {
         /// itself stays out of the Python surface.
         std::vector<Block> const& Blocks() const { return blocks_; }
 
-        /// \brief Recover the linear-form slices embedded in this system, one per LinearFormsBlock
-        /// (empty if the system has none).  Lets a user back out the slice structure of a system
-        /// built from a slice -- the Python-facing alternative to exposing the Block variant.
+        /// \brief Every linear-forms block of this system as a Slice, one per block, whether the
+        /// block is a slice of the system or linear forms added as equations (empty if the system
+        /// has none).  The way to read such a block's coefficients without the Block variant; for
+        /// the system's slices alone, by handle, see `Slices()` and `SliceValue()`.
         /// Defined in system.cpp (needs the full Slice type).
-        std::vector<Slice> Slices() const;
+        /// \return The slices, over this system's variables, in block order.
+        /// \throws InvalidOperation if one of them is a slice with no value yet.
+        std::vector<Slice> LinearFormsAsSlices() const;
 
         /// Remove the polynomial block (the System's natural functions), leaving any structured
         /// blocks and the variable structure / patch intact.  Used to turn a copy of a System
@@ -2882,10 +2906,11 @@ namespace bertini {
         }
 
         /// Hand the parameter values to the polynomial block, whose compiled program reads them,
-        /// once every parameter has one.
+        /// once every parameter symbol has one.  A slice is not asked about: its coefficients are
+        /// in its own block, which the compiled program does not read.
         void PushParameterValuesToPolyBlock() const
         {
-            if (parameters_.empty() || !HasEveryParameterValue())
+            if (parameters_.empty() || num_parameters_without_a_value_ != 0)
                 return;
             if (auto* p = PolyBlockPtr())
                 p->SetParameterValues(parameter_values_);
@@ -2903,11 +2928,11 @@ namespace bertini {
         /// Refuse to add a variable whose name one of this system's blocks has.
         void RefuseAVariableNamedAsABlock(Var const& v, std::string const& operation) const;
 
-        /// The linear-forms block that is the slice parameter at a place, or null.
-        blocks::LinearFormsBlock* SliceParameterBlock(SliceParameter const& parameter);
+        /// The linear-forms block that is the slice a handle stands for, or null.
+        blocks::LinearFormsBlock* SliceBlock(SliceValuedParameter const& parameter);
 
-        /// The linear-forms block that is the slice parameter at a place, or null.
-        blocks::LinearFormsBlock const* SliceParameterBlock(SliceParameter const& parameter) const;
+        /// The linear-forms block that is the slice a handle stands for, or null.
+        blocks::LinearFormsBlock const* SliceBlock(SliceValuedParameter const& parameter) const;
 
         /// A slice's block as this system holds one: as written if the system is not
         /// homogenized, with the constant terms folded onto the homogenizing variable if it is.
@@ -2915,6 +2940,19 @@ namespace bertini {
 
         /// The variables a slice of this system is written over: the user's.
         VariableGroup VariablesOfASlice() const;
+
+        /// A slice block's coefficients over the user's variables, the constant terms in the
+        /// trailing column, whether or not this system folded them onto a homogenizing variable.
+        Mat<complex_mp> SliceCoefficientsInUserCoordinates(blocks::LinearFormsBlock const& block) const;
+
+        /// One block's functions as expression nodes, appended to a list.
+        void AppendBlockAsNodes(Block const& block, std::vector<Nd>& out) const;
+
+        /// What Homogenize remembers of the functions as they were written: every function as a
+        /// node, with a placeholder for each row of a slice.  A slice's rows are not remembered,
+        /// since its value changes; NaturalFunctionsInUserCoordinates writes them from the value
+        /// the slice has when it is asked.
+        std::vector<Nd> FunctionsRememberedBeforeHomogenizing() const;
 
         /// Refuse to evaluate a system one of whose parameters has no value, naming the parameter.
         void RequireEveryParameterValue() const;
@@ -3254,6 +3292,16 @@ namespace bertini {
     If the two patches have differing variable orderings, the call to Concatenate will throw.
     */
     System Concatenate(System sys1, System const& sys2);
+
+    /**
+    \brief The system with the functions of both: \p top's and then \p bottom's.  Its solutions
+    are the common solutions of the two.  \see Concatenate
+
+    \param top The system whose functions come first.
+    \param bottom The system whose functions come second.
+    \return The concatenated system.
+    */
+    System operator&(System const& top, System const& bottom);
 
 
 

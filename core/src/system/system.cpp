@@ -24,7 +24,7 @@
 
 #include "bertini2/system/system.hpp"
 #include "bertini2/common/error.hpp"
-#include "bertini2/system/slice.hpp"   // for System::Slices() (needs the full Slice type)
+#include "bertini2/system/slice.hpp"   // for System::LinearFormsAsSlices() (needs the full Slice type)
 #include "bertini2/function_tree/find.hpp"
 #include "bertini2/function_tree/canonical_encoding.hpp"  // exact-value identity (issue #391)
 
@@ -318,7 +318,13 @@ namespace bertini
 
     bool System::HasEveryParameterValue() const
     {
-        return num_parameters_without_a_value_ == 0;
+        if (num_parameters_without_a_value_ != 0)
+            return false;
+        for (auto const& block : blocks_)
+            if (auto const* linear = std::get_if<blocks::LinearFormsBlock>(&block))
+                if (!linear->HasCoefficients())
+                    return false;
+        return true;
     }
 
     size_t System::ParameterIndex(Var const& v) const
@@ -542,7 +548,7 @@ namespace bertini
             // Must precede the resize below: resizing homogenizing_variables_ would make the
             // variable ordering include an (empty) homogenizing slot, which the structured
             // blocks' node-expansion rejects as a variable-count mismatch.
-            pre_homogenization_functions_ = NaturalFunctionsAsNodes();
+            pre_homogenization_functions_ = FunctionsRememberedBeforeHomogenizing();
             homogenizing_variables_.resize(NumVariableGroups());
         }
 
@@ -616,7 +622,7 @@ namespace bertini
 
         // snapshot the natural (affine) functions before homogenizing (see Homogenize()); must
         // precede the resize so the ordering does not yet include an empty homogenizing slot.
-        pre_homogenization_functions_ = NaturalFunctionsAsNodes();
+        pre_homogenization_functions_ = FunctionsRememberedBeforeHomogenizing();
         homogenizing_variables_.resize(NumVariableGroups());
 
         auto group_counter = 0;
@@ -792,11 +798,11 @@ namespace bertini
             }, block);
         }
 
-        /// A slice parameter in words, for a message.
-        std::string DescribeForAMessage(SliceParameter const& parameter)
+        /// A slice of a system in words, for a message.
+        std::string DescribeForAMessage(SliceValuedParameter const& parameter)
         {
-            return parameter.HasName() ? "the slice parameter '" + parameter.Name() + "'"
-                                       : "the slice parameter at place " + std::to_string(parameter.Place());
+            return parameter.HasName() ? "the slice '" + parameter.Name() + "'"
+                                       : "the slice at place " + std::to_string(parameter.Place());
         }
     }
 
@@ -952,10 +958,10 @@ namespace bertini
         std::vector<Mat<complex_mp>> slice_coefficients;
         for (auto const& entry : values.SliceEntries())
         {
-            auto const* block = SliceParameterBlock(entry.first);
+            auto const* block = SliceBlock(entry.first);
             if (!block)
                 throw InvalidArgument("SetParameterValues: " + DescribeForAMessage(entry.first)
-                                      + " is not a slice parameter of this system");
+                                      + " is not a slice of this system");
             auto const& slice = entry.second;
             if (slice.Dimension() != block->NumFunctions())
                 throw InvalidArgument("SetParameterValues: " + DescribeForAMessage(entry.first) + " takes a slice of "
@@ -979,7 +985,7 @@ namespace bertini
             }
         }
         for (size_t ii = 0; ii < values.SliceEntries().size(); ++ii)
-            SliceParameterBlock(values.SliceEntries()[ii].first)->SetCoefficients(slice_coefficients[ii]);
+            SliceBlock(values.SliceEntries()[ii].first)->SetCoefficients(slice_coefficients[ii]);
         PushParameterValuesToPolyBlock();
     }
 
@@ -1131,25 +1137,41 @@ namespace bertini
     }
 
 
-    void System::AddSlice(Slice const& slice, std::string const& name, bool is_parameter)
+    void System::AddSlice(Slice const& slice, std::string const& name)
     {
         ThrowIfSealed("AddSlice");
         auto block = BlockOfASlice(slice, "AddSlice");
         block.Name(name);
-        block.IsParameter(is_parameter);
+        block.IsParameter(true);
         AddBlock(std::move(block));
+        if (NumHomVariables() != 0)   // its rows have a known form in user coordinates: the slice's
+            pre_homogenization_functions_.insert(pre_homogenization_functions_.end(), slice.Dimension(),
+                                                 Nd(node::Integer::Make(0)));
     }
 
-    void System::AddSlice(Slice const& slice) { AddSlice(slice, std::string(), false); }
-
-    void System::AddSlice(Slice const& slice, std::string const& name) { AddSlice(slice, name, false); }
-
-    void System::AddSliceAsParameter(Slice const& slice) { AddSlice(slice, std::string(), true); }
-
-    void System::AddSliceAsParameter(Slice const& slice, std::string const& name) { AddSlice(slice, name, true); }
+    void System::AddSlice(Slice const& slice) { AddSlice(slice, std::string()); }
 
 
-    size_t System::NumSliceParameters() const
+    void System::AddSliceOfDimension(unsigned dimension, std::string const& name)
+    {
+        ThrowIfSealed("AddSliceOfDimension");
+        if (dimension == 0)
+            throw InvalidArgument("AddSliceOfDimension: a slice has at least one linear form");
+        // the shape a slice of this system has, homogenized if the system is
+        auto block = blocks::LinearFormsBlock::WithNoCoefficients(VariablesOfASlice().size(), dimension);
+        if (NumHomVariables() != 0)
+            block.Homogenize(VariableGroups()[0], HomogenizingVariables()[0]);
+        block.Name(name);
+        AddBlock(std::move(block));
+        if (NumHomVariables() != 0)
+            pre_homogenization_functions_.insert(pre_homogenization_functions_.end(), dimension,
+                                                 Nd(node::Integer::Make(0)));
+    }
+
+    void System::AddSliceOfDimension(unsigned dimension) { AddSliceOfDimension(dimension, std::string()); }
+
+
+    size_t System::NumSlices() const
     {
         size_t count = 0;
         for (auto const& block : blocks_)
@@ -1159,9 +1181,9 @@ namespace bertini
     }
 
 
-    std::vector<SliceParameter> System::SliceParameters() const
+    std::vector<SliceValuedParameter> System::Slices() const
     {
-        std::vector<SliceParameter> parameters;
+        std::vector<SliceValuedParameter> parameters;
         for (auto const& block : blocks_)
             if (auto const* linear = std::get_if<blocks::LinearFormsBlock>(&block))
                 if (linear->IsParameter())
@@ -1171,16 +1193,16 @@ namespace bertini
     }
 
 
-    SliceParameter System::SliceParameterNamed(std::string const& name) const
+    SliceValuedParameter System::SliceNamed(std::string const& name) const
     {
-        for (auto const& parameter : SliceParameters())
+        for (auto const& parameter : Slices())
             if (parameter.HasName() && parameter.Name() == name)
                 return parameter;
-        throw InvalidArgument("SliceParameterNamed: this system has no slice parameter named '" + name + "'");
+        throw InvalidArgument("SliceNamed: this system has no slice named '" + name + "'");
     }
 
 
-    blocks::LinearFormsBlock const* System::SliceParameterBlock(SliceParameter const& parameter) const
+    blocks::LinearFormsBlock const* System::SliceBlock(SliceValuedParameter const& parameter) const
     {
         size_t place = 0;
         for (auto const& block : blocks_)
@@ -1198,28 +1220,48 @@ namespace bertini
     }
 
 
-    blocks::LinearFormsBlock* System::SliceParameterBlock(SliceParameter const& parameter)
+    blocks::LinearFormsBlock* System::SliceBlock(SliceValuedParameter const& parameter)
     {
-        return const_cast<blocks::LinearFormsBlock*>(std::as_const(*this).SliceParameterBlock(parameter));
+        return const_cast<blocks::LinearFormsBlock*>(std::as_const(*this).SliceBlock(parameter));
     }
 
 
-    Slice System::SliceParameterValue(SliceParameter const& parameter) const
+    bool System::HasSliceValue(SliceValuedParameter const& parameter) const
     {
-        auto const* block = SliceParameterBlock(parameter);
+        auto const* block = SliceBlock(parameter);
         if (!block)
-            throw InvalidArgument("SliceParameterValue: " + DescribeForAMessage(parameter)
-                                  + " is not a slice parameter of this system");
-        auto const& M = block->Coefficients();
-        if (!block->IsHomogenized())
-            return Slice::FromCoefficients(VariablesOfASlice(), M, /*homogeneous=*/false);
+            throw InvalidArgument("HasSliceValue: " + DescribeForAMessage(parameter)
+                                  + " is not a slice of this system");
+        return block->HasCoefficients();
+    }
+
+
+    Slice System::SliceValue(SliceValuedParameter const& parameter) const
+    {
+        auto const* block = SliceBlock(parameter);
+        if (!block)
+            throw InvalidArgument("SliceValue: " + DescribeForAMessage(parameter)
+                                  + " is not a slice of this system");
+        if (!block->HasCoefficients())
+            throw InvalidOperation("SliceValue: " + DescribeForAMessage(parameter) + " has no value yet.  "
+                                   "Give it a slice with Specialize or SetParameterValues");
+        return Slice::FromCoefficients(VariablesOfASlice(), SliceCoefficientsInUserCoordinates(*block),
+                                       /*homogeneous=*/false);
+    }
+
+
+    Mat<complex_mp> System::SliceCoefficientsInUserCoordinates(blocks::LinearFormsBlock const& block) const
+    {
+        auto const& M = block.Coefficients();
+        if (!block.IsHomogenized())
+            return M;
 
         // The block folded the constant terms onto the homogenizing variable, whose column is the
-        // first: put them back as the trailing column of a slice of the user's variables.
+        // first: put them back as the trailing column, over the user's variables.
         Mat<complex_mp> augmented(M.rows(), M.cols());
         augmented.leftCols(M.cols() - 1) = M.rightCols(M.cols() - 1);
         augmented.col(M.cols() - 1) = M.col(0);
-        return Slice::FromCoefficients(VariablesOfASlice(), augmented, /*homogeneous=*/false);
+        return augmented;
     }
 
 
@@ -1660,18 +1702,59 @@ namespace bertini
                 " user's coordinates or with the homogenizing variables cannot be told, so the"
                 " system has no known form in user coordinates.  Add every function before"
                 " homogenizing.");
-        return pre_homogenization_functions_;
+
+        // A slice's rows are not among the remembered functions, since its value changes: they
+        // are written here, from the value it has now, over the user's variables.
+        auto functions = pre_homogenization_functions_;
+        size_t row = 0;
+        for (auto const& block : blocks_)
+        {
+            auto const* linear = std::get_if<blocks::LinearFormsBlock>(&block);
+            auto const num_rows = std::visit([](auto const& b){ return b.NumFunctions(); }, block);
+            if (linear && linear->IsParameter())
+            {
+                auto const user_variables = VariablesOfASlice();
+                auto const M = SliceCoefficientsInUserCoordinates(*linear);
+                for (Eigen::Index r = 0; r < M.rows(); ++r)
+                    functions[row + static_cast<size_t>(r)] =
+                        LinearFormNode(M, r, user_variables, user_variables.size(), /*augmented=*/true);
+            }
+            row += num_rows;
+        }
+        return functions;
+    }
+
+
+    std::vector<Nd> System::FunctionsRememberedBeforeHomogenizing() const
+    {
+        std::vector<Nd> remembered;
+        for (auto const& block : blocks_)
+        {
+            auto const* linear = std::get_if<blocks::LinearFormsBlock>(&block);
+            if (linear && linear->IsParameter())
+                remembered.insert(remembered.end(), linear->NumFunctions(), Nd(node::Integer::Make(0)));
+            else
+                AppendBlockAsNodes(block, remembered);
+        }
+        return remembered;
     }
 
 
     std::vector<Nd> System::NaturalFunctionsAsNodes() const
     {
-        using namespace bertini::node;
         std::vector<Nd> out;
+        for (auto const& blk : blocks_)
+            AppendBlockAsNodes(blk, out);
+        return out;
+    }
+
+
+    void System::AppendBlockAsNodes(Block const& blk, std::vector<Nd>& out) const
+    {
+        using namespace bertini::node;
 
         auto const& vars = Variables(); // ordered variable nodes; block column c <-> vars[c]
 
-        for (auto const& blk : blocks_)
         {
             std::visit([&](auto const& b)
             {
@@ -1793,15 +1876,13 @@ namespace bertini
                 }
             }, blk);
         }
-
-        return out;
     }
 
 
-    std::vector<Slice> System::Slices() const
+    std::vector<Slice> System::LinearFormsAsSlices() const
     {
         // Recover one Slice per LinearFormsBlock.  The block's columns are indexed by the system's
-        // variable ordering (see Slice::AddTo), so the slice is rebuilt over Variables().
+        // variable ordering (see System::AddSlice), so the slice is rebuilt over Variables().
         std::vector<Slice> out;
         auto const& vars = Variables();
 
@@ -2194,19 +2275,22 @@ namespace bertini
         size_t row = 0;
         for (auto const& blk : blocks_)
             std::visit([&](auto const& b){
-                // a block that was given a name, or is a parameter, says so above its rows
+                // a block that was given a name, or is a slice, says so above its rows
                 using B = std::decay_t<decltype(b)>;
                 if constexpr (!std::is_same_v<B, blocks::PolynomialBlock>)
                 {
-                    bool is_parameter = false;
+                    bool is_slice = false;
                     if constexpr (std::is_same_v<B, blocks::LinearFormsBlock>)
-                        is_parameter = b.IsParameter();
-                    if (b.HasName() || is_parameter)
+                        is_slice = b.IsParameter();
+                    if (b.HasName() || is_slice)
                     {
                         out << "  ";
                         if (b.HasName())
                             out << b.Name() << ", ";
-                        out << "a " << B::kind << " block" << (is_parameter ? " that is a parameter" : "") << ":\n";
+                        if (is_slice)
+                            out << "a slice:\n";
+                        else
+                            out << "a " << B::kind << " block:\n";
                     }
                 }
                 b.Describe(out, row, vars, verbose);
@@ -2596,6 +2680,12 @@ namespace bertini
         }
 
         return sys1;
+    }
+
+
+    System operator&(System const& top, System const& bottom)
+    {
+        return Concatenate(top, bottom);
     }
 
 

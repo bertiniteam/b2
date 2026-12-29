@@ -69,9 +69,17 @@ namespace blocks {
 Value-in / value-out: evaluation takes the variable vector and writes into a caller-
 provided segment, so the block is self-contained and unit-testable without a System.
 
-**As a parameter.**  A block marked `IsParameter` has coefficients that are a parameter of the
-System it is in: `System::Specialize` gives it another slice's, through `SetCoefficients`, and the
-System's parameterized digest holds its shape and not its numbers.
+**As a slice of a System.**  A block marked `IsParameter` is a slice of the System it is in, and
+its coefficients are a parameter of that System: `System::Specialize` gives it another slice's,
+through `SetCoefficients`, and the System's parameterized digest holds its shape and not its
+numbers.  `System::AddSlice` makes such a block.  A block added as linear forms
+(`System::AddBlock`) is not marked: its rows are equations of the problem, with coefficients
+that stay.
+
+**With no coefficients yet.**  A slice may be added before any slice is known
+(`WithNoCoefficients`, through `System::AddSliceOfDimension`).  It has a shape and no numbers:
+`HasCoefficients()` is false, `Coefficients()` and every evaluation refuse, and
+`SetCoefficients` gives it its first.
 */
 class LinearFormsBlock : public OptionallyNamed
 {
@@ -115,6 +123,37 @@ public:
                 + " homogenized needs " + std::to_string(num_vars_ + (homogenized ? 0 : 1)));
         BuildWorking();
     }
+
+    /**
+    \brief A block that is a slice of a System and has no coefficients yet: a shape to be given
+    them by `SetCoefficients`.
+
+    \param num_vars The number of variables the block reads (the homogenizing variable included
+           when `homogenized`).
+    \param num_forms The number of linear forms.
+    \param homogenized Whether the block is in the homogenized state, for a loader restoring one
+           as it was; a new block is not, and is homogenized with `Homogenize`.
+    \return The block, marked `IsParameter`.
+    */
+    static LinearFormsBlock WithNoCoefficients(size_t num_vars, size_t num_forms, bool homogenized = false)
+    {
+        LinearFormsBlock block(num_vars,
+                               Mat<complex_mp>::Zero(static_cast<Eigen::Index>(num_forms),
+                                                     static_cast<Eigen::Index>(num_vars + (homogenized ? 0 : 1))),
+                               homogenized);
+        block.has_coefficients_ = false;
+        block.is_parameter_ = true;
+        return block;
+    }
+
+    /// \brief Whether the block has coefficients.  Only a slice added with none answers false.
+    /// \return Whether it can be evaluated.
+    bool HasCoefficients() const { return has_coefficients_; }
+
+    /// \brief The number of columns of the coefficient matrix: one per variable, and one more
+    /// for the constant terms while the block is not homogenized.
+    /// \return The count.
+    size_t NumColumns() const { return static_cast<size_t>(coefficients_highest_precision_.cols()); }
 
     /// Number of functions (rows the block contributes to the system).
     size_t NumFunctions() const { return static_cast<size_t>(coefficients_highest_precision_.rows()); }
@@ -170,21 +209,27 @@ public:
     /// The master coefficient matrix (one row per form).  Affine: num_vars+1 columns, the last being
     /// the constant term.  Homogeneous (post-Homogenize): num_vars columns, all variable columns.
     /// Exposed for the function-tree expansion (System::NaturalFunctionsAsNodes).
-    Mat<complex_mp> const& Coefficients() const { return coefficients_highest_precision_; }
+    /// \throws InvalidOperation if the block has no coefficients yet.
+    Mat<complex_mp> const& Coefficients() const
+    {
+        RequireCoefficients();
+        return coefficients_highest_precision_;
+    }
     /// Whether Homogenize has folded the constant column onto a homogenizing variable.
     bool IsHomogenized() const { return homogeneous_; }
 
-    /// \brief Whether the block's coefficients are a parameter of the System it is in.
-    /// \return Whether they are.
+    /// \brief Whether the block is a slice of the System it is in, so that its coefficients are a
+    /// parameter of that System.
+    /// \return Whether it is.
     bool IsParameter() const { return is_parameter_; }
 
-    /// \brief Say whether the block's coefficients are a parameter of the System it is in.
-    /// \param is_parameter Whether they are.
+    /// \brief Say whether the block is a slice of the System it is in.
+    /// \param is_parameter Whether it is.
     void IsParameter(bool is_parameter) { is_parameter_ = is_parameter; }
 
     /**
     \brief Replace the coefficients, keeping the block's shape, its homogenization state and
-    its working precision.
+    its working precision.  A block with none yet has them from here on.
 
     The working copies are derived again from the new master, never from the old copies.
 
@@ -200,6 +245,7 @@ public:
                 + std::to_string(M.rows()) + " by " + std::to_string(M.cols()) + ", and the new ones are "
                 + std::to_string(coefficients.rows()) + " by " + std::to_string(coefficients.cols()));
         coefficients_highest_precision_ = coefficients;
+        has_coefficients_ = true;
         BuildWorking();
         if (precision_ > DoublePrecision())
         {
@@ -220,6 +266,18 @@ public:
         const Eigen::Index n = M.rows();
         if (n == 0)
             return;
+        if (!has_coefficients_)
+        {
+            // a shape and no numbers: one line per form, and a line saying why there is no legend
+            for (Eigen::Index r = 0; r < n; ++r)
+            {
+                out << "  f_" << row++ << " = c.";
+                describe_detail::PrintAugmentedVars(out, vars, num_vars_, homogeneous_);
+                out << "\n";
+            }
+            out << "    c has no value yet\n";
+            return;
+        }
         const Eigen::Index cap   = static_cast<Eigen::Index>(describe_detail::kTerseRowCap);
         const Eigen::Index shown = (verbose || n <= cap) ? n : cap;
 
@@ -304,6 +362,7 @@ public:
     template <typename T>
     void EvalInPlace(Eigen::Ref<Vec<T>> result, Vec<T> const& vars, T const& /*path_value*/) const
     {
+        RequireCoefficients();
         RequireOneValuePerVariable(vars);
         SyncPrecision(vars);
         // affine: f(x) = W * [x ; 1] (the trailing 1 carries each row's constant in the last
@@ -329,6 +388,7 @@ public:
     template <typename T>
     void JacobianInPlace(Eigen::Ref<Mat<T>> J, Vec<T> const& vars, T const& /*path_value*/) const
     {
+        RequireCoefficients();
         RequireOneValuePerVariable(vars);
         SyncPrecision(vars);
         // homogeneous: every column is d f / d x.  affine: drop the trailing constant column.
@@ -349,6 +409,14 @@ public:
     }
 
 private:
+    /// A slice added with no coefficients has nothing to evaluate or to hand over until it is given some.
+    void RequireCoefficients() const
+    {
+        if (!has_coefficients_)
+            throw InvalidOperation(std::string("the slice") + (HasName() ? " '" + Name() + "'" : "")
+                + " has no coefficients yet.  Give it a slice with Specialize or SetParameterValues");
+    }
+
     /// A block for another number of variables than its system has would read past the point (#593).
     template <typename T>
     void RequireOneValuePerVariable(Vec<T> const& vars) const
@@ -449,7 +517,8 @@ private:
 
     size_t num_vars_;
     bool homogeneous_ = false; ///< false: augmented affine (M*[x;1]); true: post-Homogenize (M*x)
-    bool is_parameter_ = false; ///< whether the coefficients are a parameter of the System the block is in
+    bool is_parameter_ = false; ///< whether the block is a slice of the System it is in, its coefficients a parameter
+    bool has_coefficients_ = true; ///< false only for a slice added with no coefficients, until it is given some
     Mat<complex_mp> coefficients_highest_precision_; ///< master: rows = functions, cols = num_vars (homogeneous) or num_vars+1 (affine)
     mutable std::tuple<Mat<complex_dbl>, Mat<complex_mp>, Mat<complex_iv_mp>, Mat<complex_iv_dbl>> coefficients_working_;  ///< the working copies: double, multiprecision (the master rounded to the working precision), multiprecision interval (the master exactly), double interval (the master enclosed, rounded outward)
     mutable unsigned precision_;
@@ -461,6 +530,7 @@ private:
     {
         ar & name_;
         ar & is_parameter_;
+        ar & has_coefficients_;
         ar & num_vars_;
         ar & homogeneous_;
         ar & precision_;

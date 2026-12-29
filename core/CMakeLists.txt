@@ -302,7 +302,7 @@ set(system_headers
     include/bertini2/system/patch.hpp
     include/bertini2/system/precon.hpp
     include/bertini2/system/slice.hpp
-    include/bertini2/system/slice_parameter.hpp
+    include/bertini2/system/slice_valued_parameter.hpp
     include/bertini2/system/start_base.hpp
     include/bertini2/system/start_systems.hpp
     include/bertini2/system/straight_line_program.hpp

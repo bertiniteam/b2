@@ -204,7 +204,7 @@ def test_coefficients_always_2d_even_for_one_form():
     assert one.coefficients().shape == (1, 3)     # NOT (3,): coefficients() never collapses
 
 
-def test_slice_concatenate_and_add_operator():
+def test_slice_concatenate_and_the_and_operator():
     x, y = pb.Variable('x'), pb.Variable('y')
     sa = pb.Slice.from_coefficients([[2, 3, 1]], [x, y])    # 2x + 3y + 1
     sb = pb.Slice.from_coefficients([[1, -1, 4]], [x, y])   # x - y + 4
@@ -214,9 +214,10 @@ def test_slice_concatenate_and_add_operator():
     v = combined.eval(_mpvec(1, 1))
     assert abs(complex(v[0]) - 6) < 1e-12 and abs(complex(v[1]) - 4) < 1e-12
 
-    # the + operator is concatenation
-    plus = sa + sb
-    assert plus.dimension() == 2
+    # & is concatenation
+    both = sa & sb
+    assert both.dimension() == 2
+    assert np.array_equal(np.asarray(both.coefficients()), np.asarray(combined.coefficients()))
 
 
 def test_slice_as_system_matches_eval():

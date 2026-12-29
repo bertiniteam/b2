@@ -10,4 +10,4 @@
 # never edited again.  See core/test/utility/encoding_registry.hpp.
 b2sysenc/1 50e21eb3ad705b6ae31b99a12c8ed6b8cb993f76a947791da05127d5bb8b805f 3.0.0
 b2sysenc/2 038d9088d5d2ddbb854a2ef7828ceddb5a3f8c6d0f34cd2ad06a87e2f62a6d24 4.0.0
-b2sysenc/3 ab08e43c05459e066b0079b6347e3e47303f5d130b5ae7977e15ef8a5f5d8069 5.0.0
+b2sysenc/3 e7c07258756f356442abad69beefe4879e12dd88f6769017aff58fdc5110331d 5.0.0

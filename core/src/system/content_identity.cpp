@@ -210,8 +210,9 @@ void System::EncodeCanonical(std::ostream& out, node::EncodingContext& ctx, bool
     out << '\n';
 
     // 4. blocks, in stored order, each with its exact payload.  A structured block says its
-    // name first, `-` for none.  A linear-forms block then says whether its coefficients are a
-    // parameter; one that is writes, without the parameter values, its shape in their place.
+    // name first, `-` for none.  A linear-forms block then says whether it is a slice, its
+    // coefficients a parameter; one that is writes, without the parameter values, its shape in
+    // their place (`shape`), and with them, when it has none yet, `novalue` and its shape.
     auto emit_block_name = [&out](std::string const& name)
     {
         out << "name ";
@@ -244,7 +245,9 @@ void System::EncodeCanonical(std::ostream& out, node::EncodingContext& ctx, bool
                     << ' ' << b.NumVariables()
                     << ' ' << (b.IsHomogenized() ? 1 : 0) << ' ';
                 if (b.IsParameter() && !with_parameter_values)
-                    out << "shape " << b.Coefficients().rows() << ' ' << b.Coefficients().cols();
+                    out << "shape " << b.NumFunctions() << ' ' << b.NumColumns();
+                else if (!b.HasCoefficients())
+                    out << "novalue " << b.NumFunctions() << ' ' << b.NumColumns();
                 else
                 {
                     out << "coefficients ";

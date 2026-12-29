@@ -120,7 +120,7 @@ BOOST_AUTO_TEST_CASE(function_accessor_on_structured_block)
     BOOST_CHECK_THROW(sys.Function(1), std::out_of_range);    // past the end raises, no segfault
 }
 
-// issue #263: Slices() recovers the linear-form slices embedded in a system (inverse of AsSystem).
+// issue #263: LinearFormsAsSlices() recovers the linear forms embedded in a system (inverse of AsSystem).
 BOOST_AUTO_TEST_CASE(slices_round_trip_linear_forms)
 {
     DefaultPrecision(30);
@@ -135,7 +135,7 @@ BOOST_AUTO_TEST_CASE(slices_round_trip_linear_forms)
     sys.AddVariableGroup(vars);
     sys.AddBlock(LinearFormsBlock(2, M));
 
-    auto slices = sys.Slices();
+    auto slices = sys.LinearFormsAsSlices();
     BOOST_REQUIRE_EQUAL(slices.size(), 1u);
     auto const& C = slices[0].Coefficients();
     BOOST_CHECK_EQUAL(C.rows(), 2);
@@ -146,7 +146,7 @@ BOOST_AUTO_TEST_CASE(slices_round_trip_linear_forms)
     System empty;                                  // a system with no linear-forms block has no slices
     empty.AddVariableGroup(vars);
     empty.AddFunction(x * x - y);
-    BOOST_CHECK(empty.Slices().empty());
+    BOOST_CHECK(empty.LinearFormsAsSlices().empty());
 }
 
 // round-trip a System through a boost text archive, returning the deserialized copy.

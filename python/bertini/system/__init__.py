@@ -48,7 +48,7 @@ from bertini._pybertini.function_tree import AbstractNode as _AbstractNode
 from bertini._pybertini.container import VariableGroup as _VariableGroup
 
 
-def _system_add(self, *objects, name=None, is_parameter=False):
+def _system_add(self, *objects, name=None):
     """Add functions, variable groups and slices to the System, dispatched by type.  Returns the
     system.
 
@@ -56,18 +56,20 @@ def _system_add(self, *objects, name=None, is_parameter=False):
       * a function-tree expression (e.g. ``x**2 + y - 1``, or a lone ``Variable``) -> added
         as a function;
       * a :class:`~bertini.VariableGroup` -> added as an affine variable group;
-      * a :class:`~bertini.Slice` -> its linear forms are added as a linear-forms block;
+      * a :class:`~bertini.Slice` -> added as a slice of the system;
       * a numpy array / list / tuple of the above -> each element is added (so
         ``sys.add(A @ x - lam*x)``, ``sys.add([f, g])``, and ``sys.add(grp, f, g)`` work).
 
-    A slice added alone may be named, and may be made a parameter of the system::
+    Every slice of a system is a parameter of it: the slice it is added with is its first value,
+    and :meth:`~bertini.System.specialize` gives it another.  A slice added alone may be named::
 
-        sliced = F.clone().add(witness_slice, name='L', is_parameter=True)
-        L = sliced.parameters.L
-        elsewhere = sliced.specialize(L=another_slice)
+        sliced = F.clone().add(witness_slice, name='L')
+        L = sliced.slices.L                    # sliced.slices[0] is the same
+        elsewhere = sliced.specialize({L: another_slice})
 
-    Projective groups still use :meth:`add_hom_variable_group`; structured blocks use
-    :meth:`~bertini.System.add_linear`.
+    A slice with no value yet is added with :meth:`~bertini.System.add_slice`.  Projective groups
+    still use :meth:`add_hom_variable_group`.  Linear rows that are equations of the problem,
+    with coefficients that stay, use :meth:`~bertini.System.add_linear`; they are not slices.
 
     Parameters
     ----------
@@ -76,21 +78,15 @@ def _system_add(self, *objects, name=None, is_parameter=False):
     name : str, optional
         A name for the slice.  A slice has a name only when given one.  Accepted when one slice
         is added.
-    is_parameter : bool
-        Whether the slice is a parameter of the system: its coefficients can then be given as
-        another slice with :meth:`~bertini.System.specialize`, and this slice is its first
-        value.  Accepted when one slice is added.
     """
     from bertini._pybertini.nag_algorithms import Slice as _Slice
-    if not isinstance(is_parameter, bool):
-        raise TypeError("is_parameter is True or False")
-    if name is not None or is_parameter:
+    if name is not None:
         if len(objects) != 1 or not isinstance(objects[0], _Slice):
-            raise TypeError("name= and is_parameter= are for one slice: add it in a call of its own, "
-                            "system.add(slice, name=..., is_parameter=...)")
-        if name is not None and (not isinstance(name, str) or not name):
+            raise TypeError("name= is for one slice: add it in a call of its own, "
+                            "system.add(slice, name=...)")
+        if not isinstance(name, str) or not name:
             raise TypeError("a slice's name is a non-empty string; leave name out for a slice with no name")
-        self._add_slice(objects[0], name or '', is_parameter)
+        self._add_slice(objects[0], name)
         return self
     for obj in objects:
         if isinstance(obj, _AbstractNode):
@@ -98,7 +94,7 @@ def _system_add(self, *objects, name=None, is_parameter=False):
         elif isinstance(obj, _VariableGroup):
             self.add_variable_group(obj)
         elif isinstance(obj, _Slice):
-            self._add_slice(obj, '', False)       # its linear forms, as a linear-forms block (#372)
+            self._add_slice(obj, '')              # a slice of the system (#372)
         elif isinstance(obj, (_np.ndarray, list, tuple)):
             for elt in (obj.ravel() if isinstance(obj, _np.ndarray) else obj):
                 self.add(elt)

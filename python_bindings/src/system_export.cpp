@@ -29,7 +29,7 @@
 #include "system_export.hpp"
 #include "matrix_to_numpy.hpp"
 #include <bertini2/system/slice.hpp>   // for System::Slices() -> list of Slice
-#include <bertini2/system/slice_parameter.hpp>
+#include <bertini2/system/slice_valued_parameter.hpp>
 #include <bertini2/io/classic_writer.hpp>
 
 
@@ -49,16 +49,16 @@ namespace bertini{
         /// value each is to take.
         /// \param parameters A list of Variables.
         /// \param values A list of number nodes (Integer, Rational, Complex, Pi or E), one per parameter.
-        /// \param slice_parameters A list of SliceParameters.
+        /// \param slice_parameters A list of Slices.
         /// \param slices A list of Slices, one per slice parameter.
         /// \return The values, as System::Specialize and System::SetParameterValues take them.
         /// \throws InvalidArgument if the lists differ in length.
         inline ParameterValues ParameterValuesFromLists(boost::python::list const& parameters, boost::python::list const& values,
                                                         boost::python::list const& slice_parameters, boost::python::list const& slices)
         {
-            std::vector<SliceParameter> const the_slice_parameters{
-                boost::python::stl_input_iterator<SliceParameter>(slice_parameters),
-                boost::python::stl_input_iterator<SliceParameter>() };
+            std::vector<SliceValuedParameter> const the_slice_parameters{
+                boost::python::stl_input_iterator<SliceValuedParameter>(slice_parameters),
+                boost::python::stl_input_iterator<SliceValuedParameter>() };
             std::vector<Slice> const the_slices{
                 boost::python::stl_input_iterator<Slice>(slices),
                 boost::python::stl_input_iterator<Slice>() };
@@ -208,7 +208,7 @@ namespace bertini{
             .def("num_parameters", &SystemBaseT::NumParameters, (arg("self")),
                 "The number of parameters of the system: the variables that have the parameter role.  A parameter is not counted by num_variables.")
             .def("has_every_parameter_value", &SystemBaseT::HasEveryParameterValue, (arg("self")),
-                "Whether every parameter of the system has a value.  A system without parameters answers yes.  A system for which this is false is a family that is not yet a member, and cannot be evaluated: give its parameters values with specialize.")
+                "Whether every parameter of the system has a value, its slices included.  A system without parameters or slices answers yes.  A system for which this is false is a family that is not yet a member, and cannot be evaluated: give its parameters values with specialize.")
             .def("parameterized_system_digest",
                 +[](SystemBaseT const& self){ return self.ParameterizedSystemDigest().Hex(); },
                 (arg("self")),
@@ -233,31 +233,42 @@ namespace bertini{
                     return self.Specialize(ParameterValuesFromLists(parameters, values, slice_parameters, slices));
                 },
                 (arg("self"), arg("parameters"), arg("values"), arg("slice_parameters"), arg("slices")),
-                "A copy of the system with the listed parameters given the listed values, and the listed slice parameters the listed slices (two pairs of lists, each pair of one length).  Use specialize.")
+                "A copy of the system with the listed parameters given the listed values, and the listed slices of the system the listed slices (two pairs of lists, each pair of one length).  Use specialize.")
             .def("_set_parameter_values",
                 +[](SystemBaseT& self, boost::python::list const& parameters, boost::python::list const& values,
                     boost::python::list const& slice_parameters, boost::python::list const& slices) {
                     self.SetParameterValues(ParameterValuesFromLists(parameters, values, slice_parameters, slices));
                 },
                 (arg("self"), arg("parameters"), arg("values"), arg("slice_parameters"), arg("slices")),
-                "Give the listed parameters the listed values, and the listed slice parameters the listed slices, in place.  Use set_parameter_values.")
+                "Give the listed parameters the listed values, and the listed slices of the system the listed slices, in place.  Use set_parameter_values.")
             .def("_add_slice",
-                +[](SystemBaseT& self, Slice const& slice, std::string const& name, bool is_parameter) {
-                    self.AddSlice(slice, name, is_parameter);
+                +[](SystemBaseT& self, Slice const& slice, std::string const& name) {
+                    self.AddSlice(slice, name);
                 },
-                (arg("self"), arg("slice"), arg("name"), arg("is_parameter")),
-                "Add a slice's linear forms to the system, with a name (the empty string for none), as a parameter or not.  Use add.")
-            .def("_slice_parameters",
+                (arg("self"), arg("slice"), arg("name")),
+                "Add a slice to the system, with a name (the empty string for none).  Use add.")
+            .def("_add_slice_of_dimension",
+                +[](SystemBaseT& self, unsigned dimension, std::string const& name) {
+                    self.AddSliceOfDimension(dimension, name);
+                },
+                (arg("self"), arg("dimension"), arg("name")),
+                "Add a slice that has no value yet: a number of linear forms over the system's variables, with a name (the empty string for none).  Use add_slice.")
+            .def("_slices",
                 +[](SystemBaseT const& self) {
                     boost::python::list out;
-                    for (auto const& p : self.SliceParameters())
+                    for (auto const& p : self.Slices())
                         out.append(p);
                     return out;
                 },
                 (arg("self")),
-                "The slice parameters of the system, in the order they were added.  Use the parameters property.")
-            .def("_slice_parameter_value", &SystemBaseT::SliceParameterValue, (arg("self"), arg("parameter")),
-                "The slice a slice parameter of the system has now.  Use parameter_values.")
+                "The slices of the system, as handles, in the order they were added.  Use the slices property.")
+            .def("_has_slice_value", &SystemBaseT::HasSliceValue, (arg("self"), arg("slice")),
+                "Whether a slice of the system has a value.  Use the value of an entry of the slices property.")
+            .def("_slice_value", &SystemBaseT::SliceValue, (arg("self"), arg("slice")),
+                "The value a slice of the system has now.  Use the value of an entry of the slices property.")
+            .def("__and__",
+                +[](SystemBaseT const& top, SystemBaseT const& bottom) { return bertini::Concatenate(top, bottom); },
+                "The system with the functions of both, this one's and then the other's: its solutions are the common solutions of the two.  The same as bertini.system.concatenate(top, bottom).")
             .def("has_block_named", &SystemBaseT::HasBlockNamed, (arg("self"), arg("name")),
                 "Whether one of the system's blocks was given this name.  A block has a name only when given one.")
 
@@ -286,15 +297,15 @@ namespace bertini{
                 },
                 (arg("self"), arg("num_vars"), arg("factors"), arg("name")=std::string()),
                 "Add a block of products-of-linear-forms f_i(x) = prod_r ( c_{i,r} . [x;1] ) to the System, evaluated as matrix-multiplies-then-row-products rather than as scalar expressions.  factors is a list with one entry per function; entry i is an complex_mp matrix with one row per linear factor and num_vars+1 columns (the trailing column carries each factor's constant term).  Each function's degree is its number of factors.")
-            .def("slices",
+            .def("linear_forms_as_slices",
                 +[](SystemBaseT const& self) {
                     boost::python::list out;
-                    for (auto const& s : self.Slices())
+                    for (auto const& s : self.LinearFormsAsSlices())
                         out.append(s);
                     return out;
                 },
                 (arg("self")),
-                "The linear-form slices embedded in this system, one per linear-forms block (an empty list if none).  Lets you back out the slice structure of a system that was built from a slice -- the inverse of Slice.as_system().")
+                "Every linear-forms block of this system as a Slice, one per block, whether the block is a slice of the system or linear forms added as equations (an empty list if none).  For the system's slices alone, see the slices property.")
             // .def("add_ungrouped_variable", &SystemBaseT::AddUngroupedVariable,"Add an ungrouped variable to the system.  I honestly don't know why you'd do that.  This should be removed, and is a holdover from Bertini 1")
             // .def("add_ungrouped_variables", &SystemBaseT::AddUngroupedVariables,"Add some ungrouped variables to the system.  I honestly don't know why you'd do that.  This should be removed, and is a holdover from Bertini 1")
             // .def("add_subfunction", &SystemBaseT::AddSubfunction)
