@@ -80,11 +80,17 @@ whole.  The target names what moves; a parameter it does not name, and one it na
 value it has at the start, is held.  A linear form of a slice is named with `L.Rows({k})`.  If
 nothing moves, SetStartAndTarget refuses.
 
-**What a parameter does along the path.**  A symbol `s` follows
-`(gamma*t*s0 + (1-t)*s1) / (gamma*t + (1-t))`, or `t*s0 + (1-t)*s1` with no gamma.  A linear form
-of a slice that moves is `gamma*t*(the form at the start) + (1-t)*(the form at the target)`, with
-`gamma` left out when there is none.  A linear form that is the same at both ends is evaluated
-as itself.
+**What a parameter does along the path.**  A symbol `s` is `tau*s0 + (1-tau)*s1`, where `tau` is
+`t` with no gamma, and with one is `tau(t) = gamma*t / (gamma*t + (1-t))`: equation (6.4), page
+104, of Bates, Hauenstein, Sommese and Wampler, "Numerically Solving Polynomial Systems with
+Bertini" (SIAM, 2013) \cite bertinibook, where the denominator is written `1 + (gamma-1)*t`.  The
+gamma has to be inside, on the symbol's path: `gamma*s0` is another member of
+the family, which the start points do not solve.  It is the start member at `t = 1` and the
+target member at `t = 0` exactly.  A linear form of a slice that moves is
+`gamma*t*(the form at the start) + (1-t)*(the form at the target)`, with `gamma` left out when
+there is none: a factor on a linear form does not change where it is zero, so there the gamma
+is outside and nothing is divided.  A linear form that is the same at both ends is evaluated as
+itself.
 
 **Gamma.**  `Gamma::None()` and a stated gamma are part of the homotopy as it is built.  A random
 gamma is a value, like the start and target: it is given with SetGamma by whoever draws it, a solver from

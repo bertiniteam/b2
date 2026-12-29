@@ -470,6 +470,39 @@ BOOST_AUTO_TEST_CASE(a_random_gamma_is_a_value_given_like_the_start_and_target)
     BOOST_CHECK_THROW(fixed.SetGamma(AGamma()), bertini::InvalidOperation);
 }
 
+BOOST_AUTO_TEST_CASE(a_symbol_under_a_gamma_is_its_start_value_at_one_and_its_target_value_at_zero)
+{
+    // values of very different sizes, so a form that is only nearly the start value at t = 1 shows
+    const bertini::ScopedDefaultPrecision precision_for_this_test(40);
+    WithSymbols with;
+    auto const point = WithSymbols::APoint();
+    ParameterValues start, target;
+    start.Set(with.a, ExactNumber(mpq_rational("3/70000000000000000000000000000000000000000000000000")))
+         .Set(with.b, ExactNumber(mpq_rational(-5, 4), mpq_rational(1, 3)));
+    target.Set(with.a, ExactNumber(mpq_rational(8, 9), mpq_rational(1, 6)))
+          .Set(with.b, ExactNumber(mpq_rational(2, 11), mpq_rational(-7, 8)));
+
+    auto const homotopy = MakeParameterHomotopyAsGiven(with.family, Gamma::Value(AGamma())).Specialize(start, target);
+    auto const at_start = with.family.Specialize(start);
+    auto const at_target = with.family.Specialize(target);
+    BOOST_CHECK_EQUAL(LargestDifference(homotopy.AsSystem().Eval(point, complex_mp(1)), at_start.Eval(point)), 0.);
+    BOOST_CHECK_EQUAL(LargestDifference(homotopy.AsSystem().Eval(point, complex_mp(0)), at_target.Eval(point)), 0.);
+}
+
+BOOST_AUTO_TEST_CASE(two_members_of_one_family_are_not_blended_as_whole_systems)
+{
+    // gamma*t*(start member) + (1-t)*(target member) would put the gamma on the outside, and it
+    // cannot be built: a system has one value for a parameter, and the two members give two.  So
+    // a gamma between two members of a family is on the symbols' path, in the parameter homotopy.
+    const bertini::ScopedDefaultPrecision precision_for_this_test(40);
+    WithSymbols with;
+    auto const start_member = with.family.Specialize(with.Start());
+    auto const target_member = with.family.Specialize(with.Target());
+    BOOST_CHECK_EXCEPTION(bertini::MakeStraightLineHomotopy(target_member, start_member, Gamma::Value(AGamma())),
+                          bertini::InvalidArgument,
+                          [](bertini::InvalidArgument const& e){ return MessageNames(e, "two different values"); });
+}
+
 BOOST_AUTO_TEST_CASE(a_negative_real_gamma_is_refused_for_a_family_with_parameter_symbols)
 {
     const bertini::ScopedDefaultPrecision precision_for_this_test(40);

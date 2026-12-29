@@ -228,6 +228,25 @@ ParameterHomotopy::ParameterHomotopy(System const& family, System prepared, Gamm
     SubstitutionMap curve_of;
     {
         Nd const t_node = t;
+        // How far a symbol is from its target value toward its start value: tau, which is 1 at
+        // t = 1 and 0 at t = 0.  With no gamma it is t.  With one it is
+        // tau(t) = gamma*t / (gamma*t + (1-t)), equation (6.4) of Bates, Hauenstein, Sommese and
+        // Wampler, "Numerically Solving Polynomial Systems with Bertini" (SIAM, 2013), page 104
+        // (`bertinibook` in doc_resources/bertini2.bib), whose denominator is written there as
+        // 1 + (gamma-1)*t.
+        //
+        // What is divided is 1 - tau = (1-t) / (gamma*t + (1-t)), and tau is one minus that.  The
+        // quotient is then 0/gamma at t = 1 and 1/1 at t = 0, exact however a division rounds,
+        // where gamma/gamma need not be exactly 1.  It is one node shared by every symbol, so a
+        // homotopy divides once however many symbols it has.
+        Nd tau = t_node;
+        Nd one_minus_tau = 1 - t_node;
+        if (gamma_symbol_)
+        {
+            Nd const g = gamma_symbol_;
+            one_minus_tau = (1 - t_node) / (g * t_node + (1 - t_node));
+            tau = 1 - one_minus_tau;
+        }
         for (auto const& symbol : symbols_)
         {
             auto const at_start = node::Variable::Make(UniqueName(taken, symbol->name() + "_start"));
@@ -236,15 +255,9 @@ ParameterHomotopy::ParameterHomotopy(System const& family, System prepared, Gamm
             targets_.push_back(at_target);
             Nd const a = at_start;
             Nd const b = at_target;
-            if (has_gamma)
-            {
-                Nd const g = gamma_symbol_;
-                // the segment from a to b as it looks through gamma: an arc that is a at t = 1
-                // and b at t = 0
-                curve_of[symbol->name()] = (g * t_node * a + (1 - t_node) * b) / (g * t_node + (1 - t_node));
-            }
-            else
-                curve_of[symbol->name()] = t_node * a + (1 - t_node) * b;
+            // written as the two values weighted, never as b + tau*(a - b): this is a exactly
+            // where tau is 1 and b exactly where it is 0, whatever the sizes of a and b
+            curve_of[symbol->name()] = tau * a + one_minus_tau * b;
         }
     }
 

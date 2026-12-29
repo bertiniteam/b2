@@ -70,9 +70,17 @@ moves, `SetStartAndTarget` refuses: every path would stand still, and the cause 
 `WhatMoves()` says which symbols and which rows of which slices move.
 
 **A symbol follows a curve; a moving row of a slice is a blend.**  A symbol `s` is replaced in the
-functions by `(gamma*t*s0 + (1-t)*s1) / (gamma*t + (1-t))`, or `t*s0 + (1-t)*s1` with no gamma, so
-at every time the homotopy is a member of the family, however the symbol enters.  A row of a
-slice that moves is `gamma*t*(row at the start) + (1-t)*(row at the target)`: the same line in
+functions by `tau*s0 + (1-tau)*s1`, where `tau` is `t` with no gamma and
+`tau(t) = gamma*t / (gamma*t + (1-t))` with one, so at every time the homotopy is a member of the
+family, however the symbol enters.  This is equation (6.4) of Bates, Hauenstein, Sommese and
+Wampler, "Numerically Solving Polynomial Systems with Bertini" (SIAM, 2013, p. 104; the entry
+`bertinibook` in `doc_resources/bertini2.bib`, cited by that key in the header and in the Python
+documentation), where the denominator is written `1 + (gamma-1)*t`.  The gamma is inside, on the symbol's path, because it
+cannot be outside: `gamma*s0` is another member of the family, which the start points do not
+solve.  Nor can it go on two whole members, as `gamma*t*F_start + (1-t)*F_target`: a system holds
+one value for a parameter, so `MakeStraightLineHomotopy` refuses two members of one family.  What
+is divided is `1 - tau = (1-t) / (gamma*t + (1-t))`, one node shared by every symbol, so the
+homotopy divides once.  A row of a slice that moves is `gamma*t*(row at the start) + (1-t)*(row at the target)`: the same line in
 the family up to a scale on the row, bounded by its start and target, with no division.  A row that is
 the same at both ends is evaluated as itself, with no gamma and a zero time derivative.  A slice
 of a parameter homotopy is one block, `blocks::MovingLinearFormsBlock`, that holds both ends and
@@ -106,6 +114,20 @@ this), so a linear form taken out of a slice is the kind of thing that goes back
   `gamma*t + (1-t)`.  A user who wants it builds a homotopy with parameters of their own.
 - The symbols' curve does divide by `gamma*t + (1-t)`.  A gamma on the negative real axis is
   refused for a family with parameter symbols, at the build and at `SetGamma`.
+- Do not take the gamma off the symbols, and do not put it on them as the bare blend
+  `gamma*t*s0 + (1-t)*s1`, which starts at `gamma*s0`.  Removing it was decided and undone on
+  2026-12-29, when the book's equation was read again: without it, a path between two special
+  members (two real parameter points) runs along the straight segment, which can meet the
+  discriminant, and the safe choice becomes a detour through a third member.
+- Keep a symbol's value as `tau*s0 + (1-tau)*s1`, with `1 - tau` the shared quotient and `tau`
+  one minus it.  Then the homotopy is the start member at `t = 1` and the target member at
+  `t = 0` to the last bit, which a test checks with two values fifty orders of magnitude apart.
+  `s1 + tau*(s0 - s1)` is one multiplication fewer and is not `s0` at `tau = 1` when the values
+  differ much in size; dividing `gamma*t` by the denominator gives `gamma/gamma` at `t = 1`,
+  which need not round to 1.
+- Under a gamma a symbol leaves the segment between its two values: for `gamma = e^{i*theta}` it is
+  about `1/|cos(theta/2)|` times their size mid-path.  A bound on the homotopy's coefficients
+  taken at `t = 1` and `t = 0` alone is therefore too small; the solver's estimate takes more times.
 - `ParameterHomotopy` is a friend of `System`: it replaces a family's slice blocks and sets their
   start and target.  It is the only thing that makes a `MovingLinearFormsBlock`, and nothing else sets
   one's start, target or gamma.

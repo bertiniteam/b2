@@ -103,6 +103,13 @@ def parameter_homotopy(family, *, gamma=None, projectivize=True):
         homotopy, like its start and target: whoever draws it, a solver from its seed, gives it with the
         start and target.  A number pins it; the number 1 is ``'none'``.  Gamma is on what moves: a parameter
         that is held never sees it.
+
+        With a gamma, a parameter symbol with value ``s0`` at the start and ``s1`` at the target
+        is ``tau*s0 + (1 - tau)*s1`` along the path, where
+        ``tau(t) = gamma*t / (gamma*t + (1 - t))``.  This is equation (6.4), page 104, of Bates,
+        Hauenstein, Sommese and Wampler, *Numerically Solving Polynomial Systems with Bertini*
+        :cite:`bertinibook`.  A linear form of a slice that moves is
+        ``gamma*t*(the form at the start) + (1 - t)*(the form at the target)``.
     projectivize : bool, default True
         Homogenize and patch the family first, on a copy, so that the homotopy is over projective
         coordinates and infinity is an ordinary place a path can reach.  A family that is
