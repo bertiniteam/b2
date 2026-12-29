@@ -23,7 +23,7 @@ paths of the total-degree homotopy
 
 from the ninth roots of unity at :math:`t=1` to :math:`t=0`, in double precision, with the same
 :math:`\gamma` at every pixel.
-Of course, the nine roots of :math:`f` at :math:`c` do not depend on how they are computed.  
+Of course, the nine roots of :math:`f` at :math:`c` do not depend on how they are computed.
 Instead, each pixel's color depicts which path ends at which root.
 
 Let :math:`\zeta = e^{2\pi i/9}` (a ninth root of unity), and let :math:`x_k(c)` be the endpoint of the path that starts
@@ -33,17 +33,52 @@ at :math:`\zeta^k`.  The picture is drawn from
 
    s(c) = \sum_{k=0}^{8} \zeta^k \cdot x_k(c) .
 
-The plain sum of the endpoints would be the sum of the roots.  
+The plain sum of the endpoints would be the sum of the roots.
 Weighting by :math:`\zeta^k` makes :math:`s` depend on the
 assignment of roots to paths: if the endpoints of paths :math:`j` and :math:`k` trade places,
 :math:`s` changes by :math:`(\zeta^j-\zeta^k)(x_k-x_j)`.
 
-* **Hue** is the phase of :math:`s`, with a small multiple of :math:`\log|s|` added.  
+The color of a pixel is made from three numbers: the phase of :math:`s`, the size of :math:`s`,
+and the number of steps the tracker took.
+
+* **Hue** is the phase of :math:`s`.
   Where the assignment does not change, :math:`s` is an
   analytic function of :math:`c` and the hue varies smoothly; around a zero of :math:`s` it runs
-  once through every color.  
-* **Brightness** adds the number of steps the tracker took at the pixel, counted above its
-  smooth background over the frame.  The bright arcs are where the tracker took the most steps.
+  once through every color.
+* **The black bands** are contour lines of :math:`|s|`.  The size of :math:`s` is not used as
+  brightness directly: over this picture :math:`|s|` runs from about 0.0001 to about 5, and more
+  than half of the picture has :math:`|s|` below a tenth of its largest value, so most of it
+  would be nearly black.  Instead the brightness is
+
+  .. math::
+
+     \tfrac12 + \tfrac12 \cos\bigl(2\pi \cdot 2.2 \cdot \log|s|\bigr),
+
+  which goes from bright to black and back to bright each time :math:`|s|` changes by a factor
+  of :math:`e^{1/2.2} \approx 1.58`.  So a black band is a curve along which :math:`|s|` is
+  constant, and :math:`|s|` differs by that factor between one band and the next.  The bands are
+  close together where :math:`|s|` changes quickly and absent where it is nearly constant.
+* **White** is the number of steps the tracker took at the pixel, counted above its smooth
+  background over the frame.  It is added to the brightness and taken out of the saturation, so
+  the arcs, where the tracker took the most steps, are white.
+
+To see what the cosine does, here is the same picture without it.  The brightness is
+:math:`\log|s|` itself, from black where :math:`|s|` is smallest to bright where it is largest;
+the hue and the white arcs are as before.
+
+.. image:: homotopy_basins_without_cosine.png
+   :width: 100%
+   :align: center
+   :alt: the degree-9 picture without bands: smooth color, bright in the lower right and
+         fading to dark toward the other edges, with the same white arcs
+
+The size of :math:`s` is largest toward the lower right, where the arcs leave the frame, and
+smallest far from the origin on the other sides.  The black bands of the first picture are the
+contour lines of this brightness, one for each factor of 1.58 in :math:`|s|`.
+
+The numbers :math:`s` and the step count come from tracking.  How they are drawn is a choice,
+made by eye: the cosine of the logarithm and the 2.2 in it, and how much white a step count
+gives.
 
 A region in which the assignment is constant is a basin, by analogy with the basins of Newton's
 method.  Where the assignment changes, the hue jumps.
@@ -68,13 +103,15 @@ one arc for each eighth root of unity.  As :math:`t \to 0` an arc ends at :math:
 a branch point of the family: a value of :math:`c` at which :math:`f` itself has a double root.
 As :math:`t \to 1` it goes to infinity in the direction of :math:`-\gamma`.
 
-The same picture as a map, with the eight branch points marked on the circle :math:`|c| = 8`:
+The same picture as a map, with the eight branch points marked on the circle :math:`|c| = 8`,
+the point :math:`\gamma`, and a dashed line from the origin toward :math:`-\gamma`:
 
 .. image:: homotopy_basins_annotated.png
    :width: 100%
    :align: center
-   :alt: the degree-9 picture with Re(c) and Im(c) axes and the eight branch points marked on
-         the dotted circle of radius 8
+   :alt: the degree-9 picture with Re(c) and Im(c) axes, the eight branch points marked on
+         the dotted circle of radius 8, the point gamma, and a dashed line from the origin
+         toward minus gamma, parallel to the arcs where they leave the frame
 
 The arcs are the reason a homotopy carries :math:`\gamma`.  For one fixed :math:`\gamma`, the
 target systems whose paths meet a singular system are exactly these arcs, a set of measure zero in
@@ -96,8 +133,9 @@ The same construction for :math:`f(x;c) = x^5 - 5x - c` has four branch points, 
 .. image:: homotopy_basins_teaching_annotated.png
    :width: 92%
    :align: center
-   :alt: the degree-5 picture with Re(c) and Im(c) axes and the four branch points marked on
-         the dotted circle of radius 4
+   :alt: the degree-5 picture with Re(c) and Im(c) axes, the four branch points marked on
+         the dotted circle of radius 4, the point gamma, and a dashed line from the origin
+         toward minus gamma
 
 A small loop in the :math:`c`-plane around one of the branch points is a monodromy loop: it
 exchanges the two roots that meet there.  The
@@ -145,7 +183,7 @@ and tracks again, with tighter settings, any two that agree
 (:doc:`/tutorials/settings_and_precision/crossed_paths/index`).  This picture uses the tracker
 alone, from :math:`t=1` to :math:`t=0`, so nothing makes that check.
 
-Interpret this as a need for better path crossing detection methods, 
+Interpret this as a need for better path crossing detection methods,
 and that tracker settings really matter.
 
 Rendering

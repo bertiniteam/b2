@@ -22,25 +22,30 @@ is tracked from t = 1 to t = 0 from each of the d roots of unity, with the
 
 The image is drawn from those:
 
-    * hue        -- the phase of s (plus a small multiple of log|s|).
-    * stripes    -- level bands of log|s|.
-    * brightness -- the step count above its smooth background, on top of the stripes.  The
-                    bright arcs are the values of c for which the homotopy passes near a
-                    singular system at some t in (0, 1).
-    * white dots -- pixels with a failed path.
+    * hue         -- the phase of s.
+    * black bands -- contour lines of |s|: the brightness is 1/2 + 1/2 cos(2 pi 2.2 log|s|),
+                     which is black once for each factor of e^(1/2.2) in |s|.
+    * white       -- the step count above its smooth background, added to the brightness and
+                     taken out of the saturation.  The white arcs are the values of c for
+                     which the homotopy passes near a singular system at some t in (0, 1).
+    * white dots  -- pixels with a failed path.
 
 Two frames are tracked, and each is drawn twice from one computation, bare and as a map with
-Re(c) and Im(c) axes and the family's branch points c = -(d-1) zeta, zeta^(d-1) = 1, marked:
+Re(c) and Im(c) axes, the family's branch points c = -(d-1) zeta, zeta^(d-1) = 1, and gamma
+marked:
 
     * homotopy_basins_teaching.png, homotopy_basins_teaching_annotated.png   d = 5
     * homotopy_basins.png, homotopy_basins_annotated.png                     d = 9
+
+The d = 9 frame is drawn a third time, homotopy_basins_without_cosine.png, with log|s| itself
+as the brightness, to show what the black bands are contour lines of.
 
 Every coefficient given to the system is exact (``fractions.Fraction``; pixel coordinates are
 rounded to millionths), and gamma is a fixed exact number, so nothing is random.
 
 The tracked numbers are saved, so the images can be redrawn without tracking again:
 
-    python homotopy_basins.py                  track both frames, save, draw the four images
+    python homotopy_basins.py                  track both frames, save, draw the five images
     python homotopy_basins.py --render-only    draw from the saved numbers
     python homotopy_basins.py --workers 4      processes to track with (default: every CPU
                                                this process may run on)
@@ -287,8 +292,11 @@ def _smooth_background(field, block):
     return _blur(full, sigma=block)
 
 
-def _shade(channels, supersample):
-    """The RGB image of a frame's tracked numbers, at the output size."""
+def _shade(channels, supersample, cosine=True):
+    """The RGB image of a frame's tracked numbers, at the output size.
+
+    With ``cosine`` the size of s is drawn as bands, 1/2 + 1/2 cos(2 pi 2.2 log|s|); without it,
+    as log|s| itself, from black at its smallest values to bright at its largest."""
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.colors as mcolors
@@ -298,38 +306,37 @@ def _shade(channels, supersample):
 
     # the step count above its smooth background, scaled so the arcs reach 1.  Away from the
     # arcs the count rises slowly toward the far field; that rise is the background.
-    effort = _blur(np.log1p(steps.astype(float)), sigma=max(0.7, w / 900))
+    effort = np.log1p(steps.astype(float))
     above = np.clip(effort - _smooth_background(effort, block=max(4, w // 40)), 0, None)
     arcs = np.clip(above / (np.percentile(above, 99.7) + 1e-9), 0, 1)
 
     log_s = np.log(np.abs(s) + 1e-12)
-    band = 0.5 + 0.5 * np.cos(2 * np.pi * 2.2 * log_s)
-    hue = (np.angle(s) / (2 * np.pi) + 0.07 * log_s) % 1.0
+    if cosine:
+        band = 0.5 + 0.5 * np.cos(2 * np.pi * 2.2 * log_s)
+    else:
+        low, high = np.percentile(log_s, [0.1, 99.9])
+        band = np.clip((log_s - low) / (high - low), 0, 1)
+    hue = (np.angle(s) / (2 * np.pi)) % 1.0
 
     value = np.clip(0.10 + 0.46 * band + 0.26 * arcs + 0.40 * arcs ** 3, 0, 1)
     saturation = np.clip(1.0 - 0.75 * arcs ** 4, 0.35, 1.0)
     rgb = mcolors.hsv_to_rgb(np.stack([hue, saturation, value], axis=-1))
-
-    # a soft glow around the arcs, in their own color (screen blend)
-    core = rgb * (arcs ** 3)[..., None]
-    glow = np.stack([_blur(core[..., k], sigma=max(1.5, w / 300)) for k in range(3)], axis=-1)
-    img = 1 - (1 - rgb) * (1 - np.clip(1.3 * glow, 0, 1))
-    img = np.clip(img + (failures > 0)[..., None] * 0.55, 0, 1)
+    img = np.clip(rgb + (failures > 0)[..., None] * 0.55, 0, 1)
 
     return np.clip(_downsample(img, supersample), 0, 1)
 
 
-def render(channels, supersample, out_png):
-    """Write the bare image."""
+def render(channels, supersample, out_png, cosine=True):
+    """Write the bare image; ``cosine`` as for ``_shade``."""
     import matplotlib.image as mimage
-    mimage.imsave(out_png, _shade(channels, supersample), origin='lower')
+    mimage.imsave(out_png, _shade(channels, supersample, cosine), origin='lower')
     print('  wrote', out_png)
 
 
 def render_annotated(channels, supersample, degree, extent, out_png):
     """Write the same image as a map: Re(c) and Im(c) axes, the branch points
-    c = -(d-1) zeta, zeta^(d-1) = 1, on their circle, and an outline around the pixels where
-    two paths ended at one root."""
+    c = -(d-1) zeta, zeta^(d-1) = 1, on their circle, gamma and the ray from the origin toward
+    -gamma, and an outline around the pixels where two paths ended at one root."""
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -364,6 +371,16 @@ def render_annotated(channels, supersample, degree, extent, out_png):
                    colors='white', linewidths=0.7, alpha=0.9)
         ax.plot([], [], color='white', lw=0.7, label='two paths ended at one root')
 
+    gamma = complex(*_GAMMA)
+    ax.scatter([gamma.real], [gamma.imag], s=30, color='white', zorder=6)
+    ax.annotate(r'$\gamma$', (gamma.real, gamma.imag), textcoords='offset points',
+                xytext=(-16, 7), color='white', fontsize=12)
+    far = -gamma * 2 * max(abs(edge) for edge in extent)
+    ax.plot([0, far.real], [0, far.imag], color='white', lw=0.8, ls='--', alpha=0.7,
+            label=r'from the origin toward $-\gamma$')
+    ax.set_xlim(extent[0], extent[1])
+    ax.set_ylim(extent[2], extent[3])
+
     ax.set_xlabel(r'$\operatorname{Re}\, c$', color='#c9d3e0')
     ax.set_ylabel(r'$\operatorname{Im}\, c$', color='#c9d3e0')
     ax.tick_params(colors='#8896aa')
@@ -385,9 +402,12 @@ _IMAGES = {
     'hero': ('homotopy_basins.png', 'homotopy_basins_annotated.png'),
 }
 
+# the frames that are also drawn without the cosine, to show what the bands are contours of
+_WITHOUT_COSINE = {'hero': 'homotopy_basins_without_cosine.png'}
+
 
 def main():
-    """Track (or load) both frames and write the four images beside this script."""
+    """Track (or load) both frames and write the five images beside this script."""
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     p.add_argument('--render-only', action='store_true',
                    help='draw from the saved numbers; track nothing')
@@ -411,6 +431,9 @@ def main():
         render(channels, args.supersample, os.path.join(args.out, bare))
         render_annotated(channels, args.supersample, degree, extent,
                          os.path.join(args.out, annotated))
+        if name in _WITHOUT_COSINE:
+            render(channels, args.supersample, os.path.join(args.out, _WITHOUT_COSINE[name]),
+                   cosine=False)
 
 
 if __name__ == '__main__':
