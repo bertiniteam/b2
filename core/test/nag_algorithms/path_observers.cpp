@@ -60,10 +60,10 @@ using Cauchy = endgame::EndgameSelector<Amp>::Cauchy;
 using PowerSeries = endgame::EndgameSelector<Amp>::PSEG;
 using ZD = algorithm::ZeroDimSolver<Amp, System>;
 
-// The setting that makes a solver run the endgame of type EndgameT, which an observer of that
-// endgame is written for.
+// The endgame setting for the endgame type EndgameT, which an observer of that endgame is written
+// for: a solver with this setting runs an EndgameT.
 template<typename EndgameT>
-constexpr algorithm::Endgame SettingThatRuns = std::is_same_v<EndgameT, Cauchy>
+constexpr algorithm::Endgame EndgameSettingFor = std::is_same_v<EndgameT, Cauchy>
     ? algorithm::Endgame::Cauchy
     : algorithm::Endgame::PowerSeries;
 
@@ -187,7 +187,7 @@ Seen SolveAndSee(unsigned num_threads)
     SetGlobalSeed(20261223);
     auto sys = Cyclic4();
     ZD zd(sys);
-    testing::SelectTheEndgame(zd, SettingThatRuns<EndgameT>);
+    testing::SelectTheEndgame(zd, EndgameSettingFor<EndgameT>);
     SetUp(zd, num_threads);
 
     auto steps = zd.template ObservePaths<Steps>("steps");

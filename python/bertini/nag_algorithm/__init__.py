@@ -268,7 +268,7 @@ from . import _path_observers
 from ._path_observers import Path, Paths, Attempt, ObserverTypes, EventTypes
 
 
-def _precision_of_solver(solver):
+def _precision_type_of_solver(solver):
     """``'adaptive'``, ``'multiple'`` or ``'double'``: the precision model a bound solver class names."""
     name = type(solver).__name__
     return ('adaptive' if name.endswith('AdaptivePrecision') else
@@ -279,14 +279,14 @@ def _tracker_class(solver):
     """The class of the tracker ``solver`` tracks with, for its precision."""
     from bertini import tracking as _tracking
     return {'adaptive': _tracking.AMPTracker, 'multiple': _tracking.MultiplePrecisionTracker,
-            'double': _tracking.DoublePrecisionTracker}[_precision_of_solver(solver)]
+            'double': _tracking.DoublePrecisionTracker}[_precision_type_of_solver(solver)]
 
 
 def _selected_endgame_class(solver):
     """The native class of the endgame ``solver``'s setting ``zero_dim.endgame`` selects, for its precision."""
     import bertini.endgame                          # attaches each native class's observer module
     from bertini._pybertini import endgame as _native_endgames
-    precision = {'adaptive': 'AMP', 'multiple': 'FixedMultiple', 'double': 'FixedDouble'}[_precision_of_solver(solver)]
+    precision = {'adaptive': 'AMP', 'multiple': 'FixedMultiple', 'double': 'FixedDouble'}[_precision_type_of_solver(solver)]
     flavor = {'powerseries': 'PowerSeries', 'cauchy': 'Cauchy'}[solver.get_config('zero_dim').endgame]
     return getattr(_native_endgames, precision + flavor + 'Endgame')
 
