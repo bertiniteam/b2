@@ -139,9 +139,9 @@ Hand :func:`bertini.certify` the solutions of a solve and it returns one certifi
 
     bertini.random.set_random_seed(1)
     solver = bertini.ZeroDimSolver(curves)
-    solver.solve()
+    result = solver.solve()
 
-    certificates = bertini.certify(curves, solver.all_solutions())
+    certificates = bertini.certify(curves, result.solutions)
     print([c.is_certified for c in certificates])
     print([c.is_certified_real for c in certificates])
     print(len(bertini.distinct_certified_roots(certificates)))

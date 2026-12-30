@@ -29,8 +29,8 @@ def step_one():
     start_param_val = bertini.random_complex()
     generic = sys_instance(start_param_val)
     first = bertini.ZeroDimSolver(generic, mptype='adaptive')
-    first.solve()
-    start_points = first.all_solutions()
+    generic_result = first.solve()
+    start_points = generic_result.solutions
     return generic, start_points
 
 
@@ -42,15 +42,14 @@ def sweep(generic, start_points):
         target = sys_instance(s)
         H = nag_algorithm.straight_line_homotopy(target, generic, gamma=1)
         solver = bertini.HomotopySolver(H, start_points, target)
-        solver.solve()
-        roots = [p for p in solver.all_solutions()]
-        for p in roots:
+        result = solver.solve()
+        for p in result.solutions:
             xv, yv = complex(p[0]), complex(p[1])
             assert abs(xv*xv + yv*yv - 1) < 1e-8       # on the circle
             assert abs(2*yv - np.float64(s)) < 1e-8                # on the line y = s/2
 
         results['param_vals'].append(s)
-        results['solns'].extend(solver.real_solutions())
+        results['solns'].extend(result.solutions.real)
 
     # some converting to facilitate plotting
     results['param_vals'] = np.array(results['param_vals'], dtype=np.float64)

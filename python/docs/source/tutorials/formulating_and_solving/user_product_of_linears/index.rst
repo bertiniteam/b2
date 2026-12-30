@@ -127,8 +127,8 @@ blend block instead:
     H = nag_algorithm.straight_line_homotopy(target, start, gamma=gamma)
 
     solver = bertini.HomotopySolver(H, start_points, target)
-    solver.solve()
-    solutions = solver.all_solutions()
+    result = solver.solve()
+    solutions = result.solutions
 
 At :math:`t=1` the homotopy is :math:`\gamma\,\text{start}`, so our four points are its roots; at
 :math:`t=0` it is the target.  :func:`~bertini.HomotopySolver` runs the full zero-dim
@@ -164,15 +164,15 @@ scale-naive residual:
 Classify the endpoints
 ======================
 
-Rather than hand-rolling cutoffs, ask the solver's metadata which endpoints are finite, real, or
+Rather than hand-rolling cutoffs, ask the result which solutions are finite, real, or
 singular.  Two of our four solutions are real (the :math:`(\pm\sqrt{y_1}, y_1)` pair); the other
 two have complex coordinates:
 
 .. testcode::
 
-    assert len(solver.finite_solutions()) == 4       # all four endpoints are finite
-    assert len(solver.nonsingular_solutions()) == 4  # ... and all nonsingular
-    assert len(solver.real_solutions()) == 2         # two real, two complex
+    assert len(result.solutions) == 4                # all four solutions are finite
+    assert len(result.solutions.nonsingular) == 4    # ... and all nonsingular
+    assert len(result.solutions.real) == 2           # two real, two complex
 
 That is the whole arc: an exact, hand-authored product-of-linears start system, four start points
 you wrote down yourself, blended into a homotopy and tracked through the same solver bertini uses

@@ -65,10 +65,10 @@ def solve(seed, resolve_attempts, tol=1e-4):
     zd.max_num_crossed_path_resolve_attempts = resolve_attempts
     solver.set_config(zd)
 
-    solver.solve()
+    result = solver.solve()
 
-    report = solver.endgame_boundary_metadata()
-    finite = [m for m in solver.path_metadata()
+    report = result.midpath_check
+    finite = [m for m in result.paths.metadata
               if int(m.endgame_success_code) == OK and m.is_finite]
     distinct = round(sum(1.0 / m.multiplicity for m in finite))
     return report, distinct

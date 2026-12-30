@@ -85,9 +85,9 @@ def collect(seed=SEED):
     # can land on top of each other under the height projection.
     zd = ZeroDimSolver(target_system(), mptype="adaptive", startsystem="linearproduct")
     zd.observe_paths(zd.observer_types.PathDataCollector, name='steps')
-    zd.solve()
+    result = zd.solve()
     out = []
-    for path in zd.paths:
+    for path in result.paths:
         series = path.observers.steps
         if len(series) == 0:
             continue

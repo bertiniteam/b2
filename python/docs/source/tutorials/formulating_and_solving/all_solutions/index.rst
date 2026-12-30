@@ -41,9 +41,9 @@ start system, and you pick the rest with strings -- ``endgame=`` (``'cauchy'`` /
 .. testcode::
 
     solver = ZeroDimSolver(sys, mptype='adaptive')
-    solver.solve()
+    result = solver.solve()
 
-    solns = solver.finite_solutions()      # successful, finite endpoints -- the actual points
+    solns = result.solutions               # the distinct finite solutions -- the actual points
 
     assert len(solns) == 4                 # all four complex solutions
 
@@ -71,45 +71,48 @@ path from each.  Paths that diverge to infinity are reported as failures rather 
 silently dropped, so the successful endpoints are the complete set of finite isolated
 solutions.
 
-Every solution, and the at-infinity ones
-========================================
+Every path, and the ones at infinity
+=====================================
 
-``finite_solutions()`` above is one of a family of accessors.  ``all_solutions()`` is the whole
-list -- **one entry per tracked path**, finite and at-infinity alike -- and the categories are
-filtered views of it.  Because this system has four finite solutions and the total-degree start
+``result.solutions`` above is the distinct finite solutions.  ``result.paths`` is every path --
+**one entry per tracked path**, finite and at-infinity alike -- and the categories are views of it.
+A path's ``endpoint`` is what that path computed.  A solution is a distinct point that one or more
+paths ended at, so a double root is one solution and the endpoints of two paths.
+``result.paths.endpoints`` lists the endpoint of every path, with ``None`` for a path that reached
+none.  Because this system has four finite solutions and the total-degree start
 tracked exactly four paths, none diverged, so the finite set *is* the whole set here:
 
 .. testcode::
 
-    assert len(solver.all_solutions()) == 4          # one per tracked path
-    assert len(solver.finite_solutions()) == 4        # the finite ones
-    assert len(solver.infinite_solutions()) == 0      # the at-infinity ones (is_finite is False)
+    assert len(result.paths) == 4                    # one per tracked path
+    assert len(result.solutions) == 4                # the distinct finite solutions
+    assert len(result.paths.infinite) == 0           # the paths that ended at infinity
 
-``infinite_solutions()`` is the complement of ``finite_solutions()`` within ``all_solutions()`` --
-the endpoints the endgame resolved as diverging to infinity.  The other filtered views are
-``real_solutions()``, ``nonsingular_solutions()``, and ``singular_solutions()``.  If you're curious
-about some behind the scenes stuff, these accessors
-take ``user_coords=False`` to hand back the solver's internal homogenized coordinates instead of
-your variables.
+``result.paths.infinite`` holds the paths the endgame resolved as diverging to infinity.  The other
+views of ``result.paths`` are ``.failed`` and ``.nonsolutions``.  The views of ``result.solutions``
+are ``.real``, ``.nonsingular``, and ``.singular``.  A view holds the same objects as the whole,
+fewer of them, and each keeps its own ``.index``.  If you're curious about some behind the scenes
+stuff, each path's ``endpoint_in_internal_coordinates`` is the point in the solver's internal
+homogenized coordinates instead of your variables.
 
 Pandas dataframes
 =========================
 
-For bookkeeping across a whole solve -- or many solves -- ``to_dataframe()`` returns the solve as a
+For bookkeeping across a whole solve -- or many solves -- ``result.to_dataframe()`` returns the solve as a
 :mod:`pandas` DataFrame: **one row per solution**, with a column per coordinate (``x0``, ``x1``,
 ...) followed by every field of the per-path metadata (``is_finite``, ``is_real``,
 ``is_singular``, ``multiplicity``, ``condition_number_internal_coords``, ``endgame_success_code``, ...).  Each category
 is then a one-line filter on the frame, and you have the metadata right alongside the points::
 
-    df = solver.to_dataframe()                  # finite solutions only, by default
+    df = result.to_dataframe()                  # finite solutions only, by default
     df[df.is_real & ~df.is_singular]            # the nonsingular real ones, with their metadata
 
-    everything = solver.to_dataframe(omit_infinite=False)   # every tracked path
+    everything = result.to_dataframe(omit_infinite=False)   # every tracked path
     everything[~everything.is_finite]                       # the endpoints at infinity
 
 ``omit_infinite`` is ``True`` by default, so the frame holds just the genuine finite solutions.
 :mod:`pandas` is an optional dependency: ``to_dataframe()`` raises a helpful :class:`ImportError`
-if it is not installed, and the point accessors above are the no-pandas path.
+if it is not installed, and ``result.solutions`` and ``result.paths`` are the no-pandas path.
 
 Keeping what the solver knew about a solution
 =============================================
@@ -120,7 +123,7 @@ Each solution comes with its metadata -- its accuracy, condition number, cycle n
 
     import pickle
 
-    metadata = solver.path_metadata()[0]
+    metadata = result.paths[0].metadata
     text = metadata.to_json()
     metadata_loaded = type(metadata).from_json(text)
     assert metadata_loaded.to_json() == text

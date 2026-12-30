@@ -55,12 +55,12 @@ every CPU it may run on, and ``BERTINI_NUM_THREADS=1`` makes it serial.  The min
     solver = pb.ZeroDimSolver(my_system, mptype='double')
 
     if comm.Get_size() > 1:
-        solver.solve(communicator=comm)      # rank 0 dispatches; the others track
+        result = solver.solve(communicator=comm)      # rank 0 dispatches; the others track
     else:
-        solver.solve()                       # one process: a lone manager would have no workers
+        result = solver.solve()                       # one process: a lone manager would have no workers
 
     if pb.parallel.is_manager():             # only rank 0 has the collected solutions
-        print(len(solver.all_solutions()), "solutions")
+        print(len(result.solutions), "solutions")
 
 .. note::
 

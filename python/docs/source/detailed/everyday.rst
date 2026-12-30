@@ -91,12 +91,13 @@ Solving
 The zero-dimensional solve and the homotopy building blocks.
 
 ``ZeroDimSolver(sys, ...)``
-    Solve a square system for its isolated solutions; ``.solve()`` then ``.solutions()`` /
-    ``.all_solutions()``.  The big everyday entry point.
+    Solve a square system for its isolated solutions; ``.solve()`` returns a ``ZeroDimResult``, whose
+    ``.solutions`` are the distinct finite solutions and whose ``.paths`` are every path.  The big
+    everyday entry point.
 ``HomotopySolver``
     Track a user-supplied homotopy.
-``solver.observe_paths(ObserverType, name='steps')`` / ``solver.paths[i]``
-    Ask for an observer on each path, and read it afterwards at ``solver.paths[i].observers.steps``,
+``solver.observe_paths(ObserverType, name='steps')`` / ``result.paths[i]``
+    Ask for an observer on each path, and read it afterwards at ``result.paths[i].observers.steps``,
     beside the path's ``.solution`` and ``.metadata``.  The same in a serial, a threaded and an MPI
     solve.  ``solver.observer_types`` and ``solver.event_types`` hold the observer and event classes
     that go with the solver.  See :doc:`/tutorials/observing_metadata_more/observers_and_path_data/index`.
@@ -118,7 +119,7 @@ Turning a numerical solution into a proof.
 ``certify(sys, point)`` / ``sys.certify(point)``
     Prove that there is exactly one root of ``sys`` next to ``point``.  Returns a certificate:
     ``.is_certified``, ``.is_certified_real``, ``.is_certified_not_real``, the ``.box`` the proof is about and the
-    much smaller ``.enclosure`` of the root.  Give it a solver's ``all_solutions()`` to get one
+    much smaller ``.enclosure`` of the root.  Give it a result's ``solutions`` to get one
     certificate per solution.
 ``certify_same_root(sys, a, b)``
     Prove that two points lead to the same root, or to two different roots: ``.is_certified_same``,

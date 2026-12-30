@@ -51,10 +51,10 @@ conjugate pair with :math:`x` purely imaginary.
 
    solver = ZeroDimSolver(system, mptype='adaptive')
    solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
-   solver.solve()
-   paths = [path.observers.steps for path in solver.paths]
+   result = solver.solve()
+   paths = [path.observers.steps for path in result.paths]
 
-   solutions = solver.all_solutions()
+   solutions = result.solutions
    assert len(solutions) == 4
 
 Real data needs nothing
@@ -119,10 +119,10 @@ cannot silently succeed.  Take the parts explicitly instead, with
    ax.set_xlabel('Re(x)'); ax.set_ylabel('Im(x)')
    plt.show()
 
-Solutions from :func:`bertini.solve` are a little friendlier: a
+The solutions of a result are a little friendlier: a
 :class:`~bertini.records.Solution` overrides ``.real`` and ``.imag`` itself, so on one of
 those the usual spelling is correct and is allowed through.  The refusal is for plain
-arrays, which is what you get from ``all_solutions()``, from ``np.array([...])``, and from
+arrays, which is what you get from ``np.array([...])`` and from
 any slicing that drops the subclass.
 
 .. figure:: plotting_solutions.svg

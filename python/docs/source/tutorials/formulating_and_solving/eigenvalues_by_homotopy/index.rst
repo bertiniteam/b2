@@ -115,8 +115,8 @@ eigenvector):
 
     def eigenvalues_of(system):
         solver = ZeroDimSolver(system, mptype='adaptive', startsystem='mhom')
-        solver.solve()
-        solns = solver.finite_solutions()                 # the n eigenpairs (lam is the last coord)
+        result = solver.solve()
+        solns = result.solutions               # the n eigenpairs (lam is the last coord)
         assert len(solns) == n                            # one path per eigenvalue
         return sorted(complex(s[len(s) - 1]).real for s in solns)
 

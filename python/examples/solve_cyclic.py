@@ -66,9 +66,9 @@ def main():
 
     start = time.time()
     if comm.Get_size() > 1:
-        solver.solve(communicator=comm)           # manager (rank 0) hands paths to the workers
+        result = solver.solve(communicator=comm)  # manager (rank 0) hands paths to the workers
     else:
-        solver.solve()                            # serial: a lone manager would have no workers
+        result = solver.solve()                   # serial: a lone manager would have no workers
     elapsed = time.time() - start
 
     if not pb.parallel.is_manager():
@@ -77,7 +77,7 @@ def main():
     # Correctness, not just bookkeeping.  The solver's own report classifies every path; we trust it
     # rather than rolling our own cutoff.  We print it whenever anything is flagged, so problems are
     # surfaced -- but we gate correctness on the ground truth, distinguishing two very different flags.
-    report = solver.report()
+    report = result.report
 
     print('cyclic-{}:  ranks={}  threads/rank={}  paths tracked={}  finite solutions={}  wall={:.1f}s'.format(
         args.n, comm.Get_size(), os.environ.get('BERTINI_NUM_THREADS', 'auto'),

@@ -57,14 +57,14 @@ def real_coeff(value):
     return pb.multiprec.complex_mp(repr(float(value)), "0")
 
 
-def positive_real_count(solver):
-    """Number of positive real steady states, from the solver's OWN classification.
+def positive_real_count(result):
+    """Number of positive real steady states, from the solve's OWN classification.
 
     ``to_dataframe`` tags each endpoint is_real / is_finite (and multiplicity, etc.); we keep the
     real, finite ones and require the concentration to be positive -- a CRN steady state is a
     positive real point.  We do not re-derive real-ness ourselves.
     """
-    df = solver.to_dataframe()
+    df = result.to_dataframe()
     n = 0
     for _, row in df.iterrows():
         if not (row['is_real'] and row['is_finite']):

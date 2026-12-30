@@ -92,10 +92,10 @@ coefficient row), and ``bertini`` expresses the linear algebra:
     sys.add_function((v_patch_coeffs @ v)[0] - 1)   # de-zero patch h.v = 1
 
     solver = bertini.ZeroDimSolver(sys, endgame='cauchy', mptype='adaptive', startsystem='binomial')
-    solver.solve()
+    result = solver.solve()
 
     finite = []
-    for s in solver.solutions():
+    for s in result.solutions:
         p = np.array(s)
         xyz = (complex(p[0]), complex(p[1]), complex(p[2]))
         if all(abs(w) < 1e6 for w in xyz):

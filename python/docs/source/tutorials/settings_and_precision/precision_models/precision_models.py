@@ -32,18 +32,18 @@ def reading_solutions(system):
     """The model changes the type of the numbers; convert with complex()."""
     bertini.random.set_random_seed(2)
 
-    dbl = bertini.ZeroDimSolver(system, mptype='double'); dbl.solve()
-    assert dbl.all_solutions()[0].dtype == np.complex128
+    result_double = bertini.ZeroDimSolver(system, mptype='double').solve()
+    assert result_double.solutions[0].dtype == np.complex128
 
-    amp = bertini.ZeroDimSolver(system, mptype='adaptive'); amp.solve()
-    assert str(amp.all_solutions()[0].dtype) == 'complex_mp'     # bertini.complex_mp
+    result_adaptive = bertini.ZeroDimSolver(system, mptype='adaptive').solve()
+    assert str(result_adaptive.solutions[0].dtype) == 'complex_mp'     # bertini.complex_mp
 
     # the same code reads either one:
     def to_python(solution):
         return np.array([complex(c) for c in solution])
 
-    for solver in (dbl, amp):
-        pts = sorted(tuple(np.round(to_python(s).real, 4)) for s in solver.all_solutions())
+    for result in (result_double, result_adaptive):
+        pts = sorted(tuple(np.round(to_python(s).real, 4)) for s in result.solutions)
         assert pts == [(-0.7071, 0.7071), (0.7071, -0.7071)]
 
 
@@ -52,9 +52,9 @@ def setting_precision(system):
     at the precision of the points it is handed); adaptive manages its own."""
     bertini.default_precision(40)                  # 40 digits for this solve
     m = bertini.ZeroDimSolver(system, mptype='multiple')
-    m.solve()
-    assert len(m.all_solutions()) == 2
-    assert m.all_solutions()[0][0].precision == 40  # the points carry the digits
+    result = m.solve()
+    assert len(result.solutions) == 2
+    assert result.solutions[0][0].precision == 40 # the points carry the digits
 
     bertini.default_precision(30)                  # restore a modest default
 

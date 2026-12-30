@@ -34,18 +34,18 @@ def build():
 
 
 def solve_and_collect(system):
-    """Solve, keeping every path.  Returns the solver and each path's steps, in path order."""
+    """Solve, keeping every path.  Returns the result and each path's steps, in path order."""
     bertini.random.set_random_seed(2)     # so you get exactly this picture
 
     solver = ZeroDimSolver(system, mptype='adaptive')
     solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
-    solver.solve()
-    return solver, [path.observers.steps for path in solver.paths]
+    result = solver.solve()
+    return result, [path.observers.steps for path in result.paths]
 
 
-def plot_solutions(solver):
+def plot_solutions(result):
     """The real plane beside the complex x-plane; saves plotting_solutions.{svg,png}."""
-    solutions = solver.all_solutions()
+    solutions = result.solutions
 
     # every solution is a numpy array of the multiprecision complex dtype, so the parts
     # come from bertini.real / bertini.imag -- numpy's .real/.imag would be wrong here
@@ -94,7 +94,7 @@ def plot_solutions(solver):
     plt.close(figure)
 
 
-def plot_paths(solver, paths):
+def plot_paths(result, paths):
     """The four homotopy paths in the complex x-plane; saves plotting_paths.{svg,png}."""
     figure, axis = plt.subplots(figsize=(6, 6))
     colours = plt.get_cmap('turbo')
@@ -107,7 +107,7 @@ def plot_paths(solver, paths):
         axis.plot(x_affine.real[0], x_affine.imag[0], 'o',
                   color=colour, ms=6, mfc='white')
 
-    xs = np.array([solution[0] for solution in solver.all_solutions()])
+    xs = np.array([solution[0] for solution in result.solutions])
     axis.scatter(bertini.real(xs), bertini.imag(xs),
                  c='k', marker='*', s=160, zorder=5, label='solutions')
 
@@ -126,9 +126,9 @@ def plot_paths(solver, paths):
 
 def main():
     system = build()
-    solver, paths = solve_and_collect(system)
-    plot_solutions(solver)
-    plot_paths(solver, paths)
+    result, paths = solve_and_collect(system)
+    plot_solutions(result)
+    plot_paths(result, paths)
 
 
 if __name__ == '__main__':

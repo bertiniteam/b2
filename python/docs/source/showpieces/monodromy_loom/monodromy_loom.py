@@ -91,8 +91,8 @@ def start_configuration(degree, center, radius, phi_over_pi):
     sys.add_variable_group(bertini.VariableGroup([x]))
     sys.add_function(x**degree - degree * x - _c_of_theta(theta_start, center, radius))
     solver = bertini.nag_algorithm.ZeroDimSolver(sys, mptype='adaptive')
-    solver.solve()
-    return [complex(s[0]) for s in solver.all_solutions()]
+    result = solver.solve()
+    return [complex(s[0]) for s in result.solutions]
 
 def track_loop(degree, center, radius, phi_over_pi, tol=1e-10):
     """Track every strand once around the loop.  Returns a list of per-strand dicts with the loop

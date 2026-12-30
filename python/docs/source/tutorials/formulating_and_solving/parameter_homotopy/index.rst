@@ -74,8 +74,8 @@ solutions are the start points we will reuse forever after:
     start_param_val = bertini.random_complex()
     generic = sys_instance(start_param_val)
     first = bertini.ZeroDimSolver(generic, mptype='adaptive')
-    first.solve()
-    start_points = first.all_solutions()
+    generic_result = first.solve()
+    start_points = generic_result.solutions
 
 Move the parameter
 ===========================================
@@ -88,8 +88,8 @@ and track the start points through it:
     target = sys_instance(0)                                 # the line y = 0
     H = nag_algorithm.straight_line_homotopy(target, generic, gamma=1)
     solver = bertini.HomotopySolver(H, start_points, target)
-    solver.solve()
-    # solver.all_solutions() are now (+/- 1, 0)
+    result = solver.solve()
+    # result.solutions are now (+/- 1, 0)
 
 ``straight_line_homotopy(target, generic, gamma=1)`` is just :math:`(1-t)\,\text{target} +
 t\,\text{generic}` with ``t`` as the path variable: at :math:`t=1` it is ``generic`` (so its
@@ -109,15 +109,14 @@ solving an expensive ab initio system from scratch again:
         target = sys_instance(s)
         H = nag_algorithm.straight_line_homotopy(target, generic, gamma=1)
         solver = bertini.HomotopySolver(H, start_points, target)
-        solver.solve()
-        roots = [p for p in solver.all_solutions()]
-        for p in roots:
+        result = solver.solve()
+        for p in result.solutions:
             xv, yv = complex(p[0]), complex(p[1])
             assert abs(xv*xv + yv*yv - 1) < 1e-8       # on the circle
             assert abs(2*yv - np.float64(s)) < 1e-8                # on the line y = s/2
 
         results['param_vals'].append(s)
-        results['solns'].extend(solver.real_solutions())
+        results['solns'].extend(result.solutions.real)
 
 Each iteration tracks only the two solutions we already have, to the new line -- not a fresh
 total-degree solve.  Across a large sweep that is the difference between tracking a handful of

@@ -50,18 +50,18 @@ user should -- not by trusting the raw endpoint count, but by asking the solver 
 .. testcode::
 
    solver = ZeroDimSolver(sys, mptype='adaptive')
-   solver.solve()
-   report = solver.report()
+   result = solver.solve()
+   report = result.report
 
-   assert report.num_finite_solutions == 70         # every finite solution of cyclic-5
+   assert report.num_finite_solutions == 70        # every finite solution of cyclic-5
    assert report.num_failed == 0                    # no path the tracker had to give up on
 
 The report is a one-call summary of how every path ended up.  ``print(report)`` shows it::
 
    zero-dim solve -- 120 paths tracked
      finite solutions    70   (distinct)
-     diverged            50
-     FAILED               0
+     infinite            50
+     FAILED              0
      ----
      ...
      all paths resolved? yes
@@ -83,8 +83,8 @@ size and abandons it -- and the finite count quietly comes back **69**:
 .. testcode::
 
    solver_d = ZeroDimSolver(sys, mptype='double')
-   solver_d.solve()
-   report_d = solver_d.report()
+   result_d = solver_d.solve()
+   report_d = result_d.report
 
    assert report_d.num_finite_solutions <= 70       # never too many -- but sometimes too few
 
@@ -96,8 +96,8 @@ On a run that drops a root, ``print(report_d)`` shows it plainly:
 
    zero-dim solve -- 120 paths tracked
      finite solutions    69   (distinct)
-     diverged            50
-     FAILED               1    1 x MinStepSizeReached
+     infinite            50
+     FAILED              1   1 x MinStepSizeReached
      ----
      ...
      all paths resolved? NO
@@ -115,7 +115,7 @@ Two habits help a solve be successul:
    arithmetic than ``'double'``, but it spends that cost pretty much only where the geometry demands it, and
    it often turn "sometimes 69" into "always 70".
 #. Pinning a random seed only makes a flaky run reproducible; it is never the fix.
-#. Check ``report().num_failed``. The solve report classifies every
+#. Check ``result.report.num_failed``. The solve report classifies every
    path; if any *failed to track*, ``num_failed`` is nonzero and ``failures_by_reason`` names the
    reason.  A count alone can hide a root the tracker silently lost.
 

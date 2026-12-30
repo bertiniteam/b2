@@ -87,8 +87,8 @@ The three verbs
    import tempfile, os
    where = os.path.join(tempfile.mkdtemp(), 'records')   # a scratch spot for this tutorial
 
-   sols = pb.solve(s, seed=42, directory=where)
-   print(len(sols), 'solutions, recalled', sols.num_recalled)
+   circle = pb.solve(s, seed=42, directory=where)
+   print(len(circle), 'solutions, recalled', circle.num_paths_recalled)
 
 .. testoutput::
 
@@ -99,8 +99,8 @@ back from the records.
 
 .. testcode::
 
-   again = pb.solve(s, seed=42, directory=where)
-   print('recalled', again.num_recalled, 'of', len(again))
+   recalled = pb.solve(s, seed=42, directory=where)
+   print('recalled', recalled.num_paths_recalled, 'of', recalled.num_paths)
 
 .. testoutput::
 
@@ -110,7 +110,7 @@ Each solution is the numpy-like point you expect, and it *remembers where it cam
 
 .. testcode::
 
-   pt = sols[0]
+   pt = circle[0]
    print(sorted(pt.provenance))
 
 .. testoutput::
@@ -121,7 +121,7 @@ Each solution is the numpy-like point you expect, and it *remembers where it cam
 
 .. testcode::
 
-   pb.save('my favorites', sols, directory=where)
+   pb.save('my favorites', circle, directory=where)
    pb.save('notes', {'count': 2}, directory=where)
    print(pb.load('notes', directory=where)['value'])
 
@@ -153,8 +153,8 @@ build — and the records follow every hop.  Chain with ``homotopy=`` and ``star
    bigger.add_function(x - y)
 
    H = straight_line_homotopy(bigger, s, gamma='random')            # from the circle we already solved
-   sols2 = pb.solve(bigger, homotopy=H, start=sols, seed=42, directory=where)
-   print(len(sols2))
+   larger_circle = pb.solve(bigger, homotopy=H, start=circle, seed=42, directory=where)
+   print(len(larger_circle))
 
 .. testoutput::
 
@@ -166,8 +166,8 @@ written by the command-line ``bertini2``:
 
 .. testcode::
 
-   trail = pb.provenance(sols2.solutions[0], directory=where)
-   print(trail[0]['run'] == sols2.run_id)
+   trail = pb.provenance(larger_circle.solutions[0], directory=where)
+   print(trail[0]['run'] == larger_circle.run_id)
    print(trail[-1]['kind'])
 
 .. testoutput::
@@ -180,8 +180,8 @@ object, any session, any machine — as points that chain directly:
 
 .. testcode::
 
-   cold = pb.solutions_of(sols.run_id, directory=where)
-   print(len(cold), cold[0].provenance['run'] == sols.run_id)
+   cold = pb.solutions_of(circle.run_id, directory=where)
+   print(len(cold), cold[0].provenance['run'] == circle.run_id)
 
 .. testoutput::
 
@@ -193,7 +193,7 @@ travel with the points:
 
 .. testcode::
 
-   pb.annotate(sols2.solutions[0], 'note', 'the positive branch', directory=where)
+   pb.annotate(larger_circle.solutions[0], 'note', 'the positive branch', directory=where)
 
 Tracking a recorded run again
 -----------------------------
@@ -205,9 +205,9 @@ all in the records.
 
 .. testcode::
 
-   again = pb.records.retrack(sols.run_id, directory=where)
-   print('recalled', again.num_recalled, 'of', len(again))
-   print(all((a == b).all() for a, b in zip(again, sols)))
+   retracked = pb.records.retrack(circle.run_id, directory=where)
+   print('recalled', retracked.num_paths_recalled, 'of', retracked.num_paths)
+   print(all((a == b).all() for a, b in zip(retracked.solutions, circle.solutions)))
 
 .. testoutput::
 
@@ -255,5 +255,5 @@ the points), and :func:`bertini.plot_chain` (the chain drawn left to right).  Th
 are the subject of :doc:`../chained_homotopies/index`.
 
 The solver objects expose the same machinery —
-``solver.record_to(path)``, ``solver.num_paths_recalled()``, ``solver.records_run_id()``
+``solver.record_to(path)``, and a result's ``num_paths_recalled`` and ``run_id``
 — and the full record schema is documented in ``docs/records/b2rec-1.md``.

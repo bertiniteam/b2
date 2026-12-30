@@ -55,15 +55,15 @@ Let the solver do the classification
 ====================================
 
 "How many positive real steady states?" is a question about the solutions' *classification* --
-which are real, which are finite -- and the solver already answers it.  ``solver.to_dataframe()``
+which are real, which are finite -- and the result already answers it.  ``result.to_dataframe()``
 hands back a pandas DataFrame with an ``is_real`` and ``is_finite`` column per solution (plus
 multiplicity and more), so we never re-derive real-ness with a hand-rolled tolerance; we just read
 the flags and keep the positive ones:
 
 .. testcode::
 
-   def positive_real_count(solver):
-       df = solver.to_dataframe()
+   def positive_real_count(result):
+       df = result.to_dataframe()
        n = 0
        for _, row in df.iterrows():
            if row['is_real'] and row['is_finite']:

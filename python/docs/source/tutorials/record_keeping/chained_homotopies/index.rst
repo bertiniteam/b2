@@ -36,7 +36,7 @@ built and where its paths start:
    results.append(pb.solve(target, homotopy=straight_line_homotopy(target, previous, gamma='random'),
                            start=results[-1], seed=42))
 
-``start=`` accepts a prior :class:`~bertini.records.SolveResult` (or its solutions) —
+``start=`` accepts a prior :class:`~bertini.ZeroDimResult` (or its solutions) —
 those points carry provenance, so the new run's records link back to them with
 ``point_ref`` references.  Raw arrays work too: they are archived as a **given**, and
 provenance bottoms out at the data you supplied.  To chain from a run recorded in
@@ -81,8 +81,8 @@ start for more tracking — and only the two finite lineages are carried forward
 after run, to the final member.  ``solve(start=...)`` does that filtering for you: it chains a result's
 *finite solutions*.  The same discipline applies to points you would rather not
 continue for other reasons (a singular endpoint, say, spotted by its
-``cycle_number``/condition number in :func:`bertini.tracks` or ``is_singular`` in the
-solver's metadata): what you pass as ``start=`` is what gets carried, and the graph
+``cycle_number``/condition number in :func:`bertini.tracks` or ``is_singular`` on a
+solution): what you pass as ``start=`` is what gets carried, and the graph
 records exactly what you chose.
 
 Large solves are visualizable, with settings to help the plot

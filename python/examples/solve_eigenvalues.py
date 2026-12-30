@@ -28,8 +28,6 @@ from mpi4py import MPI
 import bertini as pb
 from bertini import ZeroDimSolver
 
-OK = int(pb.SuccessCode.Success)
-
 
 def random_symmetric_integer_matrix(n, seed, spread=9):
     """A reproducible n x n symmetric integer matrix (real, generically distinct spectrum).
@@ -58,19 +56,13 @@ def eigen_system(A):
     return sys
 
 
-def recovered_eigenvalues(solver):
-    """lam is the last dehomogenized coordinate; collect it from each successful, finite path.
+def recovered_eigenvalues(result):
+    """lam is the last dehomogenized coordinate; collect it from each solution.
 
-    We trust the solver's own classification: a real eigenvalue is the lam coordinate of a path
-    whose endgame succeeded and that the library calls finite (is_finite) -- no hand-rolled cutoff.
+    We trust the library's own classification: the result's solutions are the distinct points the
+    paths ended at that the library calls finite and successful -- no hand-rolled cutoff.
     """
-    sols = solver.all_solutions()
-    md = solver.path_metadata()
-    return [
-        complex(sols[i][len(sols[i]) - 1]).real
-        for i in range(len(sols))
-        if int(md[i].endgame_success_code) == OK and md[i].is_finite and len(sols[i]) > 0
-    ]
+    return [complex(s[len(s) - 1]).real for s in result.solutions]
 
 
 def main():
@@ -88,15 +80,15 @@ def main():
 
     start = time.time()
     if comm.Get_size() > 1:
-        solver.solve(communicator=comm)         # manager (rank 0) hands paths to the workers
+        result = solver.solve(communicator=comm)  # manager (rank 0) hands paths to the workers
     else:
-        solver.solve()                          # serial: a lone manager would have no workers
+        result = solver.solve()                   # serial: a lone manager would have no workers
     elapsed = time.time() - start
 
     if not pb.parallel.is_manager():
         return
 
-    got = recovered_eigenvalues(solver)
+    got = recovered_eigenvalues(result)
     expected = sorted(np.linalg.eigvals(A).real)
 
     # Distinct recovered eigenvalues: a path can occasionally duplicate one, so dedupe (the

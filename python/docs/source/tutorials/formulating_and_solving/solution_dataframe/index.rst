@@ -34,7 +34,7 @@ that self-crossing is a *node*, a singular point of the curve.  The second is an
    sys.add_variable_group(bertini.VariableGroup([x, y]))
 
    solver = ZeroDimSolver(sys, mptype='adaptive')
-   solver.solve()
+   result = solver.solve()
 
 Because the second curve runs through the node -- where the first curve's gradient vanishes -- the
 two curves meet there *singularly*: two homotopy paths arrive at the same point, giving it
@@ -51,7 +51,7 @@ solutions (``omit_infinite=True``). Each row is a solution -- the point in the
 
    import pandas as pd
 
-   df = solver.to_dataframe()
+   df = result.to_dataframe()
    assert len(df) == 5                         # five distinct finite solutions
    assert {'solution', 'is_real', 'is_singular', 'multiplicity'} <= set(df.columns)
    assert len(df['solution'].iloc[0]) == 2     # each cell is the whole (x, y) point
@@ -69,7 +69,7 @@ multiplicity), not a re-derivation here.  Pass ``merge_multiplicities=False`` to
 
 .. testcode::
 
-   assert len(solver.to_dataframe(merge_multiplicities=False)) == 6     # the node counted twice
+   assert len(result.to_dataframe(merge_multiplicities=False)) == 6     # the node counted twice
 
 The last column, ``system``, is a reference to the (target) system these solutions satisfy -- cheap,
 since every row shares the *one* object rather than a copy, and the natural key when you stack the
@@ -92,8 +92,8 @@ never have to line up two parallel lists by index:
    assert len(complex_simple) == 2
    assert len(singular) == 1 and (singular.multiplicity == 2).all()
 
-(Again, the three paths that diverged are not in the frame; ``solver.to_dataframe(omit_infinite=False)``
-keeps them, and ``solver.infinite_solutions()`` returns just those at-infinity endpoints.)
+(Again, the three paths that diverged are not in the frame; ``result.to_dataframe(omit_infinite=False)``
+keeps them, and ``result.paths.infinite`` holds just those paths.)
 
 Complex roots
 ====================================================

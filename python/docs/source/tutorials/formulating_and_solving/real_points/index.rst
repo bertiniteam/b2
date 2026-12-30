@@ -63,17 +63,17 @@ floats (``float64``, ``float``, etc) that would silently cap precision:
 
 Both equations are degree 4, so the total-degree solve tracks :math:`4 \times 4 = 16` paths.  We
 solve, then keep the real solutions -- and we let the *solver* decide what "real" means: each
-endpoint's metadata carries an ``is_real`` flag, set when the imaginary parts fall under the
+solution carries an ``is_real`` flag, set when the imaginary parts fall under the
 configured ``real_threshold``, relative to the size of the point as its accuracy is, so there is
 no hand-picked epsilon in the tutorial:
 
 .. testcode::
 
     solver = bertini.ZeroDimSolver(crit_system, mptype='adaptive')
-    solver.solve()
+    result = solver.solve()
 
     crit = [(complex(s[0]).real, complex(s[1]).real)
-            for s in solver.real_solutions()]      # the solver decides what "real" means
+            for s in result.solutions.real]      # the solver decides what "real" means
 
     assert len(crit) == 8                  # two per oval (nearest + farthest), all four ovals hit
 

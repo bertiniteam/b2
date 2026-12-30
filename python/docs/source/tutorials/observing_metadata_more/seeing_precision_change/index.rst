@@ -19,7 +19,7 @@ space point, and the per-step diagnostics ``condition_number`` and ``precision``
 .. literalinclude:: amp_precision_plot.py
    :language: python
    :start-after: from bertini.tracking import observers
-   :end-at: return [p.observers.steps.as_dataframe() for p in solver.paths if len(p.observers.steps) > 0]
+   :end-at: return [p.observers.steps.as_dataframe() for p in result.paths if len(p.observers.steps) > 0]
 
 Each path's DataFrame carries everything the picture needs::
 

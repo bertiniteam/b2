@@ -59,9 +59,9 @@ def collect_paths():
     solver = pb.ZeroDimSolver(cyclic_system(N), endgame='cauchy', mptype='adaptive', startsystem='binomial')
 
     solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
-    solver.solve()
+    result = solver.solve()
 
-    return [p.observers.steps.as_dataframe() for p in solver.paths if len(p.observers.steps) > 0]
+    return [p.observers.steps.as_dataframe() for p in result.paths if len(p.observers.steps) > 0]
 
 
 def make_plot(paths, out_stem):

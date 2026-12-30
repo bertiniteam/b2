@@ -40,10 +40,10 @@ def build_system():
 def solve_system(crit_system):
     """Solve and keep the real critical points -- the solver decides 'real'."""
     solver = bertini.ZeroDimSolver(crit_system, mptype='adaptive')
-    solver.solve()
+    result = solver.solve()
 
     crit = [(complex(s[0]).real, complex(s[1]).real)
-            for s in solver.real_solutions()]      # the solver decides what "real" means
+            for s in result.solutions.real]      # the solver decides what "real" means
 
     assert len(crit) == 8                  # two per oval (nearest + farthest), all four ovals hit
 

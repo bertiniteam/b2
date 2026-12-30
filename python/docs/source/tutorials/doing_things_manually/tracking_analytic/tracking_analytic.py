@@ -73,13 +73,13 @@ def zeros_of_sine(multiples):
 
 
 def track(right_hand_side, multiples, mptype='multiple'):
-    """Track the chosen start points, collecting every path.  Returns (solver, each path's steps)."""
+    """Track the chosen start points, collecting every path.  Returns (result, each path's steps)."""
     homotopy, target = sine_homotopy(right_hand_side)
     solver = bertini.HomotopySolver(homotopy, zeros_of_sine(multiples), target, mptype=mptype)
 
     solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
-    solver.solve()
-    return solver, [path.observers.steps for path in solver.paths]
+    result = solver.solve()
+    return result, [path.observers.steps for path in result.paths]
 
 
 def _affine(points):
@@ -88,7 +88,7 @@ def _affine(points):
     return points[:, 0] if points.shape[1] == 1 else points[:, 1] / points[:, 0]
 
 
-def _draw(ax, collector, solver, title):
+def _draw(ax, collector, result, title):
     cmap = plt.get_cmap('viridis')
     series = collector
     for index, path in enumerate(series):
@@ -98,7 +98,7 @@ def _draw(ax, collector, solver, title):
         ax.plot(x_of_t.real[0], x_of_t.imag[0], 'o', color=color, ms=7, mfc='white', zorder=4,
                 label='start: a zero of sine' if index == 0 else None)
 
-    ends = [complex(s[0]) for s in solver.all_solutions() if len(s)]
+    ends = [complex(e[0]) for e in result.paths.endpoints if e is not None]
     ax.scatter([e.real for e in ends], [e.imag for e in ends],
                c='k', marker='*', s=150, zorder=5, label='endpoint')
 
@@ -111,14 +111,14 @@ def _draw(ax, collector, solver, title):
 
 def plot():
     """Draw both frames and write the figure beside this file."""
-    spread_solver, spread_paths = track('1/2', (-2, -1, 0, 1, 2))
-    collide_solver, collide_paths = track(1, (0, 1))
+    spread_result, spread_paths = track('1/2', (-2, -1, 0, 1, 2))
+    collide_result, collide_paths = track(1, (0, 1))
 
     fig, axes = plt.subplots(1, 2, figsize=(11, 5))
 
-    _draw(axes[0], spread_paths, spread_solver,
+    _draw(axes[0], spread_paths, spread_result,
           'sin(x) = 1/2:  five paths, five distinct roots')
-    _draw(axes[1], collide_paths, collide_solver,
+    _draw(axes[1], collide_paths, collide_result,
           'sin(x) = 1:  two paths, one double root at pi/2')
 
     for ax in axes:
@@ -132,13 +132,13 @@ def plot():
 
 def report():
     """Print what the tutorial asserts, for anyone running this file directly."""
-    solver, _ = track('1/2', (-2, -1, 0, 1, 2))
-    ends = sorted(complex(s[0]).real for s in solver.all_solutions() if len(s))
+    result, _ = track('1/2', (-2, -1, 0, 1, 2))
+    ends = sorted(complex(e[0]).real for e in result.paths.endpoints if e is not None)
     print('sin(x) = 1/2 endpoints:', [round(e, 12) for e in ends])
     print('arcsin(1/2)           :', round(float(np.arcsin(0.5)), 12))
 
-    solver, _ = track(1, (0, 1))
-    print('sin(x) = 1 cycle numbers:', [m.cycle_number for m in solver.path_metadata()])
+    result, _ = track(1, (0, 1))
+    print('sin(x) = 1 cycle numbers:', [m.cycle_number for m in result.paths.metadata])
     print('pi/2                    :', round(float(np.pi / 2), 12))
 
 

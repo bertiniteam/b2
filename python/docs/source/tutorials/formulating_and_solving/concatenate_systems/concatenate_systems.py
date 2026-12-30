@@ -45,9 +45,9 @@ def solve_and_check(system):
     """Solve the square system and verify the four solutions."""
     bertini.random.set_random_seed(1)           # reproducible start system + gamma
     zd = bertini.ZeroDimSolver(system, endgame='cauchy', mptype='adaptive', startsystem='binomial')
-    zd.solve()
+    result = zd.solve()
 
-    solutions = [np.array([complex(c) for c in s]) for s in zd.all_solutions()]
+    solutions = [np.array([complex(c) for c in s]) for s in result.solutions]
     assert len(solutions) == 4
 
     # every computed point satisfies the concatenated system
@@ -81,8 +81,8 @@ def build_with_clone(variables):
 
     bertini.random.set_random_seed(1)
     zd = bertini.ZeroDimSolver(system, endgame='cauchy', mptype='adaptive', startsystem='binomial')
-    zd.solve()
-    assert len(zd.all_solutions()) == 4
+    result = zd.solve()
+    assert len(result.solutions) == 4
 
 
 def main():

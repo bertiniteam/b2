@@ -131,9 +131,9 @@ Fixed multiple precision tracking
 .. testcode::
 
     solver = bertini.HomotopySolver(H, start_points, target, mptype='multiple')
-    solver.solve()
+    result = solver.solve()
 
-    ends = sorted(round(complex(s[0]).real, 9) for s in solver.all_solutions())
+    ends = sorted(round(complex(s[0]).real, 9) for s in result.solutions)
     print(ends)
 
 .. testoutput::
@@ -193,8 +193,8 @@ them:
 
     adaptive = bertini.HomotopySolver(H, start_points, target,
                                       mptype='adaptive', amp_config=config)
-    adaptive.solve()
-    print(len(adaptive.all_solutions()))
+    result_with_bounds = adaptive.solve()
+    print(len(result_with_bounds.solutions))
 
 .. testoutput::
 
@@ -221,10 +221,10 @@ theory is usually stated for polynomials.  But check this out:
     start_pts = [np.array([bertini.multiprec.complex_mp(pi * k)]) for k in (0, 1)]
 
     solver = bertini.HomotopySolver(H, start_pts, target, mptype='multiple')
-    solver.solve()
+    result = solver.solve()
 
-    print([m.cycle_number for m in solver.path_metadata()])
-    print([round(complex(s[0]).real, 6) for s in solver.all_solutions()])
+    print([m.cycle_number for m in result.paths.metadata])
+    print([round(complex(s[0]).real, 6) for s in result.paths.endpoints])
 
 .. testoutput::
 

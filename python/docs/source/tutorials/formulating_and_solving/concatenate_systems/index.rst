@@ -70,9 +70,9 @@ product of the degrees, :math:`2 \times 2 \times 1 \times 1 = 4`.
 
    bertini.random.set_random_seed(1)           # reproducible start system + gamma
    zd = bertini.ZeroDimSolver(system, endgame='cauchy', mptype='adaptive', startsystem='binomial')
-   zd.solve()
+   result = zd.solve()
 
-   solutions = [np.array([complex(c) for c in s]) for s in zd.all_solutions()]
+   solutions = [np.array([complex(c) for c in s]) for s in result.solutions]
    assert len(solutions) == 4
 
    # every computed point satisfies the concatenated system
@@ -116,8 +116,8 @@ functions to one clone does not touch the others.
 
    bertini.random.set_random_seed(1)
    zd = bertini.ZeroDimSolver(system, endgame='cauchy', mptype='adaptive', startsystem='binomial')
-   zd.solve()
-   assert len(zd.all_solutions()) == 4
+   result = zd.solve()
+   assert len(result.solutions) == 4
 
 Same four solutions, assembled from cloned blocks. The pattern -- **set up variables once, clone per
 block, concatenate, solve** -- scales to as many blocks as your problem comes in.
