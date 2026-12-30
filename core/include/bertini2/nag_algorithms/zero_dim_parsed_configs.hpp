@@ -69,21 +69,6 @@ HomotopySolver<TrackerType,EndgameType,SystemType>
     using ZDConfs = typename Config::UsedConfigs;
     auto zd = ConfigParser<ZDConfs>::Parse(config_str);
     InjectParsedTuple(*this, zd);
-    // The path variable name comes from ZeroDimConf, so the homotopy must be
-    // re-formed if the parsed name differs from the one used at construction.
-    // Only re-run setup in that case: re-running unconditionally re-randomizes
-    // gamma and the start system for no reason, and (before Homogenize() was made
-    // idempotent) re-corrupted the prepared target system.
-    // Compare against the collision-free name actually used at construction (the configured
-    // name is a base that UniquePathVariableName may have mangled), so an unchanged config
-    // does not spuriously look like a rename and force a rebuild.
-    auto const effective_path_variable_name =
-        UniquePathVariableName(this->TargetSystem(), this->template Get<ZeroDimConf>().path_variable_name);
-    if (!Homotopy().HavePathVariable()
-        || Homotopy().GetPathVariable()->name() != effective_path_variable_name)
-    {
-        DefaultSystemSetup();
-    }
 
     // 2. Tracker — the classic file's own tracker settings, then the phase tolerance the solver
     //    drives.  Setup() still takes stepping and Newton positionally.

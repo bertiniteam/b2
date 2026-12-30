@@ -412,7 +412,13 @@ def _attach_result_and_solve():
         cls = getattr(_pybnalag, name)
         if not isinstance(cls, type) or getattr(cls, '_b2_has_result', False):
             continue
-        cls.solve = _make_solve_returning_result(cls._solve)
+        native_solve = cls._solve
+        if name.startswith('HomotopySolver'):
+            # the native solve of a HomotopySolver takes its start points; until this package's
+            # solve() takes them too, they are the ones the solver was made with
+            def native_solve(self, communicator, _solve_from=cls._solve):
+                return _solve_from(self, self._start_points_given_at_construction, communicator)
+        cls.solve = _make_solve_returning_result(native_solve)
         cls.partial_result = property(_solver_partial_result)
         cls.__repr__ = _solver_repr
         cls._b2_has_result = True
@@ -863,7 +869,8 @@ def HomotopySolver(homotopy, start_points, target=None, *, mptype='adaptive', pr
             "this system, and pass it as amp_config=.")
 
     user_start = _pybnalag.UserStartSystem(target, points)
-    solver = _build_at_precision(digits, lambda: solver_cls(target, user_start, homotopy))
+    solver = _build_at_precision(digits, lambda: solver_cls(homotopy, target))
+    solver._start_points_given_at_construction = user_start
     holder = _HomotopySolverHolder(solver, homotopy, target, user_start)
 
     if amp_config is not None and mptype == 'adaptive':

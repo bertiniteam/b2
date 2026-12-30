@@ -1567,7 +1567,9 @@ def _solver_for_run(run, directory):
     target = _load_system(writer, header['tracked_target'])
     start = load_start_points(writer, header['start_points'], target)
     solver_class = getattr(_native, _nag._HOMOTOPY_SOLVER_CLASSES[(ask['tracker'], ask['endgame'])])
-    solver = _nag._HomotopySolverHolder(solver_class(target, start, homotopy), homotopy, target, start)
+    native_solver = solver_class(homotopy, target)
+    native_solver._start_points_given_at_construction = start
+    solver = _nag._HomotopySolverHolder(native_solver, homotopy, target, start)
 
     _apply_recorded_settings(solver, _json.loads(writer.get_definition(ask['config']))['configs'])
     if solver.settings_digest() != ask['config']:

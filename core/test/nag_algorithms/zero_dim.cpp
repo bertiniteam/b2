@@ -120,11 +120,10 @@ static CuspOutcome SolveCusp(int c, bertini::mpq_rational const& root, Configure
         starts.push_back(Vec<complex_mp>::Constant(1, complex_mp(cos(angle), sin(angle))));
     }
 
-    auto user_start = start_system::User(target, starts);
-    auto solver = algorithm::HomotopySolver<AMPTracker, EndgameT, System>(target, user_start, homotopy);
+    auto solver = algorithm::HomotopySolver<AMPTracker, EndgameT, System>(homotopy, target);
     solver.DefaultSetup();
     configure(solver);
-    auto const result = solver.Solve();
+    auto const result = solver.Solve(starts);
 
     CuspOutcome out;
     double const exact = static_cast<double>(root);
@@ -252,12 +251,11 @@ BOOST_AUTO_TEST_CASE(reference_managed_systems_GO_nonhom)
                 bertini::endgame::EndgameSelector<TrackerT>::PSEG,
                 decltype(sys)
                     >
-            (sys, TD, h);
-    // have to pass in all three to the constructor, because using references.
+            (h, sys);
 
     zd.DefaultSetup();
 
-    auto const result = zd.Solve();
+    auto const result = zd.Solve(TD);   // the start system gives the start points
 
     bertini::algorithm::output::Classic<decltype(zd)>::All(std::cout, zd, result);
 }
@@ -288,8 +286,7 @@ BOOST_AUTO_TEST_CASE(reference_managed_systems_GO)
                 bertini::endgame::EndgameSelector<TrackerT>::PSEG,
                 decltype(sys)
                     >
-            (sys, TD, h);
-    // have to pass in all three to the constructor, because using references.
+            (h, sys);
 
     zd.DefaultSetup();
 
@@ -298,7 +295,7 @@ BOOST_AUTO_TEST_CASE(reference_managed_systems_GO)
     log_only.store = false;
     zd.ObservePaths<GoryDetailLogger<TrackerT>>("log", log_only);
 
-    auto const result = zd.Solve();
+    auto const result = zd.Solve(TD);   // the start system gives the start points
 
     bertini::algorithm::output::Classic<decltype(zd)>::All(std::cout, zd, result);
 }
@@ -341,16 +338,14 @@ BOOST_AUTO_TEST_CASE(user_homotopy_parameter_homotopy_solves)
         Vec<mpfr> q(1); q(0) = mpfr(-2); start_points.push_back(q);
     }
 
-    auto user_start = start_system::User(target, start_points);
-
     auto zd = algorithm::HomotopySolver<
                 AMPTracker,
                 bertini::endgame::EndgameSelector<AMPTracker>::Cauchy,
                 System>
-            (target, user_start, H); // (target, start, homotopy) -- references, so all three
+            (H, target);   // the solver keeps its own copies of both
 
     zd.DefaultSetup();
-    auto const result = zd.Solve();
+    auto const result = zd.Solve(start_points);
 
     auto const& sols = result.SolutionsUserCoords();
     auto const& md   = result.PathMetadata();
@@ -2054,7 +2049,7 @@ struct PlantedCrossing
             start_points.push_back(p);
         }
         start  = std::make_unique<start_system::User>(target, start_points);
-        solver = std::make_unique<SolverT>(target, *start, H);
+        solver = std::make_unique<SolverT>(H, target);
         solver->DefaultSetup();
 
         auto& tracker = solver->GetTracker();
@@ -2080,7 +2075,7 @@ struct PlantedCrossing
         if (before_solving)
             before_solving(*solver);
 
-        result = solver->Solve();
+        result = solver->Solve(*start);
     }
 };
 
@@ -2309,10 +2304,10 @@ struct GivenStartSolve
         Vec<complex_mp> p(1); p(0) = from;
         start_points.push_back(p);
         start  = std::make_unique<start_system::User>(target, start_points);
-        solver = std::make_unique<SolverT>(target, *start, H);
+        solver = std::make_unique<SolverT>(H, target);
         solver->DefaultSetup();
         solver->RecordTo(std::make_shared<records::OutputDirectory>(dir));
-        result = solver->Solve();
+        result = solver->Solve(*start);
     }
 
     bertini::complex_dbl Endpoint() const
@@ -3664,6 +3659,158 @@ BOOST_AUTO_TEST_CASE(the_reports_solution_counts_are_counts_of_distinct_solution
     BOOST_CHECK_EQUAL(report.num_singular,         result.SingularSolutions(true, true).size());
     BOOST_CHECK_EQUAL(report.num_real,             2u);
     BOOST_CHECK_EQUAL(report.num_singular,         1u);   // the double root, once
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+
+// A HomotopySolver is made from its homotopy and target and keeps them; each solve is given its
+// start points, so one solver serves many solves.
+BOOST_AUTO_TEST_SUITE(one_homotopy_solver_serves_many_solves, * boost::unit_test::label("ambient_threads"))
+
+using TrackerT = bertini::tracking::AMPTracker;
+using SolverT = bertini::algorithm::HomotopySolver<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::Cauchy, bertini::System>;
+using StartPointsT = bertini::SampCont<bertini::complex_mp>;
+
+// H(x,t) = x^2 - (9 - 5 t): its solutions at t = 1 are +2 and -2, and at t = 0 they are +3 and -3.
+struct SquareRootOfNineFromFour
+{
+    bertini::System homotopy;   ///< x^2 - (9 - 5 t), with path variable t
+    bertini::System target;     ///< x^2 - 9
+
+    SquareRootOfNineFromFour()
+    {
+        auto x = bertini::node::Variable::Make("x");
+        auto t = bertini::node::Variable::Make("t");
+        homotopy.AddVariableGroup(bertini::VariableGroup{x});
+        homotopy.AddFunction(x*x - (9 - 5*t));
+        homotopy.AddPathVariable(t);
+        target.AddVariableGroup(bertini::VariableGroup{x});
+        target.AddFunction(x*x - 9);
+    }
+
+    static StartPointsT StartPoints(std::vector<int> const& values)
+    {
+        StartPointsT points;
+        for (auto const value : values)
+            points.push_back(bertini::Vec<bertini::complex_mp>::Constant(1, bertini::complex_mp(value)));
+        return points;
+    }
+};
+
+// The real part of each path's endpoint, in path order; not a number for a path that has no endpoint.
+std::vector<double> RealPartsOfEndpoints(SolverT::ResultT const& result)
+{
+    std::vector<double> real_parts;
+    for (auto const& endpoint : result.SolutionsUserCoords())
+        real_parts.push_back(endpoint.size() == 0 ? std::numeric_limits<double>::quiet_NaN()
+                                                  : static_cast<double>(real(endpoint(0))));
+    return real_parts;
+}
+
+
+BOOST_AUTO_TEST_CASE(each_solve_is_given_its_start_points_and_the_solver_has_none_between_solves)
+{
+    SquareRootOfNineFromFour problem;
+    SolverT solver(problem.homotopy, problem.target);
+
+    BOOST_CHECK(!solver.HasStartSystem());
+    BOOST_CHECK_THROW(solver.StartSystem(), bertini::InvalidOperation);
+
+    auto const from_both = solver.Solve(SquareRootOfNineFromFour::StartPoints({2, -2}));
+    BOOST_CHECK(!solver.HasStartSystem());
+
+    auto const from_the_negative_one = solver.Solve(SquareRootOfNineFromFour::StartPoints({-2}));
+    BOOST_CHECK(!solver.HasStartSystem());
+
+    BOOST_REQUIRE_EQUAL(from_both.NumPaths(), 2u);
+    BOOST_REQUIRE_EQUAL(from_the_negative_one.NumPaths(), 1u);
+    auto const both = RealPartsOfEndpoints(from_both);
+    BOOST_CHECK_SMALL(both[0] - 3.0, 1e-10);
+    BOOST_CHECK_SMALL(both[1] + 3.0, 1e-10);
+    BOOST_CHECK_SMALL(RealPartsOfEndpoints(from_the_negative_one)[0] + 3.0, 1e-10);
+    BOOST_CHECK_EQUAL(solver.NumPaths(), 1u);   // of the solve last begun
+}
+
+
+BOOST_AUTO_TEST_CASE(a_second_solve_from_the_same_start_points_gives_the_same_endpoints_bit_for_bit)
+{
+    SquareRootOfNineFromFour problem;
+    SolverT solver(problem.homotopy, problem.target);
+    auto const start_points = SquareRootOfNineFromFour::StartPoints({2, -2});
+
+    auto const first = solver.Solve(start_points);
+    auto const in_between = solver.Solve(SquareRootOfNineFromFour::StartPoints({-2}));
+    auto const second = solver.Solve(start_points);
+
+    BOOST_REQUIRE_EQUAL(in_between.NumPaths(), 1u);
+    BOOST_REQUIRE_EQUAL(first.NumPaths(), second.NumPaths());
+    for (std::size_t path = 0; path < first.NumPaths(); ++path)
+        BOOST_CHECK(first.SolutionsInternalCoords()[path] == second.SolutionsInternalCoords()[path]);
+}
+
+
+BOOST_AUTO_TEST_CASE(the_solver_keeps_its_homotopy_and_target_after_the_ones_it_was_made_from_are_gone)
+{
+    std::optional<SolverT> solver;
+    {
+        SquareRootOfNineFromFour problem;
+        solver.emplace(problem.homotopy, problem.target);
+    }   // the systems the solver was made from are gone
+
+    auto const result = solver->Solve(SquareRootOfNineFromFour::StartPoints({2}));
+    BOOST_REQUIRE_EQUAL(result.NumPaths(), 1u);
+    BOOST_CHECK_SMALL(RealPartsOfEndpoints(result)[0] - 3.0, 1e-10);
+    BOOST_CHECK_EQUAL(solver->TargetSystem().NumVariables(), 1u);
+}
+
+
+BOOST_AUTO_TEST_CASE(a_start_system_gives_the_start_points_as_a_list_of_points_does)
+{
+    SquareRootOfNineFromFour problem;
+    SolverT solver(problem.homotopy, problem.target);
+    auto const start_points = SquareRootOfNineFromFour::StartPoints({2, -2});
+
+    auto const from_points = solver.Solve(start_points);
+    auto const from_a_start_system = solver.Solve(bertini::start_system::User(problem.target, start_points));
+
+    BOOST_REQUIRE_EQUAL(from_points.NumPaths(), from_a_start_system.NumPaths());
+    for (std::size_t path = 0; path < from_points.NumPaths(); ++path)
+        BOOST_CHECK(from_points.SolutionsInternalCoords()[path] == from_a_start_system.SolutionsInternalCoords()[path]);
+}
+
+
+BOOST_AUTO_TEST_CASE(run_which_takes_nothing_is_refused_by_a_solver_that_is_given_its_start_points)
+{
+    SquareRootOfNineFromFour problem;
+    SolverT solver(problem.homotopy, problem.target);
+    BOOST_CHECK_THROW(solver.Run(), bertini::InvalidOperation);
+}
+
+
+BOOST_AUTO_TEST_CASE(a_path_the_start_points_do_not_have_is_refused_when_the_solve_begins)
+{
+    SquareRootOfNineFromFour problem;
+    SolverT solver(problem.homotopy, problem.target);
+
+    solver.SetPathsToTrack({5});   // the solver has no start points yet, so it cannot know
+    BOOST_CHECK_THROW(solver.Solve(SquareRootOfNineFromFour::StartPoints({2, -2})), std::out_of_range);
+
+    solver.SetPathsToTrack({1});
+    auto const result = solver.Solve(SquareRootOfNineFromFour::StartPoints({2, -2}));
+    BOOST_CHECK(result.PathMetadata()[0].pre_endgame_success_code == bertini::SuccessCode::NotSelected);
+    BOOST_CHECK_SMALL(RealPartsOfEndpoints(result)[1] + 3.0, 1e-10);
+}
+
+
+BOOST_AUTO_TEST_CASE(a_zero_dim_solver_which_builds_its_start_system_refuses_such_a_path_at_once)
+{
+    using ZeroDimSolverT = bertini::algorithm::ZeroDimSolver<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::Cauchy, bertini::System>;
+    auto sys = bertini::system::Precon::GriewankOsborn();
+    ZeroDimSolverT zd(sys);
+    BOOST_CHECK(zd.HasStartSystem());
+    auto const one_past_the_last_path = static_cast<std::size_t>(zd.NumPaths());
+    BOOST_CHECK_THROW(zd.SetPathsToTrack({one_past_the_last_path}), std::out_of_range);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

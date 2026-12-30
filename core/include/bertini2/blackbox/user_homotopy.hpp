@@ -45,9 +45,9 @@ namespace bertini{
 namespace blackbox{
 
 
-// User homotopies use the RefToGiven policy (the user owns target/start/homotopy), so they
-// get their own tracker/endgame dispatch chain -- distinct from the generic ZeroDimSpecify*
-// ladder, which always clones.  ts... = (target, start_system, homotopy).
+// A solver for a homotopy the user built gets its own tracker/endgame dispatch chain, distinct
+// from the generic ZeroDimSpecify* ladder, which builds the homotopy.  ts... = (homotopy, target);
+// the start points are given to each solve.
 
 template <typename TrackerType, typename EndgameType, typename ... ConstTs>
 std::unique_ptr<algorithm::AnyZeroDim> UserHomSpecifyComplete(ConstTs const& ...ts)

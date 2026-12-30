@@ -350,6 +350,63 @@ void ExposeEndgameBoundaryMetaData(std::string const& class_name){
 }
 
 
+/**
+The solve as Python calls it, for every solver: what happens around the C++ solve.
+
+`solve_alone()` solves in this process and `solve_on_group(group)` on a group of processes; each
+returns the solver's ZeroDimResult.  What comes back is the pair (result, whether Ctrl-C stopped
+the solve).
+*/
+template<typename ResultT, typename SolveAlone, typename SolveOnGroup>
+boost::python::tuple SolveFromPython(boost::python::object comm, SolveAlone solve_alone, SolveOnGroup solve_on_group)
+{
+    // The GIL must be HELD while touching Python objects (e.g. extracting the mpi4py
+    // communicator), and RELEASED only around the actual C++ solve so the worker threads
+    // run truly in parallel on stock CPython (no free-threaded build needed).  Python
+    // observer callbacks re-acquire the GIL in the observer trampoline (generic_observer.hpp).
+    // No communicator => a purely LOCAL solve (serial or shared-memory threaded), never Run():
+    // Run() auto-promotes to MPI manager-worker whenever the process was launched under mpirun
+    // (parallel::Size() > 1), which would make a plain solve() secretly drive MPI_COMM_WORLD.
+    // That breaks the common "MPI at an outer level, independent local solves per rank"
+    // pattern.  MPI is opt-in: you get it only by explicitly passing communicator=.
+    //
+    // What comes back is the result and whether Ctrl-C stopped the solve.  A stopped solve
+    // returns normally from C++, and the caller raises KeyboardInterrupt only once it has kept
+    // the result, so that it is not lost with the exception.
+    if (comm.is_none()) {
+        // Ctrl-C during the solve stops it (see ScopedInterruptWatch) instead of being
+        // ignored until the solve finishes.  Read Fired() while the watch is still
+        // installed; on leaving the block the GIL comes back, the previous handler is
+        // restored, and the stop request is withdrawn.
+        bool interrupted = false;
+        std::shared_ptr<ResultT> result;
+        {
+            bertini::python::ScopedInterruptWatch watch;
+            bertini::python::ScopedGILRelease unlock_gil;
+            result = std::make_shared<ResultT>(solve_alone());
+            interrupted = bertini::python::ScopedInterruptWatch::Fired();
+        }
+        return boost::python::make_tuple(result, interrupted);
+    }
+    // The mpi4py communicator's Fortran handle, an integer, with the GIL held; the group
+    // comes from bertini2_mpi, if this build has it, and otherwise this throws (#620).
+    int const handle = boost::python::extract<int>(comm.attr("py2f")());
+    std::shared_ptr<ResultT> result;
+    {
+        // The GIL goes before the first MPI call and comes back after the last: duplicating
+        // the communicator and freeing the duplicate (the group's destructor, which runs
+        // first, being declared after) are collectives, and a rank waiting in one for a rank
+        // that never comes must leave Python free to report the hang and end the process
+        // (pytest-timeout, a signal handler).  Holding the GIL there turned a two-minute
+        // test timeout into a CI job's hour.
+        bertini::python::ScopedGILRelease unlock_gil;
+        auto const group = bertini::parallel::GroupFromFortranHandle(handle);
+        result = std::make_shared<ResultT>(solve_on_group(*group));
+    }
+    return boost::python::make_tuple(result, false);
+}
+
+
 template<typename AlgoT>
 class ZDVisitor: public def_visitor<ZDVisitor<AlgoT> >
 {
@@ -383,58 +440,6 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
     cl
     .def(ConfiguredVisitor<AlgoT>())
     .def(ObservableVisitor<AlgoT>())
-    .def("_solve",
-        +[](AlgoT& self, boost::python::object comm) -> boost::python::tuple {
-            using ResultT = algorithm::ZeroDimResult<typename AlgoT::BaseComplexT>;
-            // The GIL must be HELD while touching Python objects (e.g. extracting the mpi4py
-            // communicator), and RELEASED only around the actual C++ solve so the worker threads
-            // run truly in parallel on stock CPython (no free-threaded build needed).  Python
-            // observer callbacks re-acquire the GIL in the observer trampoline (generic_observer.hpp).
-            // No communicator => a purely LOCAL solve (serial or shared-memory threaded).  We call
-            // Solve() directly, NOT Run(): Run() auto-promotes to MPI manager-worker whenever the
-            // process was launched under mpirun (parallel::Size() > 1), which would make a plain
-            // solve() secretly drive MPI_COMM_WORLD.  That breaks the common "MPI at an outer level,
-            // independent local solves per rank" pattern (e.g. parameter_sweep across ranks).  MPI is
-            // opt-in: you get it only by explicitly passing communicator=.
-            //
-            // What comes back is the result and whether Ctrl-C stopped the solve.  A stopped solve
-            // returns normally from C++, and the caller raises KeyboardInterrupt only once it has kept
-            // the result, so that it is not lost with the exception.
-            if (comm.is_none()) {
-                // Ctrl-C during the solve stops it (see ScopedInterruptWatch) instead of being
-                // ignored until the solve finishes.  Read Fired() while the watch is still
-                // installed; on leaving the block the GIL comes back, the previous handler is
-                // restored, and the stop request is withdrawn.
-                bool interrupted = false;
-                std::shared_ptr<ResultT> result;
-                {
-                    bertini::python::ScopedInterruptWatch watch;
-                    bertini::python::ScopedGILRelease unlock_gil;
-                    result = std::make_shared<ResultT>(self.Solve());
-                    interrupted = bertini::python::ScopedInterruptWatch::Fired();
-                }
-                return boost::python::make_tuple(result, interrupted);
-            }
-            // The mpi4py communicator's Fortran handle, an integer, with the GIL held; the group
-            // comes from bertini2_mpi, if this build has it, and otherwise this throws (#620).
-            int const handle = boost::python::extract<int>(comm.attr("py2f")());
-            std::shared_ptr<ResultT> result;
-            {
-                // The GIL goes before the first MPI call and comes back after the last: duplicating
-                // the communicator and freeing the duplicate (the group's destructor, which runs
-                // first, being declared after) are collectives, and a rank waiting in one for a rank
-                // that never comes must leave Python free to report the hang and end the process
-                // (pytest-timeout, a signal handler).  Holding the GIL there turned a two-minute
-                // test timeout into a CI job's hour.
-                bertini::python::ScopedGILRelease unlock_gil;
-                auto const group = bertini::parallel::GroupFromFortranHandle(handle);
-                result = std::make_shared<ResultT>(self.RunParallel(*group));
-            }
-            return boost::python::make_tuple(result, false);
-        },
-        (boost::python::arg("self"), boost::python::arg("communicator")),
-        "What solve is built on, which returns a ZeroDimResult; use that.  Returns the pair (result, "
-        "was_interrupted).")
     .def("_has_partial_result",
         +[](AlgoT const& self){ return self.HasPartialResult(); },
         (boost::python::arg("self")),
@@ -861,6 +866,16 @@ void ExportZeroDimSpecific(std::string const& class_name){
             (boost::python::arg("system"), boost::python::arg("start_factory")))
             [with_custodian_and_ward<1, 2>()])
     .def(ZDVisitor<ZeroDimT>())
+    .def("_solve",
+        +[](ZeroDimT& self, boost::python::object comm) -> boost::python::tuple {
+            using ResultT = algorithm::ZeroDimResult<typename ZeroDimT::BaseComplexT>;
+            return SolveFromPython<ResultT>(comm,
+                [&self]{ return self.Solve(); },
+                [&self](bertini::parallel::ProcessGroup& group){ return self.RunParallel(group); });
+        },
+        (boost::python::arg("self"), boost::python::arg("communicator")),
+        "What solve is built on, which returns a ZeroDimResult; use that.  Returns the pair (result, "
+        "was_interrupted).")
     // ZeroDimSolver-specific (the engine HomotopySolver has no system to square up):
     .def("was_randomized", &ZeroDimT::WasRandomized,
         "True if the supplied system was over-determined and was squared up by randomization "
@@ -916,19 +931,29 @@ inline void ExportUserStartSystem(){
         ;
 }
 
-// Bind one ZeroDim<...,User,RefToGiven> variant.  Ctor takes (target, start, homotopy) by
-// reference (RefToGiven); the Python wrapper retains all three so the references stay valid.
+// Bind one HomotopySolver variant.  It is made from (homotopy, target), of which it keeps its own
+// copies, and each solve is given its start points.
 template<typename TrackerT, typename EndgameT>
 void ExportZeroDimUserHomotopy(std::string const& class_name){
     using ZeroDimT = algorithm::HomotopySolver<TrackerT, EndgameT, System>;
-    // RefToGiven: this solver holds REFERENCES to all three given systems, so each must outlive the
-    // solver.  Chain with_custodian_and_ward to keep target (arg 2), start (arg 3) and homotopy
-    // (arg 4) alive as long as the solver (self, arg 1).
+    // with_custodian_and_ward: the solver's copies share function-tree nodes with the Python
+    // systems they were made from (see ExportZeroDimSpecific), so both systems are kept alive
+    // as long as the solver (self, arg 1).
     class_<ZeroDimT, std::shared_ptr<ZeroDimT>, bases<algorithm::AnyZeroDim> >(class_name.c_str(),
-        init<System const&, start_system::User const&, System const&>(
-            (boost::python::arg("target"), boost::python::arg("start"), boost::python::arg("homotopy")))
-            [with_custodian_and_ward<1, 2, with_custodian_and_ward<1, 3, with_custodian_and_ward<1, 4> > >()])
+        init<System const&, System const&>(
+            (boost::python::arg("homotopy"), boost::python::arg("target")))
+            [with_custodian_and_ward<1, 2, with_custodian_and_ward<1, 3> >()])
     .def(ZDVisitor<ZeroDimT>())
+    .def("_solve",
+        +[](ZeroDimT& self, start_system::User const& start, boost::python::object comm) -> boost::python::tuple {
+            using ResultT = algorithm::ZeroDimResult<typename ZeroDimT::BaseComplexT>;
+            return SolveFromPython<ResultT>(comm,
+                [&self, &start]{ return self.Solve(start); },
+                [&self, &start](bertini::parallel::ProcessGroup& group){ return self.RunParallel(group, start); });
+        },
+        (boost::python::arg("self"), boost::python::arg("start"), boost::python::arg("communicator")),
+        "What solve is built on, which returns a ZeroDimResult; use that.  The paths start at the "
+        "points of `start`.  Returns the pair (result, was_interrupted).")
     ;
 }
 

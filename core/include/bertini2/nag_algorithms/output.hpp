@@ -224,12 +224,14 @@ struct Classic <HomotopySolver<A,B,C>>
         out << zd.TargetSystem() << additional;
     }
 
-    /// \brief Write the start system.
+    /// \brief Write the start system, when the solver has one.  A solver whose solves are each
+    /// given their start points has none to write once a solve is over.
     template <typename OutT>
     static
     void StartSystem(OutT & out, ZDT const& zd, std::string const& additional = "\n")
     {
-        out << zd.StartSystem() << additional;
+        if (zd.HasStartSystem())
+            out << zd.StartSystem() << additional;
     }
 
     /// \brief Write the homotopy.

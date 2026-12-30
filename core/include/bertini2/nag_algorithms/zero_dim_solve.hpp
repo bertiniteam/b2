@@ -45,6 +45,7 @@
 #include "bertini2/nag_algorithms/events.hpp"
 #include "bertini2/nag_algorithms/path_observers.hpp"
 #include "bertini2/system/start_base.hpp"   // start_system::StartSystem + StartSystemFactory / MakeStartFactory
+#include "bertini2/system/start/user.hpp"   // start_system::User: start points given as they are
 #include "bertini2/parallel.hpp"
 #include "bertini2/records/output_directory.hpp"
 #include "bertini2/records/producer.hpp"
@@ -1467,59 +1468,99 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             using MidpathType = MidpathChecker<BaseRealT, BaseComplexT, EGBoundaryMetaData<BaseComplexT>>;  ///< The midpath (path-crossing) checker type.
 
-            // --- system storage ---------------------------------------------------------------
-            // The engine holds the homotopy, start system, and target by REFERENCE; the caller
-            // (a user, or ZeroDimSolver) owns them and guarantees they outlive the engine.  This
-            // references, not owned: the engine never forms its systems (ZeroDimSolver / the user does).
+            // --- what the solver tracks --------------------------------------------------------
+            // The solver keeps its homotopy and its target for as long as it lives: one solver
+            // serves many solves.  Where the paths start is not the solver's: each solve is given
+            // its start points, and they are the solver's only while that solve runs.
+            // ZeroDimSolver, which builds a start system of its own, is the exception.
         protected:
-            std::reference_wrapper<const SystemType>        target_system_;  ///< Reference to the caller-owned target system.
-            std::reference_wrapper<const StartSystemBaseT>  start_system_;   ///< Reference to the caller-owned start system.
-            std::reference_wrapper<const SystemType>        homotopy_;       ///< Reference to the caller-owned homotopy.
+            std::shared_ptr<const SystemType> target_system_;         ///< The system the paths end on.
+            std::shared_ptr<const SystemType> homotopy_;              ///< The homotopy the paths are tracked along.
+            const StartSystemBaseT*           start_system_ = nullptr; ///< Where the paths start: the start points of the solve in progress, or ZeroDimSolver's own start system.
 
-            // Re-seat the system references.  ZeroDimSolver calls this after an MPI broadcast
-            // re-materializes rank 0's authoritative systems into its owned storage.
-            /// \brief Re-seat the system references (used after an MPI broadcast re-materializes the owned systems).
-            void ResetSystems(SystemType const& hom, StartSystemBaseT const& start, SystemType const& target)
+            /// \brief Take \p start as where the paths start, and count its points.
+            /// \param start The start system; it must outlive the solve.
+            void StartFrom(StartSystemBaseT const& start)
             {
-                homotopy_      = std::cref(hom);
-                start_system_  = std::cref(start);
-                target_system_ = std::cref(target);
+                start_system_     = &start;
+                num_start_points_ = start.NumStartPoints();
             }
+
+            /// \brief Gives a solve its start points, and takes them back when the solve ends.
+            struct StartsFromForOneSolve
+            {
+                HomotopySolver& solver_;   ///< The solver that is solving.
+
+                /// \brief Give \p solver the start points of the solve that is beginning.
+                /// \param solver The solver.
+                /// \param start Where its paths start.
+                StartsFromForOneSolve(HomotopySolver& solver, StartSystemBaseT const& start) : solver_(solver)
+                {
+                    solver_.StartFrom(start);
+                }
+                /// \brief The solve is over: the solver has no start points.
+                ~StartsFromForOneSolve() { solver_.start_system_ = nullptr; }
+
+                StartsFromForOneSolve(StartsFromForOneSolve const&) = delete;
+                StartsFromForOneSolve& operator=(StartsFromForOneSolve const&) = delete;
+            };
 
             // Hook: install rank 0's authoritative systems on every rank before a distributed solve.
             // A user-supplied homotopy (plain HomotopySolver) is the user's responsibility across
-            // ranks, so this is a no-op here; ZeroDimSolver, which owns its systems, overrides it.
+            // ranks, so this is a no-op here; ZeroDimSolver, which builds its systems, overrides it.
             /// \brief Before a distributed solve, make every rank's systems rank 0's (here, nothing).
             virtual void DistributeSystems(parallel::ProcessGroup& /*group*/) {}
 
+            /**
+            \brief A solver that shares \p homotopy and \p target with whoever built them
+            (ZeroDimSolver, which builds its own).
+
+            \param homotopy The homotopy the paths are tracked along.
+            \param target The system the paths end on.
+            */
+            HomotopySolver(std::shared_ptr<const SystemType> homotopy, std::shared_ptr<const SystemType> target)
+             : target_system_(std::move(target)), homotopy_(std::move(homotopy)),
+               tracker_(*homotopy_), endgame_(tracker_)
+            {
+                DefaultSetup();
+            }
+
         public:
             /// \return The target system being solved.
-            const SystemType&       TargetSystem() const { return target_system_.get(); }
-            /// \return The start system.
-            const StartSystemBaseT& StartSystem()  const { return start_system_.get();  }
+            const SystemType&       TargetSystem() const { return *target_system_; }
+            /// \return Whether the solver has a start system now: during a solve, and for ZeroDimSolver always.
+            bool HasStartSystem() const { return start_system_ != nullptr; }
+            /// \return Where the paths start.  Outside a solve only ZeroDimSolver has one.
+            /// \throws InvalidOperation if there is none.
+            const StartSystemBaseT& StartSystem()  const
+            {
+                if (!start_system_)
+                    throw InvalidOperation("this solver has no start points now: each solve is given its own, "
+                                           "and they are the solver's only while that solve runs");
+                return *start_system_;
+            }
             /// \return The homotopy.
-            const SystemType&       Homotopy()     const { return homotopy_.get();      }
+            const SystemType&       Homotopy()     const { return *homotopy_; }
 
 
 
 /// constructors
 
             /**
-            Construct the continuation engine over a caller-owned homotopy, start system, and target.
+            \brief A solver for one homotopy, which then serves any number of solves.
 
-            - `target`:   the system the solutions satisfy at target time -- dehomogenize / residual /
-                          classification reference it.
-            - `start`:    supplies the start points (StartSystem::StartPoint), polymorphically.
-            - `homotopy`: the system with a path variable, tracked from start to target time.
-            None are owned; all three must outlive the engine.  (ZeroDimSolver builds and owns them.)
-            Argument order matches the old user-homotopy constructor (target, start, homotopy).
+            The solver keeps copies of both systems, so they need not outlive it, and changing
+            either afterwards does not change the solver.  Each solve is given its start points:
+            Solve(start).
+
+            \param homotopy The system with a path variable, tracked from the start time to the target time.
+            \param target The system the solutions satisfy at the target time: endpoints are
+            written in its coordinates, and residuals and classification are against it.
             */
-            HomotopySolver(SystemType const& target, StartSystemBaseT const& start, SystemType const& homotopy)
-             : target_system_(std::cref(target)), start_system_(std::cref(start)), homotopy_(std::cref(homotopy)),
-               tracker_(homotopy), endgame_(tracker_)
-            {
-                DefaultSetup();
-            }
+            HomotopySolver(SystemType const& homotopy, SystemType const& target)
+             : HomotopySolver(std::make_shared<const SystemType>(Clone(homotopy)),
+                              std::make_shared<const SystemType>(Clone(target)))
+            {}
 
 
             /**
@@ -1555,18 +1596,17 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             };
 
             /**
-            \brief Main Run() function provided for calling from the blackbox mode
+            \brief Not for this solver, which is given its start points: Solve(start).
 
-            Solves on every process of the world when there are several, and alone otherwise.
+            Run() takes nothing, and is how the command-line program runs a ZeroDimSolver, which
+            builds its own start system.
 
-            \return The result, as a ZeroDimResult of this solver's number type; on a process that is not the
-            manager of a distributed solve, an empty one.
+            \return Nothing: it throws.
+            \throws InvalidOperation always.
             */
             std::unique_ptr<AnyResult> Run() override
             {
-                if (parallel::World().Size() > 1)
-                    return std::make_unique<ZeroDimResult<BaseComplexT>>(RunParallel(parallel::World()));
-                return std::make_unique<ZeroDimResult<BaseComplexT>>(Solve());
+                throw InvalidOperation("a HomotopySolver is given its start points with each solve: Solve(start)");
             }
 
             /// \brief What the manager tells the workers after each round of paths.
@@ -1578,7 +1618,24 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             };
 
             /**
-            \brief Manager-worker parallel solve on a group of processes (#620).
+            \brief Solve on a group of processes, from the start points of \p start.
+
+            See Solve(start) for the solve, and SolveOnGroupFromTheStartSystem for what the
+            processes do.  Every rank calls this; the manager's start points are the ones tracked.
+
+            \param group The processes that run this solve.
+            \param start Where the paths start; it must outlive this call.
+            \return The result on the manager; an empty one on a worker.
+            */
+            ZeroDimResult<BaseComplexT> RunParallel(parallel::ProcessGroup& group, StartSystemBaseT const& start)
+            {
+                StartsFromForOneSolve const starting{*this, start};
+                return SolveOnGroupFromTheStartSystem(group);
+            }
+
+        protected:
+            /**
+            \brief Manager-worker parallel solve on a group of processes (#620), from StartSystem().
 
             If an error that is not numerical happens on any rank, every rank throws: the rank it
             happened on throws the error itself, the others a bertini::Error with its message, the
@@ -1599,10 +1656,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \return The result on the manager; an empty one on a worker, which has none to give.
             If an error ends the solve, the manager's result so far is HasPartialResult().
             */
-            ZeroDimResult<BaseComplexT> RunParallel(parallel::ProcessGroup& group)
+            ZeroDimResult<BaseComplexT> SolveOnGroupFromTheStartSystem(parallel::ProcessGroup& group)
             {
                 if (group.Size() == 1)
-                    return Solve();    // no workers to send paths to
+                    return SolveFromTheStartSystem();    // no workers to send paths to
 
                 using Result = SentPathResult;
                 using Task   = parallel::StartPointTask<BaseComplexT>;
@@ -1865,6 +1922,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 }
             }
 
+        public:
             // Definitions are out-of-line at the bottom of this file, after
             // output.hpp is included (avoiding a circular-include chicken-and-egg).
             void WriteMainData(std::ostream& out, AnyZeroDimResult const& result) const override;
@@ -1887,22 +1945,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             void DefaultSetup()
             {
                 DefaultSettingsSetup();
-                DefaultSystemSetup();
                 DefaultTrackerSetup();
                 DefaultMidpathSetup();
-            }
-
-
-
-
-
-
-            /// \brief Read off the number of start points the (already-built) start system will produce.
-            void DefaultSystemSetup()
-            {
-                // The systems are already built and referenced (the engine does not form them);
-                // just read off the number of start points the start system will produce.
-                num_start_points_ = StartSystem().NumStartPoints(); // populate the internal variable
             }
 
 
@@ -2090,7 +2134,39 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
 
             /**
-            \brief Perform the basic Zero Dim solve algorithm.
+            \brief Track a path from each start point of \p start to the target, and classify the endpoints.
+
+            Each path is tracked to the endgame boundary, where crossed paths are looked for and
+            tracked again, and then through the endgame; the endpoints are post-processed together.
+            The solver is left as it was, ready for another solve from other start points.
+
+            \param start Where the paths start: its point `i` starts path `i`.  It must outlive this call.
+            \return What the solve computed.  The solver keeps none of it.  A solve that was stopped
+            (a stop request, the wall-clock budget) returns normally, with WasStoppedEarly() true.
+            \throws Whatever ended the solve, when an error does; the paths that had finished are then
+            kept in PartialResult(), until the next solve.
+            */
+            ZeroDimResult<BaseComplexT> Solve(StartSystemBaseT const& start)
+            {
+                StartsFromForOneSolve const starting{*this, start};
+                return SolveFromTheStartSystem();
+            }
+
+            /**
+            \brief Track a path from each of \p start_points to the target, and classify the endpoints.
+
+            \param start_points The start points, in the homotopy's coordinates: point `i` starts path `i`.
+            \return What the solve computed; see Solve(start).
+            */
+            ZeroDimResult<BaseComplexT> Solve(SampCont<BaseComplexT> const& start_points)
+            {
+                return Solve(start_system::User(TargetSystem(), start_points));
+            }
+
+        protected:
+            /**
+            \brief The solve, from StartSystem(): what Solve(start) runs once the start is in place,
+            and what ZeroDimSolver runs from its own start system.
 
             This function iterates over all start points to the start system, tracking from each to the endgame boundary.  At the endgame boundary, path crossings are checked for.  Multiple paths which jump onto each other will not be detected, unless you are using a certified tracker, in which case this is prevented in the first place.
 
@@ -2100,14 +2176,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             Finally, results are post-processed.
 
-            It is up to you to put the output somewhere.
-
-            \return What the solve computed.  The solver keeps none of it.  A solve that was stopped
-            (a stop request, the wall-clock budget) returns normally, with WasStoppedEarly() true.
-            \throws Whatever ended the solve, when an error does; the paths that had finished are then
-            kept in PartialResult(), until the next solve.
+            \return What the solve computed.
+            \throws Whatever ended the solve, when an error does.
             */
-            ZeroDimResult<BaseComplexT> Solve()
+            ZeroDimResult<BaseComplexT> SolveFromTheStartSystem()
             {
                 // Reproducibility: clear this thread's mpfr constant cache (pi, etc.) at the solve
                 // boundary.  mpfr caches transcendental constants at the precision last requested; the
@@ -2245,6 +2317,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 return TakeResult();
             }
 
+        public:
             /**
             \brief Whether an error ended the last solve and its result so far is kept.
 
@@ -2369,6 +2442,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             {
                 if (auto const why_not = WhyNotWithMemberObservers(); !why_not.empty())
                     throw InvalidOperation(why_not);
+
+                RequirePathsExist(paths_to_track_);
 
                 if (num_start_points_ > result_.solutions_at_endgame_boundary_.max_size())
                     throw NotSupported("start system has more solutions than container for results.  I refuse to continue until this has been addressed.");
@@ -4010,15 +4085,27 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             other paths read NotSelected, and are not counted as never started.
 
             \param indices The path indices to track, each below the number of start points.
+            \throws std::out_of_range for an index no path has: here when the solver has its start
+            points already (ZeroDimSolver), and otherwise when a solve begins.
             */
             void SetPathsToTrack(std::vector<SolnIndT> indices)
+            {
+                auto asked_for = std::set<SolnIndT>(indices.begin(), indices.end());
+                if (start_system_)
+                    RequirePathsExist(asked_for);
+                paths_to_track_ = std::move(asked_for);
+            }
+
+            /// \brief Refuse an index that no path of the start points in place has.
+            /// \param indices The path indices asked for.
+            /// \throws std::out_of_range for the first one that is too large.
+            void RequirePathsExist(std::set<SolnIndT> const& indices) const
             {
                 for (auto const idx : indices)
                     if (static_cast<unsigned long long>(idx) >= num_start_points_)
                         throw std::out_of_range("SetPathsToTrack: there is no path "
                             + std::to_string(static_cast<unsigned long long>(idx)) + "; this solve has "
                             + std::to_string(num_start_points_));
-                paths_to_track_ = std::set<SolnIndT>(indices.begin(), indices.end());
             }
 
             /// \brief The digest of this solver's settings, as a records ask carries it: SHA-256
@@ -4577,7 +4664,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 code = SuccessCode::ExternallyTerminated;
             }
 
-            unsigned long long num_start_points_;  ///< Number of start points the start system produces.
+            unsigned long long num_start_points_ = 0;  ///< The number of paths: the start points of the solve in progress or last begun (ZeroDimSolver: of its own start system).
             NumErrorT midpath_retrack_tolerance_;  ///< Tolerance used when re-tracking paths flagged by the midpath check.
             unsigned start_point_precision_ = DoublePrecision(); ///< precision at which start points are computed; defaults to initial ambient precision (see PreSolveSetup)
             bool start_point_precision_set_by_user_ = false;  ///< Whether the start-point precision was set explicitly by the user.
@@ -4630,21 +4717,22 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             /// \brief Build and own the target, start system, and homotopy from a target system and factory.
             OwnedHomotopy(SystemType const& target, FactoryT factory, std::string const& path_variable_name)
-             : user_target_(Clone(target)), owned_target_(Clone(target)), owned_factory_(std::move(factory))
+             : user_target_(Clone(target)), owned_target_(std::make_shared<SystemType>(Clone(target))), owned_factory_(std::move(factory))
             {
                 ConsistencyCheck();              // feasibility (no path var; not under-constrained; polynomial)
                 SquareUp();                      // randomize an over-determined system down to square
                 RankCheck();                     // square, but can isolated solutions even exist?
-                PrepareTarget(owned_target_);    // homogenize + auto-patch the (now square) target
-                owned_start_    = owned_factory_(owned_target_);                         // start system over the prepared target
+                PrepareTarget(*owned_target_);   // homogenize + auto-patch the (now square) target
+                owned_start_    = owned_factory_(*owned_target_);                        // start system over the prepared target
                 // Treat the configured name as a BASE: mangle it only if it would collide with a
                 // user variable, so the injected path variable can never overlap a user symbol.
-                owned_homotopy_ = MakeStraightLineHomotopy(owned_target_, *owned_start_, Gamma::Random(),
-                                                           UniquePathVariableName(owned_target_, path_variable_name));
+                owned_homotopy_ = std::make_shared<SystemType>(
+                    MakeStraightLineHomotopy(*owned_target_, *owned_start_, Gamma::Random(),
+                                             UniquePathVariableName(*owned_target_, path_variable_name)));
             }
 
             /// \return The built (cloned, prepared) target system.
-            SystemType const&       BuiltTarget()   const { return owned_target_;   }
+            SystemType const&       BuiltTarget()   const { return *owned_target_;   }
             /// \return The target exactly as the USER supplied it: pristine -- never
             /// squared, homogenized, or patched.  The records name THIS system as the
             /// ask's target (you asked about your system; the prepared one actually
@@ -4653,13 +4741,17 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             /// \return The built start system.
             StartSystemBaseT const& BuiltStart()    const { return *owned_start_;   }
             /// \return The built homotopy.
-            SystemType const&       BuiltHomotopy() const { return owned_homotopy_; }
+            SystemType const&       BuiltHomotopy() const { return *owned_homotopy_; }
+            /// \return The built target, to share with the engine that tracks toward it.
+            std::shared_ptr<const SystemType> SharedTarget()   const { return owned_target_;   }
+            /// \return The built homotopy, to share with the engine that tracks along it.
+            std::shared_ptr<const SystemType> SharedHomotopy() const { return owned_homotopy_; }
 
         protected:
             SystemType                        user_target_;     ///< The target exactly as supplied (pristine; the records' target identity).
-            SystemType                        owned_target_;    ///< The owned (cloned, prepared) target system.
+            std::shared_ptr<SystemType>       owned_target_;    ///< The built (cloned, prepared) target system, shared with the engine.
             std::shared_ptr<StartSystemBaseT> owned_start_;     ///< The owned start system.
-            SystemType                        owned_homotopy_;  ///< The owned homotopy.
+            std::shared_ptr<SystemType>       owned_homotopy_;  ///< The built homotopy, shared with the engine.
             FactoryT                          owned_factory_;   ///< The start-system factory used to build the start system.
 
             // When the user's system was over-determined, SquareUp randomizes it down to square for
@@ -4675,7 +4767,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             void ConsistencyCheck() const
             {
-                if (owned_target_.HavePathVariable())
+                if (owned_target_->HavePathVariable())
                     throw UnsuitableSystem("unable to perform zero dim solve on target system -- has path variable, use a HomotopySolver instead.");
 
                 // A square zero-dim system needs one equation per dimension.  Each projective
@@ -4684,10 +4776,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // variables.  Subtract that free scale per projective group before comparing.  An
                 // UNDER-determined system has a positive-dimensional solution set, so no isolated
                 // solutions to compute -- raise a helpful error rather than tracking garbage.
-                if (owned_target_.NumVariables() - owned_target_.NumHomVariableGroups() > owned_target_.NumTotalFunctions())
+                if (owned_target_->NumVariables() - owned_target_->NumHomVariableGroups() > owned_target_->NumTotalFunctions())
                     throw UnsuitableSystem("unable to perform zero dim solve on target system -- it is under-determined (fewer equations than variables), so its solution set is positive-dimensional, not zero-dimensional.  ZeroDimSolver computes isolated solutions only; add equations, or use a positive-dimensional method.");
 
-                if (!owned_target_.IsPolynomial())
+                if (!owned_target_->IsPolynomial())
                     throw UnsuitableSystem("unable to perform zero dim solve on target system -- system is non-polynomial, use a HomotopySolver instead.");
             }
 
@@ -4699,13 +4791,13 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             void SquareUp()
             {
-                auto const dimension = owned_target_.NumVariables() - owned_target_.NumHomVariableGroups();
-                if (owned_target_.NumTotalFunctions() <= dimension)
+                auto const dimension = owned_target_->NumVariables() - owned_target_->NumHomVariableGroups();
+                if (owned_target_->NumTotalFunctions() <= dimension)
                     return; // already square (or under-determined, which ConsistencyCheck already rejected)
 
-                original_natural_target_ = Clone(owned_target_);   // keep the original N-function system
-                owned_target_            = owned_target_.Randomize();
-                randomization_matrix_    = owned_target_.RandomizationMatrix();
+                original_natural_target_ = Clone(*owned_target_);  // keep the original N-function system
+                *owned_target_           = owned_target_->Randomize();
+                randomization_matrix_    = owned_target_->RandomizationMatrix();
                 was_randomized_          = true;
             }
 
@@ -4720,16 +4812,16 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             void RankCheck() const
             {
-                if (owned_target_.HavePathVariable())
+                if (owned_target_->HavePathVariable())
                     return;
-                auto const n = static_cast<Eigen::Index>(owned_target_.NumVariables());
-                if (static_cast<Eigen::Index>(owned_target_.NumTotalFunctions()) != n || n == 0)
+                auto const n = static_cast<Eigen::Index>(owned_target_->NumVariables());
+                if (static_cast<Eigen::Index>(owned_target_->NumTotalFunctions()) != n || n == 0)
                     return; // not a square map: ConsistencyCheck governs feasibility here
 
                 // a generic complex sample point: a zero-dimensional variety misses it almost surely,
                 // where the Jacobian attains its generic (full) rank.
                 Vec<complex_dbl> pt = Vec<complex_dbl>::Random(n);
-                Mat<complex_dbl> J  = owned_target_.template Jacobian<complex_dbl>(pt);
+                Mat<complex_dbl> J  = owned_target_->template Jacobian<complex_dbl>(pt);
                 Eigen::FullPivLU<Mat<complex_dbl>> lu(J);
                 lu.setThreshold(1e-10);
                 if (lu.rank() < n)
@@ -4775,8 +4867,50 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             ZeroDimSolver(SystemType const& target,
                           FactoryT factory = bertini::start_system::MakeStartFactory<bertini::start_system::TotalDegreeBinomial, SystemType>())
              : OwnedT(target, std::move(factory), ZeroDimConfig{}.path_variable_name),
-               EngineT(OwnedT::BuiltTarget(), OwnedT::BuiltStart(), OwnedT::BuiltHomotopy())
-            {}
+               EngineT(OwnedT::SharedHomotopy(), OwnedT::SharedTarget())
+            {
+                this->StartFrom(OwnedT::BuiltStart());
+            }
+
+            /**
+            \brief Solve the system: a path from each point of the start system this solver built.
+
+            \return What the solve computed.  The solver keeps none of it.  A solve that was stopped
+            (a stop request, the wall-clock budget) returns normally, with WasStoppedEarly() true.
+            \throws Whatever ended the solve, when an error does; the paths that had finished are then
+            kept in PartialResult(), until the next solve.
+            */
+            ZeroDimResult<typename EngineT::BaseComplexT> Solve()
+            {
+                return this->SolveFromTheStartSystem();
+            }
+
+            /**
+            \brief Solve on a group of processes.  Every rank of \p group must have constructed
+            this solver from the same input; rank 0's systems are the ones tracked.
+
+            \param group The processes that run this solve.
+            \return The result on the manager; an empty one on a worker, which has none to give.
+            */
+            ZeroDimResult<typename EngineT::BaseComplexT> RunParallel(parallel::ProcessGroup& group)
+            {
+                return this->SolveOnGroupFromTheStartSystem(group);
+            }
+
+            /**
+            \brief What the command-line program runs: the solve, on every process of the world
+            when there are several, and alone otherwise.
+
+            \return The result, as a ZeroDimResult of this solver's number type; on a process that is not the
+            manager of a distributed solve, an empty one.
+            */
+            std::unique_ptr<AnyResult> Run() override
+            {
+                using ResultT = ZeroDimResult<typename EngineT::BaseComplexT>;
+                if (parallel::World().Size() > 1)
+                    return std::make_unique<ResultT>(RunParallel(parallel::World()));
+                return std::make_unique<ResultT>(Solve());
+            }
 
             /// \brief The records name the PRISTINE user-supplied system as this
             /// solve's target (see HomotopySolver::RecordsTargetSystem).
@@ -4834,18 +4968,19 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 }
             }
 
-            // Broadcast rank 0's authoritative owned systems to every rank, then re-seat the engine's
-            // references and let the caller (RunParallel) re-point the tracker at the homotopy.
+            // Broadcast rank 0's authoritative systems to every rank; the caller (the group solve)
+            // then gives the tracker the homotopy again.
             /// \brief Before a distributed solve, broadcast rank 0's target, start system and homotopy to every rank of \p group.
             /// \param group The processes that run the solve.
             void DistributeSystems(parallel::ProcessGroup& group) override
             {
-                group.Broadcast(this->owned_target_);
+                // the target and the homotopy are received into the objects the engine shares
+                group.Broadcast(*this->owned_target_);
                 // the OWNING shared_ptr<StartSystem> carries the concrete derived type polymorphically
                 // (BOOST_CLASS_EXPORT); a base reference would serialize only the System slice.
                 group.Broadcast(this->owned_start_);
-                group.Broadcast(this->owned_homotopy_);
-                this->ResetSystems(this->owned_homotopy_, *this->owned_start_, this->owned_target_);
+                group.Broadcast(*this->owned_homotopy_);
+                this->StartFrom(*this->owned_start_);   // the broadcast replaced the start system
             }
         };
 
