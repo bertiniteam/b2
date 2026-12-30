@@ -199,9 +199,9 @@ def test_a_corrector_that_does_not_converge_says_so(mptype):
     pb.random.set_random_seed(125425)
     solver = ZeroDimSolver(system, mptype=mptype, num_threads=1)
     solver.observe_paths(pb.EventLog, name='log')
-    solver.solve(show_progress=False)
+    result = solver.solve(show_progress=False)
 
-    logs = [path.observers.log for path in solver.paths]
+    logs = [path.observers.log for path in result.paths]
     assert sum(log.count('CorrectorFailedToConverge') for log in logs) > 0
     assert sum(log.count('CorrectorMatrixSolveFailure') for log in logs) == 0
     assert issubclass(solver.event_types.tracker.CorrectorFailedToConverge, solver.event_types.tracker.TrackingEvent)
