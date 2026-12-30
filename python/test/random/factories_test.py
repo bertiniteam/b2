@@ -2,8 +2,8 @@
 ``vg @ coeffs`` projection sugar.
 
 A ``random_real`` is a genuine ``real_mp`` (not a ``complex_mp`` with zero imaginary part), the draws
-are seed-reproducible and continuous (so a real projection direction is generic, unlike the quantized
-orthonormal ``random_matrix``), and ``vg @ coeffs`` builds the single linear-combination node.
+are seed-reproducible and continuous (so a real projection direction is generic), and ``vg @ coeffs``
+builds the single linear-combination node.
 """
 
 import numpy as np

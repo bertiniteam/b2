@@ -30,6 +30,8 @@
 
 
 #include "bertini2/num_traits.hpp"
+#include <cmath>
+#include <string>
 #include "bertini2/common/error.hpp"
 
 #include <boost/serialization/complex.hpp>
@@ -732,16 +734,119 @@ namespace bertini {
     }
 
 
-    /**
-    \brief True if two points are the same to within \p tol in the infinity norm.
+    namespace detail {
 
-    The tolerance-based point-equality test: ``max_i |a_i - b_i| <= tol``.  Points of different
-    lengths are never the same.  This is the primitive behind :func:`bertini.is_distinct_up_to` and
-    the solver's point->metadata lookup (issue #304).
+        /// \brief The modulus of a number, as a double: computed from its parts rounded to doubles,
+        /// so a multiprecision number allocates nothing.
+        /// \param z The number.
+        /// \return |z|, to the accuracy of a double.
+        template <typename T>
+        NumErrorT ModulusAsDouble(T const& z)
+        {
+            if constexpr (std::is_same<T, complex_mp>::value)
+                return std::hypot(static_cast<double>(z.real()), static_cast<double>(z.imag()));
+            else if constexpr (std::is_same<T, real_mp>::value)
+                return std::fabs(static_cast<double>(z));
+            else
+                return static_cast<NumErrorT>(std::abs(z));
+        }
+
+        /// \brief The modulus of a - b, as a double.  For multiprecision numbers the subtraction is
+        /// correctly rounded at the higher of the two numbers' precisions, whatever the default
+        /// precision, into a per-thread scratch number, so nothing is allocated once it has grown.
+        /// \param a One number.
+        /// \param b The other.
+        /// \return |a - b|, to the accuracy of a double.
+        template <typename T>
+        NumErrorT DifferenceModulusAsDouble(T const& a, T const& b)
+        {
+            if constexpr (std::is_same<T, complex_mp>::value)
+            {
+                thread_local complex_mp difference;
+                auto const p = std::max(mpc_get_prec(a.backend().data()), mpc_get_prec(b.backend().data()));
+                mpc_set_prec(difference.backend().data(), p);
+                mpc_sub(difference.backend().data(), a.backend().data(), b.backend().data(), MPC_RNDNN);
+                return ModulusAsDouble(difference);
+            }
+            else if constexpr (std::is_same<T, real_mp>::value)
+            {
+                thread_local real_mp difference;
+                auto const p = std::max(mpfr_get_prec(a.backend().data()), mpfr_get_prec(b.backend().data()));
+                mpfr_set_prec(difference.backend().data(), p);
+                mpfr_sub(difference.backend().data(), a.backend().data(), b.backend().data(), MPFR_RNDN);
+                return ModulusAsDouble(difference);
+            }
+            else
+                return static_cast<NumErrorT>(std::abs(a - b));
+        }
+
+    } // namespace detail
+
+
+    /**
+    \brief The infinity norm of a vector, max_i |v_i|, as a double.
+
+    A multiprecision vector's entries are measured from their parts rounded to doubles, so the call
+    allocates nothing; the norm is accurate to a double's precision (b2#670).
+
+    \param v The vector.
+    \return Its infinity norm; 0 for an empty vector.
+    */
+    template <typename Derived>
+    NumErrorT InfinityNorm(Eigen::MatrixBase<Derived> const& v)
+    {
+        NumErrorT norm = 0;
+        for (Eigen::Index ii = 0; ii < v.size(); ++ii)
+            norm = std::max(norm, detail::ModulusAsDouble(v(ii)));
+        return norm;
+    }
+
+
+    /**
+    \brief The distance between two points relative to their size:
+    max_i |a_i - b_i| / max(1, ||a||_inf, ||b||_inf), as a double.
+
+    The measure the zero-dimensional solve groups endpoints by (GroupSamePoints), symmetric in the
+    two points: a distance is absolute for points of size up to 1 and relative beyond.  Each
+    difference of multiprecision numbers is taken at the higher of the two numbers' precisions,
+    never the default precision, so points known to more digits than the default are compared to
+    all of them (b2#670).
+
+    \param a One point.
+    \param b The other point, as long as \p a.
+    \return The relative distance; 0 for two empty points.
+    \throws InvalidArgument If the points differ in length.
+    */
+    template <typename DerivedA, typename DerivedB>
+    NumErrorT RelativeDistance(Eigen::MatrixBase<DerivedA> const& a, Eigen::MatrixBase<DerivedB> const& b)
+    {
+        static_assert(std::is_same<typename DerivedA::Scalar, typename DerivedB::Scalar>::value,
+                      "RelativeDistance compares points of one number type");
+        if (a.size() != b.size())
+            throw InvalidArgument("RelativeDistance: a point of " + std::to_string(a.size())
+                                  + " coordinates and one of " + std::to_string(b.size()));
+        NumErrorT distance = 0, scale = 1;
+        for (Eigen::Index ii = 0; ii < a.size(); ++ii)
+        {
+            distance = std::max(distance, detail::DifferenceModulusAsDouble(a(ii), b(ii)));
+            scale = std::max({scale, detail::ModulusAsDouble(a(ii)), detail::ModulusAsDouble(b(ii))});
+        }
+        return distance / scale;
+    }
+
+
+    /**
+    \brief True if two points are the same to within \p tol, relative to their size.
+
+    The tolerance-based point-equality test: RelativeDistance(a, b) <= tol, that is
+    ``max_i |a_i - b_i| <= tol * max(1, ||a||_inf, ||b||_inf)``, the measure the solve groups its
+    endpoints by.  It was absolute, which made a tolerance mean different things for small and large
+    points (b2#670, ADR-0119).  Points of different lengths are never the same.  This is the primitive behind
+    :func:`bertini.is_distinct_up_to` and the solver's point->metadata lookup (issue #304).
 
     \param a One point.
     \param b The other point.
-    \param tol The (absolute) infinity-norm tolerance.
+    \param tol The relative tolerance.
     */
     template <typename DerivedA, typename DerivedB>
     inline
@@ -749,18 +854,16 @@ namespace bertini {
     {
         if (a.size() != b.size())
             return false;
-        if (a.size() == 0)
-            return true;
-        return (a - b).template lpNorm<Eigen::Infinity>() <= tol;
+        return RelativeDistance(a, b) <= tol;
     }
 
     /**
-    \brief True if two points differ by more than \p tol in the infinity norm (the negation of
-    :func:`IsSamePoint`).  Points of different lengths are distinct.  See issue #304.
+    \brief True if two points differ by more than \p tol relative to their size (the negation of
+    :func:`IsSamePoint`).  Points of different lengths are distinct.  See issues #304 and #670.
 
     \param a One point.
     \param b The other point.
-    \param tol The (absolute) infinity-norm tolerance.
+    \param tol The relative tolerance.
     */
     template <typename DerivedA, typename DerivedB>
     inline

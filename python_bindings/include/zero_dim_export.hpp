@@ -746,8 +746,8 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
         (boost::python::arg("self"), boost::python::arg("point"), boost::python::arg("tol") = -1.0,
          boost::python::arg("coincident") = false, boost::python::arg("user_coords") = true,
          boost::python::arg("representatives_only") = true),
-        "the PathMetaData for the solution matching `point` (issue #302).  Matches by the infinity-norm "
-        "tolerance `tol` (see is_distinct_up_to) against the multiplicity REPRESENTATIVES -- one candidate per "
+        "the PathMetaData for the solution matching `point` (issue #302).  Matches within the tolerance "
+        "`tol`, relative to the points' size as the solve clusters them (see is_distinct_up_to), against the multiplicity REPRESENTATIVES -- one candidate per "
         "distinct solution.  tol is OPTIONAL: omit it (or pass a non-positive value) to use "
         "default_point_match_tolerance() (the solver's final_tolerance).  Because representatives are at least "
         "the same-point tolerance apart and the default window is smaller, a `pt` taken straight from "
@@ -762,7 +762,7 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
         "more than one distinct cluster.  `point` is in user coordinates unless user_coords=False.  Accepts any "
         "numpy array of the solver's complex type -- which is exactly what the solution lists return.")
     .def("default_point_match_tolerance", &AlgoT::DefaultPointMatchTolerance,
-        "the default infinity-norm tolerance metadata_for() uses when you omit `tol`: the solver's "
+        "the default relative tolerance metadata_for() uses when you omit `tol`: the solver's "
         "final_tolerance (the accuracy each endpoint is computed to).  Since metadata_for matches against "
         "representatives -- which are at least the same-point clustering tolerance apart -- this tight default "
         "still resolves a fed-back solution to itself while making an ambiguous match structurally impossible.")

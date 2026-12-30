@@ -77,7 +77,7 @@ DOUBLE_PRECISION_DIGITS = multiprec.DOUBLE_PRECISION_DIGITS  # the digits of a d
 precision = multiprec.precision                   # read, or set in place, the precision of a number or an array
 at_precision = multiprec.at_precision             # a copy of a number or an array at a precision
 max_precision = multiprec.max_precision           # the largest precision among numbers, arrays, or a list of them
-is_distinct_up_to = multiprec.is_distinct_up_to   # tolerance point-inequality, infinity norm (#304)
+from ._points import norm_inf, relative_distance, is_distinct_up_to   # points compared as the solve compares them (#304, #670)
 
 # stopping a solve: Ctrl-C does this and raises KeyboardInterrupt; these do it programmatically
 from ._pybertini import request_stop, clear_stop_request, stop_requested
@@ -208,7 +208,7 @@ __all__ = ['solve','save','load','annotate','solutions_of','provenance','recordi
            'jacobian','randomize','linalg','random_matrix','random_vector','random_real','random_complex','to_symbolic',
            'complex_mp','real_mp','int_mp','rational_mp',
            'complex_iv_mp','real_iv_mp','interval',
-           'nag_algorithm','default_precision','max_precision_allowed','DOUBLE_PRECISION_DIGITS','precision','at_precision','max_precision','is_distinct_up_to',
+           'nag_algorithm','default_precision','max_precision_allowed','DOUBLE_PRECISION_DIGITS','precision','at_precision','max_precision','is_distinct_up_to','norm_inf','relative_distance',
            'request_stop','clear_stop_request','stop_requested','ProgressReport',
            'Error','InvalidArgument','InvalidOperation','UnsuitableSystem','ParseError',
            'NotSupported','InternalError','NumericalError','IncompatibleObserver',

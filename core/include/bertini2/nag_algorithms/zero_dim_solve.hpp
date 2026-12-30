@@ -1675,14 +1675,14 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             /**
             \brief The metadata of the path whose endpoint matches \p point -- the cluster REPRESENTATIVE (issue #302).
 
-            Matches \p point against the solutions (user coordinates by default) with the infinity-norm
-            tolerance \p tol (see IsDistinct), and returns the representative's metadata.  The return type
+            Matches \p point against the solutions (user coordinates by default) with the tolerance \p tol,
+            relative to the points' size as the clustering measures it (see IsDistinct), and returns the representative's metadata.  The return type
             never depends on the point's multiplicity: this ALWAYS returns exactly one record (it carries
             ``multiplicity``, so you still learn m).  Throws if no solution matches, or if \p point matches
             more than one distinct cluster (reduce \p tol).
 
             \param point The point to look up, in user (dehomogenized) coordinates unless \p user_coords is false.
-            \param tol The infinity-norm match tolerance.  Defaults (via the binding sentinel) to
+            \param tol The relative match tolerance.  Defaults (via the binding sentinel) to
                        \ref DefaultPointMatchTolerance.
             \param user_coords Whether \p point is in user coordinates (else the solver's internal coordinates).
             \param representatives_only Match \p point only against the multiplicity representatives (the
@@ -1740,7 +1740,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             representative matches within \p tol.
 
             \param point The point to look up.
-            \param tol The infinity-norm match tolerance for finding the cluster's representative.
+            \param tol The relative match tolerance for finding the cluster's representative.
             \param user_coords Whether \p point is in user coordinates.
             \see MetadataForPoint
             */
