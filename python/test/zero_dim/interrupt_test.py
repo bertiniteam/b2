@@ -189,10 +189,10 @@ def test_homotopy_solver_stops_too():
     H = pb.nag_algorithm.straight_line_homotopy(sys, start, gamma='random', projectivize=False).homotopy
     points = [start.start_point_mp(i) for i in range(start.num_start_points())]
 
-    solver = pb.HomotopySolver(H, points, sys, mptype='adaptive')
+    solver = pb.HomotopySolver(H, target=sys, mptype='adaptive')
     trigger = _StopAfterPaths(2, pb.request_stop)
     solver.add_observer(trigger)
-    result = solver.solve()
+    result = solver.solve(points)
 
     assert trigger.fired
     assert result.was_stopped_early

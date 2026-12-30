@@ -94,8 +94,9 @@ def test_settings_accepted_in_constructor(circle_intersection_solver):
 
 def test_settings_accepted_in_solve(circle_intersection_solver):
     solver = circle_intersection_solver
-    result = solver.solve(final_tolerance=1e-12)           # set-then-solve in one call
-    assert float(solver.get_config(EndgameConfig).final_tolerance) == 1e-12
+    before = solver.get_config(EndgameConfig).final_tolerance
+    result = solver.solve(settings={'endgame': {'final_tolerance': '1e-12'}})    # for this solve only
+    assert solver.get_config(EndgameConfig).final_tolerance == before
     from bertini.records import ZeroDimResult
     assert isinstance(result, ZeroDimResult)
 
@@ -114,10 +115,11 @@ def test_settings_dict_accepted_in_constructor_and_solve(circle_intersection_sol
     solver = ZeroDimSolver(sq(), settings={'final_tolerance': 1e-13})
     assert float(solver.get_config(EndgameConfig).final_tolerance) == 1e-13
 
-    # settings= dict in solve(), merged with keyword form
+    # settings= dict in solve(), one config for each group of settings, for that solve only
     s2 = ZeroDimSolver(sq())
-    s2.solve(settings={'final_tolerance': 1e-12}, newton_before_endgame=1e-4)
-    assert float(s2.get_config(EndgameConfig).final_tolerance) == 1e-12
+    before = s2.get_config(EndgameConfig).final_tolerance
+    s2.solve(settings={'endgame': {'final_tolerance': '1e-12'}, 'tolerances': {'newton_before_endgame': '1e-4'}})
+    assert s2.get_config(EndgameConfig).final_tolerance == before
 
 
 def test_bad_setting_name_is_a_clear_error(circle_intersection_solver):

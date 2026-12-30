@@ -59,7 +59,7 @@ def test_factory_selects_expected_class(kwargs, expected):
     dict(endgame='nope'),
     dict(mptype='quad'),
     dict(startsystem='bogus'),
-    dict(startsystem='user'),   # user-homotopy is not built by ZeroDimSolver -> use user_homotopy()
+    dict(startsystem='user'),   # user-homotopy is not built by ZeroDimSolver -> use HomotopySolver
 ])
 def test_factory_rejects_unknown_selectors(bad):
     with pytest.raises(ValueError):

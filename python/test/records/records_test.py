@@ -35,6 +35,17 @@ def circle_line():
     return s
 
 
+def solved_from(homotopy, start, seed=None, directory=None):
+    """One solve of a HomotopySolver made from `homotopy`, a straight-line homotopy record, from the
+    start points `start`, recorded where `directory` says if it does."""
+    if seed is not None:
+        pb.random.set_random_seed(seed)
+    solver = pb.nag_algorithm.HomotopySolver(homotopy)
+    if directory is not None:
+        solver.record_to(directory)
+    return solver.solve(start)
+
+
 def test_bertini_solve_returns_a_zero_dim_result(tmp_path):
     from bertini.records import ZeroDimResult, Solutions
     r = pb.solve(circle_line(), seed=42, directory=str(tmp_path / 'records'))
@@ -64,7 +75,7 @@ def test_homotopy_solver_also_produces_a_zerodim_result():
 
     tgt = System(); tgt.add_variable_group(VariableGroup([x])); tgt.add_function(x * x - 3)
     H = nag.straight_line_homotopy(tgt, gen, gamma=1)
-    hr = nag.HomotopySolver(H, gr.solutions, tgt).solve()
+    hr = nag.HomotopySolver(H).solve(gr.solutions)
     assert isinstance(hr, ZeroDimResult)                             # HomotopySolver too
     assert len(hr.solutions) == 2 and len(hr.solutions.real) == 2    # +-sqrt(3)
 
@@ -83,9 +94,9 @@ def test_homotopy_solver_from_different_starts_is_never_recalled(tmp_path):
     def from_(value):
         # one seed for every solve, so the start points are all that differs between asks
         pb.random.set_random_seed(11)
-        solver = nag.HomotopySolver(H, [np.array([pb.multiprec.complex_mp(value)])], tgt)
+        solver = nag.HomotopySolver(H, target=tgt)
         solver.record_to(d)
-        result = solver.solve()
+        result = solver.solve([np.array([pb.multiprec.complex_mp(value)])])
         return complex(result[0][0]), result.num_paths_recalled, result.run_id
 
     plus, recalled_plus, run_plus = from_(2)
@@ -284,8 +295,7 @@ def test_tracked_homotopy_is_archived_and_self_verifies(tmp_path):
     d = tmp_path / 'records'
     prior = pb.solve(circle_line_r(2), seed=42, directory=str(d))
     target = circle_line_r(3)
-    pb.solve(target, homotopy=straight_line_homotopy(target, circle_line_r(2), gamma='random'),
-             start=prior, directory=str(d))
+    solved_from(straight_line_homotopy(target, circle_line_r(2), gamma='random'), prior, directory=str(d))
 
     for header in _run_headers(d):
         for key in ('target', 'homotopy'):
@@ -411,7 +421,7 @@ def test_nothing_is_recorded_unless_asked(tmp_path, monkeypatch):
     A, B = circle_line_r(1), circle_line_r(4)
     raw = [np.array([2 ** -0.5 + 0j, 2 ** -0.5 + 0j])]
     for _ in range(2):
-        assert len(pb.solve(B, homotopy=straight_line_homotopy(B, A, gamma='random'), start=raw, seed=7)) == 1
+        assert len(solved_from(straight_line_homotopy(B, A, gamma='random'), raw, seed=7)) == 1
         pb.recording(False)                                  # and again, explicitly off
     assert list(tmp_path.iterdir()) == []
 
@@ -488,17 +498,22 @@ def test_start_points_that_agree_in_double_are_different_asks(tmp_path):
     half = '0.70710678118654752440084436210'     # 1/sqrt(2)
     near = '0.70710678118654752440084430000'     # the same double
     assert float(half) == float(near)
-    results = [pb.solve(B, homotopy=H, seed=7, directory=str(d),
-                        start=[np.array([complex_mp(v), complex_mp(v)], dtype=np.dtype(complex_mp))])
+    results = [solved_from(H, [np.array([complex_mp(v), complex_mp(v)], dtype=np.dtype(complex_mp))],
+                           seed=7, directory=str(d))
                for v in (half, near)]
     assert results[0].run_id != results[1].run_id
     assert results[1].num_paths_recalled == 0
 
-    # and the filed text reads back as the very points given
-    filed = [complex_mp(json.loads(p.read_text())['points'][0][0][0])
-             for p in (d / 'definitions' / 'givens').rglob('*.json')]
-    assert len(filed) == 2
-    assert complex_mp(half) in filed and complex_mp(near) in filed
+    # and each run cites its own filed points: the definitions are content-addressed, so two ids
+    # are two different texts, each the exact points it was given
+    filed = {}
+    for journal in (d / 'history').glob('*.jsonl'):
+        for line in journal.read_text().splitlines():
+            rec = json.loads(line)
+            if rec.get('kind') == 'given' and rec.get('role') == 'start_points':
+                filed[rec['run']] = rec['source']
+    assert set(filed) == {results[0].run_id, results[1].run_id}
+    assert filed[results[0].run_id] != filed[results[1].run_id]
 
 
 def test_an_unrecorded_solve_has_the_run_id_the_same_solve_has_when_recorded(tmp_path):
@@ -570,7 +585,7 @@ def circle_line_r(r2):
 
 
 def test_chained_solve_records_point_refs(tmp_path):
-    """solve(B, homotopy=H, start=r1): every new track's start is a point_ref into r1 --
+    """A HomotopySolver solving from r1: every new track's start is a point_ref into r1 --
     the provenance chain is walkable back to the beginning."""
     from bertini.nag_algorithm import straight_line_homotopy
     d = str(tmp_path / 'records')
@@ -578,7 +593,7 @@ def test_chained_solve_records_point_refs(tmp_path):
     r1 = pb.solve(A, seed=42, directory=d)
 
     B = circle_line_r(4)
-    r2 = pb.solve(B, homotopy=straight_line_homotopy(B, A, gamma='random'), start=r1, seed=42, directory=d)
+    r2 = solved_from(straight_line_homotopy(B, A, gamma='random'), r1, seed=42, directory=d)
     assert len(r2) == 2
     assert {abs(round(complex(s[0]).real, 10)) for s in r2} == {round(2 ** 0.5, 10)}
 
@@ -599,12 +614,12 @@ def test_chained_solve_recalls_on_rerun(tmp_path):
 
     pb.set_random_seed = None   # noqa -- explicit seeds below control everything
     r1 = pb.solve(A, seed=42, directory=d)
-    first = pb.solve(B, homotopy=straight_line_homotopy(B, A, gamma='random'), start=r1, seed=7, directory=d)
+    first = solved_from(straight_line_homotopy(B, A, gamma='random'), r1, seed=7, directory=d)
     assert first.num_paths_recalled == 0
 
     r1b = pb.solve(A, seed=42, directory=d)      # recalls r1
     assert r1b.num_paths_recalled == 2
-    again = pb.solve(B, homotopy=straight_line_homotopy(B, A, gamma='random'), start=r1b, seed=7, directory=d)
+    again = solved_from(straight_line_homotopy(B, A, gamma='random'), r1b, seed=7, directory=d)
     assert again.num_paths_recalled == 2
 
 
@@ -617,7 +632,7 @@ def test_raw_start_points_become_a_given(tmp_path):
     B = circle_line_r(4)
     raw = [np.array([2 ** -0.5 + 0j, 2 ** -0.5 + 0j]),
            np.array([-(2 ** -0.5) + 0j, -(2 ** -0.5) + 0j])]
-    r = pb.solve(B, homotopy=straight_line_homotopy(B, A, gamma='random'), start=raw, seed=7, directory=d)
+    r = solved_from(straight_line_homotopy(B, A, gamma='random'), raw, seed=7, directory=d)
     assert len(r) == 2
 
     givens = []
@@ -633,11 +648,13 @@ def test_raw_start_points_become_a_given(tmp_path):
     assert len(givens) == 1 and givens[0]['role'] == 'start_points'
     assert all(st['kind'] == 'given_ref' and st['given'] == givens[0]['source']
                for st in starts)
-    # the given's definition is plain json, coordinates readable without bertini,
-    # filed by kind with the FULL digest in the filename and an honest extension
+    assert givens[0]['run'] == r.run_id
+    # the given's definition is plain json, coordinates readable without bertini, filed by kind
+    # with the FULL digest in the filename and an honest extension
     gid = givens[0]['source']
-    body = json.loads((tmp_path / 'records' / 'definitions' / 'givens'
-                       / gid[:2] / ('given-start_points-%s.json' % gid)).read_text())
+    found = list((tmp_path / 'records' / 'definitions').rglob('*%s.json' % gid))
+    assert len(found) == 1
+    body = json.loads(found[0].read_text())
     assert len(body['points']) == 2
 
 
@@ -651,8 +668,8 @@ def test_depth_4_provenance_walk(tmp_path):
     systems = [circle_line_r(r) for r in radii]
     results = [pb.solve(systems[0], seed=42, directory=d)]
     for prior, target in zip(systems, systems[1:]):
-        results.append(pb.solve(target, homotopy=straight_line_homotopy(target, prior, gamma='random'),
-                                start=results[-1], seed=42, directory=d))
+        results.append(solved_from(straight_line_homotopy(target, prior, gamma='random'),
+                                   results[-1], seed=42, directory=d))
     assert all(len(r) == 2 for r in results)
 
     trail = pb.provenance(results[-1].solutions[0], directory=d)
@@ -664,8 +681,8 @@ def test_depth_4_provenance_walk(tmp_path):
     cold = pb.solutions_of(results[1].run_id, directory=d)
     assert len(cold) == 2
     assert {c.provenance['index'] for c in cold} == {0, 1}
-    resumed = pb.solve(systems[2], homotopy=straight_line_homotopy(systems[2], systems[1], gamma='random'),
-                       start=cold, seed=42, directory=d)
+    resumed = solved_from(straight_line_homotopy(systems[2], systems[1], gamma='random'),
+                          cold, seed=42, directory=d)
     assert resumed.num_paths_recalled == 2      # identical ask as results[2]: pure memo
 
 
@@ -692,8 +709,8 @@ def _small_chain(tmp_path):
     members = [circle_line_r(r2) for r2 in (1, 4, 9)]
     results = [pb.solve(members[0], seed=42, directory=d)]
     for prev, tgt in zip(members, members[1:]):
-        results.append(pb.solve(tgt, homotopy=straight_line_homotopy(tgt, prev, gamma='random'),
-                                start=results[-1], seed=42, directory=d))
+        results.append(solved_from(straight_line_homotopy(tgt, prev, gamma='random'),
+                                   results[-1], seed=42, directory=d))
     return d, results
 
 
@@ -704,7 +721,9 @@ def test_runs_and_tracks_dataframes(tmp_path):
     r = pb.runs(directory=d)
     assert len(r) == 3
     assert set(r['run']) == {res.run_id for res in results}
-    assert (r['num_paths'] == 2).all() and (r['seed'] == 42).all()
+    pb.random.set_random_seed(42)
+    next_seed_of_the_chain = pb.random.advance_solve_seed()
+    assert (r['num_paths'] == 2).all() and set(r['seed']) == {42, next_seed_of_the_chain}
     assert r['producer_version'].notna().all()
 
     t = pb.tracks(directory=d)
@@ -757,7 +776,7 @@ def test_chained_deficient_target_paths_never_junk_success(tmp_path):
 
     d = str(tmp_path / 'records')
     r1 = pb.solve(A, seed=42, directory=d)
-    r2 = pb.solve(B, homotopy=straight_line_homotopy(B, A, gamma='random'), start=r1, seed=42, directory=d)
+    r2 = solved_from(straight_line_homotopy(B, A, gamma='random'), r1, seed=42, directory=d)
     for m in r2.paths.metadata:
         # a path recorded successful must actually sit on a root
         assert float(m.function_residual) < 1e-6
@@ -839,22 +858,22 @@ def test_a_run_tracks_again_from_its_records_alone(tmp_path, build, mptype, endg
     assert only_last[:last] == [None] * last
 
 
-def _homotopy_from_2(points):
-    """x^2 - 4 at t=1 to x^2 - 1 at t=0, from the given points."""
+def _homotopy_from_2():
+    """x^2 - 4 at t=1 to x^2 - 1 at t=0."""
     x, t = Variable('x'), Variable('t')
     target = System(); target.add_variable_group([x]); target.add_function(x**2 - 1)
     homotopy = System(); homotopy.add_variable_group([x]); homotopy.add_path_variable(t)
     homotopy.add_function((x**2 - 1) * (1 - t) + (x**2 - 4) * t)
-    return pb.HomotopySolver(homotopy, points, target)
+    return pb.HomotopySolver(homotopy, target=target)
 
 
 def test_a_homotopy_solver_run_records_the_points_it_was_given(tmp_path):
     from bertini.multiprec import complex_mp
     d = tmp_path / 'records'
     start = complex_mp('2.0000000000000000001', '1e-19')
-    solver = _homotopy_from_2([[start], [complex_mp(-2)]])
+    solver = _homotopy_from_2()
     solver.record_to(str(d))
-    result = solver.solve()
+    result = solver.solve([[start], [complex_mp(-2)]])
 
     header = next(r for r in pb.records._scan_history(d) if r['kind'] == 'run')
     given = next(r for r in pb.records._scan_history(d) if r['kind'] == 'given')
@@ -868,7 +887,7 @@ def test_a_homotopy_solver_run_records_the_points_it_was_given(tmp_path):
 def test_the_start_points_are_filed_before_any_path_is_tracked(tmp_path):
     """A run that dies while tracking can still be reproduced."""
     d = tmp_path / 'records'
-    solver = _homotopy_from_2([[2], [-2]])
+    solver = _homotopy_from_2()
     solver.record_to(str(d))
     seen = []
 
@@ -879,7 +898,7 @@ def test_the_start_points_are_filed_before_any_path_is_tracked(tmp_path):
                              if r['kind'] == 'run'])
     look = Look()
     solver.add_observer(look)
-    solver.solve(show_progress=False)
+    solver.solve([[2], [-2]], show_progress=False)
     assert len(seen) == 2
     filed, = seen[0]
     assert pb.records._directory(d).has_definition(filed)

@@ -29,8 +29,8 @@ def move_one_slice(gamma):
     start_points = [np.array([bertini.multiprec.complex_mp('1'),  bertini.multiprec.complex_mp('0')]),
                     np.array([bertini.multiprec.complex_mp('-1'), bertini.multiprec.complex_mp('0')])]
 
-    solver = bertini.HomotopySolver(b, start_points)   # b.target is the t=0 system, assembled for us
-    result = solver.solve()
+    solver = bertini.HomotopySolver(b)   # b.target is the t=0 system, assembled for us
+    result = solver.solve(start_points)
     roots = sorted((round(complex(s[0]).real, 4), round(complex(s[1]).real, 4))
                    for s in result.solutions)
 
@@ -56,8 +56,8 @@ def static_and_moving_slice(gamma):
     start_points = [np.array([bertini.multiprec.complex_mp(str(a)), bertini.multiprec.complex_mp('0'),
                               bertini.multiprec.complex_mp('0')]) for a in (1, -1)]
 
-    solver = bertini.HomotopySolver(b, start_points)
-    result = solver.solve()
+    solver = bertini.HomotopySolver(b)
+    result = solver.solve(start_points)
     roots = sorted((round(complex(s[0]).real, 4), round(complex(s[1]).real, 4), round(complex(s[2]).real, 4))
                    for s in result.solutions)
     r = round(1 / np.sqrt(2), 4)
@@ -100,8 +100,8 @@ def deform_product_into_polynomial(gamma):
     start_points = [np.array([bertini.multiprec.complex_mp(str(a)), bertini.multiprec.complex_mp('0.5')])
                     for a in (1, -1)]
 
-    solver = bertini.HomotopySolver(b, start_points)
-    result = solver.solve()
+    solver = bertini.HomotopySolver(b)
+    result = solver.solve(start_points)
     roots = sorted((round(complex(s[0]).real, 4), round(complex(s[1]).real, 4))
                    for s in result.solutions)
     s3 = round(np.sqrt(3) / 2, 4)

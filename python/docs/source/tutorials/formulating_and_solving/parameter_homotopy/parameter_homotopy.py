@@ -41,8 +41,8 @@ def sweep(generic, start_points):
     for s in np.linspace(-2, 2, 20, dtype=bertini.real_mp):                               # lines y = 0, -1/2, 1/2
         target = sys_instance(s)
         H = nag_algorithm.straight_line_homotopy(target, generic, gamma=1)
-        solver = bertini.HomotopySolver(H, start_points, target)
-        result = solver.solve()
+        solver = bertini.HomotopySolver(H)
+        result = solver.solve(start_points)
         for p in result.solutions:
             xv, yv = complex(p[0]), complex(p[1])
             assert abs(xv*xv + yv*yv - 1) < 1e-8       # on the circle

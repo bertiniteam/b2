@@ -75,10 +75,10 @@ def zeros_of_sine(multiples):
 def track(right_hand_side, multiples, mptype='multiple'):
     """Track the chosen start points, collecting every path.  Returns (result, each path's steps)."""
     homotopy, target = sine_homotopy(right_hand_side)
-    solver = bertini.HomotopySolver(homotopy, zeros_of_sine(multiples), target, mptype=mptype)
+    solver = bertini.HomotopySolver(homotopy, target=target, mptype=mptype)
 
     solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
-    result = solver.solve()
+    result = solver.solve(zeros_of_sine(multiples))
     return result, [path.observers.steps for path in result.paths]
 
 

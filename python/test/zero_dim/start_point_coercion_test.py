@@ -36,8 +36,8 @@ def _quadratic_homotopy():
 
 def _solved_roots(start_points):
     hom, target = _quadratic_homotopy()
-    solver = na.HomotopySolver(hom, start_points, target)
-    result = solver.solve()
+    solver = na.HomotopySolver(hom, target=target)
+    result = solver.solve(start_points)
     return sorted(round(complex(s[0]).real, 6) for s in result.paths.endpoints)
 
 

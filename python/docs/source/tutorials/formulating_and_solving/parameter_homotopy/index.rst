@@ -34,9 +34,8 @@ value you actually care about -- as many times as you like, each move tracking j
 you already have.
 
 The tools are :func:`bertini.nag_algorithm.straight_line_homotopy` (builds the homotopy)
-and :func:`bertini.HomotopySolver` (runs the full zero-dim pipeline -- pre-endgame
-tracking, the midpath check, the endgame, post-processing -- from a homotopy you constructed and
-a list of start points you already have).
+and :func:`bertini.HomotopySolver` (makes a solver for a homotopy you constructed, whose ``solve`` runs the full zero-dim pipeline -- pre-endgame
+tracking, the midpath check, the endgame, post-processing -- from a list of start points you already have).
 
 A family of systems
 ===================
@@ -87,8 +86,8 @@ and track the start points through it:
 
     target = sys_instance(0)                                 # the line y = 0
     H = nag_algorithm.straight_line_homotopy(target, generic, gamma=1)
-    solver = bertini.HomotopySolver(H, start_points, target)
-    result = solver.solve()
+    solver = bertini.HomotopySolver(H)
+    result = solver.solve(start_points)
     # result.solutions are now (+/- 1, 0)
 
 ``straight_line_homotopy(target, generic, gamma=1)`` is just :math:`(1-t)\,\text{target} +
@@ -108,8 +107,8 @@ solving an expensive ab initio system from scratch again:
     for s in np.linspace(-2, 2, 20, dtype=bertini.real_mp):                               # lines y = 0, -1/2, 1/2
         target = sys_instance(s)
         H = nag_algorithm.straight_line_homotopy(target, generic, gamma=1)
-        solver = bertini.HomotopySolver(H, start_points, target)
-        result = solver.solve()
+        solver = bertini.HomotopySolver(H)
+        result = solver.solve(start_points)
         for p in result.solutions:
             xv, yv = complex(p[0]), complex(p[1])
             assert abs(xv*xv + yv*yv - 1) < 1e-8       # on the circle

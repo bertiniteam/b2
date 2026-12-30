@@ -94,8 +94,17 @@ The `.symbol` / `.root` / `.operator` sub-levels are gone — everything is dire
 | `bertini.nag_algorithm.StartSystemType` | `bertini.StartSystemType` |
 | (enums generally) | at the root: `SuccessCode`, `Predictor`, `MonomialOrder`, `StartSystemType` |
 
-The homotopy helpers (`parameter_sweep`, `moving_homotopy`, `straight_line_homotopy`) and the
+The homotopy helpers (`moving_homotopy`, `straight_line_homotopy`) and the
 `*Config` structs stay in `nag_algorithm` / `tracking` / `endgame`.
+
+### Homotopy entry points removed
+| old | new |
+|---|---|
+| `HomotopySolver(homotopy, start_points, target, ...)` | `HomotopySolver(homotopy, target=target, ...)`, then `solver.solve(start_points)` |
+| `bertini.nag_algorithm.user_homotopy(...)` | removed: `HomotopySolver(homotopy, target=target).solve(start_points)` |
+| `bertini.solve(system, homotopy=H, start=S, ...)` | removed: `HomotopySolver(H, target=system).solve(S)`, with `solver.record_to(directory)` if it records |
+| `bertini.nag_algorithm.parameter_sweep(...)` | removed: `HomotopySolver(bertini.parameter_homotopy(family, gamma='none'))`, then `solver.solve(generic, target_parameters={s: value})` for each value |
+| bare settings keywords to `solve` (`final_tolerance=...`) | `solver.solve(..., settings={'endgame': {'final_tolerance': '1e-13'}})`; `newton_before_endgame` and `newton_during_endgame` are in `'tolerances'`; settings that stay go to the solver's constructor or `solver.set(...)` |
 
 ### `linalg` dissolved → `System` methods + top-level helpers
 | old | new |

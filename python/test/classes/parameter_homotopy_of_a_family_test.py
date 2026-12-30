@@ -301,8 +301,8 @@ def test_the_points_on_one_line_are_moved_to_another_line(gamma):
                 else homotopy.specialize(gamma=bertini.multiprec.complex_mp('0.6', '0.8'), **start_and_target))
     target_member = family.specialize({line: second_line})
 
-    solver = nag_algorithm.HomotopySolver(one_path.system, on_the_first, target_member)
-    result = solver.solve()
+    solver = nag_algorithm.HomotopySolver(one_path.system, target=target_member)
+    result = solver.solve(on_the_first)
     moved = result.paths.endpoints
     assert len(moved) == 2
     for point in moved:

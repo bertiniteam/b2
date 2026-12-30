@@ -28,15 +28,16 @@ are carried forward, so those lineages simply end.  The complete script is
 How to chain
 =================================
 
-The root of a chain is an ordinary solve.  Every further link passes the homotopy you
-built and where its paths start:
+The root of a chain is an ordinary solve.  Every further link is a solver made from the
+homotopy you built, given where its paths start:
 
 .. code-block:: python
 
-   results.append(pb.solve(target, homotopy=straight_line_homotopy(target, previous, gamma='random'),
-                           start=results[-1], seed=42))
+   solver = pb.HomotopySolver(straight_line_homotopy(target, previous, gamma='random'))
+   results.append(solver.solve(results[-1]))
 
-``start=`` accepts a prior :class:`~bertini.ZeroDimResult` (or its solutions) —
+The seed is set once, with ``pb.random.set_random_seed(42)``, before the solves, and each solve
+takes the next seed of the session's chain.  ``solve`` accepts a prior :class:`~bertini.ZeroDimResult` (or its solutions) —
 those points carry provenance, so the new run's records link back to them with
 ``point_ref`` references.  Raw arrays work too: they are archived as a **given**, and
 provenance bottoms out at the data you supplied.  To chain from a run recorded in
@@ -78,11 +79,11 @@ of them go to infinity (converging to an infinite endpoint, or truncated as
 ``diverged`` — either way an answer, and shown coloured by that verdict).  They have
 no outgoing edges — an infinite or diverged point is an endpoint of knowledge, not a
 start for more tracking — and only the two finite lineages are carried forward, run
-after run, to the final member.  ``solve(start=...)`` does that filtering for you: it chains a result's
+after run, to the final member.  ``solver.solve(result)`` does that filtering for you: it chains a result's
 *finite solutions*.  The same discipline applies to points you would rather not
 continue for other reasons (a singular endpoint, say, spotted by its
 ``cycle_number``/condition number in :func:`bertini.tracks` or ``is_singular`` on a
-solution): what you pass as ``start=`` is what gets carried, and the graph
+solution): what you pass to ``solve`` is what gets carried, and the graph
 records exactly what you chose.
 
 Large solves are visualizable, with settings to help the plot

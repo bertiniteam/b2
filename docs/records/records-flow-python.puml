@@ -25,8 +25,8 @@ Solver -> Dir : run header + definitions\n+ one track record per path
 PB -> Dir : auto-declare "solutions [run ...]"
 PB --> User : SolveResult\n(Solutions carry provenance {run, index})
 
-User -> PB : r2 = solve(B, homotopy=H, start=r1)
-note right of PB
+User -> Solver : solver = HomotopySolver(H)\nr2 = solver.solve(r1)
+note right of Solver
   a CHAIN: track records carry
   {'kind':'point_ref','run','index'}
   back into r1 -- walkable to the
@@ -35,7 +35,7 @@ note right of PB
   bottoms out honestly at your data).
   Start identity JOINS THE ASK.
 end note
-PB -> Solver : + set_recorded_start_provenance(refs)
+Solver -> Solver : set_recorded_start_provenance(refs)
 Solver -> Dir : run + tracks (start = point_ref)
 
 User -> PB : annotate(sol, 'projection', 1.5)\nsave('my favorites', r2)

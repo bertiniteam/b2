@@ -306,7 +306,7 @@ def _a_homotopy_solver():
     homotopy.add_variable_group([x])
     homotopy.add_path_variable(t)
     homotopy.add_function((x ** 2 - 1) * (1 - t) + (x ** 2 - 4) * t)
-    return HomotopySolver(homotopy, [[2], [-2]], target)
+    return HomotopySolver(homotopy, target=target)
 
 
 def test_a_homotopy_solver_has_a_partial_result_too():
@@ -314,7 +314,7 @@ def test_a_homotopy_solver_has_a_partial_result_too():
     assert solver.partial_result is None
     solver.add_observer(_Raises(KeyError('from the observer'), path=1))
     with pytest.raises(KeyError):
-        solver.solve(show_progress=False)
+        solver.solve([[2], [-2]], show_progress=False)
     assert isinstance(solver.partial_result, pb.ZeroDimResult)
     assert solver.partial_result.num_paths == 2
 

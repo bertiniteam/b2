@@ -130,8 +130,8 @@ Fixed multiple precision tracking
 
 .. testcode::
 
-    solver = bertini.HomotopySolver(H, start_points, target, mptype='multiple')
-    result = solver.solve()
+    solver = bertini.HomotopySolver(H, target=target, mptype='multiple')
+    result = solver.solve(start_points)
 
     ends = sorted(round(complex(s[0]).real, 9) for s in result.solutions)
     print(ends)
@@ -165,7 +165,7 @@ Bertini declines:
 .. testcode::
 
     try:
-        bertini.HomotopySolver(H, start_points, target, mptype='adaptive')
+        bertini.HomotopySolver(H, target=target, mptype='adaptive')
     except ValueError as refused:
         print(str(refused).split('.')[0])
 
@@ -191,9 +191,9 @@ them:
     config.function_eval_error_bound = 4
     config.linear_solve_error_bound = 1
 
-    adaptive = bertini.HomotopySolver(H, start_points, target,
+    adaptive = bertini.HomotopySolver(H, target=target,
                                       mptype='adaptive', amp_config=config)
-    result_with_bounds = adaptive.solve()
+    result_with_bounds = adaptive.solve(start_points)
     print(len(result_with_bounds.solutions))
 
 .. testoutput::
@@ -220,8 +220,8 @@ theory is usually stated for polynomials.  But check this out:
     H = bertini.nag_algorithm.straight_line_homotopy(target, start, gamma=gamma, projectivize=False).homotopy
     start_pts = [np.array([bertini.multiprec.complex_mp(pi * k)]) for k in (0, 1)]
 
-    solver = bertini.HomotopySolver(H, start_pts, target, mptype='multiple')
-    result = solver.solve()
+    solver = bertini.HomotopySolver(H, target=target, mptype='multiple')
+    result = solver.solve(start_pts)
 
     print([m.cycle_number for m in result.paths.metadata])
     print([round(complex(s[0]).real, 6) for s in result.paths.endpoints])

@@ -126,14 +126,14 @@ blend block instead:
     gamma = bertini.to_symbolic(multiprec.complex_mp('0.6', '0.8'))   # exact, off the real axis
     H = nag_algorithm.straight_line_homotopy(target, start, gamma=gamma)
 
-    solver = bertini.HomotopySolver(H, start_points, target)
-    result = solver.solve()
+    solver = bertini.HomotopySolver(H)
+    result = solver.solve(start_points)
     solutions = result.solutions
 
 At :math:`t=1` the homotopy is :math:`\gamma\,\text{start}`, so our four points are its roots; at
-:math:`t=0` it is the target.  :func:`~bertini.HomotopySolver` runs the full zero-dim
+:math:`t=0` it is the target.  :func:`~bertini.HomotopySolver` makes a solver for the homotopy, and its ``solve`` runs the full zero-dim
 pipeline -- pre-endgame tracking, the midpath check, the endgame, post-processing -- on the
-homotopy and start points you supplied, rather than ones it generated.
+start points you give it, rather than ones it generated.
 
 Choosing :math:`\gamma` off the real axis makes the straight-line path miss the (measure-zero)
 singular locus where solutions collide.  We pin it to the exact value :math:`0.6 + 0.8i` so the

@@ -141,7 +141,7 @@ Chains: provenance all the way back
 -----------------------------------
 
 A *chained* solve continues a previous result's solutions through a homotopy you
-build — and the records follow every hop.  Chain with ``homotopy=`` and ``start=``:
+build — and the records follow every hop.  Chain by making a solver from the homotopy and giving its ``solve`` the result:
 
 .. testcode::
 
@@ -153,7 +153,10 @@ build — and the records follow every hop.  Chain with ``homotopy=`` and ``star
    bigger.add_function(x - y)
 
    H = straight_line_homotopy(bigger, s, gamma='random')            # from the circle we already solved
-   larger_circle = pb.solve(bigger, homotopy=H, start=circle, seed=42, directory=where)
+   solver = pb.HomotopySolver(H)
+   solver.record_to(where)
+   pb.random.set_random_seed(42)
+   larger_circle = solver.solve(circle)
    print(len(larger_circle))
 
 .. testoutput::

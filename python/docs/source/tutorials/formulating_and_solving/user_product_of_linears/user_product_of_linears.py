@@ -51,8 +51,8 @@ def solve_homotopy(target, start, start_points):
     gamma = bertini.to_symbolic(multiprec.complex_mp('0.6', '0.8'))   # exact, off the real axis
     H = nag_algorithm.straight_line_homotopy(target, start, gamma=gamma)
 
-    solver = bertini.HomotopySolver(H, start_points, target)
-    result = solver.solve()
+    solver = bertini.HomotopySolver(H)
+    result = solver.solve(start_points)
     solutions = result.solutions
     return result, solutions
 

@@ -5,7 +5,7 @@ the start system as an explicit product of linear forms with exact coefficients.
 c.[x;1] = 0 is a hyperplane, so the start solutions are exact intersections of one hyperplane
 per function -- writable by hand.  We blend that start system into a homotopy
 (nag_algorithm.straight_line_homotopy) and track its start points to the target's roots
-(nag_algorithm.user_homotopy), exercising the first-class C++ ProductsOfLinearsBlock through the
+(nag_algorithm.HomotopySolver), exercising the first-class C++ ProductsOfLinearsBlock through the
 whole zero-dim pipeline.
 """
 
@@ -67,8 +67,8 @@ _GAMMA = mp.complex_mp('0.6', '0.8')
 def test_user_authored_product_of_linears_solves_to_known_roots():
     T, S = _target(), _start()
     b = nag_algorithm.straight_line_homotopy(T, S, gamma=pb.to_symbolic(_GAMMA))
-    solver = nag_algorithm.user_homotopy(b, _start_points())
-    result = solver.solve()
+    solver = nag_algorithm.HomotopySolver(b)
+    result = solver.solve(_start_points())
     sols = result.paths.endpoints
 
     assert len(sols) == 4                                   # guard against an empty/short result
@@ -84,8 +84,8 @@ def test_user_authored_product_of_linears_solves_to_known_roots():
 def test_metadata_splits_real_and_complex():
     T, S = _target(), _start()
     b = nag_algorithm.straight_line_homotopy(T, S, gamma=pb.to_symbolic(_GAMMA))
-    solver = nag_algorithm.user_homotopy(b, _start_points())
-    result = solver.solve()
+    solver = nag_algorithm.HomotopySolver(b)
+    result = solver.solve(_start_points())
 
     md = result.paths.metadata
     assert len(md) == 4
@@ -148,8 +148,8 @@ def test_multi_affine_group_products_of_linears_solves():
     with pytest.raises(ValueError, match="cannot be projectivized.*Pass projectivize=False"):
         nag_algorithm.straight_line_homotopy(T, S, gamma=pb.to_symbolic(_GAMMA))
     b = nag_algorithm.straight_line_homotopy(T, S, gamma=pb.to_symbolic(_GAMMA), projectivize=False)
-    solver = nag_algorithm.user_homotopy(b, start_points)
-    result = solver.solve()
+    solver = nag_algorithm.HomotopySolver(b)
+    result = solver.solve(start_points)
     sols = result.paths.endpoints
 
     assert len(sols) == 4

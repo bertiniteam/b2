@@ -94,8 +94,9 @@ The zero-dimensional solve and the homotopy building blocks.
     Solve a square system for its isolated solutions; ``.solve()`` returns a ``ZeroDimResult``, whose
     ``.solutions`` are the distinct finite solutions and whose ``.paths`` are every path.  The big
     everyday entry point.
-``HomotopySolver``
-    Track a user-supplied homotopy.
+``HomotopySolver(homotopy, target=...)``
+    A solver for one homotopy, made once; each ``solver.solve(start_points)`` tracks a path from every
+    start point.  A family's ``parameter_homotopy`` takes the values at each solve's target.
 ``solver.observe_paths(ObserverType, name='steps')`` / ``result.paths[i]``
     Ask for an observer on each path, and read it afterwards at ``result.paths[i].observers.steps``,
     beside the path's ``.solution`` and ``.metadata``.  The same in a serial, a threaded and an MPI
@@ -104,8 +105,8 @@ The zero-dimensional solve and the homotopy building blocks.
 ``Slice`` / ``Slice.from_coefficients(coeffs, vars)``
     A linear slice (the linear part of a witness set); build one from an exact coefficient matrix.
 ``StartSystemType``
-    Which start system to use (e.g. total degree).  The homotopy helpers
-    (``parameter_sweep``, ``straight_line_homotopy``) stay in :mod:`bertini.nag_algorithm`.
+    Which start system to use (e.g. total degree).  The homotopy helper
+    ``straight_line_homotopy`` is in :mod:`bertini.nag_algorithm`.
 
 See :doc:`/tutorials/formulating_and_solving/zerodim_solver/index`, :doc:`/tutorials/formulating_and_solving/all_solutions/index`, and
 :doc:`/tutorials/formulating_and_solving/parameter_homotopy/index`.

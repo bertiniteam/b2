@@ -31,8 +31,8 @@ def _solve(fixed, start_moving, end_moving, start_points, nvars):
     # a homogenizing coordinate to every count below without changing what is under test
     b = na.straight_line_homotopy(end_moving, start_moving, fixed=fixed,
                                   gamma=pb.to_symbolic(GAMMA), projectivize=False)
-    solver = na.user_homotopy(b.homotopy, start_points, b.target)
-    result = solver.solve()
+    solver = na.HomotopySolver(b.homotopy, target=b.target)
+    result = solver.solve(start_points)
     return b.homotopy, _roots(result.paths.endpoints, nvars)
 
 
@@ -119,8 +119,8 @@ def test_the_builder_projectivizes_by_default():
     # and it still solves, to the same roots as the affine spelling -- the builder hands back the
     # end systems so nothing is concatenated by hand, and the solver lifts the affine start points
     sp = [np.array([C('1'), C('0')]), np.array([C('-1'), C('0')])]
-    solver = na.user_homotopy(b.homotopy, sp, b.target)
-    result = solver.solve()
+    solver = na.HomotopySolver(b.homotopy, target=b.target)
+    result = solver.solve(sp)
     r = round(1 / np.sqrt(2), 4)
     assert _roots(result.solutions, 2) == sorted([(r, r), (-r, -r)])
 
@@ -184,8 +184,8 @@ def test_rows_may_be_given_as_lists_of_functions():
     assert b.fixed is not None
 
     sp = [np.array([C('1'), C('0')]), np.array([C('-1'), C('0')])]
-    solver = na.user_homotopy(b.homotopy, sp, b.target)
-    result = solver.solve()
+    solver = na.HomotopySolver(b.homotopy, target=b.target)
+    result = solver.solve(sp)
     r = round(1 / np.sqrt(2), 4)
     assert _roots(result.solutions, 2) == sorted([(r, r), (-r, -r)])
 
@@ -205,8 +205,8 @@ def test_the_start_system_is_what_you_solve_for_start_points():
 
     pts = na.ZeroDimSolver(b.start).solve().solutions          # circle meets y = 0
     assert len(pts) == 2
-    solver = na.user_homotopy(b.homotopy, pts, b.target)
-    result = solver.solve()
+    solver = na.HomotopySolver(b.homotopy, target=b.target)
+    result = solver.solve(pts)
     r = round(1 / np.sqrt(2), 4)
     assert _roots(result.solutions, 2) == sorted([(r, r), (-r, -r)])
 

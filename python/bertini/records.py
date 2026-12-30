@@ -994,11 +994,15 @@ def _record_where_the_paths_start(solver, entries, points):
     """
     import hashlib
     where = solver.records_path() or _where(None)
-    if where is None:
-        solver.set_recorded_start_provenance('[]', '')
-        return
     pending_givens = []
     refs = [_point_reference(point, k, pending_givens) for k, point in enumerate(entries)]
+    if where is None or len(pending_givens) == len(entries):
+        # Nothing recorded, or nothing to chain to: points that are all given bare are filed by
+        # the solver itself, as a given of its run, which the run's header cites.
+        solver.set_recorded_start_provenance('[]', '')
+        if where is not None and solver.records_path() is None:
+            solver.record_to(where)
+        return
     pending_givens = [(position, points[position]) for position, _ in pending_givens]
     if pending_givens:
         given_id = _archive_given_points(pending_givens, _directory(where))

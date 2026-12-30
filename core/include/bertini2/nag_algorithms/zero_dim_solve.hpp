@@ -1984,16 +1984,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             };
 
             /**
-            \brief Solve on a group of processes, from the start points of \p start.
-
-            See Solve(start) for the solve, and SolveOnGroupFromTheStartSystem for what the
-            processes do.  Every rank calls this; the manager's start points are the ones tracked.
-
-            \param group The processes that run this solve.
-            \param start Where the paths start; it must outlive this call.
-            \return The result on the manager; an empty one on a worker.
-            */
-            /**
             \brief Solve on a group of processes from the points of \p start: Solve(start set) on a group.
             \param group The processes that run this solve.
             \param start On the manager, the points and where each came from; every rank's must have the
@@ -2013,6 +2003,16 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 return SolveOnGroupFromTheStartSystem(group);
             }
 
+            /**
+            \brief Solve on a group of processes, from the start points of \p start.
+
+            See Solve(start) for the solve, and SolveOnGroupFromTheStartSystem for what the
+            processes do.  Every rank calls this; the manager's start points are the ones tracked.
+
+            \param group The processes that run this solve.
+            \param start Where the paths start; it must outlive this call.
+            \return The result on the manager; an empty one on a worker.
+            */
             ZeroDimResult<BaseComplexT> RunParallel(parallel::ProcessGroup& group, StartSystemBaseT const& start)
             {
                 RequireAHomotopyGivenAsASystem("RunParallel(group, start)");

@@ -51,7 +51,7 @@ def _one_target_value_overflows(num_threads):
     target.add_variable_group(pb.VariableGroup([x]))
     target.add_function(roots * (x + 6) + pb.exp(pb.exp(pb.exp(pb.exp(x)))))
     starts = [np.array([pb.complex_mp(v)]) for v in ('-5', '5', '-7')]
-    return _with_threads(HomotopySolver(homotopy, starts, target, mptype='multiple'), num_threads)
+    return _with_threads(HomotopySolver(homotopy, target=target, mptype='multiple'), num_threads), starts
 
 
 class _Raises(pb.nag_algorithm.observers.CustomObserver):
@@ -68,8 +68,8 @@ class _Raises(pb.nag_algorithm.observers.CustomObserver):
 
 @pytest.mark.parametrize('num_threads', THREADS)
 def test_a_numerical_error_fails_its_path_and_the_solve_goes_on(num_threads):
-    solver = _one_target_value_overflows(num_threads)
-    result = solver.solve(show_progress=False)
+    solver, starts = _one_target_value_overflows(num_threads)
+    result = solver.solve(starts, show_progress=False)
 
     assert [m.endgame_success_code for m in result.paths.metadata] \
         == [Code.Success, Code.NumericalError, Code.Success]
@@ -89,12 +89,14 @@ def test_a_numerical_error_fails_its_path_and_the_solve_goes_on(num_threads):
 
 
 def test_a_numerical_error_is_recorded_and_recalled(tmp_path):
-    first = _one_target_value_overflows(1)
+    first, starts = _one_target_value_overflows(1)
     first.record_to(str(tmp_path / 'records'))
-    first_result = first.solve(show_progress=False)
-    again = _one_target_value_overflows(1)
+    pb.random.set_random_seed(1)
+    first_result = first.solve(starts, show_progress=False)
+    again, starts = _one_target_value_overflows(1)
     again.record_to(str(tmp_path / 'records'))
-    again_result = again.solve(show_progress=False)
+    pb.random.set_random_seed(1)
+    again_result = again.solve(starts, show_progress=False)
 
     assert again_result.num_paths_recalled == 3
     message = list(again_result.paths.metadata)[1].error_message

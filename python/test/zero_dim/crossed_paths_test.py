@@ -79,7 +79,7 @@ def _solve(resolve_attempts, predictor=pb.Predictor.Euler, step=COARSE_STEP, tol
            directory=None):
     """Track the planted cubic and return (report, sorted distinct real roots)."""
     H, target, start_points = cubic_crossing_homotopy()
-    solver = pb.nag_algorithm.user_homotopy(H, start_points, target, mptype='double')
+    solver = pb.nag_algorithm.HomotopySolver(H, target=target, mptype='double')
     if directory is not None:
         solver.record_to(directory)
 
@@ -96,7 +96,8 @@ def _solve(resolve_attempts, predictor=pb.Predictor.Euler, step=COARSE_STEP, tol
     zd.max_num_crossed_path_resolve_attempts = resolve_attempts
     solver.set_config(zd)
 
-    result = solver.solve()
+    pb.random.set_random_seed(1)
+    result = solver.solve(start_points)
 
     report = result.midpath_check
     roots = sorted({round(complex(v[0]).real, 3)
