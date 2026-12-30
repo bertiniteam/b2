@@ -1062,6 +1062,7 @@ namespace bertini{
             eigenpy::registerCast<real_mp,T>(true);
 
             eigenpy::registerUfunct_without_comparitors<T>();
+            eigenpy::RegisterComplexParts<T, real_mp>(); // ndarray .real / .imag (#307, ADR-0122)
 
             IMPLICITLY_CONVERTIBLE(int,T);
             IMPLICITLY_CONVERTIBLE(long,T);

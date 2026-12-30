@@ -1136,6 +1136,82 @@ namespace eigenpy
         registerGuardedUfunct<Scalar, false>();
     }
 
+
+    namespace internal
+    {
+        // numpy ArrayMethod loop for ndarray .real (Imag false) and .imag (Imag true): each
+        // complex entry's part, written into a fresh RealT slot.  Reads through value_or_zero and
+        // writes through slot_write, as every other loop on these dtypes does.
+        template <typename ComplexT, typename RealT, bool Imag>
+        int complex_part_loop(PyArrayMethod_Context * /*context*/, char *const data[],
+                              npy_intp const dimensions[], npy_intp const strides[],
+                              NpyAuxData * /*auxdata*/)
+        {
+            char *in = data[0], *out = data[1];
+            npy_intp const is = strides[0], os = strides[1], n = dimensions[0];
+            const ComplexT zero(0);
+            for (npy_intp k = 0; k < n; ++k)
+            {
+                ComplexT const& z = value_or_zero(*reinterpret_cast<ComplexT const*>(in), zero);
+                RealT& res = *reinterpret_cast<RealT*>(out);
+                if constexpr (Imag)
+                    slot_write(res, RealT(z.imag()));
+                else
+                    slot_write(res, RealT(z.real()));
+                in += is;
+                out += os;
+            }
+            return 0;
+        }
+
+        // the DType (numpy's class of the dtype) of a registered type
+        template <typename T>
+        PyArray_DTypeMeta* DTypeOf()
+        {
+            PyArray_Descr* descr = PyArray_DescrFromType(Register::getTypeCode<T>());
+            if (!descr)
+                boost::python::throw_error_already_set();
+            PyArray_DTypeMeta* dtype = reinterpret_cast<PyArray_DTypeMeta*>(Py_TYPE(descr));
+            Py_DECREF(descr); // the registered dtype outlives its descriptor reference
+            return dtype;
+        }
+    } // namespace internal
+
+
+    // Give an array of ComplexT numpy's .real and .imag, as arrays of RealT (#307, ADR-0122).
+    //
+    // numpy 2.5 lets a DType say what its real and imaginary parts are: loops registered under
+    // the names "real" and "imag" fill the DType's slots, and ndarray.real / .imag (and np.real,
+    // np.imag) call them.  Without them numpy took any dtype that is not one of its own complex
+    // types for a real one, and returned the array itself for .real and zeros for .imag.
+    //
+    // The parts are copies, not views: a view would alias the mpfr limbs inside each complex
+    // entry (ADR-0031).  So numpy returns them read-only, and `a.imag = ...` raises TypeError.
+    // NPY_METH_REQUIRES_PYAPI: eigenpy's dtypes say NPY_NEEDS_PYAPI, so every loop on them runs
+    // holding the GIL; this one does too.  Call after both types are registered.
+    template <typename ComplexT, typename RealT>
+    void RegisterComplexParts()
+    {
+        import_ufunc();
+
+        PyArray_DTypeMeta* dtypes[2] = {internal::DTypeOf<ComplexT>(), internal::DTypeOf<RealT>()};
+
+        PyType_Slot real_slots[] = {
+            {NPY_METH_strided_loop, reinterpret_cast<void*>(&internal::complex_part_loop<ComplexT, RealT, false>)},
+            {0, nullptr}};
+        PyType_Slot imag_slots[] = {
+            {NPY_METH_strided_loop, reinterpret_cast<void*>(&internal::complex_part_loop<ComplexT, RealT, true>)},
+            {0, nullptr}};
+
+        auto const flags = static_cast<NPY_ARRAYMETHOD_FLAGS>(NPY_METH_REQUIRES_PYAPI | NPY_METH_NO_FLOATINGPOINT_ERRORS);
+        PyArrayMethod_Spec real_spec{"bertini_real_part", 1, 1, NPY_NO_CASTING, flags, dtypes, real_slots};
+        PyArrayMethod_Spec imag_spec{"bertini_imag_part", 1, 1, NPY_NO_CASTING, flags, dtypes, imag_slots};
+
+        PyUFunc_LoopSlot loops[] = {{"real", &real_spec}, {"imag", &imag_spec}, {nullptr, nullptr}};
+        if (PyUFunc_AddLoopsFromSpecs(loops) < 0)
+            boost::python::throw_error_already_set();
+    }
+
 } // namespace eigenpy
 
 namespace bertini

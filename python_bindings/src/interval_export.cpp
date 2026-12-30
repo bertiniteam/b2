@@ -552,6 +552,7 @@ namespace bertini{
                 // no cast from a float or a complex: see the real type
 
                 RegisterIntervalUfuncs<T>();
+                eigenpy::RegisterComplexParts<T, real_iv_mp>(); // ndarray .real / .imag (#307, ADR-0122)
                 RegisterEigenConverters<T>();
             }
 
