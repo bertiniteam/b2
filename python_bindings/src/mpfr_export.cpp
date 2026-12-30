@@ -325,14 +325,14 @@ namespace bertini{
             def("norm_inf",
                 +[](PointRef<T> p) -> double { return bertini::InfinityNorm(p); },
                 (arg("p")),
-                ("The infinity norm of a " + kind + " point, max_i |p_i|, as a float (#670).  Multiprecision "
+                ("The infinity norm of a " + kind + " point, ``max_i |p_i|``, as a float (#670).  Multiprecision "
                  "entries are measured from their parts rounded to doubles, so nothing is allocated; the "
                  "result is accurate to a double.").c_str());
             def("relative_distance",
                 +[](PointRef<T> p, PointRef<T> q) -> double { return bertini::RelativeDistance(p, q); },
                 (arg("p"), arg("q")),
                 ("The distance between two " + kind + " points relative to their size, "
-                 "max_i |p_i - q_i| / max(1, norm_inf(p), norm_inf(q)), as a float (#670): absolute for points "
+                 "``max_i |p_i - q_i| / max(1, norm_inf(p), norm_inf(q))``, as a float (#670): absolute for points "
                  "of size up to 1, relative beyond, and symmetric in p and q.  It is the measure the "
                  "zero-dimensional solve groups its endpoints by.  A multiprecision difference is taken at the "
                  "higher of the two numbers' precisions, never the default.  Raises InvalidArgument for points "
@@ -342,7 +342,7 @@ namespace bertini{
                 (arg("p"), arg("q"), arg("tol")),
                 ("True if two " + kind + " points differ by more than tol relative to their size, "
                  "relative_distance(p, q) > tol; False if they are the same to within it (#304).  The "
-                 "tolerance is relative since #670; it was absolute, max_i |p_i - q_i| > tol.  Points of "
+                 "tolerance is relative since #670; it was absolute, ``max_i |p_i - q_i| > tol``.  Points of "
                  "different lengths are distinct.").c_str());
         }
 

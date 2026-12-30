@@ -1355,9 +1355,15 @@ jobs:
   # already built (no extra compile), and needs no Doxygen (the Sphinx site is self-contained; the
   # C++ reference is assembled separately only at deploy).  Skipped for the minimal reusable call
   # (build_docs.yml builds the docs itself at deploy time).
+  #
+  # It runs whatever the other wheel jobs did: it uses the x86_64 Linux 3.11 wheel alone, and with
+  # the default success() a cancelled or failed macOS wheel job skipped it without a word, which is
+  # how docstrings that broke the build went unseen through #683, its merge and #686 (#687).  It
+  # still waits for the whole matrix (needs cannot name one of its jobs); if the wheel it uses was
+  # not built, the download fails, and the job with it.
   docs_gate:
     name: Docs build (doctest + html -W)
-    if: ${{ inputs.minimal != true && needs.set_matrix.outputs.docs == 'true' }}
+    if: ${{ !cancelled() && inputs.minimal != true && needs.set_matrix.outputs.docs == 'true' }}
     needs: [set_matrix, build_macos_ubuntu_wheels]
     runs-on: ubuntu-26.04
     timeout-minutes: 20
