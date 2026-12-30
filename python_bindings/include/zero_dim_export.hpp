@@ -923,8 +923,8 @@ void ExportZeroDimSpecific(std::string const& class_name){
 // solve loop is re-implemented here -- this only registers the class + a constructor.
 
 // Build a start_system::User from a target system + a Python list of start-point vectors
-// (each element an complex_mp vector via eigenpy).  The returned User references `target`, and
-// RefToGiven references all three systems, so the friendly Python wrapper keeps them all alive.
+// (each element an complex_mp vector via eigenpy).  The User keeps a copy of `target`, which shares
+// its function-tree nodes, so the Python target is kept alive with it (#510).
 inline std::shared_ptr<start_system::User>
 MakeUserStartSystem(System const& target, boost::python::list const& start_points)
 {

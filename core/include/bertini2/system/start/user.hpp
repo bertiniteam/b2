@@ -63,7 +63,7 @@ namespace bertini
         class User : public StartSystem
         {
         public:
-            User() = delete; // deleted because requires a reference to a System to construct
+            User() = delete; // deleted: a User is made from the System its points are given for
             virtual ~User() = default;
 
             /**
@@ -117,7 +117,7 @@ namespace bertini
                 ar & boost::serialization::base_object<StartSystem>(*this);
             }
 
-            const bertini::System& user_system_;
+            bertini::System user_system_;   ///< The system the points are given for: a copy, which shares the expression graph and the compiled program, so that a User read from an archive owns what it was read with.
             std::tuple<SampCont<complex_dbl>, SampCont<complex_mp>> solns_;
             bool solns_in_dbl_;
         };
@@ -150,18 +150,15 @@ inline void load_construct_data(
     bool solns_in_dbl;
     ar >> solns_in_dbl;
 
+    // both containers are saved, the double one first, so both are read, in that order
+    bertini::SampCont<bertini::complex_dbl> solns_dbl;
+    bertini::SampCont<bertini::complex_mp> solns_mp;
+    ar >> solns_dbl;
+    ar >> solns_mp;
     if (solns_in_dbl)
-    {
-        bertini::SampCont<bertini::complex_dbl> solns;
-        ar >> solns;
-        ::new(t)bertini::start_system::User(sys, solns);
-    }
+        ::new(t)bertini::start_system::User(sys, solns_dbl);
     else
-    {
-        bertini::SampCont<bertini::complex_mp> solns;
-        ar >> solns;
-        ::new(t)bertini::start_system::User(sys, solns);
-    }
+        ::new(t)bertini::start_system::User(sys, solns_mp);
 }
 /// \endcond
 }}
