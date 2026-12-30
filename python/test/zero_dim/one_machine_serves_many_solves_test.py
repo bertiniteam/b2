@@ -134,6 +134,88 @@ def test_a_solve_takes_no_bare_settings():
         bertini.nag_algorithm.ZeroDimSolver(system).solve(final_tolerance=1e-13)
 
 
+@pytest.fixture
+def circle_meets_hyperbola():
+    """x^2 + y^2 - s and x*y - 1: four solutions for a generic s; and its solutions at s = 5/2."""
+    x, y, s = bertini.variables(['x', 'y', 's'])
+    family = (bertini.System().add_variable_group([x, y]).add_parameter(s)
+              .add_function(x**2 + y**2 - s).add_function(x*y - 1))
+    generic = bertini.solve(family.specialize({s: Fraction(5, 2)}), seed=3)
+    return family, s, generic
+
+
+def as_points(result):
+    return [np.asarray(point, dtype=complex) for point in result.solutions]
+
+
+def test_a_sweep_finds_what_a_solve_of_each_member_from_scratch_finds(circle_meets_hyperbola):
+    family, s, generic = circle_meets_hyperbola
+    solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='random'))
+    for value in (Fraction(3), Fraction(7, 2), Fraction(9)):
+        swept = as_points(solver.solve(generic, target_parameters={s: value}))
+        from_scratch = as_points(bertini.solve(family.specialize({s: value}), seed=11))
+        assert len(swept) == len(from_scratch) == 4
+        for point in from_scratch:
+            assert min(np.max(np.abs(point - other)) for other in swept) < 1e-9
+
+
+@pytest.mark.parametrize("num_threads", [2, 4, 8])
+def test_a_solve_is_the_same_bit_for_bit_on_any_number_of_threads(circle_meets_hyperbola, num_threads):
+    family, s, generic = circle_meets_hyperbola
+
+    def endpoints_on(threads):
+        bertini.random.set_random_seed(17)     # before the homotopy, whose patch is drawn when it is built
+        solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='random'))
+        result = solver.solve(generic, target_parameters={s: 9}, settings={'zero_dim': {'num_threads': threads}})
+        return [path.endpoint for path in result.paths]
+
+    on_one = endpoints_on(1)
+    for alone, together in zip(on_one, endpoints_on(num_threads)):
+        assert (np.asarray(alone) == np.asarray(together)).all()
+
+
+def test_a_recorded_sweep_run_again_is_recalled(circle_meets_hyperbola, tmp_path):
+    family, s, generic = circle_meets_hyperbola
+    directory = str(tmp_path / 'records')
+
+    def sweep():
+        bertini.random.set_random_seed(23)
+        solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='random'))
+        solver.record_to(directory)
+        return [solver.solve(generic, target_parameters={s: value}) for value in (3, 9)]
+
+    first = sweep()
+    again = sweep()
+    assert [result.run_id for result in again] == [result.run_id for result in first]
+    assert all(result.num_paths_recalled == 0 for result in first)
+    assert all(result.num_paths_recalled == result.num_paths for result in again)
+
+
+def test_a_recorded_parameter_homotopy_run_is_tracked_again_from_its_records(circle_meets_hyperbola, tmp_path):
+    family, s, generic = circle_meets_hyperbola
+    directory = str(tmp_path / 'records')
+    solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='random'))
+    solver.record_to(directory)
+    result = solver.solve(generic, target_parameters={s: 9})
+    again = bertini.records.retrack(result.run_id, directory=directory)
+    for computed, tracked_again in zip(result.paths, again.paths):
+        assert (np.asarray(computed.endpoint) == np.asarray(tracked_again.endpoint)).all()
+
+
+def test_a_chain_of_solves_is_walked_back_through_the_records(roots, tmp_path):
+    family, s, _ = roots
+    directory = str(tmp_path / 'records')
+    generic = bertini.solve(family.specialize({s: Fraction(4)}), seed=1, directory=directory)
+    solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='none'))
+    solver.record_to(directory)
+    here = solver.solve(generic, target_parameters={s: 9})
+    there = solver.solve(here, target_parameters={s: 16})
+    hops = bertini.provenance(there.solutions[0], directory=directory)
+    runs_walked = [hop['run'] for hop in hops if 'run' in hop]
+    assert runs_walked == [there.run_id, here.run_id, generic.run_id]
+    assert hops[-1]['kind'] == 'start_label'      # the start system bertini.solve built
+
+
 def test_each_solve_draws_a_random_gamma_from_the_next_seed_of_the_chain(roots):
     family, s, generic = roots
     solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='random'))

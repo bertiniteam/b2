@@ -204,6 +204,36 @@ def test_distributed_solve_is_bit_identical_to_serial():
             assert a == b, 'path {} differs between the serial and the distributed solve'.format(index)
 
 
+def _parameter_homotopy_solve_path_by_path(comm=None):
+    """A solve of a family's parameter homotopy, x^2 + y^2 - s and x*y - 1, from s = 5/2 to s = 9,
+    with a random gamma; every rank solves the generic member, and only the manager's is the start."""
+    from fractions import Fraction
+    x, y, s = pb.variables(['x', 'y', 's'])
+    family = (pb.System().add_variable_group([x, y]).add_parameter(s)
+              .add_function(x**2 + y**2 - s).add_function(x*y - 1))
+    generic = pb.solve(family.specialize({s: Fraction(5, 2)}), seed=3)
+    pb.random.set_random_seed(20261230)     # before the homotopy, whose patch is drawn when it is built
+    solver = pb.HomotopySolver(pb.parameter_homotopy(family, gamma='random'))
+    if comm is not None:
+        result = solver.solve(generic, target_parameters={s: 9}, communicator=comm)
+    else:
+        result = solver.solve(generic, target_parameters={s: 9})
+    if not pb.parallel.is_manager():
+        return None
+    return [[] if point is None else [repr(c) for c in point] for point in result.paths.endpoints]
+
+
+def test_a_distributed_parameter_homotopy_solve_is_bit_identical_to_serial():
+    """The manager's start and values are the solve's, and the paths it hands out come back as a
+    serial solve computes them."""
+    comm = MPI.COMM_WORLD
+    serial = _parameter_homotopy_solve_path_by_path()
+    distributed = _parameter_homotopy_solve_path_by_path(comm if comm.Get_size() > 1 else None)
+    if pb.parallel.is_manager():
+        assert len(serial) == len(distributed) == 4
+        assert serial == distributed
+
+
 def test_distributed_mhom_eigenvalues_match_known_count():
     pb.random.set_random_seed(3)
     # small symmetric integer matrix: real, generically distinct spectrum, n paths under mhom.
