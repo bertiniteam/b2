@@ -304,9 +304,8 @@ class Path:
         if len(coordinates) == 0:
             return None
         from bertini.records import Point
-        run_id = self._result.run_id()
-        return Point._from_result(coordinates, self._result,
-                                  provenance=({'run': run_id, 'index': self.index} if run_id else None))
+        provenance = {'run': self._result.run_id(), 'index': self.index} if self._result.was_recorded() else None
+        return Point._from_result(coordinates, self._result, provenance=provenance)
 
     @property
     def endpoint_in_internal_coordinates(self):
@@ -452,7 +451,7 @@ class Paths:
         :class:`~bertini.records.Point` in the user's coordinates, ``None`` for a path that reached none."""
         from bertini.records import Point
         all_endpoints = self._result.endpoints(True)
-        run_id = self._result.run_id()
+        run_id = self._result.run_id() if self._result.was_recorded() else None
 
         def endpoint(i):
             coordinates = all_endpoints[i]

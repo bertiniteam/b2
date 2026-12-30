@@ -765,6 +765,9 @@ struct AnyZeroDimResult : public AnyResult
     /// \brief The solve's run id in the records; empty when it was not recording.
     virtual std::string const& RunId() const = 0;
 
+    /// \brief Whether the solve was recorded: its run is in a records directory.
+    virtual bool WasRecorded() const = 0;
+
     virtual ~AnyZeroDimResult() = default;
 };
 
@@ -1109,8 +1112,15 @@ public:
     /// \brief How many paths were never begun, because the solve was stopped.
     unsigned long long NumPathsNeverStarted() const override { return num_never_started_; }
 
-    /// \brief The solve's run id in the records; empty when it was not recording.
+    /**
+    \brief The id of what the solve was asked: the first 16 hex digits of the SHA-256 of its ask
+    (the systems, the settings, the seed and where the paths start), recorded or not.  A
+    recorded solve's run has this id in the records.
+    */
     std::string const& RunId() const override { return run_id_; }
+
+    /// \brief Whether the solve was recorded, so that its run, with RunId(), is in a records directory.
+    bool WasRecorded() const override { return was_recorded_; }
 
     /**
     \brief The bounds of the adaptive-precision criteria that this solve's paths were tracked with.
@@ -1399,7 +1409,8 @@ private:
         throw InvalidArgument("this key's observer was not asked for on each path in this solve");
     }
 
-    std::string run_id_;                          ///< The solve's run id in the records; empty when it was not recording.
+    std::string run_id_;                          ///< The id of the solve's ask, recorded or not.
+    bool was_recorded_ = false;                   ///< Whether the solve's run is in a records directory.
     std::vector<PathObserverRequest> path_observer_requests_;   ///< The observers asked for on each path, as they were when the solve began.
 
     System target_system_;                               ///< The system the paths end on, as it was tracked: it turns an endpoint into the user's coordinates.
@@ -1871,7 +1882,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                     DeclareFiniteSolutionsResult();
 
-                    result_.run_id_ = records_run_id_;
+                    result_.was_recorded_ = !records_run_id_.empty();
                     this->NotifyObservers(AlgorithmComplete<AnyZeroDim>(*this, &result_));
                     return TakeResult();
                 }
@@ -2326,7 +2337,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 DeclareFiniteSolutionsResult();
 
-                result_.run_id_ = records_run_id_;
+                result_.was_recorded_ = !records_run_id_.empty();
                 this->NotifyObservers(AlgorithmComplete<AnyZeroDim>(*this, &result_));
                 return TakeResult();
             }
@@ -2413,6 +2424,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 partial_result_.reset();
                 result_ = ResultT{};
                 result_.path_observer_requests_ = path_observer_requests_;
+                records_run_id_.clear();   // set again if this solve records
             }
 
             /// \brief Give the finished result to the caller, leaving the solver's empty.
@@ -2432,7 +2444,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             {
                 if (partial_result_ || result_.path_metadata_.empty())
                     return;
-                result_.run_id_ = records_run_id_;
+                result_.was_recorded_ = !records_run_id_.empty();
                 partial_result_.emplace(std::move(result_));
                 result_ = ResultT{};
             }
@@ -2520,6 +2532,17 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // from a previous solve whose output feeds this one).
                 if (!start_point_precision_set_by_user_)
                     start_point_precision_ = this->template Get<ZeroDimConf>().initial_precision;
+
+                // what the solve is asked, settled now: its id is the result's, recorded or not
+                result_.run_id_ = RunIdOf(RecordsAsk());
+            }
+
+            /// \brief The id of an ask: the first 16 hex digits of the SHA-256 of its JSON text.
+            /// \param ask The ask.
+            /// \return The id.
+            static std::string RunIdOf(boost::json::object const& ask)
+            {
+                return detail::Sha256(boost::json::serialize(ask)).Hex().substr(0, 16);
             }
 
             /**
@@ -4310,7 +4333,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             void EnsureRunRecorded(std::vector<Vec<BaseComplexT>> const& start_points)
             {
                 auto const ask = RecordsAsk();
-                records_run_id_ = detail::Sha256(boost::json::serialize(ask)).Hex().substr(0, 16);
+                records_run_id_ = result_.run_id_;   // RunIdOf(ask), worked out in PreSolveSetup
 
                 // the run's results file (the payload store) is created BEFORE anything
                 // refers to it: line 1 is its self-description, so a wandering results

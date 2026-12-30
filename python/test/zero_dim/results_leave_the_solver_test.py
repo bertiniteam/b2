@@ -619,7 +619,7 @@ def test_the_facts_about_the_solve_are_attributes():
     assert result.num_paths_recalled == 0 and type(result.num_paths_recalled) is int
     assert result.num_paths_never_started == 0 and type(result.num_paths_never_started) is int
     assert result.was_stopped_early is False
-    assert result.run_id == '' and result.directory is None
+    assert len(result.run_id) == 16 and result.directory is None
     assert result.report.num_paths_tracked == 6
     assert result.midpath_check.passed
     assert result.target_system.num_variables() == 3

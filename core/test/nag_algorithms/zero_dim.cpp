@@ -3430,7 +3430,7 @@ BOOST_AUTO_TEST_CASE(run_through_the_type_erased_base_returns_a_result_that_says
     BOOST_REQUIRE(as_zero_dim);
     BOOST_CHECK_EQUAL(as_zero_dim->NumPaths(), typed.NumPaths());
     BOOST_CHECK_EQUAL(as_zero_dim->WasStoppedEarly(), typed.WasStoppedEarly());
-    BOOST_CHECK(as_zero_dim->RunId().empty());   // not recording
+    BOOST_CHECK(!as_zero_dim->WasRecorded());   // not recording
 
     // and the typed result is recovered from it
     BOOST_CHECK(dynamic_cast<SolverT::ResultT const*>(erased.get()) != nullptr);
@@ -3880,6 +3880,23 @@ BOOST_AUTO_TEST_CASE(the_bounds_a_solve_works_out_are_the_same_on_one_thread_and
                       threaded.AdaptivePrecisionBoundsUsed()->coefficient_bound.StatedValue());
     for (std::size_t path = 0; path < serial.NumPaths(); ++path)
         BOOST_CHECK(serial.SolutionsInternalCoords()[path] == threaded.SolutionsInternalCoords()[path]);
+}
+
+
+BOOST_AUTO_TEST_CASE(every_result_has_the_id_of_its_ask_whether_or_not_it_was_recorded)
+{
+    SquareRootOfNineFromFour problem;
+    SolverT solver(problem.homotopy, problem.target);
+
+    bertini::SetGlobalSeed(13);
+    auto const from_both = solver.Solve(SquareRootOfNineFromFour::StartPoints({2, -2}));
+    auto const from_both_again = solver.Solve(SquareRootOfNineFromFour::StartPoints({2, -2}));
+    auto const from_one = solver.Solve(SquareRootOfNineFromFour::StartPoints({2}));
+
+    BOOST_CHECK(!from_both.WasRecorded());
+    BOOST_CHECK_EQUAL(from_both.RunId().size(), 16u);
+    BOOST_CHECK_EQUAL(from_both.RunId(), from_both_again.RunId());   // the same ask
+    BOOST_CHECK_NE(from_both.RunId(), from_one.RunId());              // other start points, another ask
 }
 
 

@@ -931,7 +931,7 @@ BOOST_AUTO_TEST_CASE(bare_solvers_record_nothing_when_env_unset)
         in_sandbox.Restore();
 
         BOOST_CHECK(zd.Records() == nullptr);
-        BOOST_CHECK(result.RunId().empty());
+        BOOST_CHECK(!result.WasRecorded());
     }
     BOOST_CHECK(fs::is_empty(sandbox));
 }

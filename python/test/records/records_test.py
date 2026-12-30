@@ -405,8 +405,8 @@ def test_nothing_is_recorded_unless_asked(tmp_path, monkeypatch):
     from bertini.nag_algorithm import straight_line_homotopy
     monkeypatch.chdir(tmp_path)
     r = pb.solve(circle_line(), seed=42)
-    assert len(r) == 2 and not r.run_id and r.directory is None
-    assert pb.ZeroDimSolver(circle_line()).solve().run_id == ''
+    assert len(r) == 2 and r.directory is None
+    assert pb.ZeroDimSolver(circle_line()).solve().directory is None
     # a chained solve from raw points used to file the points even with recording off
     A, B = circle_line_r(1), circle_line_r(4)
     raw = [np.array([2 ** -0.5 + 0j, 2 ** -0.5 + 0j])]
@@ -501,10 +501,20 @@ def test_start_points_that_agree_in_double_are_different_asks(tmp_path):
     assert complex_mp(half) in filed and complex_mp(near) in filed
 
 
+def test_an_unrecorded_solve_has_the_run_id_the_same_solve_has_when_recorded(tmp_path):
+    """The run id is the digest of the ask, so it does not need a records directory."""
+    unrecorded = pb.solve(circle_line(), seed=42)
+    recorded = pb.solve(circle_line(), seed=42, directory=str(tmp_path / 'records'))
+    assert unrecorded.directory is None and recorded.directory is not None
+    assert len(unrecorded.run_id) == 16
+    assert unrecorded.run_id == recorded.run_id
+    assert repr(unrecorded) == 'ZeroDimResult(2 solutions)'   # only a recorded result shows its run
+
+
 def test_an_unrecorded_solve_can_still_be_saved(tmp_path):
     d = str(tmp_path / 'records')
     r = pb.solve(circle_line(), seed=42)
-    assert not r.run_id
+    assert r.directory is None
     pb.save('kept', r, directory=d)
     points = pb.load('kept', directory=d)['points']
     assert len(points) == 2 and all(p['provenance'] is None for p in points)
@@ -666,7 +676,7 @@ def test_recording_off_wins_over_a_named_directory(tmp_path):
     pb.recording(False)
     r = pb.solve(circle_line(), seed=42, directory=str(d))
     assert len(r) == 2
-    assert r.run_id == '' and r.solutions[0].provenance is None
+    assert r.directory is None and r.solutions[0].provenance is None
     assert not d.exists()
 
     pb.recording(True)
@@ -880,7 +890,7 @@ def test_retrack_leaves_the_session_and_the_directory_alone(ambient_records):
     before = sorted((p, p.stat().st_size) for p in ambient_records.rglob('*') if p.is_file())
     state = pb.random.get_random_state()
     again = pb.records.retrack(r)
-    assert len(again) == 2 and again.num_paths_recalled == 0 and not again.run_id
+    assert len(again) == 2 and again.num_paths_recalled == 0 and again.directory is None
     assert pb.random.get_random_state() == state
     assert pb.recording() is True
     assert sorted((p, p.stat().st_size) for p in ambient_records.rglob('*') if p.is_file()) == before

@@ -136,6 +136,8 @@ namespace bertini{
                     "Whether the solve was stopped before every path had finished.")
                 .def("num_paths_never_started", &AnyZeroDimResult::NumPathsNeverStarted,
                     "How many paths the solve never began, because it was stopped first.")
+                .def("was_recorded", &AnyZeroDimResult::WasRecorded,
+                     "Whether the solve was recorded, so that its run is in a records directory.")
                 .def("run_id", &AnyZeroDimResult::RunId, return_value_policy<copy_const_reference>(),
                     "The solve's run id in the records; empty when the solve did not record.")
                 .def("report", &AnyZeroDimResult::Report,

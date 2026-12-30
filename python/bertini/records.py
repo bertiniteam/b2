@@ -302,9 +302,8 @@ class Solution(Point):
     @classmethod
     def _entry(cls, coordinates, result, index, representative_path):
         """Entry ``index`` of ``result.solutions``; ``result`` is the bound result."""
-        run_id = result.run_id()
-        solution = cls._from_result(
-            coordinates, result, provenance=({'run': run_id, 'index': representative_path} if run_id else None))
+        provenance = {'run': result.run_id(), 'index': representative_path} if result.was_recorded() else None
+        solution = cls._from_result(coordinates, result, provenance=provenance)
         solution._index = index
         solution._representative_path = representative_path
         return solution
@@ -589,7 +588,7 @@ class ZeroDimResult:
 
     def __init__(self, bound_result, directory=None):
         self._result = bound_result
-        self._directory = str(directory) if directory is not None and bound_result.run_id() else None
+        self._directory = str(directory) if directory is not None and bound_result.was_recorded() else None
         self._solutions = None
         self._paths = None
 
@@ -642,8 +641,10 @@ class ZeroDimResult:
 
     @property
     def run_id(self):
-        """The recorded run's id, empty when the solve did not record.  A point is referred to in the
-        records as ``{'run': run_id, 'index': path_index}``."""
+        """The id of what the solve was asked: the first 16 hex digits of the SHA-256 of its ask (the
+        systems, the settings, the seed and where the paths start), recorded or not.  When the
+        solve was recorded (:attr:`directory` is not ``None``), its run has this id, and a point
+        is referred to in the records as ``{'run': run_id, 'index': path_index}``."""
         return self._result.run_id()
 
     @property
@@ -688,14 +689,13 @@ class ZeroDimResult:
         return self._result.same_point_tolerance()
 
     def __repr__(self):
-        # a solve with recording off has no run and no directory; saying "run , records
-        # at None" reads like something went wrong, when nothing did
+        # every result has a run id, and only a recorded one has a run to look up, so the
+        # run is shown beside the directory it is in
         parts = ['{} {}'.format(len(self), 'solution' if len(self) == 1 else 'solutions')]
         if self.num_paths_recalled:
             parts.append('{} recalled'.format(self.num_paths_recalled))
-        if self.run_id:
-            parts.append('run {}'.format(self.run_id))
         if self.directory:
+            parts.append('run {}'.format(self.run_id))
             parts.append('records at {}'.format(self.directory))
         return 'ZeroDimResult({})'.format(', '.join(parts))
 
@@ -1028,7 +1028,7 @@ def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, 
     # (the solver records itself); the free function differs only in the setup + recall
     # orchestration above and the auto-declare below.  Same result type either way.
     result = zd.solve(show_progress=show_progress)
-    if result.run_id:
+    if result.directory is not None:
         # top-level solves auto-declare their deliverable: "what were my solutions?"
         save("solutions [run %s]" % result.run_id, result,
              description="finite solutions, auto-declared by bertini.solve",
@@ -1058,11 +1058,11 @@ def save(*args, description='', directory=None):
 
     record = {'kind': 'result', 'name': str(name), 'description': description,
               'when': _time.strftime('%Y-%m-%d %H:%M')}
-    if hasattr(thing, 'solutions') and not getattr(thing, 'run_id', None):
+    if hasattr(thing, 'solutions') and getattr(thing, 'directory', None) is None:
         record['points'] = [{'status': 'success',
                              'endpoint_user': [_exact_text(v) for v in _np.asarray(s).ravel()]}
                             for s in thing.solutions]
-    elif hasattr(thing, 'run_id') and hasattr(thing, 'solutions'):
+    elif hasattr(thing, 'solutions'):
         record['points'] = [{'run': thing.run_id, 'index': (s.provenance or {}).get('index', i)}
                             for i, s in enumerate(thing.solutions)]
     else:
