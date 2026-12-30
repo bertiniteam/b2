@@ -92,6 +92,54 @@ BOOST_AUTO_TEST_CASE(an_adaptive_precision_solver_reads_its_settings_from_a_stri
     CheckSettingsAreReadFromAString<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy>();
 }
 
+// The adaptive-precision settings of a classic file used to be parsed and then dropped: the
+// solver set its tracker's precision config from the homotopy alone.
+BOOST_AUTO_TEST_CASE(an_adaptive_precision_solver_takes_the_adaptive_precision_settings_a_string_states)
+{
+    using TrackerT = tracking::AMPTracker;
+    auto sys = system::Precon::GriewankOsborn();
+    algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, decltype(sys)> solver(sys);
+    solver.DefaultSetup();
+
+    algorithm::AnyZeroDim& as_the_program_holds_it = solver;
+    as_the_program_holds_it.ApplyParsedConfigs(
+        "coefficientbound: 50;\nampsafetydigits1: 3;\nampsafetydigits2: 2;\nampmaxprec: 500;\nmaxnumprecdecreases: 7;\n");
+
+    auto const& as_given = solver.GetTracker().template Get<tracking::AdaptiveMultiplePrecisionConfig>();
+    BOOST_CHECK_EQUAL(as_given.coefficient_bound.StatedValue(), 50.0);
+    BOOST_CHECK(as_given.degree_bound.IsAuto());               // not stated, so worked out
+    BOOST_CHECK(as_given.jacobian_eval_error_bound.IsAuto());
+    BOOST_CHECK_EQUAL(as_given.safety_digits_1, 3);
+    BOOST_CHECK_EQUAL(as_given.safety_digits_2, 2);
+    BOOST_CHECK_EQUAL(as_given.maximum_precision, 500u);
+    BOOST_CHECK_EQUAL(as_given.max_num_precision_decreases, 7u);
+
+    auto const result = solver.Solve();
+    auto const& used = *result.AdaptivePrecisionBoundsUsed();
+    BOOST_CHECK_EQUAL(used.coefficient_bound.StatedValue(), 50.0);
+    auto const D = used.degree_bound.StatedValue();
+    BOOST_CHECK_EQUAL(used.function_eval_error_bound.StatedValue(), D * 50.0);
+}
+
+BOOST_AUTO_TEST_CASE(a_string_that_states_no_adaptive_precision_setting_leaves_every_bound_auto)
+{
+    using TrackerT = tracking::AMPTracker;
+    auto sys = system::Precon::GriewankOsborn();
+    algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, decltype(sys)> solver(sys);
+    solver.DefaultSetup();
+
+    algorithm::AnyZeroDim& as_the_program_holds_it = solver;
+    as_the_program_holds_it.ApplyParsedConfigs("tracktolbeforeeg: 1e-7;\n");
+
+    auto const& as_given = solver.GetTracker().template Get<tracking::AdaptiveMultiplePrecisionConfig>();
+    BOOST_CHECK(as_given.coefficient_bound.IsAuto());
+    BOOST_CHECK(as_given.degree_bound.IsAuto());
+    BOOST_CHECK(as_given.linear_solve_error_bound.IsAuto());
+    BOOST_CHECK(as_given.jacobian_eval_error_bound.IsAuto());
+    BOOST_CHECK(as_given.function_eval_error_bound.IsAuto());
+    BOOST_CHECK_EQUAL(as_given.maximum_precision, tracking::AdaptiveMultiplePrecisionConfig{}.maximum_precision);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 } // namespace solver_header_and_parsed_configs_tests

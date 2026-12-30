@@ -71,11 +71,16 @@ HomotopySolver<TrackerType,EndgameType,SystemType>
     InjectParsedTuple(*this, zd);
 
     // 2. Tracker — the classic file's own tracker settings, then the phase tolerance the solver
-    //    drives.  Setup() still takes stepping and Newton positionally.
+    //    drives.  Setup() still takes stepping and Newton positionally.  The precision config is
+    //    the file's too: for adaptive precision, the bounds it states (coefficientbound,
+    //    degreebound, epsilon, phi, psi) and the rest of its settings (ampsafetydigits1,
+    //    ampsafetydigits2, ampmaxprec, maxnumprecdecreases).  A bound the file does not state is
+    //    auto, worked out from the homotopy when the solve starts (ADR-0116).
     using TkConfs = detail::TypeList<
         tracking::SteppingConfig,
         tracking::NewtonConfig,
-        tracking::TrackerConfig>;
+        tracking::TrackerConfig,
+        PrecisionConfig>;
     auto tk = ConfigParser<TkConfs>::Parse(config_str);
     tracker_.template Set<tracking::TrackerConfig>(std::get<tracking::TrackerConfig>(tk));
     tracker_.Setup(
@@ -83,7 +88,7 @@ HomotopySolver<TrackerType,EndgameType,SystemType>
         this->template Get<Tolerances>().newton_before_endgame,
         std::get<tracking::SteppingConfig>(tk),
         std::get<tracking::NewtonConfig>(tk));
-    tracker_.PrecisionSetup(PrecisionConfig(Homotopy()));
+    tracker_.PrecisionSetup(std::get<PrecisionConfig>(tk));
     endgame_.SetTracker(tracker_); // keep endgame's tracker ref consistent after reconfigure
 
     // 3. Endgame-owned configs — endgame_ is the concrete EndgameType deriving from
