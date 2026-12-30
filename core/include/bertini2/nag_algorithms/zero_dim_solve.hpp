@@ -2572,8 +2572,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             The start gives every parameter a value; the target names what moves, and what it does
             not name is held (ParameterHomotopy::SetStartAndTarget).  A random gamma is drawn for
-            the solve from the seed.  The points are in the family's own coordinates, and are
-            brought onto the homotopy's patch.
+            the solve from the global seed as it is, so two solves under one seed draw the same
+            gamma: a loop that wants a new gamma for each solve, as monodromy does, calls
+            `SetGlobalSeed(AdvanceSolveSeed())` before each (Python's solve does).  The points are
+            in the family's own coordinates, and are brought onto the homotopy's patch.
 
             \param start The points, where each came from, and the values they solve.
             \param target The values at the end of the paths.
