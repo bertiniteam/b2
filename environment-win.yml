@@ -13,7 +13,7 @@ dependencies:
   # a floor alone let the solver pick 21 once it came to prefer it.  Move this with the runner image.
   - clang =22.1.8
   - ninja
-  - numpy
+  - numpy >=2.5
   # numpy's and scipy's BLAS: OpenBLAS (a few MB) rather than MKL (109 MB).  b2 itself links no BLAS.
   - libblas=*=*openblas
   - gmp

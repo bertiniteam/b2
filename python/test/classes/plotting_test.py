@@ -90,7 +90,15 @@ def test_colour_can_be_mapped_from_mp_values(axes, xs):
     axes.scatter(xs, xs, c=xs)
 
 
-def test_the_complex_plane_with_the_parts_taken_explicitly(axes, zs):
+def test_the_complex_plane_from_numpys_parts(axes, zs):
+    """A complex_mp array's .real and .imag are its parts (#307, ADR-0122)."""
+    drawn = axes.scatter(zs.real, zs.imag).get_offsets()
+
+    assert [round(x, 12) for x in drawn[:, 0]] == [round(float(z.real), 12) for z in zs]
+    assert [round(y, 12) for y in drawn[:, 1]] == [round(float(z.imag), 12) for z in zs]
+
+
+def test_the_complex_plane_with_bertinis_helpers(axes, zs):
     drawn = axes.scatter(pb.real(zs), pb.imag(zs)).get_offsets()
 
     assert [round(y, 12) for y in drawn[:, 1]] == [round(float(z.imag), 12) for z in zs]
@@ -105,7 +113,6 @@ def test_a_solution_plots_in_the_complex_plane(axes):
 
     solution = pb.solve(system).solutions[0]
 
-    # a Solution overrides .real/.imag at the subclass level and is simply correct
     drawn = axes.scatter(solution.real, solution.imag).get_offsets()
     assert [round(y, 12) for y in drawn[:, 1]] == [round(float(v.imag), 12)
                                                    for v in np.asarray(solution)]
@@ -117,20 +124,14 @@ def test_complex_data_is_refused_at_an_axis(axes, zs):
     with pytest.raises(TypeError) as raised:
         axes.plot(zs)
 
-    assert 'bertini.real' in str(raised.value)
-
-
-def test_the_silent_trap_is_refused(axes, zs):
-    """``.real``/``.imag`` on a plain mp-complex array are the array and zeros."""
-    with pytest.raises(TypeError):
-        axes.scatter(zs.real, zs.imag)
+    assert 'z.real' in str(raised.value)
 
 
 def test_complex_data_is_refused_even_after_real_data_set_the_axis(axes, xs, zs):
     axes.plot(xs, xs)     # the axis now holds the real converter
 
     with pytest.raises(TypeError):
-        axes.scatter(zs.real, zs.imag)
+        axes.scatter(xs, zs)
 
 
 def test_complex_data_is_refused_by_the_computing_calls_too(axes, zs):

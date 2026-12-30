@@ -258,11 +258,8 @@ namespace bertini{
             def("real",reeeal, (arg("val")), "get the real part"); //,return_value_policy<copy_const_reference>()
             def("imag",imaaag, (arg("val")), "get the imaginary part"); //,return_value_policy<copy_const_reference>()
 
-            // array overloads: numpy's .real/.imag ndarray attributes (and np.real /
-            // np.imag / np.angle) return silently WRONG values for legacy user
-            // dtypes -- numpy does not know complex_mp is complex-like, so .real
-            // returns the complex values themselves and .imag returns zeros.  These
-            // element-wise overloads are the sanctioned array component accessors.
+            // array overloads, from before numpy 2.5 let a dtype define ndarray .real / .imag
+            // (#307, ADR-0122); they give the same values as those attributes.
             def("real", +[](Vec<T> const& v) {
                 Vec<real_mp> r(v.size());
                 for (Eigen::Index i = 0; i < v.size(); ++i)
@@ -289,8 +286,8 @@ namespace bertini{
 
             real_mp (*aaaarg)(const T&) = &boost::multiprecision::arg;
             def("arg",aaaarg, "the argument, or the angle from 0.  beware the branch cut.");
-            // array overload: the np.angle replacement (np.angle goes through the
-            // broken .imag/.real ndarray attributes -- see the note at real/imag).
+            // array overload: the np.angle replacement (np.angle knows only numpy's own complex
+            // types, so bertini._numpy_guard makes it refuse ours).
             def("arg", +[](Vec<T> const& v) {
                 Vec<real_mp> r(v.size());
                 for (Eigen::Index i = 0; i < v.size(); ++i)

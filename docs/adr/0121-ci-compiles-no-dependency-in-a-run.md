@@ -1,6 +1,6 @@
 # ADR-0121: CI compiles no dependency in a run; each prebuilt bundle is built once
 
-**Status:** Accepted
+**Status:** Accepted; amended by ADR-0122 (Pythons 3.12-3.15, `requires-python` `>= 3.12`; the PR picks are x86_64 Linux 3.12, aarch64 3.13, Windows 3.14, macOS the newest)
 **Date:** 2026-12-30
 
 ## Context

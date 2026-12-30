@@ -1,6 +1,6 @@
 # ADR-0081: Pull requests build one wheel per OS; merges build them all
 
-**Status:** Accepted; amended by ADR-0097 (macOS wheels batched, the complement tier) and ADR-0121 (Pythons 3.11-3.15; the PR picks are x86_64 Linux 3.11, aarch64 3.13, macOS the newest, Windows 3.12)
+**Status:** Accepted; amended by ADR-0097 (macOS wheels batched, the complement tier) ADR-0121 (Pythons 3.11-3.15) and ADR-0122 (Pythons 3.12-3.15; the PR picks are x86_64 Linux 3.12, aarch64 3.13, Windows 3.14, macOS the newest)
 **Date:** 2026-12-21
 
 ## Context

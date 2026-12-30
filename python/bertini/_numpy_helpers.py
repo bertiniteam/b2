@@ -28,10 +28,9 @@ element-wise.
     bertini.abs(pt)        # magnitudes, as real_mp
     bertini.is_real(pt)    # is every coordinate real (imag within tol, relative to the size)?
 
-They also paper over the one true numpy limitation for user dtypes: the ndarray
-``.real`` / ``.imag`` attributes return silently wrong values on complex_mp arrays
-(numpy cannot know a user dtype is complex-like), so component access must go through
-these helpers or ``bertini.multiprec.real/imag/arg``.
+On an array, ``bertini.real(x)`` and ``x.real`` give the same values (#307, ADR-0122); the helper
+also takes a scalar or a list, and returns an array you can write to, where numpy's part is
+read-only.
 """
 
 import builtins as _builtins
@@ -123,21 +122,19 @@ def _round_scalar(v, decimals):
 # mixed input.
 
 def real(x):
-    """Real part(s), as ``real_mp`` -- over a scalar / list / array (replaces numpy ``.real``,
-    which returns silently wrong values on complex_mp arrays)."""
-    if _is_mp_array(x) and x.ndim == 1:
-        if x.dtype == _np.dtype(_complex_mp):
-            return _mp.real(x)
-        return x.copy()
+    """Real part(s), as ``real_mp`` -- over a scalar / list / array (the values of numpy's
+    ``.real``, in an array you can write to)."""
+    if _is_mp_array(x):
+        return _np.array(x.real)
     return _elementwise(_real_scalar, x)
 
 
 def imag(x):
-    """Imaginary part(s), as ``real_mp`` -- over a scalar / list / array (replaces numpy ``.imag``,
-    which returns silently wrong values on complex_mp arrays)."""
-    if _is_mp_array(x) and x.ndim == 1:
+    """Imaginary part(s), as ``real_mp`` -- over a scalar / list / array (the values of numpy's
+    ``.imag``, in an array you can write to)."""
+    if _is_mp_array(x):
         if x.dtype == _np.dtype(_complex_mp):
-            return _mp.imag(x)
+            return _np.array(x.imag)
         return _np.zeros(x.shape, dtype=_real_mp)
     return _elementwise(_imag_scalar, x)
 
@@ -198,7 +195,7 @@ def is_real(point, tol=1e-8):
     if _is_mp_array(point) and point.ndim == 1:
         if point.dtype == _np.dtype(_real_mp):
             return True
-        imaginary_parts, sizes = _np.abs(_mp.imag(point)), _np.abs(point)
+        imaginary_parts, sizes = _np.abs(point.imag), _np.abs(point)
     else:
         flat = _np.asarray(point, dtype=object).reshape(-1)
         imaginary_parts = [_abs_scalar(_imag_scalar(c)) for c in flat]

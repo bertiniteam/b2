@@ -83,47 +83,34 @@ own:
 
 The values themselves are untouched; only what goes to the axis becomes float64.
 
-Complex data is refused
-=======================
+Complex data: plot the parts
+============================
 
-⚠️‼️⛔️☢️☣️🚨 numpy's ``.real`` and ``.imag`` are wired to its own three complex types.  On an array of
-any other complex dtype -- ``complex_mp`` included -- ``.real`` hands back **the array
-itself** and ``.imag`` hands back **zeros**, with no error and no warning.  At the time
-of this writing (Fall 2026), there is no
-hook for a user dtype to correct that.
-
-So the spelling every numpy user reaches for would draw a picture that is wrong rather than
-one that is missing:
+A complex array's ``.real`` and ``.imag`` are arrays of ``real_mp``, so the spelling every numpy
+user reaches for is the right one:
 
 .. testcode::
 
    xs = np.array([solution[0] for solution in solutions])
 
+   fig, ax = plt.subplots()
+   ax.scatter(xs.real, xs.imag)
+   ax.set_xlabel('Re(x)'); ax.set_ylabel('Im(x)')
+   plt.show()
+
+Complex values handed straight to an axis are refused rather than drawn, because drawing them
+would show their real parts and call them the data:
+
+.. testcode::
+
    try:
-       plt.scatter(xs.real, xs.imag)          # would put every point on the x axis
+       plt.plot(xs)
    except TypeError as refused:
        print(str(refused).split('.')[0])
 
 .. testoutput::
 
    a multiprecision complex value cannot be an axis coordinate
-
-Complex values are turned away at the axis for exactly this reason: the wrong spelling
-cannot silently succeed.  Take the parts explicitly instead, with
-:func:`bertini.real` and :func:`bertini.imag`, which are correct for every mp container:
-
-.. testcode::
-
-   fig, ax = plt.subplots()
-   ax.scatter(bertini.real(xs), bertini.imag(xs))
-   ax.set_xlabel('Re(x)'); ax.set_ylabel('Im(x)')
-   plt.show()
-
-Solutions from :func:`bertini.solve` are a little friendlier: a
-:class:`~bertini.records.Solution` overrides ``.real`` and ``.imag`` itself, so on one of
-those the usual spelling is correct and is allowed through.  The refusal is for plain
-arrays, which is what you get from ``all_solutions()``, from ``np.array([...])``, and from
-any slicing that drops the subclass.
 
 .. figure:: plotting_solutions.svg
    :align: center
@@ -148,7 +135,7 @@ included, because these really are numpy's own complex numbers:
        pts = path.points()
        affine = pts[:, 1] / pts[:, 0]        # dehomogenize the first coordinate
        ax.plot(affine.real, affine.imag, lw=1.3)
-   ax.scatter(bertini.real(xs), bertini.imag(xs), c='k', marker='*', s=160)
+   ax.scatter(xs.real, xs.imag, c='k', marker='*', s=160)
    plt.show()
 
 .. figure:: plotting_paths.svg
@@ -173,7 +160,7 @@ levels and marker sizes never pass that way, so those want an explicit cast --
    ax.scatter([0, 1], [0, 1], s=np.array([real_mp(50), real_mp(90)]).astype(float))
    plt.close(fig)
 
-For a complex array, take the part first: ``bertini.real(zs).astype(float)``.
+For a complex array, take the part first: ``zs.real.astype(float)``.
 
 There is deliberately no automatic conversion.  ``real_mp`` and ``float64`` have no common
 dtype, so ``mp_array * 0.5`` does not quietly become a double array -- an automatic
@@ -228,8 +215,8 @@ Convert on the way in:
 
    import plotly.graph_objects as go
 
-   go.Figure(go.Scatter(x=bertini.real(xs).astype(float),
-                        y=bertini.imag(xs).astype(float),
+   go.Figure(go.Scatter(x=xs.real.astype(float),
+                        y=xs.imag.astype(float),
                         mode='markers'))
 
 The same rule covers any library that writes your data somewhere instead of drawing it:

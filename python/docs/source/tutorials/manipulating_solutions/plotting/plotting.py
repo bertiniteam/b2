@@ -47,15 +47,15 @@ def plot_solutions(solver):
     """The real plane beside the complex x-plane; saves plotting_solutions.{svg,png}."""
     solutions = solver.all_solutions()
 
-    # every solution is a numpy array of the multiprecision complex dtype, so the parts
-    # come from bertini.real / bertini.imag -- numpy's .real/.imag would be wrong here
+    # every solution is a numpy array of the multiprecision complex dtype; its .real and .imag
+    # are arrays of real_mp
     xs = np.array([solution[0] for solution in solutions])
     ys = np.array([solution[1] for solution in solutions])
 
-    x_re, x_im = bertini.real(xs), bertini.imag(xs)
-    y_re = bertini.real(ys)
+    x_re, x_im = xs.real, xs.imag
+    y_re = ys.real
 
-    real_enough = [abs(float(v)) < 1e-12 for v in bertini.imag(xs)]
+    real_enough = [abs(float(v)) < 1e-12 for v in x_im]
 
     figure, (left, right) = plt.subplots(1, 2, figsize=(11, 5))
 
@@ -108,7 +108,7 @@ def plot_paths(solver, paths):
                   color=colour, ms=6, mfc='white')
 
     xs = np.array([solution[0] for solution in solver.all_solutions()])
-    axis.scatter(bertini.real(xs), bertini.imag(xs),
+    axis.scatter(xs.real, xs.imag,
                  c='k', marker='*', s=160, zorder=5, label='solutions')
 
     axis.set_aspect(1.0)
