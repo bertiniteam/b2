@@ -85,6 +85,7 @@ extensions = ['sphinx.ext.autodoc',
     'sphinx.ext.napoleon',
     'sphinxcontrib.bibtex',
     'config_reference',
+    'cited_in',  # _ext/: each bibliography entry links to the pages that cite it
     ]
 
 # our own extensions live beside this file, in _ext/

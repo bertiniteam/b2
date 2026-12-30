@@ -40,6 +40,12 @@ figcaption, .figure p.caption {
     font-size: 0.85em;
 }
 
+/* bibliography: the pages that cite an entry (_ext/cited_in.py) */
+p.cited-in {
+    font-size: 0.85em;
+    color: var(--color-foreground-muted);
+}
+
 /* The gallery at the top of the front page (index.rst): one tile per showpiece, each image whole on
    a near-black tile of one shape (the showpieces are all drawn on near-black), linked to its page. */
 .b2-gallery {

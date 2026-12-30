@@ -108,6 +108,7 @@ A major version, because code written for 4.0 can behave differently: recording 
 - The page of the `bertini2` command says what it does and does not do: it reads Bertini 1's input files but does not do everything Bertini 1 does, and may never do all of it.  It runs only zero-dimensional solves, with a start system chosen from the variable groups; user-defined and parameter homotopies are not available from it; and a setting it does not know is ignored without a message.  The page also covers installing (the wheel's command uses threads, not MPI), the options, the output files, threads and MPI, seeds, and records.
 - The package's metadata names its documentation, `https://bertini2.org`, so PyPI links to it.
 - The front page of the Python documentation opens with the four showpieces, each image a link to its page.
+- Each entry of the Python documentation's bibliography says where it is cited: a line naming every page that cites it, in reading order, each linked to its first citation there and followed by a count when it cites the entry more than once (`python/docs/source/_ext/cited_in.py`).
 - The logo of the Python documentation is white in dark mode, where the black one was hard to read on dark grey.
 - The welcome page's picture of homotopy continuation is the one drawn from a real solve (the tutorial "The classic continuation cartoon, from real data"), in place of the hand-drawn one.
 
