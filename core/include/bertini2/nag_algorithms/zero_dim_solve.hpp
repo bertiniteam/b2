@@ -1743,8 +1743,16 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     static_cast<Eigen::Index>(TargetSystem().NumVariables()) == num_variables;
                 SampCont<C> on_the_patch;
                 for (auto const& point : points)
+                {
                     on_the_patch.push_back(point.size() < num_variables && target_is_over_the_homotopys_coordinates
                                            ? TargetSystem().template HomogenizePoint<C>(point) : point);
+                    if (on_the_patch.back().size() != num_variables)
+                        throw InvalidArgument("start point " + std::to_string(on_the_patch.size() - 1) + " has "
+                            + std::to_string(point.size()) + " coordinate(s) but the homotopy has "
+                            + std::to_string(num_variables) + " variable(s) (the path variable is not a coordinate); "
+                            "every start point needs one coordinate per variable, in the order of the variables, "
+                            "or one per variable of the system it solves");
+                }
                 return on_the_patch;
             }
 

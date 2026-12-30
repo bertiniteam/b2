@@ -425,8 +425,8 @@ _zero_dim_solve.__doc__ = """Solve the system: a path from each point of the sta
 def _homotopy_solve(self, start_points, *, start_parameters=None, target_parameters=None,
                     settings=None, communicator=None, show_progress=True):
     from bertini.random import set_random_seed as _set_seed, advance_solve_seed as _advance_seed
-    points, indices, run_id, values_of_the_result = _the_start(start_points)
-    points = _coerce_start_points(points)
+    entries, indices, run_id, values_of_the_result = _the_start(start_points)
+    points = _coerce_start_points(entries)
     digits = getattr(self, '_digits_of_its_start_points', None)
     if digits is not None:
         # a fixed multiple-precision tracker starts only from points at its own precision (#119)
@@ -455,6 +455,8 @@ def _homotopy_solve(self, start_points, *, start_parameters=None, target_paramet
     # each solve takes the next seed of the session's chain, so that a random gamma is drawn anew
     # for each, and a script that sets its seed repeats them all
     _set_seed(_advance_seed())
+    from bertini.records import _record_where_the_paths_start
+    _record_where_the_paths_start(self, entries, points)
     return _solve_and_return_the_result(self, run_native, settings, show_progress, communicator)
 
 
@@ -501,6 +503,14 @@ def _the_start(start_points):
     """Where the paths start: the points, each one's index in the set it came from, that set's run
     id, and the values of the parameters the set was solved at (``None`` for points given bare)."""
     from bertini.records import ZeroDimResult, Solutions, Solution
+    # A frequent mix-up (issue #258): passing the solver whose solutions were wanted.  A solver is
+    # not iterable, and listing it would raise a cryptic error naming an opaque class.
+    if hasattr(start_points, 'solve') and hasattr(start_points, 'get_tracker'):
+        raise TypeError(
+            "the start points are points, or a result of a solve, and a {} solver was passed.  Solve "
+            "it and pass what it returns:\n"
+            "    start_result = start_solver.solve()\n"
+            "    solver.solve(start_result, ...)".format(type(start_points).__name__))
     if isinstance(start_points, ZeroDimResult):
         start_points = start_points.solutions
     if isinstance(start_points, Solutions):
@@ -984,12 +994,6 @@ def HomotopySolver(homotopy, *start_points_are_given_to_solve, target=None, mpty
     return holder
 
 
-def user_homotopy(homotopy, start_points, target=None, *, mptype='adaptive', precision=None, endgame='powerseries'):
-    """Thin forwarder to :func:`HomotopySolver`, kept for back-compatibility."""
-    return HomotopySolver(homotopy, start_points, target, mptype=mptype, precision=precision,
-                          endgame=endgame)
-
-
 def _as_gamma(gamma, function_name):
     """What a caller said for ``gamma=``, as the choice a homotopy is built with.
 
@@ -1367,99 +1371,6 @@ def straight_line_homotopy(target, start, *, gamma=_GAMMA_NOT_SAID, fixed=None, 
     return StraightLineHomotopy(homotopy, end_target, end_start, fixed, gamma, path_variable)
 
 
-def parameter_sweep(make_system, generic_parameters, target_parameters,
-                    *, collect=None, comm=None, mptype='adaptive', endgame='powerseries'):
-    """Solve a whole family of systems that differ only in their coefficients.
-
-    This is the *parameter homotopy* workhorse: pay for the hard ab-initio solve **once**, at a
-    generic parameter value, then reach every parameter point you actually care about by cheap
-    tracking that reuses those start solutions.  It is also the unit of parallelism -- the points
-    are independent, so pass an MPI communicator and the sweep spreads across the ranks for you.
-
-    Parameters
-    ----------
-    make_system : callable
-        ``make_system(parameters) -> bertini.System``.  Must return systems of the SAME shape
-        every call -- same variables and same monomials -- with only the coefficient *values*
-        depending on ``parameters``.  (Until first-class coefficient parameters land, this factory
-        is how you say "the same system at a different parameter value".)
-    generic_parameters
-        The parameter value for the one-time generic solve.  For robustness this should be
-        *generic* -- random complex values -- so the straight-line coefficient path to each target
-        avoids the measure-zero singular locus.
-    target_parameters : iterable
-        The parameter values you want solved.  Results line up with this order.
-    collect : callable, optional
-        ``collect(result) -> value``.  If given, each solved point is reduced to ``collect(result)``,
-        where ``result`` is the :class:`~bertini.records.ZeroDimResult` of that solve, and the return is
-        the list of those values (instead of the results).  **Required** when ``comm`` is given --
-        results cannot cross MPI ranks, so what is gathered must be a picklable value (e.g. a
-        solution count, or ``result.to_dataframe()``).
-    comm : mpi4py communicator, optional
-        If given, ``target_parameters`` is split across the ranks (each rank solves the generic
-        once, then tracks its slice -- with the path tracking inside each solve threaded across the
-        rank's cores, set with ``BERTINI_NUM_THREADS``).  The collected results are gathered and **every rank
-        returns the full list in the original order**.  This is the two-level model: MPI across
-        parameter points, threads across paths -- one extra argument, no manual scatter/gather.
-    mptype, endgame
-        Passed through to the solves (see :func:`ZeroDim`).
-
-    Returns
-    -------
-    list, one entry per ``target_parameters``: the :class:`~bertini.records.ZeroDimResult` of each
-    solve, or -- if ``collect`` is given -- the ``collect(result)`` values.  A result has
-    ``.solutions`` (and ``.solutions.real``), ``.paths`` and ``.to_dataframe()`` (let the solver do
-    the real/finite classification -- don't redo it by hand).
-
-    Examples
-    --------
-    Serial / threaded (threads are automatic -- a solve uses all cores by default)::
-
-        results = parameter_sweep(make_system, generic, targets)
-        counts  = [positive_real_count(r) for r in results]
-
-    Across MPI ranks, threads within -- the user-facing MPI code is just ``comm=`` and ``collect=``::
-
-        from mpi4py import MPI
-        counts = parameter_sweep(make_system, generic, targets,
-                                 collect=positive_real_count, comm=MPI.COMM_WORLD)
-        # every rank now holds the full `counts` list, in `targets` order
-    """
-    targets = list(target_parameters)
-    if comm is not None and collect is None:
-        raise ValueError("parameter_sweep(comm=...) needs collect=<result -> picklable value>: "
-                         "results cannot be gathered across MPI ranks.")
-
-    if comm is None:
-        my_indices = range(len(targets))
-    else:
-        my_indices = range(comm.Get_rank(), len(targets), comm.Get_size())
-
-    generic = make_system(generic_parameters)
-    gen_solver = ZeroDimSolver(generic, mptype=mptype, endgame=endgame)
-    start_points = gen_solver.solve().paths.endpoints
-
-    local = []   # (index, result-or-collected) for this rank's slice, in index order
-    for i in my_indices:
-        target = make_system(targets[i])
-        # gamma=1: this is a coefficient-parameter homotopy, a path in parameter space, so the
-        # gamma trick has no place in it
-        H = straight_line_homotopy(target, generic, gamma='none')
-        solver = HomotopySolver(H, start_points, target, mptype=mptype, endgame=endgame)
-        result = solver.solve()
-        local.append((i, collect(result) if collect is not None else result))
-
-    if comm is None:
-        return [value for _, value in local]
-
-    # Gather every rank's (index, value) pairs and reassemble in the original target order, so
-    # every rank returns the same full list.
-    merged = {}
-    for chunk in comm.allgather(local):
-        merged.update(dict(chunk))
-    return [merged[i] for i in range(len(targets))]
-
-
 # --- SolutionPathCollector: collect every solution path of a whole solve, for plotting ---
 #
 # A two-level meta-observer.  Attach one to a ZeroDim solver; on each PathStarted it spins
@@ -1545,9 +1456,7 @@ __all__ = [n for n in dir(_pybnalag) if n not in _HIDDEN and not n.startswith('_
 __all__.append('ZeroDimSolver')
 __all__.append('HomotopySolver')
 __all__.append('PATH_METADATA_FIELDS')
-__all__.append('user_homotopy')
 __all__.append('straight_line_homotopy')
-__all__.append('parameter_sweep')
 __all__.append('moving_homotopy')
 __all__.append('SolutionPathCollector')
 __all__ += ['Path', 'Paths', 'Attempt', 'ObserverTypes', 'EventTypes']

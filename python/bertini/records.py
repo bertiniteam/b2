@@ -976,61 +976,44 @@ def _archive_given_points(pending, directory_writer):
     return given_id
 
 
-def _coerce_start_point(point, precision):
-    """Coerce one start point to the coordinate type the solver's converter expects:
-    multiprecision complex for 'adaptive'/'multiple' (a raw float/complex array would
-    fail eigenpy conversion), plain complex for 'double'.  Points already holding mp
-    coordinates (a prior solve's solutions) pass through untouched."""
-    arr = _np.atleast_1d(_np.asarray(point))
-    if precision == 'double':
-        return arr.astype(complex)
-    from bertini.multiprec import complex_mp
-    mp_dtype = _np.dtype(complex_mp)   # the eigenpy-registered numpy dtype
-    if arr.dtype == mp_dtype:
-        return arr
-    return _np.array([v if isinstance(v, complex_mp)
-                      else complex_mp(repr(complex(v).real), repr(complex(v).imag))
-                      for v in arr.ravel()], dtype=mp_dtype)
+def _record_where_the_paths_start(solver, entries, points):
+    """Tell a solver that records where its paths start, for the records: a solution of a recorded
+    result is referred to by its run and path, and points given bare are filed as one given.  The
+    start's identity joins the solve's ask, since one homotopy from other start points is another
+    computation.  A solver that does not record is told nothing, and forgets what an earlier solve
+    was told.
 
-
-def _chained_solver(system, homotopy, start, where, *, mptype, endgame, precision=None):
-    """Build the HomotopySolver for a chained solve.  When recording (``where`` is not None),
-    also file raw start points in the records and tell the solver where its starts came from:
-    the per-path provenance refs, and the start-data identity that joins the ask."""
+    Parameters
+    ----------
+    solver : native HomotopySolver
+        The solver about to solve.
+    entries : list
+        The start points as given: solutions of a result carry their ``provenance``.
+    points : list
+        The same points, as the solver is given them.
+    """
     import hashlib
-    from bertini import nag_algorithm as _nag
-
-    points = list(getattr(start, 'solutions', start))
-    if not points:
-        raise ValueError('solve: start= supplied no points')
-    # what the solver is given is what gets recorded
-    coerced = [_coerce_start_point(pt, mptype) for pt in points]
-    solver = _nag.HomotopySolver(homotopy, coerced, system, mptype=mptype, endgame=endgame, precision=precision)
+    where = solver.records_path() or _where(None)
     if where is None:
-        return solver
-
+        solver.set_recorded_start_provenance('[]', '')
+        return
     pending_givens = []
-    refs = [_point_reference(pt, k, pending_givens) for k, pt in enumerate(points)]
-    pending_givens = [(position, coerced[position]) for position, _ in pending_givens]
+    refs = [_point_reference(point, k, pending_givens) for k, point in enumerate(entries)]
+    pending_givens = [(position, points[position]) for position, _ in pending_givens]
     if pending_givens:
         given_id = _archive_given_points(pending_givens, _directory(where))
         for slot, (position, _) in enumerate(pending_givens):
             refs[position] = {'kind': 'given_ref', 'given': given_id, 'index': slot}
-
-    # the identity of the start data joins the ask: the same homotopy from different
-    # start points is a different computation
-    identity = hashlib.sha256(
-        _json.dumps(refs, sort_keys=True).encode()).hexdigest()
-
-    solver.record_to(where)
+    identity = hashlib.sha256(_json.dumps(refs, sort_keys=True).encode()).hexdigest()
+    if solver.records_path() is None:
+        solver.record_to(where)
     solver.set_recorded_start_provenance(_json.dumps(refs), identity)
-    return solver
 
 
 # --- the three verbs ------------------------------------------------------------------
 
 def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, endgame='powerseries',
-          homotopy=None, start=None, show_progress=True):
+          show_progress=True):
     """Solve a polynomial system.
 
     With recording on (it is opt-in: pass ``directory=``, or see :func:`recording`), the solve
@@ -1054,15 +1037,6 @@ def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, 
         Record this solve here, whether or not recording is on for the process
         (``recording(False)`` still wins).  Default: the ambient directory if recording is
         on, else nothing is recorded.
-    homotopy : System or StraightLineHomotopy, optional
-        A homotopy you built (e.g. :func:`bertini.nag_algorithm.straight_line_homotopy`), for a
-        CHAINED solve: its paths run from your ``start`` points at t=1 to ``system``'s
-        solutions at t=0.  Requires ``start``.
-    start : ZeroDimResult or iterable of points, optional
-        Where the paths start.  A prior :class:`ZeroDimResult` (or its solutions) chains
-        with full provenance -- the records link every new endpoint back through the
-        prior run, all the way to the beginning.  Raw points (arrays) are archived as a
-        *given*: provenance bottoms out honestly at data you supplied.
     mptype : str
         The precision MODEL (``'double'`` / ``'multiple'`` / ``'adaptive'``), passed to
         :func:`bertini.nag_algorithm.ZeroDimSolver`.
@@ -1085,19 +1059,10 @@ def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, 
     from bertini import nag_algorithm as _nag
     from bertini.random import set_random_seed as _set_seed, advance_solve_seed as _advance_seed
 
-    if (homotopy is None) != (start is None):
-        raise ValueError("solve: homotopy= and start= go together (a chained solve "
-                         "needs both the homotopy and where its paths start)")
-    # the builders hand back a record of the whole construction; the homotopy is the part of it
-    # this tracks, and `system` stays the target, since that is what the caller asked about
-    if isinstance(homotopy, _nag.StraightLineHomotopy):
-        homotopy = homotopy.homotopy
     if seed is None:
         # derive this solve's own effective seed: the run's recorded seed must
         # reproduce the run STANDALONE, never depend on the session's earlier draw
-        # history.  (A chained solve's homotopy was built before this line -- its
-        # exact coefficients are archived in definitions/ by the run header, so
-        # nothing is lost there either.)
+        # history
         seed = _advance_seed()
     _set_seed(seed)
 
@@ -1107,29 +1072,26 @@ def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, 
     mptype, digits = _nag._precision_model(mptype, precision)
 
     where = _where(directory)
-    if homotopy is not None:
-        zd = _chained_solver(system, homotopy, start, where, mptype=mptype, endgame=endgame, precision=digits)
-    else:
-        try:
-            zd = _nag.ZeroDimSolver(system, mptype=mptype, endgame=endgame, precision=digits)
-        except _UnsuitableSystem as e:
-            # An under-determined system (more variables than equations) has a
-            # positive-dimensional solution set, not a finite set of points -- a zero-dim solve
-            # does not apply.  That needs numerical irreducible decomposition, which returns an
-            # NIDResult of witness sets (the other member of the result taxonomy).  NID is not
-            # implemented yet, so say so clearly rather than surface the raw solver error.
-            if system.num_variables() - system.num_hom_variable_groups() > system.num_functions():
-                raise _NotSupported(
-                    "bertini.solve: this system looks positive-dimensional (under-determined -- "
-                    "more variables than equations), so its solutions form a positive-dimensional "
-                    "variety, not isolated points.  That needs numerical irreducible decomposition "
-                    "(NID), which is not implemented yet; a zero-dimensional solve does not apply "
-                    "here.  Square the system (add slices / randomize) to solve a zero-dimensional "
-                    "slice in the meantime."
-                ) from e
-            raise
-        if where is not None:
-            zd.record_to(where)
+    try:
+        zd = _nag.ZeroDimSolver(system, mptype=mptype, endgame=endgame, precision=digits)
+    except _UnsuitableSystem as e:
+        # An under-determined system (more variables than equations) has a
+        # positive-dimensional solution set, not a finite set of points -- a zero-dim solve
+        # does not apply.  That needs numerical irreducible decomposition, which returns an
+        # NIDResult of witness sets (the other member of the result taxonomy).  NID is not
+        # implemented yet, so say so clearly rather than surface the raw solver error.
+        if system.num_variables() - system.num_hom_variable_groups() > system.num_functions():
+            raise _NotSupported(
+                "bertini.solve: this system looks positive-dimensional (under-determined -- "
+                "more variables than equations), so its solutions form a positive-dimensional "
+                "variety, not isolated points.  That needs numerical irreducible decomposition "
+                "(NID), which is not implemented yet; a zero-dimensional solve does not apply "
+                "here.  Square the system (add slices / randomize) to solve a zero-dimensional "
+                "slice in the meantime."
+            ) from e
+        raise
+    if where is not None:
+        zd.record_to(where)
     # A bare solve() already returns a ZeroDimResult built from the solver's own records state
     # (the solver records itself); the free function differs only in the setup + recall
     # orchestration above and the auto-declare below.  Same result type either way.
@@ -1229,8 +1191,8 @@ def solutions_of(run, directory=None, status='success'):
     Works on ANY run in the directory -- including runs written by the command-line
     ``bertini2`` or on another machine: this reads the plain records, no solver object
     needed.  The points are in USER coordinates, exact to the recorded precision, and
-    carry ``{'run', 'index'}`` provenance, so they chain directly:
-    ``solve(B, homotopy=H, start=solutions_of(run_id))``.
+    carry ``{'run', 'index'}`` provenance, so they chain directly: a recording solver given them,
+    ``solver.solve(solutions_of(run_id), ...)``, refers each new path back to the run.
 
     ``status`` filters by recorded verdict (``'success'`` default; pass ``None`` for
     every tracked path -- audits want all three populations).
