@@ -2387,6 +2387,50 @@ BOOST_AUTO_TEST_CASE(homogenize_refuses_a_system_containing_a_blend)
 
 /**
 \class bertini::System
+\test \b randomize_does_not_depend_on_the_precision_it_is_called_at  Randomize draws its matrix at
+the ceiling of adaptive precision, like a patch, a slice and gamma, so under one seed it returns the same
+system, digest and matrix included, whatever the default precision is.  Regression (#673): the matrix was
+drawn at the default precision in force, so a randomized system depended on the precision it was built at.
+*/
+BOOST_AUTO_TEST_CASE(randomize_does_not_depend_on_the_precision_it_is_called_at)
+{
+    Var x = Variable::Make("x"), y = Variable::Make("y");
+    auto randomized_at = [&](unsigned digits, bool two_groups) {
+        bertini::ScopedDefaultPrecision at(digits);
+        bertini::SetGlobalSeed(11u);
+        bertini::System s;
+        if (two_groups)
+        {
+            s.AddVariableGroup(bertini::VariableGroup{x});
+            s.AddVariableGroup(bertini::VariableGroup{y});
+        }
+        else
+            s.AddVariableGroup(bertini::VariableGroup{x, y});
+        s.AddFunction(x*x + y*y - 1); s.AddFunction(x*y - 2); s.AddFunction(x - y); s.AddFunction(x*y*y - x);
+        return s.Randomize();
+    };
+    for (bool two_groups : {false, true})
+    {
+        auto const reference = randomized_at(30, two_groups);
+        for (unsigned digits : {16u, 20u, 50u, 300u})
+        {
+            auto const other = randomized_at(digits, two_groups);
+            BOOST_CHECK(other.ContentDigest() == reference.ContentDigest());
+            auto const& R = other.RandomizationMatrix();
+            auto const& Rref = reference.RandomizationMatrix();
+            BOOST_REQUIRE_EQUAL(R.size(), Rref.size());
+            for (Eigen::Index ii = 0; ii < R.size(); ++ii)
+            {
+                BOOST_CHECK(R(ii) == Rref(ii));
+                BOOST_CHECK_EQUAL(R(ii).precision(), bertini::MaxPrecisionAllowed());
+            }
+        }
+    }
+}
+
+
+/**
+\class bertini::System
 \test \b an_evaluation_does_not_depend_on_the_precisions_the_system_was_at_before  Each holder of
 coefficients (a patch, a linear-forms block such as a slice, a products-of-linears block, a
 randomization block) keeps its coefficients at full precision and a working copy at the working

@@ -131,6 +131,9 @@ unchanged.
   mixed precisions against one system, a deep copy and a clone.  Each fails against the old code.
 - Results of patched and sliced systems, and of start systems built from products of linears, change
   in their last places: `BehaviorNumber` is 15.
-- Left alone: `Randomize` draws its matrix at the default precision of the moment it is called, so a
-  randomized system depends on the precision it was built at (not on what it evaluated).  That is a
-  property of the system built, not of its history.
+- **Coefficients are drawn at the ceiling, `MaxPrecisionAllowed()`, never at the default precision
+  in force.**  The patch, the slice, gamma and the start systems already were; `Randomize` drew its
+  matrix at the default precision, so a randomized system depended on the precision it was built at.
+  It now draws under `ScopedDefaultPrecision(MaxPrecisionAllowed())` like the others (pinned by
+  `randomize_does_not_depend_on_the_precision_it_is_called_at`).  A new random master is drawn the
+  same way.

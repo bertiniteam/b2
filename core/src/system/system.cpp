@@ -1480,6 +1480,11 @@ namespace bertini
         const size_t N = operand->NumNaturalFunctions();
         const size_t k = codimension;
 
+        // Drawn at the ceiling of adaptive precision, like a patch, a slice and gamma, so the system
+        // Randomize returns does not depend on the default precision in force when it is called
+        // (#673): the matrix is the master the block's working copies are rounded from.
+        const ScopedDefaultPrecision at_max_precision(MaxPrecisionAllowed());
+
         Mat<complex_mp> R(static_cast<Eigen::Index>(k), static_cast<Eigen::Index>(N));
 
         if (G == 1)
