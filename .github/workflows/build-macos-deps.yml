@@ -26,7 +26,9 @@ on:
         type: boolean
         default: false
   push:
-    branches: [develop]
+    # An integration branch (ADR-0074) publishes the bundles its own versions need, as it does its
+    # image (build-ci-image.yml); bundles are named by their contents, so develop's are untouched.
+    branches: [develop, 'integration/**']
     paths:
       - '.github/workflows/build-macos-deps.yml'
       # A change to this file starts the workflow, but only the bundles the ci-deps release does not

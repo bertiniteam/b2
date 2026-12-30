@@ -69,10 +69,13 @@ So the manylinux and macOS wheels need Boost.Python and eigenpy compiled for the
 
 ## Consequences
 
-- A version bump or a new Python is followed by the image workflow and the macOS workflow (both
-  run on a push to develop that changes the versions file; on a pull request's branch, dispatch
-  them on it) before the wheel jobs can pass.  The macOS workflow asks for one macOS runner per
-  missing bundle, once.
+- A version bump or a new Python needs the image workflow and the macOS workflow to have run
+  before the wheel jobs can pass.  Both run on a push to develop or an `integration/**` branch
+  that changes the versions file (the macOS one now on integration branches too, as ADR-0074 has
+  it).  For a pull request from a fork, push its branch to `bertiniteam/b2` under any other name
+  and dispatch both workflows on it first: what they publish is named by its contents, so the
+  pull request's run finds it, and the run after the merge builds nothing again.  The macOS
+  workflow asks for one macOS runner per missing bundle, once.
 - **Do not put a from-source fallback back into a wheel job**, or a Boost build into the C++ test
   jobs: a missing bundle is a loud failure that names its workflow, not a run that compiles Boost
   on a scarce runner.  Do not make the image workflow rebuild bundles the release holds, or let
