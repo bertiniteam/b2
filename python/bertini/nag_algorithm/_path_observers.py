@@ -397,7 +397,7 @@ class Paths:
 
     A view holds some of the same paths.  The views count what the solve's report counts:
 
-    * ``infinite`` -- the paths that ended at infinity (``report.num_diverged``);
+    * ``infinite`` -- the paths that ended at infinity (``report.num_infinite``);
     * ``failed`` -- the paths that ended nowhere: the tracker gave up, or the path was never begun or
       was stopped (``report.num_failed``);
     * ``nonsolutions`` -- the paths that ended at a finite point that is not a solution of the system,

@@ -234,7 +234,7 @@ def test_paths_a_solve_was_told_not_to_track_are_not_selected_rather_than_never_
     report = result.report
     assert report.num_paths_not_selected == 8
     assert report.num_paths_tracked == 1
-    assert report.num_finite_endpoints + report.num_diverged + report.num_failed == report.num_paths_tracked
+    assert report.num_finite_endpoints + report.num_infinite + report.num_failed == report.num_paths_tracked
 
     solver.set_paths_to_track([])                       # no restriction: every path is tracked
     everything = solver.solve(show_progress=False)
@@ -463,7 +463,7 @@ def test_a_solutions_provenance_names_its_representative_path(tmp_path):
 
 def _check_the_path_views_agree_with_the_report(result):
     report = result.report
-    assert len(result.paths.infinite) == report.num_diverged
+    assert len(result.paths.infinite) == report.num_infinite
     assert len(result.paths.failed) == report.num_failed
     assert len(result.paths.nonsolutions) == report.num_nonsolutions
 
@@ -714,3 +714,15 @@ def test_the_completion_event_of_a_solve_that_ends_on_an_error_has_no_result():
     with pytest.raises(ValueError):
         solver.solve(show_progress=False)
     assert results == [None]
+
+
+def test_the_reports_solution_counts_are_counts_of_distinct_solutions():
+    result = _a_double_root_and_paths_to_infinity().solve(show_progress=False)
+    report = result.report
+
+    assert report.num_finite_endpoints == 3                 # the double root has two paths
+    assert report.num_finite_solutions == len(result.solutions) == 2
+    assert report.num_real == len(result.solutions.real)
+    assert report.num_singular == len(result.solutions.singular) == 1
+    assert len(result.solutions.nonsingular) == report.num_finite_solutions - report.num_singular
+    assert 'singular solutions  1' in str(report)

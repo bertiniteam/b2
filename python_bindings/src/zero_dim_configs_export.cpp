@@ -215,7 +215,7 @@ namespace bertini{
             class_<SolveReport>("SolveReport", init<>())
             .def_readonly("num_paths_tracked", &SolveReport::num_paths_tracked,
                 "Number of paths the solve was asked to track (the start-system / Bezout count, less the "
-                "paths not selected).  Each is exactly one of: a finite endpoint, a nonsolution, diverged, failed.")
+                "paths not selected).  Each is exactly one of: a finite endpoint, a nonsolution, infinite, failed.")
             .def_readonly("num_paths_not_selected", &SolveReport::num_paths_not_selected,
                 "Number of paths the solve was told not to track (set_paths_to_track); they read "
                 "SuccessCode.NotSelected and are in none of the other categories.")
@@ -223,17 +223,18 @@ namespace bertini{
                 "Number of DISTINCT finite solutions (multiple roots counted once).")
             .def_readonly("num_finite_endpoints", &SolveReport::num_finite_endpoints,
                 "Raw number of finite, successful endpoints (before collapsing multiplicities).")
-            .def_readonly("num_diverged", &SolveReport::num_diverged,
-                "Number of paths that diverged to infinity -- a result, not a failure.")
+            .def_readonly("num_infinite", &SolveReport::num_infinite,
+                "Number of paths that ended at infinity, as many as len(result.paths.infinite) -- a result, not a failure.")
             .def_readonly("num_failed", &SolveReport::num_failed,
                 "Number of paths the tracker could not resolve -- each one a possibly-missing solution.")
             .def_readonly("num_nonsolutions", &SolveReport::num_nonsolutions,
                 "Number of paths that ended at a finite point that is not a solution of the target system, "
                 "as a squared-up over-determined system has.")
             .def_readonly("num_singular", &SolveReport::num_singular,
-                "Number of finite solutions flagged singular (multiple or ill-conditioned).")
+                "Number of DISTINCT finite solutions flagged singular (multiple or ill-conditioned), "
+                "as many as len(result.solutions.singular).")
             .def_readonly("num_real", &SolveReport::num_real,
-                "Number of finite solutions flagged real.")
+                "Number of DISTINCT finite solutions flagged real, as many as len(result.solutions.real).")
             .def_readonly("max_condition_number", &SolveReport::max_condition_number,
                 "Largest condition number among the finite solutions.")
             .def_readonly("max_precision_used", &SolveReport::max_precision_used,

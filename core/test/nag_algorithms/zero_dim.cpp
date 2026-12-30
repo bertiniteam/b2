@@ -522,6 +522,7 @@ BOOST_AUTO_TEST_CASE(solve_report_buckets_metadata_and_flags_failures)
     set(md[1], SC::Success,            true,  1, false, false, 1e8);   // finite, complex
     set(md[2], SC::Success,            true,  2, false, true,  1e9);   // a double root: two paths...
     set(md[3], SC::Success,            true,  2, false, true,  1e9);   // ...counted once (sum 1/mult)
+    md[3].multiplicity_representative = false;                          // the second path of the double root
     set(md[4], SC::Success,            false, 1, false, false, 0);     // diverged (success + infinite)
     set(md[5], SC::GoingToInfinity,    false, 1, false, false, 0);     // diverged (clean)
     set(md[6], SC::MinStepSizeReached, false, 1, false, false, 0);     // FAILED -- a lost path
@@ -531,10 +532,10 @@ BOOST_AUTO_TEST_CASE(solve_report_buckets_metadata_and_flags_failures)
     BOOST_CHECK_EQUAL(r.num_paths_tracked,    8u);
     BOOST_CHECK_EQUAL(r.num_finite_endpoints, 4u);
     BOOST_CHECK_EQUAL(r.num_finite_solutions, 3u);   // 1 + 1 + (1/2 + 1/2)
-    BOOST_CHECK_EQUAL(r.num_diverged,         2u);
+    BOOST_CHECK_EQUAL(r.num_infinite,         2u);
     BOOST_CHECK_EQUAL(r.num_failed,           2u);
     BOOST_CHECK_EQUAL(r.num_real,             1u);
-    BOOST_CHECK_EQUAL(r.num_singular,         2u);
+    BOOST_CHECK_EQUAL(r.num_singular,         1u);
     BOOST_CHECK_EQUAL(r.failures_by_reason[SC::MinStepSizeReached], 1u);
     BOOST_CHECK_EQUAL(r.failures_by_reason[SC::FailedToConverge],   1u);
     BOOST_CHECK(r.max_condition_number >= 1e9);
@@ -572,7 +573,7 @@ BOOST_AUTO_TEST_CASE(solve_report_security_truncation_counts_as_diverged)
 
     auto r = SummarizeSolve(md, MidpathCheckReport{});
     BOOST_CHECK_EQUAL(r.num_finite_endpoints, 1u);
-    BOOST_CHECK_EQUAL(r.num_diverged,         3u);   // 1 GoingToInfinity + 2 SecurityMaxNormReached
+    BOOST_CHECK_EQUAL(r.num_infinite,         3u);   // 1 GoingToInfinity + 2 SecurityMaxNormReached
     BOOST_CHECK_EQUAL(r.num_failed,           0u);   // truncations are NOT failures
     BOOST_CHECK(r.failures_by_reason.find(SC::SecurityMaxNormReached) == r.failures_by_reason.end());
     BOOST_CHECK(r.all_paths_resolved);
@@ -598,7 +599,7 @@ BOOST_AUTO_TEST_CASE(solve_report_from_a_real_solve)
     auto r = result.Report();
 
     BOOST_CHECK_EQUAL(r.num_paths_tracked, meta.size());                       // total degree 2*2 = 4
-    BOOST_CHECK_EQUAL(r.num_finite_endpoints + r.num_diverged + r.num_failed,  // the buckets partition
+    BOOST_CHECK_EQUAL(r.num_finite_endpoints + r.num_infinite + r.num_failed,  // the buckets partition
                       r.num_paths_tracked);
     BOOST_CHECK_EQUAL(r.num_finite_solutions, 4u);
     BOOST_CHECK_EQUAL(r.num_failed, 0u);
@@ -787,7 +788,7 @@ BOOST_AUTO_TEST_CASE(infinite_solutions_at_infinity)
                       result.PathMetadata().size());
 
     // the at-infinity count matches the report's diverged bucket
-    BOOST_CHECK_EQUAL(result.InfiniteSolutions().size(), r.num_diverged);
+    BOOST_CHECK_EQUAL(result.InfiniteSolutions().size(), r.num_infinite);
 
     // user vs internal coordinates: same count
     BOOST_CHECK_EQUAL(result.InfiniteSolutions(false).size(), result.InfiniteSolutions(true).size());
@@ -1831,7 +1832,7 @@ BOOST_AUTO_TEST_CASE(paths_a_solve_was_told_not_to_track_are_not_selected_rather
     auto const report = result.Report();
     BOOST_CHECK_EQUAL(report.num_paths_not_selected, metadata.size() - 1);
     BOOST_CHECK_EQUAL(report.num_paths_tracked, 1u);
-    BOOST_CHECK_EQUAL(report.num_finite_endpoints + report.num_nonsolutions + report.num_diverged
+    BOOST_CHECK_EQUAL(report.num_finite_endpoints + report.num_nonsolutions + report.num_infinite
                           + report.num_failed,
                       report.num_paths_tracked);
     BOOST_CHECK_EQUAL(report.num_failed, 0u);
@@ -3621,7 +3622,7 @@ BOOST_AUTO_TEST_CASE(how_each_path_ended_agrees_with_the_report_and_with_the_sol
         auto const report = result.Report();
         BOOST_CHECK_EQUAL(count[PathEnding::Solution], report.num_finite_endpoints);
         BOOST_CHECK_EQUAL(count[PathEnding::Nonsolution], report.num_nonsolutions);
-        BOOST_CHECK_EQUAL(count[PathEnding::Infinite], report.num_diverged);
+        BOOST_CHECK_EQUAL(count[PathEnding::Infinite], report.num_infinite);
         BOOST_CHECK_EQUAL(count[PathEnding::Failed], report.num_failed);
         BOOST_CHECK_EQUAL(count[PathEnding::NotSelected], report.num_paths_not_selected);
         return count;
@@ -3636,6 +3637,33 @@ BOOST_AUTO_TEST_CASE(how_each_path_ended_agrees_with_the_report_and_with_the_sol
     auto const restricted_result = zd.Solve();
     auto const restricted_count = check(restricted_result);
     BOOST_CHECK_EQUAL(restricted_count.at(PathEnding::NotSelected), restricted_result.NumPaths() - 1);
+}
+
+// The report's counts of solutions are counts of distinct solutions, as long as the collections of
+// distinct solutions: a double root is one singular solution, though two paths end at it.
+BOOST_AUTO_TEST_CASE(the_reports_solution_counts_are_counts_of_distinct_solutions)
+{
+    using namespace bertini;
+
+    auto x = node::Variable::Make("x");
+    auto y = node::Variable::Make("y");
+    System sys;
+    sys.AddFunction(x*y - 1);
+    sys.AddFunction(pow(x - 1, 2) * (x + 1));
+    sys.AddVariableGroup(VariableGroup{x, y});
+
+    SolverT zd(sys);
+    zd.DefaultSetup();
+    auto const result = zd.Solve();
+    auto const report = result.Report();
+
+    BOOST_CHECK_EQUAL(report.num_finite_endpoints, 3u);   // x = 1 twice, x = -1 once
+    BOOST_CHECK_EQUAL(report.num_finite_solutions, 2u);
+    BOOST_CHECK_EQUAL(report.num_finite_solutions, result.FiniteSolutions(true, true).size());
+    BOOST_CHECK_EQUAL(report.num_real,             result.RealSolutions(true, true).size());
+    BOOST_CHECK_EQUAL(report.num_singular,         result.SingularSolutions(true, true).size());
+    BOOST_CHECK_EQUAL(report.num_real,             2u);
+    BOOST_CHECK_EQUAL(report.num_singular,         1u);   // the double root, once
 }
 
 BOOST_AUTO_TEST_SUITE_END()

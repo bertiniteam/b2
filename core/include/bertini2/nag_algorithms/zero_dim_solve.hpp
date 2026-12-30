@@ -502,21 +502,21 @@ std::ostream& operator<<(std::ostream & out, const MidpathCheckReport & r){
 
 A raw solution count can lie: if a near-singular path fails to track, a genuine root is silently
 missing and the count comes back short.  This report buckets every endpoint into a finite solution,
-a clean divergence, or a genuine FAILURE (the tracker gave up), records the failures by their named
+a path ending at infinity, or a genuine FAILURE (the tracker gave up), records the failures by their named
 SuccessCode, and exposes all_paths_resolved as the one-line health check.
 
 \see ZeroDim::Report, SummarizeSolve
 */
 struct SolveReport
 {
-    unsigned long long num_paths_tracked = 0;    ///< paths the solve was asked to track (the Bezout / start count, less the paths not selected); every one is in exactly one of finite endpoints, nonsolutions, diverged and failed
+    unsigned long long num_paths_tracked = 0;    ///< paths the solve was asked to track (the Bezout / start count, less the paths not selected); every one is in exactly one of finite endpoints, nonsolutions, infinite and failed
     unsigned long long num_paths_not_selected = 0;     ///< paths the solve was told not to track (SetPathsToTrack); they are in none of the categories below
     unsigned long long num_finite_solutions = 0; ///< DISTINCT finite solutions (round of sum 1/multiplicity)
     unsigned long long num_finite_endpoints = 0; ///< raw count of finite, successful endpoints
-    unsigned long long num_diverged = 0;         ///< paths ending at infinity (Success & !finite, GoingToInfinity, or SecurityMaxNormReached truncation)
+    unsigned long long num_infinite = 0;         ///< paths ending at infinity (Success & !finite, GoingToInfinity, or SecurityMaxNormReached truncation)
     unsigned long long num_failed = 0;           ///< paths the tracker could not resolve (no solution, no clean divergence)
-    unsigned long long num_singular = 0;         ///< finite solutions flagged singular (multiple / ill-conditioned)
-    unsigned long long num_real = 0;             ///< finite solutions flagged real
+    unsigned long long num_singular = 0;         ///< DISTINCT finite solutions flagged singular (multiple / ill-conditioned): one per multiplicity cluster, as many as ZeroDimResult::SingularSolutions(true, true) lists
+    unsigned long long num_real = 0;             ///< DISTINCT finite solutions flagged real: one per multiplicity cluster, as many as ZeroDimResult::RealSolutions(true, true) lists
     unsigned long long num_nonsolutions = 0;     ///< finite endpoints that are NOT solutions of the target (nonsolutions of an over-determined, squared-up system)
     std::map<SuccessCode, unsigned long long> failures_by_reason; ///< histogram of the failed paths' SuccessCodes: the endgame's, or the pre-endgame track's for a path that never reached its endgame
     std::map<std::string, unsigned long long> numerical_errors;   ///< messages of the numerical errors that ended paths, each with how many paths it ended
@@ -601,8 +601,12 @@ SolveReport SummarizeSolve(std::vector<PathMetaData<ComplexT>> const& metadata,
             case PathEnding::Solution:
                 ++r.num_finite_endpoints;
                 finite_distinct += 1.0 / m.multiplicity;
-                if (m.is_singular) ++r.num_singular;
-                if (m.is_real)     ++r.num_real;
+                // the solution's other paths ended at the same point and are not counted again
+                if (m.multiplicity_representative)
+                {
+                    if (m.is_singular) ++r.num_singular;
+                    if (m.is_real)     ++r.num_real;
+                }
                 if (static_cast<double>(m.condition_number_internal_coords) > r.max_condition_number)
                     r.max_condition_number = static_cast<double>(m.condition_number_internal_coords);
                 break;
@@ -610,7 +614,7 @@ SolveReport SummarizeSolve(std::vector<PathMetaData<ComplexT>> const& metadata,
                 ++r.num_nonsolutions;
                 break;
             case PathEnding::Infinite:
-                ++r.num_diverged;
+                ++r.num_infinite;
                 break;
             case PathEnding::Failed:
                 ++r.num_failed;
@@ -636,7 +640,7 @@ std::ostream& operator<<(std::ostream & out, const SolveReport & r)
     if (r.num_paths_not_selected)
         out << "  not selected        " << r.num_paths_not_selected << "   (the solve was told not to track them)\n";
     out << "  finite solutions    " << r.num_finite_solutions << "   (distinct)\n";
-    out << "  diverged            " << r.num_diverged << "\n";
+    out << "  infinite            " << r.num_infinite << "\n";
     out << "  FAILED              " << r.num_failed;
     if (r.num_failed)
     {
@@ -652,8 +656,8 @@ std::ostream& operator<<(std::ostream & out, const SolveReport & r)
     for (auto const& kv : r.numerical_errors)
         out << "    numerical error   " << kv.second << " x " << kv.first << "\n";
     out << "  ----\n";
-    out << "  singular solutions  " << r.num_singular << "\n";
-    out << "  real solutions      " << r.num_real << "\n";
+    out << "  singular solutions  " << r.num_singular << "   (distinct)\n";
+    out << "  real solutions      " << r.num_real << "   (distinct)\n";
     if (r.num_nonsolutions)
         out << "  nonsolutions        " << r.num_nonsolutions << "   (finite, but not solutions of the target)\n";
     out << "  path crossings      " << r.midpath.num_crossings_detected

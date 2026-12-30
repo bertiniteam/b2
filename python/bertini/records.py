@@ -560,7 +560,7 @@ class ZeroDimResult:
     ``result.paths.infinite``, ``.failed`` and ``.nonsolutions``, hold the same objects as the whole
     collection, fewer of them, and each keeps its own ``.index``: ``result.solutions.real[2].index``
     is that solution's place in ``result.solutions``, which need not be 2.  The path views count
-    what the report counts: ``len(result.paths.infinite) == result.report.num_diverged``.
+    what the report counts: ``len(result.paths.infinite) == result.report.num_infinite``.
 
     **Whole columns**: ``numpy.array(result.solutions)`` is the solutions as an array, one row
     each; ``result.paths.endpoints`` and ``result.paths.metadata`` are every path's endpoint

@@ -26,14 +26,14 @@ def test_report_on_a_clean_solve():
 
     assert r.num_paths_tracked == 4
     assert r.num_finite_solutions == 4
-    assert r.num_diverged == 0
+    assert r.num_infinite == 0
     assert r.num_failed == 0
     assert r.all_paths_resolved
     assert r.failures_by_reason == {}
     assert r.midpath.passed
 
     # the three buckets partition every path
-    assert r.num_finite_endpoints + r.num_diverged + r.num_failed == r.num_paths_tracked
+    assert r.num_finite_endpoints + r.num_infinite + r.num_failed == r.num_paths_tracked
 
 
 def test_report_str_is_human_readable():
