@@ -9,13 +9,13 @@ Bertini 2 is software for numerically solving systems of polynomials.
 The main algorithm for numerical algebraic geometry implemented in Bertini is homotopy continuation.  A homotopy is formed, and the solutions to the start system are continued into the solutions for the target system.
 
 
-.. figure:: images_common/homotopycontinuation_generic.png
-   :scale: 100 %
-   :height:  285 px
-   :width: 400 px
-   :alt: Homotopy continuation
+.. figure:: tutorials/observing_metadata_more/classic_continuation_cartoon/classic_continuation_cartoon.svg
+   :width: 100%
+   :alt: the paths of a real solve, from start points at t = 1 on the right to the target's
+         solutions at t = 0 on the left: nonsingular endpoints, a singular endpoint reached by two
+         paths, and two paths going to infinity
 
-   Predictor-corrector methods with optional adaptive precision track paths from 1 to 0, solving :math:`f`.
+   Predictor-corrector methods with optional adaptive precision track paths from 1 to 0, solving :math:`f`.  Every path here is a real tracked path of a solve; :doc:`/tutorials/observing_metadata_more/classic_continuation_cartoon/index` draws it.
 
 The definitive resource for Bertini 1 is the book :cite:`bertinibook`.  While the way we interact with Bertini changes from version 1 to version 2, particularly when using the Python library, the algorithms remain fundamentally the same.  So do most of the ways to change settings for the path trackers, etc.  We believe that embracing the flexibility of Python allows for much greater flexibility.  It also will relieve the user from the burden of input and output file writing and parsing.  Instead, computed results are returned directly to the user.
 

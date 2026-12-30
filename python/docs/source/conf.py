@@ -249,18 +249,42 @@ html_theme = 'furo'
 # further.  For a list of options available for each theme, see the
 # documentation.
 #
-# html_theme_options = {}
+# The logo in black on furo's light background and in white on its dark one; both are read from
+# the static path (images/ is in it, below).
+html_theme_options = {
+    'light_logo': 'bpy_icon_.svg',
+    'dark_logo': 'bpy_icon_white.svg',
+}
 
 # Add any paths that contain custom static files (such as style sheets) here,
 # relative to this directory. They are copied after the builtin static files,
 # so a file named "default.css" will overwrite the builtin "default.css".
-html_static_path = ['_static']
+# doc_resources/switcher holds the documentation switcher (component and version) that the Python
+# docs, the C++ reference and the CLI page share; its files are copied into _static.
+html_static_path = ['_static', '../../../doc_resources/switcher', 'images']
 
 
 # This tells Sphinx to include your custom CSS file
 html_css_files = [
     'custom.css',  # This is the filename, not the full path
+    'b2-switcher.css',
 ]
+html_js_files = ['b2-switcher.js']
+
+# furo's sidebar, with the documentation switcher (_templates/sidebar/switcher.html) under the
+# title, where a reader looks for the way to the C++ and CLI docs and to other versions.
+html_sidebars = {
+    '**': [
+        'sidebar/brand.html',
+        'sidebar/switcher.html',
+        'sidebar/search.html',
+        'sidebar/scroll-start.html',
+        'sidebar/navigation.html',
+        'sidebar/ethical-ads.html',
+        'sidebar/scroll-end.html',
+        'sidebar/variant-selector.html',
+    ]
+}
 
 
 # -- Options for HTMLHelp output ------------------------------------------
@@ -318,7 +342,3 @@ texinfo_documents = [
      author, 'Bertini', 'Software for Numerical Algebraic Geometry.',
      'Miscellaneous'),
 ]
-
-
-
-html_logo = "images/bpy_icon_.svg"

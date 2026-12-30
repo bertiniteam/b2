@@ -22,6 +22,7 @@ test = ["pytest"]
 bertini2 = "bertini._cli:main"
 
 [project.urls]
+Documentation = "https://bertini2.org"
 Repository = "https://github.com/bertiniteam/b2"
 
 [build-system]

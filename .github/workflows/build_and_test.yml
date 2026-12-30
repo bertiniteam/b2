@@ -22,6 +22,8 @@ on:
       - '**/*.md'
       - '**/*.html'
       - '.github/workflows/build_docs.yml'
+      # The docs site's tools: doc_lint.yml runs their tests (ADR-0116).
+      - 'tools/docs_site/**'
       # A version-only bump (single source of truth) changes nothing that needs
       # building/testing; the actual release reruns full CI via publish.yml's tag
       # trigger (workflow_call). See CMakeLists.txt / pyproject.toml.
@@ -34,6 +36,7 @@ on:
       - '**/*.md'
       - '**/*.html'
       - '.github/workflows/build_docs.yml'
+      - 'tools/docs_site/**'
       - 'VERSION'
   workflow_call:
     inputs:

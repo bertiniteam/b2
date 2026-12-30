@@ -1,8 +1,8 @@
-"""Tests for tools/assemble_versioned_docs.py.
+"""Tests for tools/docs_site/assemble_versioned_docs.py.
 
 Not collected by the package suite (pyproject testpaths = python/test); run explicitly:
 
-    pytest tools/test_assemble_versioned_docs.py
+    pytest tools/docs_site/test_assemble_versioned_docs.py
 
 These lock the accumulation behaviour so the multi-version docs deploy can be iterated on
 locally in seconds, without a docs build.
@@ -18,9 +18,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import assemble_versioned_docs as avd  # noqa: E402
 
 
-def make_site(tmp_path: Path, marker: str) -> Path:
+def make_site(tmp_path: Path, marker: str, *, with_cli=True) -> Path:
     """A minimal built-site fixture with an underscore dir (to exercise .nojekyll) and a
-    ``.doctrees`` cache (to exercise the publish-junk drop)."""
+    ``.doctrees`` cache (to exercise the publish-junk drop).  Without ``with_cli`` it is laid out
+    as the releases up to 4.0.0 were, with no ``cli/``."""
     site = tmp_path / f"site_{marker}"
     (site / "python" / "_static").mkdir(parents=True, exist_ok=True)
     (site / "python" / ".doctrees").mkdir(parents=True, exist_ok=True)
@@ -29,6 +30,9 @@ def make_site(tmp_path: Path, marker: str) -> Path:
     (site / "python" / "_static" / "t.css").write_text("x")
     (site / "python" / ".doctrees" / "environment.pickle").write_text("cache-junk")
     (site / "cpp" / "index.html").write_text(f"<h1>{marker}</h1>")
+    if with_cli:
+        (site / "cli").mkdir(exist_ok=True)
+        (site / "cli" / "index.html").write_text(f"<h1>{marker}</h1>")
     (site / "index.html").write_text("<html>landing</html>")
     (site / "style.css").write_text(":root{}")
     return site
@@ -55,8 +59,8 @@ def test_first_release_creates_everything(tmp_path):
     rc = run(make_site(tmp_path, "3.0.0"), store, "3.0.0", stable=True, date="2026-07-14")
     assert rc == 0
     assert (store / "v3.0.0" / "python" / "index.html").read_text() == "<h1>3.0.0</h1>"
-    # /stable/ is a redirect stub to the newest release, NOT a copy of it.
-    assert "/v3.0.0/" in stable_target(store)
+    # /stable/ is a redirect stub to the newest release's Python docs, NOT a copy of it.
+    assert "url=/v3.0.0/python/" in stable_target(store)
     assert not (store / "stable" / "cpp").exists()
     # .doctrees caches are dropped, never published.
     assert not (store / "v3.0.0" / "python" / ".doctrees").exists()
@@ -66,9 +70,10 @@ def test_first_release_creates_everything(tmp_path):
     assert data["stable"] == "3.0.0"
     assert [v["version"] for v in data["versions"]] == ["3.0.0"]
     assert data["versions"][0]["stable"] is True
-    # root is a redirect to the current release (not a chooser); the chooser is /versions.html.
+    # root is a redirect to the current release's Python docs (not a chooser); the list of
+    # versions is /versions.html.
     root = (store / "index.html").read_text()
-    assert 'http-equiv="refresh"' in root and "url=/v3.0.0/" in root
+    assert 'http-equiv="refresh"' in root and "url=/v3.0.0/python/" in root
     versions = (store / "versions.html").read_text()
     assert "All versions" in versions and 'href="v3.0.0/"' in versions
 
@@ -86,9 +91,9 @@ def test_newer_release_moves_stable_and_preserves_old(tmp_path):
     dates = {v["version"]: v["released"] for v in data["versions"]}
     assert dates == {"3.0.0": "2026-07-14", "3.1.0": "2026-09-01"}
     # /stable/ now redirects to 3.1.0
-    assert "/v3.1.0/" in stable_target(store)
-    # root redirect follows stable to the newest release; the chooser lists both.
-    assert "url=/v3.1.0/" in (store / "index.html").read_text()
+    assert "url=/v3.1.0/python/" in stable_target(store)
+    # root redirect follows stable to the newest release; the list of versions has both.
+    assert "url=/v3.1.0/python/" in (store / "index.html").read_text()
     versions = (store / "versions.html").read_text()
     assert 'href="v3.1.0/"' in versions and 'href="v3.0.0/"' in versions
 
@@ -125,6 +130,16 @@ def test_versions_derived_from_dirs_present(tmp_path):
     # re-run for an existing version to regenerate the derived listing
     run(make_site(tmp_path, "3.1.0"), store, "3.1.0", stable=True)
     assert [v["version"] for v in load_json(store)["versions"]] == ["3.1.0"]
+
+
+def test_each_version_names_the_components_it_has(tmp_path):
+    """The switcher reads versions.json to offer a version's components; a release published
+    without cli/ (as every one up to 4.0.0 was) must not be offered with one."""
+    store = tmp_path / "store"
+    run(make_site(tmp_path, "4.0.0", with_cli=False), store, "4.0.0", stable=True)
+    run(make_site(tmp_path, "5.0.0"), store, "5.0.0", stable=True)
+    components = {v["version"]: v["components"] for v in load_json(store)["versions"]}
+    assert components == {"5.0.0": ["python", "cpp", "cli"], "4.0.0": ["python", "cpp"]}
 
 
 @pytest.mark.parametrize("bad", ["3.0.0rc1", "3.0.0.dev9", "3.0", "v3.0.0", "latest"])
