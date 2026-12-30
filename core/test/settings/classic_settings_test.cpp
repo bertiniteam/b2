@@ -111,7 +111,7 @@ BOOST_AUTO_TEST_CASE(names_are_lowercase_and_one_setting_has_one_name)
         ++listed;
     }
     // odepredictor is in two tables, Predictor's and TrackerConfig's, and is one name
-    BOOST_CHECK_EQUAL(listed, 56u);
+    BOOST_CHECK_EQUAL(listed, 57u);
     BOOST_CHECK_EQUAL(ClassicNames<tracking::TrackerConfig>::predictor,
                       ClassicNames<tracking::Predictor>::predictor);
 }
@@ -224,6 +224,39 @@ BOOST_AUTO_TEST_CASE(every_config_reads_back_what_it_writes)
     algorithm::RandomConfig random;
     random.random_seed = 987654321ul;
     CheckRoundTrip(random);
+}
+
+BOOST_AUTO_TEST_CASE(bertini_1s_precision_is_in_bits_and_b2s_in_digits)
+{
+    using classic::BitsForDigits;
+    using classic::DigitsForBits;
+    BOOST_CHECK_EQUAL(BitsForDigits(0), 0u);
+    BOOST_CHECK_EQUAL(BitsForDigits(1), 4u);       // 2^4 = 16 >= 10
+    BOOST_CHECK_EQUAL(BitsForDigits(16), 54u);
+    BOOST_CHECK_EQUAL(BitsForDigits(30), 100u);
+    BOOST_CHECK_EQUAL(BitsForDigits(60), 200u);
+    BOOST_CHECK_EQUAL(DigitsForBits(0), 0u);
+    BOOST_CHECK_EQUAL(DigitsForBits(96), 29u);     // Bertini 1's default: 28 digits are only 94 bits
+    BOOST_CHECK_EQUAL(DigitsForBits(64), 19u);     // 19 digits are 64 bits
+    for (unsigned d = 0; d <= 2000; ++d)
+        BOOST_REQUIRE_EQUAL(DigitsForBits(BitsForDigits(d)), d);
+    for (unsigned b = 1; b <= 6000; ++b)
+    {
+        BOOST_REQUIRE_GE(BitsForDigits(DigitsForBits(b)), b);                 // never lowered
+        BOOST_REQUIRE_LT(BitsForDigits(DigitsForBits(b) - 1), b);             // by as little as can be
+    }
+}
+
+BOOST_AUTO_TEST_CASE(the_fixed_precision_is_written_in_bits_and_read_back_in_digits)
+{
+    tracking::FixedPrecisionConfig fixed;
+    BOOST_CHECK_EQUAL(ToClassic(fixed), "");       // unset: the tracker's own
+    fixed.precision = 30;
+    BOOST_CHECK_EQUAL(ToClassic(fixed), "precision: 100;\n");
+    BOOST_CHECK_EQUAL(FillConfigStruct<tracking::FixedPrecisionConfig>("Precision: 100;").precision, 30u);
+    BOOST_CHECK_EQUAL(FillConfigStruct<tracking::FixedPrecisionConfig>("mptype: 1;\nprecision: 96;\n").precision, 29u);
+    BOOST_CHECK_EQUAL(FillConfigStruct<tracking::FixedPrecisionConfig>("mptype: 1;").precision, 0u);
+    BOOST_CHECK(ClassicSettingsIn("MPType: 1; Precision: 96;").size() == 2);
 }
 
 BOOST_AUTO_TEST_CASE(the_choices_read_back_what_they_write)

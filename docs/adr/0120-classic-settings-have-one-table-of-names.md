@@ -18,7 +18,8 @@ names (`*(char_ - all_names_)`).  So no code knew the whole list of names, and:
   configs a solve uses (#613).
 
 Writing every config and reading it back also showed what else had gone unnoticed: the command
-read the adaptive-precision settings and then derived them all from the homotopy; `odepredictor: 3`
+read the adaptive-precision settings and then derived them all from the homotopy, and read no
+`precision` for a fixed-multiple solve at all; `odepredictor: 3`
 read as Heun, though Bertini 1's 3 is Heun with Euler for the error estimate; and `starttime`,
 `endgamebdry` and `targettime` went through a binary float, so `0.05` was not 1/20 (ADR-0100).
 
@@ -51,7 +52,10 @@ read as Heun, though Bertini 1's 3 is Heun with Euler for the error estimate; an
    when the leading digit's power of ten is from -4 to 15, else as `1e-5`.
 5. **The adaptive-precision settings a section gives replace the ones derived from the homotopy**
    (`classic::PutGivenSettings`); a given coefficient or degree bound derives `phi` and `psi` again,
-   unless they are given too.
+   unless they are given too.  So does a fixed-multiple solve's `precision`, which is in bits in
+   Bertini 1 and in decimal digits in b2: it is read as the fewest digits whose bits hold it
+   (`DigitsForBits`, never lowering it) and written as the bits of those digits (`BitsForDigits`),
+   which read back to the same digits.
 
 ## Consequences
 

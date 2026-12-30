@@ -86,7 +86,7 @@ void CheckSettingsWrittenAreReadBack(std::string const& mptype, std::string cons
         "tracktolbeforeeg: 1e-6;\nmaxstepsize: 0.075;\nmaxnewtonits: 3;\nodepredictor: 3;\n"
         "finaltol: 1e-12;\nsecuritymaxnorm: 1e6;\nmaxcyclenum: 9;\nratiotimecutoff: 1e-13;\n"
         "endgamebdry: 0.05;\nmidpathtol: 1e-4;\nimagthreshold: 1e-7;\n"
-        "ampmaxprec: 500;\nampsafetydigits1: 3;\nphi: 123.5;\n";
+        "ampmaxprec: 500;\nampsafetydigits1: 3;\nphi: 123.5;\nprecision: 200;\n";
 
     auto first = std::make_unique<Solver>(sys);
     static_cast<algorithm::AnyZeroDim&>(*first).ApplyParsedConfigs(changes);
@@ -104,6 +104,11 @@ void CheckSettingsWrittenAreReadBack(std::string const& mptype, std::string cons
     BOOST_CHECK_EQUAL(text.find("ampmaxprec: 500;") != std::string::npos, mptype == "2");
     BOOST_CHECK_EQUAL(text.find("ampsafetydigits1: 3;") != std::string::npos, mptype == "2");
     BOOST_CHECK_EQUAL(text.find("phi: 123.5;") != std::string::npos, mptype == "2");
+    // Bertini 1's precision, in bits, is a fixed-multiple solve's: 200 bits are 60 digits
+    BOOST_CHECK_EQUAL(text.find("\nprecision: 200;") != std::string::npos, mptype == "1");
+    BOOST_CHECK_EQUAL(text.find("\nprecision:") != std::string::npos, mptype == "1");
+    if constexpr (std::is_same<TrackerT, tracking::MultiplePrecisionTracker>::value)
+        BOOST_CHECK_EQUAL(first->GetTracker().template Get<tracking::FixedPrecisionConfig>().precision, 60u);
     BOOST_CHECK(text.find("coefficientbound") == std::string::npos);   // the system's, not the solver's
 
     auto second = std::make_unique<Solver>(sys);

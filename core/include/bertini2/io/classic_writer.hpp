@@ -146,7 +146,12 @@ namespace bertini{
             template<typename HolderT, typename... ConfigTs>
             void WriteConfigsOf(ClassicSettingsWriter& w, HolderT const& holder, bertini::detail::TypeList<ConfigTs...>)
             {
-                (WriteClassic(w, holder.template Get<ConfigTs>()), ...);
+                // the fixed precision is written by the solver, which knows what it means for its kind
+                auto write = [&](auto const& config){
+                    if constexpr (!std::is_same<std::decay_t<decltype(config)>, tracking::FixedPrecisionConfig>::value)
+                        WriteClassic(w, config);
+                };
+                (write(holder.template Get<ConfigTs>()), ...);
             }
         }
         /// \endcond
@@ -192,6 +197,16 @@ namespace bertini{
             detail_writer::WriteConfigsOf(w, solver, typename SolverT::Config::UsedConfigs{});
             w.Comment("the tracker's");
             detail_writer::WriteConfigsOf(w, solver.GetTracker(), typename TrackerTraitsT::NeededConfigs{});
+            // A fixed-multiple solve runs at its tracker's precision, or, unset (0), at the solve's
+            // initial precision.  A double-precision solve has no precision to choose.
+            if constexpr (!TrackerTraitsT::IsAdaptivePrec
+                          && !std::is_same<typename TrackerTraitsT::BaseComplexT, complex_dbl>::value)
+            {
+                tracking::FixedPrecisionConfig fixed = solver.GetTracker().template Get<tracking::FixedPrecisionConfig>();
+                if (fixed.precision == 0)
+                    fixed.precision = solver.template Get<algorithm::ZeroDimConfig>().initial_precision;
+                WriteClassic(w, fixed);
+            }
             w.Comment("the endgame's");
             detail_writer::WriteConfigsOf(w, solver.GetEndgame(), typename endgame::AlgoTraits<EndgameT>::NeededConfigs{});
             return out.str();

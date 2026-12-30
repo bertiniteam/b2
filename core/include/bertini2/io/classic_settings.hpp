@@ -115,10 +115,14 @@ template<> struct ClassicNames<tracking::NewtonConfig>
     static constexpr std::array<char const*, 1> all{{max_num_newton_iterations}};  ///< Every name above.
 };
 
-/// \brief Fixed precision has no classic settings of its own.
+/// \brief Fixed precision.
+///
+/// Bertini 1's `precision` is in bits, and b2's FixedPrecisionConfig::precision in decimal digits;
+/// \see DigitsForBits, BitsForDigits.  It sets the precision of a fixed-multiple-precision solve.
 template<> struct ClassicNames<tracking::FixedPrecisionConfig>
 {
-    static constexpr std::array<char const*, 0> all{};  ///< None.
+    static constexpr char const* precision = "precision";  ///< FixedPrecisionConfig::precision, in bits.
+    static constexpr std::array<char const*, 1> all{{precision}};  ///< Every name above.
 };
 
 /// \brief Adaptive precision.
@@ -498,6 +502,52 @@ inline bool Gives(std::vector<ClassicSetting> const& settings, char const* name)
 
 
 /**
+\brief The bits that hold a number of decimal digits: the least b with 2^b >= 10^digits.
+\param digits Decimal digits.
+\return Bits, 0 for 0 digits.
+*/
+inline unsigned BitsForDigits(unsigned digits)
+{
+    if (digits == 0)
+        return 0;
+    mpz_int const ten_to_the = boost::multiprecision::pow(mpz_int(10), digits);
+    return static_cast<unsigned>(boost::multiprecision::msb(ten_to_the - 1)) + 1;
+}
+
+/**
+\brief The fewest decimal digits whose bits hold a number of bits: the least d with
+BitsForDigits(d) >= bits.
+
+So a precision in bits (Bertini 1's `precision`) is never lowered on its way into digits (96 bits
+are 29 digits, which are 97 bits), and digits written as bits read back to the same digits.
+\param bits Bits.
+\return Decimal digits, 0 for 0 bits.
+*/
+inline unsigned DigitsForBits(unsigned bits)
+{
+    unsigned digits = static_cast<unsigned>(bits * 0.30102999566398120);   // log10(2), from below
+    while (digits > 0 && BitsForDigits(digits - 1) >= bits)
+        --digits;
+    while (BitsForDigits(digits) < bits)
+        ++digits;
+    return digits;
+}
+
+/**
+\brief Put the fixed precision a classic `CONFIG` section gives onto a solver's.
+\param derived The solver's setting; changed in place when the section gives `precision`.
+\param parsed The section's setting, as the classic parser read it (in digits).
+\param given The settings the section gives, from ClassicSettingsIn.
+*/
+inline void PutGivenSettings(tracking::FixedPrecisionConfig & derived,
+                             tracking::FixedPrecisionConfig const& parsed,
+                             std::vector<ClassicSetting> const& given)
+{
+    if (Gives(given, ClassicNames<tracking::FixedPrecisionConfig>::precision))
+        derived.precision = parsed.precision;
+}
+
+/**
 \brief Put the adaptive-precision settings a classic `CONFIG` section gives onto the ones a
 solver derived from its homotopy.
 
@@ -668,13 +718,13 @@ public:
         mpz_int const den = boost::multiprecision::denominator(value);
         // value = num/den; find E with 10^E <= value < 10^(E+1)
         long exponent = static_cast<long>(num.str().size()) - static_cast<long>(den.str().size());
-        auto at_least = [&](long e){ return e >= 0 ? num >= den * pow(mpz_int(10), e)
-                                                   : num * pow(mpz_int(10), -e) >= den; };
+        auto at_least = [&](long e){ return e >= 0 ? num >= den * pow(mpz_int(10), static_cast<unsigned>(e))
+                                                   : num * pow(mpz_int(10), static_cast<unsigned>(-e)) >= den; };
         if (!at_least(exponent))
             --exponent;
         long const shift = 39 - exponent;
-        mpz_int top = shift >= 0 ? num * pow(mpz_int(10), shift) : num;
-        mpz_int bottom = shift >= 0 ? den : den * pow(mpz_int(10), -shift);
+        mpz_int top = shift >= 0 ? num * pow(mpz_int(10), static_cast<unsigned>(shift)) : num;
+        mpz_int bottom = shift >= 0 ? den : den * pow(mpz_int(10), static_cast<unsigned>(-shift));
         mpz_int digits = (2 * top + bottom) / (2 * bottom);
         if (digits == pow(mpz_int(10), 40))
         {
@@ -706,13 +756,13 @@ private:
         long const leading = n - 1 + exponent;     // the power of ten of the leading digit
         std::string text;
         if (exponent >= 0 && leading < 16)
-            text = d + std::string(exponent, '0');
+            text = d + std::string(static_cast<std::size_t>(exponent), '0');
         else if (exponent < 0 && leading >= -4)
         {
             if (leading >= 0)
-                text = d.substr(0, n + exponent) + "." + d.substr(n + exponent);
+                text = d.substr(0, static_cast<std::size_t>(n + exponent)) + "." + d.substr(static_cast<std::size_t>(n + exponent));
             else
-                text = "0." + std::string(-leading - 1, '0') + d;
+                text = "0." + std::string(static_cast<std::size_t>(-leading - 1), '0') + d;
         }
         else
             text = d.substr(0, 1) + (n > 1 ? "." + d.substr(1) : "") + "e" + std::to_string(leading);
@@ -763,10 +813,12 @@ inline void WriteClassic(ClassicSettingsWriter& w, tracking::NewtonConfig const&
     w(ClassicNames<tracking::NewtonConfig>::max_num_newton_iterations, c.max_num_newton_iterations);
 }
 
-/// \brief Fixed precision has nothing to write.  \param w The writer.  \param c The config.
+/// \brief Write the fixed precision, in bits as Bertini 1 has it; nothing when it is unset (0).
+/// \param w The writer.  \param c The config.
 inline void WriteClassic(ClassicSettingsWriter& w, tracking::FixedPrecisionConfig const& c)
 {
-    (void)w; (void)c;
+    if (c.precision != 0)
+        w(ClassicNames<tracking::FixedPrecisionConfig>::precision, BitsForDigits(c.precision));
 }
 
 /**

@@ -47,7 +47,10 @@ def test_a_whole_file_puts_the_solvers_settings_and_the_system_together():
 def test_precision_mode_and_endgame_follow_the_solver():
     sys = _circle_line()
     assert 'mptype: 0;' in pb.ZeroDimSolver(sys, mptype='double').to_classic_config()
-    assert 'mptype: 1;' in pb.ZeroDimSolver(sys, mptype='multiple').to_classic_config()
+    multiple = pb.ZeroDimSolver(sys, mptype='multiple', precision=30).to_classic_config()
+    assert 'mptype: 1;' in multiple
+    assert '\nprecision: 100;' in multiple             # Bertini 1's precision is in bits: 30 digits
+    assert '\nprecision:' not in pb.ZeroDimSolver(sys, mptype='double').to_classic_config()
     assert 'mptype: 2;' in pb.ZeroDimSolver(sys, mptype='adaptive').to_classic_config()
     assert 'endgamenum: 1;' in pb.ZeroDimSolver(sys, endgame='powerseries').to_classic_config()
     assert 'endgamenum: 2;' in pb.ZeroDimSolver(sys, endgame='cauchy').to_classic_config()

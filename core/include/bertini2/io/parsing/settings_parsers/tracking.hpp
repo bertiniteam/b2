@@ -529,8 +529,9 @@ namespace bertini {
 
 
             /**
-            As of this writing, there are no meaningful settings in FixedPrecisionConfig,
-            so this parser is ... empty
+            The precision of a fixed-multiple-precision solve: Bertini 1's `precision`, in bits,
+            read into FixedPrecisionConfig::precision in decimal digits, the fewest whose bits hold
+            it (classic::DigitsForBits).
             */
             template<typename Iterator, typename Skipper>
             /// \brief Parser for the FixedPrecisionConfig settings block of classic Bertini input.
@@ -555,9 +556,23 @@ namespace bertini {
 
 
 
-                    root_rule_.name("config::FixedPrecision");
-                    root_rule_ = eps[_val = FixedPrecisionConfig()] >> omit[*(char_)];
+                    std::string const precision_name = ::bertini::classic::ClassicNames<FixedPrecisionConfig>::precision;
 
+                    root_rule_.name("config::FixedPrecision");
+                    root_rule_ = (precision_[phx::bind( [](FixedPrecisionConfig & S, unsigned bits)
+                                                        {
+                                                            S.precision = ::bertini::classic::DigitsForBits(bits);
+                                                        }, _val, _1 )]
+                                  >> -no_setting_)
+                    | no_setting_;
+
+                    all_names_ = eps >> (no_case[precision_name] >> ':');
+
+                    precision_.name("precision_");
+                    precision_ = *(char_ - all_names_) >> (no_case[precision_name] >> ':') >> qi::uint_[_val=_1] >> ';';
+
+                    no_setting_.name("no_setting_");
+                    no_setting_ = *(char_ - all_names_);
 
 
                     qi::on_error<qi::fail>(
@@ -569,6 +584,8 @@ namespace bertini {
 
             private:
                 qi::rule<Iterator, FixedPrecisionConfig(), ascii::space_type > root_rule_;
+                qi::rule<Iterator, unsigned int(), ascii::space_type > precision_;
+                qi::rule<Iterator, ascii::space_type, std::string()> no_setting_, all_names_;
             }; //re: FixedPrecisionConfig Parser
 
 

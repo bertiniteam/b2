@@ -106,7 +106,10 @@ HomotopySolver<TrackerType,EndgameType,SystemType>
     // The precision settings derive from the homotopy; the adaptive ones the section gives replace
     // the derived ones (#680: they were read, then dropped).
     PrecisionConfig precision(Homotopy());
-    if constexpr (std::is_same<PrecisionConfig, tracking::AdaptiveMultiplePrecisionConfig>::value)
+    // So does a fixed-multiple solve's `precision` (Bertini 1's, in bits); a double-precision solve
+    // has no precision to choose, and the setting is one it does not use.
+    if constexpr (std::is_same<PrecisionConfig, tracking::AdaptiveMultiplePrecisionConfig>::value
+                  || !std::is_same<BaseComplexT, complex_dbl>::value)
         ::bertini::classic::PutGivenSettings(precision, ConfigParser<PrecisionConfig>::Parse(config_str), given);
     tracker_.PrecisionSetup(precision);
     endgame_.SetTracker(tracker_); // keep endgame's tracker ref consistent after reconfigure
