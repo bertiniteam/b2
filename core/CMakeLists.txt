@@ -1155,6 +1155,7 @@ endif()
 
     b2_add_test_executable(test_settings SOURCES
         test/settings/settings_test.cpp
+        test/settings/classic_settings_test.cpp
     )
 
     b2_add_test_executable(test_tracking_basics SOURCES

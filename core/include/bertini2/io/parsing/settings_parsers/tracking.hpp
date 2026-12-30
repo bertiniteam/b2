@@ -30,6 +30,7 @@
 
 
 #include "bertini2/io/parsing/settings_parsers/base.hpp"
+#include "bertini2/io/classic_settings.hpp"
 #include "bertini2/trackers/config.hpp"
 
 
@@ -97,10 +98,11 @@ namespace bertini {
                     root_rule_ = (config_name_[_val = _1] >> -no_setting_) | no_setting_[_val = PrecisionType::Adaptive];
 
                     config_name_.name("precisiontype_");
-                    config_name_ = *(char_ - (no_case["mptype"]>>':')) >> (no_case["mptype"] >> ':') >> precisiontype_[_val = _1] >> ';';
+                    std::string const setting_name = ::bertini::classic::ClassicNames<PrecisionType>::precision_type;
+                    config_name_ = *(char_ - (no_case[setting_name]>>':')) >> (no_case[setting_name] >> ':') >> precisiontype_[_val = _1] >> ';';
 
                     no_setting_.name("no_setting_");
-                    no_setting_ = *(char_ - no_case["mptype:"]);
+                    no_setting_ = *(char_ - (no_case[setting_name] >> ':'));
 
                     no_decl_.name("no_decl_");
                     no_decl_ = *(char_);
@@ -162,7 +164,7 @@ namespace bertini {
                     predictor_.add("0", Predictor::Euler);
                     predictor_.add("1", Predictor::Heun);
                     predictor_.add("2", Predictor::RK4);
-                    predictor_.add("3", Predictor::Heun);
+                    predictor_.add("3", Predictor::HeunEuler);
                     predictor_.add("4", Predictor::RKNorsett34);
                     predictor_.add("5", Predictor::RKF45);
                     predictor_.add("6", Predictor::RKCashKarp45);
@@ -170,7 +172,7 @@ namespace bertini {
                     predictor_.add("8", Predictor::RKVerner67);
 
 
-                    std::string setting_name = "odepredictor";
+                    std::string setting_name = ::bertini::classic::ClassicNames<tracking::Predictor>::predictor;
 
 
                     root_rule_.name("Predictor");
@@ -241,15 +243,15 @@ namespace bertini {
                     predictor_.add("0", Predictor::Euler);
                     predictor_.add("1", Predictor::Heun);
                     predictor_.add("2", Predictor::RK4);
-                    predictor_.add("3", Predictor::Heun);
+                    predictor_.add("3", Predictor::HeunEuler);
                     predictor_.add("4", Predictor::RKNorsett34);
                     predictor_.add("5", Predictor::RKF45);
                     predictor_.add("6", Predictor::RKCashKarp45);
                     predictor_.add("7", Predictor::RKDormandPrince56);
                     predictor_.add("8", Predictor::RKVerner67);
 
-                    std::string predictor_name = "odepredictor";
-                    std::string path_trunc_name = "pathtruncationthreshold";
+                    std::string predictor_name = ::bertini::classic::ClassicNames<tracking::Predictor>::predictor;
+                    std::string path_trunc_name = ::bertini::classic::ClassicNames<tracking::TrackerConfig>::path_truncation_threshold;
 
                     root_rule_.name("config::Tracker");
 
@@ -351,11 +353,11 @@ namespace bertini {
 
 
 
-                    std::string maxstep_name = "maxstepsize";
-                    std::string stepsuccess_name = "stepsuccessfactor";
-                    std::string stepfail_name = "stepfailfactor";
-                    std::string stepsincrease_name = "stepsforincrease";
-                    std::string maxnumsteps_name = "maxnumbersteps";
+                    std::string maxstep_name = ::bertini::classic::ClassicNames<tracking::SteppingConfig>::max_step_size;
+                    std::string stepsuccess_name = ::bertini::classic::ClassicNames<tracking::SteppingConfig>::step_size_success_factor;
+                    std::string stepfail_name = ::bertini::classic::ClassicNames<tracking::SteppingConfig>::step_size_fail_factor;
+                    std::string stepsincrease_name = ::bertini::classic::ClassicNames<tracking::SteppingConfig>::steps_for_increase;
+                    std::string maxnumsteps_name = ::bertini::classic::ClassicNames<tracking::SteppingConfig>::max_num_steps;
 
 
                     root_rule_.name("SteppingConfig");
@@ -477,7 +479,7 @@ namespace bertini {
 
 
 
-                    std::string maxits_name = "maxnewtonits";
+                    std::string maxits_name = ::bertini::classic::ClassicNames<tracking::NewtonConfig>::max_num_newton_iterations;
 
 
                     root_rule_.name("NewtonConfig");
@@ -602,15 +604,15 @@ namespace bertini {
 
 
 
-                    std::string coefficient_bound_name = "coefficientbound";
-                    std::string degree_bound_name = "degreebound";
-                    std::string lin_solve_error_bnd_name = "epsilon";
-                    std::string jac_eval_err_bnd_name = "phi";
-                    std::string func_eval_err_bnd_name = "psi";
-                    std::string safety_one_name = "ampsafetydigits1";
-                    std::string safety_two_name = "ampsafetydigits2";
-                    std::string max_prec_name = "ampmaxprec";
-                    std::string max_num_prec_decs_name = "maxnumprecdecreases";
+                    std::string coefficient_bound_name = ::bertini::classic::ClassicNames<tracking::AdaptiveMultiplePrecisionConfig>::coefficient_bound;
+                    std::string degree_bound_name = ::bertini::classic::ClassicNames<tracking::AdaptiveMultiplePrecisionConfig>::degree_bound;
+                    std::string lin_solve_error_bnd_name = ::bertini::classic::ClassicNames<tracking::AdaptiveMultiplePrecisionConfig>::linear_solve_error_bound;
+                    std::string jac_eval_err_bnd_name = ::bertini::classic::ClassicNames<tracking::AdaptiveMultiplePrecisionConfig>::jacobian_eval_error_bound;
+                    std::string func_eval_err_bnd_name = ::bertini::classic::ClassicNames<tracking::AdaptiveMultiplePrecisionConfig>::function_eval_error_bound;
+                    std::string safety_one_name = ::bertini::classic::ClassicNames<tracking::AdaptiveMultiplePrecisionConfig>::safety_digits_1;
+                    std::string safety_two_name = ::bertini::classic::ClassicNames<tracking::AdaptiveMultiplePrecisionConfig>::safety_digits_2;
+                    std::string max_prec_name = ::bertini::classic::ClassicNames<tracking::AdaptiveMultiplePrecisionConfig>::maximum_precision;
+                    std::string max_num_prec_decs_name = ::bertini::classic::ClassicNames<tracking::AdaptiveMultiplePrecisionConfig>::max_num_precision_decreases;
 
                     root_rule_.name("config::AMP");
 

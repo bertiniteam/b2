@@ -30,6 +30,7 @@
 
 
 #include "bertini2/io/parsing/settings_parsers/base.hpp"
+#include "bertini2/io/classic_settings.hpp"
 #include "bertini2/nag_algorithms/common/config.hpp"
 
 namespace bertini {
@@ -65,8 +66,8 @@ namespace bertini {
 
 
 
-                    std::string newton_before_name = "tracktolbeforeeg";
-                    std::string newton_during_name = "tracktolduringeg";
+                    std::string newton_before_name = ::bertini::classic::ClassicNames<algorithm::TolerancesConfig>::newton_before_endgame;
+                    std::string newton_during_name = ::bertini::classic::ClassicNames<algorithm::TolerancesConfig>::newton_during_endgame;
 
 
                     root_rule_.name("config::Tolerances");
@@ -161,12 +162,12 @@ namespace bertini {
 
 
 
-                    std::string init_prec_name = "initialprec";
-                    std::string max_cross_resolve_name = "maxcrossedpathresolves";
-                    std::string start_time_name = "starttime";
-                    std::string endgame_boundary_name = "endgamebdry";
-                    std::string target_time_name = "targettime";
-                    std::string path_variable_name_name = "pathvarname";
+                    std::string init_prec_name = ::bertini::classic::ClassicNames<algorithm::ZeroDimConfig>::initial_precision;
+                    std::string max_cross_resolve_name = ::bertini::classic::ClassicNames<algorithm::ZeroDimConfig>::max_num_crossed_path_resolve_attempts;
+                    std::string start_time_name = ::bertini::classic::ClassicNames<algorithm::ZeroDimConfig>::start_time;
+                    std::string endgame_boundary_name = ::bertini::classic::ClassicNames<algorithm::ZeroDimConfig>::endgame_boundary;
+                    std::string target_time_name = ::bertini::classic::ClassicNames<algorithm::ZeroDimConfig>::target_time;
+                    std::string path_variable_name_name = ::bertini::classic::ClassicNames<algorithm::ZeroDimConfig>::path_variable_name;
 
 
                     root_rule_.name("config::ZeroDim");
@@ -207,11 +208,13 @@ namespace bertini {
                                  ;
 
 
-                    // The times are stored as exact, precision-free mpq_rational.  Parse the number
-                    // string to a multiprecision real, then to a rational (the homotopy times are real).
+                    // The times are stored as exact, precision-free mpq_rational, and decimal text is
+                    // exact (ADR-0100): 0.05 is 1/20.  They went through a multiprecision real, which
+                    // made 0.05 the binary number nearest it (found by the classic writer's round
+                    // trip, #613).
                     auto str_to_rational = [](mpq_rational & num, std::string str)
                                        {
-                                           num = mpq_rational(real_mp(str));
+                                           num = bertini::NumTraits<mpq_rational>::FromString(str);
                                        };
 
 
@@ -306,7 +309,7 @@ namespace bertini {
 
 
 
-                    std::string same_point_tol_name = "midpathtol";
+                    std::string same_point_tol_name = ::bertini::classic::ClassicNames<algorithm::MidPathConfig>::same_point_tolerance;
 
 
                     root_rule_.name("config::MidPath");
@@ -404,7 +407,7 @@ namespace bertini {
 
 
 
-                    std::string decrease_factor_name = "retracktolfactor";
+                    std::string decrease_factor_name = ::bertini::classic::ClassicNames<algorithm::AutoRetrackConfig>::midpath_decrease_tolerance_factor;
 
 
                     root_rule_.name("config::AutoRetrack");
@@ -481,9 +484,9 @@ namespace bertini {
 
 
 
-                    std::string sharpen_digits_name = "sharpendigits";
-                    std::string func_res_tol_name = "functiontolerance";
-                    std::string ratio_tol_name = "ratiotolerance";
+                    std::string sharpen_digits_name = ::bertini::classic::ClassicNames<algorithm::SharpeningConfig>::sharpendigits;
+                    std::string func_res_tol_name = ::bertini::classic::ClassicNames<algorithm::SharpeningConfig>::function_residual_tolerance;
+                    std::string ratio_tol_name = ::bertini::classic::ClassicNames<algorithm::SharpeningConfig>::ratio_tolerance;
 
 
                     root_rule_.name("config::Sharpening");
@@ -584,12 +587,12 @@ namespace bertini {
 
 
 
-                    std::string regen_remove_inf_name = "regenremoveinf";
-                    std::string slice_before_name = "slicetolbeforeeg";
-                    std::string slice_during_name = "slicetolduringeg";
-                    std::string slice_final_name = "slicefinaltol";
-                    std::string higher_dim_check_name = "regenhigherdimtest";
-                    std::string start_level_name = "regenstartlevel";
+                    std::string regen_remove_inf_name = ::bertini::classic::ClassicNames<algorithm::RegenerationConfig>::remove_infinite_endpoints;
+                    std::string slice_before_name = ::bertini::classic::ClassicNames<algorithm::RegenerationConfig>::slice_newton_before_endgame;
+                    std::string slice_during_name = ::bertini::classic::ClassicNames<algorithm::RegenerationConfig>::slice_newton_during_endgame;
+                    std::string slice_final_name = ::bertini::classic::ClassicNames<algorithm::RegenerationConfig>::slice_final_tolerance;
+                    std::string higher_dim_check_name = ::bertini::classic::ClassicNames<algorithm::RegenerationConfig>::higher_dimension_check;
+                    std::string start_level_name = ::bertini::classic::ClassicNames<algorithm::RegenerationConfig>::start_level;
 
 
                     root_rule_.name("config::Regeneration");
@@ -718,10 +721,10 @@ namespace bertini {
 
 
 
-                    std::string real_thresh_name = "imagthreshold";
-                    std::string endpoint_finite_name = "endpointfinitethreshold";
-                    std::string same_point_name = "endpointsamethreshold";
-                    std::string cond_num_name = "condnumthreshold";
+                    std::string real_thresh_name = ::bertini::classic::ClassicNames<algorithm::PostProcessingConfig>::real_threshold;
+                    std::string endpoint_finite_name = ::bertini::classic::ClassicNames<algorithm::PostProcessingConfig>::endpoint_finite_threshold;
+                    std::string same_point_name = ::bertini::classic::ClassicNames<algorithm::PostProcessingConfig>::same_point_tolerance_multiplier;
+                    std::string cond_num_name = ::bertini::classic::ClassicNames<algorithm::PostProcessingConfig>::condition_number_threshold;
 
 
 
@@ -843,7 +846,7 @@ namespace bertini {
                     tracktype_.add("5", algorithm::classic::AlgoChoice::WitnessSetProjection);
                     tracktype_.add("6", algorithm::classic::AlgoChoice::IsosingularStab);
 
-                    std::string setting_name = "tracktype";
+                    std::string setting_name = ::bertini::classic::ClassicNames<algorithm::classic::AlgoChoice>::tracktype;
 
 
                     root_rule_.name("config::classic::AlgoChoice");
@@ -903,7 +906,7 @@ namespace bertini {
                     endgamechoice_.add("1", algorithm::classic::EndgameChoice::PowerSeries);
                     endgamechoice_.add("2", algorithm::classic::EndgameChoice::Cauchy);
 
-                    std::string setting_name = "endgamenum";
+                    std::string setting_name = ::bertini::classic::ClassicNames<algorithm::classic::EndgameChoiceConfig>::endgame;
 
                     // enum_rule_ parses the setting and returns the EndgameChoice enum value
                     enum_rule_.name("endgamechoice_");

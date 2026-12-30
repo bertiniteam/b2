@@ -25,6 +25,7 @@
 #pragma once
 
 #include "bertini2/io/parsing/settings_parsers/base.hpp"
+#include "bertini2/io/classic_settings.hpp"
 #include "bertini2/nag_algorithms/common/config.hpp"
 
 namespace bertini {
@@ -46,7 +47,7 @@ namespace bertini {
                     using qi::ulong_;
                     using boost::spirit::ascii::no_case;
 
-                    std::string seed_name = "randomseed";
+                    std::string seed_name = ::bertini::classic::ClassicNames<algorithm::RandomConfig>::random_seed;
 
                     root_rule_.name("config::Random");
                     root_rule_ = (random_seed_[phx::bind(

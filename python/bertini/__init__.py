@@ -56,6 +56,7 @@ from . import system
 from . import tracking
 from . import endgame
 from . import parse
+from . import classic
 from . import logging
 from . import nag_algorithm
 from . import random

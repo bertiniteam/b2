@@ -42,6 +42,7 @@ Who includes this header:
 
 #include "bertini2/nag_algorithms/zero_dim_solve.hpp"
 #include "bertini2/io/parsing/settings_parsers.hpp"
+#include "bertini2/io/classic_settings.hpp"
 
 namespace bertini {
 namespace algorithm {
@@ -64,6 +65,10 @@ HomotopySolver<TrackerType,EndgameType,SystemType>
     ::ApplyParsedConfigs(std::string const& config_str)
 {
     using namespace parsing::classic;
+
+    // 0. every setting the section gives must be one Bertini 2 knows: each parser below passes
+    //    over text that is not one of its own names, so an unknown one would vanish (#680)
+    auto const given = ::bertini::classic::ClassicSettingsIn(config_str);
 
     // 1. solver-owned configs (Tolerances, PostProcessing, ZeroDimConf, AutoRetrack)
     using ZDConfs = typename Config::UsedConfigs;
@@ -98,7 +103,12 @@ HomotopySolver<TrackerType,EndgameType,SystemType>
         this->template Get<Tolerances>().newton_before_endgame,
         std::get<tracking::SteppingConfig>(tk),
         std::get<tracking::NewtonConfig>(tk));
-    tracker_.PrecisionSetup(PrecisionConfig(Homotopy()));
+    // The precision settings derive from the homotopy; the adaptive ones the section gives replace
+    // the derived ones (#680: they were read, then dropped).
+    PrecisionConfig precision(Homotopy());
+    if constexpr (std::is_same<PrecisionConfig, tracking::AdaptiveMultiplePrecisionConfig>::value)
+        ::bertini::classic::PutGivenSettings(precision, ConfigParser<PrecisionConfig>::Parse(config_str), given);
+    tracker_.PrecisionSetup(precision);
     endgame_.SetTracker(tracker_); // keep endgame's tracker ref consistent after reconfigure
 
     // 3. Endgame-owned configs — endgame_ is the concrete EndgameType deriving from

@@ -1095,7 +1095,7 @@ namespace bertini
         // not merely tidiness: either way f_vals and dh_dx below are EMPTY (dh_dx is
         // functions x variables), and Eigen's maxCoeff() on an empty array is UNDEFINED
         // BEHAVIOUR -- it asserts in a debug build and reads out of bounds in a release one.
-        // `bertini.System().to_classic_input()` reached here (the CONFIG section emits
+        // `bertini.classic.input_file(bertini.System())` reached here (the CONFIG section emits
         // `coefficientbound:`) and segfaulted the interpreter.  See #395.
         if (NumTotalFunctions()==0 || NumVariables()==0)
             return bound;
