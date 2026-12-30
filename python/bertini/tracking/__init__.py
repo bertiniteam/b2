@@ -340,10 +340,17 @@ def _wrap_track_path(tracker_cls):
             kwargs = dict(kwargs, start_point=_coerce_point_vector(kwargs['start_point']))
         return native(self, *args, **kwargs)
 
-    track_path.__doc__ = ((native.__doc__ or "").rstrip() + "\n\n" +
-                          "The start point may be a numpy array (double or multiprecision), a "
-                          "plain list or tuple of numbers, or an object-dtype array of them; it "
-                          "is converted here to the vector the native overloads take.")
+    doc = ((native.__doc__ or "").rstrip() + "\n\n" +
+           "The start point may be a numpy array (double or multiprecision), a "
+           "plain list or tuple of numbers, or an object-dtype array of them; it "
+           "is converted here to the vector the native overloads take.")
+    if tracker_cls is AMPTracker:
+        doc += ("\n\nA track starts at the start point's precision unless start_precision is set; "
+                "a multiprecision point made in Python is at the default precision, 20 digits "
+                "unless changed.  The precision comes down only past a margin, so a track begun "
+                "at 20 digits can stay there where double precision would do: set "
+                "start_precision = bertini.DOUBLE_PRECISION_DIGITS to start in double (#550).")
+    track_path.__doc__ = doc
     tracker_cls.track_path = track_path
 
 

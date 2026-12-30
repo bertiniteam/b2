@@ -158,7 +158,7 @@ There are three basic trackers available in Bertini 2:
 
 Each brings its own advantages and disadvantages.  And, each has its ambient numeric type.
 
-Let's use the adaptive one, since adaptivity is generally a good trait to have.  ``AMPTracker`` uses variable-precision vectors and matrices in its ambient work -- that is, you feed it multiprecisions, and get back multiprecisions.  Internally, it will use double precision when it can, and higher when it has to.
+Let's use the adaptive one, since adaptivity is generally a good trait to have.  ``AMPTracker`` uses variable-precision vectors and matrices in its ambient work -- that is, you feed it multiprecisions, and get back multiprecisions.  Internally, it will use double precision when it can, and higher when it has to.  A track starts at the precision of its start point, though, and comes down from there only past a margin, so a start point made at the default precision can hold the whole track above double.  To start in double, as the zero-dimensional solver does, set ``tr.start_precision = bertini.DOUBLE_PRECISION_DIGITS``.
 
 We associate a system with a tracker when we make it.  You cannot make a tracker without telling the tracker which system it will be tracking...
 

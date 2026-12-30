@@ -112,6 +112,7 @@ A major version, because code written for 4.0 can behave differently: recording 
 - The licenses section of the welcome page names the additional terms of Bertini 2's license, and every library a wheel contains, what Bertini 2 uses it for, and its license: GMP, MPFR, MPC, FLINT, Boost, Eigen, eigenpy and mimalloc, and on Windows the GCC, winpthreads and Microsoft C++ runtimes; and the Python packages a wheel installs beside it.
 - The logo of the Python documentation is white in dark mode, where the black one was hard to read on dark grey.
 - The welcome page's picture of homotopy continuation is the one drawn from a real solve (the tutorial "The classic continuation cartoon, from real data"), in place of the hand-drawn one.
+- `AMPTracker.start_precision` (#550): the precision, in digits, at which each track starts, or `None` to start at the start point's precision.  A multiprecision point made in Python is at the default precision, 20 digits unless changed, and the tracker lowers its precision only past a margin, so a track begun there could stay at 20 digits where double precision would do: on a 164-variable path, 62 s instead of 1.6 s.  `tracker.start_precision = bertini.DOUBLE_PRECISION_DIGITS` starts in double, as the zero-dimensional solve does for its main tracks (C++ `AMPTracker::SetStartPrecision`, and now `StartPrecision`, which also refuses a precision below double).
 
 ### Changed
 

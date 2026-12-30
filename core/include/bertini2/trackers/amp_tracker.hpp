@@ -554,10 +554,32 @@ namespace bertini{
 
             Pass a value to start tracking at that precision regardless of the start point's precision.
             Pass std::nullopt (or call with no argument) to use the start point's precision (default).
+            The override holds for every later track until it is changed or cleared.
+
+            \param p The precision, in digits, at which each track starts; DoublePrecision() starts in
+                     double.  std::nullopt starts each track at its start point's precision.
+            \throws InvalidArgument If \p p is below DoublePrecision(), which is the lowest
+                    precision the tracker works at.
             */
             void SetStartPrecision(std::optional<unsigned> p = std::nullopt)
             {
+                if (p && *p < DoublePrecision())
+                    throw InvalidArgument("SetStartPrecision: " + std::to_string(*p)
+                                          + " digits is below double precision ("
+                                          + std::to_string(DoublePrecision())
+                                          + " digits), the lowest precision the tracker works at");
                 override_start_precision_ = p;
+            }
+
+            /**
+            \brief The precision at which each track starts, if it overrides the start point's.
+
+            \return The override set by SetStartPrecision, or std::nullopt when each track starts at
+                    its start point's precision.
+            */
+            std::optional<unsigned> StartPrecision() const
+            {
+                return override_start_precision_;
             }
 
 
