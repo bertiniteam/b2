@@ -137,6 +137,13 @@ def _plots():
              ["nebula.png", "nebula_teaching.png"],
              note="showpiece: raster PNG only (the image IS an accumulation buffer); two solves, "
                   "4825 paths, ~134k tracked samples -> ~10s"),
+        Plot("homotopy_basins",
+             SHOWPIECES / "homotopy_basins" / "homotopy_basins.py",
+             ["homotopy_basins.png", "homotopy_basins_annotated.png",
+              "homotopy_basins_without_cosine.png",
+              "homotopy_basins_teaching.png", "homotopy_basins_teaching_annotated.png"],
+             note="showpiece: raster PNG only; one solve per pixel, 9.1M tracked paths -> slow "
+                  "(about eight minutes of one CPU; it uses every CPU it may run on)"),
     ]
 
 
