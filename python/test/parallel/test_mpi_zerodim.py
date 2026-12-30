@@ -206,6 +206,42 @@ def test_distributed_solve_is_bit_identical_to_serial():
             assert a == b, 'path {} differs between the serial and the distributed solve'.format(index)
 
 
+def _griewank_osborn_path_by_path(comm=None):
+    from fractions import Fraction
+    x, y = pb.Variable('x'), pb.Variable('y')
+    sys = pb.System()
+    sys.add_variable_group(pb.VariableGroup([x, y]))
+    sys.add_function(Fraction(29, 16) * x**3 - 2 * x * y)
+    sys.add_function(y - x**2)
+    pb.random.set_random_seed(1)
+    solver = ZeroDimSolver(sys, endgame='cauchy', mptype='adaptive')
+    if comm is not None:
+        solver.solve(communicator=comm)
+    else:
+        solver.solve()
+    if not pb.parallel.is_manager():
+        return None
+    return [([repr(c) for c in point],
+             (int(md.endgame_success_code), int(md.num_successful_steps), int(md.num_failed_steps),
+              int(md.max_precision_used), repr(md.final_time_used), repr(md.condition_number_internal_coords)))
+            for point, md in zip(solver.all_solutions(), solver.path_metadata())]
+
+
+def test_distributed_singular_paths_match_serial():
+    """Griewank-Osborn's paths are singular or diverge, and with the Cauchy endgame raise precision
+    on the way; with seed 1 a distributed solve once differed from a serial one in their
+    max_precision_used (#254).  Path by path, the distributed solve matches the serial one.  Under
+    plain pytest (one rank) it compares two serial solves."""
+    comm = MPI.COMM_WORLD
+    serial = _griewank_osborn_path_by_path()
+    distributed = _griewank_osborn_path_by_path(comm if comm.Get_size() > 1 else None)
+    if pb.parallel.is_manager():
+        assert len(serial) == len(distributed) == 6
+        assert any(md[3] > 16 for _, md in serial), 'no path raised precision, so nothing was compared'
+        for index, (a, b) in enumerate(zip(serial, distributed)):
+            assert a == b, 'path {} differs between the serial and the distributed solve'.format(index)
+
+
 def test_distributed_mhom_eigenvalues_match_known_count():
     pb.random.set_random_seed(3)
     # small symmetric integer matrix: real, generically distinct spectrum, n paths under mhom.
