@@ -39,6 +39,7 @@ newly added algorithm and its configs get the whole interface for free:
 """
 
 import copyreg
+import functools
 import math
 import re
 
@@ -47,11 +48,16 @@ import re
 # field discovery
 # ---------------------------------------------------------------------------
 
+@functools.lru_cache(maxsize=None)
 def writable_fields(cls):
     """The names of the writable (def_readwrite) data members of a bound class.
 
     Discovered by walking the class for data descriptors (``__set__``), so it
     requires no hand-maintained field lists and tracks the C++ struct exactly.
+
+    The answer is a function of the class alone, and a bound class gains no fields while the
+    program runs, so it is computed once per class and kept (b2#669: a solve given settings asked
+    13 times).  ``writable_fields.__wrapped__`` is the uncached walk.
     """
     fields = []
     for klass in getattr(cls, "__mro__", (cls,)):
@@ -466,24 +472,39 @@ def config_names(self):
 def _field_owners(owner):
     """Map {field_name: (holder, config_class)} over this owner's configs, plus any collisions.
 
-    Covers the configs of the owner and of the objects it keeps its settings in (see
-    ``_config_holders``), so one flat call reaches a tracker's or an endgame's fields too.
+    Covers the configs of the holders ``_config_holders`` gives, which is the owner alone: a
+    solver holds its tracker's and its endgames' configs as its own, so one flat call on a solver
+    reaches their fields.
 
-    Two names for one field is resolved by distance, not refused: exactly one field name is
-    shared across the library's config structs -- ``final_tolerance`` -- and on a solver the solver's own
-    must keep winning, because
-    ``solver.update(final_tolerance=...)`` is long-documented and reaches the endgame anyway
-    through the solver's own push (b2#392).  A shadowed field stays reachable by naming its
-    config: ``solver.configure(endgame={'final_tolerance': ...})``.
+    One name on two holders would be resolved by distance, the nearer holder's field winning; with
+    one holder the rule decides nothing.  One name on two configs of one holder is a collision, and
+    update() refuses it rather than silently picking one.  No two of the library's configs share a
+    field name today (``final_tolerance`` once was on both TolerancesConfig and EndgameConfig,
+    b2#392; the endgame alone has it now).
 
-    A collision WITHIN one holder is still a collision, and update() refuses it rather than
-    silently picking one.
+    Which field belongs to which config class depends on the holders' config classes alone, so
+    that table is computed once per combination of them (``_field_table``); only binding each
+    class to the holder object that keeps it is done on every call.
+    """
+    holders = _config_holders(owner)
+    table, collisions = _field_table(tuple(tuple(h.config_types()) for h in holders))
+    owners = {f: (holders[i], cls) for f, (i, cls) in table.items()}
+    return owners, {f: set(classes) for f, classes in collisions.items()}
+
+
+@functools.lru_cache(maxsize=None)
+def _field_table(config_types_per_holder):
+    """The class-level part of ``_field_owners``: {field: (holder index, config class)}, and the
+    collisions within one holder, {field: frozenset of config classes}.
+
+    ``config_types_per_holder`` holds one tuple of config classes per holder, nearest first.  The
+    answer depends on nothing else (b2#669), so it is kept per combination; a program meets few.
     """
     owners = {}
     collisions = {}
-    for holder in _config_holders(owner):
+    for index, config_types in enumerate(config_types_per_holder):
         local = {}
-        for cls in holder.config_types():
+        for cls in config_types:
             if cls is None:
                 continue
             for f in writable_fields(cls):
@@ -492,8 +513,8 @@ def _field_owners(owner):
                     collisions[f].add(cls)
                 local[f] = cls
         for f, cls in local.items():
-            owners.setdefault(f, (holder, cls))      # nearer holder wins
-    return owners, collisions
+            owners.setdefault(f, (index, cls))      # nearer holder wins
+    return owners, {f: frozenset(classes) for f, classes in collisions.items()}
 
 
 def update(self, **fields):

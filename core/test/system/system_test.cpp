@@ -29,6 +29,8 @@
 */
 
 #include <boost/test/unit_test.hpp>
+#include <boost/archive/text_iarchive.hpp>
+#include <boost/archive/text_oarchive.hpp>
 
 
 
@@ -2381,6 +2383,163 @@ BOOST_AUTO_TEST_CASE(homogenize_refuses_a_system_containing_a_blend)
     BOOST_CHECK_NO_THROW(H.Eval(p, complex_dbl(0.5, 0)));
 }
 
+
+
+/**
+\class bertini::System
+\test \b randomize_does_not_depend_on_the_precision_it_is_called_at  Randomize draws its matrix at
+the ceiling of adaptive precision, like a patch, a slice and gamma, so under one seed it returns the same
+system, digest and matrix included, whatever the default precision is.  Regression (#673): the matrix was
+drawn at the default precision in force, so a randomized system depended on the precision it was built at.
+*/
+BOOST_AUTO_TEST_CASE(randomize_does_not_depend_on_the_precision_it_is_called_at)
+{
+    Var x = Variable::Make("x"), y = Variable::Make("y");
+    auto randomized_at = [&](unsigned digits, bool two_groups) {
+        bertini::ScopedDefaultPrecision at(digits);
+        bertini::SetGlobalSeed(11u);
+        bertini::System s;
+        if (two_groups)
+        {
+            s.AddVariableGroup(bertini::VariableGroup{x});
+            s.AddVariableGroup(bertini::VariableGroup{y});
+        }
+        else
+            s.AddVariableGroup(bertini::VariableGroup{x, y});
+        s.AddFunction(x*x + y*y - 1); s.AddFunction(x*y - 2); s.AddFunction(x - y); s.AddFunction(x*y*y - x);
+        return s.Randomize();
+    };
+    for (bool two_groups : {false, true})
+    {
+        auto const reference = randomized_at(30, two_groups);
+        for (unsigned digits : {16u, 20u, 50u, 300u})
+        {
+            auto const other = randomized_at(digits, two_groups);
+            BOOST_CHECK(other.ContentDigest() == reference.ContentDigest());
+            auto const& R = other.RandomizationMatrix();
+            auto const& Rref = reference.RandomizationMatrix();
+            BOOST_REQUIRE_EQUAL(R.size(), Rref.size());
+            for (Eigen::Index ii = 0; ii < R.size(); ++ii)
+            {
+                BOOST_CHECK(R(ii) == Rref(ii));
+                BOOST_CHECK_EQUAL(R(ii).precision(), bertini::MaxPrecisionAllowed());
+            }
+        }
+    }
+}
+
+
+/**
+\class bertini::System
+\test \b an_evaluation_does_not_depend_on_the_precisions_the_system_was_at_before  Each holder of
+coefficients (a patch, a linear-forms block such as a slice, a products-of-linears block, a
+randomization block) keeps its coefficients at full precision and a working copy at the working
+precision.  The working copy is the full-precision one rounded once, so a system evaluated at a
+precision gives the same values and Jacobian whether it is new, has been at another precision before
+(higher, lower, or double's 16 digits), is a copy, or was loaded from an archive.  Regression (#673): a
+new holder kept the full-precision digits until its first change of precision, a lower precision was
+reached by rounding the working copy again, and a copied patch kept the full-precision digits while
+taking the default precision as its own, so refining several points against one system gave other
+last digits than refining each against a system of its own.
+*/
+BOOST_AUTO_TEST_CASE(an_evaluation_does_not_depend_on_the_precisions_the_system_was_at_before)
+{
+    using bertini::complex_mp; using bertini::real_mp; using bertini::Vec; using bertini::Mat;
+    Var x = Variable::Make("x"), y = Variable::Make("y"), z = Variable::Make("z");
+    bertini::VariableGroup vars{x, y, z};
+
+    auto random_matrix = [](Eigen::Index rows, Eigen::Index cols) {
+        Mat<complex_mp> M(rows, cols);
+        for (Eigen::Index r = 0; r < rows; ++r)
+            for (Eigen::Index c = 0; c < cols; ++c)
+                bertini::multiprecision::RandomComplexBoundedModulusAssign(M(r, c), bertini::MaxPrecisionAllowed());
+        return M;
+    };
+
+    // the four holders of coefficients, each made at the precision current when it is built
+    auto build = [&](std::string const& kind) {
+        bertini::SetGlobalSeed(5u);
+        bertini::System s;
+        s.AddVariableGroup(vars);
+        if (kind == "slice")
+            s = bertini::Slice::RandomComplex(vars, 3).AsSystem();
+        else if (kind == "patch")
+        {
+            s.AddFunction(x*x + y*y - 1);
+            s.AddFunction(x*y - z);
+            s.Homogenize();
+            s.AutoPatch();
+        }
+        else if (kind == "products of linears")
+            s.AddBlock(bertini::blocks::ProductsOfLinearsBlock(3, {random_matrix(2, 4), random_matrix(1, 4), random_matrix(3, 4)}));
+        else  // randomization
+        {
+            s.AddFunction(x*x + y*y - 1); s.AddFunction(x*y - z); s.AddFunction(x - y*z); s.AddFunction(z*z - x);
+            s = s.Randomize();
+        }
+        return s;
+    };
+    auto point_at = [](bertini::System const& s, unsigned digits) {
+        bertini::ScopedDefaultPrecision at(digits);
+        Vec<complex_mp> v(s.NumVariables());
+        for (int ii = 0; ii < v.size(); ++ii)
+            v(ii) = complex_mp(real_mp(1 + ii) / 7, real_mp(2 - 3 * ii) / 11);
+        return v;
+    };
+    // the values and the Jacobian, as one vector
+    auto evaluate = [&](bertini::System const& s, unsigned digits) {
+        auto const v = point_at(s, digits);
+        auto const f = s.Eval(v);
+        auto const J = s.Jacobian(v);
+        Vec<complex_mp> all(f.size() + J.size());
+        all << f, J.reshaped();
+        return all;
+    };
+    auto identical = [](Vec<complex_mp> const& a, Vec<complex_mp> const& b) {
+        if (a.size() != b.size())
+            return false;
+        for (Eigen::Index ii = 0; ii < a.size(); ++ii)
+            if (!(a(ii) == b(ii)) || a(ii).precision() != b(ii).precision())
+                return false;
+        return true;
+    };
+
+    for (std::string const kind : {"slice", "patch", "products of linears", "randomization"})
+        for (unsigned P = 21; P <= 30; ++P)   // neighbouring digit counts are a few bits apart, where rounding twice differs most often
+        {
+            BOOST_TEST_CONTEXT(kind << " at " << P << " digits")
+            {
+                bertini::DefaultPrecision(P);
+                auto const fresh = build(kind);
+                auto const expected = evaluate(fresh, P);
+
+                for (unsigned before : {P + 1, P - 1, 16u, 50u})
+                {
+                    auto travelled = build(kind);
+                    evaluate(travelled, before);
+                    BOOST_TEST_CONTEXT("after " << before << " digits")
+                        BOOST_CHECK(identical(evaluate(travelled, P), expected));
+                }
+
+                auto const copied = fresh;
+                BOOST_CHECK(identical(evaluate(copied, P), expected));
+                BOOST_CHECK(identical(evaluate(bertini::Clone(fresh), P), expected));
+
+                std::stringstream archive;
+                {
+                    boost::archive::text_oarchive out(archive);
+                    out << fresh;
+                }
+                bertini::System loaded;
+                {
+                    boost::archive::text_iarchive in(archive);
+                    in >> loaded;
+                }
+                BOOST_CHECK(identical(evaluate(loaded, P), expected));
+            }
+        }
+    bertini::DefaultPrecision(16);
+}
 
 BOOST_AUTO_TEST_SUITE_END()
 

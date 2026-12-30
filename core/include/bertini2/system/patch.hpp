@@ -99,47 +99,16 @@ namespace bertini {
 
 
         /**
-        Custom copy constructor, ensuring the max-precision coefficients are copied in highest precision
+        Copy constructor and copy assignment: memberwise.  The copy holds what the original holds,
+        its precision and its working coefficients included, which are always the highest-precision
+        coefficients rounded once to that precision.  (The copy constructor used to take the current
+        default precision as its own and copy the working coefficients unrounded, at the precision of
+        the highest-precision ones, so a copy evaluated differently from its original until its first
+        change of precision; #673.)
         */
-        Patch(Patch const& other)
-        {
-            variable_group_sizes_ = other.variable_group_sizes_;
-            precision_ = DefaultPrecision();
+        Patch(Patch const& other) = default;
 
-            // a little shorthand unpacking the tuple
-            std::vector<Vec<complex_mp> >& coefficients_mpfr = std::get<std::vector<Vec<complex_mp> > >(this->coefficients_working_);
-            std::vector<Vec<complex_dbl> >& coefficients_dbl = std::get<std::vector<Vec<complex_dbl> > >(this->coefficients_working_);
-
-            coefficients_highest_precision_.resize(other.NumVariableGroups());
-            coefficients_mpfr.resize(variable_group_sizes_.size());
-            coefficients_dbl.resize(variable_group_sizes_.size());
-
-            for (unsigned ii(0); ii<other.NumVariableGroups(); ++ii)
-            {
-                auto curr_size = variable_group_sizes_[ii];
-
-                coefficients_highest_precision_[ii].resize(curr_size);
-                coefficients_dbl[ii].resize(curr_size);
-                coefficients_mpfr[ii].resize(curr_size);
-
-                for (unsigned jj(0); jj<curr_size; jj++)
-                {
-                    coefficients_highest_precision_[ii](jj).precision(other.coefficients_highest_precision_[ii](jj).precision());
-
-                    coefficients_highest_precision_[ii](jj) = other.coefficients_highest_precision_[ii](jj);
-
-                    coefficients_dbl[ii](jj) = complex_dbl(coefficients_highest_precision_[ii](jj));
-                    coefficients_mpfr[ii](jj) = complex_mp(coefficients_highest_precision_[ii](jj));
-
-                    assert(coefficients_highest_precision_[ii](jj) == other.coefficients_highest_precision_[ii](jj));
-                }
-            }
-        }
-
-        /**
-        Copy assignment.  Explicitly defaulted (memberwise), matching the previously-implicit behavior.
-        Note this differs from the custom copy constructor, which re-downsamples at current default precision.
-        */
+        /// \copydoc Patch(Patch const&)
         Patch& operator=(Patch const& other) = default;
 
 
@@ -398,27 +367,10 @@ namespace bertini {
             if (precision_==new_precision)
                 return;
 
-            using bertini::Precision;
-            std::vector<Vec<complex_mp> >& coefficients_mpfr = std::get<std::vector<Vec<complex_mp> > >(coefficients_working_);
-
-            for (unsigned ii = 0; ii < NumVariableGroups(); ++ii)
-            {
-                for (unsigned jj=0; jj<variable_group_sizes_[ii]; ++jj)
-                {
-                    if (new_precision>precision_)
-                    {
-                        coefficients_mpfr[ii](jj) = coefficients_highest_precision_[ii](jj);
-                        coefficients_mpfr[ii](jj).precision(new_precision);
-                    }
-                    else
-                        coefficients_mpfr[ii](jj).precision(new_precision);
-
-                    assert(Precision(coefficients_mpfr[ii](jj))==new_precision);
-                }
-            }
-
             precision_ = new_precision;
+            RoundWorkingCoefficients();
         }
+
 
 
 
@@ -700,6 +652,26 @@ namespace bertini {
         //
         //////////////////
 
+        /**
+        \brief Make the multiprecision working coefficients the highest-precision ones rounded to the
+        working precision.
+
+        Rounded once, from the highest-precision coefficients, whatever precision the working ones held
+        before.  Lowering the precision used to round the working coefficients in place, so a patch
+        that had been at a higher precision on the way held other digits than one that had not, and
+        evaluated differently (#673).
+        */
+        void RoundWorkingCoefficients() const
+        {
+            auto& coefficients_mpfr = std::get<std::vector<Vec<complex_mp> > >(coefficients_working_);
+            for (unsigned ii = 0; ii < NumVariableGroups(); ++ii)
+                for (unsigned jj=0; jj<variable_group_sizes_[ii]; ++jj)
+                {
+                    coefficients_mpfr[ii](jj) = coefficients_highest_precision_[ii](jj);  // assignment keeps the source's precision
+                    coefficients_mpfr[ii](jj).precision(precision_);                     // then one rounding
+                }
+        }
+
         std::vector< Vec< complex_mp > > coefficients_highest_precision_; ///< the highest-precision coefficients for the patch
 
         mutable std::tuple< std::vector< Vec< complex_mp > >, std::vector< Vec< complex_dbl > >, std::vector< Vec< complex_iv_mp > >, std::vector< Vec< complex_iv_dbl > > > coefficients_working_; ///< the current working coefficients of the patch.  (The double interval coefficients enclose the highest-precision ones, rounded outward to doubles; made with the multiprecision interval ones.)  changing precision affects these, particularly the complex_mp coefficients, which are down-sampled from the highest_precision coefficients.  the doubles are only down-sampled at time of creation or modification.  the interval coefficients are the highest-precision coefficients exactly, each a box that is one point, working at the patch's precision; they are made by the first evaluation over intervals, and are not archived.
@@ -756,6 +728,7 @@ namespace bertini {
             // archived: a loaded patch makes each again at its first evaluation over that family.
             if (Archive::is_loading::value)
             {
+                RoundWorkingCoefficients();   // what the archive holds may be from a version that rounded differently (#673)
                 std::get<2>(coefficients_working_).clear();
                 std::get<3>(coefficients_working_).clear();
             }

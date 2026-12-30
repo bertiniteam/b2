@@ -37,6 +37,7 @@
 #include <string>
 
 #include "bertini2/system/precon.hpp"
+#include "bertini2/io/classic_writer.hpp"
 
 #include "test/utility/select_endgame.hpp"
 
@@ -74,11 +75,65 @@ void CheckSettingsAreReadFromAString(algorithm::Endgame which_endgame)
     BOOST_CHECK_EQUAL(solver->template Get<tracking::NewtonConfig>().max_num_newton_iterations, 3u);
 }
 
+// A solver writes its settings (SolverToClassicConfig, #613), and a fresh solver of the same kind
+// that reads them writes the same text: every setting written is read back to its value.  The
+// settings read first are changed from the defaults across the solver's own configs, its
+// tracker's and its endgames', the endgame setting and the adaptive-precision ones (which the
+// solver used to drop, #680) among them.  The solver holds every endgame's settings, whichever is
+// selected, and writes them all.
+template <typename TrackerT>
+void CheckSettingsWrittenAreReadBack(std::string const& mptype, std::string const& endgamenum)
+{
+    auto sys = system::Precon::GriewankOsborn();
+    using Solver = algorithm::ZeroDimSolver<TrackerT, decltype(sys)>;
+    std::string const changes =
+        "endgamenum: " + endgamenum + ";\n"
+        "tracktolbeforeeg: 1e-6;\nmaxstepsize: 0.075;\nmaxnewtonits: 3;\nodepredictor: 3;\n"
+        "finaltol: 1e-12;\nsecuritymaxnorm: 1e6;\nmaxcyclenum: 9;\nratiotimecutoff: 1e-13;\n"
+        "endgamebdry: 0.05;\nmidpathtol: 1e-4;\nimagthreshold: 1e-7;\n"
+        "ampmaxprec: 500;\nampsafetydigits1: 3;\nphi: 123.5;\nprecision: 200;\n";
+
+    auto first = std::make_unique<Solver>(sys);
+    static_cast<algorithm::AnyZeroDim&>(*first).ApplyParsedConfigs(changes);
+    auto const text = classic::SolverToClassicConfig(*first);
+
+    BOOST_CHECK(text.find("tracktype: 0;\n") != std::string::npos);
+    BOOST_CHECK(text.find("mptype: " + mptype + ";\n") != std::string::npos);
+    BOOST_CHECK(text.find("endgamenum: " + endgamenum + ";\n") != std::string::npos);
+    for (auto const* setting : {"tracktolbeforeeg: 1e-6;", "maxstepsize: 0.075;", "maxnewtonits: 3;",
+                                "odepredictor: 3;", "finaltol: 1e-12;", "securitymaxnorm: 1000000;",
+                                "endgamebdry: 0.05;", "midpathtol: 0.0001;", "imagthreshold: 1e-7;",
+                                "maxcyclenum: 9;", "ratiotimecutoff: 1e-13;"})
+        BOOST_CHECK_MESSAGE(text.find(setting) != std::string::npos, setting << " not in\n" << text);
+    BOOST_CHECK_EQUAL(text.find("ampmaxprec: 500;") != std::string::npos, mptype == "2");
+    BOOST_CHECK_EQUAL(text.find("ampsafetydigits1: 3;") != std::string::npos, mptype == "2");
+    BOOST_CHECK_EQUAL(text.find("phi: 123.5;") != std::string::npos, mptype == "2");
+    BOOST_CHECK(text.find("psi:") == std::string::npos);   // auto, so not written
+    // Bertini 1's precision, in bits, is a fixed-multiple solve's: 200 bits are 60 digits
+    BOOST_CHECK_EQUAL(text.find("\nprecision: 200;") != std::string::npos, mptype == "1");
+    BOOST_CHECK_EQUAL(text.find("\nprecision:") != std::string::npos, mptype == "1");
+    if constexpr (std::is_same<TrackerT, tracking::MultiplePrecisionTracker>::value)
+        BOOST_CHECK_EQUAL(first->template Get<tracking::FixedPrecisionConfig>().precision, 60u);
+    if constexpr (std::is_same<TrackerT, tracking::DoublePrecisionTracker>::value)
+        BOOST_CHECK_EQUAL(first->template Get<tracking::FixedPrecisionConfig>().precision, 16u);
+    BOOST_CHECK(text.find("coefficientbound") == std::string::npos);   // the system's, not the solver's
+
+    auto second = std::make_unique<Solver>(sys);
+    static_cast<algorithm::AnyZeroDim&>(*second).ApplyParsedConfigs(text);
+    BOOST_CHECK_EQUAL(classic::SolverToClassicConfig(*second), text);
+
+    // #680: a name Bertini 2 does not know stops the reading
+    BOOST_CHECK_THROW(static_cast<algorithm::AnyZeroDim&>(*second).ApplyParsedConfigs("maxstepsise: 0.1;"),
+                      ParseError);
+}
+
 BOOST_AUTO_TEST_CASE(a_double_precision_solver_reads_its_settings_from_a_string)
 {
     using TrackerT = tracking::DoublePrecisionTracker;
     CheckSettingsAreReadFromAString<TrackerT>(algorithm::Endgame::PowerSeries);
     CheckSettingsAreReadFromAString<TrackerT>(algorithm::Endgame::Cauchy);
+    CheckSettingsWrittenAreReadBack<TrackerT>("0", "1");
+    CheckSettingsWrittenAreReadBack<TrackerT>("0", "2");
 }
 
 BOOST_AUTO_TEST_CASE(a_fixed_multiple_precision_solver_reads_its_settings_from_a_string)
@@ -86,6 +141,8 @@ BOOST_AUTO_TEST_CASE(a_fixed_multiple_precision_solver_reads_its_settings_from_a
     using TrackerT = tracking::MultiplePrecisionTracker;
     CheckSettingsAreReadFromAString<TrackerT>(algorithm::Endgame::PowerSeries);
     CheckSettingsAreReadFromAString<TrackerT>(algorithm::Endgame::Cauchy);
+    CheckSettingsWrittenAreReadBack<TrackerT>("1", "1");
+    CheckSettingsWrittenAreReadBack<TrackerT>("1", "2");
 }
 
 BOOST_AUTO_TEST_CASE(an_adaptive_precision_solver_reads_its_settings_from_a_string)
@@ -93,6 +150,32 @@ BOOST_AUTO_TEST_CASE(an_adaptive_precision_solver_reads_its_settings_from_a_stri
     using TrackerT = tracking::AMPTracker;
     CheckSettingsAreReadFromAString<TrackerT>(algorithm::Endgame::PowerSeries);
     CheckSettingsAreReadFromAString<TrackerT>(algorithm::Endgame::Cauchy);
+    CheckSettingsWrittenAreReadBack<TrackerT>("2", "1");
+    CheckSettingsWrittenAreReadBack<TrackerT>("2", "2");
+}
+
+// A classic section puts onto the solver's adaptive-precision settings only those it gives; the
+// rest stay as the solver has them.  When it gives a coefficient or degree bound but not phi or
+// psi, those two become auto again, worked out from the bounds in force when the solve starts.
+BOOST_AUTO_TEST_CASE(a_string_changes_only_the_adaptive_precision_settings_it_gives)
+{
+    using TrackerT = tracking::AMPTracker;
+    auto sys = system::Precon::GriewankOsborn();
+    algorithm::ZeroDimSolver<TrackerT, decltype(sys)> solver(sys);
+    auto chosen = solver.template Get<tracking::AdaptiveMultiplePrecisionConfig>();
+    chosen.safety_digits_1 = 4;
+    chosen.jacobian_eval_error_bound = 77.0;
+    chosen.function_eval_error_bound = 7.0;
+    solver.template Set<tracking::AdaptiveMultiplePrecisionConfig>(chosen);
+
+    static_cast<algorithm::AnyZeroDim&>(solver).ApplyParsedConfigs("ampmaxprec: 500;\ndegreebound: 9;\n");
+    auto const& amp = solver.template Get<tracking::AdaptiveMultiplePrecisionConfig>();
+    BOOST_CHECK_EQUAL(amp.maximum_precision, 500u);
+    BOOST_CHECK_EQUAL(amp.degree_bound.StatedValue(), 9.0);
+    BOOST_CHECK_EQUAL(amp.safety_digits_1, 4);
+    BOOST_CHECK(amp.coefficient_bound.IsAuto());
+    BOOST_CHECK(amp.jacobian_eval_error_bound.IsAuto());
+    BOOST_CHECK(amp.function_eval_error_bound.IsAuto());
 }
 
 // The adaptive-precision settings of a classic file used to be parsed and then dropped: the

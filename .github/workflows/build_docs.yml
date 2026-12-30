@@ -53,14 +53,19 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.ref || github.ref }}
+          # tools/b2_version.py counts commits since VERSION last changed, so it needs the history.
+          fetch-depth: 0
 
       - name: Compute build metadata
         id: meta
         run: |
           SHORT=$(git rev-parse --short HEAD)
           DATE=$(date -u +'%Y-%m-%d %H:%M UTC')
+          VERSION=$(python3 tools/b2_version.py)
           echo "short=$SHORT" >> "$GITHUB_OUTPUT"
           echo "date=$DATE"   >> "$GITHUB_OUTPUT"
+          # The version the switcher names, as the Python docs name it: without the local "+g<hash>".
+          echo "version=${VERSION%%+*}" >> "$GITHUB_OUTPUT"
 
       - name: Install system dependencies (Doxygen)
         run: |
@@ -80,9 +85,12 @@ jobs:
           PROJECT_NUMBER: "${{ steps.meta.outputs.short }} (${{ steps.meta.outputs.date }})"
         run: |
           mkdir -p build/docs/cpp site
-          # Append PROJECT_NUMBER override via stdin; Doxygen reads stdin
+          # The documentation switcher goes in Doxygen's own header, asked of this Doxygen.
+          python3 tools/docs_site/doxygen_header_with_switcher.py --out build/docs/header.html \
+            --version "${{ steps.meta.outputs.version }}"
+          # Append the overrides via stdin; Doxygen reads stdin
           # config when invoked with `-` and merges with the file.
-          (cat Doxyfile; echo "PROJECT_NUMBER = $PROJECT_NUMBER") | doxygen -
+          (cat Doxyfile; echo "PROJECT_NUMBER = $PROJECT_NUMBER"; echo "HTML_HEADER = build/docs/header.html") | doxygen -
           mv build/docs/cpp site/cpp
 
       - name: Upload C++ docs artifact
@@ -178,19 +186,6 @@ jobs:
           # build intermediate, never part of the site.
           sphinx-build -b html -W --keep-going -d ../../build/docs/py-doctrees source ../../site/python
 
-      - name: Add landing page
-        env:
-          COMMIT_SHA: ${{ steps.meta.outputs.sha }}
-          COMMIT_SHORT: ${{ steps.meta.outputs.short }}
-          BUILD_DATE: ${{ steps.meta.outputs.date }}
-        run: |
-          sed \
-            -e "s|__COMMIT_SHA__|${COMMIT_SHA}|g" \
-            -e "s|__COMMIT_SHORT__|${COMMIT_SHORT}|g" \
-            -e "s|__BUILD_DATE__|${BUILD_DATE}|g" \
-            doc_resources/landing/index.html > site/index.html
-          cp doc_resources/landing/style.css site/style.css
-
       - name: Determine release version
         id: relver
         run: |
@@ -198,6 +193,8 @@ jobs:
           # VERSION file alone cannot say: it can read a plain X.Y.Z through a whole cycle.
           VERSION=$(python3 tools/b2_version.py)
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          # The version the switcher names, as the Python docs name it: without the local "+g<hash>".
+          echo "shown=${VERSION%%+*}" >> "$GITHUB_OUTPUT"
           # Only a public release (X.Y.Z, no pre/dev suffix) gets a durable versioned-docs directory.
           if echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "is_release=true" >> "$GITHUB_OUTPUT"
@@ -206,6 +203,19 @@ jobs:
             echo "::notice::version '$VERSION' is not a public release; docs built but not deployed "\
                  "(the site keeps only X.Y.Z versions -- deploy happens from real release tags)."
           fi
+
+      - name: Add landing pages
+        # The version's front door (a redirect to its Python docs), the CLI page with the
+        # documentation switcher's files, and their stylesheet.
+        run: |
+          python tools/docs_site/add_landing_pages.py --site site \
+            --sha "${{ steps.meta.outputs.sha }}" --short "${{ steps.meta.outputs.short }}" \
+            --date "${{ steps.meta.outputs.date }}" --version "${{ steps.relver.outputs.shown }}"
+
+      - name: Check the links between the components
+        # Every build, deployed or not: the CLI page was missing from every release up to 4.0.0
+        # while the front page linked to it, and only this step looks across the components.
+        run: python tools/docs_site/check_site_links.py site
 
       - name: Assemble & publish the versioned docs store
         # Fold the freshly-built site/ into the persistent docs-store branch as /vX.Y.Z/, refresh
@@ -226,7 +236,7 @@ jobs:
             git init -q store && git -C store checkout -q -b "$STORE_BRANCH"
           fi
           # --cname keeps the bertini2.org custom domain in the branch (branch-source Pages reads it).
-          python tools/assemble_versioned_docs.py --site site --store store \
+          python tools/docs_site/assemble_versioned_docs.py --site site --store store \
             --version "${{ steps.relver.outputs.version }}" --stable --cname bertini2.org
           git -C store config user.name  "github-actions[bot]"
           git -C store config user.email "41898282+github-actions[bot]@users.noreply.github.com"

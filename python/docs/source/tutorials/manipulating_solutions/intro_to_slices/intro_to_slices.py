@@ -113,7 +113,7 @@ def serialize_and_emit(w):
     # emit the witness (square) system as a Bertini 1 classic input file
     square = w.witness_system()          # system + slice, the square system to track
     assert square.num_functions() == 3
-    text = w.to_classic_input()
+    text = bertini.classic.input_file(square)   # a whole file; add a solver's settings with input_file(square, solver)
     assert 'CONFIG' in text and 'INPUT' in text
 
 

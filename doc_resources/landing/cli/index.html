@@ -3,81 +3,185 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Bertini 2 &mdash; Command-line executable</title>
+  <title>Bertini 2 &mdash; the bertini2 command</title>
   <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="b2-switcher.css">
+  <script src="b2-switcher.js" defer></script>
 </head>
 <body>
-  <main>
-    <header>
-      <h1>Bertini 2 &mdash; CLI</h1>
-      <p class="subtitle">The <code>bertini2</code> command-line executable.</p>
-    </header>
+  <div class="page">
+    <aside>
+      <a class="brand" href="index.html">Bertini 2 &mdash; CLI</a>
+      <nav class="b2-switcher" aria-label="Bertini 2 documentation">
+        <ul class="b2-switcher-components">
+          <li><a href="../python/index.html">Python</a></li>
+          <li><a href="../cpp/index.html">C++</a></li>
+          <li><a href="index.html" aria-current="true">CLI</a></li>
+        </ul>
+        <p class="b2-switcher-versions"><a href="https://bertini2.org/versions.html">Version __VERSION__</a></p>
+      </nav>
+      <nav class="contents" aria-label="On this page">
+        <ul>
+          <li><a href="#not-bertini-1">Not Bertini 1</a></li>
+          <li><a href="#installing">Installing</a></li>
+          <li><a href="#running">Running</a></li>
+          <li><a href="#output">Output</a></li>
+          <li><a href="#threads-and-mpi">Threads and MPI</a></li>
+          <li><a href="#seeds">Seeds</a></li>
+          <li><a href="#records">Records</a></li>
+        </ul>
+      </nav>
+    </aside>
 
-    <nav class="breadcrumb"><a href="../">&larr; Documentation home</a></nav>
+    <main>
+      <header>
+        <h1>The <code>bertini2</code> command</h1>
+        <p class="subtitle">Solving a polynomial system from a Bertini input file.</p>
+      </header>
 
-    <section class="prose">
-      <h2>Basic usage</h2>
-      <p>
-        <code>bertini2</code> reads the classic Bertini input-file format and solves
-        zero-dimensional polynomial systems.
-      </p>
-      <pre><code>bertini2 [options] [input_file]   # input_file defaults to "input"
-bertini2 --help                   # full usage
-bertini2 --version                # library and dependency versions</code></pre>
+      <section class="prose">
+        <p>
+          <code>bertini2</code> reads an input file in the format of Bertini 1 and finds the isolated
+          solutions of the polynomial system in it by homotopy continuation.  It writes its results
+          to files in the folder it runs in.
+        </p>
 
-      <h2>Parallelism</h2>
-      <p>
-        Two orthogonal parallelism layers are available when the library is built with MPI.
-        MPI is auto-detected at configure time and enabled by default when found.
-      </p>
+        <h2 id="not-bertini-1">Not Bertini 1</h2>
+        <div class="notice">
+          <p>
+            <code>bertini2</code> reads Bertini 1's input files, but it does not do everything
+            Bertini 1 does.  It may never do all of it.  What it does now:
+          </p>
+          <ul>
+            <li>
+              Only zero-dimensional solves, <code>TrackType: 0</code>.  Any other track type
+              (numerical irreducible decomposition, sampling, membership testing and the rest)
+              stops with &ldquo;not yet implemented&rdquo;.
+            </li>
+            <li>
+              Only the start systems it chooses from the variable groups: total degree for one
+              <code>variable_group</code>, multihomogeneous otherwise.  User-defined homotopies and
+              parameter homotopies are not available from the command.
+            </li>
+          </ul>
+          <p>
+            A setting it does not know stops the run before anything is solved, with a message that
+            names it and the settings whose names are close to it.  Bertini 1 warns and goes on;
+            Bertini 2 does not, because the solve would not be the one asked for.  For example,
+            <code>ParameterHomotopy: 1;</code> is refused, with a pointer to what does parameter
+            homotopies.  A setting it knows but the solve does not use, such as one for the other
+            endgame, is allowed, as in Bertini 1.
+          </p>
+          <p>
+            For what the command does not do, the Python package (see the
+            <a href="../python/index.html">Python documentation</a>) builds systems, homotopies and
+            solves directly.
+          </p>
+        </div>
 
-      <h3>MPI ranks</h3>
-      <p>
-        Paths are distributed across multiple processes. Pass <code>--bind-to none</code>
-        so each rank can use all its assigned cores.
-      </p>
-      <pre><code>mpirun --bind-to none -n N bertini2 input</code></pre>
+        <h2 id="installing">Installing</h2>
+        <pre><code>pip install bertini2</code></pre>
+        <p>
+          installs the Python package and, with it, the <code>bertini2</code> command.  This
+          command runs on threads and does not use MPI.  To run on several processes with MPI, build
+          Bertini 2 from source on a machine that has MPI (see the
+          <a href="https://github.com/bertiniteam/b2">repository</a>).
+        </p>
 
-      <h3>Threads per rank</h3>
-      <p>
-        Each MPI rank tracks multiple paths concurrently using
-        <strong>std::thread</strong> &mdash; there is no OpenMP dependency.
-        The thread count is controlled by the environment variable
-        <code>OMP_NUM_THREADS</code>.
-      </p>
-      <p>
-        Despite the name, <code>OMP_NUM_THREADS</code> here has nothing to do with OpenMP.
-        It was chosen because HPC schedulers such as SLURM set it automatically from
-        <code>--cpus-per-task</code>, so jobs running under a scheduler require no extra
-        configuration. When running outside a scheduler, set it manually:
-      </p>
-      <pre><code>OMP_NUM_THREADS=T mpirun --bind-to none -n N bertini2 input</code></pre>
-      <p>
-        Total parallel capacity = N&nbsp;ranks &times; T&nbsp;threads/rank.
-        <code>OMP_NUM_THREADS</code> defaults to&nbsp;1 when unset.
-      </p>
+        <h2 id="running">Running</h2>
+        <pre><code>bertini2 [options] [input_file]</code></pre>
+        <dl>
+          <dt><code>input_file</code></dt>
+          <dd>the input file; <code>input</code> in the current folder if none is given</dd>
+          <dt><code>-f &lt;file&gt;</code></dt>
+          <dd>the input file, named explicitly</dd>
+          <dt><code>--help</code>, <code>-h</code></dt>
+          <dd>prints the usage, including how this build runs in parallel</dd>
+          <dt><code>--version</code></dt>
+          <dd>prints the version of Bertini 2 and of the libraries it was built with</dd>
+        </dl>
+        <p>An input file has a <code>CONFIG</code> section of settings and an <code>INPUT</code> section with the system:</p>
+        <pre><code>CONFIG
+RandomSeed: 42;
+END;
 
-      <h3>Serial build</h3>
-      <p>
-        If the library was built without MPI (e.g. on a workstation where MPI was not
-        found at configure time), only single-process execution is available. Thread count
-        is still controlled by <code>OMP_NUM_THREADS</code>.
-        Rebuild with MPI present to unlock multi-rank parallelism.
-      </p>
-    </section>
+INPUT
+variable_group x, y;
+function f, g;
+f = x^2 + y^2 - 4;
+g = x*y - 1;
+END;</code></pre>
+        <p>
+          The precision is chosen by <code>MPType</code> (0 double, 1 fixed multiple precision,
+          2 adaptive, the default), with <code>Precision</code> in bits for fixed multiple
+          precision, as in Bertini 1, and the endgame by <code>EndgameNum</code> (1 power series, the
+          default, as in Bertini 1; 2 Cauchy).  Names of settings are read without regard to case.
+        </p>
+        <p>
+          From Python, <code>bertini.classic.input_file(system, solver)</code> writes an input file
+          with the system and every setting of the solver that has a classic name, and this command
+          reads it back to the same settings.
+        </p>
 
-    <footer>
-      <p>
-        <a href="https://github.com/bertiniteam/b2">GitHub repository</a> &middot;
-        <a href="https://pypi.org/project/bertini2/">PyPI package</a> &middot;
-        Licensed under GPLv3 with additional terms.
-      </p>
-      <p class="build-info">
-        Built from
-        <a href="https://github.com/bertiniteam/b2/commit/__COMMIT_SHA__"><code>__COMMIT_SHORT__</code></a>
-        on __BUILD_DATE__.
-      </p>
-    </footer>
-  </main>
+        <h2 id="output">Output</h2>
+        <p>
+          A run writes <code>main_data</code>, <code>raw_data</code>, and the solution files
+          <code>finite_solutions</code>, <code>real_finite_solutions</code>,
+          <code>nonsingular_solutions</code>, <code>singular_solutions</code> and
+          <code>raw_solutions</code> into the folder it runs in, replacing files of those names.
+          The solution files have the layout of Bertini 1.7's: the number of solutions, then each
+          solution's coordinates, one per line, real and imaginary parts.
+        </p>
+
+        <h2 id="threads-and-mpi">Threads and MPI</h2>
+        <p>
+          The paths are tracked on threads.  The number of threads is
+          <code>BERTINI_NUM_THREADS</code> if it is set, and otherwise every CPU the process may run
+          on.  <code>OMP_NUM_THREADS</code> is not read.
+        </p>
+        <pre><code>BERTINI_NUM_THREADS=4 bertini2 input</code></pre>
+        <p>
+          A build with MPI also spreads the paths over processes.  Each process starts its own
+          threads, so with several processes on one machine, set <code>BERTINI_NUM_THREADS</code>
+          so that they do not start more threads than the machine has cores:
+        </p>
+        <pre><code>BERTINI_NUM_THREADS=T mpirun --bind-to none -n N bertini2 input</code></pre>
+        <p>
+          With a fixed seed, <code>main_data</code> is the same byte for byte from a serial run, a
+          threaded run and a run under MPI.
+        </p>
+
+        <h2 id="seeds">Seeds</h2>
+        <p>
+          The run prints the seed it used (<code>bertini: random seed = &hellip;</code>).
+          <code>RandomSeed: 0</code>, the default, draws a seed from entropy, as in Bertini 1.  To
+          repeat a run exactly, set the seed it printed.
+        </p>
+
+        <h2 id="records">Records</h2>
+        <p>
+          With <code>BERTINI_RECORDS_DIR=&lt;directory&gt;</code> set, a run also writes a record of
+          what was asked and what was found into that directory.  A run that was stopped is finished
+          by running the same command again with the same directory: the paths it already tracked
+          are read back, not tracked again.  Without the variable, nothing is recorded.  The
+          <a href="../python/tutorials/record_keeping/automatic_record_keeping/index.html">record
+          keeping tutorial</a> describes the directory.
+        </p>
+      </section>
+
+      <footer>
+        <p>
+          <a href="https://github.com/bertiniteam/b2">GitHub repository</a> &middot;
+          <a href="https://pypi.org/project/bertini2/">PyPI package</a> &middot;
+          Licensed under GPLv3 with additional terms.
+        </p>
+        <p class="build-info">
+          Built from
+          <a href="https://github.com/bertiniteam/b2/commit/__COMMIT_SHA__"><code>__COMMIT_SHORT__</code></a>
+          on __BUILD_DATE__.
+        </p>
+      </footer>
+    </main>
+  </div>
 </body>
 </html>

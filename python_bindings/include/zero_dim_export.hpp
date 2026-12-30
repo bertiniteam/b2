@@ -605,7 +605,7 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
         return_internal_reference<>(),
         "get the prepared target system: the homogenized, auto-patched clone of the system you supplied.  its patch is the one internal-coordinate solutions lie on; use its dehomogenize_point/homogenize_point/variable_ordering to move between representations.")
     .def("default_point_match_tolerance", &AlgoT::DefaultPointMatchTolerance,
-        "the default infinity-norm tolerance metadata_for() uses when you omit `tol`: the solver's "
+        "the default relative tolerance metadata_for() uses when you omit `tol`: the solver's "
         "final_tolerance (the accuracy each endpoint is computed to).  Since metadata_for matches against "
         "representatives -- which are at least the same-point clustering tolerance apart -- this tight default "
         "still resolves a fed-back solution to itself while making an ambiguous match structurally impossible.")
@@ -613,50 +613,16 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
         "the same-point (clustering) tolerance, final_tolerance * same_point_tolerance_multiplier: the looser "
         "tolerance the solver uses to decide two endpoints are the SAME solution and cluster them into one "
         "multiplicity (and that metadata_for(coincident=True) uses to gather a cluster's copies).")
-    .def("to_classic_input",
-        +[](AlgoT const& self, System const& sys) -> std::string {
-            using namespace bertini::tracking;
-            classic::ClassicWriteOptions opt;
-
-            // mptype: how THIS solver tracks precision -- 2 adaptive, 0 fixed-double, 1 fixed-multiple.
-            using TrackerTraitsT = TrackerTraits<typename AlgoT::TrackerT>;
-            if (TrackerTraitsT::IsAdaptivePrec)
-                opt.mptype = 2;
-            else if (std::is_same<typename TrackerTraitsT::BaseComplexT, complex_dbl>::value)
-                opt.mptype = 0;
-            else
-                opt.mptype = 1;
-
-            // predictor + step-size cadence + Newton: the solver's settings for its tracker.
-            auto const& stepping = self.template Get<SteppingConfig>();
-            auto const& newton   = self.template Get<NewtonConfig>();
-            opt.odepredictor      = classic::PredictorToClassic(self.template Get<TrackerConfig>().predictor);
-            opt.maxstepsize       = static_cast<double>(stepping.max_step_size);
-            opt.stepsuccessfactor = static_cast<double>(stepping.step_size_success_factor);
-            opt.stepfailfactor    = static_cast<double>(stepping.step_size_fail_factor);
-            opt.stepsforincrease  = stepping.consecutive_successful_steps_before_stepsize_increase;
-            opt.maxnumbersteps    = stepping.max_num_steps;
-            opt.maxnewtonits      = newton.max_num_newton_iterations;
-
-            // tolerances + crossed-path resolve cap: read off the algorithm's own configs.
-            auto const& tol = self.template Get<algorithm::TolerancesConfig>();
-            opt.tracktolbeforeeg = static_cast<double>(tol.newton_before_endgame);
-            opt.tracktolduringeg = static_cast<double>(tol.newton_during_endgame);
-            opt.finaltol         = static_cast<double>(self.DefaultPointMatchTolerance());
-            opt.maxcrossedpathresolves =
-                self.template Get<typename AlgoT::ZeroDimConf>().max_num_crossed_path_resolve_attempts;
-
-            return classic::SystemToClassicFile(sys, opt);
-        },
-        (boost::python::arg("self"), boost::python::arg("system")),
-        "emit a complete Bertini 1 classic input file (CONFIG + INPUT) for the given natural system, "
-        "using THIS solver's tracking settings for the CONFIG: precision mode (mptype), ODE predictor, "
-        "tolerances (before/during endgame, final), the full step-size cadence, max Newton iterations, "
-        "and the crossed-path resolve cap.  The system you pass supplies INPUT -- pass the natural "
-        "(un-homogenized) system you constructed the solver from, since the solver homogenizes and "
-        "patches its internal copy.  Use this to re-run the exact same problem with the exact same knobs "
-        "in Bertini 1 for cross-validation (the random start system aside).  For sweeping settings without "
-        "a solver, see ``system.to_classic_input(**kwargs)``.")
+    .def("to_classic_config",
+        +[](AlgoT const& self) -> std::string { return classic::SolverToClassicConfig(self); },
+        (boost::python::arg("self")),
+        "This solver's settings as the body of a Bertini 1 CONFIG section, one `name: value;` to a line: "
+        "every setting it holds that has a classic name (its own, its tracker's and every endgame's, the "
+        "endgame setting among them as endgamenum), and the choices its kind of tracker makes (tracktype, "
+        "mptype).  A rational setting with no finite decimal is written to 40 significant digits, with a "
+        "comment giving the exact value.  Settings with no classic name are not written.  "
+        "bertini.classic.input_file(system, solver) puts these and a system into a whole file, to run the same "
+        "problem with the same settings in Bertini 1 or in the bertini2 command (the random start system aside).")
     ;
 }
 

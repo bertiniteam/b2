@@ -1,4 +1,4 @@
-# ADR-0120: The endgame is a setting, and a solver holds every setting it runs with
+# ADR-0122: The endgame is a setting, and a solver holds every setting it runs with
 
 **Status:** Accepted
 **Date:** 2026-12-30
@@ -26,5 +26,6 @@ A solver's settings had more than one way in.  The solver held its own; its trac
 - Do not add a getter that hands out a solver's tracker or endgame, nor a second way to any of a solver's settings.  A setting a solve reads is a config of the solver.
 - The refusal of observers attached to the solver's own tracker or endgame (ADR-0095) is gone with the getters: nobody can attach them.  Observers of a solve's paths are asked for with `ObservePaths` / `observe_paths`.
 - Removed, with no aliases: `GetFromEndgame`, `SetToEndgame`, `SetEndgame`, `GetEndgame`, `GetTracker`, `SetTracker`, Python `get_endgame` and `get_tracker` on solvers, `classic::EndgameChoice`, `EndgameChoiceConfig`, `blackbox::type::Endgame`.  Code that configured a solver through its parts configures the solver.
+- In the one table of classic names (ADR-0120), `endgamenum` is `ClassicNames<ZeroDimConfig>::endgame`, and a solver's classic settings (`SolverToClassicConfig`) are every setting it holds with a classic name, every endgame's among them, whichever is selected, as a Bertini 1 file keeps the settings of the endgame it does not use.  A classic section puts onto the solver's adaptive-precision settings only those it gives; one it does not give stays as the solver has it, auto unless given a number (ADR-0116).
 - The config encoding `b2cfgenc/5` (unreleased) changed in place, so config digests of 5.0.0 development records changed; no numerical result changed, and `BehaviorNumber` did not move.
 - Making the endgame a runtime choice did not shorten compiling much: the solver's own code is compiled once per tracker instead of once per tracker and endgame, but most of the time of the files that instantiate or bind a solver goes to code every one of them compiles anyway (Eigen, multiprecision arithmetic, the solver's inline members).  Endgame code is under 0.3% of what a binding file compiles.

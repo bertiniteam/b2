@@ -138,8 +138,10 @@ or a numpy array, and return multiprecision-native results:
 On multiprecision-dtype arrays these ride the native numpy loops; on lists and mixed
 input they work element-wise.  The builtin-shadowing names (``abs``, ``round``,
 ``sum``) are deliberately kept out of ``from bertini import *``, so a star-import
-never clobbers the Python builtins.  For the tolerance point comparison behind
-de-duplication, see :func:`bertini.is_distinct_up_to`.
+never clobbers the Python builtins.  To compare points as the solve compares its endpoints,
+relative to their size, use :func:`bertini.relative_distance` and :func:`bertini.is_distinct_up_to`;
+:func:`bertini.norm_inf` is the infinity norm.  Each is one core call returning a float or a bool,
+so a multiprecision point costs no Python arithmetic.
 
 The elementary functions are numpy's: ``np.sin(real_mp('0.5'))``, ``np.exp(arr)`` and
 ``np.sinh(arr)`` keep every digit of a multiprecision number, on scalars and arrays alike.

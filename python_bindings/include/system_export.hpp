@@ -54,6 +54,7 @@ namespace bertini{
         void ExportAllSystems();
 
         // some useful subfunctions used in ExportAllSystems
+        void ExportPatch();
         void ExportSystem();
         void ExportStartSystems();
         void ExportStartSystemBase();

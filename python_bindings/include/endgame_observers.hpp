@@ -129,8 +129,8 @@ public:
             "window at the new precision and the superseded samples are dropped from the sequence, so "
             "path_times keep marching toward the target within each run.")
         .def("num_runs", &ObsT::NumRuns, arg("self"),
-            "The number of endgame runs observed -- the number of paths, when attached to a solver's "
-            "endgame via get_endgame().")
+            "The number of endgame runs observed: the number of paths, when one observer is attached "
+            "to an endgame that runs on several.")
         .def("run_path_starts", &RunPathStarts, arg("self"),
             "Index into path_samples where each run's samples begin, so one path's sequence can be told "
             "from the next: run j owns path_samples[run_path_starts[j] : run_path_starts[j+1]].")

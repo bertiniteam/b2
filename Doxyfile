@@ -33,10 +33,14 @@ DISABLE_INDEX          = NO
 FULL_SIDEBAR           = NO
 HTML_COLORSTYLE        = LIGHT
 
-# doxygen-awesome-css is fetched in CI and these paths are wired up there.
+# doxygen-awesome-css is fetched in CI and these paths are wired up there.  The documentation
+# switcher (doc_resources/switcher) comes after it; its markup is in the header that
+# tools/docs_site/doxygen_header_with_switcher.py writes, set as HTML_HEADER where HTML is built.
 HTML_EXTRA_STYLESHEET  = doxygen-awesome-css/doxygen-awesome.css \
-                         doxygen-awesome-css/doxygen-awesome-sidebar-only.css
-HTML_EXTRA_FILES       = doxygen-awesome-css/doxygen-awesome-darkmode-toggle.js \
+                         doxygen-awesome-css/doxygen-awesome-sidebar-only.css \
+                         doc_resources/switcher/b2-switcher.css
+HTML_EXTRA_FILES       = doc_resources/switcher/b2-switcher.js \
+                         doxygen-awesome-css/doxygen-awesome-darkmode-toggle.js \
                          doxygen-awesome-css/doxygen-awesome-fragment-copy-button.js \
                          doxygen-awesome-css/doxygen-awesome-paragraph-link.js \
                          doxygen-awesome-css/doxygen-awesome-interactive-toc.js

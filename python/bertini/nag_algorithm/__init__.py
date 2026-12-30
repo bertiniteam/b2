@@ -160,12 +160,15 @@ if hasattr(_pybnalag, 'Slice'):
 # --- Bertini 1 / classic emission -----------------------------------------------------------
 #
 # A slice's linear forms are ordinary System functions (the classic writer expands the
-# LinearFormsBlock), so a slice emits to a Bertini 1 input file via its standalone system.  A
-# witness set emits its SQUARE system -- the witness set's system with the slice's forms appended
-# (concatenate) -- which is what you would track in Bertini 1 for cross-validation.
-def _slice_to_classic_input(self, **kwargs):
-    """Emit this slice's linear forms as a Bertini 1 classic input file (see System.to_classic_input)."""
-    return self.as_system().to_classic_input(**kwargs)
+# LinearFormsBlock), so a slice emits its classic text via its standalone system.  A witness set
+# emits its SQUARE system -- the witness set's system with the slice's forms appended
+# (concatenate) -- which is what you would track in Bertini 1 for cross-validation.  Like
+# System.to_classic_input, these write the system alone; bertini.classic.input_file adds settings.
+def _slice_to_classic_input(self, **settings):
+    """This slice's linear forms in Bertini 1's classic syntax: the body of an INPUT section, with no
+    settings (see System.to_classic_input; bertini.classic.input_file writes a whole file)."""
+    _refuse_classic_settings('Slice', settings)
+    return self.as_system().to_classic_input()
 
 
 def _witness_system(self):
@@ -182,9 +185,29 @@ def _witness_system(self):
     return sys
 
 
-def _witness_to_classic_input(self, **kwargs):
-    """Emit the witness (square) system as a Bertini 1 classic input file (see System.to_classic_input)."""
-    return self.witness_system().to_classic_input(**kwargs)
+def _witness_to_classic_input(self, **settings):
+    """The witness (square) system in Bertini 1's classic syntax: the body of an INPUT section, with
+    no settings (see System.to_classic_input; bertini.classic.input_file writes a whole file)."""
+    _refuse_classic_settings('WitnessSet', settings)
+    return self.witness_system().to_classic_input()
+
+
+def _refuse_classic_settings(owner, settings):
+    """Refuse settings handed to a to_classic_input, which before 5.0 wrote them into a CONFIG section."""
+    if settings:
+        raise TypeError(
+            "{0}.to_classic_input() writes the system alone since bertini 5.0, and takes no settings "
+            "(it was given {1}).  Settings belong to a solver: set them on one, and write a whole "
+            "file with bertini.classic.input_file(system, solver).".format(
+                owner, ', '.join(sorted(settings))))
+
+
+def _retired_solver_to_classic_input(self, *args, **kwargs):
+    """Retired in 5.0: bertini.classic.input_file(system, solver) writes a whole file."""
+    raise AttributeError(
+        "{0}.to_classic_input(system) was retired in bertini 5.0.  Write a whole classic file with "
+        "bertini.classic.input_file(system, solver), or the solver's settings alone with "
+        "solver.to_classic_config().".format(type(self).__name__))
 
 
 if hasattr(_pybnalag, 'Slice'):
@@ -319,6 +342,7 @@ def _attach_path_observers():
         cls.stop_observing_paths.__name__ = 'stop_observing_paths'
         cls.observer_types = property(_solver_observer_types)
         cls.event_types = property(_solver_event_types)
+        cls.to_classic_input = _retired_solver_to_classic_input
         cls._b2_has_path_observers = True
 
 

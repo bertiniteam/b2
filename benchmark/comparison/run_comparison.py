@@ -2,9 +2,9 @@
 """Benchmark the bertini2 CLI against other zero-dim solvers (Bertini 1 today) on the same systems.
 
 Each test system is built in Python with pybertini and emitted ONCE to a classic Bertini-1 input
-file (System.to_classic_input). That single file is fed to every solver, so the problem and all
-tracking settings (precision mode, predictor, tolerances, step cadence) are identical across
-solvers by construction. Two phases:
+file (bertini.classic.input_file, with the settings of a solver made for it). That single file is
+fed to every solver, so the problem and all tracking settings (precision mode, predictor,
+tolerances, step cadence) are identical across solvers by construction. Two phases:
 
   * serial            -- one process, one thread, every system through every solver;
   * MPI single-thread -- sweep --ranks with BERTINI_NUM_THREADS=1, each solver under `mpirun -n N`.
@@ -157,9 +157,19 @@ def append_history(path, rows, meta):
             })
 
 
+# Bertini 1's numbers for the precision modes and the predictors, which the command line takes
+MPTYPES = {0: 'double', 1: 'multiple', 2: 'adaptive'}
+PREDICTORS = {-1: 'Constant', 0: 'Euler', 1: 'Heun', 2: 'RK4', 3: 'HeunEuler', 4: 'RKNorsett34',
+              5: 'RKF45', 6: 'RKCashKarp45', 7: 'RKDormandPrince56', 8: 'RKVerner67'}
+
+
 def emit_input(system, mptype, predictor):
-    """Build the single classic-Bertini input string shared by all solvers for this system."""
-    return system.to_classic_input(mptype=mptype, odepredictor=predictor)
+    """Build the single classic-Bertini input string shared by all solvers for this system: the
+    system, and the settings of a solver made for it with this precision mode and predictor."""
+    import bertini
+    solver = bertini.ZeroDimSolver(system, mptype=MPTYPES[mptype])
+    solver.update(predictor=getattr(bertini.Predictor, PREDICTORS[predictor]))
+    return bertini.classic.input_file(system, solver)
 
 
 def timed(adapter, exe, input_text, ranks, mpirun, mpirun_args, timeout, repeats):

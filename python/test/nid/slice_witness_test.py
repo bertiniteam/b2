@@ -345,10 +345,14 @@ def test_witness_set_from_parts_and_consistency():
 def test_slice_to_classic_input():
     x, y = pb.Variable('x'), pb.Variable('y')
     s = pb.Slice.from_coefficients([[2, 3, 1]], [x, y])     # 2x + 3y + 1
-    text = s.to_classic_input()
-    assert 'CONFIG' in text and 'INPUT' in text
-    assert text.count('END;') == 2
+    text = s.to_classic_input()             # the forms alone, as a system
+    assert 'CONFIG' not in text and 'END;' not in text
     assert 'x' in text and 'y' in text
+    whole = pb.classic.input_file(s.as_system())
+    assert 'CONFIG' in whole and 'INPUT' in whole
+    assert whole.count('END;') == 2
+    with pytest.raises(TypeError, match='takes no settings'):
+        s.to_classic_input(mptype=2)
     assert 'f0' in text
 
 
@@ -451,9 +455,11 @@ def test_witness_set_classic_emission():
     wsys = w.witness_system()
     assert wsys.num_functions() == 3
 
-    text = w.to_classic_input()
-    assert 'CONFIG' in text and 'INPUT' in text
-    assert text.count('END;') == 2
+    text = w.to_classic_input()             # the square system alone
+    assert text == wsys.to_classic_input()
+    whole = pb.classic.input_file(wsys)
+    assert 'CONFIG' in whole and 'INPUT' in whole
+    assert whole.count('END;') == 2
 
 
 def test_witness_set_repr_is_readable():

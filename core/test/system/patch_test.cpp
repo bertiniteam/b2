@@ -32,6 +32,7 @@
 
 #include <boost/test/unit_test.hpp>
 #include "bertini2/system/patch.hpp"
+#include "bertini2/random.hpp"
 
 
 
@@ -315,6 +316,53 @@ BOOST_AUTO_TEST_CASE(rescaling_aligns_the_patch_to_the_point_not_to_the_last_eva
     BOOST_REQUIRE_EQUAL(f.size(), 2);
     for (int ii = 0; ii < 2; ++ii)
         BOOST_CHECK_LT(abs(f(ii)), pow(real_mp(10), -int(hi) + 8));
+}
+
+
+/**
+\class bertini::Patch
+\test \b a_patch_evaluates_as_its_coefficients_and_the_point_say  A patch's value at a point depends
+only on its coefficients and the point: a copy evaluates as its original, and a patch that was at
+other precisions before evaluates as one that never was.  Regression (#673): the copy constructor kept
+the working coefficients at the full precision while taking the default precision as its own, and a
+lower precision was reached by rounding the working coefficients again.
+*/
+BOOST_AUTO_TEST_CASE(a_patch_evaluates_as_its_coefficients_and_the_point_say)
+{
+    std::vector<unsigned> sizes{2, 3};
+    auto point_at = [](unsigned digits) {
+        bertini::ScopedDefaultPrecision at(digits);
+        Vec<mpfr> v(5);
+        for (int ii = 0; ii < 5; ++ii)
+            v(ii) = mpfr(real_mp(1 + ii) / 7, real_mp(2 - 3 * ii) / 11);
+        return v;
+    };
+    auto identical = [](Vec<mpfr> const& a, Vec<mpfr> const& b) {
+        for (int ii = 0; ii < a.size(); ++ii)
+            if (!(a(ii) == b(ii)) || a(ii).precision() != b(ii).precision())
+                return false;
+        return true;
+    };
+
+    bertini::SetGlobalSeed(3u);
+    for (int trial = 0; trial < 20; ++trial)
+        for (unsigned P = 21; P <= 30; ++P)
+        {
+            DefaultPrecision(P);
+            Patch const p(sizes);
+            auto const expected = p.Eval(point_at(P));
+
+            Patch const copied(p);
+            BOOST_CHECK(identical(copied.Eval(point_at(P)), expected));
+
+            for (unsigned before : {P + 1, P - 1, 16u})
+            {
+                Patch travelled(p);
+                travelled.Precision(before);
+                BOOST_CHECK(identical(travelled.Eval(point_at(P)), expected));
+            }
+        }
+    DefaultPrecision(16);
 }
 
 

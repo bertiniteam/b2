@@ -42,6 +42,7 @@ Who includes this header:
 
 #include "bertini2/nag_algorithms/zero_dim_solve.hpp"
 #include "bertini2/io/parsing/settings_parsers.hpp"
+#include "bertini2/io/classic_settings.hpp"
 
 namespace bertini {
 namespace algorithm {
@@ -65,20 +66,29 @@ HomotopySolver<TrackerType,SystemType>
 {
     using namespace parsing::classic;
 
+    // 0. Every setting the section gives must be one Bertini 2 knows: each parser below passes
+    //    over text that is not one of its own names, so an unknown one would vanish (#680).
+    auto const given = ::bertini::classic::ClassicSettingsIn(config_str);
+
     // 1. Every setting the solver holds -- its own (Tolerances, PostProcessing, ZeroDimConf with
     //    endgamenum, AutoRetrack), the tracker's (stepping, Newton, the predictor and truncation
     //    threshold, the precision config) and every endgame's -- each Set on the solver, which
-    //    gives the tracker and the selected endgame theirs.  For adaptive precision the file's
-    //    precision config holds the bounds it states (coefficientbound, degreebound, epsilon, phi,
-    //    psi) and its other settings (ampsafetydigits1, ampsafetydigits2, ampmaxprec,
-    //    maxnumprecdecreases); a bound the file does not state is auto, worked out from the
-    //    homotopy when the solve starts (ADR-0116).
+    //    gives the tracker and the selected endgame theirs.
+    //
+    //    The precision config is put onto the solver's own setting by setting, only those the
+    //    section gives (classic::PutGivenSettings).  For adaptive precision a bound the section
+    //    does not state stays as the solver has it, auto unless it was given a number, and an
+    //    auto bound is worked out from the homotopy when the solve starts (ADR-0116).  A
+    //    fixed-multiple solve takes the section's `precision` (Bertini 1's, in bits); a
+    //    double-precision solve has no precision to choose, and the setting is one it does not
+    //    use, as in Bertini 1.
     using ZDConfs = typename Config::UsedConfigs;
     auto zd = ConfigParser<ZDConfs>::Parse(config_str);
-    // a fixed precision the file does not give (the parser's 0) leaves the solver's as it is
-    if constexpr (!tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
-        if (std::get<PrecisionConfig>(zd).precision == 0)
-            std::get<PrecisionConfig>(zd) = this->template Get<PrecisionConfig>();
+    auto precision = this->template Get<PrecisionConfig>();
+    if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec
+                  || !std::is_same<BaseComplexT, complex_dbl>::value)
+        ::bertini::classic::PutGivenSettings(precision, std::get<PrecisionConfig>(zd), given);
+    std::get<PrecisionConfig>(zd) = precision;
     InjectParsedTuple(*this, zd);
 
     // 2. The tracking tolerance the solver starts each path with; it drives it per phase.

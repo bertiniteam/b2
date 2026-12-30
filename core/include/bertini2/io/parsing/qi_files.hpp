@@ -113,8 +113,8 @@ inline void StripClassicComments(std::string& s)
 
 /// \brief Unwrap a Bertini 1 classic input FILE down to the declarations the grammar reads.
 ///
-/// `System::to_classic_input()` emits a complete Bertini 1 file --
-/// `CONFIG ... END;` then `INPUT ... END;` -- because its purpose is running the same
+/// `classic::ClassicInputFile` (Python's `bertini.classic.input_file`) emits a complete Bertini 1
+/// file -- `CONFIG ... END;` then `INPUT ... END;` -- because its purpose is running the same
 /// problem in Bertini 1.  The grammar reads only the INPUT-section BODY.  The two therefore
 /// were not inverses, and the mismatch did not announce itself: the wrapped text matched
 /// nothing and the caller received an empty System.  See #396.

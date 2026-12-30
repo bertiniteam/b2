@@ -326,6 +326,48 @@ namespace bertini{
             .def("precision_setup", &TrackerT::PrecisionSetup)
             .def("precision_preservation", &TrackerT::PrecisionPreservation, "Turn on or off the preservation of precision.  That is, if this is on (true), then the precision of the final point will be the precision of the start point.  Generally, you want to let precision drift, methinks.")
 
+            // #550: the start point's precision decides where a track starts, and a point made in
+            // Python is at the default precision, 20 digits, from which the precision may never come
+            // down; the override is how a caller starts in double.
+            .add_property("start_precision",
+                +[](TrackerT const& self) -> object
+                {
+                    auto const p = self.StartPrecision();
+                    return p ? object(*p) : object();
+                },
+                +[](TrackerT& self, object const& p)
+                {
+                    if (p.is_none())
+                        self.SetStartPrecision(std::nullopt);
+                    else
+                    {
+                        // an integer of any kind (numpy's too, through __index__), never a float or a bool
+                        if (!PyIndex_Check(p.ptr()) || PyBool_Check(p.ptr()))
+                        {
+                            PyErr_SetString(PyExc_TypeError, "start_precision is a whole number of digits, or None");
+                            throw_error_already_set();
+                        }
+                        Py_ssize_t const digits = PyNumber_AsSsize_t(p.ptr(), PyExc_OverflowError);
+                        if (digits == -1 && PyErr_Occurred())
+                            throw_error_already_set();
+                        if (digits < static_cast<Py_ssize_t>(DoublePrecision()))
+                        {
+                            PyErr_SetString(PyExc_ValueError,
+                                ("start_precision is at least " + std::to_string(DoublePrecision())
+                                 + " digits, double precision, the lowest the tracker works at; "
+                                 + std::to_string(digits) + " was given").c_str());
+                            throw_error_already_set();
+                        }
+                        self.SetStartPrecision(static_cast<unsigned>(digits));
+                    }
+                },
+                "The precision, in digits, at which each track starts, or None (the default) to start at "
+                "the start point's precision.  A point made in Python is at the default precision, 20 "
+                "digits unless changed, and the tracker lowers its precision only past a margin, so a track "
+                "that starts at 20 digits may stay there when double precision would do (#550).  Set this to "
+                "bertini.DOUBLE_PRECISION_DIGITS to start in double, as the zero-dimensional solve does for "
+                "its main tracks; the precision still rises wherever the path needs it.  The setting holds "
+                "for every later track until changed or set to None.")
             ;
         }
 

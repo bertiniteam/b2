@@ -1626,7 +1626,7 @@ namespace bertini
         // not merely tidiness: either way f_vals and dh_dx below are EMPTY (dh_dx is
         // functions x variables), and Eigen's maxCoeff() on an empty array is UNDEFINED
         // BEHAVIOUR -- it asserts in a debug build and reads out of bounds in a release one.
-        // `bertini.System().to_classic_input()` reached here (the CONFIG section emits
+        // `bertini.classic.input_file(bertini.System())` reached here (the CONFIG section emits
         // `coefficientbound:`) and segfaulted the interpreter.  See #395.
         if (NumTotalFunctions()==0 || NumVariables()==0)
             return bound;
@@ -2090,6 +2090,11 @@ namespace bertini
         const size_t G = operand->NumVariableGroups();
         const size_t N = operand->NumNaturalFunctions();
         const size_t k = codimension;
+
+        // Drawn at the ceiling of adaptive precision, like a patch, a slice and gamma, so the system
+        // Randomize returns does not depend on the default precision in force when it is called
+        // (#673): the matrix is the master the block's working copies are rounded from.
+        const ScopedDefaultPrecision at_max_precision(MaxPrecisionAllowed());
 
         Mat<complex_mp> R(static_cast<Eigen::Index>(k), static_cast<Eigen::Index>(N));
 

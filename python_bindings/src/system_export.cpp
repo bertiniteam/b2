@@ -64,26 +64,28 @@ namespace bertini{
             .def("differentiate", &SystemBaseT::Differentiate, (arg("self")), "differentiate the system with respect to the declared variable groups")
 
             .def("to_classic_input",
-                +[](SystemBaseT const& self, int mptype, int odepredictor,
-                    double tracktolbeforeeg, double tracktolduringeg, double finaltol,
-                    double maxstepsize, double stepsuccessfactor, double stepfailfactor,
-                    unsigned stepsforincrease, unsigned long maxnumbersteps, unsigned maxnewtonits,
-                    unsigned maxcrossedpathresolves){
-                    bertini::classic::ClassicWriteOptions opt;
-                    opt.mptype = mptype;                       opt.odepredictor = odepredictor;
-                    opt.tracktolbeforeeg = tracktolbeforeeg;   opt.tracktolduringeg = tracktolduringeg;
-                    opt.finaltol = finaltol;                   opt.maxstepsize = maxstepsize;
-                    opt.stepsuccessfactor = stepsuccessfactor; opt.stepfailfactor = stepfailfactor;
-                    opt.stepsforincrease = stepsforincrease;   opt.maxnumbersteps = maxnumbersteps;
-                    opt.maxnewtonits = maxnewtonits;           opt.maxcrossedpathresolves = maxcrossedpathresolves;
-                    return bertini::classic::SystemToClassicFile(self, opt);
+                +[](SystemBaseT const& self){ return bertini::classic::SystemToClassic(self); },
+                (arg("self")),
+                "This system in Bertini 1's classic syntax: the body of an INPUT section (variable groups, "
+                "subfunctions, functions), with no settings and no INPUT/END; around it.  Settings are not "
+                "part of a system: a solver writes its own (solver.to_classic_config()), and "
+                "bertini.classic.input_file(system, solver) puts the two together into a whole file.  The "
+                "system is written in user coordinates: its variable groups as declared and its functions as "
+                "written, so a homogenized system is written as it was before homogenizing and a patch is not "
+                "written; parse.system reads the text back to the system in user coordinates, and "
+                "canonical_encoding() keeps the internal form.  Raises if functions were added after "
+                "homogenizing, since the system then has no known form in user coordinates.  Constants print "
+                "exactly: a multiprecision float shows every digit of the binary value it holds (so 0.3 "
+                "appears as 0.2999..., to its last binary digit, and reads back as the same number at any "
+                "precision that holds it), while an Integer or Rational prints as itself (1/3).  A "
+                "coefficient that must be exact belongs in a Rational.")
+            .def("_classic_input_file",
+                +[](SystemBaseT const& self, std::string const& settings){
+                    return bertini::classic::ClassicInputFile(self, settings);
                 },
-                (arg("self"), arg("mptype") = 2, arg("odepredictor") = 5,
-                 arg("tracktolbeforeeg") = 1e-5, arg("tracktolduringeg") = 1e-6, arg("finaltol") = 1e-11,
-                 arg("maxstepsize") = 0.1, arg("stepsuccessfactor") = 2.0, arg("stepfailfactor") = 0.5,
-                 arg("stepsforincrease") = 5u, arg("maxnumbersteps") = 100000ul, arg("maxnewtonits") = 2u,
-                 arg("maxcrossedpathresolves") = 2u),
-                "Emit this system as a Bertini 1 classic input file (a CONFIG + INPUT string) so the same problem can be solved in Bertini 1 for cross-validation.  The system is written in user coordinates: its variable groups as declared and its functions as written, so a homogenized system is written as it was before homogenizing and a patch is not written; parse.system reads the text back to the system in user coordinates, and canonical_encoding() keeps the internal form.  Raises if functions were added after homogenizing, since the system then has no known form in user coordinates.  Every tracking knob that governs path resolution -- predictor, tolerances, and the FULL step-size cadence (maxstepsize / stepsuccessfactor / stepfailfactor / stepsforincrease) plus maxnewtonits -- is settable, so the emitted file is fully controlled against a Bertini 2 solve (defaults mirror Bertini 2's).  mptype: 0 double, 1 fixed-multiple, 2 adaptive.  odepredictor: 0 Euler, 2 RK4, 5 RKF45, 6 Cash-Karp.  AMP coeff/degree bounds are derived from the system.  Run `bertini1` on the result in a SCRATCH dir (it writes many files into its CWD).  Constants print exactly: a multiprecision float shows every digit of the binary value it holds (so 0.3 appears as 0.2999..., to its last binary digit, and reads back as the same number at any precision that holds it), while an Integer or Rational prints as itself (1/3).  A coefficient that must be exact belongs in a Rational.")
+                (arg("self"), arg("settings")),
+                "A whole classic file of this system and the given CONFIG settings, with the system's "
+                "coefficient and degree bounds added.  Use bertini.classic.input_file.")
 
             // The interval overloads are registered before every point overload, so they are
             // tried LAST (boost::python resolves in LIFO order): an array of numbers reaches a
@@ -426,7 +428,37 @@ namespace bertini{
 
             .def("auto_patch",&SystemBaseT::AutoPatch, (arg("self")),"Apply a patch to the system, given its current variable group structure.")
             .def("copy_patches",&SystemBaseT::CopyPatches, (arg("self"), arg("other")),"Copy the patches from another system into this one.")
-            .def("get_patch",&SystemBaseT::GetPatch, (arg("self")),"Get (a reference to) the patches from the system.")
+            .def("get_patch",
+                +[](SystemBaseT const& self)
+                {
+                    if (!self.IsPatched())
+                        throw InvalidOperation("get_patch: the system is not patched; homogenize it and call auto_patch() "
+                                               "or set_patch() first");
+                    return self.GetPatch();
+                }, (arg("self")),
+                "A copy of the system's patch: changing it does not change the system.  See set_patch.  Raises "
+                "InvalidOperation for a system that is not patched.")
+            .def("set_patch",
+                +[](SystemBaseT& self, Patch const& patch)
+                {
+                    if (self.IsPatched() && patch.VariableGroupSizes() != self.GetPatch().VariableGroupSizes())
+                    {
+                        auto list = [](std::vector<unsigned> const& v)
+                        {
+                            std::string s = "[";
+                            for (size_t ii = 0; ii < v.size(); ++ii)
+                                s += (ii ? ", " : "") + std::to_string(v[ii]);
+                            return s + "]";
+                        };
+                        throw InvalidArgument("set_patch: the patch covers variable groups of sizes "
+                            + list(patch.VariableGroupSizes()) + ", but the system's groups have sizes "
+                            + list(self.GetPatch().VariableGroupSizes()) + " (homogenizing variables included)");
+                    }
+                    self.SetPatch(patch);
+                }, (arg("self"), arg("patch")),
+                "Replace the patch of a patched system by a copy of the given one, which must cover the same "
+                "variable groups (the same sizes, homogenizing variables included).  Raises InvalidOperation "
+                "for a system that is not patched or is sealed, and InvalidArgument for a patch on other groups.")
             .def("is_patched",&SystemBaseT::IsPatched, (arg("self")),"Check whether the system is patched.")
 
             .def("rescale_point_to_fit_patch",&SystemBaseT::template RescalePointToFitPatch<complex_dbl>,(arg("self"), arg("point")),"Return a rescaled version of the input point, which fits the patch for the system.")
@@ -495,8 +527,129 @@ namespace bertini{
             scope new_submodule_scope = new_submodule;
             new_submodule_scope.attr("__doc__") = "Systems of functions, for tracking &c.";
 
+            ExportPatch();
             ExportSystem();
             ExportStartSystems();
+        }
+
+        // Pickle support for Patch through its Boost serialization, which keeps every coefficient
+        // at its own precision (#672).
+        struct PatchPickleSuite : boost::python::pickle_suite
+        {
+            static boost::python::tuple getinitargs(Patch const&)
+            {
+                return boost::python::make_tuple();
+            }
+
+            static boost::python::object getstate(Patch const& p)
+            {
+                std::ostringstream oss;
+                {
+                    boost::archive::text_oarchive oa(oss);
+                    oa << p;
+                }
+                return boost::python::str(oss.str());
+            }
+
+            static void setstate(Patch& p, boost::python::object state)
+            {
+                std::string s = boost::python::extract<std::string>(state)();
+                std::istringstream iss(s);
+                {
+                    boost::archive::text_iarchive ia(iss);
+                    ia >> p;
+                }
+            }
+        };
+
+        // #672: a patch is one linear equation per variable group, sum_j c_j x_j = 1, over the
+        // group's variables (its homogenizing variable included).  Python sees, compares, stores and
+        // builds one; a System hands out a copy and takes one on the same variable groups.
+        void ExportPatch()
+        {
+            class_<Patch>("Patch",
+                "The patch of a homogenized system: for each variable group, one linear equation "
+                "sum_j c_j x_j = 1 over the group's variables (its homogenizing variable included), which "
+                "picks one point of each projective line.  Get a system's with System.get_patch(), replace "
+                "it with System.set_patch(), or build one from given coefficients with "
+                "Patch(coefficients), one vector per variable group.  Two patches are equal when their "
+                "groups are the same sizes and their coefficients are the same numbers exactly; the "
+                "precision a patch is currently working at plays no part.",
+                init<>())
+            .def("__init__", make_constructor(
+                +[](boost::python::list const& coefficients) -> std::shared_ptr<Patch>
+                {
+                    std::vector<Vec<complex_mp>> vectors;
+                    std::vector<unsigned> sizes;
+                    for (boost::python::ssize_t ii = 0; ii < len(coefficients); ++ii)
+                    {
+                        vectors.push_back(extract<Vec<complex_mp>>(coefficients[ii])());
+                        if (vectors.back().size() == 0)
+                            throw InvalidArgument("Patch: variable group " + std::to_string(ii)
+                                                  + " has no coefficients; every group has at least one variable");
+                        sizes.push_back(static_cast<unsigned>(vectors.back().size()));
+                    }
+                    return std::make_shared<Patch>(sizes, vectors);
+                }, default_call_policies(), (arg("coefficients"))),
+                "A patch with the given coefficients: a list with one vector of complex_mp per variable "
+                "group, in the order of the system's variable groups, each as long as its group (the "
+                "homogenizing variable included).  Each coefficient is kept at its own precision.")
+            .add_property("num_variable_groups", &Patch::NumVariableGroups,
+                "The number of variable groups the patch covers: one equation for each.")
+            .add_property("num_variables", &Patch::NumVariables,
+                "The number of variables the patch covers, homogenizing variables included: the length of a point it evaluates at.")
+            .add_property("variable_group_sizes",
+                +[](Patch const& p)
+                {
+                    boost::python::list sizes;
+                    for (auto s : p.VariableGroupSizes())
+                        sizes.append(s);
+                    return sizes;
+                },
+                "The number of variables in each group, homogenizing variable included, as a list.")
+            .add_property("coefficients",
+                +[](Patch const& p)
+                {
+                    boost::python::list groups;
+                    for (auto const& c : p.Coefficients())
+                        groups.append(Vec<complex_mp>(c));
+                    return groups;
+                },
+                "The coefficients, a list with one array of complex_mp per variable group, each entry at "
+                "the precision it is stored at (a drawn patch is drawn at the largest precision allowed).  "
+                "A copy: changing it does not change the patch.")
+            .add_property("precision", +[](Patch const& p){ return p.Precision(); },
+                "The precision, in digits, the patch is working at: that of the last multiprecision point "
+                "it evaluated at.  Its coefficients keep their own precision whatever this is.")
+            .def("eval",
+                +[](Patch const& p, Vec<complex_dbl> const& x) -> Vec<complex_dbl>
+                {
+                    if (static_cast<unsigned>(x.size()) != p.NumVariables())
+                        throw InvalidArgument("Patch.eval: a point of " + std::to_string(x.size())
+                            + " coordinates for a patch on " + std::to_string(p.NumVariables()) + " variables");
+                    return p.Eval(x);
+                }, (arg("self"), arg("point")),
+                "The values of the patch's equations at a point, sum_j c_j x_j - 1 for each variable group: "
+                "all zero when the point fits the patch.  The point is in the system's internal coordinates "
+                "(homogenizing variables included), as long as num_variables.  A double point gives double "
+                "values; a multiprecision point gives values at its precision.")
+            .def("eval",
+                +[](Patch const& p, Vec<complex_mp> const& x) -> Vec<complex_mp>
+                {
+                    if (static_cast<unsigned>(x.size()) != p.NumVariables())
+                        throw InvalidArgument("Patch.eval: a point of " + std::to_string(x.size())
+                            + " coordinates for a patch on " + std::to_string(p.NumVariables()) + " variables");
+                    return p.Eval(x);
+                }, (arg("self"), arg("point")),
+                "The values of the patch's equations at a multiprecision point, at the point's precision.")
+            .def(self == self)
+            .def(self != self)
+            .def("__str__", +[](Patch const& p){ std::ostringstream oss; oss << p; return oss.str(); })
+            .def_pickle(PatchPickleSuite())
+            ;
+            // a patch can change (set_patch takes a copy, but a Patch object is not frozen), so it
+            // has equality and no hash
+            scope().attr("Patch").attr("__hash__") = object();
         }
 
         void call_simplify(object obj){

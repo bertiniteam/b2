@@ -2,6 +2,8 @@
 #include "bertini2/random.hpp"
 #include "bertini2/num_traits.hpp"
 #include "bertini2/eigen_extensions.hpp"
+#include "bertini2/linalg/cayley_orthonormal.hpp"
+#include "bertini2/function_tree/symbols/number.hpp"
 
 
 namespace bertini{
@@ -55,9 +57,7 @@ void ExportRandom(){
 
     // --- friendly factories (issue #294): make a random real / complex / vector directly ---
     // Continuous bounded-modulus draws (away from 0 and infinity -- the Bertini genericity draw),
-    // so a random projection / linear functional is generic and changes with set_random_seed.  Unlike
-    // the orthonormal random_matrix, these are NOT quantized: a real random_vector is the right tool
-    // for a generic real projection direction.
+    // so a random projection / linear functional is generic and changes with set_random_seed.
     def("random_real",
         +[]() -> bertini::real_mp { return bertini::multiprecision::RandomRealBoundedModulus().real(); },
         "Make a random real number (real_mp) of bounded modulus (box-uniform in [-1,1], away from 0), at the current default precision.  Reproducible via set_random_seed.");
@@ -80,7 +80,7 @@ void ExportRandom(){
             return object(v);
         },
         (arg("size"), arg("real") = false),
-        "A random length-`size` vector of bounded-modulus numbers -- real_mp when real=True, else complex_mp -- at the current default precision.  The natural random projection / linear-functional coefficient vector (generic and seed-reproducible, unlike the quantized orthonormal random_matrix).");
+        "A random length-`size` vector of bounded-modulus numbers -- real_mp when real=True, else complex_mp -- at the current default precision.  The natural random projection / linear-functional coefficient vector (generic and seed-reproducible).");
 
     def("conjugate_orthonormal_matrix",
         +[](unsigned rows, unsigned cols, bool real) -> bertini::Mat<complex_mp> {
@@ -92,6 +92,34 @@ void ExportRandom(){
         },
         (arg("rows"), arg("cols"), arg("real")=false),
         "A rows x cols random conjugate-orthonormal matrix (its rows orthonormal -- QR-factored from a square matrix of units, then truncated; perfectly conditioned), at the current default precision.  real=True yields a real orthogonal matrix (entries with zero imaginary part).  Returns a complex_mp matrix.");
+
+    // #670: a random orthogonal or unitary matrix with exact rational entries (the Cayley transform),
+    // rounded to the default precision or handed out exact, as Rational nodes.  bertini.random.orthonormal
+    // wraps it and documents it.
+    def("_orthonormal",
+        +[](unsigned n, bool real, bool symbolic) -> object {
+            auto const Q = bertini::linalg::RandomCayleyOrthonormal(n, real);
+            if (symbolic)
+            {
+                boost::python::list rows;
+                for (unsigned i = 0; i < n; ++i)
+                {
+                    boost::python::list row;
+                    for (unsigned j = 0; j < n; ++j)
+                    {
+                        auto const& q = Q[static_cast<size_t>(i) * n + j];
+                        row.append(bertini::node::Rational::Make(q.real, q.imag));
+                    }
+                    rows.append(row);
+                }
+                return rows;
+            }
+            if (real)
+                return object(bertini::linalg::RoundCayleyOrthonormal<bertini::real_mp>(Q, n));
+            return object(bertini::linalg::RoundCayleyOrthonormal<complex_mp>(Q, n));
+        },
+        (arg("n"), arg("real") = true, arg("symbolic") = false),
+        "A random n x n orthogonal (real) or unitary matrix with exact rational entries; see bertini.random.orthonormal.");
 
     def("set_random_seed",
         +[](object seed) -> unsigned long {

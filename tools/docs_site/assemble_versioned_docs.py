@@ -16,22 +16,27 @@ the store ARE the truth.  ``versions.json``, the root ``index.html``, and ``vers
 *derived, rebuildable views* -- regenerated from whatever version directories exist, every run.
 Delete a ``v*/`` dir and re-run and it simply drops out of the listing.
 
-The site root redirects straight to the current release -- most visitors do not want to pick a
-version.  The human-readable chooser lives at ``/versions.html`` (root links to it), and
-``/versions.json`` is the machine-readable index.
+The site root and ``/stable/`` redirect straight to the current release's Python docs -- most
+visitors want neither to pick a version nor a component.  Every page of every component has the
+documentation switcher (``doc_resources/switcher/``) in its sidebar, which reads ``/versions.json``
+when the page is opened: that is how a page built for one release lists the releases after it.  So
+each version's entry there names the components it has (``components``, from its folders), and the
+switcher offers only those.  The human-readable list of versions is ``/versions.html``.
 
 Layout produced in the store::
 
-    /                     root: redirect to the current release (falls back to the chooser if none)
-    /versions.html        the human-readable version chooser (lists every version)
-    /versions.json        derived machine-readable version index
+    /                     root: redirect to the current release's Python docs (the list if none)
+    /versions.html        the human-readable list of every version
+    /versions.json        derived machine-readable version index, read by the switcher
     /style.css            shared stylesheet (copied from the built site)
     /.nojekyll            so GitHub Pages serves _static/ etc. verbatim
     /CNAME                custom domain (only when --cname is given); persists it across builds
-    /stable/              redirect stub to the newest release (a tiny page, NOT a byte-for-byte copy)
+    /stable/              redirect stub to the newest release's Python docs (NOT a copy)
     /vX.Y.Z/              one durable directory per real release
-    /vX.Y.Z/index.html      per-version landing (the built site's own index)
+    /vX.Y.Z/index.html      the version's front door (the built site's own index)
     /vX.Y.Z/{python,cpp,cli}/
+
+Releases up to 4.0.0 were published without ``cli/`` and without the switcher, and stay so.
 
 Fast local loop (no CI, no compilation -- seconds)::
 
@@ -39,8 +44,8 @@ Fast local loop (no CI, no compilation -- seconds)::
     echo hi > /tmp/site/python/index.html; echo hi > /tmp/site/cpp/index.html
     cp doc_resources/landing/index.html /tmp/site/index.html
     cp doc_resources/landing/style.css  /tmp/site/style.css
-    python tools/assemble_versioned_docs.py --site /tmp/site --store /tmp/store --version 3.0.0 --stable
-    python tools/assemble_versioned_docs.py --site /tmp/site --store /tmp/store --version 3.1.0 --stable
+    python tools/docs_site/assemble_versioned_docs.py --site /tmp/site --store /tmp/store --version 3.0.0 --stable
+    python tools/docs_site/assemble_versioned_docs.py --site /tmp/site --store /tmp/store --version 3.1.0 --stable
     python -m http.server -d /tmp/store 8000     # eyeball the whole site
 
 Only real releases should be passed here; prereleases (.dev/a/b/rc) do not get a version directory.
@@ -59,34 +64,37 @@ from pathlib import Path
 # Prereleases are intentionally NOT matched: they never get a durable directory.
 _VDIR_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)(?:\.post(\d+))?$")
 
+# The components a version directory may hold, in the order the switcher lists them.
+COMPONENTS = ("python", "cpp", "cli")
+
 STABLE_REDIRECT_TEMPLATE = """<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="refresh" content="0; url=/{vdir}/">
-  <link rel="canonical" href="/{vdir}/">
+  <meta http-equiv="refresh" content="0; url=/{vdir}/python/">
+  <link rel="canonical" href="/{vdir}/python/">
   <title>Bertini 2 -- stable documentation</title>
 </head>
 <body>
-  <p>The stable documentation is <a href="/{vdir}/">the latest release ({vdir})</a>.
+  <p>The stable documentation is <a href="/{vdir}/python/">the latest release ({vdir})</a>.
      Redirecting&hellip;</p>
 </body>
 </html>
 """
 
-# The site root sends visitors straight to the current release -- most people do not want to pick a
-# version.  The human-readable version chooser lives at /versions.html (linked here for the few who
-# do), and /versions.json is the machine-readable index.
+# The site root sends visitors straight to the current release's Python docs -- most people want
+# neither to pick a version nor a component.  The switcher in every page's sidebar leads to the
+# others; /versions.html (linked here too) lists every version.
 ROOT_REDIRECT_TEMPLATE = """<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="refresh" content="0; url=/{vdir}/">
-  <link rel="canonical" href="/{vdir}/">
+  <meta http-equiv="refresh" content="0; url=/{vdir}/python/">
+  <link rel="canonical" href="/{vdir}/python/">
   <title>Bertini 2 -- Documentation</title>
 </head>
 <body>
-  <p>Redirecting to the <a href="/{vdir}/">latest documentation ({vdir})</a>&hellip;
+  <p>Redirecting to the <a href="/{vdir}/python/">latest documentation ({vdir})</a>&hellip;
      &nbsp;&middot;&nbsp; <a href="/versions.html">all versions</a></p>
 </body>
 </html>
@@ -126,7 +134,7 @@ VERSIONS_PAGE_TEMPLATE = """<!DOCTYPE html>
       <a class="card" href="{stable_href}">
         <h2>Latest documentation</h2>
         <p class="lead">Stable release{stable_label}.</p>
-        <p class="meta">Python, C++, and CLI documentation for the current release.</p>
+        <p class="meta">The Python documentation, with the C++ reference and the CLI a click away.</p>
         <span class="cta">Open the docs &rarr;</span>
       </a>
     </section>
@@ -212,7 +220,7 @@ def render_versions_page(records, stable) -> str:
             f'      <li><a href="{html.escape(rec["path"])}">{html.escape(rec["version"])}</a>'
             f"{tag}{date}</li>"
         )
-    stable_href = f"v{stable}/" if stable else (records[0]["path"] if records else "#")
+    stable_href = f"v{stable}/python/" if stable else (records[0]["path"] if records else "#")
     stable_label = f" (v{html.escape(stable)})" if stable else ""
     return VERSIONS_PAGE_TEMPLATE.format(
         stable_href=html.escape(stable_href),
@@ -275,7 +283,9 @@ def main(argv=None):
     for name in discover_versions(store):
         version = name[1:]  # strip leading 'v'
         released = today if version == args.version else prior_dates.get(version, "")
-        records.append({"version": version, "path": f"{name}/", "released": released})
+        components = [c for c in COMPONENTS if (store / name / c / "index.html").is_file()]
+        records.append({"version": version, "path": f"{name}/", "released": released,
+                        "components": components})
 
     if args.stable:
         stable = args.version

@@ -1,9 +1,9 @@
 """Benchmark Bertini 2 against Bertini 1 on the same systems, and plot the wall-time comparison.
 
 The fair way to compare two solvers is to hand them the *same problem*: we build each system once in
-pybertini and emit it as a Bertini-1 classic input with ``System.to_classic_input(...)``, so both
-solvers get identical equations and identical tracking settings (precision mode, predictor,
-tolerances, step cadence).  Each solver then builds its own random start system and solves; we time
+pybertini, make a solver for it, and write both as a Bertini-1 classic input with
+``bertini.classic.input_file(system, solver)``, so both solvers get identical equations and the
+identical tracking settings that solver holds (precision mode, predictor, tolerances, step cadence).  Each solver then builds its own random start system and solves; we time
 the solver subprocess only (never parsing/IO) and take the fastest of a few repeats.
 
 This is the same idea as ``benchmark/comparison/run_comparison.py`` (the maintained harness, which also
@@ -172,7 +172,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bertini2", default="./build/core/bertini2")
     ap.add_argument("--bertini1", default=shutil.which("bertini"))
-    ap.add_argument("--mptype", type=int, default=2)
+    ap.add_argument("--mptype", choices=["double", "multiple", "adaptive"], default="adaptive")
     args = ap.parse_args()
 
     prov = provenance(args.bertini2, args.bertini1)
@@ -180,7 +180,8 @@ def main():
 
     rows = []
     for name, system in SYSTEMS:
-        txt = system.to_classic_input(mptype=args.mptype)
+        solver = pb.ZeroDimSolver(system, mptype=args.mptype)
+        txt = pb.classic.input_file(system, solver)
         t2, n2 = time_solver(args.bertini2, txt)
         t1, n1 = time_solver(args.bertini1, txt) if args.bertini1 else (None, None)
         rows.append(dict(name=name, t2=t2, n2=n2, t1=t1, n1=n1))

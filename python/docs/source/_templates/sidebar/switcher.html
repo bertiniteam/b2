@@ -1,0 +1,12 @@
+{#- The documentation switcher of bertini2.org, at the top of furo's sidebar: the three components
+    as links, and the version, which doc_resources/switcher/b2-switcher.js turns into a list of every
+    version when the page is on the site.  The same markup is in the C++ reference
+    (tools/docs_site/doxygen_header_with_switcher.py) and on the CLI page (doc_resources/landing/cli/). -#}
+<nav class="b2-switcher" aria-label="Bertini 2 documentation">
+  <ul class="b2-switcher-components">
+    <li><a href="{{ pathto(master_doc) }}" aria-current="true">Python</a></li>
+    <li><a href="{{ pathto('../cpp/index.html', 1) }}">C++</a></li>
+    <li><a href="{{ pathto('../cli/index.html', 1) }}">CLI</a></li>
+  </ul>
+  <p class="b2-switcher-versions"><a href="https://bertini2.org/versions.html">Version {{ release }}</a></p>
+</nav>

@@ -169,6 +169,8 @@ int MainModeSwitch(ParsedArgs const& args)
     {
         try {
             std::tie(config_str, input_str) = parsing::classic::SplitIntoConfigAndInput(args.input_file);
+            // before anything is built or seeded: a setting Bertini 2 does not know stops the run (#680)
+            ::bertini::classic::ClassicSettingsIn(config_str);
         } catch (std::exception const& e) {
             std::cerr << "error reading input file '" << args.input_file.string() << "': " << e.what() << "\n";
             // Broadcast empty strings so workers don't hang waiting for broadcast.
