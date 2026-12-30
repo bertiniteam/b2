@@ -847,13 +847,31 @@ public:
     using EGBoundaryMetaDataT = EGBoundaryMetaData<ComplexT>;  ///< What is known of one path at the endgame boundary.
 
     /**
+    \brief Whether a path has an endpoint in the user's coordinates: it reached one, and the point
+    is not at infinity.
+
+    A point at infinity has no user coordinates: dehomogenizing it divides by a homogenizing
+    coordinate that is zero, or nearly, and gives meaningless numbers.  Its projective point is
+    still in the internal coordinates, when the endgame reached it (security level 1).
+
+    \param path_index The path.
+    \return Whether SolutionsUserCoords holds a point for it.
+    */
+    bool HasEndpointInUserCoords(std::size_t path_index) const
+    {
+        return solutions_post_endgame_[path_index].size() != 0
+            && HowPathEnded(path_index) != PathEnding::Infinite;
+    }
+
+    /**
     \brief Get the computed solutions, in the coordinates of the user's
     original variables.
 
     The stored internal solutions are dehomogenized through the target
     system, once, lazily, into a cache; repeated calls return the cached
     container by const reference.  Assumes post-solve serial access, like
-    the other accessors here.
+    the other accessors here.  A path with no endpoint, or whose endpoint is
+    at infinity, has an empty one (HasEndpointInUserCoords).
 
     \see SolutionsInternalCoords
     */
@@ -863,16 +881,16 @@ public:
         {
             solutions_user_coords_.clear();
             solutions_user_coords_.reserve(solutions_post_endgame_.size());
-            for (const auto& s : solutions_post_endgame_)
+            for (std::size_t index = 0; index < solutions_post_endgame_.size(); ++index)
             {
                 // A path that failed before or during the endgame leaves its endpoint
                 // slot default-constructed (zero coordinates); keep index alignment with
                 // PathMetadata (output filters on it) by emitting an empty
                 // placeholder rather than trying to dehomogenize an unset point.
-                if (s.size() == 0)
-                    solutions_user_coords_.emplace_back();
+                if (HasEndpointInUserCoords(index))
+                    solutions_user_coords_.push_back(target_system_.DehomogenizePoint(solutions_post_endgame_[index]));
                 else
-                    solutions_user_coords_.push_back(target_system_.DehomogenizePoint(s));
+                    solutions_user_coords_.emplace_back();
             }
             solutions_user_coords_fresh_ = true;
         }
@@ -1292,12 +1310,13 @@ public:
             return result_->solutions_post_endgame_[index_];
         }
 
-        /// \brief The path's endpoint in the user's coordinates; empty if it reached none.
+        /// \brief The path's endpoint in the user's coordinates; empty if it reached none, or if
+        /// its endpoint is at infinity (ZeroDimResult::HasEndpointInUserCoords).
         /// \throws InvalidOperation for an earlier attempt.
         Vec<ComplexT> SolutionUserCoords() const
         {
             auto const& internal = SolutionInternalCoords();
-            if (internal.size() == 0)
+            if (!result_->HasEndpointInUserCoords(index_))
                 return {};
             return result_->target_system_.DehomogenizePoint(internal);
         }
@@ -2539,6 +2558,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     case Endgame::Cauchy:
                         Select<typename endgame::EndgameSelector<TrackerType>::Cauchy>();
                         break;
+                    case Endgame::None:
+                        Select<typename endgame::EndgameSelector<TrackerType>::NoEndgame>();
+                        break;
                 }
             }
 
@@ -3001,6 +3023,48 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 if (num_start_points_ > result_.solutions_at_endgame_boundary_.max_size())
                     throw NotSupported("start system has more solutions than container for results.  I refuse to continue until this has been addressed.");
+
+                RequireAStepBudgetThatCanReach();
+            }
+
+            /**
+            \brief Refuse a solve whose step settings cannot reach the end of a tracking call the
+            solver makes: from the start time to the endgame boundary, and, with the endgame off,
+            from the boundary to the target time, which NoEndgame tracks in one call.
+
+            Every path would spend its whole budget and fail, so the solve is refused before any
+            path starts.  The endgames' own tracking calls are shorter, and are not checked.
+
+            \throws InvalidArgument naming the leg, the distance, and the steps it needs.
+            */
+            void RequireAStepBudgetThatCanReach() const
+            {
+                auto const& zero_dim = this->template Get<ZeroDimConf>();
+                auto const& stepping = this->template Get<tracking::SteppingConfig>();
+
+                auto const require_reach = [&stepping](mpq_rational const& from, mpq_rational const& to, std::string const& leg)
+                {
+                    mpq_rational const distance = from > to ? mpq_rational(from - to) : mpq_rational(to - from);
+                    if (!tracking::IsStepBudgetInsufficient(stepping, distance))
+                        return;
+                    std::ostringstream message;
+                    message << "the step settings cannot reach " << leg << ", a distance of " << distance
+                            << ": at most max_num_steps = " << stepping.max_num_steps << " steps of at most max_step_size = "
+                            << stepping.max_step_size << " cover " << mpq_rational(stepping.max_num_steps) * stepping.max_step_size;
+                    if (stepping.max_step_size > 0)
+                    {
+                        mpq_rational const ratio = distance / stepping.max_step_size;
+                        auto const steps_needed = (numerator(ratio) + denominator(ratio) - 1) / denominator(ratio);
+                        message << "; it needs at least " << steps_needed << " steps of that size";
+                    }
+                    throw InvalidArgument(message.str());
+                };
+
+                require_reach(zero_dim.start_time, zero_dim.endgame_boundary,
+                              "the endgame boundary from the start time");
+                if (zero_dim.endgame == Endgame::None)
+                    require_reach(zero_dim.endgame_boundary, zero_dim.target_time,
+                                  "the target time from the endgame boundary, which the endgame that is off tracks in one call");
             }
 
 
@@ -4025,7 +4089,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 smd.accuracy_estimate_user_coords =
                     static_cast<NumErrorT>( (ctx.target_sys.DehomogenizePoint(result_.solutions_post_endgame_[soln_ind]) -
                     ctx.target_sys.DehomogenizePoint(endgame.template PreviousApproximation<BaseComplexT>())).template lpNorm<Eigen::Infinity>() );
-                smd.cycle_number = endgame.CycleNumber();
+                // with the endgame off nothing estimates a cycle number, and the path's stays empty
+                if constexpr (!std::is_same_v<EndgameT, typename endgame::EndgameSelector<TrackerType>::NoEndgame>)
+                    smd.cycle_number = endgame.CycleNumber();
 
                 // Honest precision/accuracy of this solution, as digit counts.  precision_digits is the
                 // precision the endgame actually finished in -- which is exactly the precision of the

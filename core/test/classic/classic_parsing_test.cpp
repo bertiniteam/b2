@@ -1320,6 +1320,57 @@ BOOST_AUTO_TEST_CASE(a_function_added_after_homogenizing_leaves_no_form_in_user_
     BOOST_CHECK_THROW(sys.NaturalFunctionsInUserCoordinates(), InvalidOperation);
 }
 
+// b2#614.  A slice added to a homogenized system is a parameter of it, and its rows in the user's
+// coordinates are written from its value (ADR-0113).  So the square system of a witness set of a
+// homogenized system -- the system with its slice -- is written in the user's coordinates, parses
+// back, and evaluates as the system with the slice added and never homogenized; and its Jacobian in
+// the user's coordinates is square.
+BOOST_AUTO_TEST_CASE(the_square_system_of_a_homogenized_systems_witness_set_is_written_in_user_coordinates)
+{
+    using namespace bertini;
+    ScopedDefaultPrecision const at_thirty_digits(30);
+    auto x = node::Variable::Make("x");
+    auto y = node::Variable::Make("y");
+    auto z = node::Variable::Make("z");
+    VariableGroup const variables{x, y, z};
+
+    // a curve in 3-space, which one linear form cuts to points
+    System curve;
+    curve.AddVariableGroup(variables);
+    curve.AddFunction(x*x + y*z - 2*x + 3);
+    curve.AddFunction(x*y - z + 1);
+
+    Mat<complex_mp> coefficients(1, 4);
+    coefficients << complex_mp("0.83", "0.21"), complex_mp("-1.37", "0.64"), complex_mp("0.45", "-0.92"), complex_mp("-0.58", "1.13");
+    auto const slice = Slice::FromCoefficients(variables, coefficients);
+
+    System square = curve;
+    square.Homogenize();
+    square.AddSlice(slice);
+
+    std::string text;
+    BOOST_REQUIRE_NO_THROW(text = classic::SystemToClassic(square));
+    BOOST_CHECK(text.find("HOM_VAR") == std::string::npos);
+
+    System reparsed;
+    BOOST_REQUIRE_NO_THROW(reparsed = System{ text });
+    System never_homogenized = curve;
+    never_homogenized.AddSlice(slice);
+    BOOST_REQUIRE_EQUAL(reparsed.NumVariables(), 3u);
+    BOOST_REQUIRE_EQUAL(reparsed.NumTotalFunctions(), 3u);
+
+    Vec<complex_mp> point(3);
+    point << complex_mp("0.71", "-0.33"), complex_mp("-1.27", "0.58"), complex_mp("0.46", "0.95");
+    Vec<complex_mp> const written = reparsed.Eval(point);
+    Vec<complex_mp> const expected = never_homogenized.Eval(point);
+    for (Eigen::Index i = 0; i < 3; ++i)
+        BOOST_CHECK_LT(static_cast<double>(abs(written(i) - expected(i))), 1e-25);
+
+    auto const jacobian = square.SymbolicJacobian(true);
+    BOOST_CHECK_EQUAL(jacobian.rows, 3u);
+    BOOST_CHECK_EQUAL(jacobian.cols, 3u);
+}
+
 // b2#494.  A multiprecision coefficient was written with the fewest digits that read back to it at
 // its own precision.  Read back at a higher precision, that decimal is another number.  The exact
 // decimal expansion of a binary number is finite, and is what is written now.

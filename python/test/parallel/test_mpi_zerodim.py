@@ -204,16 +204,17 @@ def test_distributed_solve_is_bit_identical_to_serial():
             assert a == b, 'path {} differs between the serial and the distributed solve'.format(index)
 
 
-def _parameter_homotopy_solve_path_by_path(comm=None):
+def _parameter_homotopy_solve_path_by_path(endgame, comm=None):
     """A solve of a family's parameter homotopy, x^2 + y^2 - s and x*y - 1, from s = 5/2 to s = 9,
-    with a random gamma; every rank solves the generic member, and only the manager's is the start."""
+    with a random gamma; every rank solves the generic member, and only the manager's is the start.
+    Every endpoint of this member is nonsingular, which is what allows the endgame off."""
     from fractions import Fraction
     x, y, s = pb.variables(['x', 'y', 's'])
     family = (pb.System().add_variable_group([x, y]).add_parameter(s)
               .add_function(x**2 + y**2 - s).add_function(x*y - 1))
     generic = pb.solve(family.specialize({s: Fraction(5, 2)}), seed=3)
     pb.random.set_random_seed(20261230)     # before the homotopy, whose patch is drawn when it is built
-    solver = pb.HomotopySolver(pb.parameter_homotopy(family, gamma='random'))
+    solver = pb.HomotopySolver(pb.parameter_homotopy(family, gamma='random'), endgame=endgame)
     if comm is not None:
         result = solver.solve(generic, target_parameters={s: 9}, communicator=comm)
     else:
@@ -223,15 +224,19 @@ def _parameter_homotopy_solve_path_by_path(comm=None):
     return [[] if point is None else [repr(c) for c in point] for point in result.paths.endpoints]
 
 
-def test_a_distributed_parameter_homotopy_solve_is_bit_identical_to_serial():
+@pytest.mark.parametrize('endgame', ['powerseries', 'none'])
+def test_a_distributed_parameter_homotopy_solve_is_bit_identical_to_serial(endgame):
     """The manager's start and values are the solve's, and the paths it hands out come back as a
-    serial solve computes them."""
+    serial solve computes them, with an endgame and with the endgame off."""
     comm = MPI.COMM_WORLD
-    serial = _parameter_homotopy_solve_path_by_path()
-    distributed = _parameter_homotopy_solve_path_by_path(comm if comm.Get_size() > 1 else None)
+    serial = _parameter_homotopy_solve_path_by_path(endgame)
+    distributed = _parameter_homotopy_solve_path_by_path(endgame, comm if comm.Get_size() > 1 else None)
     if pb.parallel.is_manager():
         assert len(serial) == len(distributed) == 4
+        assert all(point for point in serial)
         assert serial == distributed
+
+
 def _griewank_osborn_path_by_path(comm=None):
     from fractions import Fraction
     x, y = pb.Variable('x'), pb.Variable('y')

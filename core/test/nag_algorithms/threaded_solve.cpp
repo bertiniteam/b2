@@ -715,6 +715,11 @@ BOOST_AUTO_TEST_CASE(threaded_solve_is_bit_identical_to_serial_cauchy)
     CheckBitIdenticalAcrossThreadCounts(bertini::algorithm::Endgame::Cauchy);
 }
 
+BOOST_AUTO_TEST_CASE(threaded_solve_is_bit_identical_to_serial_with_the_endgame_off)
+{
+    CheckBitIdenticalAcrossThreadCounts(bertini::algorithm::Endgame::None);
+}
+
 
 BOOST_AUTO_TEST_SUITE_END()
 

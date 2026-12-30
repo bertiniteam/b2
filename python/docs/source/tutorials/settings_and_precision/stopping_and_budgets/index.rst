@@ -157,7 +157,11 @@ path carries the same fields except ``latest_path_point``, which is empty: its e
 solution itself.
 
 To see the stamp on a path that got partway, give the solver a budget of five steps.  The
-system from here on is two quadrics with four well-separated roots, so four paths:
+system from here on is two quadrics with four well-separated roots, so four paths.
+
+A budget that cannot reach the endgame boundary is refused before any path starts.  A step
+moves the time by at most ``max_step_size``, one tenth by default, so five steps cover at most a
+half, and the boundary is nine tenths from the start:
 
 .. testcode::
 
@@ -168,6 +172,24 @@ system from here on is two quadrics with four well-separated roots, so four path
 
    solver = pb.ZeroDimSolver(s)
    solver.update(max_num_steps=5)
+   try:
+       solver.solve()
+   except ValueError as refusal:
+       print(refusal)
+
+.. testoutput::
+
+   the step settings cannot reach the endgame boundary from the start time, a distance of 9/10: at most max_num_steps = 5 steps of at most max_step_size = 1/10 cover 1/2; it needs at least 9 steps of that size
+
+A budget that could reach the boundary can still run out, since steps begin small and shrink
+when one fails.  Five steps of up to a half are allowed, but each path starts with a step of a
+tenth and lengthens it only after five successful steps in a row, so none gets there:
+
+.. testcode::
+
+   from fractions import Fraction
+
+   solver.update(max_num_steps=5, max_step_size=Fraction(1, 2))
    result = solver.solve()
 
    m = result.paths[0].metadata

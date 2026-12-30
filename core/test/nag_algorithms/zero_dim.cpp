@@ -870,6 +870,8 @@ BOOST_AUTO_TEST_CASE(security_ceiling_is_the_same_rule_in_both_endgames)
     CheckSecurityCeiling<Dbl>(bertini::algorithm::Endgame::Cauchy, "double, Cauchy");
     CheckSecurityCeiling<Amp>(bertini::algorithm::Endgame::PowerSeries, "adaptive, power series");
     CheckSecurityCeiling<Amp>(bertini::algorithm::Endgame::Cauchy, "adaptive, Cauchy");
+    CheckSecurityCeiling<Dbl>(bertini::algorithm::Endgame::None, "double, endgame off");
+    CheckSecurityCeiling<Amp>(bertini::algorithm::Endgame::None, "adaptive, endgame off");
 }
 
 // multiplicity_representative: a multiplicity-m solution arrives as m coincident endpoints, and
@@ -1624,8 +1626,12 @@ BOOST_AUTO_TEST_CASE(a_path_abandoned_before_the_endgame_is_stamped_with_where_i
     auto zd = algorithm::ZeroDimSolver<TrackerT, decltype(sys)>(sys);
     zd.DefaultSetup();
 
+    // Three steps of at most 1/2 could cover the 9/10 to the boundary, so the solve is not refused
+    // (ADR-0123); but steps begin at 1/10 and grow only after five successes in a row, so three
+    // steps reach t = 0.7 at the furthest, and every path runs out of them.
     auto stepping = zd.Get<SteppingConfig>();
     stepping.max_num_steps = 3;
+    stepping.max_step_size = mpq_rational(1, 2);
     zd.Set(stepping);
 
     auto const result = zd.Solve();

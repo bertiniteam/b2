@@ -117,6 +117,25 @@ namespace tracking{
     };
 
 
+    /**
+    \brief Whether these step settings cannot carry one call to TrackPath a distance in time.
+
+    A step moves the time by at most `max_step_size`, and a call takes at most `max_num_steps`
+    steps, failed ones counted, so it covers at most their product.  A product smaller than the
+    distance cannot reach it.  A product as large may still fall short, when steps fail or
+    shrink, so this can tell only that a budget is insufficient, never that it is enough.
+    Compared exactly, as rationals.
+
+    \param stepping The step settings.
+    \param distance How far in time the call is to go.
+    \return True when the budget cannot reach the distance.
+    */
+    inline bool IsStepBudgetInsufficient(SteppingConfig const& stepping, mpq_rational const& distance)
+    {
+        return mpq_rational(stepping.max_num_steps) * stepping.max_step_size < distance;
+    }
+
+
 
     /// \brief Settings governing the Newton corrector's iteration bounds.
     struct NewtonConfig

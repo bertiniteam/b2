@@ -553,7 +553,11 @@ BOOST_AUTO_TEST_CASE(an_abandoned_path_is_recorded_with_where_it_got_to_and_reca
     testing::SelectTheEndgame(a, algorithm::Endgame::Cauchy);
     a.DefaultSetup();
     auto stepping = a.template Get<tracking::SteppingConfig>();
-    stepping.max_num_steps = 3;                 // every path runs out of steps long before the boundary
+    // every path runs out of steps long before the boundary: three steps of at most 1/2 could
+    // cover the 9/10 to it, so the solve is not refused (ADR-0123), but steps begin at 1/10 and
+    // grow only after five successes in a row
+    stepping.max_num_steps = 3;
+    stepping.max_step_size = mpq_rational(1, 2);
     a.template Set<tracking::SteppingConfig>(stepping);
     a.RecordTo(std::make_shared<records::OutputDirectory>(dir));
     auto const fresh_result = a.Solve();

@@ -150,10 +150,11 @@ void ExportEndgameObservers()
 
         ExportSpecificObservers<endgame::EndgameSelector<AMPTracker>::Cauchy>("amp_cauchy");
         ExportSpecificObservers<endgame::EndgameSelector<AMPTracker>::PSEG>("amp_pseg");
+        ExportSpecificObservers<endgame::EndgameSelector<AMPTracker>::NoEndgame>("amp_none");
 
         // An adaptive endgame also raises precision while refining one sample, and announces that
-        // from the part of it that manages precision, which both flavors share.  It is one C++
-        // type, so it is one Python class, named in both adaptive modules.
+        // from the part of it that manages precision, which every flavor shares.  It is one C++
+        // type, so it is one Python class, named in every adaptive module.
         {
             using WhileRefining = endgame::PrecisionChanged<endgame::AMPEndgame>;
             object const amp_cauchy = submodule_B.attr("amp_cauchy");
@@ -165,13 +166,16 @@ void ExportEndgameObservers()
                     .def("next",     +[](WhileRefining const& e) -> unsigned { return e.Next(); });
             }
             submodule_B.attr("amp_pseg").attr("PrecisionChangedWhileRefining") = the_class;
+            submodule_B.attr("amp_none").attr("PrecisionChangedWhileRefining") = the_class;
         }
 
         ExportSpecificObservers<endgame::EndgameSelector<DoublePrecisionTracker>::Cauchy>("double_cauchy");
         ExportSpecificObservers<endgame::EndgameSelector<DoublePrecisionTracker>::PSEG>("double_pseg");
+        ExportSpecificObservers<endgame::EndgameSelector<DoublePrecisionTracker>::NoEndgame>("double_none");
 
         ExportSpecificObservers<endgame::EndgameSelector<MultiplePrecisionTracker>::Cauchy>("multiple_cauchy");
         ExportSpecificObservers<endgame::EndgameSelector<MultiplePrecisionTracker>::PSEG>("multiple_pseg");
+        ExportSpecificObservers<endgame::EndgameSelector<MultiplePrecisionTracker>::NoEndgame>("multiple_none");
 
 
     }

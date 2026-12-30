@@ -95,7 +95,7 @@ def _seen(num_threads, monkeypatch, endgame):
             for path in result.paths]
 
 
-@pytest.mark.parametrize('endgame', ['cauchy', 'powerseries'])
+@pytest.mark.parametrize('endgame', ['cauchy', 'powerseries', 'none'])
 def test_each_path_is_heard_the_same_on_any_number_of_threads(endgame, monkeypatch):
     serial = _seen(1, monkeypatch, endgame)
     assert len(serial) == 24

@@ -35,6 +35,7 @@
 
 #include "bertini2/endgames/powerseries.hpp"
 #include "bertini2/endgames/cauchy.hpp"
+#include "bertini2/endgames/no_endgame.hpp"
 
 #include "bertini2/endgames/observers.hpp"
 
@@ -51,6 +52,9 @@ extern template class EndgameBase<PowerSeriesEndgame<AMPEndgame>, AMPEndgame>;
 extern template class EndgameBase<CauchyEndgame<FixedPrecEndgame<tracking::DoublePrecisionTracker>>, FixedPrecEndgame<tracking::DoublePrecisionTracker>>;
 extern template class EndgameBase<CauchyEndgame<FixedPrecEndgame<tracking::MultiplePrecisionTracker>>, FixedPrecEndgame<tracking::MultiplePrecisionTracker>>;
 extern template class EndgameBase<CauchyEndgame<AMPEndgame>, AMPEndgame>;
+extern template class EndgameBase<NoEndgame<FixedPrecEndgame<tracking::DoublePrecisionTracker>>, FixedPrecEndgame<tracking::DoublePrecisionTracker>>;
+extern template class EndgameBase<NoEndgame<FixedPrecEndgame<tracking::MultiplePrecisionTracker>>, FixedPrecEndgame<tracking::MultiplePrecisionTracker>>;
+extern template class EndgameBase<NoEndgame<AMPEndgame>, AMPEndgame>;
 
 extern template class PowerSeriesEndgame<FixedPrecEndgame<tracking::DoublePrecisionTracker>>;
 extern template class PowerSeriesEndgame<FixedPrecEndgame<tracking::MultiplePrecisionTracker>>;
@@ -58,6 +62,9 @@ extern template class PowerSeriesEndgame<AMPEndgame>;
 extern template class CauchyEndgame<FixedPrecEndgame<tracking::DoublePrecisionTracker>>;
 extern template class CauchyEndgame<FixedPrecEndgame<tracking::MultiplePrecisionTracker>>;
 extern template class CauchyEndgame<AMPEndgame>;
+extern template class NoEndgame<FixedPrecEndgame<tracking::DoublePrecisionTracker>>;
+extern template class NoEndgame<FixedPrecEndgame<tracking::MultiplePrecisionTracker>>;
+extern template class NoEndgame<AMPEndgame>;
 
 
 /**
@@ -70,6 +77,7 @@ reaches it with `std::visit`.  Adding an endgame is adding it here.
 */
 template<typename TrackerT>
 using EndgameSelection = std::variant<typename EndgameSelector<TrackerT>::PSEG,
-                                      typename EndgameSelector<TrackerT>::Cauchy>;
+                                      typename EndgameSelector<TrackerT>::Cauchy,
+                                      typename EndgameSelector<TrackerT>::NoEndgame>;
 
 }} // namespaces

@@ -127,6 +127,7 @@ std::string CanonicalName(algorithm::Endgame e)
     {
         case Endgame::PowerSeries: return "PowerSeries";
         case Endgame::Cauchy: return "Cauchy";
+        case Endgame::None: return "None";
     }
     throw InternalError("unencodable Endgame");
 }

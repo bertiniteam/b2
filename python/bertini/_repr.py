@@ -415,6 +415,11 @@ def _install_events(native):
     _attach(getattr(native.detail, 'AnyEvent', None), _bare_repr)
 
 
+# The endgame observer modules, one per endgame and precision.
+_ENDGAME_FLAVOURS = ('amp_cauchy', 'amp_pseg', 'amp_none', 'double_cauchy', 'double_pseg', 'double_none',
+                     'multiple_cauchy', 'multiple_pseg', 'multiple_none')
+
+
 def _install_observers(native):
     for flavour in _TRACKING_FLAVOURS:
         module = getattr(native.tracking.observers, flavour, None)
@@ -422,8 +427,7 @@ def _install_observers(native):
             _each(_classes(module, ('CustomObserver', 'GoryDetailLogger',
                                     'FirstPrecisionRecorder')), _bare_repr)
 
-    for flavour in ('amp_cauchy', 'amp_pseg', 'double_cauchy', 'double_pseg',
-                    'multiple_cauchy', 'multiple_pseg'):
+    for flavour in _ENDGAME_FLAVOURS:
         module = getattr(native.endgame.observers, flavour, None)
         if module is not None:
             _each(_classes(module, ('CustomObserver', 'GoryDetailLogger')), _bare_repr)
@@ -449,8 +453,7 @@ def _install_collectors(native):
 
     _attach(getattr(nag, 'SolutionPathCollector', None), _solution_path_collector_repr)
 
-    for flavour in ('amp_cauchy', 'amp_pseg', 'double_cauchy', 'double_pseg',
-                    'multiple_cauchy', 'multiple_pseg'):
+    for flavour in _ENDGAME_FLAVOURS:
         module = getattr(native.endgame.observers, flavour, None)
         if module is not None:
             _each(_classes(module, ('SampleSequenceCollector',)), _sample_collector_repr)

@@ -74,13 +74,16 @@ int AlgoBuilder::ClassicBuild(std::string const& config_str, std::string const& 
         default:                                      tracker_type = type::Tracker::Adaptive;       break;
     }
 
-    // The endgame (endgamenum in Bertini 1 syntax) is a setting of the solver, ZeroDimConfig::endgame,
-    // read with the rest of the file's settings by ApplyParsedConfigs below.
+    // The endgame (endgamenum in Bertini 1 syntax: 1 power series, the default as in Bertini 1;
+    // 2 Cauchy; 0 the endgame off) is a setting of the solver, ZeroDimConfig::endgame, read with the
+    // rest of the file's settings by ApplyParsedConfigs below.
 
     // Infer the start system from the variable-group structure, the way classic
     // Bertini does: a single affine variable group -> total degree; multiple
     // variable groups or any homogeneous variable group -> multihomogeneous.
-    // (User-defined homotopies still need a dedicated input section.)
+    // The command-line program solves the system it is given from a start system of these two
+    // kinds only: a homotopy written by the user cannot be run from it.  That is done from the
+    // library or from Python, with a HomotopySolver.
     type::Start start_type = InferStartType(sys);
 
     ZeroDimRT rt{start_type, tracker_type};

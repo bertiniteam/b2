@@ -7,6 +7,8 @@ regression that motivated the work (the flags used to never be computed, and the
 never applied).
 """
 
+from fractions import Fraction
+
 import numpy as np
 import pytest
 
@@ -82,9 +84,11 @@ def test_the_points_at_the_endgame_boundary_can_be_read(mptype):
 
 def test_an_abandoned_path_says_where_it_got_to():
     """A path that did not succeed carries the stamp: the last point, the matching time, the
-    step tally, the precision.  Every path here is made to run out of steps partway."""
+    step tally, the precision.  Every path here is made to run out of steps partway: three steps of
+    at most 1/2 could cover the 9/10 to the boundary, so the solve is not refused (ADR-0123), but
+    steps begin at 1/10 and grow only after five successes in a row."""
     solver = _one_var_solver(lambda x: x * x - 1)
-    solver.update(max_num_steps=3)
+    solver.update(max_num_steps=3, max_step_size=Fraction(1, 2))
     result = solver.solve()
 
     metas = result.paths.metadata

@@ -141,6 +141,38 @@ A parameter's value is an exact number: an integer, a ``Fraction``, a decimal wr
 the system that is solved.
 
 
+Without an endgame
+==================
+
+An endgame is for paths that end at singular solutions.  ``endgame='none'`` turns it off: each
+path is tracked to :math:`t = 0`, and its point there is sharpened with Newton's method until a
+step is smaller than the final tolerance.
+
+**Turn the endgame off only when you know that every endpoint is nonsingular.**  That knowledge
+is the only thing that justifies it, and it has to be yours: the solver does not check.  Here we
+know it.  Every member of this sweep has two distinct solutions, because circles whose centres are
+less than 2 apart cross in two points and never touch.
+
+.. testcode::
+
+    quick = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='none'), endgame='none')
+    here = quick.solve(generic, target_parameters={a: 1})
+    print(sorted((round(complex(p[0]).real, 6), round(complex(p[1]).real, 6)) for p in here.solutions))
+    print([path.metadata.cycle_number for path in here.paths])
+
+.. testoutput::
+
+    [(0.5, -0.866025), (0.5, 0.866025)]
+    [None, None]
+
+Without an endgame there is no cycle number.  At a singular endpoint, such as the one two circles
+share when their centres are 2 apart, nothing watches for it, and the path ends however the
+tracker ends it; if you do not know that the endpoints are nonsingular, keep the endgame.  The
+string is ``'none'``; Python's ``None`` raises a ``TypeError``, so that leaving a value out never
+turns the endgame off.  The endgame can be turned off for one solve as well, with
+``settings={'zero_dim': {'endgame': 'none'}}``.
+
+
 A plot
 ======
 

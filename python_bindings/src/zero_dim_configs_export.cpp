@@ -108,6 +108,7 @@ namespace bertini{
                     {
                         case algorithm::Endgame::PowerSeries: return "powerseries";
                         case algorithm::Endgame::Cauchy:      return "cauchy";
+                        case algorithm::Endgame::None:        return "none";
                     }
                     throw InternalError("ZeroDimConfig holds an endgame with no name");
                 },
@@ -121,11 +122,17 @@ namespace bertini{
                         c.endgame = algorithm::Endgame::PowerSeries;
                     else if (lower == "cauchy")
                         c.endgame = algorithm::Endgame::Cauchy;
+                    else if (lower == "none")
+                        c.endgame = algorithm::Endgame::None;
                     else
-                        throw InvalidArgument("the endgame is 'powerseries' or 'cauchy', not '" + which + "'");
+                        throw InvalidArgument("the endgame is 'powerseries', 'cauchy' or 'none', not '" + which + "'");
                 },
                 "Which endgame finishes each path, from the endgame boundary to the target time: "
-                "'powerseries' (the default, as in Bertini 1) or 'cauchy'.  Part of the run's identity.")
+                "'powerseries' (the default, as in Bertini 1), 'cauchy', or 'none', which tracks to the "
+                "target time and sharpens the point there with Newton's method.  Use 'none' only when you "
+                "know that every endpoint is nonsingular: that knowledge is the only thing that justifies "
+                "it, and the solver does not check it.  A string: Python's None is not one of them.  Part "
+                "of the run's identity.")
             .add_property("start_time",
                 +[](ZeroDimConfig const& c) -> real_mp { return real_mp(c.start_time); },
                 +[](ZeroDimConfig& c, object const& v) { c.start_time = ExactRationalFrom(v); },

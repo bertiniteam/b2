@@ -310,7 +310,7 @@ def _selected_endgame_class(solver):
     import bertini.endgame                          # attaches each native class's observer module
     from bertini._pybertini import endgame as _native_endgames
     precision = {'adaptive': 'AMP', 'multiple': 'FixedMultiple', 'double': 'FixedDouble'}[_precision_type_of_solver(solver)]
-    flavor = {'powerseries': 'PowerSeries', 'cauchy': 'Cauchy'}[solver.get_config('zero_dim').endgame]
+    flavor = {'powerseries': 'PowerSeries', 'cauchy': 'Cauchy', 'none': 'No'}[solver.get_config('zero_dim').endgame]
     return getattr(_native_endgames, precision + flavor + 'Endgame')
 
 
@@ -651,6 +651,7 @@ _pybnalag.observers.AlgorithmComplete.result.__name__ = 'result'
 _ZD_ENDGAMES = {
     'cauchy': 'cauchy',
     'powerseries': 'powerseries', 'power_series': 'powerseries', 'pseg': 'powerseries',
+    'none': 'none',
 }
 _ZD_PRECISIONS = {
     'double': 'DoublePrecision', 'dbl': 'DoublePrecision', 'fixed_double': 'DoublePrecision',
@@ -692,10 +693,19 @@ def _infer_start_system(system):
     return 'mhom'
 
 
+def _endgame_setting(endgame):
+    """The value of ``zero_dim.endgame`` a constructor's ``endgame`` keyword names, in its one canonical
+    spelling.  The endgame that is off is the string ``'none'``; Python's ``None`` is refused, so that a
+    value left out never turns the endgame off."""
+    if not isinstance(endgame, str):
+        raise TypeError("endgame is a string, 'powerseries', 'cauchy' or 'none' (the endgame off), not {!r}"
+                        .format(endgame))
+    return _zd_select(endgame, _ZD_ENDGAMES, 'endgame')
+
+
 def _select_endgame(solver, endgame):
-    """Set ``solver``'s setting ``zero_dim.endgame`` from a constructor's ``endgame`` keyword, in its
-    one canonical spelling."""
-    which = _zd_select(endgame, _ZD_ENDGAMES, 'endgame')
+    """Set ``solver``'s setting ``zero_dim.endgame`` from a constructor's ``endgame`` keyword."""
+    which = _endgame_setting(endgame)
     solver.set_settings({'zero_dim': {'endgame': which}})
 
 
@@ -754,8 +764,12 @@ def ZeroDimSolver(system, *, endgame='powerseries', mptype='adaptive', startsyst
     Parameters
     ----------
     system : the polynomial :class:`~bertini.System` to solve.
-    endgame : ``'powerseries'`` (default, matching Bertini 1; ADR-0058) or ``'cauchy'``: the solver's
+    endgame : ``'powerseries'`` (default, matching Bertini 1; ADR-0058), ``'cauchy'``, or ``'none'``,
+        which tracks to t = 0 and sharpens there with Newton's method (ADR-0123): the solver's
         setting ``zero_dim.endgame``, which a solve's ``settings=`` may change for that solve.
+        Use ``'none'`` only when you know that every endpoint is nonsingular: that knowledge is
+        the only thing that justifies it, and the solver does not check it.  Python's ``None``
+        is refused.
     mptype : the precision MODEL -- ``'double'``, ``'multiple'``, or ``'adaptive'`` (``'amp'``, the default).
     precision : the number of DIGITS (an ``int``) the solver works at -- meaningful for
         ``'multiple'``/``'adaptive'`` (``'double'`` is always 16).  Omitted, the solver takes the
@@ -805,7 +819,7 @@ def ZeroDimSolver(system, *, endgame='powerseries', mptype='adaptive', startsyst
         startsystem = _infer_start_system(system)
     # the solver class encodes only the precision; the start system is a constructor choice, and the
     # endgame a setting.  The endgame keyword is checked before anything is built.
-    _zd_select(endgame, _ZD_ENDGAMES, 'endgame')
+    _endgame_setting(endgame)
     cls = getattr(_pybnalag, 'ZeroDimSolver' + _zd_select(mptype, _ZD_PRECISIONS, 'mptype'))
     start_enum = getattr(_pybnalag.StartSystemType,
                          _zd_select(startsystem, _ZD_START_SYSTEMS, 'startsystem'))
@@ -947,9 +961,12 @@ def HomotopySolver(homotopy, *start_points_are_given_to_solve, target=None, mpty
         needs ``amp_config`` with its two evaluation bounds, or a fixed precision.
     precision : int, optional
         The number of digits the solver works at; omitted, the default precision.
-    endgame : {'powerseries', 'cauchy'}
+    endgame : {'powerseries', 'cauchy', 'none'}
         Which endgame finishes each path: the solver's setting ``zero_dim.endgame``, which a
-        solve's ``settings=`` may change for that solve.
+        solve's ``settings=`` may change for that solve.  ``'none'`` tracks to t = 0 and sharpens
+        there with Newton's method (ADR-0123).  Use it only when you know that every endpoint is
+        nonsingular, as you may between generic members of a family: that knowledge is the only
+        thing that justifies it, and the solver does not check it.  Python's ``None`` is refused.
     amp_config : AMPConfig, optional
         An adaptive-precision configuration to install on the tracker.  Ignored unless ``mptype``
         is 'adaptive'.
@@ -962,7 +979,7 @@ def HomotopySolver(homotopy, *start_points_are_given_to_solve, target=None, mpty
     Raises
     ------
     TypeError
-        If start points are given here: they go to ``solve``.
+        If start points are given here: they go to ``solve``.  If ``endgame`` is not a string.
     """
     if start_points_are_given_to_solve:
         raise TypeError("a HomotopySolver is made from its homotopy alone, and each solve is given its start points: "
@@ -976,7 +993,7 @@ def HomotopySolver(homotopy, *start_points_are_given_to_solve, target=None, mpty
     except KeyError:
         raise ValueError(
             "HomotopySolver: unknown mptype {!r}; mptype in {{'adaptive','double','multiple'}}".format(mptype))
-    _zd_select(endgame, _ZD_ENDGAMES, 'endgame')     # checked before anything is built
+    _endgame_setting(endgame)     # checked before anything is built
     solver_cls = getattr(_pybnalag, cls_name)
 
     from bertini._pybertini.system import ParameterHomotopy as _ParameterHomotopy

@@ -170,9 +170,8 @@ namespace bertini {
                     std::string path_variable_name_name = ::bertini::classic::ClassicNames<algorithm::ZeroDimConfig>::path_variable_name;
                     std::string endgame_name = ::bertini::classic::ClassicNames<algorithm::ZeroDimConfig>::endgame;
 
-                    // Bertini 1's endgamenum: 1 is power series (its default, ADR-0058), 2 is Cauchy
-                    endgame_numbers_.add("1", algorithm::Endgame::PowerSeries);
-                    endgame_numbers_.add("2", algorithm::Endgame::Cauchy);
+                    for (auto const& known : ::bertini::classic::ClassicEndgameNumbers)
+                        endgame_numbers_.add(std::to_string(known.number), known.endgame);
 
 
                     root_rule_.name("config::ZeroDim");

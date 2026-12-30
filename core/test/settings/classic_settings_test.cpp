@@ -299,6 +299,25 @@ BOOST_AUTO_TEST_CASE(each_predictor_number_is_bertini_1s_and_reads_back)
     }
 }
 
+BOOST_AUTO_TEST_CASE(each_endgame_number_reads_back_and_0_is_the_endgame_off)
+{
+    // Bertini 1's numbering: 1 power series, 2 Cauchy; 0, the endgame off, is b2's own.
+    using E = algorithm::Endgame;
+    std::vector<std::pair<int, E>> const numbering{{1, E::PowerSeries}, {2, E::Cauchy}, {0, E::None}};
+    for (auto const& [number, endgame] : numbering)
+    {
+        auto const text = "endgamenum: " + std::to_string(number) + ";";
+        BOOST_CHECK(FillConfigStruct<algorithm::ZeroDimConfig>(text).endgame == endgame);
+
+        algorithm::ZeroDimConfig zero_dim;
+        zero_dim.endgame = endgame;
+        auto const lines = Lines(ToClassic(zero_dim));
+        BOOST_CHECK_MESSAGE(std::count(lines.begin(), lines.end(), text) == 1,
+                            "the classic text of the endgame does not have the line '" << text << "':\n" << ToClassic(zero_dim));
+    }
+    BOOST_CHECK_EQUAL(classic::ClassicEndgameNumbers.size(), numbering.size());   // every endgame has a number
+}
+
 BOOST_AUTO_TEST_CASE(numbers_are_written_as_text_that_reads_back_to_them)
 {
     using W = classic::ClassicSettingsWriter;

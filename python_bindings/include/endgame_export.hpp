@@ -150,6 +150,20 @@ namespace bertini{
         };// CauchyVisitor class
 
 
+        /**
+         Particulars for the endgame that is off: its constructors.  It has no settings of its own.
+         */
+        template<typename NoEndgameT>
+        class NoEndgameVisitor: public def_visitor<NoEndgameVisitor<NoEndgameT> >
+        {
+            friend class ::boost::python::def_visitor_access;
+
+        public:
+            template<class PyClass>
+            void visit(PyClass& cl) const;
+        };// NoEndgameVisitor class
+
+
 
 
         // Visitor body definitions — template member functions must be in the header
@@ -269,6 +283,18 @@ namespace bertini{
         }
 
 
+        template<typename EndgameT>
+        template<class PyClass>
+        void NoEndgameVisitor<EndgameT>::visit(PyClass& cl) const
+        {
+            using TrackerT = typename EndgameT::TrackerType;
+
+            cl
+            .def(init<TrackerT const&, endgame::EndgameConfig const&>((arg("self"),arg("tracker"),arg("endgameconfig")))[with_custodian_and_ward<1, 2>()])
+            .def(init<TrackerT const&, endgame::SecurityConfig const&>((arg("self"),arg("tracker"),arg("securityconfig")))[with_custodian_and_ward<1, 2>()]);
+        }
+
+
         // Prototypes for functions defined in the split .cpp files.
 
         void ExportEndgames();
@@ -282,6 +308,10 @@ namespace bertini{
         void ExportAMPCauchyEG();
         void ExportFDCauchyEG();
         void ExportFMCauchyEG();
+
+        void ExportAMPNoEndgame();
+        void ExportFDNoEndgame();
+        void ExportFMNoEndgame();
 
 
 }}// re: namespaces

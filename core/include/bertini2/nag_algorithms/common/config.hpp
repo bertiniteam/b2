@@ -35,12 +35,13 @@ using SolnCont = std::vector<T>;
 \brief Which endgame finishes each path, from the endgame boundary to the target time.
 
 A setting (ZeroDimConfig::endgame), not a type: one solver runs whichever is selected.  Bertini 1
-calls it EndgameNum, 1 for power series and 2 for Cauchy.
+calls it EndgameNum, 1 for power series and 2 for Cauchy; 0, the endgame off, is b2's own.
 */
 enum class Endgame
 {
     PowerSeries,   ///< The power-series endgame, Bertini 1's default (ADR-0058).
-    Cauchy         ///< The Cauchy endgame.
+    Cauchy,        ///< The Cauchy endgame.
+    None           ///< No endgame: track to the target time and sharpen there with Newton's method (endgame::NoEndgame, ADR-0123).  Justified only when you know that every endpoint is nonsingular, which nothing checks.
 };
 
 namespace classic{

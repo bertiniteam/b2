@@ -113,6 +113,7 @@ set(endgames_headers
     include/bertini2/endgames/events.hpp
     include/bertini2/endgames/fixed_prec_endgame.hpp
     include/bertini2/endgames/interpolation.hpp
+    include/bertini2/endgames/no_endgame.hpp
     include/bertini2/endgames/observers.hpp
     include/bertini2/endgames/powerseries.hpp
     include/bertini2/endgames/prec_base.hpp
@@ -1125,6 +1126,7 @@ endif()
         test/nag_algorithms/krawczyk.cpp
         test/nag_algorithms/krawczyk_in_double.cpp
         test/nag_algorithms/solver_header_and_parsed_configs.cpp
+        test/nag_algorithms/endgame_none.cpp
     )
 
     # Solves on process groups, the whole world and each half of a split one (#620).  Only with

@@ -58,6 +58,7 @@ using namespace bertini;
 using Amp = tracking::AMPTracker;
 using Cauchy = endgame::EndgameSelector<Amp>::Cauchy;
 using PowerSeries = endgame::EndgameSelector<Amp>::PSEG;
+using NoEndgame = endgame::EndgameSelector<Amp>::NoEndgame;
 using ZD = algorithm::ZeroDimSolver<Amp, System>;
 
 // The endgame setting for the endgame type EndgameT, which an observer of that endgame is written
@@ -65,6 +66,8 @@ using ZD = algorithm::ZeroDimSolver<Amp, System>;
 template<typename EndgameT>
 constexpr algorithm::Endgame EndgameSettingFor = std::is_same_v<EndgameT, Cauchy>
     ? algorithm::Endgame::Cauchy
+    : std::is_same_v<EndgameT, NoEndgame>
+    ? algorithm::Endgame::None
     : algorithm::Endgame::PowerSeries;
 
 // cyclic-4: 24 paths, a positive-dimensional solution set, so the endgames work and precision moves.
@@ -275,6 +278,11 @@ BOOST_AUTO_TEST_CASE(each_path_is_heard_the_same_on_any_number_of_threads_cauchy
 BOOST_AUTO_TEST_CASE(each_path_is_heard_the_same_on_any_number_of_threads_power_series)
 {
     CheckSameWhateverTheThreads<PowerSeries>();
+}
+
+BOOST_AUTO_TEST_CASE(each_path_is_heard_the_same_on_any_number_of_threads_with_the_endgame_off)
+{
+    CheckSameWhateverTheThreads<NoEndgame>();
 }
 
 

@@ -167,24 +167,29 @@ struct Classic <HomotopySolver<TrackerT,SystemT>>
     static void SingularSolutions(OutT & out, ZDT const&, ResultT const& result)    { SolutionList(out, result.SingularSolutions()); }
 
     // raw_solutions: every successful endpoint, each preceded by its path number (Bertini 1 lists
-    // the raw endpoints before finite/infinite classification, tagged by path).
-    /// \brief Write every successful raw endpoint, each tagged by its path number (Bertini 1 order).
+    // the raw endpoints before finite/infinite classification, tagged by path).  An endpoint at
+    // infinity has no user coordinates, and is left out; main_data has its projective point.
+    /// \brief Write every successful raw endpoint that has user coordinates, each tagged by its path number (Bertini 1 order).
     template <typename OutT>
     static void RawSolutions(OutT & out, ZDT const&, ResultT const& result)
     {
         auto const& md   = result.PathMetadata();
         auto const& sols = result.SolutionsUserCoords();
         const auto m = std::min(md.size(), sols.size());
+        auto const is_written = [&](std::size_t ii)
+        {
+            return md[ii].endgame_success_code == SuccessCode::Success && sols[ii].size() != 0;
+        };
 
         std::size_t count{0};
         for (std::size_t ii{0}; ii<m; ++ii)
-            if (md[ii].endgame_success_code == SuccessCode::Success)
+            if (is_written(ii))
                 ++count;
 
         out << count << "\n\n";
         for (std::size_t ii{0}; ii<m; ++ii)
         {
-            if (md[ii].endgame_success_code != SuccessCode::Success)
+            if (!is_written(ii))
                 continue;
             out << md[ii].path_index << "\n";
             generators::Classic::generate(boost::spirit::ostream_iterator(out), sols[ii]);
@@ -340,7 +345,8 @@ struct NonsingularSolutions
         {
             const auto& d = m[ii];
             if (d.endgame_success_code == SuccessCode::Success &&
-                d.multiplicity==1)
+                d.multiplicity==1 &&
+                s[ii].size() != 0)   // an endpoint at infinity has no user coordinates
             {
                 solns.push_back(s[ii]);
             }

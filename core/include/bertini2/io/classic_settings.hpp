@@ -207,11 +207,25 @@ template<> struct ClassicNames<algorithm::ZeroDimConfig>
     static constexpr char const* endgame_boundary = "endgamebdry";  ///< ZeroDimConfig::endgame_boundary.
     static constexpr char const* target_time = "targettime";  ///< ZeroDimConfig::target_time.
     static constexpr char const* path_variable_name = "pathvarname";  ///< ZeroDimConfig::path_variable_name.
-    static constexpr char const* endgame = "endgamenum";  ///< ZeroDimConfig::endgame: 1 power series, 2 Cauchy.
+    static constexpr char const* endgame = "endgamenum";  ///< ZeroDimConfig::endgame, as the number ClassicEndgameNumbers gives it.
     static constexpr std::array<char const*, 7> all{{initial_precision,
         max_num_crossed_path_resolve_attempts, start_time, endgame_boundary, target_time,
         path_variable_name, endgame}};  ///< Every name above.
 };
+
+/// \brief An endgame and the number `endgamenum` gives it.
+struct ClassicEndgameNumber
+{
+    algorithm::Endgame endgame;  ///< The endgame.
+    int number;                  ///< Its value of `endgamenum`.
+};
+
+/// \brief The values of `endgamenum`, read by the settings grammar and written by WriteClassic:
+/// Bertini 1's 1 (power series) and 2 (Cauchy), and b2's own 0, the endgame off.
+inline constexpr std::array<ClassicEndgameNumber, 3> ClassicEndgameNumbers{{
+    {algorithm::Endgame::PowerSeries, 1},
+    {algorithm::Endgame::Cauchy, 2},
+    {algorithm::Endgame::None, 0}}};
 
 /// \brief The midpath check.
 template<> struct ClassicNames<algorithm::MidPathConfig>
@@ -900,7 +914,9 @@ inline void WriteClassic(ClassicSettingsWriter& w, algorithm::ZeroDimConfig cons
     w(N::endgame_boundary, c.endgame_boundary);
     w(N::target_time, c.target_time);
     w(N::path_variable_name, c.path_variable_name);
-    w(N::endgame, c.endgame == algorithm::Endgame::PowerSeries ? 1 : 2);
+    for (auto const& known : ClassicEndgameNumbers)
+        if (known.endgame == c.endgame)
+            w(N::endgame, known.number);
 }
 
 /// \brief Write the midpath check's settings.  \param w The writer.  \param c The config.
