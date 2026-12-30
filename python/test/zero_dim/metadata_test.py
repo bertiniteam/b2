@@ -84,7 +84,7 @@ def test_an_abandoned_path_says_where_it_got_to():
     """A path that did not succeed carries the stamp: the last point, the matching time, the
     step tally, the precision.  Every path here is made to run out of steps partway."""
     solver = _one_var_solver(lambda x: x * x - 1)
-    solver.get_tracker().get_stepping().update(max_num_steps=3)
+    solver.update(max_num_steps=3)
     result = solver.solve()
 
     metas = result.paths.metadata

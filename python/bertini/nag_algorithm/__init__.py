@@ -268,18 +268,41 @@ from . import _path_observers
 from ._path_observers import Path, Paths, Attempt, ObserverTypes, EventTypes
 
 
+def _precision_of_solver(solver):
+    """``'adaptive'``, ``'multiple'`` or ``'double'``: the precision model a bound solver class names."""
+    name = type(solver).__name__
+    return ('adaptive' if name.endswith('AdaptivePrecision') else
+            'multiple' if name.endswith('FixedMultiplePrecision') else 'double')
+
+
+def _tracker_class(solver):
+    """The class of the tracker ``solver`` tracks with, for its precision."""
+    from bertini import tracking as _tracking
+    return {'adaptive': _tracking.AMPTracker, 'multiple': _tracking.MultiplePrecisionTracker,
+            'double': _tracking.DoublePrecisionTracker}[_precision_of_solver(solver)]
+
+
+def _selected_endgame_class(solver):
+    """The native class of the endgame ``solver``'s setting ``zero_dim.endgame`` selects, for its precision."""
+    import bertini.endgame                          # attaches each native class's observer module
+    from bertini._pybertini import endgame as _native_endgames
+    precision = {'adaptive': 'AMP', 'multiple': 'FixedMultiple', 'double': 'FixedDouble'}[_precision_of_solver(solver)]
+    flavor = {'powerseries': 'PowerSeries', 'cauchy': 'Cauchy'}[solver.get_config('zero_dim').endgame]
+    return getattr(_native_endgames, precision + flavor + 'Endgame')
+
+
 def _solver_observer_types(self):
-    """The observer classes that go with this solver's tracker and endgame, for ``observe_paths``."""
+    """The observer classes that go with this solver's tracker and its selected endgame, for ``observe_paths``."""
     from .._event_log import EventLog
-    return ObserverTypes(tracker=type(self.get_tracker())._observers_module,
-                         endgame=type(self.get_endgame())._observers_module,
+    return ObserverTypes(tracker=_tracker_class(self)._observers_module,
+                         endgame=_selected_endgame_class(self)._observers_module,
                          of_both={'EventLog': EventLog})
 
 
 def _solver_event_types(self):
-    """The event classes this solver's tracker and endgame emit, for telling events apart in an observer."""
-    return EventTypes(tracker=type(self.get_tracker())._observers_module,
-                      endgame=type(self.get_endgame())._observers_module)
+    """The event classes this solver's tracker and its selected endgame emit, for telling events apart in an observer."""
+    return EventTypes(tracker=_tracker_class(self)._observers_module,
+                      endgame=_selected_endgame_class(self)._observers_module)
 
 
 def _attach_path_observers():
@@ -306,24 +329,22 @@ _attach_path_observers()
 #
 # A result belongs to its solve: the solver keeps none of it.  The one thing a solver keeps is the
 # result of a solve that did not return, in partial_result, until the next solve begins.
-def _describe_solver_class(cls_name):
-    """A friendly label from a bound solver class name, e.g.
-    'ZeroDimSolverCauchyAdaptivePrecision' -> 'ZeroDimSolver[cauchy, adaptive precision]'."""
+def _describe_solver(cls_name, endgame):
+    """A friendly label from a bound solver class name and the endgame its setting selects, e.g.
+    ('ZeroDimSolverAdaptivePrecision', 'cauchy') -> 'ZeroDimSolver[cauchy, adaptive precision]'."""
     for kind in ('ZeroDimSolver', 'HomotopySolver'):
         if cls_name.startswith(kind):
             rest = cls_name[len(kind):]
-            eg = ('cauchy' if 'Cauchy' in rest else
-                  'power-series' if 'PowerSeries' in rest else '?')
             prec = ('double' if 'Double' in rest else
                     'fixed-multiple' if 'FixedMultiple' in rest else
                     'adaptive' if 'Adaptive' in rest else '?')
-            return '{}[{}, {} precision]'.format(kind, eg, prec)
+            return '{}[{}, {} precision]'.format(kind, endgame, prec)
     return cls_name
 
 
 def _solver_repr(self):
     """A readable one-line summary of the solver: its kind, its endgame and its precision model."""
-    return '<{}>'.format(_describe_solver_class(type(self).__name__))
+    return '<{}>'.format(_describe_solver(type(self).__name__, self.get_config('zero_dim').endgame))
 
 
 def _solver_partial_result(self):
@@ -505,7 +526,7 @@ def _the_start(start_points):
     from bertini.records import ZeroDimResult, Solutions, Solution
     # A frequent mix-up (issue #258): passing the solver whose solutions were wanted.  A solver is
     # not iterable, and listing it would raise a cryptic error naming an opaque class.
-    if hasattr(start_points, 'solve') and hasattr(start_points, 'get_tracker'):
+    if hasattr(start_points, 'solve') and hasattr(start_points, 'observe_paths'):
         raise TypeError(
             "the start points are points, or a result of a solve, and a {} solver was passed.  Solve "
             "it and pass what it returns:\n"
@@ -599,12 +620,13 @@ _pybnalag.observers.AlgorithmComplete.result.__name__ = 'result'
 
 # --- ZeroDimSolver: a friendly factory over the bound ZeroDimSolver<endgame x precision> classes ---
 
-# Each bound solver class is named ZeroDimSolver<Endgame><Precision> (the start system is NO
-# longer part of the type -- it is chosen at construction).  Select endgame + precision by string to
-# pick the class, then pick the start system separately (default total_degree_binomial, else a factory).
+# Each bound solver class is named ZeroDimSolver<Precision>: neither the start system nor the endgame
+# is part of the type.  The precision picks the class; the start system is chosen at construction
+# (default total_degree_binomial, else a factory), and the endgame is a setting of the solver,
+# zero_dim.endgame, whose spellings the keyword accepts are these.
 _ZD_ENDGAMES = {
-    'cauchy': 'Cauchy',
-    'powerseries': 'PowerSeries', 'power_series': 'PowerSeries', 'pseg': 'PowerSeries',
+    'cauchy': 'cauchy',
+    'powerseries': 'powerseries', 'power_series': 'powerseries', 'pseg': 'powerseries',
 }
 _ZD_PRECISIONS = {
     'double': 'DoublePrecision', 'dbl': 'DoublePrecision', 'fixed_double': 'DoublePrecision',
@@ -644,6 +666,13 @@ def _infer_start_system(system):
     if system.num_variable_groups() == 1 and system.num_hom_variable_groups() == 0:
         return 'binomial'
     return 'mhom'
+
+
+def _select_endgame(solver, endgame):
+    """Set ``solver``'s setting ``zero_dim.endgame`` from a constructor's ``endgame`` keyword, in its
+    one canonical spelling."""
+    which = _zd_select(endgame, _ZD_ENDGAMES, 'endgame')
+    solver.set_settings({'zero_dim': {'endgame': which}})
 
 
 def _precision_model(mptype, precision):
@@ -701,7 +730,8 @@ def ZeroDimSolver(system, *, endgame='powerseries', mptype='adaptive', startsyst
     Parameters
     ----------
     system : the polynomial :class:`~bertini.System` to solve.
-    endgame : ``'powerseries'`` (default, matching Bertini 1; ADR-0058) or ``'cauchy'``.
+    endgame : ``'powerseries'`` (default, matching Bertini 1; ADR-0058) or ``'cauchy'``: the solver's
+        setting ``zero_dim.endgame``, which a solve's ``settings=`` may change for that solve.
     mptype : the precision MODEL -- ``'double'``, ``'multiple'``, or ``'adaptive'`` (``'amp'``, the default).
     precision : the number of DIGITS (an ``int``) the solver works at -- meaningful for
         ``'multiple'``/``'adaptive'`` (``'double'`` is always 16).  Omitted, the solver takes the
@@ -727,9 +757,10 @@ def ZeroDimSolver(system, *, endgame='powerseries', mptype='adaptive', startsyst
         >>> _ = sys.add_variable_group(bertini.VariableGroup([x]))    # every add returns the system
         >>> _ = sys.add_function(x * x - 1)
         >>> type(ZeroDimSolver(sys)).__name__
-        'ZeroDimSolverPowerSeriesAdaptivePrecision'
-        >>> type(ZeroDimSolver(sys, endgame='cauchy', mptype='double', startsystem='mhom')).__name__
-        'ZeroDimSolverCauchyDoublePrecision'
+        'ZeroDimSolverAdaptivePrecision'
+        >>> cauchy = ZeroDimSolver(sys, endgame='cauchy', mptype='double', startsystem='mhom')
+        >>> type(cauchy).__name__, cauchy.get_settings()['zero_dim'].endgame
+        ('ZeroDimSolverDoublePrecision', 'cauchy')
         >>> solver = ZeroDimSolver(sys)
         >>> result = solver.solve(show_progress=False)
         >>> result
@@ -748,17 +779,17 @@ def ZeroDimSolver(system, *, endgame='powerseries', mptype='adaptive', startsyst
             "nag_algorithm.HomotopySolver(homotopy, start_points, target).")
     if start_key == 'infer':
         startsystem = _infer_start_system(system)
-    # the solver class encodes only endgame + precision now; the start system is a constructor choice.
-    cls_name = ('ZeroDimSolver'
-                + _zd_select(endgame, _ZD_ENDGAMES, 'endgame')
-                + _zd_select(mptype, _ZD_PRECISIONS, 'mptype'))
-    cls = getattr(_pybnalag, cls_name)
+    # the solver class encodes only the precision; the start system is a constructor choice, and the
+    # endgame a setting.  The endgame keyword is checked before anything is built.
+    _zd_select(endgame, _ZD_ENDGAMES, 'endgame')
+    cls = getattr(_pybnalag, 'ZeroDimSolver' + _zd_select(mptype, _ZD_PRECISIONS, 'mptype'))
     start_enum = getattr(_pybnalag.StartSystemType,
                          _zd_select(startsystem, _ZD_START_SYSTEMS, 'startsystem'))
     # Every start system is built through its explicit factory.  (Previously total_degree
     # short-circuited to the default constructor, which silently substituted the *default* start
     # system -- the facade quirk that made startsystem='totaldegree' secretly solve the default.)
     solver = _build_at_precision(digits, lambda: cls(system, _pybnalag.start_system_factory(start_enum)))
+    _select_endgame(solver, endgame)
     # config fields as a dict (settings={...}) and/or by keyword, applied at construction so a one-line
     # ZeroDimSolver(sys, final_tolerance=1e-13) needs no separate set() before solve().
     combined = dict(settings or {}, **field_settings)
@@ -774,12 +805,9 @@ def ZeroDimSolver(system, *, endgame='powerseries', mptype='adaptive', startsyst
 # zero-dim solve uses, with the homotopy + start points supplied rather than generated.
 
 _HOMOTOPY_SOLVER_CLASSES = {
-    ('double',   'cauchy'):      'HomotopySolverCauchyDoublePrecision',
-    ('double',   'powerseries'): 'HomotopySolverPowerSeriesDoublePrecision',
-    ('multiple', 'cauchy'):      'HomotopySolverCauchyFixedMultiplePrecision',
-    ('multiple', 'powerseries'): 'HomotopySolverPowerSeriesFixedMultiplePrecision',
-    ('adaptive', 'cauchy'):      'HomotopySolverCauchyAdaptivePrecision',
-    ('adaptive', 'powerseries'): 'HomotopySolverPowerSeriesAdaptivePrecision',
+    'double':   'HomotopySolverDoublePrecision',
+    'multiple': 'HomotopySolverFixedMultiplePrecision',
+    'adaptive': 'HomotopySolverAdaptivePrecision',
 }
 
 
@@ -788,7 +816,7 @@ class _HomotopySolverHolder:
 
     The underlying solver keeps *references* to the homotopy, the target system, and the start
     system, so this holder retains all three to keep them alive, and forwards every attribute
-    and method (``solve``, ``partial_result``, ``get_tracker``, ...) to the wrapped solver.
+    and method (``solve``, ``partial_result``, ``set_settings``, ...) to the wrapped solver.
     """
 
     def __init__(self, solver, *kept_alive):
@@ -895,8 +923,9 @@ def HomotopySolver(homotopy, *start_points_are_given_to_solve, target=None, mpty
         needs ``amp_config`` with its two evaluation bounds, or a fixed precision.
     precision : int, optional
         The number of digits the solver works at; omitted, the default precision.
-    endgame : {'cauchy', 'powerseries'}
-        Which endgame handles the singular endpoints.
+    endgame : {'powerseries', 'cauchy'}
+        Which endgame finishes each path: the solver's setting ``zero_dim.endgame``, which a
+        solve's ``settings=`` may change for that solve.
     amp_config : AMPConfig, optional
         An adaptive-precision configuration to install on the tracker.  Ignored unless ``mptype``
         is 'adaptive'.
@@ -918,15 +947,12 @@ def HomotopySolver(homotopy, *start_points_are_given_to_solve, target=None, mpty
     mptype, digits = _precision_model(mptype, precision)
     prec = {'double': 'double', 'multiple': 'multiple', 'fixed_multiple': 'multiple',
             'adaptive': 'adaptive'}.get(mptype, mptype)
-    eg = {'cauchy': 'cauchy', 'powerseries': 'powerseries',
-          'power_series': 'powerseries'}.get(endgame, endgame)
     try:
-        cls_name = _HOMOTOPY_SOLVER_CLASSES[(prec, eg)]
+        cls_name = _HOMOTOPY_SOLVER_CLASSES[prec]
     except KeyError:
         raise ValueError(
-            "HomotopySolver: unknown (mptype, endgame) = ({!r}, {!r}); "
-            "mptype in {{'adaptive','double','multiple'}}, endgame in {{'cauchy','powerseries'}}"
-            .format(mptype, endgame))
+            "HomotopySolver: unknown mptype {!r}; mptype in {{'adaptive','double','multiple'}}".format(mptype))
+    _zd_select(endgame, _ZD_ENDGAMES, 'endgame')     # checked before anything is built
     solver_cls = getattr(_pybnalag, cls_name)
 
     from bertini._pybertini.system import ParameterHomotopy as _ParameterHomotopy
@@ -988,9 +1014,10 @@ def HomotopySolver(homotopy, *start_points_are_given_to_solve, target=None, mpty
             "this system, and pass it as amp_config=.")
 
     solver._digits_of_its_start_points = digits
+    _select_endgame(solver, endgame)
     holder = _HomotopySolverHolder(solver, *kept_alive)
     if amp_config is not None and mptype == 'adaptive':
-        holder.get_tracker().precision_setup(amp_config)
+        holder.set_config(amp_config)
     return holder
 
 
@@ -1417,9 +1444,7 @@ class SolutionPathCollector(_pybnalag.observers.CustomObserver):
         if isinstance(event, obs.PathStarted):
             # event.tracker() is the tracker that ACTUALLY runs this path: the solver's member
             # tracker in a serial solve, or the thread-local clone in a threaded solve.  Attaching
-            # here (rather than to event.solver().get_tracker()) is what makes per-path collection
-            # work identically with and without threads -- under threading the member tracker runs
-            # nothing, so collecting from it would silently yield empty series.
+            # here is what makes per-path collection work identically with and without threads.
             tracker = event.tracker()
             # tracker.observers is the precision-appropriate module (set in bertini.tracking)
             collector = tracker.observers.PathDataCollector()
@@ -1433,14 +1458,10 @@ class SolutionPathCollector(_pybnalag.observers.CustomObserver):
                 tracker.remove_observer(collector)
                 self.series.append(collector)
         elif isinstance(event, obs.AlgorithmComplete):
-            # A path that an error cut short never completed, and its collector is still attached.
-            # In a serial solve that is to the solver's own tracker, and the next solve would
-            # refuse to run with an observer left on it, so take it off.  Ask the solver's tracker,
-            # not the one kept from the event: in a threaded solve that was a copy, which is gone,
-            # and taking off an observer that is not on is harmless.
-            members_tracker = event.solver().get_tracker()
-            for _, collector in self._active.values():
-                members_tracker.remove_observer(collector)
+            # A path that an error cut short never completed, and its collector may still be
+            # attached to the solver's own tracker (a serial solve); the next solve takes it off
+            # when it begins.  The trackers kept from the events may be copies that are gone, so
+            # they are only forgotten here.
             self._active.clear()
 
 

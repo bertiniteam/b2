@@ -18,10 +18,14 @@ auto StepOne(bertini::System const& sys)
     using namespace bertini;
     using namespace algorithm;
 
-    using EndgameT = typename endgame::EndgameSelector<TrackerT>::Cauchy;
+    using CauchyEndgameT = typename endgame::EndgameSelector<TrackerT>::Cauchy;
 
 
-    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, EndgameT, bertini::System, bertini::start_system::TotalDegreeLinearProduct>(sys);
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, bertini::System>(sys);
+
+    auto zero_dim = zd.Get<ZeroDimConfig>();
+    zero_dim.endgame = Endgame::Cauchy;
+    zd.Set(zero_dim);
 
     zd.DefaultSetup();
 
@@ -30,20 +34,18 @@ auto StepOne(bertini::System const& sys)
     tols.newton_during_endgame = 1e-6;
     zd.Set(tols);
 
-    auto& tr = zd.GetTracker();
-
-    tr.SetPredictor(bertini::tracking::Predictor::HeunEuler);
-    tracking::GoryDetailLogger<TrackerT> tr_logger;
-    // tr.AddObserver(&tr_logger);
+    auto tracker_config = zd.Get<tracking::TrackerConfig>();
+    tracker_config.predictor = tracking::Predictor::HeunEuler;
+    zd.Set(tracker_config);
 
     // a logger for each path's endgame, on whatever endgame runs the path; it only logs, so it is not stored
     typename std::decay_t<decltype(zd)>::PathObserverOptions log_only;
     log_only.store = false;
-    zd.template ObservePaths<endgame::GoryDetailLogger<EndgameT>>("endgame log", log_only);
+    zd.template ObservePaths<endgame::GoryDetailLogger<CauchyEndgameT>>("endgame log", log_only);
 
-    auto eg = zd.GetFromEndgame<EndgameConfT>();
+    auto eg = zd.Get<EndgameConfT>();
     eg.final_tolerance = 1e-11;
-    zd.SetToEndgame(eg);
+    zd.Set(eg);
 
     auto const result = zd.Solve();
 
@@ -59,20 +61,26 @@ auto StepTwo(bertini::System const& target_sys, bertini::System const& start_sys
 
     auto userss = bertini::start_system::UserStartSystem(start_sys, solns);
 
-    auto zd = bertini::algorithm::HomotopySolver<TrackerT, typename bertini::endgame::EndgameSelector<TrackerT>::Cauchy, bertini::System>(target_sys, userss, homotopy);
+    auto zd = bertini::algorithm::HomotopySolver<TrackerT, bertini::System>(target_sys, userss, homotopy);
+
+    auto zero_dim = zd.Get<ZeroDimConfig>();
+    zero_dim.endgame = Endgame::Cauchy;
+    zd.Set(zero_dim);
 
     zd.DefaultSetup();
 
-    zd.GetTracker().SetPredictor(bertini::tracking::Predictor::HeunEuler);
+    auto tracker_config = zd.Get<tracking::TrackerConfig>();
+    tracker_config.predictor = tracking::Predictor::HeunEuler;
+    zd.Set(tracker_config);
 
     auto tols = zd.Get<Tolerances>();
     tols.newton_before_endgame = 1e-6;
     tols.newton_during_endgame = 1e-7;
     zd.Set(tols);
 
-    auto eg = zd.GetFromEndgame<EndgameConfT>();
+    auto eg = zd.Get<EndgameConfT>();
     eg.final_tolerance = 1e-12;
-    zd.SetToEndgame(eg);
+    zd.Set(eg);
 
     auto const result = zd.Solve();
 

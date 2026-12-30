@@ -60,10 +60,10 @@ metadata) to a stream.  The solutions and their metadata are read from a solve's
 and the systems from the solver that made it.  ZeroDimSolver reuses this verbatim via its
 HomotopySolver base.
 */
-template <typename A, typename B, typename C>
-struct Classic <HomotopySolver<A,B,C>>
+template <typename TrackerT, typename SystemT>
+struct Classic <HomotopySolver<TrackerT,SystemT>>
 {
-    using ZDT = HomotopySolver<A,B,C>;  ///< The solver type whose results are formatted.
+    using ZDT = HomotopySolver<TrackerT,SystemT>;  ///< The solver type whose results are formatted.
     using ResultT = ZeroDimResult<typename ZDT::BaseComplexT>;  ///< The type of result that solver returns.
 
     /// \brief Write both the main-data and raw-data sections.
@@ -317,8 +317,8 @@ struct Classic <HomotopySolver<A,B,C>>
 
 // ZeroDimSolver is-a HomotopySolver, so it reuses the engine's classic output verbatim: the static
 // methods take a HomotopySolver const&, to which a ZeroDimSolver const& binds (public derivation).
-template <typename A, typename B, typename C>
-struct Classic <ZeroDimSolver<A,B,C>> : Classic <HomotopySolver<A,B,C>>
+template <typename TrackerT, typename SystemT>
+struct Classic <ZeroDimSolver<TrackerT,SystemT>> : Classic <HomotopySolver<TrackerT,SystemT>>
 {};
 
 

@@ -171,26 +171,6 @@ def test_an_exception_in_an_observer_of_each_paths_tracker_is_raised(num_threads
         solver.solve(show_progress=False)
 
 
-@pytest.mark.parametrize('num_threads', THREADS)
-@pytest.mark.parametrize('which', ['get_tracker', 'get_endgame'])
-def test_a_solve_refuses_observers_on_its_own_tracker_and_endgame(num_threads, which):
-    """Only a serial solve runs its paths on the solver's own tracker and endgame, so it refuses
-    on any number of threads: a script is then right everywhere or wrong everywhere (ADR-0095)."""
-    solver = _nine_paths(num_threads)
-    member = getattr(solver, which)()
-    observer = member.observer_types.CustomObserver()
-    member.add_observer(observer)
-    with pytest.raises(pb.InvalidOperation, match="this solver's {} has observers attached.*observe_paths".format(which[4:])):
-        solver.solve(show_progress=False)
-    assert solver.partial_result is None or all(
-        m.pre_endgame_success_code == Code.NeverStarted
-        for m in solver.partial_result.paths.metadata)     # no path ran
-
-    member.remove_observer(observer)
-    result = solver.solve(show_progress=False)
-    assert all(m.endgame_success_code == Code.Success for m in result.paths.metadata)
-
-
 class _TrackerRaises(pb.tracking.observers.amp.CustomObserver):
     def Observe(self, event):
         raise ValueError('tracking')

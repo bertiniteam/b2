@@ -156,7 +156,7 @@ predictor-corrector steps over the whole path; and ``max_precision_used``.  A su
 path carries the same fields except ``latest_path_point``, which is empty: its endpoint is the
 solution itself.
 
-To see the stamp on a path that got partway, give the tracker a budget of five steps.  The
+To see the stamp on a path that got partway, give the solver a budget of five steps.  The
 system from here on is two quadrics with four well-separated roots, so four paths:
 
 .. testcode::
@@ -167,7 +167,7 @@ system from here on is two quadrics with four well-separated roots, so four path
    s.add_function(y**2 - 1)
 
    solver = pb.ZeroDimSolver(s)
-   solver.get_tracker().get_stepping().update(max_num_steps=5)
+   solver.update(max_num_steps=5)
    result = solver.solve()
 
    m = result.paths[0].metadata

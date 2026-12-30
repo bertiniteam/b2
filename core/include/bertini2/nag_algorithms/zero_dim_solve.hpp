@@ -34,6 +34,7 @@
 
 #include "bertini2/detail/visitable.hpp"
 #include "bertini2/tracking.hpp"
+#include "bertini2/endgames.hpp"
 #include "bertini2/nag_algorithms/midpath_check.hpp"
 #include "bertini2/io/generators.hpp"
 
@@ -90,14 +91,14 @@ a target system (for dehomogenize / residual / classification) by *reference* --
 them.  ZeroDimSolver is the algorithm built on top: it owns and builds those systems, then drives
 this engine (see below).
 */
-template<typename TrackerType, typename EndgameType, typename SystemType>
+template<typename TrackerType, typename SystemType>
 struct HomotopySolver;
 
 /**
 \brief The zero-dimensional solve algorithm: given a polynomial system, form a start system and a
 homotopy, then run the continuation engine.  Owns its systems; is-a HomotopySolver.
 */
-template<typename TrackerType, typename EndgameType, typename SystemType>
+template<typename TrackerType, typename SystemType>
 struct ZeroDimSolver;
 
 
@@ -107,20 +108,30 @@ specify the traits for the algorithm.  this is why we need the forward declare. 
 derives from HomotopySolver (and so inherits its Configured base), so only HomotopySolver needs
 traits specialized here.
 */
-template<typename TrackerType, typename EndgameType, typename SystemType>
-struct AlgoTraits <HomotopySolver<TrackerType, EndgameType, SystemType>>
+template<typename TrackerType, typename SystemType>
+struct AlgoTraits <HomotopySolver<TrackerType, SystemType>>
 {
     using BaseRealT = typename tracking::TrackerTraits<TrackerType>::BaseRealT;        ///< The real number type of the tracker.
     using BaseComplexT = typename tracking::TrackerTraits<TrackerType>::BaseComplexT;  ///< The complex number type of the tracker.
 
-    /// The config types this algorithm reads (drives the reusable Python config interface).
+    /// The config types this algorithm reads (drives the reusable Python config interface).  The
+    /// tracker's settings and those of every endgame are among them, whichever ZeroDimConfig::endgame
+    /// selects: the solver keeps every setting, and gives the tracker and the selected endgame theirs.
     using NeededConfigs = detail::TypeList<
                                 TolerancesConfig,
                                 PostProcessingConfig,
                                 ZeroDimConfig,
                                 AutoRetrackConfig,
                                 RecordsConfig,
-                                MidPathConfig
+                                MidPathConfig,
+                                tracking::SteppingConfig,
+                                tracking::NewtonConfig,
+                                tracking::TrackerConfig,
+                                typename tracking::TrackerTraits<TrackerType>::PrecisionConfig,
+                                endgame::EndgameConfig,
+                                endgame::SecurityConfig,
+                                endgame::PowerSeriesConfig,
+                                endgame::CauchyConfig
                                 >;
 };
 
@@ -1494,8 +1505,8 @@ private:
         return std::nullopt;
     }
 
-    template<typename, typename, typename> friend struct HomotopySolver;   // the machine that fills it
-    template<typename, typename, typename> friend struct ZeroDimSolver;
+    template<typename, typename> friend struct HomotopySolver;   // the machine that fills it
+    template<typename, typename> friend struct ZeroDimSolver;
 
     /// \brief The request for observers with this name, as it was when the solve began.
     /// \throws InvalidArgument if there is none.
@@ -1581,15 +1592,15 @@ StartSet<ComplexT> StartSetOf(ZeroDimResult<ComplexT> const& result)
 \brief The continuation engine -- track a set of start points through a (caller-owned) homotopy,
 run the endgame, classify the endpoints, report.  See the forward-declare doc above.
 */
-        template<typename TrackerType, typename EndgameType, typename SystemType>
+        template<typename TrackerType, typename SystemType>
         struct HomotopySolver :
                             public virtual AnyZeroDim,
                             public detail::Configured<
-                                typename AlgoTraits< HomotopySolver<TrackerType, EndgameType, SystemType>>::NeededConfigs>
+                                typename AlgoTraits< HomotopySolver<TrackerType, SystemType>>::NeededConfigs>
         {
             // these usings are for getters in python
             using TrackerT          = TrackerType;   ///< The path-tracker type.
-            using EndgameT          = EndgameType;   ///< The endgame type.
+            using EndgameSelectionT = endgame::EndgameSelection<TrackerType>;  ///< The endgames this solver can run, one held at a time.
             using SystemT           = SystemType;    ///< The system type.
             // the engine sees the start system only through the polymorphic base
             using StartSystemT       = bertini::start_system::StartSystem;  ///< The start-system type (seen polymorphically).
@@ -1617,9 +1628,66 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             /// The Configured base storing this solver's configuration structs.
             using Config = detail::Configured<
-                                typename AlgoTraits<HomotopySolver<TrackerType, EndgameType, SystemType>>::NeededConfigs>;
-            /// Retrieve a stored configuration struct by type (inherited from Configured).
+                                typename AlgoTraits<HomotopySolver<TrackerType, SystemType>>::NeededConfigs>;
+
+            /// Retrieve a stored configuration struct by type (inherited from Configured).  The solver
+            /// holds every setting, the tracker's and those of every endgame included.
             using Config::Get;
+
+            /**
+            \brief Set a configuration struct of type \p T on the solver, give it to the tracker or
+            the selected endgame if that reads it, and put in place the endgame
+            ZeroDimConfig::endgame selects.
+
+            The solver's settings are the only ones.  The tracker and the selected endgame have
+            copies of those they read, kept up to date here, and the solver hands out neither:
+            a tracker or an endgame made alone is configured by whoever made it.
+
+            A fixed precision is a number of digits, and the solver's FixedPrecisionConfig always
+            holds the precision in effect: the tracker adopts one given here at once (a double
+            tracker refuses any but 16), and 0 is refused.
+
+            \param t The new value of the configuration.
+            \throws InvalidArgument for a fixed precision of 0, or one a double tracker cannot take.
+            */
+            template<typename T>
+            void Set(T const& t)
+            {
+                if constexpr (std::is_same_v<T, PrecisionConfig> && !tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
+                {
+                    if (t.precision == 0)
+                        throw InvalidArgument("a fixed precision is a number of digits, and 0 is none: give the precision "
+                                              "to track at");
+                    tracker_.PrecisionSetup(t);      // refuses before anything is stored, for a double tracker
+                }
+                Config::Set(t);
+                if constexpr (ListHas<T>(typename tracking::TrackerTraits<TrackerType>::NeededConfigs{}))
+                    tracker_.template Set<T>(t);
+                std::visit([&t](auto& selected)
+                {
+                    if constexpr (EndgameReads<std::decay_t<decltype(selected)>, T>())
+                        selected.Set(t);
+                }, endgame_);
+                PutTheSelectedEndgameInPlace();
+            }
+
+        private:
+
+            /// \brief Whether endgame type \p EndgameT reads config \p ConfigT.
+            template<typename EndgameT, typename ConfigT>
+            static constexpr bool EndgameReads()
+            {
+                return ListHas<ConfigT>(typename endgame::AlgoTraits<EndgameT>::NeededConfigs{});
+            }
+
+            /// \brief Whether \p ConfigT is one of the types of a type list.
+            template<typename ConfigT, typename... Ts>
+            static constexpr bool ListHas(detail::TypeList<Ts...>)
+            {
+                return (std::is_same_v<ConfigT, Ts> || ...);
+            }
+
+        public:
 
 
             using Tolerances = TolerancesConfig;          ///< Tolerances configuration type.
@@ -1810,7 +1878,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // the solver tracks its own copy of the homotopy (a worker of an earlier solve on a
                 // group may have been tracking the manager's)
                 homotopy_ = std::shared_ptr<const SystemType>(parameter_homotopy_, &homotopy.AsSystem());
-                GetTracker().SetSystem(Homotopy());
+                tracker_.SetSystem(Homotopy());
 
                 homotopy.SetStartAndTarget(start.parameters, target);
                 gamma_of_the_homotopy_ = GammaForThisSolve(homotopy);
@@ -1847,9 +1915,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             HomotopySolver(std::shared_ptr<const SystemType> homotopy, std::shared_ptr<const SystemType> target)
              : target_system_(std::move(target)), homotopy_(std::move(homotopy)),
-               tracker_(*homotopy_), endgame_(tracker_)
+               tracker_(*homotopy_),
+               endgame_(std::in_place_index<0>, tracker_)
             {
                 DefaultSetup();
+                PutTheSelectedEndgameInPlace();
             }
 
         public:
@@ -2086,7 +2156,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     DistributeSystems(group);
 
                     num_start_points_ = StartSystem().NumStartPoints();
-                    GetTracker().SetSystem(Homotopy());
+                    tracker_.SetSystem(Homotopy());
                 }
 
                 PreSolveChecks();
@@ -2357,6 +2427,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // per-type ambient-precision default.  Set it here, where the tracking type is known.
                 ZeroDimConf zdc;
                 zdc.initial_precision = DefaultInitialPrecision<BaseComplexT>();
+                // Default settings leave the endgame alone, its choice as its settings: when the
+                // endgame was a template argument no setup could change it, and a solver set up
+                // again runs the endgame it was given.
+                zdc.endgame = this->template Get<ZeroDimConf>().endgame;
                 this->template Set<ZeroDimConf>(zdc);
                 this->template Set<AutoRetrack>(AutoRetrack());
             }
@@ -2422,100 +2496,78 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             void DefaultTrackerSetup()
             {
                 tracker_.SetSystem(Homotopy());
-                // the solver sets what it owns -- the phase tracking tolerance -- and leaves the
-                // tracker's own settings alone, so a predictor or truncation threshold set on the
-                // tracker survives DefaultSetup
-                tracker_.Setup(tracker_.GetPredictor(),
-                                this->template Get<Tolerances>().newton_before_endgame,
-                                tracking::SteppingConfig(), tracking::NewtonConfig());
+                // default stepping, Newton and precision settings; the predictor and the truncation
+                // threshold as they are, so that one chosen survives DefaultSetup; and the tracking
+                // tolerance the solver starts each path with
+                auto tracker_config = this->template Get<tracking::TrackerConfig>();
+                tracker_config.tracking_tolerance = this->template Get<Tolerances>().newton_before_endgame;
+                Config::Set(tracker_config);
+                Config::Set(tracking::SteppingConfig());
+                Config::Set(tracking::NewtonConfig());
 
-                tracker_.PrecisionSetup(PrecisionConfig(Homotopy()));
+                tracker_.template Set<tracking::TrackerConfig>(tracker_config);
+                tracker_.Setup(tracker_config.predictor, tracker_config.tracking_tolerance,
+                               tracking::SteppingConfig(), tracking::NewtonConfig());
+
+                // adaptive precision: the default config, its bounds auto.  Fixed precision: the
+                // precision the tracker works at, which it holds in its config (16 for double, the
+                // default precision for multiple), so the solver's says the precision in effect.
+                if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
+                {
+                    Config::Set(PrecisionConfig(Homotopy()));
+                    tracker_.PrecisionSetup(this->template Get<PrecisionConfig>());
+                }
+                else
+                    Config::Set(tracker_.template Get<PrecisionConfig>());
             }
 
 
-            /**
-            \brief Sets the tracker to one you supply to this function.
+///  the tracker and the endgame: the solver hands out neither.  Their settings are the solver's,
+///  given with Set() and read with Get(); a tracker or an endgame made alone is configured by
+///  whoever made it.
 
-            Setting the tracker associates the endgame with the tracker you pass in, too.  If this is a problem, and you need this generalized so you can use a different tracker for the pre/endgame zones, please file an issue requesting this feature.
+        private:
 
-            Assumes you have done all necessary setup to it, including associating it with the homotopy for the ZeroDim algorithm.
-
-            Again, YOU must ensure the tracker is associated with the correct homotopy
-            */
-            void SetTracker(TrackerType const& new_tracker)
+            /// \brief Make endgame_ the endgame that ZeroDimConfig::endgame selects (see Select).
+            void PutTheSelectedEndgameInPlace()
             {
-                tracker_ = new_tracker;
-                endgame_.SetTracker(tracker_);
-            }
-
-            /**
-            \brief Gets the tracker
-
-            This version gets a const reference to it.
-            */
-            const TrackerType & GetTracker() const
-            {
-                return tracker_;
-            }
-
-            /**
-            \brief Gets the tracker
-
-            This version gets a mutable reference to it.
-            */
-            TrackerType & GetTracker()
-            {
-                return tracker_;
-            }
-
-
-///  endgame specific stuff
-            /**
-            \brief Sets the endgame to one you supply to this function.
-
-            Assumes you have done all necessary setup to it, including associating it with the homotopy for the ZeroDim algorithm.
-
-            Also assumes that you have made the tracker inside the ZeroDim algorithm be the self-same tracker object as is used for the endgame you are setting here.
-            */
-            void SetEndgame(EndgameType const& new_endgame)
-            {
-                endgame_ = new_endgame;
+                switch (Config::template Get<ZeroDimConf>().endgame)
+                {
+                    case Endgame::PowerSeries:
+                        Select<typename endgame::EndgameSelector<TrackerType>::PSEG>();
+                        break;
+                    case Endgame::Cauchy:
+                        Select<typename endgame::EndgameSelector<TrackerType>::Cauchy>();
+                        break;
+                }
             }
 
             /**
-            \brief Gets the endgame
-
-            This version gets a `const` reference to it.
+            \brief Make endgame_ an \p EndgameT, if it is not one already, with the solver's settings
+            for it.
             */
-            const EndgameType & GetEndgame() const
+            template<typename EndgameT>
+            void Select()
             {
-                return endgame_;
+                if (std::holds_alternative<EndgameT>(endgame_))
+                    return;
+                auto& incoming = endgame_.template emplace<EndgameT>(tracker_);
+                GiveTheEndgameItsSettings(incoming, typename endgame::AlgoTraits<EndgameT>::NeededConfigs{});
             }
 
             /**
-            \brief Gets the endgame
+            \brief Give \p incoming the solver's value of each of the configs it reads.
 
-            This version gets a mutable reference to it.
+            \param incoming The endgame that is now selected.
+            \tparam ConfigTs The configs it reads, its AlgoTraits::NeededConfigs.
             */
-            EndgameType & GetEndgame()
+            template<typename EndgameT, typename... ConfigTs>
+            void GiveTheEndgameItsSettings(EndgameT& incoming, detail::TypeList<ConfigTs...>) const
             {
-                return endgame_;
+                (incoming.Set(Config::template Get<ConfigTs>()), ...);
             }
 
-
-            /// \brief Get a configuration struct of type \p T from the endgame.
-            template<typename T>
-            const T & GetFromEndgame() const
-            {
-                return endgame_.template Get<T>();
-            }
-
-            /// \brief Set a configuration struct of type \p T on the endgame.
-            template<typename T>
-            void SetToEndgame(T const& t)
-            {
-                endgame_.Set(t);
-            }
+        public:
 
 /// the main functions
 
@@ -2646,7 +2698,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 {
                     homotopy_ = std::make_shared<const SystemType>(std::move(homotopy_with_its_values));
                     target_system_ = std::make_shared<const SystemType>(std::move(system_the_paths_end_on));
-                    GetTracker().SetSystem(Homotopy());
+                    tracker_.SetSystem(Homotopy());
                 }
                 start_system::UserStartSystem const from_the_points(TargetSystem(), points);
                 StartsFromForOneSolve const starting{*this, from_the_points};
@@ -2878,7 +2930,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             NumErrorT DefaultPointMatchTolerance() const
             {
-                return endgame_.FinalTolerance();
+                return this->template Get<endgame::EndgameConfig>().final_tolerance;
             }
 
             /**
@@ -2888,36 +2940,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             NumErrorT SamePointTolerance() const
             {
-                return endgame_.FinalTolerance() *
+                return this->template Get<endgame::EndgameConfig>().final_tolerance *
                        this->template Get<PostProcessing>().same_point_tolerance_multiplier;
             }
 
         private:
-
-            /**
-            \brief Check that the solver functor is ready to go.
-            */
-            /**
-            \brief Why this solve will not run with the observers attached to its own tracker and
-            endgame, or nothing if there are none.
-
-            A solve does not hear them reliably: each path is run by whatever tracker and endgame its
-            thread or rank has, and only a serial solve uses the solver's own.  The number of
-            threads is read when the solve starts, so a solve that let them be would be heard on
-            one machine and not on another.  It refuses in every case (ADR-0095).
-            */
-            std::string WhyNotWithMemberObservers() const
-            {
-                bool const on_tracker = GetTracker().HasObservers(), on_endgame = GetEndgame().HasObservers();
-                if (!on_tracker && !on_endgame)
-                    return {};
-                return std::string("this solver's ") + (on_tracker ? "tracker" : "endgame")
-                    + " has observers attached, and a solve does not use them: each path is run by the tracker and endgame of "
-                      "its own thread or rank, which are copies in a threaded or MPI solve.  Remove them, and ask for an observer on "
-                      "each path instead: solver.observe_paths(ObserverType, name='...') in Python, solver.ObservePaths<ObserverType>(\"...\") "
-                      "in C++; the observers are then at result.paths[i].observers / result.Path(i).Get(key), however the solve is run.  "
-                      "Tracking or running an endgame yourself, outside a solve, still uses the attached observers.";
-            }
 
             /**
             \brief Make the result of the solve that is beginning: empty, with the observers asked for
@@ -2970,9 +2997,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             void PreSolveChecks() const
             {
-                if (auto const why_not = WhyNotWithMemberObservers(); !why_not.empty())
-                    throw InvalidOperation(why_not);
-
                 RequirePathsExist(paths_to_track_);
 
                 if (num_start_points_ > result_.solutions_at_endgame_boundary_.max_size())
@@ -2986,24 +3010,41 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // built from the tracker's homotopy across the paths of a solve (the Cauchy
                 // endgame's log-polar homotopy, ADR-0098); the homotopy may have changed since the
                 // last solve, and this is where the endgame hears that it may have.
-                GetEndgame().SetTracker(GetTracker());
+                PutTheSelectedEndgameInPlace();
+                std::visit([this](auto& selected){ selected.SetTracker(tracker_); }, endgame_);
+
+                // The tracker tracks as the solver's settings say, whatever an earlier solve did to
+                // it: the retrack of crossed paths raises its predictor (EscalateRetrackSettings),
+                // and that must not reach the next solve (ADR-0071).  The precision config is not
+                // given again: it has not changed, and giving it works out the auto bounds again.
+                tracker_.template Set<tracking::SteppingConfig>(this->template Get<tracking::SteppingConfig>());
+                tracker_.template Set<tracking::NewtonConfig>(this->template Get<tracking::NewtonConfig>());
+                tracker_.template Set<tracking::TrackerConfig>(this->template Get<tracking::TrackerConfig>());
+
+                // Nobody attaches an observer to the solver's own tracker or endgame: the solver hands
+                // out neither, and the observers asked for on each path come off when the path ends.
+                // One an observer of the solve attached during a path that an error then ended would
+                // hear this solve's paths, so the solve begins without them.
+                tracker_.RemoveAllObservers();
+                std::visit([](auto const& selected){ selected.RemoveAllObservers(); }, endgame_);
 
                 // The midpath checker is a consumer of the solver's MidPathConfig, not a second
                 // home for it, so whatever the caller last set on the solver takes effect here --
                 // whether they named the config or reached the field through the flat surface.
                 midpath_.Set(this->template Get<MidPathConfig>());
 
-                // Fixed-multiple precision: FixedPrecisionConfig.precision (on the tracker) is the
-                // authoritative precision for the whole solve.  Lift the tracker, the ambient/thread
-                // precision, the start-point precision (via initial_precision), and the systems
-                // all to that one value -- TrackerLoopInitialization requires them to agree.  (Double is
-                // fixed at 16 and adaptive manages its own precision, so neither enters here.)
+                // Fixed-multiple precision: FixedPrecisionConfig.precision, the precision in effect,
+                // is the authoritative precision for the whole solve.  Lift the tracker, the
+                // ambient/thread precision, the start-point precision (via initial_precision), and
+                // the systems all to that one value -- TrackerLoopInitialization requires them to
+                // agree.  (Double is fixed at 16 and adaptive manages its own precision, so neither
+                // enters here.)
                 if constexpr (!tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
                 {
-                    auto const& fp = GetTracker().template Get<PrecisionConfig>();
+                    auto const fp = this->template Get<PrecisionConfig>();
                     // Double validates (its PrecisionSetup throws on any precision other than 16);
                     // fixed-multiple adopts the value into precision_.
-                    GetTracker().PrecisionSetup(fp);
+                    tracker_.PrecisionSetup(fp);
                     if constexpr (!std::is_same<BaseComplexT, complex_dbl>::value)
                         if (fp.precision != 0)
                         {
@@ -3076,8 +3117,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     KeepsTheThreadStream const keeps_the_stream;
 
                     ReseedThisThread(stream_key_of_the_bounds_estimate_);
-                    GetTracker().WorkOutAutoBounds();
-                    result_.adaptive_precision_bounds_used_ = GetTracker().AdaptivePrecisionInForce().Bounds();
+                    tracker_.WorkOutAutoBounds();
+                    result_.adaptive_precision_bounds_used_ = tracker_.AdaptivePrecisionInForce().Bounds();
                 }
             }
 
@@ -3103,7 +3144,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // binds here too.
                 SystemType const& target_sys;
                 TrackerType& tracker;
-                EndgameType& endgame;
+                EndgameSelectionT& endgame;
                 tracking::PathPrecisionRecorder<TrackerType>& path_prec;
                 // a copy of the tracker's homotopy that the endgame tracks on, so that each path's
                 // endgame can have a patch of its own without touching the homotopy (b2#651)
@@ -3112,11 +3153,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             BeforeEGContext MemberBeforeEGContext()
             {
-                return BeforeEGContext{ GetTracker(), path_prec_ };
+                return BeforeEGContext{ tracker_, path_prec_ };
             }
             DuringEGContext MemberDuringEGContext()
             {
-                return DuringEGContext{ TargetSystem(), GetTracker(), GetEndgame(), path_prec_, MemberEndgameHomotopy() };
+                return DuringEGContext{ TargetSystem(), tracker_, endgame_, path_prec_, MemberEndgameHomotopy() };
             }
 
             /**
@@ -3126,7 +3167,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             System& MemberEndgameHomotopy()
             {
-                System const* const source = &GetTracker().GetSystem();
+                System const* const source = &tracker_.GetSystem();
                 if (!member_endgame_homotopy_ || member_endgame_homotopy_source_ != source)
                 {
                     member_endgame_homotopy_.emplace(Clone(*source));
@@ -3376,7 +3417,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             void CheckPathObserversCanCrossRanks(parallel::ProcessGroup& group) const
             {
                 std::string mine;
-                std::string fault = WhyNotWithMemberObservers();
+                std::string fault;
                 for (auto const& request : path_observer_requests_)
                 {
                     mine += request.name + '\x1f' + request.type.name() + '\x1f' + (request.store ? '1' : '0') + '\x1e';
@@ -3402,7 +3443,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 System          sys;         // homotopy, tracked by `tracker`
                 System          target_sys;  // for function residuals / dehomogenization
                 TrackerType     tracker;
-                EndgameType     endgame;
+                EndgameSelectionT endgame;
                 tracking::PathPrecisionRecorder<TrackerType> path_prec;
                 System          endgame_sys; // the endgame's copy of `sys`, on each path's own patch (b2#651)
 
@@ -3430,10 +3471,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     // Trackers/Endgames have no default ctor, so aggregate-init via new; {} defaults
                     // the path's precision recorder.
                     std::unique_ptr<PathThreadState> s(
-                        new PathThreadState{ Clone(GetTracker().GetSystem()), Clone(TargetSystem()),
-                                             GetTracker(), GetEndgame(), {}, Clone(GetTracker().GetSystem()) });
+                        new PathThreadState{ Clone(tracker_.GetSystem()), Clone(TargetSystem()),
+                                             tracker_, endgame_, {}, Clone(tracker_.GetSystem()) });
                     s->tracker.SetSystem(s->sys);       // re-point the copy at its own System
-                    s->endgame.SetTracker(s->tracker);  // ... and the endgame at that tracker
+                    std::visit([&s](auto& selected){ selected.SetTracker(s->tracker); }, s->endgame);  // ... and the endgame at that tracker
                     ThreadPrecision(this->template Get<ZeroDimConf>().initial_precision);
                     return s;
                 };
@@ -3530,12 +3571,12 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             void EscalateRetrackSettings()
             {
                 midpath_retrack_tolerance_ *= this->template Get<AutoRetrack>().midpath_decrease_tolerance_factor;
-                GetTracker().SetTrackingTolerance(midpath_retrack_tolerance_);
+                tracker_.SetTrackingTolerance(midpath_retrack_tolerance_);
 
                 const auto default_predictor = tracking::predict::DefaultPredictor();
-                if (tracking::predict::Order(GetTracker().GetPredictor())
+                if (tracking::predict::Order(tracker_.GetPredictor())
                     < tracking::predict::Order(default_predictor))
-                    GetTracker().SetPredictor(default_predictor);
+                    tracker_.SetPredictor(default_predictor);
             }
 
 
@@ -3633,7 +3674,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     if (!request.Selects(static_cast<std::size_t>(soln_ind)))
                         continue;
                     watching.push_back(request.make());     // listed before it is attached, so an error still detaches it
-                    AttachWhereItObserves(watching.back(), ctx.tracker, ctx.endgame);
+                    std::visit([&](auto& selected){ AttachWhereItObserves(watching.back(), ctx.tracker, selected); }, ctx.endgame);
                     if (request.store)
                         to_store.push_back(PathObserverSlot{ request.id, watching.back(), false });
                 }
@@ -3644,7 +3685,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             {
                 for (auto const& observer : watching)
                     if (observer)
-                        DetachEverywhere(*observer, ctx.tracker, ctx.endgame);
+                        std::visit([&](auto& selected){ DetachEverywhere(*observer, ctx.tracker, selected); }, ctx.endgame);
             }
 
             /**
@@ -3871,6 +3912,19 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             void ExecuteDuringEG(DuringEGContext ctx, SolnIndT soln_ind)
             {
+                std::visit([&](auto& selected){ ExecuteDuringEG(selected, ctx, soln_ind); }, ctx.endgame);
+            }
+
+            /**
+            \brief ExecuteDuringEG with the endgame the context selects.
+
+            \param endgame The endgame that runs the path: the one `ctx.endgame` holds.
+            \param ctx The tracker, systems and precision record the path is run with.
+            \param soln_ind The path's index.
+            */
+            template<typename EndgameT>
+            void ExecuteDuringEG(EndgameT& endgame, DuringEGContext ctx, SolnIndT soln_ind)
+            {
                 ReseedThisThread(static_cast<uint64_t>(soln_ind) + static_cast<uint64_t>(num_start_points_));
 
                 auto& smd = result_.path_metadata_[soln_ind];
@@ -3886,8 +3940,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 auto start_prec = result_.solutions_at_endgame_boundary_[soln_ind].precision;
                 ThreadPrecision(start_prec);
 
-                ctx.endgame.SetBoundaryTime(BaseComplexT(BaseRealT(this->template Get<ZeroDimConf>().endgame_boundary)));
-                ctx.endgame.SetTargetTime  (BaseComplexT(BaseRealT(this->template Get<ZeroDimConf>().target_time)));
+                endgame.SetBoundaryTime(BaseComplexT(BaseRealT(this->template Get<ZeroDimConf>().endgame_boundary)));
+                endgame.SetTargetTime  (BaseComplexT(BaseRealT(this->template Get<ZeroDimConf>().target_time)));
 
                 // The endgame tracks on the conjugate patch at the boundary point (b2#651, ADR-0109),
                 // on a copy of the homotopy of its own.  A random patch nearly degenerate at the root
@@ -3916,7 +3970,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         homotopy.RescalePointToFitPatchInPlace(x);
                 };
 
-                auto eg_success = ctx.endgame.Run(endgame_start);
+                auto eg_success = endgame.Run(endgame_start);
 
                 // The endgame writes its approximation only when it converges, so on a failure
                 // the accessor still holds whatever the PREVIOUS path on this endgame left there.
@@ -3924,7 +3978,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // (latest_path_point, final_time_used) says where it got to.
                 if (eg_success == SuccessCode::Success)
                 {
-                    result_.solutions_post_endgame_[soln_ind] = ctx.endgame.template FinalApproximation<BaseComplexT>();
+                    result_.solutions_post_endgame_[soln_ind] = endgame.template FinalApproximation<BaseComplexT>();
                     on_common_patch(result_.solutions_post_endgame_[soln_ind]);
                 }
                 else
@@ -3932,11 +3986,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 smd.endgame_success_code = eg_success;
                 // whatever the outcome: how a path that failed was approaching is the evidence
-                ctx.endgame.CopyLatestSamples(smd.endgame_samples, smd.endgame_sample_times);
+                endgame.CopyLatestSamples(smd.endgame_samples, smd.endgame_sample_times);
                 for (auto& sample : smd.endgame_samples)
                     on_common_patch(sample);
                 StampWhereThePathGotTo(smd, ctx.tracker, eg_success,
-                                       eg_success == SuccessCode::Success ? ctx.endgame.LatestTime()
+                                       eg_success == SuccessCode::Success ? endgame.LatestTime()
                                                                           : ctx.tracker.CurrentTime());
                 on_common_patch(smd.latest_path_point);
 
@@ -3953,7 +4007,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     return;
                 if (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
                 {
-                    assert(Precision(result_.solutions_post_endgame_[soln_ind])==Precision(ctx.endgame.template FinalApproximation<BaseComplexT>()));
+                    assert(Precision(result_.solutions_post_endgame_[soln_ind])==Precision(endgame.template FinalApproximation<BaseComplexT>()));
                     ThreadPrecision(Precision(result_.solutions_post_endgame_[soln_ind]));
                     // the system no longer needs aligning by hand -- the Eval below does it
                     // from the point it is handed (#377)
@@ -3967,11 +4021,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 smd.condition_number_user_coords = SpectralConditionNumberOf(smd.singular_values_user_coords, false);
                 smd.newton_residual = ctx.tracker.LatestNormOfStep();
 
-                smd.accuracy_estimate_internal_coords = ctx.endgame.ApproximateError();
+                smd.accuracy_estimate_internal_coords = endgame.ApproximateError();
                 smd.accuracy_estimate_user_coords =
                     static_cast<NumErrorT>( (ctx.target_sys.DehomogenizePoint(result_.solutions_post_endgame_[soln_ind]) -
-                    ctx.target_sys.DehomogenizePoint(ctx.endgame.template PreviousApproximation<BaseComplexT>())).template lpNorm<Eigen::Infinity>() );
-                smd.cycle_number = ctx.endgame.CycleNumber();
+                    ctx.target_sys.DehomogenizePoint(endgame.template PreviousApproximation<BaseComplexT>())).template lpNorm<Eigen::Infinity>() );
+                smd.cycle_number = endgame.CycleNumber();
 
                 // Honest precision/accuracy of this solution, as digit counts.  precision_digits is the
                 // precision the endgame actually finished in -- which is exactly the precision of the
@@ -3981,7 +4035,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 smd.precision_digits = static_cast<unsigned>(Precision(result_.solutions_post_endgame_[soln_ind]));
                 {
                     using std::log10; using std::floor; using std::min; using std::max;
-                    double err = static_cast<double>(ctx.endgame.ConvergenceError());
+                    double err = static_cast<double>(endgame.ConvergenceError());
                     unsigned acc = (err > 0.0)
                         ? static_cast<unsigned>(max(0.0, floor(-log10(err))))
                         : smd.precision_digits;
@@ -4576,7 +4630,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 if (!probe)
                     throw InvalidArgument("observer '" + name + "': the function that makes it returned no observer");
                 auto const kind = probe->ObservedKind();
-                if (!GetTracker().ObservableIsA(kind) && !GetEndgame().ObservableIsA(kind))
+                bool const the_endgame_observes = std::visit([&kind](auto const& selected){ return selected.ObservableIsA(kind); }, endgame_);
+                if (!tracker_.ObservableIsA(kind) && !the_endgame_observes)
                     throw IncompatibleObserver("observer '" + name + "' observes " + boost::core::demangle(kind.name())
                                                + ", which is neither this solver's tracker nor its endgame");
 
@@ -4765,14 +4820,19 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                      << records::CanonicalEncoding(this->template Get<Tolerances>()) << "\n"
                      << records::CanonicalEncoding(this->template Get<AutoRetrack>()) << "\n"
                      << records::CanonicalEncoding(this->template Get<PostProcessing>()) << "\n"
-                     << records::CanonicalEncoding(GetTracker().template Get<tracking::SteppingConfig>()) << "\n"
-                     << records::CanonicalEncoding(GetTracker().template Get<tracking::NewtonConfig>()) << "\n"
-                     << records::CanonicalEncoding(GetTracker().GetPredictor()) << "\n"
-                     << records::CanonicalEncoding(GetTracker().template Get<PrecisionConfig>()) << "\n";
-                AppendEndgameConfigEncodings(text,
-                    typename endgame::AlgoTraits<EndgameType>::NeededConfigs{});
+                     << records::CanonicalEncoding(this->template Get<tracking::SteppingConfig>()) << "\n"
+                     << records::CanonicalEncoding(this->template Get<tracking::NewtonConfig>()) << "\n"
+                     << records::CanonicalEncoding(this->template Get<tracking::TrackerConfig>().predictor) << "\n"
+                     // as given for adaptive precision (its bounds may be auto, ADR-0116); for fixed
+                     // precision, the precision in effect
+                     << records::CanonicalEncoding(this->template Get<PrecisionConfig>()) << "\n";
+                std::visit([this, &text](auto const& selected)
+                {
+                    using SelectedT = std::decay_t<decltype(selected)>;
+                    AppendEndgameConfigEncodings(text, typename endgame::AlgoTraits<SelectedT>::NeededConfigs{});
+                }, endgame_);
                 text << records::CanonicalEncoding(this->template Get<MidPathConfig>()) << "\n"
-                     << records::CanonicalPathTruncation(GetTracker().InfiniteTruncationTolerance()) << "\n";
+                     << records::CanonicalPathTruncation(this->template Get<tracking::TrackerConfig>().path_truncation_threshold) << "\n";
                 return text.str();
             }
 
@@ -4794,7 +4854,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // recall promises what THIS build would compute (#420)
                 ask["computed_by"] = records::ComputedBy();
                 ask["tracker"] = tracking::TrackerTraits<TrackerType>::kRecordName;
-                ask["endgame"] = endgame::AlgoTraits<EndgameType>::kRecordName;
+                ask["endgame"] = std::visit([](auto const& selected)
+                {
+                    return endgame::AlgoTraits<std::decay_t<decltype(selected)>>::kRecordName;
+                }, endgame_);
                 ask["target"] = RecordsTargetSystem().ContentDigest().Hex();
                 // the homotopy actually tracked: for seed-derived homotopies this is
                 // redundant with (target, seed) but harmless; for USER homotopies (the
@@ -4814,8 +4877,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             }
 
             /**
-            \brief Append the canonical encodings of the endgame's configs (its
-            AlgoTraits::NeededConfigs, in declaration order) to the settings text.
+            \brief Append the canonical encodings of the selected endgame's configs (its
+            AlgoTraits::NeededConfigs, in declaration order) to the settings text: the settings of
+            the endgame that runs, and not those of the others.
 
             \tparam EGConfTs The endgame's config types, from its NeededConfigs list.
             \param text The settings text being built.
@@ -4825,7 +4889,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                                               detail::TypeList<EGConfTs...>) const
             {
                 ((text << records::CanonicalEncoding(
-                    GetEndgame().template Get<EGConfTs>()) << "\n"), ...);
+                    this->template Get<EGConfTs>()) << "\n"), ...);
             }
 
             /**
@@ -5280,7 +5344,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             /// function objects used during the algorithm
             TrackerType tracker_;    ///< The path tracker.
-            EndgameType endgame_;    ///< The endgame.
+            EndgameSelectionT endgame_;    ///< The endgame ZeroDimConfig::endgame selects, with the solver's settings for it (PutTheSelectedEndgameInPlace).
             MidpathType midpath_;    ///< The midpath (path-crossing) checker.
 
 
@@ -5450,13 +5514,13 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
         reporting) is reused, not duplicated -- with an OwnedHomotopy base supplying the systems the
         engine references.
         */
-        template<typename TrackerType, typename EndgameType, typename SystemType>
+        template<typename TrackerType, typename SystemType>
         struct ZeroDimSolver :
             private zero_dim_detail::OwnedHomotopy<SystemType>,
-            public  HomotopySolver<TrackerType, EndgameType, SystemType>
+            public  HomotopySolver<TrackerType, SystemType>
         {
-            using OwnedT   = zero_dim_detail::OwnedHomotopy<SystemType>;            ///< The system-owning base.
-            using EngineT  = HomotopySolver<TrackerType, EndgameType, SystemType>;  ///< The continuation-engine base.
+            using OwnedT   = zero_dim_detail::OwnedHomotopy<SystemType>;  ///< The system-owning base.
+            using EngineT  = HomotopySolver<TrackerType, SystemType>;     ///< The continuation-engine base.
             using FactoryT = typename OwnedT::FactoryT;  ///< The start-system factory type.
 
             /**
@@ -5606,64 +5670,64 @@ namespace bertini {
 namespace algorithm {
 
 /// \brief The result of this solver's own type, which the writers read; throws if \p result is another kind.
-template<typename TrackerType, typename EndgameType, typename SystemType>
-inline ZeroDimResult<typename HomotopySolver<TrackerType,EndgameType,SystemType>::BaseComplexT> const&
+template<typename TrackerType, typename SystemType>
+inline ZeroDimResult<typename HomotopySolver<TrackerType,SystemType>::BaseComplexT> const&
 AsResultOfThisSolver(AnyZeroDimResult const& result)
 {
-    using ResultT = ZeroDimResult<typename HomotopySolver<TrackerType,EndgameType,SystemType>::BaseComplexT>;
+    using ResultT = ZeroDimResult<typename HomotopySolver<TrackerType,SystemType>::BaseComplexT>;
     auto const* typed = dynamic_cast<ResultT const*>(&result);
     if (!typed)
         throw InvalidArgument("this result is not of this solver's number type, so it cannot be written from this solver: write it with the solver that made it");
     return *typed;
 }
 
-template<typename TrackerType, typename EndgameType, typename SystemType>
+template<typename TrackerType, typename SystemType>
 inline void
-HomotopySolver<TrackerType,EndgameType,SystemType>::WriteMainData(std::ostream& out, AnyZeroDimResult const& result) const
+HomotopySolver<TrackerType,SystemType>::WriteMainData(std::ostream& out, AnyZeroDimResult const& result) const
 {
-    output::Classic<HomotopySolver>::MainData(out, *this, AsResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
+    output::Classic<HomotopySolver>::MainData(out, *this, AsResultOfThisSolver<TrackerType,SystemType>(result));
 }
 
-template<typename TrackerType, typename EndgameType, typename SystemType>
+template<typename TrackerType, typename SystemType>
 inline void
-HomotopySolver<TrackerType,EndgameType,SystemType>::WriteRawData(std::ostream& out, AnyZeroDimResult const& result) const
+HomotopySolver<TrackerType,SystemType>::WriteRawData(std::ostream& out, AnyZeroDimResult const& result) const
 {
-    output::Classic<HomotopySolver>::RawData(out, *this, AsResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
+    output::Classic<HomotopySolver>::RawData(out, *this, AsResultOfThisSolver<TrackerType,SystemType>(result));
 }
 
-template<typename TrackerType, typename EndgameType, typename SystemType>
+template<typename TrackerType, typename SystemType>
 inline void
-HomotopySolver<TrackerType,EndgameType,SystemType>::WriteFiniteSolutions(std::ostream& out, AnyZeroDimResult const& result) const
+HomotopySolver<TrackerType,SystemType>::WriteFiniteSolutions(std::ostream& out, AnyZeroDimResult const& result) const
 {
-    output::Classic<HomotopySolver>::FiniteSolutions(out, *this, AsResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
+    output::Classic<HomotopySolver>::FiniteSolutions(out, *this, AsResultOfThisSolver<TrackerType,SystemType>(result));
 }
 
-template<typename TrackerType, typename EndgameType, typename SystemType>
+template<typename TrackerType, typename SystemType>
 inline void
-HomotopySolver<TrackerType,EndgameType,SystemType>::WriteRealFiniteSolutions(std::ostream& out, AnyZeroDimResult const& result) const
+HomotopySolver<TrackerType,SystemType>::WriteRealFiniteSolutions(std::ostream& out, AnyZeroDimResult const& result) const
 {
-    output::Classic<HomotopySolver>::RealFiniteSolutions(out, *this, AsResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
+    output::Classic<HomotopySolver>::RealFiniteSolutions(out, *this, AsResultOfThisSolver<TrackerType,SystemType>(result));
 }
 
-template<typename TrackerType, typename EndgameType, typename SystemType>
+template<typename TrackerType, typename SystemType>
 inline void
-HomotopySolver<TrackerType,EndgameType,SystemType>::WriteNonsingularSolutions(std::ostream& out, AnyZeroDimResult const& result) const
+HomotopySolver<TrackerType,SystemType>::WriteNonsingularSolutions(std::ostream& out, AnyZeroDimResult const& result) const
 {
-    output::Classic<HomotopySolver>::NonsingularSolutions(out, *this, AsResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
+    output::Classic<HomotopySolver>::NonsingularSolutions(out, *this, AsResultOfThisSolver<TrackerType,SystemType>(result));
 }
 
-template<typename TrackerType, typename EndgameType, typename SystemType>
+template<typename TrackerType, typename SystemType>
 inline void
-HomotopySolver<TrackerType,EndgameType,SystemType>::WriteSingularSolutions(std::ostream& out, AnyZeroDimResult const& result) const
+HomotopySolver<TrackerType,SystemType>::WriteSingularSolutions(std::ostream& out, AnyZeroDimResult const& result) const
 {
-    output::Classic<HomotopySolver>::SingularSolutions(out, *this, AsResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
+    output::Classic<HomotopySolver>::SingularSolutions(out, *this, AsResultOfThisSolver<TrackerType,SystemType>(result));
 }
 
-template<typename TrackerType, typename EndgameType, typename SystemType>
+template<typename TrackerType, typename SystemType>
 inline void
-HomotopySolver<TrackerType,EndgameType,SystemType>::WriteRawSolutions(std::ostream& out, AnyZeroDimResult const& result) const
+HomotopySolver<TrackerType,SystemType>::WriteRawSolutions(std::ostream& out, AnyZeroDimResult const& result) const
 {
-    output::Classic<HomotopySolver>::RawSolutions(out, *this, AsResultOfThisSolver<TrackerType,EndgameType,SystemType>(result));
+    output::Classic<HomotopySolver>::RawSolutions(out, *this, AsResultOfThisSolver<TrackerType,SystemType>(result));
 }
 
 } // ns algorithm
@@ -5677,27 +5741,21 @@ HomotopySolver<TrackerType,EndgameType,SystemType>::WriteRawSolutions(std::ostre
 // over other types, or that must see the definition, includes that header.
 
 // Explicit instantiation declarations — suppress re-instantiation of the production solver types in
-// every including TU.  Six ZeroDimSolver combos (Tracker x Endgame) cover EVERY clone-owned start
-// system (the start system is held polymorphically), plus six HomotopySolver combos for user
-// homotopies.  Definitions in core/src/eti/zero_dim_eti.cpp + zero_dim_blackbox_eti.cpp; see ADR-0014.
-#include "bertini2/endgames.hpp"
+// every including TU.  One ZeroDimSolver per tracker covers every clone-owned start system (the
+// start system is held polymorphically) and every endgame (a setting, ZeroDimConfig::endgame),
+// plus one HomotopySolver per tracker for user homotopies.  Definitions in
+// core/src/eti/zero_dim_eti.cpp + zero_dim_blackbox_eti.cpp; see ADR-0014.
 #include "bertini2/system/start_systems.hpp"
 
 namespace bertini{ namespace algorithm{
 
-extern template struct ZeroDimSolver<tracking::DoublePrecisionTracker,   typename endgame::EndgameSelector<tracking::DoublePrecisionTracker>::PSEG,     System>;
-extern template struct ZeroDimSolver<tracking::DoublePrecisionTracker,   typename endgame::EndgameSelector<tracking::DoublePrecisionTracker>::Cauchy,   System>;
-extern template struct ZeroDimSolver<tracking::MultiplePrecisionTracker, typename endgame::EndgameSelector<tracking::MultiplePrecisionTracker>::PSEG,   System>;
-extern template struct ZeroDimSolver<tracking::MultiplePrecisionTracker, typename endgame::EndgameSelector<tracking::MultiplePrecisionTracker>::Cauchy, System>;
-extern template struct ZeroDimSolver<tracking::AMPTracker,               typename endgame::EndgameSelector<tracking::AMPTracker>::PSEG,                 System>;
-extern template struct ZeroDimSolver<tracking::AMPTracker,               typename endgame::EndgameSelector<tracking::AMPTracker>::Cauchy,               System>;
+extern template struct ZeroDimSolver<tracking::DoublePrecisionTracker,   System>;
+extern template struct ZeroDimSolver<tracking::MultiplePrecisionTracker, System>;
+extern template struct ZeroDimSolver<tracking::AMPTracker,               System>;
 
 // user homotopies: the engine over caller-owned systems.  definitions in zero_dim_blackbox_eti.cpp
-extern template struct HomotopySolver<tracking::DoublePrecisionTracker,   typename endgame::EndgameSelector<tracking::DoublePrecisionTracker>::PSEG,     System>;
-extern template struct HomotopySolver<tracking::DoublePrecisionTracker,   typename endgame::EndgameSelector<tracking::DoublePrecisionTracker>::Cauchy,   System>;
-extern template struct HomotopySolver<tracking::MultiplePrecisionTracker, typename endgame::EndgameSelector<tracking::MultiplePrecisionTracker>::PSEG,   System>;
-extern template struct HomotopySolver<tracking::MultiplePrecisionTracker, typename endgame::EndgameSelector<tracking::MultiplePrecisionTracker>::Cauchy, System>;
-extern template struct HomotopySolver<tracking::AMPTracker,               typename endgame::EndgameSelector<tracking::AMPTracker>::PSEG,                 System>;
-extern template struct HomotopySolver<tracking::AMPTracker,               typename endgame::EndgameSelector<tracking::AMPTracker>::Cauchy,               System>;
+extern template struct HomotopySolver<tracking::DoublePrecisionTracker,   System>;
+extern template struct HomotopySolver<tracking::MultiplePrecisionTracker, System>;
+extern template struct HomotopySolver<tracking::AMPTracker,               System>;
 
 }} // namespaces

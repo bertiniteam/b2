@@ -90,8 +90,8 @@ namespace bertini{
             // Observable base pointer to the concrete tracker (registered with bases<Observable>),
             // so python gets the full tracker API (.add_observer, .observers, ...).  In a serial
             // solve this is the solver's member tracker; in a threaded solve it is the thread-local
-            // clone -- so a meta-observer MUST attach its per-path sub-observer here, not to
-            // solver.get_tracker() (which runs nothing under threading).
+            // clone -- so a meta-observer attaches its per-path sub-observer here (the solver hands
+            // out no tracker).
             auto started_tracker = +[](const PathStarted<AZ>& e) -> bertini::Observable* {
                 return const_cast<bertini::Observable*>(e.Tracker()); };
             auto complete_tracker = +[](const PathComplete<AZ>& e) -> bertini::Observable* {

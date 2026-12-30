@@ -72,8 +72,8 @@ constexpr char ConfigEncodingVersion[] = "b2cfgenc/5";
 std::string CanonicalName(tracking::Predictor p);
 /// \brief The fixed canonical name of an algorithm (track-type) choice.
 std::string CanonicalName(algorithm::classic::AlgoChoice a);
-/// \brief The fixed canonical name of an endgame choice.
-std::string CanonicalName(algorithm::classic::EndgameChoice e);
+/// \brief The fixed canonical name of an endgame.
+std::string CanonicalName(algorithm::Endgame e);
 
 /// \brief Canonical encoding of stepping settings.
 std::string CanonicalEncoding(tracking::SteppingConfig const& c);
@@ -131,8 +131,6 @@ std::string CanonicalEncoding(algorithm::PostProcessingConfig const& c);
 std::string CanonicalEncoding(algorithm::ZeroDimConfig const& c);
 /// \brief Canonical encoding of the algorithm (track-type) selection.
 std::string CanonicalEncoding(algorithm::MetaConfig const& c);
-/// \brief Canonical encoding of the endgame selection.
-std::string CanonicalEncoding(algorithm::classic::EndgameChoiceConfig const& c);
 
 /**
 \brief The persistent digest of one configuration: SHA-256 over its versioned canonical

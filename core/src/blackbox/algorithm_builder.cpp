@@ -74,14 +74,8 @@ int AlgoBuilder::ClassicBuild(std::string const& config_str, std::string const& 
         default:                                      tracker_type = type::Tracker::Adaptive;       break;
     }
 
-    // Select endgame type from endgamenum (Bertini1 syntax):
-    //   1 -> PowerSeries (PSEG), 2 -> Cauchy (default)
-    using algorithm::classic::EndgameChoiceConfig;
-    using algorithm::classic::EndgameChoice;
-    auto eg_choice = std::get<EndgameChoiceConfig>(cfgs_d).endgame;
-    type::Endgame endgame_type = (eg_choice == EndgameChoice::PowerSeries)
-                                  ? type::Endgame::PowerSeries
-                                  : type::Endgame::Cauchy;
+    // The endgame (endgamenum in Bertini 1 syntax) is a setting of the solver, ZeroDimConfig::endgame,
+    // read with the rest of the file's settings by ApplyParsedConfigs below.
 
     // Infer the start system from the variable-group structure, the way classic
     // Bertini does: a single affine variable group -> total degree; multiple
@@ -89,7 +83,7 @@ int AlgoBuilder::ClassicBuild(std::string const& config_str, std::string const& 
     // (User-defined homotopies still need a dedicated input section.)
     type::Start start_type = InferStartType(sys);
 
-    ZeroDimRT rt{start_type, tracker_type, endgame_type};
+    ZeroDimRT rt{start_type, tracker_type};
 
     std::unique_ptr<algorithm::AnyZeroDim> zd_alg;
     try {

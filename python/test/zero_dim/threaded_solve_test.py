@@ -95,9 +95,9 @@ def test_lifecycle_observer_fires_under_threads():
     assert sorted(begins) == list(range(9))     # every index exactly once
 
 
-def test_event_tracker_is_attachable_and_distinct_under_threads():
-    """event.tracker() returns a concrete, attachable tracker; under threads it is NOT the
-    solver's member tracker (it's the thread-local clone)."""
+def test_event_tracker_is_attachable_under_threads():
+    """event.tracker() returns a concrete, attachable tracker (under threads it is a
+    thread-local clone; the solver hands out no tracker of its own to compare it with)."""
     from bertini._pybertini import nag_algorithms as nag
 
     solver = ZeroDimSolver(_two_cubics(), mptype='amp')
@@ -105,8 +105,6 @@ def test_event_tracker_is_attachable_and_distinct_under_threads():
     cfg.num_threads = 4
     solver.set_config(cfg)
 
-    member = solver.get_tracker()
-    saw_member = []
     have_observers_attr = []
 
     class Probe(nag.observers.CustomObserver):
@@ -114,14 +112,11 @@ def test_event_tracker_is_attachable_and_distinct_under_threads():
             if isinstance(e, nag.observers.PathStarted):
                 t = e.tracker()
                 have_observers_attr.append(hasattr(t, "add_observer") and hasattr(t, "observers"))
-                # identity by the underlying C++ object: boost.python compares by pointer
-                saw_member.append(t == member)
 
     solver.add_observer(Probe())
     solver.solve()
 
-    assert all(have_observers_attr)        # the concrete tracker API is present
-    assert not any(saw_member)             # never the member tracker -> a clone
+    assert have_observers_attr and all(have_observers_attr)   # the concrete tracker API is present
 
 
 def _threads_that_ran_paths(num_threads):

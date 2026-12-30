@@ -31,19 +31,19 @@ namespace bertini{
 template<typename T>
 using SolnCont = std::vector<T>;
 
+/**
+\brief Which endgame finishes each path, from the endgame boundary to the target time.
+
+A setting (ZeroDimConfig::endgame), not a type: one solver runs whichever is selected.  Bertini 1
+calls it EndgameNum, 1 for power series and 2 for Cauchy.
+*/
+enum class Endgame
+{
+    PowerSeries,   ///< The power-series endgame, Bertini 1's default (ADR-0058).
+    Cauchy         ///< The Cauchy endgame.
+};
+
 namespace classic{
-
-enum class EndgameChoice
-{
-    PowerSeries = 1,
-    Cauchy = 2
-};
-
-/// \brief Selects which endgame to use (classic input).
-struct EndgameChoiceConfig
-{
-    EndgameChoice endgame = EndgameChoice::PowerSeries;  ///< The chosen endgame.  Power series is Bertini 1's documented default (EndgameNum 1); see ADR-0058.
-};
 
 enum class AlgoChoice
 {
@@ -240,6 +240,8 @@ struct ZeroDimConfig
     /// this one is for a caller who thinks in terms of the whole call.  Not part of the identity, for
     /// the same reason.  Not applied to the MPI solve.
     double max_solve_wall_clock_duration = 0;
+
+    Endgame endgame = Endgame::PowerSeries;  ///< Which endgame finishes each path, from the endgame boundary on.  Power series is Bertini 1's default (ADR-0058).
 
     mpq_rational start_time{1};          ///< Homotopy start time (t=1).
     mpq_rational endgame_boundary{1, 10}; ///< Time at which tracking hands off to the endgame (t=1/10).

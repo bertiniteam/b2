@@ -58,47 +58,35 @@ void InjectParsedTuple(Target& target, std::tuple<Ts...> const& t) {
     (target.template Set<Ts>(std::get<Ts>(t)), ...);
 }
 
-template<typename TrackerType, typename EndgameType, typename SystemType>
+template<typename TrackerType, typename SystemType>
 void
-HomotopySolver<TrackerType,EndgameType,SystemType>
+HomotopySolver<TrackerType,SystemType>
     ::ApplyParsedConfigs(std::string const& config_str)
 {
     using namespace parsing::classic;
 
-    // 1. solver-owned configs (Tolerances, PostProcessing, ZeroDimConf, AutoRetrack)
+    // 1. Every setting the solver holds -- its own (Tolerances, PostProcessing, ZeroDimConf with
+    //    endgamenum, AutoRetrack), the tracker's (stepping, Newton, the predictor and truncation
+    //    threshold, the precision config) and every endgame's -- each Set on the solver, which
+    //    gives the tracker and the selected endgame theirs.  For adaptive precision the file's
+    //    precision config holds the bounds it states (coefficientbound, degreebound, epsilon, phi,
+    //    psi) and its other settings (ampsafetydigits1, ampsafetydigits2, ampmaxprec,
+    //    maxnumprecdecreases); a bound the file does not state is auto, worked out from the
+    //    homotopy when the solve starts (ADR-0116).
     using ZDConfs = typename Config::UsedConfigs;
     auto zd = ConfigParser<ZDConfs>::Parse(config_str);
+    // a fixed precision the file does not give (the parser's 0) leaves the solver's as it is
+    if constexpr (!tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
+        if (std::get<PrecisionConfig>(zd).precision == 0)
+            std::get<PrecisionConfig>(zd) = this->template Get<PrecisionConfig>();
     InjectParsedTuple(*this, zd);
 
-    // 2. Tracker — the classic file's own tracker settings, then the phase tolerance the solver
-    //    drives.  Setup() still takes stepping and Newton positionally.  The precision config is
-    //    the file's too: for adaptive precision, the bounds it states (coefficientbound,
-    //    degreebound, epsilon, phi, psi) and the rest of its settings (ampsafetydigits1,
-    //    ampsafetydigits2, ampmaxprec, maxnumprecdecreases).  A bound the file does not state is
-    //    auto, worked out from the homotopy when the solve starts (ADR-0116).
-    using TkConfs = detail::TypeList<
-        tracking::SteppingConfig,
-        tracking::NewtonConfig,
-        tracking::TrackerConfig,
-        PrecisionConfig>;
-    auto tk = ConfigParser<TkConfs>::Parse(config_str);
-    tracker_.template Set<tracking::TrackerConfig>(std::get<tracking::TrackerConfig>(tk));
-    tracker_.Setup(
-        std::get<tracking::TrackerConfig>(tk).predictor,
-        this->template Get<Tolerances>().newton_before_endgame,
-        std::get<tracking::SteppingConfig>(tk),
-        std::get<tracking::NewtonConfig>(tk));
-    tracker_.PrecisionSetup(std::get<PrecisionConfig>(tk));
-    endgame_.SetTracker(tracker_); // keep endgame's tracker ref consistent after reconfigure
+    // 2. The tracking tolerance the solver starts each path with; it drives it per phase.
+    auto tracker_config = this->template Get<tracking::TrackerConfig>();
+    tracker_config.tracking_tolerance = this->template Get<Tolerances>().newton_before_endgame;
+    this->template Set<tracking::TrackerConfig>(tracker_config);
 
-    // 3. Endgame-owned configs — endgame_ is the concrete EndgameType deriving from
-    //    Configured<its_configs>, so Set<T> is available directly.
-    //    AlgoTraits<EndgameType>::NeededConfigs is public (unlike EndgameType::Configs).
-    using EGConfs = typename endgame::AlgoTraits<EndgameType>::NeededConfigs;
-    auto eg = ConfigParser<EGConfs>::Parse(config_str);
-    InjectParsedTuple(endgame_, eg);
-
-    // 4. Midpath config
+    // 3. Midpath config
     SetMidpath(ConfigParser<MidPathConfig>::Parse(config_str));
 }
 

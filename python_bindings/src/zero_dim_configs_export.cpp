@@ -3,6 +3,8 @@
 // from the heavy class_<ZeroDimT> algorithm instantiations.
 
 #include "zero_dim_export.hpp"
+#include <algorithm>
+#include <cctype>
 #include <sstream>
 
 namespace bertini{
@@ -99,6 +101,31 @@ namespace bertini{
             // they read as real_mp and are set from an exact rational or a real_mp, as
             // SteppingConfig's step sizes are.
             class_<ZeroDimConfig>("ZeroDimConfig", init<>())
+            .add_property("endgame",
+                +[](ZeroDimConfig const& c) -> std::string
+                {
+                    switch (c.endgame)
+                    {
+                        case algorithm::Endgame::PowerSeries: return "powerseries";
+                        case algorithm::Endgame::Cauchy:      return "cauchy";
+                    }
+                    throw InternalError("ZeroDimConfig holds an endgame with no name");
+                },
+                +[](ZeroDimConfig& c, std::string const& which)
+                {
+                    // any case, so that the records' spelling (PowerSeries, Cauchy) reads back
+                    std::string lower(which);
+                    std::transform(lower.begin(), lower.end(), lower.begin(),
+                                   [](unsigned char ch){ return static_cast<char>(std::tolower(ch)); });
+                    if (lower == "powerseries")
+                        c.endgame = algorithm::Endgame::PowerSeries;
+                    else if (lower == "cauchy")
+                        c.endgame = algorithm::Endgame::Cauchy;
+                    else
+                        throw InvalidArgument("the endgame is 'powerseries' or 'cauchy', not '" + which + "'");
+                },
+                "Which endgame finishes each path, from the endgame boundary to the target time: "
+                "'powerseries' (the default, as in Bertini 1) or 'cauchy'.  Part of the run's identity.")
             .add_property("start_time",
                 +[](ZeroDimConfig const& c) -> real_mp { return real_mp(c.start_time); },
                 +[](ZeroDimConfig& c, object const& v) { c.start_time = ExactRationalFrom(v); },

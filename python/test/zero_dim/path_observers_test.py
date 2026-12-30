@@ -300,12 +300,10 @@ def test_observer_types_and_event_types_are_those_of_the_object_and_apart(monkey
         events.PathDataCollector
     assert 'SuccessfulStep' in dir(events) and 'SuccessfulStep' not in dir(observers)
 
-    # a tracker and an endgame have their own
-    tracker, endgame = solver.get_tracker(), solver.get_endgame()
-    assert tracker.observer_types.CustomObserver is observers.tracker.CustomObserver
-    assert endgame.observer_types.CustomObserver is observers.endgame.CustomObserver
-    assert tracker.event_types.SuccessfulStep is events.SuccessfulStep
-    assert 'SampleSequenceCollector' not in dir(tracker.observer_types)
+    # the tracker's and the endgame's own are the solver's observers.tracker and observers.endgame
+    assert 'SampleSequenceCollector' not in dir(observers.tracker)
+    assert 'SampleSequenceCollector' in dir(observers.endgame)
+    assert events.tracker.SuccessfulStep is events.SuccessfulStep
 
     # and they follow the solver's kind
     pb.random.set_random_seed(7)

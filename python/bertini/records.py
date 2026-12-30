@@ -1604,24 +1604,22 @@ def _apply_recorded_settings(solver, configs):
     """Give ``solver`` the settings of a ``configs/`` definition (its ``configs`` object)."""
     from bertini.tracking import Predictor
 
-    tracker = solver.get_tracker()
-    holders = {cls.__name__: (holder, cls)
-               for holder in (solver.get_endgame(), tracker, solver)
-               for cls in holder.config_types() if cls is not None}
+    # the solver holds every setting, its tracker's and its endgames' included
+    classes = {cls.__name__: cls for cls in solver.config_types() if cls is not None}
     for name, fields in configs.items():
         if name == 'Predictor':
-            tracker.predictor(getattr(Predictor, fields['choice']))
+            solver.set_config(solver.get_config('tracker').update(predictor=getattr(Predictor, fields['choice'])))
             continue
         if name == 'PathTruncation':
-            tracker.set_config(tracker.get_config('tracker').update(**fields))
+            solver.set_config(solver.get_config('tracker').update(**fields))
             continue
-        holder, cls = holders[_CONFIG_CLASSES.get(name, name + 'Config')]
-        config = holder.get_config(cls)
+        cls = classes[_CONFIG_CLASSES.get(name, name + 'Config')]
+        config = solver.get_config(cls)
         values = {_CONFIG_FIELDS.get(field, field): value for field, value in fields.items()}
         for field, value in values.items():
             if isinstance(getattr(config, field), bool):
                 values[field] = bool(value)          # recorded as 0 or 1
-        holder.set_config(config.update(**values))   # exact values are strings, and stay exact
+        solver.set_config(config.update(**values))   # exact values are strings, and stay exact
 
 
 def _solver_for_run(run, directory):
@@ -1648,7 +1646,8 @@ def _solver_for_run(run, directory):
     homotopy = _load_system(writer, ask['homotopy'])
     target = _load_system(writer, header['tracked_target'])
     start = load_start_points(writer, header['start_points'], target)
-    solver_class = getattr(_native, _nag._HOMOTOPY_SOLVER_CLASSES[(ask['tracker'], ask['endgame'])])
+    # the endgame is a setting, which the recorded settings below give the solver
+    solver_class = getattr(_native, _nag._HOMOTOPY_SOLVER_CLASSES[ask['tracker']])
     native_solver = solver_class(homotopy, target)
     native_solver._start_system_of_the_record = start
     solver = _nag._HomotopySolverHolder(native_solver, homotopy, target, start)

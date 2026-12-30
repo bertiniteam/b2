@@ -82,8 +82,8 @@ def test_no_event_of_a_solve_is_nameless(mptype, endgame):
         assert not nameless, '{} events reached Python as a bare AnyEvent: {}'.format(kind, nameless)
 
         # and each can be told by the name event_types gives for this solver's kind
-        named = set(vars(type(solver.get_tracker() if kind == 'tracker' else solver.get_endgame())
-                         )['_observers_module'].__dict__.values())
+        event_types = getattr(solver.event_types, kind)
+        named = {getattr(event_types, name) for name in dir(event_types) if not name.startswith('_')}
         for cls in heard[kind]:
             assert any(issubclass(cls, known) for known in named if isinstance(known, type) and known is not AnyEvent), cls
 

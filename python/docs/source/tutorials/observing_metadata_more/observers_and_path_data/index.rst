@@ -573,19 +573,16 @@ track to the endgame boundary, the endgame starting, each of its tracks, and how
 An ``EventLog`` is written in Python and hears *every* event, so keep it to the paths you are
 looking at.
 
-What a solve refuses
---------------------
+Where observers go
+------------------
 
-.. warning::
+.. note::
 
-   Do **not** attach an observer to ``solver.get_tracker()`` or ``solver.get_endgame()`` and then
-   solve.  ``solve()`` refuses, with :class:`bertini.InvalidOperation`.
-
-   Only a serial solve runs its paths on the solver's own tracker and endgame; a threaded or MPI
-   solve runs each path on a copy, and a copy carries no observers.  Such an observer would hear a
-   solve on one thread and nothing on four -- and the number of threads is read when the solve
-   starts, so the same script would work on one machine and silently collect nothing on another.
-   So it is refused in every case, serial included.  Use ``observe_paths``.
+   A solver hands out neither its tracker nor its endgame, so there is nothing of the solver's to
+   attach an observer to except through ``observe_paths``: observers go on each path, and that
+   is the same in a serial, a threaded and an MPI solve.  The solver keeps every setting that its
+   tracker and endgame run with (``solver.get_config('stepping')``, ``solver.update(...)``), so
+   there is no reason to reach for them.
 
    A tracker or an endgame that you run *yourself* -- ``tracker.track_path(...)``,
    ``endgame.run(...)`` -- hears its observers as always.  That is what the first half of this

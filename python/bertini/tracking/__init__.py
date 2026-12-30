@@ -280,10 +280,8 @@ def _make_path_observers(obs_mod):
                 t, z = path.times(), path.points()
                 ...
 
-        A solve refuses observers attached to its own tracker (``solver.get_tracker()``), because
-        only a serial solve runs its paths on that tracker.  In a solve, ask for one on each path,
-        and it collects the tracks of that path -- the track to the endgame boundary, then the
-        endgame's::
+        A solver hands out no tracker.  In a solve, ask for one on each path, and it collects the
+        tracks of that path -- the track to the endgame boundary, then the endgame's::
 
             solver.observe_paths(solver.observer_types.PathCollectionObserver, name='tracks')
             result = solver.solve()

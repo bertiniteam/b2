@@ -83,9 +83,7 @@ def _solve(resolve_attempts, predictor=pb.Predictor.Euler, step=COARSE_STEP, tol
     if directory is not None:
         solver.record_to(directory)
 
-    solver.get_tracker().predictor(predictor)
-    solver.get_tracker().get_stepping().update(initial_step_size=step, max_step_size=step)
-    solver.get_tracker().reinitialize_initial_step_size(True)
+    solver.update(predictor=predictor, initial_step_size=step, max_step_size=step)
 
     tol_cfg = solver.get_config(pb.nag_algorithm.TolerancesConfig)
     tol_cfg.newton_before_endgame = tol

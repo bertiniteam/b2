@@ -54,7 +54,7 @@ def solve(seed, resolve_attempts, tol=1e-4):
     solver = pb.ZeroDimSolver(cyclic_system(CYCLIC_N), endgame='cauchy', mptype='double', startsystem='binomial')
 
     # The deliberate culprit: a first-order predictor.
-    solver.get_tracker().predictor(pb.Predictor.Euler)
+    solver.update(predictor=pb.Predictor.Euler)
 
     tols = solver.get_config(pb.nag_algorithm.TolerancesConfig)
     tols.newton_before_endgame = tol

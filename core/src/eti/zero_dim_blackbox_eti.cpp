@@ -24,9 +24,9 @@
 
 Explicit instantiation definitions for the User-homotopy ZeroDim combos, which
 use the RefToGiven policy (the user owns the systems).  The clone-owned starts
-(TotalDegreeLinearProduct, MHomogeneous, TotalDegreeBinomial, ...) are ALL covered by the six default
-CloneGiven combos in zero_dim_eti.cpp now that ZeroDim is not templated on the
-start-system type.  Pairs with the extern block at the bottom of
+(TotalDegreeLinearProduct, MHomogeneous, TotalDegreeBinomial, ...) are ALL covered by the three
+ZeroDimSolver instantiations in zero_dim_eti.cpp, one per tracker, since neither the start system
+nor the endgame is a template argument.  Pairs with the extern block at the bottom of
 bertini2/nag_algorithms/zero_dim_solve.hpp.  See ADR-0014.
 */
 
@@ -41,11 +41,8 @@ using DPT  = tracking::DoublePrecisionTracker;
 using MPT  = tracking::MultiplePrecisionTracker;
 using AMPT = tracking::AMPTracker;
 
-template struct HomotopySolver<DPT,  typename endgame::EndgameSelector<DPT>::PSEG,    System>;
-template struct HomotopySolver<DPT,  typename endgame::EndgameSelector<DPT>::Cauchy,  System>;
-template struct HomotopySolver<MPT,  typename endgame::EndgameSelector<MPT>::PSEG,    System>;
-template struct HomotopySolver<MPT,  typename endgame::EndgameSelector<MPT>::Cauchy,  System>;
-template struct HomotopySolver<AMPT, typename endgame::EndgameSelector<AMPT>::PSEG,   System>;
-template struct HomotopySolver<AMPT, typename endgame::EndgameSelector<AMPT>::Cauchy, System>;
+template struct HomotopySolver<DPT,  System>;
+template struct HomotopySolver<MPT,  System>;
+template struct HomotopySolver<AMPT, System>;
 
 }} // namespaces

@@ -54,6 +54,7 @@ homotopy identical, so recalled and computed results are directly comparable.
 
 #include "test/utility/encoding_registry.hpp"
 #include "test/utility/scratch_dir.hpp"
+#include "test/utility/select_endgame.hpp"
 
 // This file's helpers and tests, in a namespace of their own so that test files can share a
 // translation unit (unity batches, ADR-0106).
@@ -62,7 +63,8 @@ namespace zero_dim_records_tests {
 using namespace bertini;
 using Variable = node::Variable;
 using TrackerT = tracking::DoublePrecisionTracker;
-using ZD = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, System>;
+
+using ZD = algorithm::ZeroDimSolver<TrackerT, System>;
 namespace fs = std::filesystem;
 
 
@@ -96,6 +98,7 @@ BOOST_AUTO_TEST_CASE(recording_solve_then_full_recall)
     SetGlobalSeed(42);
     auto sys_a = TwoQuadrics();
     ZD a(sys_a);
+    testing::SelectTheEndgame(a, algorithm::Endgame::Cauchy);
     a.DefaultSetup();
     a.RecordTo(std::make_shared<records::OutputDirectory>(dir));
     auto const fresh_result = a.Solve();
@@ -185,6 +188,7 @@ BOOST_AUTO_TEST_CASE(recording_solve_then_full_recall)
     SetGlobalSeed(42);
     auto sys_b = TwoQuadrics();
     ZD b(sys_b);
+    testing::SelectTheEndgame(b, algorithm::Endgame::Cauchy);
     b.DefaultSetup();
     b.RecordTo(std::make_shared<records::OutputDirectory>(dir));
     auto const recalled_result = b.Solve();
@@ -222,6 +226,7 @@ BOOST_AUTO_TEST_CASE(recall_false_forces_a_fresh_retrack)
     SetGlobalSeed(42);
     auto sys_a = TwoQuadrics();
     ZD a(sys_a);
+    testing::SelectTheEndgame(a, algorithm::Endgame::Cauchy);
     a.DefaultSetup();
     a.RecordTo(std::make_shared<records::OutputDirectory>(dir));
     auto const fresh_result = a.Solve();
@@ -231,6 +236,7 @@ BOOST_AUTO_TEST_CASE(recall_false_forces_a_fresh_retrack)
     SetGlobalSeed(42);
     auto sys_b = TwoQuadrics();
     ZD b(sys_b);
+    testing::SelectTheEndgame(b, algorithm::Endgame::Cauchy);
     b.DefaultSetup();
     b.RecordTo(std::make_shared<records::OutputDirectory>(dir));
     auto const recalled_result = b.Solve();
@@ -240,6 +246,7 @@ BOOST_AUTO_TEST_CASE(recall_false_forces_a_fresh_retrack)
     SetGlobalSeed(42);
     auto sys_c = TwoQuadrics();
     ZD c(sys_c);
+    testing::SelectTheEndgame(c, algorithm::Endgame::Cauchy);
     c.DefaultSetup();
     auto cfg = c.Get<algorithm::RecordsConfig>();
     cfg.recall = algorithm::RecallPolicy::Nothing;
@@ -258,6 +265,7 @@ BOOST_AUTO_TEST_CASE(partial_directory_resumes_computing_only_the_missing)
     SetGlobalSeed(42);
     auto sys_full = TwoQuadrics();
     ZD full(sys_full);
+    testing::SelectTheEndgame(full, algorithm::Endgame::Cauchy);
     full.DefaultSetup();
     full.RecordTo(std::make_shared<records::OutputDirectory>(full_dir));
     auto const uninterrupted_result = full.Solve();
@@ -297,6 +305,7 @@ BOOST_AUTO_TEST_CASE(partial_directory_resumes_computing_only_the_missing)
     SetGlobalSeed(42);
     auto sys_resumed = TwoQuadrics();
     ZD resumed(sys_resumed);
+    testing::SelectTheEndgame(resumed, algorithm::Endgame::Cauchy);
     resumed.DefaultSetup();
     resumed.RecordTo(std::make_shared<records::OutputDirectory>(partial_dir));
     auto const resumed_result = resumed.Solve();
@@ -325,6 +334,7 @@ BOOST_AUTO_TEST_CASE(partial_directory_resumes_computing_only_the_missing)
     SetGlobalSeed(42);
     auto sys_again = TwoQuadrics();
     ZD again(sys_again);
+    testing::SelectTheEndgame(again, algorithm::Endgame::Cauchy);
     again.DefaultSetup();
     again.RecordTo(std::make_shared<records::OutputDirectory>(partial_dir));
     auto const fully_recalled_result = again.Solve();
@@ -340,6 +350,7 @@ BOOST_AUTO_TEST_CASE(a_path_that_was_not_selected_is_not_recorded_and_is_tracked
     SetGlobalSeed(42);
     auto sys_restricted = TwoQuadrics();
     ZD restricted(sys_restricted);
+    testing::SelectTheEndgame(restricted, algorithm::Endgame::Cauchy);
     restricted.DefaultSetup();
     restricted.RecordTo(std::make_shared<records::OutputDirectory>(dir));
     restricted.SetPathsToTrack({1});
@@ -356,6 +367,7 @@ BOOST_AUTO_TEST_CASE(a_path_that_was_not_selected_is_not_recorded_and_is_tracked
     SetGlobalSeed(42);
     auto sys_full = TwoQuadrics();
     ZD full(sys_full);
+    testing::SelectTheEndgame(full, algorithm::Endgame::Cauchy);
     full.DefaultSetup();
     full.RecordTo(std::make_shared<records::OutputDirectory>(dir));
     auto const full_result = full.Solve();
@@ -394,6 +406,7 @@ BOOST_AUTO_TEST_CASE(a_solve_that_recalls_paths_announces_how_many_before_it_tra
     SetGlobalSeed(42);
     auto sys_restricted = TwoQuadrics();
     ZD restricted(sys_restricted);
+    testing::SelectTheEndgame(restricted, algorithm::Endgame::Cauchy);
     restricted.DefaultSetup();
     restricted.RecordTo(std::make_shared<records::OutputDirectory>(dir));
     restricted.SetPathsToTrack({1});                  // records one path of the four
@@ -406,6 +419,7 @@ BOOST_AUTO_TEST_CASE(a_solve_that_recalls_paths_announces_how_many_before_it_tra
     SetGlobalSeed(42);
     auto sys_full = TwoQuadrics();
     ZD full(sys_full);
+    testing::SelectTheEndgame(full, algorithm::Endgame::Cauchy);
     full.DefaultSetup();
     full.RecordTo(std::make_shared<records::OutputDirectory>(dir));
     RecallAndCompletionListener partly_recalled;
@@ -424,6 +438,7 @@ BOOST_AUTO_TEST_CASE(different_seed_is_a_different_ask)
     SetGlobalSeed(42);
     auto sys_a = TwoQuadrics();
     ZD a(sys_a);
+    testing::SelectTheEndgame(a, algorithm::Endgame::Cauchy);
     a.DefaultSetup();
     a.RecordTo(std::make_shared<records::OutputDirectory>(dir));
     a.Solve();
@@ -431,6 +446,7 @@ BOOST_AUTO_TEST_CASE(different_seed_is_a_different_ask)
     SetGlobalSeed(43);   // different homotopy instance: nothing to recall
     auto sys_b = TwoQuadrics();
     ZD b(sys_b);
+    testing::SelectTheEndgame(b, algorithm::Endgame::Cauchy);
     b.DefaultSetup();
     b.RecordTo(std::make_shared<records::OutputDirectory>(dir));
     auto const result = b.Solve();
@@ -482,6 +498,7 @@ BOOST_AUTO_TEST_CASE(at_infinity_paths_are_success_or_diverged_never_failed)
     sys.AddVariableGroup(VariableGroup{x, y});
 
     ZD zd(sys);
+    testing::SelectTheEndgame(zd, algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     zd.RecordTo(std::make_shared<records::OutputDirectory>(dir));
     auto const fresh_result = zd.Solve();
@@ -514,6 +531,7 @@ BOOST_AUTO_TEST_CASE(at_infinity_paths_are_success_or_diverged_never_failed)
     sys_again.AddFunction(pow(x2, 2) - 1);
     sys_again.AddVariableGroup(VariableGroup{x2, y2});
     ZD again(sys_again);
+    testing::SelectTheEndgame(again, algorithm::Endgame::Cauchy);
     again.DefaultSetup();
     again.RecordTo(std::make_shared<records::OutputDirectory>(dir));
     auto const recalled_result = again.Solve();
@@ -532,14 +550,15 @@ BOOST_AUTO_TEST_CASE(an_abandoned_path_is_recorded_with_where_it_got_to_and_reca
     SetGlobalSeed(42);
     auto sys_a = TwoQuadrics();
     ZD a(sys_a);
+    testing::SelectTheEndgame(a, algorithm::Endgame::Cauchy);
     a.DefaultSetup();
-    auto stepping = a.GetTracker().template Get<tracking::SteppingConfig>();
+    auto stepping = a.template Get<tracking::SteppingConfig>();
     stepping.max_num_steps = 3;                 // every path runs out of steps long before the boundary
-    a.GetTracker().template Set<tracking::SteppingConfig>(stepping);
+    a.template Set<tracking::SteppingConfig>(stepping);
     a.RecordTo(std::make_shared<records::OutputDirectory>(dir));
     auto const fresh_result = a.Solve();
 
-    auto const num_vars = static_cast<std::size_t>(a.GetTracker().GetSystem().NumVariables());
+    auto const num_vars = static_cast<std::size_t>(a.Homotopy().NumVariables());
     unsigned paths = 0;
     for (auto const& rec : a.Records()->ResultsOf(fresh_result.RunId()))
     {
@@ -557,8 +576,9 @@ BOOST_AUTO_TEST_CASE(an_abandoned_path_is_recorded_with_where_it_got_to_and_reca
     SetGlobalSeed(42);
     auto sys_b = TwoQuadrics();
     ZD b(sys_b);
+    testing::SelectTheEndgame(b, algorithm::Endgame::Cauchy);
     b.DefaultSetup();
-    b.GetTracker().template Set<tracking::SteppingConfig>(stepping);
+    b.template Set<tracking::SteppingConfig>(stepping);
     b.RecordTo(std::make_shared<records::OutputDirectory>(dir));
     auto const recalled_result = b.Solve();
     BOOST_CHECK_EQUAL(recalled_result.NumPathsRecalled(), 4u);
@@ -596,6 +616,7 @@ BOOST_AUTO_TEST_CASE(recall_policy_decides_whether_an_abandonment_stands_in_for_
         SetGlobalSeed(42);
         auto sys = TwoQuadrics();
         auto zd = std::make_unique<ZD>(sys);
+        testing::SelectTheEndgame(*zd, algorithm::Endgame::Cauchy);
         zd->DefaultSetup();
         auto cfg = zd->Get<algorithm::ZeroDimConfig>();
         cfg.max_path_wall_clock_duration = limit;
@@ -670,6 +691,7 @@ BOOST_AUTO_TEST_CASE(the_settings_text_lists_every_config_the_solve_reads)
     SetGlobalSeed(42);
     auto sys = TwoQuadrics();
     ZD zd(sys);
+    testing::SelectTheEndgame(zd, algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
 
     // the leading token of each line: the version, then one per config
@@ -741,12 +763,12 @@ BOOST_AUTO_TEST_CASE(the_settings_text_lists_every_config_the_solve_reads)
 // How a few solves went, in numbers that do not depend on how any one of them is rounded: per path,
 // the steps taken and rejected, the cycle number, and the outcome.  Fixed multiple precision,
 // because MPFR rounds alike on every platform and hardware double arithmetic does not.
-template <template <typename> class EndgameOf>
-void DescribeBehavior(std::ostream& out, std::string const& name, System const& sys)
+void DescribeBehavior(std::ostream& out, std::string const& name, System const& sys, algorithm::Endgame which_endgame)
 {
     using MP = tracking::MultiplePrecisionTracker;
     SetGlobalSeed(42);
-    algorithm::ZeroDimSolver<MP, EndgameOf<MP>, System> zd(sys);
+    algorithm::ZeroDimSolver<MP, System> zd(sys);
+    testing::SelectTheEndgame(zd, which_endgame);
     zd.DefaultSetup();
     auto const result = zd.Solve();
     out << name;
@@ -756,9 +778,6 @@ void DescribeBehavior(std::ostream& out, std::string const& name, System const& 
             << records::CanonicalName(m.endgame_success_code);
     out << '\n';
 }
-
-template <typename T> using CauchyOf = typename endgame::EndgameSelector<T>::Cauchy;
-template <typename T> using PowerSeriesOf = typename endgame::EndgameSelector<T>::PSEG;
 
 
 // #420: recall promises what this build would compute, so a change in what it computes must be a
@@ -776,10 +795,10 @@ BOOST_AUTO_TEST_CASE(the_behavior_number_moves_with_the_behavior)
 
     std::ostringstream actual;
     actual << "behavior " << records::BehaviorNumber << '\n';
-    DescribeBehavior<CauchyOf>(actual, "regular, cauchy", TwoQuadrics());
-    DescribeBehavior<PowerSeriesOf>(actual, "regular, power series", TwoQuadrics());
-    DescribeBehavior<CauchyOf>(actual, "singular, cauchy", singular);
-    DescribeBehavior<PowerSeriesOf>(actual, "singular, power series", singular);
+    DescribeBehavior(actual, "regular, cauchy", TwoQuadrics(), algorithm::Endgame::Cauchy);
+    DescribeBehavior(actual, "regular, power series", TwoQuadrics(), algorithm::Endgame::PowerSeries);
+    DescribeBehavior(actual, "singular, cauchy", singular, algorithm::Endgame::Cauchy);
+    DescribeBehavior(actual, "singular, power series", singular, algorithm::Endgame::PowerSeries);
     DefaultPrecision(precision_before);
 
     auto const path = std::filesystem::path(__FILE__).parent_path() / "data" / "behavior.txt";
@@ -797,6 +816,7 @@ BOOST_AUTO_TEST_CASE(what_computed_an_answer_is_part_of_the_ask)
     SetGlobalSeed(42);
     auto sys = TwoQuadrics();
     ZD zd(sys);
+    testing::SelectTheEndgame(zd, algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     BOOST_CHECK_EQUAL(std::string(zd.RecordsAsk().at("computed_by").as_string()),
                       records::ReleaseLine() + "/" + std::to_string(records::BehaviorNumber));
@@ -807,11 +827,15 @@ BOOST_AUTO_TEST_CASE(the_path_truncation_threshold_is_part_of_the_ask)
     SetGlobalSeed(42);
     auto sys = TwoQuadrics();
     ZD zd(sys);
+    testing::SelectTheEndgame(zd, algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     auto const before = zd.SettingsDigestHex();
-    zd.GetTracker().SetInfiniteTruncationTolerance(123.0);
+    auto tracker_config = zd.Get<tracking::TrackerConfig>();
+    tracker_config.path_truncation_threshold = 123.0;
+    zd.Set(tracker_config);
     BOOST_CHECK(zd.SettingsDigestHex() != before);
-    zd.GetTracker().SetInfiniteTruncationTolerance(1e5);
+    tracker_config.path_truncation_threshold = 1e5;
+    zd.Set(tracker_config);
     BOOST_CHECK_EQUAL(zd.SettingsDigestHex(), before);
     zd.Solve();                        // solving is not a change of settings
     BOOST_CHECK_EQUAL(zd.SettingsDigestHex(), before);
@@ -829,6 +853,7 @@ BOOST_AUTO_TEST_CASE(ambient_records_attach_from_the_environment)
     SetGlobalSeed(7);
     auto sys = TwoQuadrics();
     ZD zd(sys);
+    testing::SelectTheEndgame(zd, algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     auto const result = zd.Solve();   // no RecordTo: the environment supplies the directory
 
@@ -868,12 +893,14 @@ BOOST_AUTO_TEST_CASE(a_solve_leaves_the_session_as_it_found_it)
     SetGlobalSeed(11);
     auto sys_a = TwoQuadrics();
     ZD a(sys_a);
+    testing::SelectTheEndgame(a, algorithm::Endgame::Cauchy);
     a.DefaultSetup();
     auto const draw_without_solving = RandomRat();
 
     SetGlobalSeed(11);
     auto sys_b = TwoQuadrics();
     ZD b(sys_b);
+    testing::SelectTheEndgame(b, algorithm::Endgame::Cauchy);
     b.DefaultSetup();
     b.RecordTo(std::make_shared<records::OutputDirectory>(dir));
     auto const precision_before = DefaultPrecision();
@@ -885,6 +912,7 @@ BOOST_AUTO_TEST_CASE(a_solve_leaves_the_session_as_it_found_it)
     SetGlobalSeed(11);
     auto sys_c = TwoQuadrics();
     ZD c(sys_c);
+    testing::SelectTheEndgame(c, algorithm::Endgame::Cauchy);
     c.DefaultSetup();
     c.RecordTo(std::make_shared<records::OutputDirectory>(dir));
     auto const result = c.Solve();
@@ -923,6 +951,7 @@ BOOST_AUTO_TEST_CASE(bare_solvers_record_nothing_when_env_unset)
         SetGlobalSeed(11);
         auto sys = TwoQuadrics();
         ZD zd(sys);
+        testing::SelectTheEndgame(zd, algorithm::Endgame::Cauchy);
         zd.DefaultSetup();
         auto const result = zd.Solve();
 
@@ -948,6 +977,7 @@ BOOST_AUTO_TEST_CASE(a_new_solve_does_not_read_the_history_or_build_the_index)
         SetGlobalSeed(seed);
         auto sys = TwoQuadrics();
         ZD zd(sys);
+        testing::SelectTheEndgame(zd, algorithm::Endgame::Cauchy);
         zd.DefaultSetup();
         zd.RecordTo(records::OutputDirectory::Shared(dir));
         auto const result = zd.Solve();
@@ -970,6 +1000,7 @@ BOOST_AUTO_TEST_CASE(a_run_killed_before_its_header_gets_one_on_rerun)
         SetGlobalSeed(5);
         auto sys = TwoQuadrics();
         ZD zd(sys);
+        testing::SelectTheEndgame(zd, algorithm::Endgame::Cauchy);
         zd.DefaultSetup();
         zd.RecordTo(std::make_shared<records::OutputDirectory>(dir));
         auto const result = zd.Solve();
@@ -1015,6 +1046,7 @@ BOOST_AUTO_TEST_CASE(randomized_system_records_and_recalls)
     SetGlobalSeed(42);
     auto squared_a = build().Randomize();
     ZD a(squared_a);
+    testing::SelectTheEndgame(a, algorithm::Endgame::Cauchy);
     a.DefaultSetup();
     a.RecordTo(records::OutputDirectory::Shared(dir));
     auto const fresh_result = a.Solve();
@@ -1038,6 +1070,7 @@ BOOST_AUTO_TEST_CASE(randomized_system_records_and_recalls)
     SetGlobalSeed(42);
     auto squared_b = build().Randomize();
     ZD b(squared_b);
+    testing::SelectTheEndgame(b, algorithm::Endgame::Cauchy);
     b.DefaultSetup();
     b.RecordTo(records::OutputDirectory::Shared(dir));
     auto const recalled_result = b.Solve();
@@ -1048,6 +1081,7 @@ BOOST_AUTO_TEST_CASE(randomized_system_records_and_recalls)
     SetGlobalSeed(43);
     auto squared_c = build().Randomize();
     ZD c(squared_c);
+    testing::SelectTheEndgame(c, algorithm::Endgame::Cauchy);
     c.DefaultSetup();
     c.RecordTo(records::OutputDirectory::Shared(dir));
     auto const other_seed_result = c.Solve();
@@ -1080,6 +1114,7 @@ BOOST_AUTO_TEST_CASE(sliced_system_records_and_recalls)
     SetGlobalSeed(42);
     auto sliced_a = build();
     ZD a(sliced_a);
+    testing::SelectTheEndgame(a, algorithm::Endgame::Cauchy);
     a.DefaultSetup();
     a.RecordTo(records::OutputDirectory::Shared(dir));
     auto const fresh_result = a.Solve();
@@ -1101,6 +1136,7 @@ BOOST_AUTO_TEST_CASE(sliced_system_records_and_recalls)
     SetGlobalSeed(42);
     auto sliced_b = build();
     ZD b(sliced_b);
+    testing::SelectTheEndgame(b, algorithm::Endgame::Cauchy);
     b.DefaultSetup();
     b.RecordTo(records::OutputDirectory::Shared(dir));
     auto const recalled_result = b.Solve();
@@ -1117,6 +1153,7 @@ BOOST_AUTO_TEST_CASE(archived_system_and_homotopy_reload_by_digest)
     SetGlobalSeed(7);
     auto sys = TwoQuadrics();
     ZD zd(sys);
+    testing::SelectTheEndgame(zd, algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     zd.RecordTo(std::make_shared<records::OutputDirectory>(dir));
     zd.Solve();
@@ -1274,6 +1311,7 @@ BOOST_AUTO_TEST_CASE(a_solves_metadata_reads_back_equal_in_every_field)
     SetGlobalSeed(42);
     auto sys = TwoQuadrics();
     ZD solver(sys);
+    testing::SelectTheEndgame(solver, algorithm::Endgame::Cauchy);
     solver.DefaultSetup();
     auto const result = solver.Solve();
 

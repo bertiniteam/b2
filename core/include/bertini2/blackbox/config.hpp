@@ -38,8 +38,6 @@ namespace type{
 enum class Start{ TotalDegreeLinearProduct, TotalDegreeBinomial, MHom};
 /// \brief Which path tracker the zero-dim solve should use.
 enum class Tracker{ FixedDouble, FixedMultiple, Adaptive};
-/// \brief Which endgame the zero-dim solve should use.
-enum class Endgame{ PowerSeries, Cauchy};
 }
 
 // NOTE: the old StorageSelector<StartSystem> (clone-vs-ref per start-system type) is

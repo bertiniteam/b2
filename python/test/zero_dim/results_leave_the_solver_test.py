@@ -216,7 +216,7 @@ def test_a_solver_says_what_it_is_and_nothing_about_solutions():
     solver.solve(show_progress=False)
     assert repr(solver) == before
     assert 'solution' not in before and 'solved' not in before
-    assert 'ZeroDimSolver' in before and 'double' in before and 'power-series' in before
+    assert 'ZeroDimSolver' in before and 'double' in before and 'powerseries' in before
 
 
 def test_paths_a_solve_was_told_not_to_track_are_not_selected_rather_than_never_started():

@@ -169,7 +169,8 @@ namespace tracking{
         the start points, and the working precision all sit at this one value.  A tracker keeps this
         field in sync with its actual precision, so reading it tells you the precision in effect; set it
         to choose a different fixed precision (the algorithm then lifts the system and start points to
-        match).  The sentinel 0 means "unset -- use the tracker's natural precision".
+        match).  A solver's always holds the precision in effect, and refuses 0.  A default-constructed
+        config holds 0, which a bare tracker's PrecisionSetup takes as "leave the precision as it is".
         */
         unsigned precision = 0;
 

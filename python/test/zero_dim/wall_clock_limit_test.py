@@ -51,7 +51,6 @@ def test_a_budget_no_path_can_meet_abandons_every_path_with_its_stamp():
         assert len(m.latest_path_point) > 0
         assert m.wall_clock_limit_seconds == 1e-9
     assert not result.was_stopped_early            # ran out of patience, not interrupted
-    assert not solver.get_tracker().has_max_wall_clock_time()   # the deadline was the path's, not left behind
 
 
 def test_a_generous_budget_changes_nothing():
@@ -80,7 +79,7 @@ def test_a_whole_solve_budget_reads_as_an_interrupt():
 
 
 def test_a_bare_tracker_carries_a_deadline():
-    tracker = ZeroDimSolver(_two_quadrics()).get_tracker()
+    tracker = pb.tracking.AMPTracker(_two_quadrics())
     assert not tracker.has_max_wall_clock_time()
     tracker.set_max_wall_clock_duration(3600)
     assert tracker.has_max_wall_clock_time()

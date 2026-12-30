@@ -28,6 +28,8 @@
 
 #pragma once
 
+#include <variant>
+
 #include "bertini2/endgames/amp_endgame.hpp"
 #include "bertini2/endgames/fixed_prec_endgame.hpp"
 
@@ -56,5 +58,18 @@ extern template class PowerSeriesEndgame<AMPEndgame>;
 extern template class CauchyEndgame<FixedPrecEndgame<tracking::DoublePrecisionTracker>>;
 extern template class CauchyEndgame<FixedPrecEndgame<tracking::MultiplePrecisionTracker>>;
 extern template class CauchyEndgame<AMPEndgame>;
+
+
+/**
+\brief The endgames a solver can run, for one tracker type.
+
+A solver holds one of them at a time, the one its setting `ZeroDimConfig::endgame` selects, and
+reaches it with `std::visit`.  Adding an endgame is adding it here.
+
+\tparam TrackerT The tracker the endgames track with.
+*/
+template<typename TrackerT>
+using EndgameSelection = std::variant<typename EndgameSelector<TrackerT>::PSEG,
+                                      typename EndgameSelector<TrackerT>::Cauchy>;
 
 }} // namespaces

@@ -120,15 +120,15 @@ std::string CanonicalName(algorithm::classic::AlgoChoice a)
     throw InternalError("unencodable AlgoChoice");
 }
 
-std::string CanonicalName(algorithm::classic::EndgameChoice e)
+std::string CanonicalName(algorithm::Endgame e)
 {
-    using algorithm::classic::EndgameChoice;
+    using algorithm::Endgame;
     switch (e)
     {
-        case EndgameChoice::PowerSeries: return "PowerSeries";
-        case EndgameChoice::Cauchy: return "Cauchy";
+        case Endgame::PowerSeries: return "PowerSeries";
+        case Endgame::Cauchy: return "Cauchy";
     }
-    throw InternalError("unencodable EndgameChoice");
+    throw InternalError("unencodable Endgame");
 }
 
 
@@ -357,6 +357,7 @@ std::string CanonicalEncoding(algorithm::ZeroDimConfig const& c)
     out << "(cfg ZeroDim"
         << " initial_precision=" << c.initial_precision
         << " max_num_crossed_path_resolve_attempts=" << c.max_num_crossed_path_resolve_attempts
+        << " endgame=" << CanonicalName(c.endgame)
         << " start_time=" << ExactRational(c.start_time)
         << " endgame_boundary=" << ExactRational(c.endgame_boundary)
         << " target_time=" << ExactRational(c.target_time)
@@ -368,11 +369,6 @@ std::string CanonicalEncoding(algorithm::ZeroDimConfig const& c)
 std::string CanonicalEncoding(algorithm::MetaConfig const& c)
 {
     return "(cfg Meta tracktype=" + CanonicalName(c.tracktype) + ")";
-}
-
-std::string CanonicalEncoding(algorithm::classic::EndgameChoiceConfig const& c)
-{
-    return "(cfg EndgameChoice endgame=" + CanonicalName(c.endgame) + ")";
 }
 
 namespace {

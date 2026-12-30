@@ -122,8 +122,8 @@ namespace bertini{
                     "The number of digits to always work at.  For a double-precision tracker this is "
                     "DoublePrecision() (16) and cannot be changed; for a fixed-multiple tracker it is the "
                     "precision the whole solve runs at -- set it to choose a different fixed precision.  "
-                    "A tracker keeps this in sync with its actual precision, so reading it tells you the "
-                    "precision in effect.");
+                    "A tracker and a solver keep this in sync with the actual precision, so reading it tells "
+                    "you the precision in effect; a solver refuses 0.");
 
             class_<AdaptiveMultiplePrecisionConfig, std::shared_ptr<AdaptiveMultiplePrecisionConfig> >("AMPConfig", init<>())
                 .def(init<System const&>())

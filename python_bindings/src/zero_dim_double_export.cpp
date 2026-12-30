@@ -12,13 +12,11 @@ namespace bertini{
             ExposeZeroDimResult<bertini::complex_dbl>("_ZeroDimResultDoublePrecision");
             ExportStartSystemEnum();
             ExportStartSystemFactory();
-            ExportZeroDimSpecific<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::PSEG>("ZeroDimSolverPowerSeriesDoublePrecision");
-            ExportZeroDimSpecific<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::Cauchy>("ZeroDimSolverCauchyDoublePrecision");
+            ExportZeroDimSpecific<TrackerT>("ZeroDimSolverDoublePrecision");
 
             // the UserStartSystem is not tracker-specific; register it once, here.
             ExportUserStartSystem();
-            ExportZeroDimUserHomotopy<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::PSEG>("HomotopySolverPowerSeriesDoublePrecision");
-            ExportZeroDimUserHomotopy<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::Cauchy>("HomotopySolverCauchyDoublePrecision");
+            ExportZeroDimUserHomotopy<TrackerT>("HomotopySolverDoublePrecision");
         }
 
 }} // namespaces

@@ -23,9 +23,9 @@ def solver_types(system):
     """mptype selects the solver class (endgame + precision model)."""
     names = {mptype: type(bertini.ZeroDimSolver(system, mptype=mptype)).__name__
              for mptype in ('double', 'multiple', 'adaptive')}
-    assert names['double']   == 'ZeroDimSolverPowerSeriesDoublePrecision'
-    assert names['multiple'] == 'ZeroDimSolverPowerSeriesFixedMultiplePrecision'
-    assert names['adaptive'] == 'ZeroDimSolverPowerSeriesAdaptivePrecision'
+    assert names['double']   == 'ZeroDimSolverDoublePrecision'
+    assert names['multiple'] == 'ZeroDimSolverFixedMultiplePrecision'
+    assert names['adaptive'] == 'ZeroDimSolverAdaptivePrecision'
 
 
 def reading_solutions(system):
@@ -60,9 +60,9 @@ def setting_precision(system):
 
     from bertini.tracking import AMPConfig
     amp = bertini.ZeroDimSolver(system, mptype='adaptive')
-    assert amp.get_tracker().get_config(AMPConfig).maximum_precision == 300
-    amp.get_tracker().update(maximum_precision=200)     # tighten the ceiling
-    assert amp.get_tracker().get_config(AMPConfig).maximum_precision == 200
+    assert amp.get_config(AMPConfig).maximum_precision == 300
+    amp.update(maximum_precision=200)                   # tighten the ceiling
+    assert amp.get_config(AMPConfig).maximum_precision == 200
 
 
 def shared_config_surface(system):

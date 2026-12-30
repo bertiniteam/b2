@@ -195,16 +195,13 @@ def test_zerodim_lifecycle_events():
     assert not hasattr(solver, 'paths')             # and the solver has none of its own
 
 
-def test_nag_observer_rejected_on_tracker_and_vice_versa():
-    """The attach guard distinguishes observables: a nag observer can't attach to a
-    tracker, and a tracker observer can't attach to the solver."""
-    from bertini._pybertini import nag_algorithms as nag
-
+def test_a_tracker_observer_is_rejected_by_the_solver():
+    """The attach guard distinguishes observables: a tracker observer can't attach to the
+    solver.  (The solver hands out no tracker, so the other direction, a nag observer on a
+    tracker, cannot be asked.)"""
     sys = _circle_meets_line()
     solver = ZeroDimSolver(sys, mptype='amp')
 
-    with pytest.raises(TypeError):
-        solver.get_tracker().add_observer(nag.observers.CustomObserver())
     with pytest.raises(TypeError):
         solver.add_observer(tk.observers.amp.CustomObserver())
 

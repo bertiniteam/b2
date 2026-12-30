@@ -396,30 +396,15 @@ def _enhance_all(module):
 # ---------------------------------------------------------------------------
 
 def _config_holders(owner):
-    """The objects whose configs count as this owner's, nearest first.
+    """The objects whose configs count as this owner's: the owner alone.
 
-    A solver's settings are not all kept on the solver.  The tracker holds stepping, Newton and
-    precision; the endgame holds the endgame, security and flavour configs.  Both are reached
-    through live references (``get_tracker`` / ``get_endgame`` hand back the solver's own
-    members), so writing through them writes into the solver -- which is what lets one flat
-    ``solver.update(...)`` reach every setting the solve actually uses (b2#364).
-
-    One level deep, deliberately: an endgame's own ``get_tracker()`` is the same tracker the
-    solver would hand back, so recursing would add nothing but a second route to it.  Order is
-    what breaks ties: the owner's own configs come first and win (see ``_field_owners``).
+    Every setting has one way in.  A solver holds all of its settings, its tracker's and its
+    endgames' included, and hands out neither, so one flat ``solver.update(...)`` reaches every
+    setting a solve uses (b2#364).  A tracker or an endgame made alone holds its own, and an
+    endgame's settings do not reach into the tracker it was given: whoever made the two
+    configures each.
     """
-    holders = [owner]
-    for getter in ("get_tracker", "get_endgame"):
-        fetch = getattr(owner, getter, None)
-        if fetch is None:
-            continue
-        try:
-            sub = fetch()
-        except Exception:               # an owner that cannot produce one simply has none
-            continue
-        if sub is not None and _is_owner(sub):
-            holders.append(sub)
-    return holders
+    return [owner]
 
 
 def _config_class_map(owner):

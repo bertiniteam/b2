@@ -161,14 +161,13 @@ def test_get_config_accepts_the_names_config_names_lists():
 def test_final_tolerance_has_one_owner_and_survives_a_solve():
     _, _, sys = _circle_and_line()
     zd = na.ZeroDimSolver(sys, mptype='double')
-    eg = zd.get_endgame()
-    cfg = eg.get_endgame_settings()
+    cfg = zd.get_config(EndgameConfig)
     cfg.update(final_tolerance='1e-8')
-    eg.set_endgame_settings(cfg)
+    zd.set_config(cfg)
     zd.solve()
-    assert float(zd.get_endgame().get_endgame_settings().final_tolerance) == pytest.approx(1e-8)
+    assert float(zd.get_config(EndgameConfig).final_tolerance) == pytest.approx(1e-8)
 
     zd.set(final_tolerance='1e-9')                       # the flat setting routes to that same config
     zd.solve()
-    assert float(zd.get_endgame().get_endgame_settings().final_tolerance) == pytest.approx(1e-9)
+    assert float(zd.get_config(EndgameConfig).final_tolerance) == pytest.approx(1e-9)
     assert float(zd.get_config(EndgameConfig).final_tolerance) == pytest.approx(1e-9)

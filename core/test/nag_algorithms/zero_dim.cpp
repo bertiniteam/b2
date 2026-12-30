@@ -44,6 +44,7 @@
 #include <set>
 #include <typeindex>
 #include "test/utility/scratch_dir.hpp"
+#include "test/utility/select_endgame.hpp"
 
 // This file's helpers and tests, in a namespace of their own so that test files can share a
 // translation unit (unity batches, ADR-0106).
@@ -93,8 +94,8 @@ static bertini::System Cyclic5()
 // (#578).  The homotopy is fixed: nothing here depends on a random draw but the patch and the probes.
 struct CuspOutcome { unsigned right = 0; unsigned wrong_cycle = 0; unsigned too_high = 0; unsigned other = 0; double worst_error = 0; std::string misses; };
 
-template<typename EndgameT, typename ConfigureT>
-static CuspOutcome SolveCusp(int c, bertini::mpq_rational const& root, ConfigureT configure)
+template<typename ConfigureT>
+static CuspOutcome SolveCusp(bertini::algorithm::Endgame which_endgame, int c, bertini::mpq_rational const& root, ConfigureT configure)
 {
     using namespace bertini;
     using AMPTracker = tracking::AMPTracker;
@@ -120,7 +121,8 @@ static CuspOutcome SolveCusp(int c, bertini::mpq_rational const& root, Configure
         starts.push_back(Vec<complex_mp>::Constant(1, complex_mp(cos(angle), sin(angle))));
     }
 
-    auto solver = algorithm::HomotopySolver<AMPTracker, EndgameT, System>(homotopy, target);
+    auto solver = algorithm::HomotopySolver<AMPTracker, System>(homotopy, target);
+    testing::SelectTheEndgame(solver, which_endgame);
     solver.DefaultSetup();
     configure(solver);
     auto const result = solver.Solve(starts);
@@ -151,7 +153,6 @@ static CuspOutcome SolveCusp(int c, bertini::mpq_rational const& root, Configure
     }
     return out;
 }
-using CuspEndgames = bertini::endgame::EndgameSelector<bertini::tracking::AMPTracker>;
 
 BOOST_AUTO_TEST_SUITE(zero_dim, * boost::unit_test::label("ambient_threads"))
 
@@ -166,7 +167,8 @@ BOOST_AUTO_TEST_CASE(can_run_griewank_osborn)
 
     auto sys = system::Precon::GriewankOsborn();
 
-    auto zd = algorithm::ZeroDimSolver<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::Cauchy, decltype(sys)>(sys);
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, decltype(sys)>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
 
     zd.DefaultSetup();
 
@@ -184,13 +186,13 @@ BOOST_AUTO_TEST_CASE(can_run_griewank_osborn)
     zd.Set(tols);
 
     // the endgame owns final_tolerance -- it is what achieves it -- and there is one copy
-    auto eg = zd.GetFromEndgame<endgame::EndgameConfig>();
+    auto eg = zd.Get<endgame::EndgameConfig>();
     eg.final_tolerance = 1e-12;
-    zd.SetToEndgame(eg);
+    zd.Set(eg);
 
     auto const result = zd.Solve();
 
-    BOOST_CHECK_EQUAL(zd.GetFromEndgame<endgame::EndgameConfig>().final_tolerance,
+    BOOST_CHECK_EQUAL(zd.Get<endgame::EndgameConfig>().final_tolerance,
                       zd.DefaultPointMatchTolerance());
 
     bertini::algorithm::output::Classic<decltype(zd)>::All(std::cout, zd, result);
@@ -208,7 +210,7 @@ BOOST_AUTO_TEST_CASE(can_run_change_some_settings)
 
     auto sys = system::Precon::GriewankOsborn();
 
-    auto zd = algorithm::ZeroDimSolver<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::PSEG, decltype(sys)>(sys);
+    auto zd = algorithm::ZeroDimSolver<TrackerT, decltype(sys)>(sys);
 
     zd.DefaultSetup();
 
@@ -248,7 +250,6 @@ BOOST_AUTO_TEST_CASE(reference_managed_systems_GO_nonhom)
 
     auto zd = algorithm::HomotopySolver<
                 TrackerT,
-                bertini::endgame::EndgameSelector<TrackerT>::PSEG,
                 decltype(sys)
                     >
             (h, sys);
@@ -283,7 +284,6 @@ BOOST_AUTO_TEST_CASE(reference_managed_systems_GO)
 
     auto zd = algorithm::HomotopySolver<
                 TrackerT,
-                bertini::endgame::EndgameSelector<TrackerT>::PSEG,
                 decltype(sys)
                     >
             (h, sys);
@@ -338,11 +338,11 @@ BOOST_AUTO_TEST_CASE(user_homotopy_parameter_homotopy_solves)
         Vec<mpfr> q(1); q(0) = mpfr(-2); start_points.push_back(q);
     }
 
-    auto zd = algorithm::HomotopySolver<
+    auto zd = bertini::algorithm::HomotopySolver<
                 AMPTracker,
-                bertini::endgame::EndgameSelector<AMPTracker>::Cauchy,
                 System>
             (H, target);   // the solver keeps its own copies of both
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
 
     zd.DefaultSetup();
     auto const result = zd.Solve(start_points);
@@ -391,9 +391,9 @@ BOOST_AUTO_TEST_CASE(mhom_solves_two_variable_group_system)
     sys.AddFunction(x*y - 1);
     sys.AddFunction(x + y);
 
-    auto zd = algorithm::ZeroDimSolver<AMPTracker,
-                                 bertini::endgame::EndgameSelector<AMPTracker>::Cauchy,
+    auto zd = bertini::algorithm::ZeroDimSolver<AMPTracker,
                                  decltype(sys)>(sys, bertini::start_system::MakeStartFactory<bertini::start_system::MHomogeneous>());
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
@@ -443,9 +443,9 @@ BOOST_AUTO_TEST_CASE(mhom_homotopy_block_matches_function_tree)
     sys.AddFunction(x*y - 1);
     sys.AddFunction(x + y);
 
-    auto zd = algorithm::ZeroDimSolver<AMPTracker,
-                                 bertini::endgame::EndgameSelector<AMPTracker>::Cauchy,
+    auto zd = bertini::algorithm::ZeroDimSolver<AMPTracker,
                                  decltype(sys)>(sys, bertini::start_system::MakeStartFactory<bertini::start_system::MHomogeneous>());
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
 
     System const& H = zd.Homotopy();          // the block-composed blend homotopy
@@ -586,7 +586,8 @@ BOOST_AUTO_TEST_CASE(solve_report_from_a_real_solve)
     sys.AddFunction(pow(y, 2) - 1);
     sys.AddVariableGroup(VariableGroup{x, y});
 
-    auto zd = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, System>(sys);
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, System>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
@@ -621,7 +622,8 @@ BOOST_AUTO_TEST_CASE(cyclic5_amp_does_not_overescalate_precision)
     using AMPTracker = tracking::AMPTracker;   // not this file's TrackerT, which is fixed double
     auto sys = Cyclic5();
 
-    auto zd = algorithm::ZeroDimSolver<AMPTracker, endgame::EndgameSelector<AMPTracker>::Cauchy, System>(sys);
+    auto zd = bertini::algorithm::ZeroDimSolver<AMPTracker, System>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
@@ -644,7 +646,7 @@ BOOST_AUTO_TEST_CASE(precision_metadata_sees_increases_made_between_endgame_trac
 
     using AMPTracker = tracking::AMPTracker;   // not this file's TrackerT, which is fixed double
     auto sys = Cyclic5();
-    auto zd = algorithm::ZeroDimSolver<AMPTracker, endgame::EndgameSelector<AMPTracker>::PSEG, System>(sys);
+    auto zd = algorithm::ZeroDimSolver<AMPTracker, System>(sys);
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
@@ -676,7 +678,8 @@ BOOST_AUTO_TEST_CASE(filtered_solution_accessors)
     sys.AddFunction(pow(y, 2) - 1);
     sys.AddVariableGroup(VariableGroup{x, y});
 
-    auto zd = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, System>(sys);
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, System>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
@@ -715,7 +718,8 @@ BOOST_AUTO_TEST_CASE(classic_solution_file_output)
     sys.AddFunction(pow(y, 2) - 1);
     sys.AddVariableGroup(VariableGroup{x, y});
 
-    auto zd = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, System>(sys);
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, System>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
@@ -762,14 +766,15 @@ BOOST_AUTO_TEST_CASE(infinite_solutions_at_infinity)
     sys.AddFunction(x - 1);
     sys.AddVariableGroup(VariableGroup{x, y});
 
-    auto zd = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, System>(sys);
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, System>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     // SecurityLevel <= 0 truncates paths heading to infinity as failures (SecurityMaxNormReached);
     // this test wants the at-infinity path actually computed, so raise the level to keep tracking it
     // to its (infinite) endpoint, where it is classified as a divergence.
     endgame::SecurityConfig sec;
     sec.level = 1;
-    zd.GetEndgame().Set(sec);
+    zd.Set(sec);
     auto const result = zd.Solve();
 
     auto r = result.Report();
@@ -805,8 +810,8 @@ struct CeilingOutcome
     std::string codes;        ///< every path's (pre-endgame, endgame) codes, for the failure message
 };
 
-template <typename TrackerType, typename EndgameType>
-CeilingOutcome SolveLargeFiniteRoots(double max_norm, int level)
+template <typename TrackerType>
+CeilingOutcome SolveLargeFiniteRoots(bertini::algorithm::Endgame which_endgame, double max_norm, int level)
 {
     using namespace bertini;
 
@@ -817,12 +822,13 @@ CeilingOutcome SolveLargeFiniteRoots(double max_norm, int level)
     sys.AddFunction(y - 2*x);
     sys.AddVariableGroup(VariableGroup{x, y});
 
-    auto zd = algorithm::ZeroDimSolver<TrackerType, EndgameType, System>(sys);
+    auto zd = algorithm::ZeroDimSolver<TrackerType, System>(sys);
+    testing::SelectTheEndgame(zd, which_endgame);
     zd.DefaultSetup();
     endgame::SecurityConfig sec;
     sec.level = level;
     sec.max_norm = max_norm;
-    zd.GetEndgame().Set(sec);
+    zd.Set(sec);
     auto const result = zd.Solve();
 
     CeilingOutcome out;
@@ -839,19 +845,19 @@ CeilingOutcome SolveLargeFiniteRoots(double max_norm, int level)
     return out;
 }
 
-template <typename TrackerType, typename EndgameType>
-void CheckSecurityCeiling(std::string const& which)
+template <typename TrackerType>
+void CheckSecurityCeiling(bertini::algorithm::Endgame which_endgame, std::string const& which)
 {
     // above the ceiling: both paths truncated
-    auto const above = SolveLargeFiniteRoots<TrackerType, EndgameType>(5, 0);
+    auto const above = SolveLargeFiniteRoots<TrackerType>(which_endgame, 5, 0);
     BOOST_CHECK_MESSAGE(above.truncated == 2u && above.succeeded == 0u,
         which << ": roots above max_norm must be truncated at security level 0;" << above.codes);
     // under the default ceiling: both kept
-    auto const under = SolveLargeFiniteRoots<TrackerType, EndgameType>(1e4, 0);
+    auto const under = SolveLargeFiniteRoots<TrackerType>(which_endgame, 1e4, 0);
     BOOST_CHECK_MESSAGE(under.truncated == 0u && under.succeeded == 2u,
         which << ": roots under max_norm must be kept;" << under.codes);
     // security level 1 does not truncate, whatever the ceiling
-    auto const level_one = SolveLargeFiniteRoots<TrackerType, EndgameType>(5, 1);
+    auto const level_one = SolveLargeFiniteRoots<TrackerType>(which_endgame, 5, 1);
     BOOST_CHECK_MESSAGE(level_one.truncated == 0u && level_one.succeeded == 2u,
         which << ": security level 1 must not truncate;" << level_one.codes);
 }
@@ -860,10 +866,10 @@ BOOST_AUTO_TEST_CASE(security_ceiling_is_the_same_rule_in_both_endgames)
 {
     using Dbl = bertini::tracking::DoublePrecisionTracker;
     using Amp = bertini::tracking::AMPTracker;
-    CheckSecurityCeiling<Dbl, bertini::endgame::EndgameSelector<Dbl>::PSEG>("double, power series");
-    CheckSecurityCeiling<Dbl, bertini::endgame::EndgameSelector<Dbl>::Cauchy>("double, Cauchy");
-    CheckSecurityCeiling<Amp, bertini::endgame::EndgameSelector<Amp>::PSEG>("adaptive, power series");
-    CheckSecurityCeiling<Amp, bertini::endgame::EndgameSelector<Amp>::Cauchy>("adaptive, Cauchy");
+    CheckSecurityCeiling<Dbl>(bertini::algorithm::Endgame::PowerSeries, "double, power series");
+    CheckSecurityCeiling<Dbl>(bertini::algorithm::Endgame::Cauchy, "double, Cauchy");
+    CheckSecurityCeiling<Amp>(bertini::algorithm::Endgame::PowerSeries, "adaptive, power series");
+    CheckSecurityCeiling<Amp>(bertini::algorithm::Endgame::Cauchy, "adaptive, Cauchy");
 }
 
 // multiplicity_representative: a multiplicity-m solution arrives as m coincident endpoints, and
@@ -880,7 +886,8 @@ BOOST_AUTO_TEST_CASE(multiplicity_representative_marks_one_per_cluster)
     sys.AddFunction(pow(y, 2));
     sys.AddVariableGroup(VariableGroup{x, y});
 
-    auto zd = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, System>(sys);
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, System>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     auto const repeated_root_result = zd.Solve();
 
@@ -906,7 +913,8 @@ BOOST_AUTO_TEST_CASE(multiplicity_representative_marks_one_per_cluster)
     simple.AddFunction(pow(x, 2) - 1);
     simple.AddFunction(pow(y, 2) - 1);
     simple.AddVariableGroup(VariableGroup{x, y});
-    auto zd2 = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, System>(simple);
+    auto zd2 = bertini::algorithm::ZeroDimSolver<TrackerT, System>(simple);
+    bertini::testing::SelectTheEndgame(zd2, bertini::algorithm::Endgame::Cauchy);
     zd2.DefaultSetup();
     auto const simple_roots_result = zd2.Solve();
     unsigned reps2 = 0;
@@ -929,7 +937,8 @@ BOOST_AUTO_TEST_CASE(merge_multiplicities_and_metadata_for_point)
     sys.AddFunction(pow(y, 2));
     sys.AddVariableGroup(VariableGroup{x, y});
 
-    auto zd = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, System>(sys);
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, System>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
@@ -951,9 +960,9 @@ BOOST_AUTO_TEST_CASE(merge_multiplicities_and_metadata_for_point)
     // representatives, which are at least SamePointTolerance apart, so this tight default still resolves
     // a fed-back solution to itself while making an ambiguous match structurally impossible.
     BOOST_CHECK_EQUAL(zd.DefaultPointMatchTolerance(),
-                      zd.GetFromEndgame<endgame::EndgameConfig>().final_tolerance);
+                      zd.Get<endgame::EndgameConfig>().final_tolerance);
     BOOST_CHECK_EQUAL(zd.SamePointTolerance(),
-                      zd.GetFromEndgame<endgame::EndgameConfig>().final_tolerance *
+                      zd.Get<endgame::EndgameConfig>().final_tolerance *
                       zd.Get<algorithm::PostProcessingConfig>().same_point_tolerance_multiplier);
 
     // the round-trip: a solution fed straight back resolves to its representative, at the default AND at
@@ -993,7 +1002,7 @@ BOOST_AUTO_TEST_CASE(metadata_lookup_passes_over_paths_without_an_endpoint)
     sys.AddFunction(x - 1);
     sys.AddVariableGroup(VariableGroup{x, y});
 
-    auto zd = algorithm::ZeroDimSolver<AMPTracker, endgame::EndgameSelector<AMPTracker>::PSEG, System>(sys);
+    auto zd = algorithm::ZeroDimSolver<AMPTracker, System>(sys);
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
@@ -1212,10 +1221,11 @@ BOOST_AUTO_TEST_CASE(every_member_of_a_cluster_reports_its_multiplicity)
     sys.AddFunction((x-10)*(x-12)*(x-14)*(x-100));
     sys.AddVariableGroup(VariableGroup{x});
 
-    auto zd = algorithm::ZeroDimSolver<AMPTracker, endgame::EndgameSelector<AMPTracker>::Cauchy, System>(sys);
+    auto zd = bertini::algorithm::ZeroDimSolver<AMPTracker, System>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     auto pp = zd.Get<algorithm::PostProcessingConfig>();
-    pp.same_point_tolerance_multiplier = 0.2 / zd.GetFromEndgame<endgame::EndgameConfig>().final_tolerance;
+    pp.same_point_tolerance_multiplier = 0.2 / zd.Get<endgame::EndgameConfig>().final_tolerance;
     zd.Set(pp);
     auto const result = zd.Solve();
 
@@ -1240,10 +1250,10 @@ BOOST_AUTO_TEST_CASE(every_member_of_a_cluster_reports_its_multiplicity)
 // #515, ADR-0084: final_tolerance bounds the error of the point the user receives.  The roots of
 // x^3 = 2 S^3, y^2 = 3 S x have size about S; judged in the internal coordinates, the user's error
 // grew with S.  Checked against the known roots as well as against the solver's own estimate.
-template<typename SolverT>
-void CheckFinalToleranceHoldsInUserCoordinates(int S)
+void CheckFinalToleranceHoldsInUserCoordinates(int S, bertini::algorithm::Endgame which_endgame)
 {
     using namespace bertini;
+    using SolverT = algorithm::ZeroDimSolver<tracking::AMPTracker, System>;
 
     auto x = node::Variable::Make("x");
     auto y = node::Variable::Make("y");
@@ -1253,9 +1263,10 @@ void CheckFinalToleranceHoldsInUserCoordinates(int S)
     sys.AddVariableGroup(VariableGroup{x, y});
 
     SolverT zd(sys);
+    testing::SelectTheEndgame(zd, which_endgame);
     zd.DefaultSetup();
     auto const result = zd.Solve();
-    double const tol = static_cast<double>(zd.template GetFromEndgame<endgame::EndgameConfig>().final_tolerance);
+    double const tol = static_cast<double>(zd.template Get<endgame::EndgameConfig>().final_tolerance);
 
     unsigned finite = 0;
     auto const& points = result.SolutionsUserCoords();
@@ -1280,14 +1291,12 @@ void CheckFinalToleranceHoldsInUserCoordinates(int S)
 BOOST_AUTO_TEST_CASE(final_tolerance_bounds_the_error_in_user_coordinates)
 {
     using namespace bertini;
-    using AMPTracker = tracking::AMPTracker;
-    using Endgames = endgame::EndgameSelector<AMPTracker>;
     for (int S : {2, 200, 2000})
     {
         BOOST_TEST_CONTEXT("roots of size about " << S)
         {
-            CheckFinalToleranceHoldsInUserCoordinates<algorithm::ZeroDimSolver<AMPTracker, Endgames::PSEG, System>>(S);
-            CheckFinalToleranceHoldsInUserCoordinates<algorithm::ZeroDimSolver<AMPTracker, Endgames::Cauchy, System>>(S);
+            CheckFinalToleranceHoldsInUserCoordinates(S, algorithm::Endgame::PowerSeries);
+            CheckFinalToleranceHoldsInUserCoordinates(S, algorithm::Endgame::Cauchy);
         }
     }
 }
@@ -1315,8 +1324,8 @@ BOOST_AUTO_TEST_CASE(a_path_that_starts_beside_a_multiple_root_reaches_it)
                                         endgame << ": " << out.right << " of " << c << " paths right;" << out.misses);
                     BOOST_CHECK_LT(out.worst_error, 1e-10);
                 };
-                check("power series", SolveCusp<CuspEndgames::PSEG>(c, root, as_is));
-                check("Cauchy", SolveCusp<CuspEndgames::Cauchy>(c, root, as_is));
+                check("power series", SolveCusp(bertini::algorithm::Endgame::PowerSeries, c, root, as_is));
+                check("Cauchy", SolveCusp(bertini::algorithm::Endgame::Cauchy, c, root, as_is));
             }
         }
 }
@@ -1326,7 +1335,8 @@ BOOST_AUTO_TEST_CASE(a_path_that_starts_beside_a_multiple_root_reaches_it)
 BOOST_AUTO_TEST_CASE(a_path_that_never_moves_succeeds)
 {
     auto as_is = [](auto&) {};
-    for (auto const& out : {SolveCusp<CuspEndgames::PSEG>(3, 1, as_is), SolveCusp<CuspEndgames::Cauchy>(3, 1, as_is)})
+    for (auto const& out : {SolveCusp(bertini::algorithm::Endgame::PowerSeries, 3, 1, as_is),
+                                SolveCusp(bertini::algorithm::Endgame::Cauchy, 3, 1, as_is)})
     {
         BOOST_CHECK_EQUAL(out.right + out.wrong_cycle, 3u);   // the cycle number of a constant path is 1
         BOOST_CHECK_EQUAL(out.other + out.too_high, 0u);
@@ -1346,7 +1356,7 @@ BOOST_AUTO_TEST_CASE(powerseries_finds_cycle_numbers_past_the_routine_search)
     {
         BOOST_TEST_CONTEXT("cycle number " << c)
         {
-            auto const out = SolveCusp<CuspEndgames::PSEG>(c, bertini::mpq_rational(3,2), [](auto&) {});
+            auto const out = SolveCusp(bertini::algorithm::Endgame::PowerSeries, c, bertini::mpq_rational(3,2), [](auto&) {});
             BOOST_CHECK_EQUAL(out.right, static_cast<unsigned>(c));   // c paths, all of them right
             BOOST_CHECK_LT(out.worst_error, 1e-10);
         }
@@ -1361,16 +1371,16 @@ BOOST_AUTO_TEST_CASE(powerseries_reports_a_cycle_number_past_the_limit)
     {
         return [limit](auto& solver)
         {
-            auto ps = solver.template GetFromEndgame<bertini::endgame::PowerSeriesConfig>();
+            auto ps = solver.template Get<bertini::endgame::PowerSeriesConfig>();
             ps.max_cycle_number = limit;
-            solver.SetToEndgame(ps);
+            solver.Set(ps);
         };
     };
 
-    auto const at_limit = SolveCusp<CuspEndgames::PSEG>(9, bertini::mpq_rational(3,2), limit_to(9));
+    auto const at_limit = SolveCusp(bertini::algorithm::Endgame::PowerSeries, 9, bertini::mpq_rational(3,2), limit_to(9));
     BOOST_CHECK_EQUAL(at_limit.right, 9u);
 
-    auto const past_limit = SolveCusp<CuspEndgames::PSEG>(9, bertini::mpq_rational(3,2), limit_to(8));
+    auto const past_limit = SolveCusp(bertini::algorithm::Endgame::PowerSeries, 9, bertini::mpq_rational(3,2), limit_to(8));
     BOOST_CHECK_EQUAL(past_limit.wrong_cycle, 0u);
     BOOST_CHECK_EQUAL(past_limit.too_high, 9u);
 }
@@ -1397,8 +1407,9 @@ BOOST_AUTO_TEST_CASE(fixed_multiple_precision_solves_uniformly)
         System sys;
         sys.AddFunction(pow(x, 2) - 1);
         sys.AddVariableGroup(VariableGroup{x});
-        auto zd = algorithm::ZeroDimSolver<MPTracker, endgame::EndgameSelector<MPTracker>::Cauchy,
+        auto zd = bertini::algorithm::ZeroDimSolver<MPTracker,
                                      System>(sys);
+        bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
         zd.DefaultSetup();
         auto const result = zd.Solve();                                  // used to throw on the precision mismatch
         auto n = result.Report().num_finite_solutions;
@@ -1425,21 +1436,34 @@ BOOST_AUTO_TEST_CASE(fixed_multiple_precision_set_via_config)
     System sys;
     sys.AddFunction(pow(x, 2) - 1);
     sys.AddVariableGroup(VariableGroup{x});
-    auto zd = algorithm::ZeroDimSolver<MPTracker, endgame::EndgameSelector<MPTracker>::Cauchy,
+    auto zd = bertini::algorithm::ZeroDimSolver<MPTracker,
                                  System>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
 
-    // the tracker reports its precision honestly
-    BOOST_CHECK_EQUAL(zd.GetTracker().template Get<tracking::FixedPrecisionConfig>().precision, 30u);
+    // the solver's config says the precision in effect, the one it was built at, and a solve runs
+    // at it
+    BOOST_CHECK_EQUAL(zd.Get<tracking::FixedPrecisionConfig>().precision, 30u);
+    auto const natural_result = zd.Solve();
+    for (auto const& m : natural_result.PathMetadata())
+        BOOST_CHECK_EQUAL(m.max_precision_used, 30u);
 
     // choose a different fixed precision via the config, then solve at it
-    auto fp = zd.GetTracker().template Get<tracking::FixedPrecisionConfig>();
+    auto fp = zd.Get<tracking::FixedPrecisionConfig>();
     fp.precision = 70;
-    zd.GetTracker().template Set<tracking::FixedPrecisionConfig>(fp);
+    zd.Set(fp);
+
+    BOOST_CHECK_EQUAL(zd.Get<tracking::FixedPrecisionConfig>().precision, 70u);
 
     auto const result = zd.Solve();
     BOOST_CHECK_EQUAL(result.Report().num_finite_solutions, 2u);
-    BOOST_CHECK_EQUAL(zd.GetTracker().Precision(), 70u);   // the solve ran at 70
+    for (auto const& m : result.PathMetadata())
+        BOOST_CHECK_EQUAL(m.max_precision_used, 70u);   // the solve ran at 70
+
+    // a fixed precision is a number of digits: 0 is refused, and the precision is as it was
+    fp.precision = 0;
+    BOOST_CHECK_THROW(zd.Set(fp), InvalidArgument);
+    BOOST_CHECK_EQUAL(zd.Get<tracking::FixedPrecisionConfig>().precision, 70u);
     DefaultPrecision(saved);
 }
 
@@ -1482,23 +1506,23 @@ BOOST_AUTO_TEST_CASE(max_precision_used_is_recorded_on_failed_endgames)
     sys.AddVariableGroup(bertini::VariableGroup{x});
     sys.AddFunction(x*x - 1);
 
-    auto zd = algorithm::ZeroDimSolver<AMPTracker,
-                  bertini::endgame::EndgameSelector<AMPTracker>::Cauchy,
+    auto zd = bertini::algorithm::ZeroDimSolver<AMPTracker,
                   decltype(sys)>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
 
-    auto eg_settings = zd.GetFromEndgame<endgame::EndgameConfig>();
+    auto eg_settings = zd.Get<endgame::EndgameConfig>();
     eg_settings.final_tolerance = 1e-60;          // needs ~60+ digits of working precision...
-    zd.SetToEndgame(eg_settings);
+    zd.Set(eg_settings);
 
     auto amp = AMPConfigFrom(zd.TargetSystem());
     amp.maximum_precision = 25;                   // ...which this ceiling forbids
-    zd.GetTracker().PrecisionSetup(amp);
+    zd.Set(amp);
 
     auto const result = zd.Solve();
 
     unsigned failed_after_escalating = 0;
-    auto const num_vars = zd.GetTracker().GetSystem().NumVariables();
+    auto const num_vars = zd.Homotopy().NumVariables();
     auto const& points = result.SolutionsInternalCoords();
     for (auto const& m : result.PathMetadata())
     {
@@ -1539,8 +1563,7 @@ BOOST_AUTO_TEST_CASE(a_stop_request_stops_a_solve_and_the_solver_says_so)
     using namespace tracking;
 
     auto sys = system::Precon::GriewankOsborn();
-    auto zd = algorithm::ZeroDimSolver<TrackerT,
-                  bertini::endgame::EndgameSelector<TrackerT>::PSEG, decltype(sys)>(sys);
+    auto zd = algorithm::ZeroDimSolver<TrackerT, decltype(sys)>(sys);
     zd.DefaultSetup();
 
     bertini::ScopedStopRequest guard;    // clears any stale request, and again on the way out
@@ -1567,8 +1590,7 @@ BOOST_AUTO_TEST_CASE(withdrawing_a_stop_request_leaves_the_solver_normal)
     using namespace tracking;
 
     auto sys = system::Precon::GriewankOsborn();
-    auto zd = algorithm::ZeroDimSolver<TrackerT,
-                  bertini::endgame::EndgameSelector<TrackerT>::PSEG, decltype(sys)>(sys);
+    auto zd = algorithm::ZeroDimSolver<TrackerT, decltype(sys)>(sys);
     zd.DefaultSetup();
 
     {
@@ -1599,17 +1621,16 @@ BOOST_AUTO_TEST_CASE(a_path_abandoned_before_the_endgame_is_stamped_with_where_i
     using std::abs;
 
     auto sys = system::Precon::GriewankOsborn();
-    auto zd = algorithm::ZeroDimSolver<TrackerT,
-                  bertini::endgame::EndgameSelector<TrackerT>::PSEG, decltype(sys)>(sys);
+    auto zd = algorithm::ZeroDimSolver<TrackerT, decltype(sys)>(sys);
     zd.DefaultSetup();
 
-    auto stepping = zd.GetTracker().template Get<SteppingConfig>();
+    auto stepping = zd.Get<SteppingConfig>();
     stepping.max_num_steps = 3;
-    zd.GetTracker().template Set<SteppingConfig>(stepping);
+    zd.Set(stepping);
 
     auto const result = zd.Solve();
 
-    auto const num_vars = zd.GetTracker().GetSystem().NumVariables();
+    auto const num_vars = zd.Homotopy().NumVariables();
     auto const& points = result.SolutionsInternalCoords();
     BOOST_REQUIRE(!result.PathMetadata().empty());
     for (auto const& md : result.PathMetadata())
@@ -1641,8 +1662,7 @@ BOOST_AUTO_TEST_CASE(a_successful_path_carries_its_step_tally_and_no_latest_path
     using std::abs;
 
     auto sys = system::Precon::GriewankOsborn();
-    auto zd = algorithm::ZeroDimSolver<TrackerT,
-                  bertini::endgame::EndgameSelector<TrackerT>::PSEG, decltype(sys)>(sys);
+    auto zd = algorithm::ZeroDimSolver<TrackerT, decltype(sys)>(sys);
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
@@ -1666,20 +1686,18 @@ homotopy of its own.  Everything a path hands back is on the homotopy's own patc
 endpoint and the samples it keeps.  The homotopy itself keeps its patch, and the tracker is handed
 back tracking it.  Both endgames.
 */
-template<template<typename> class EndgameOf>
-void EveryPointHandedBackIsOnTheHomotopysPatch()
+void EveryPointHandedBackIsOnTheHomotopysPatch(bertini::algorithm::Endgame which_endgame)
 {
     using namespace bertini;
-    using EndgameT = EndgameOf<TrackerT>;
 
     auto sys = system::Precon::GriewankOsborn();
-    auto zd = algorithm::ZeroDimSolver<TrackerT, EndgameT, decltype(sys)>(sys);
+    auto zd = algorithm::ZeroDimSolver<TrackerT, decltype(sys)>(sys);
+    testing::SelectTheEndgame(zd, which_endgame);
     zd.DefaultSetup();
-    auto const& homotopy = zd.GetTracker().GetSystem();
+    auto const& homotopy = zd.Homotopy();
     auto const patch_before = homotopy.GetPatch();
     auto const result = zd.Solve();
 
-    BOOST_CHECK(&zd.GetTracker().GetSystem() == &homotopy);
     BOOST_CHECK(homotopy.GetPatch() == patch_before);
 
     unsigned successes = 0;
@@ -1696,13 +1714,10 @@ void EveryPointHandedBackIsOnTheHomotopysPatch()
     BOOST_CHECK_GT(successes, 0u);
 }
 
-template<typename T> using PowerSeriesOfTracker = typename bertini::endgame::EndgameSelector<T>::PSEG;
-template<typename T> using CauchyOfTracker = typename bertini::endgame::EndgameSelector<T>::Cauchy;
-
 BOOST_AUTO_TEST_CASE(every_point_a_path_hands_back_is_on_the_homotopys_own_patch)
 {
-    EveryPointHandedBackIsOnTheHomotopysPatch<PowerSeriesOfTracker>();
-    EveryPointHandedBackIsOnTheHomotopysPatch<CauchyOfTracker>();
+    EveryPointHandedBackIsOnTheHomotopysPatch(bertini::algorithm::Endgame::PowerSeries);
+    EveryPointHandedBackIsOnTheHomotopysPatch(bertini::algorithm::Endgame::Cauchy);
 }
 
 /**
@@ -1718,8 +1733,7 @@ BOOST_AUTO_TEST_CASE(a_per_path_wall_clock_budget_abandons_paths_that_exceed_it)
     using namespace tracking;
 
     auto sys = system::Precon::GriewankOsborn();
-    auto zd = algorithm::ZeroDimSolver<TrackerT,
-                  bertini::endgame::EndgameSelector<TrackerT>::PSEG, decltype(sys)>(sys);
+    auto zd = algorithm::ZeroDimSolver<TrackerT, decltype(sys)>(sys);
     zd.DefaultSetup();
 
     auto cfg = zd.Get<algorithm::ZeroDimConfig>();
@@ -1727,7 +1741,7 @@ BOOST_AUTO_TEST_CASE(a_per_path_wall_clock_budget_abandons_paths_that_exceed_it)
     zd.Set(cfg);
     auto const abandoned_result = zd.Solve();
 
-    auto const num_vars = zd.GetTracker().GetSystem().NumVariables();
+    auto const num_vars = zd.Homotopy().NumVariables();
     BOOST_REQUIRE(!abandoned_result.PathMetadata().empty());
     for (auto const& md : abandoned_result.PathMetadata())
     {
@@ -1736,7 +1750,6 @@ BOOST_AUTO_TEST_CASE(a_per_path_wall_clock_budget_abandons_paths_that_exceed_it)
         BOOST_CHECK_EQUAL(md.wall_clock_limit_seconds, 1e-9);
     }
     BOOST_CHECK(!abandoned_result.WasStoppedEarly());
-    BOOST_CHECK(!zd.GetTracker().MaxWallClockTime().has_value());
 
     cfg.max_path_wall_clock_duration = 3600;
     zd.Set(cfg);
@@ -1746,7 +1759,6 @@ BOOST_AUTO_TEST_CASE(a_per_path_wall_clock_budget_abandons_paths_that_exceed_it)
         BOOST_CHECK(md.pre_endgame_success_code == SuccessCode::Success);
         BOOST_CHECK_EQUAL(md.wall_clock_limit_seconds, 3600);
     }
-    BOOST_CHECK(!zd.GetTracker().MaxWallClockTime().has_value());
 }
 
 /**
@@ -1764,8 +1776,7 @@ BOOST_AUTO_TEST_CASE(a_whole_solve_wall_clock_budget_reads_as_an_interrupt)
     using namespace tracking;
 
     auto sys = system::Precon::GriewankOsborn();
-    auto zd = algorithm::ZeroDimSolver<TrackerT,
-                  bertini::endgame::EndgameSelector<TrackerT>::PSEG, decltype(sys)>(sys);
+    auto zd = algorithm::ZeroDimSolver<TrackerT, decltype(sys)>(sys);
     zd.DefaultSetup();
 
     auto cfg = zd.Get<algorithm::ZeroDimConfig>();
@@ -1788,7 +1799,6 @@ BOOST_AUTO_TEST_CASE(a_whole_solve_wall_clock_budget_reads_as_an_interrupt)
     BOOST_CHECK_EQUAL(generous_result.NumPathsNeverStarted(), 0u);
     for (auto const& md : generous_result.PathMetadata())
         BOOST_CHECK(md.pre_endgame_success_code == SuccessCode::Success);
-    BOOST_CHECK(!zd.GetTracker().MaxWallClockTime().has_value());
 }
 
 /**
@@ -1802,8 +1812,7 @@ BOOST_AUTO_TEST_CASE(paths_a_solve_was_told_not_to_track_are_not_selected_rather
     using namespace tracking;
 
     auto sys = system::Precon::GriewankOsborn();
-    auto zd = algorithm::ZeroDimSolver<TrackerT,
-                  bertini::endgame::EndgameSelector<TrackerT>::PSEG, decltype(sys)>(sys);
+    auto zd = algorithm::ZeroDimSolver<TrackerT, decltype(sys)>(sys);
     zd.DefaultSetup();
     zd.SetPathsToTrack({1});
 
@@ -1840,8 +1849,7 @@ BOOST_AUTO_TEST_CASE(a_later_solve_with_no_restriction_tracks_the_paths_an_earli
     using namespace tracking;
 
     auto sys = system::Precon::GriewankOsborn();
-    auto zd = algorithm::ZeroDimSolver<TrackerT,
-                  bertini::endgame::EndgameSelector<TrackerT>::PSEG, decltype(sys)>(sys);
+    auto zd = algorithm::ZeroDimSolver<TrackerT, decltype(sys)>(sys);
     zd.DefaultSetup();
 
     zd.SetPathsToTrack({1});
@@ -1991,7 +1999,8 @@ BOOST_AUTO_TEST_CASE(clean_solve_reports_no_crossings)
     using TrackerT = tracking::DoublePrecisionTracker;
 
     auto sys = system::Precon::GriewankOsborn();
-    auto zd = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, decltype(sys)>(sys);
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, decltype(sys)>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
@@ -2013,8 +2022,7 @@ BOOST_AUTO_TEST_CASE(clean_solve_reports_no_crossings)
 struct PlantedCrossing
 {
     using TrackerT = bertini::tracking::DoublePrecisionTracker;
-    using SolverT  = bertini::algorithm::HomotopySolver<TrackerT,
-                         bertini::endgame::EndgameSelector<TrackerT>::Cauchy, bertini::System>;
+    using SolverT  = bertini::algorithm::HomotopySolver<TrackerT, bertini::System>;
 
     bertini::System H, target;
     bertini::SampCont<bertini::complex_mp> start_points;
@@ -2050,15 +2058,16 @@ struct PlantedCrossing
         }
         start  = std::make_unique<start_system::UserStartSystem>(target, start_points);
         solver = std::make_unique<SolverT>(H, target);
+        bertini::testing::SelectTheEndgame(*solver, bertini::algorithm::Endgame::Cauchy);
         solver->DefaultSetup();
 
-        auto& tracker = solver->GetTracker();
-        tracker.SetPredictor(tracking::Predictor::Euler);
-        auto stepping = tracker.template Get<tracking::SteppingConfig>();
+        auto tracker_config = solver->template Get<tracking::TrackerConfig>();
+        tracker_config.predictor = tracking::Predictor::Euler;
+        solver->template Set<tracking::TrackerConfig>(tracker_config);
+        auto stepping = solver->template Get<tracking::SteppingConfig>();
         stepping.initial_step_size = mpq_rational(1, 10);
         stepping.max_step_size     = mpq_rational(1, 10);
-        tracker.template Set<tracking::SteppingConfig>(stepping);
-        tracker.ReinitializeInitialStepSize(true);
+        solver->template Set<tracking::SteppingConfig>(stepping);
 
         auto tol = solver->template Get<algorithm::TolerancesConfig>();
         tol.newton_before_endgame = 1e-3;
@@ -2281,8 +2290,7 @@ BOOST_AUTO_TEST_CASE(a_recalled_path_remembers_that_its_crossing_was_never_resol
 struct GivenStartSolve
 {
     using TrackerT = bertini::tracking::DoublePrecisionTracker;
-    using SolverT  = bertini::algorithm::HomotopySolver<TrackerT,
-                         bertini::endgame::EndgameSelector<TrackerT>::PSEG, bertini::System>;
+    using SolverT  = bertini::algorithm::HomotopySolver<TrackerT, bertini::System>;
 
     bertini::System H, target;
     bertini::SampCont<bertini::complex_mp> start_points;
@@ -2381,9 +2389,9 @@ BOOST_AUTO_TEST_CASE(a_clean_solve_records_a_crossing_check_that_passed)
     auto const dir = FreshCrossingRecords("clean");
 
     auto sys = system::Precon::GriewankOsborn();
-    auto zd = algorithm::ZeroDimSolver<tracking::DoublePrecisionTracker,
-                  endgame::EndgameSelector<tracking::DoublePrecisionTracker>::Cauchy,
+    auto zd = bertini::algorithm::ZeroDimSolver<tracking::DoublePrecisionTracker,
                   decltype(sys)>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     zd.RecordTo(std::make_shared<records::OutputDirectory>(dir));
     auto const result = zd.Solve();
@@ -2426,7 +2434,8 @@ BOOST_AUTO_TEST_CASE(endpoint_singular_values_are_the_spectrum_behind_the_condit
         System sys;
         sys.AddVariableGroup(VariableGroup{x});
         sys.AddFunction(f);
-        auto zd = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, System>(sys);
+        auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, System>(sys);
+        bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
         zd.DefaultSetup();
         auto const result = zd.Solve();
         return result.PathMetadata();
@@ -2476,7 +2485,7 @@ BOOST_AUTO_TEST_CASE(an_endpoints_condition_number_does_not_depend_on_the_patch)
     for (unsigned seed : {136u, 1034u, 2113u, 51929u, 99735u, 0u, 1u})
     {
         SetGlobalSeed(seed);
-        auto zd = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::PSEG, System>(sys);
+        auto zd = algorithm::ZeroDimSolver<TrackerT, System>(sys);
         zd.DefaultSetup();
         auto const result = zd.Solve();
         for (auto const& m : result.PathMetadata())
@@ -2505,20 +2514,23 @@ BOOST_AUTO_TEST_CASE(final_tolerance_has_one_owner_and_nothing_reverts_it)
     System sys;
     sys.AddVariableGroup(VariableGroup{x});
     sys.AddFunction(x*x - 1);
-    auto zd = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, System>(sys);
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, System>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
 
     // the solver has no copy of its own; where it needs the number, it reads the endgame's
-    BOOST_CHECK_EQUAL(zd.DefaultPointMatchTolerance(), double(zd.GetEndgame().FinalTolerance()));
+    BOOST_CHECK_EQUAL(zd.DefaultPointMatchTolerance(), double(zd.Get<endgame::EndgameConfig>().final_tolerance));
 
-    zd.GetEndgame().SetFinalTolerance(1e-8);
+    auto endgame_config = zd.Get<endgame::EndgameConfig>();
+    endgame_config.final_tolerance = 1e-8;
+    zd.Set(endgame_config);
     zd.Solve();
-    BOOST_CHECK_CLOSE(double(zd.GetEndgame().FinalTolerance()), 1e-8, 1e-9);
+    BOOST_CHECK_CLOSE(double(zd.Get<endgame::EndgameConfig>().final_tolerance), 1e-8, 1e-9);
     BOOST_CHECK_CLOSE(zd.DefaultPointMatchTolerance(), 1e-8, 1e-9);
 
     // and setting up again does not quietly put the default back, because nothing hands one over
     zd.DefaultSetup();
-    BOOST_CHECK_CLOSE(double(zd.GetEndgame().FinalTolerance()), 1e-8, 1e-9);
+    BOOST_CHECK_CLOSE(double(zd.Get<endgame::EndgameConfig>().final_tolerance), 1e-8, 1e-9);
 }
 
 
@@ -2535,21 +2547,22 @@ BOOST_AUTO_TEST_CASE(the_trackers_own_settings_survive_the_solvers_setup)
     System sys;
     sys.AddVariableGroup(VariableGroup{x});
     sys.AddFunction(x*x - 1);
-    auto zd = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, System>(sys);
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, System>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
 
-    auto cfg = zd.GetTracker().Get<TrackerConfig>();
+    auto cfg = zd.Get<TrackerConfig>();
     cfg.path_truncation_threshold = 1e3;
     cfg.predictor = Predictor::HeunEuler;
-    zd.GetTracker().Set(cfg);
+    zd.Set(cfg);
 
     zd.DefaultSetup();
-    BOOST_CHECK_EQUAL(zd.GetTracker().InfiniteTruncationTolerance(), 1e3);
-    BOOST_CHECK(zd.GetTracker().GetPredictor() == Predictor::HeunEuler);
+    BOOST_CHECK_EQUAL(zd.Get<TrackerConfig>().path_truncation_threshold, 1e3);
+    BOOST_CHECK(zd.Get<TrackerConfig>().predictor == Predictor::HeunEuler);
 
     auto const result = zd.Solve();
-    BOOST_CHECK_EQUAL(zd.GetTracker().InfiniteTruncationTolerance(), 1e3);
-    BOOST_CHECK(zd.GetTracker().GetPredictor() == Predictor::HeunEuler);
+    BOOST_CHECK_EQUAL(zd.Get<TrackerConfig>().path_truncation_threshold, 1e3);
+    BOOST_CHECK(zd.Get<TrackerConfig>().predictor == Predictor::HeunEuler);
     BOOST_CHECK_EQUAL(result.FiniteSolutions().size(), 2ul);
 }
 
@@ -2570,8 +2583,7 @@ BOOST_AUTO_TEST_CASE(the_midpath_checker_reads_the_solvers_config)
     auto make_solver = [](){
         auto sys = system::Precon::GriewankOsborn();
         using Tk = TrackerT;
-        auto zd = algorithm::ZeroDimSolver<Tk,
-                      bertini::endgame::EndgameSelector<Tk>::PSEG, decltype(sys)>(sys);
+        auto zd = algorithm::ZeroDimSolver<Tk, decltype(sys)>(sys);
         zd.DefaultSetup();
         return zd;
     };
@@ -2639,7 +2651,8 @@ BOOST_AUTO_TEST_CASE(finite_real_nonsingular)
     sys.AddVariableGroup(VariableGroup{x});
     sys.AddFunction(x*x - 1);
 
-    auto zd = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, decltype(sys)>(sys);
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, decltype(sys)>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
@@ -2657,8 +2670,7 @@ BOOST_AUTO_TEST_CASE(finite_real_nonsingular)
 // b2#536: a path has a cycle number exactly when its endgame succeeded, and it is at least 1.  A
 // double root at (1, 1), a simple one at (-2, -1/2), and three paths to infinity, so that both
 // kinds of path occur.
-template <template <typename> class EndgameOf>
-void CheckCycleNumbersExactlyWhereTheEndgameSucceeded()
+void CheckCycleNumbersExactlyWhereTheEndgameSucceeded(bertini::algorithm::Endgame which_endgame)
 {
     using namespace bertini;
     SetGlobalSeed(7);
@@ -2669,7 +2681,8 @@ void CheckCycleNumbersExactlyWhereTheEndgameSucceeded()
     sys.AddFunction(pow(x - 1, 2) * (x + 2));
     sys.AddFunction(x * y - 1);
 
-    auto zd = algorithm::ZeroDimSolver<TrackerT, EndgameOf<TrackerT>, decltype(sys)>(sys);
+    auto zd = algorithm::ZeroDimSolver<TrackerT, decltype(sys)>(sys);
+    testing::SelectTheEndgame(zd, which_endgame);
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
@@ -2692,17 +2705,14 @@ void CheckCycleNumbersExactlyWhereTheEndgameSucceeded()
     BOOST_CHECK_GT(without, 0);
 }
 
-template <typename T> using CauchyOf = typename bertini::endgame::EndgameSelector<T>::Cauchy;
-template <typename T> using PowerSeriesOf = typename bertini::endgame::EndgameSelector<T>::PSEG;
-
 BOOST_AUTO_TEST_CASE(a_path_has_a_cycle_number_exactly_when_its_cauchy_endgame_succeeded)
 {
-    CheckCycleNumbersExactlyWhereTheEndgameSucceeded<CauchyOf>();
+    CheckCycleNumbersExactlyWhereTheEndgameSucceeded(bertini::algorithm::Endgame::Cauchy);
 }
 
 BOOST_AUTO_TEST_CASE(a_path_has_a_cycle_number_exactly_when_its_power_series_endgame_succeeded)
 {
-    CheckCycleNumbersExactlyWhereTheEndgameSucceeded<PowerSeriesOf>();
+    CheckCycleNumbersExactlyWhereTheEndgameSucceeded(bertini::algorithm::Endgame::PowerSeries);
 }
 
 
@@ -2715,7 +2725,8 @@ BOOST_AUTO_TEST_CASE(finite_complex_not_real)
     sys.AddVariableGroup(VariableGroup{x});
     sys.AddFunction(x*x + 1);
 
-    auto zd = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, decltype(sys)>(sys);
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, decltype(sys)>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
@@ -2736,7 +2747,8 @@ BOOST_AUTO_TEST_CASE(singular_double_root)
     sys.AddVariableGroup(VariableGroup{x});
     sys.AddFunction(x*x);
 
-    auto zd = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, decltype(sys)>(sys);
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, decltype(sys)>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
@@ -2762,7 +2774,8 @@ BOOST_AUTO_TEST_CASE(endpoint_finite_threshold_is_applied)
     sys.AddVariableGroup(VariableGroup{x});
     sys.AddFunction(x*x - 1);                    // roots +/-1, infinity norm 1
 
-    auto zd = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, decltype(sys)>(sys);
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, decltype(sys)>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     auto pp = zd.Get<PostProcessing>();
     pp.endpoint_finite_threshold = 0.5;          // 1 > 0.5 -> "at infinity"
@@ -2785,7 +2798,8 @@ BOOST_AUTO_TEST_CASE(condition_number_threshold_is_applied)
     sys.AddVariableGroup(VariableGroup{x});
     sys.AddFunction(x*x - 1);                    // simple, well-conditioned roots
 
-    auto zd = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, decltype(sys)>(sys);
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, decltype(sys)>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     auto pp = zd.Get<PostProcessing>();
     pp.condition_number_threshold = 1e-3;        // any condition number exceeds this
@@ -2819,7 +2833,8 @@ BOOST_AUTO_TEST_CASE(endpoint_on_positive_dimensional_component_is_singular)
     sys.AddFunction(s*z);
     sys.AddFunction(x + 2*y + 3*z - 5);          // misses the sphere ∩ line points
 
-    auto zd = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, decltype(sys)>(sys);
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, decltype(sys)>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
@@ -2866,7 +2881,8 @@ BOOST_AUTO_TEST_CASE(postprocessing_config_roundtrip)
     sys.AddVariableGroup(VariableGroup{x});
     sys.AddFunction(x*x - 1);
 
-    auto zd = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, decltype(sys)>(sys);
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, decltype(sys)>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
 
     auto pp = zd.Get<PostProcessing>();
@@ -2922,8 +2938,9 @@ BOOST_AUTO_TEST_CASE(zerodim_emits_lifecycle_events)
     using namespace tracking;
 
     auto sys = system::Precon::GriewankOsborn();
-    auto zd = algorithm::ZeroDimSolver<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::Cauchy,
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT,
                                  decltype(sys)>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
 
     ZeroDimLifecycleCounter counter;
@@ -2944,8 +2961,9 @@ BOOST_AUTO_TEST_CASE(an_algorithm_is_observable_through_its_type_erased_base)
     using namespace tracking;
 
     auto sys = system::Precon::GriewankOsborn();
-    auto zd = algorithm::ZeroDimSolver<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::Cauchy,
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT,
                                  decltype(sys)>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
 
     // being watchable is a property of being an algorithm: a caller holding nothing but
@@ -2987,8 +3005,9 @@ BOOST_AUTO_TEST_CASE(a_completed_path_reports_how_it_ended)
     };
 
     auto sys = system::Precon::GriewankOsborn();
-    auto zd = algorithm::ZeroDimSolver<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::Cauchy,
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT,
                                  decltype(sys)>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
 
     OutcomeCollector collector;
@@ -3020,8 +3039,9 @@ BOOST_AUTO_TEST_CASE(zerodim_rejects_a_tracker_observer)
     using namespace tracking;
 
     auto sys = system::Precon::GriewankOsborn();
-    auto zd = algorithm::ZeroDimSolver<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::Cauchy,
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT,
                                  decltype(sys)>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
 
     // a tracker observer is for a tracker, not the ZeroDim -> rejected
     GoryDetailLogger<TrackerT> tracker_observer;
@@ -3044,7 +3064,8 @@ BOOST_AUTO_TEST_CASE(square_system_solves_without_randomization)
     sys.AddFunction(x*x + y*y - 1);   // unit circle
     sys.AddFunction(x - y);           // meets the line x = y in two points
 
-    auto zd = algorithm::ZeroDimSolver<AMPTracker, endgame::EndgameSelector<AMPTracker>::Cauchy, System>(sys);
+    auto zd = bertini::algorithm::ZeroDimSolver<AMPTracker, System>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     BOOST_CHECK(!zd.WasRandomized());
     auto const result = zd.Solve();
     BOOST_CHECK_EQUAL(result.FiniteSolutions().size(), 2u);
@@ -3066,7 +3087,8 @@ BOOST_AUTO_TEST_CASE(overdetermined_system_is_squared_and_filtered)
     sys.AddFunction(x*y - 1);
     // the only common (genuine) solutions are (1,1) and (-1,-1).
 
-    auto zd = algorithm::ZeroDimSolver<AMPTracker, endgame::EndgameSelector<AMPTracker>::Cauchy, System>(sys);
+    auto zd = bertini::algorithm::ZeroDimSolver<AMPTracker, System>(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     BOOST_CHECK(zd.WasRandomized());
     auto const result = zd.Solve();
 
@@ -3113,7 +3135,7 @@ BOOST_AUTO_TEST_CASE(underdetermined_system_raises)
     sys.AddFunction(x*x + y*y - 1);   // one equation, two variables -> under-determined
 
     BOOST_CHECK_THROW(
-        (algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, System>(sys)),
+        (algorithm::ZeroDimSolver<TrackerT, System>(sys)),
         std::runtime_error);
 }
 
@@ -3132,7 +3154,7 @@ BOOST_AUTO_TEST_CASE(positive_dimensional_square_system_raises)
     sys.AddFunction(x*y);
 
     BOOST_CHECK_THROW(
-        (algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy, System>(sys)),
+        (algorithm::ZeroDimSolver<TrackerT, System>(sys)),
         std::runtime_error);
 }
 
@@ -3159,22 +3181,21 @@ BOOST_AUTO_TEST_CASE(an_auxiliary_coordinate_is_not_evidence_that_a_solution_ran
         if (v_is_auxiliary)
             sys.SetAuxiliaryCoordinates({1});
 
-        auto zd = bertini::algorithm::ZeroDimSolver<TrackerT,
-                      bertini::endgame::EndgameSelector<TrackerT>::Cauchy, bertini::System>(sys);
+        auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, bertini::System>(sys);
+        bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
 
         zd.DefaultSetup();
 
-        // DefaultSettingsSetup resets the configs, and DefaultTrackerSetup has already pushed the
-        // truncation threshold into the tracker by the time DefaultSetup returns -- so the
-        // solver's `path_truncation_threshold` cannot be changed through the config afterwards,
-        // and the tracker is told directly.  (Its own settings-surface gap, of the #364 family.)
-        zd.GetTracker().SetInfiniteTruncationTolerance(10);
+        // the truncation threshold is the solver's setting, given after DefaultSetup
+        auto tracker_config = zd.template Get<bertini::tracking::TrackerConfig>();
+        tracker_config.path_truncation_threshold = 10;
+        zd.template Set<bertini::tracking::TrackerConfig>(tracker_config);
 
         auto post = zd.template Get<PostProcessing>();
         post.endpoint_finite_threshold = 10;
         zd.template Set<PostProcessing>(post);
 
-        BOOST_REQUIRE_EQUAL(zd.GetTracker().InfiniteTruncationTolerance(), 10);
+        BOOST_REQUIRE_EQUAL(zd.template Get<bertini::tracking::TrackerConfig>().path_truncation_threshold, 10);
         auto const result = zd.Solve();
         return Tally(result.PathMetadata());
     };
@@ -3230,13 +3251,13 @@ bertini::System Katsura(int n)
 
 // How many paths of a default solve of Katsura-n succeeded, and how many of those did their endgame
 // in double precision from start to finish.
-template<typename EndgameT>
-std::pair<unsigned, unsigned> SucceededAndInDouble(int n, unsigned seed)
+std::pair<unsigned, unsigned> SucceededAndInDouble(bertini::algorithm::Endgame which_endgame, int n, unsigned seed)
 {
     using namespace bertini;
     using AMPTracker = tracking::AMPTracker;
     SetGlobalSeed(seed);
-    algorithm::ZeroDimSolver<AMPTracker, EndgameT, System> zd(Katsura(n));
+    algorithm::ZeroDimSolver<AMPTracker, System> zd(Katsura(n));
+    testing::SelectTheEndgame(zd, which_endgame);
     zd.DefaultSetup();
     auto const result = zd.Solve();
     unsigned succeeded = 0, in_double = 0;
@@ -3265,16 +3286,15 @@ in multiple precision.  A refinement now runs Newton and lets convergence decide
 BOOST_AUTO_TEST_CASE(a_well_conditioned_solve_does_its_endgames_in_double)
 {
     using namespace bertini;
-    using Endgames = endgame::EndgameSelector<tracking::AMPTracker>;
     for (unsigned seed : {1u, 7u})
     {
         BOOST_TEST_CONTEXT("seed " << seed)
         {
-            auto const ps = SucceededAndInDouble<Endgames::PSEG>(5, seed);
+            auto const ps = SucceededAndInDouble(algorithm::Endgame::PowerSeries, 5, seed);
             BOOST_CHECK_EQUAL(ps.first, 32u);
             BOOST_CHECK_EQUAL(ps.second, ps.first);
 
-            auto const cauchy = SucceededAndInDouble<Endgames::Cauchy>(5, seed);
+            auto const cauchy = SucceededAndInDouble(algorithm::Endgame::Cauchy, 5, seed);
             BOOST_CHECK_EQUAL(cauchy.first, 32u);
             BOOST_CHECK_EQUAL(cauchy.second, cauchy.first);
         }
@@ -3295,12 +3315,11 @@ BOOST_AUTO_TEST_CASE(a_final_tolerance_beyond_double_raises_the_endgames_precisi
 {
     using namespace bertini;
     using AMPTracker = tracking::AMPTracker;
-    using Endgames = endgame::EndgameSelector<AMPTracker>;
 
     auto check = [](auto& zd) {
-        auto eg = zd.template GetFromEndgame<endgame::EndgameConfig>();
+        auto eg = zd.template Get<endgame::EndgameConfig>();
         eg.final_tolerance = 1e-20;
-        zd.SetToEndgame(eg);
+        zd.Set(eg);
         auto const result = zd.Solve();
         unsigned succeeded = 0;
         auto const& points = result.SolutionsUserCoords();
@@ -3327,12 +3346,13 @@ BOOST_AUTO_TEST_CASE(a_final_tolerance_beyond_double_raises_the_endgames_precisi
     sys.AddVariableGroup(VariableGroup{x, y});
 
     SetGlobalSeed(3);
-    algorithm::ZeroDimSolver<AMPTracker, Endgames::PSEG, System> ps(sys);
+    algorithm::ZeroDimSolver<AMPTracker, System> ps(sys);
     ps.DefaultSetup();
     BOOST_TEST_CONTEXT("power series") { check(ps); }
 
     SetGlobalSeed(3);
-    algorithm::ZeroDimSolver<AMPTracker, Endgames::Cauchy, System> cauchy(sys);
+    algorithm::ZeroDimSolver<AMPTracker, System> cauchy(sys);
+    testing::SelectTheEndgame(cauchy, algorithm::Endgame::Cauchy);
     cauchy.DefaultSetup();
     BOOST_TEST_CONTEXT("Cauchy") { check(cauchy); }
 }
@@ -3344,12 +3364,13 @@ BOOST_AUTO_TEST_SUITE_END()
 BOOST_AUTO_TEST_SUITE(zero_dim_results_leave_the_solver, * boost::unit_test::label("ambient_threads"))
 
 using TrackerT = bertini::tracking::DoublePrecisionTracker;
-using SolverT = bertini::algorithm::ZeroDimSolver<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::Cauchy, bertini::System>;
+using SolverT = bertini::algorithm::ZeroDimSolver<TrackerT, bertini::System>;
 
 BOOST_AUTO_TEST_CASE(a_solver_has_no_partial_result_before_a_solve_and_after_one_that_returned)
 {
     auto sys = bertini::system::Precon::GriewankOsborn();
     SolverT zd(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
 
     BOOST_CHECK(!zd.HasPartialResult());
@@ -3370,6 +3391,7 @@ BOOST_AUTO_TEST_CASE(a_result_outlives_its_solver)
     {
         auto sys = bertini::system::Precon::GriewankOsborn();
         SolverT zd(sys);
+        bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
         zd.DefaultSetup();
         result.emplace(zd.Solve());
         num_finite = result->FiniteSolutions().size();
@@ -3390,6 +3412,7 @@ BOOST_AUTO_TEST_CASE(two_solves_on_one_solver_give_results_that_do_not_affect_ea
 {
     auto sys = bertini::system::Precon::GriewankOsborn();
     SolverT zd(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
 
     auto const first = zd.Solve();
@@ -3419,6 +3442,7 @@ BOOST_AUTO_TEST_CASE(run_through_the_type_erased_base_returns_a_result_that_says
 {
     auto sys = bertini::system::Precon::GriewankOsborn();
     SolverT zd(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
 
     auto const typed = zd.Solve();
@@ -3462,6 +3486,7 @@ BOOST_AUTO_TEST_CASE(the_completion_event_carries_the_result)
 {
     auto sys = bertini::system::Precon::GriewankOsborn();
     SolverT zd(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
 
     CompletionResultCollector collector;
@@ -3489,6 +3514,7 @@ BOOST_AUTO_TEST_CASE(a_path_and_the_solution_it_ended_at_name_each_other)
     sys.AddVariableGroup(VariableGroup{x, y});
 
     SolverT zd(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
@@ -3545,6 +3571,7 @@ BOOST_AUTO_TEST_CASE(there_is_no_solution_or_path_past_the_last)
 {
     auto sys = bertini::system::Precon::GriewankOsborn();
     SolverT zd(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
@@ -3600,6 +3627,7 @@ BOOST_AUTO_TEST_CASE(how_each_path_ended_agrees_with_the_report_and_with_the_sol
     sys.AddVariableGroup(VariableGroup{x, y});
 
     SolverT zd(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
 
     auto check = [](SolverT::ResultT const& result)
@@ -3648,6 +3676,7 @@ BOOST_AUTO_TEST_CASE(the_reports_solution_counts_are_counts_of_distinct_solution
     sys.AddVariableGroup(VariableGroup{x, y});
 
     SolverT zd(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     auto const result = zd.Solve();
     auto const report = result.Report();
@@ -3669,7 +3698,7 @@ BOOST_AUTO_TEST_SUITE_END()
 BOOST_AUTO_TEST_SUITE(one_homotopy_solver_serves_many_solves, * boost::unit_test::label("ambient_threads"))
 
 using TrackerT = bertini::tracking::AMPTracker;
-using SolverT = bertini::algorithm::HomotopySolver<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::Cauchy, bertini::System>;
+using SolverT = bertini::algorithm::HomotopySolver<TrackerT, bertini::System>;
 using StartPointsT = bertini::SampCont<bertini::complex_mp>;
 
 // H(x,t) = x^2 - (9 - 5 t): its solutions at t = 1 are +2 and -2, and at t = 0 they are +3 and -3.
@@ -3716,6 +3745,7 @@ BOOST_AUTO_TEST_CASE(each_solve_is_given_its_start_points_and_the_solver_has_non
 {
     SquareRootOfNineFromFour problem;
     SolverT solver(problem.homotopy, problem.target);
+    bertini::testing::SelectTheEndgame(solver, bertini::algorithm::Endgame::Cauchy);
 
     BOOST_CHECK(!solver.HasStartSystem());
     BOOST_CHECK_THROW(solver.StartSystem(), bertini::InvalidOperation);
@@ -3740,6 +3770,7 @@ BOOST_AUTO_TEST_CASE(a_second_solve_from_the_same_start_points_gives_the_same_en
 {
     SquareRootOfNineFromFour problem;
     SolverT solver(problem.homotopy, problem.target);
+    bertini::testing::SelectTheEndgame(solver, bertini::algorithm::Endgame::Cauchy);
     auto const start_points = SquareRootOfNineFromFour::StartPoints({2, -2});
 
     auto const first = solver.Solve(start_points);
@@ -3759,6 +3790,7 @@ BOOST_AUTO_TEST_CASE(the_solver_keeps_its_homotopy_and_target_after_the_ones_it_
     {
         SquareRootOfNineFromFour problem;
         solver.emplace(problem.homotopy, problem.target);
+        bertini::testing::SelectTheEndgame(*solver, bertini::algorithm::Endgame::Cauchy);
     }   // the systems the solver was made from are gone
 
     auto const result = solver->Solve(SquareRootOfNineFromFour::StartPoints({2}));
@@ -3772,6 +3804,7 @@ BOOST_AUTO_TEST_CASE(a_start_system_gives_the_start_points_as_a_list_of_points_d
 {
     SquareRootOfNineFromFour problem;
     SolverT solver(problem.homotopy, problem.target);
+    bertini::testing::SelectTheEndgame(solver, bertini::algorithm::Endgame::Cauchy);
     auto const start_points = SquareRootOfNineFromFour::StartPoints({2, -2});
 
     auto const from_points = solver.Solve(start_points);
@@ -3787,6 +3820,7 @@ BOOST_AUTO_TEST_CASE(run_which_takes_nothing_is_refused_by_a_solver_that_is_give
 {
     SquareRootOfNineFromFour problem;
     SolverT solver(problem.homotopy, problem.target);
+    bertini::testing::SelectTheEndgame(solver, bertini::algorithm::Endgame::Cauchy);
     BOOST_CHECK_THROW(solver.Run(), bertini::InvalidOperation);
 }
 
@@ -3795,6 +3829,7 @@ BOOST_AUTO_TEST_CASE(a_path_the_start_points_do_not_have_is_refused_when_the_sol
 {
     SquareRootOfNineFromFour problem;
     SolverT solver(problem.homotopy, problem.target);
+    bertini::testing::SelectTheEndgame(solver, bertini::algorithm::Endgame::Cauchy);
 
     solver.SetPathsToTrack({5});   // the solver has no start points yet, so it cannot know
     BOOST_CHECK_THROW(solver.Solve(SquareRootOfNineFromFour::StartPoints({2, -2})), std::out_of_range);
@@ -3808,9 +3843,10 @@ BOOST_AUTO_TEST_CASE(a_path_the_start_points_do_not_have_is_refused_when_the_sol
 
 BOOST_AUTO_TEST_CASE(a_zero_dim_solver_which_builds_its_start_system_refuses_such_a_path_at_once)
 {
-    using ZeroDimSolverT = bertini::algorithm::ZeroDimSolver<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::Cauchy, bertini::System>;
+    using ZeroDimSolverT = bertini::algorithm::ZeroDimSolver<TrackerT, bertini::System>;
     auto sys = bertini::system::Precon::GriewankOsborn();
     ZeroDimSolverT zd(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     BOOST_CHECK(zd.HasStartSystem());
     auto const one_past_the_last_path = static_cast<std::size_t>(zd.NumPaths());
     BOOST_CHECK_THROW(zd.SetPathsToTrack({one_past_the_last_path}), std::out_of_range);
@@ -3821,6 +3857,7 @@ BOOST_AUTO_TEST_CASE(a_result_reports_the_adaptive_precision_bounds_its_paths_we
 {
     SquareRootOfNineFromFour problem;
     SolverT solver(problem.homotopy, problem.target);
+    bertini::testing::SelectTheEndgame(solver, bertini::algorithm::Endgame::Cauchy);
     auto const result = solver.Solve(SquareRootOfNineFromFour::StartPoints({2, -2}));
 
     BOOST_REQUIRE(result.AdaptivePrecisionBoundsUsed().has_value());
@@ -3836,9 +3873,10 @@ BOOST_AUTO_TEST_CASE(a_bound_the_caller_chose_is_the_one_the_result_reports)
 {
     SquareRootOfNineFromFour problem;
     SolverT solver(problem.homotopy, problem.target);
-    auto config = solver.GetTracker().Get<bertini::tracking::AdaptiveMultiplePrecisionConfig>();
+    bertini::testing::SelectTheEndgame(solver, bertini::algorithm::Endgame::Cauchy);
+    auto config = solver.Get<bertini::tracking::AdaptiveMultiplePrecisionConfig>();
     config.coefficient_bound = 50;
-    solver.GetTracker().PrecisionSetup(config);
+    solver.Set(config);
 
     auto const result = solver.Solve(SquareRootOfNineFromFour::StartPoints({2}));
     BOOST_CHECK_EQUAL(result.AdaptivePrecisionBoundsUsed()->coefficient_bound.StatedValue(), 50.0);
@@ -3850,6 +3888,7 @@ BOOST_AUTO_TEST_CASE(the_bounds_a_solve_works_out_do_not_depend_on_what_was_draw
 {
     SquareRootOfNineFromFour problem;
     SolverT solver(problem.homotopy, problem.target);
+    bertini::testing::SelectTheEndgame(solver, bertini::algorithm::Endgame::Cauchy);
     auto const start_points = SquareRootOfNineFromFour::StartPoints({2, -2});
 
     bertini::SetGlobalSeed(5);
@@ -3870,6 +3909,7 @@ BOOST_AUTO_TEST_CASE(the_bounds_a_solve_works_out_are_the_same_on_one_thread_and
 
     auto solve_on = [&](unsigned num_threads) {
         SolverT solver(problem.homotopy, problem.target);
+        bertini::testing::SelectTheEndgame(solver, bertini::algorithm::Endgame::Cauchy);
         auto zdc = solver.Get<bertini::algorithm::ZeroDimConfig>();
         zdc.num_threads = num_threads;
         solver.Set(zdc);
@@ -3890,6 +3930,7 @@ BOOST_AUTO_TEST_CASE(every_result_has_the_id_of_its_ask_whether_or_not_it_was_re
 {
     SquareRootOfNineFromFour problem;
     SolverT solver(problem.homotopy, problem.target);
+    bertini::testing::SelectTheEndgame(solver, bertini::algorithm::Endgame::Cauchy);
 
     bertini::SetGlobalSeed(13);
     auto const from_both = solver.Solve(SquareRootOfNineFromFour::StartPoints({2, -2}));
@@ -3905,9 +3946,10 @@ BOOST_AUTO_TEST_CASE(every_result_has_the_id_of_its_ask_whether_or_not_it_was_re
 
 BOOST_AUTO_TEST_CASE(a_result_says_which_gamma_its_homotopy_had_when_the_solver_built_the_homotopy)
 {
-    using ZeroDimSolverT = bertini::algorithm::ZeroDimSolver<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::Cauchy, bertini::System>;
+    using ZeroDimSolverT = bertini::algorithm::ZeroDimSolver<TrackerT, bertini::System>;
     auto sys = bertini::system::Precon::GriewankOsborn();
     ZeroDimSolverT zd(sys);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     auto const built = zd.Solve();
     BOOST_REQUIRE(built.KnowsItsGamma());
     BOOST_REQUIRE(built.GammaUsed().IsStated());
@@ -3919,6 +3961,7 @@ BOOST_AUTO_TEST_CASE(a_result_refuses_to_say_the_gamma_of_a_homotopy_the_caller_
 {
     SquareRootOfNineFromFour problem;
     SolverT solver(problem.homotopy, problem.target);
+    bertini::testing::SelectTheEndgame(solver, bertini::algorithm::Endgame::Cauchy);
     auto const result = solver.Solve(SquareRootOfNineFromFour::StartPoints({2}));
     BOOST_CHECK(!result.KnowsItsGamma());
     BOOST_CHECK_THROW(result.GammaUsed(), bertini::InvalidOperation);
@@ -3929,6 +3972,7 @@ BOOST_AUTO_TEST_CASE(a_result_refuses_to_say_the_gamma_of_a_homotopy_the_caller_
     BOOST_CHECK_THROW(result.MovedParameters(), bertini::InvalidOperation);
 
     SolverT told(problem.homotopy, problem.target, problem.start, bertini::Gamma::None());   // as MakeStraightLineHomotopy built it
+    bertini::testing::SelectTheEndgame(told, bertini::algorithm::Endgame::Cauchy);
     auto const told_result = told.Solve(SquareRootOfNineFromFour::StartPoints({2}));
     BOOST_REQUIRE(told_result.KnowsItsGamma());
     BOOST_CHECK(told_result.GammaUsed().IsNone());
@@ -3941,10 +3985,10 @@ BOOST_AUTO_TEST_CASE(a_result_refuses_to_say_the_gamma_of_a_homotopy_the_caller_
 
 BOOST_AUTO_TEST_CASE(a_solve_at_fixed_precision_reports_no_adaptive_precision_bounds)
 {
-    using DoubleSolverT = bertini::algorithm::HomotopySolver<bertini::tracking::DoublePrecisionTracker,
-        bertini::endgame::EndgameSelector<bertini::tracking::DoublePrecisionTracker>::Cauchy, bertini::System>;
+    using DoubleSolverT = bertini::algorithm::HomotopySolver<bertini::tracking::DoublePrecisionTracker, bertini::System>;
     SquareRootOfNineFromFour problem;
     DoubleSolverT solver(problem.homotopy, problem.target);
+    bertini::testing::SelectTheEndgame(solver, bertini::algorithm::Endgame::Cauchy);
     bertini::SampCont<bertini::complex_dbl> start_points{bertini::Vec<bertini::complex_dbl>::Constant(1, 2.0)};
     auto const result = solver.Solve(start_points);
     BOOST_CHECK(!result.AdaptivePrecisionBoundsUsed().has_value());
@@ -3958,7 +4002,7 @@ BOOST_AUTO_TEST_SUITE_END()
 BOOST_AUTO_TEST_SUITE(a_parameter_homotopy_solver_serves_a_sweep, * boost::unit_test::label("ambient_threads"))
 
 using TrackerT = bertini::tracking::AMPTracker;
-using SolverT = bertini::algorithm::HomotopySolver<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::Cauchy, bertini::System>;
+using SolverT = bertini::algorithm::HomotopySolver<TrackerT, bertini::System>;
 using bertini::ParameterValues;
 using bertini::ExactNumber;
 
@@ -4005,6 +4049,7 @@ BOOST_AUTO_TEST_CASE(one_solver_moves_the_same_start_points_to_each_target_of_a_
 {
     SquareRoots roots;
     SolverT solver(bertini::MakeParameterHomotopyAsGiven(roots.family, bertini::Gamma::None()));
+    bertini::testing::SelectTheEndgame(solver, bertini::algorithm::Endgame::Cauchy);
     for (long target : {9, 16, 25})
     {
         auto const result = solver.Solve(SquareRoots::Points({2, -2}), roots.At(4), roots.At(target));
@@ -4022,6 +4067,7 @@ BOOST_AUTO_TEST_CASE(a_result_says_its_values_what_moved_its_gamma_and_its_start
 {
     SquareRoots roots;
     SolverT solver(bertini::MakeParameterHomotopyAsGiven(roots.family, bertini::Gamma::None()));
+    bertini::testing::SelectTheEndgame(solver, bertini::algorithm::Endgame::Cauchy);
     auto const result = solver.Solve(SquareRoots::Points({2, -2}), roots.At(4), roots.At(9));
 
     BOOST_REQUIRE(result.KnowsItsStart());
@@ -4041,6 +4087,7 @@ BOOST_AUTO_TEST_CASE(a_solve_from_an_earlier_result_starts_at_its_solutions_and_
 {
     SquareRoots roots;
     SolverT solver(bertini::MakeParameterHomotopyAsGiven(roots.family, bertini::Gamma::None()));
+    bertini::testing::SelectTheEndgame(solver, bertini::algorithm::Endgame::Cauchy);
     auto const at_nine = solver.Solve(SquareRoots::Points({2, -2}), roots.At(4), roots.At(9));
     auto const at_sixteen = solver.Solve(at_nine, roots.At(16));
 
@@ -4062,6 +4109,7 @@ BOOST_AUTO_TEST_CASE(a_random_gamma_is_drawn_for_each_solve_from_the_seed)
 {
     SquareRoots roots;
     SolverT solver(bertini::MakeParameterHomotopyAsGiven(roots.family, bertini::Gamma::Random()));
+    bertini::testing::SelectTheEndgame(solver, bertini::algorithm::Endgame::Cauchy);
 
     bertini::SetGlobalSeed(21);
     auto const first = solver.Solve(SquareRoots::Points({2, -2}), roots.At(4), roots.At(9));
@@ -4085,6 +4133,7 @@ BOOST_AUTO_TEST_CASE(points_in_the_family_s_own_coordinates_are_brought_onto_a_p
 {
     SquareRoots roots;
     SolverT solver(bertini::MakeParameterHomotopyProjectivized(roots.family, bertini::Gamma::None()));
+    bertini::testing::SelectTheEndgame(solver, bertini::algorithm::Endgame::Cauchy);
     BOOST_CHECK_EQUAL(solver.Homotopy().NumVariables(), 2u);   // x and its homogenizing coordinate
     auto const result = solver.Solve(SquareRoots::Points({2, -2}), roots.At(4), roots.At(9));
     auto const parts = SortedRealParts(result);
@@ -4098,10 +4147,12 @@ BOOST_AUTO_TEST_CASE(each_kind_of_solver_refuses_the_other_kind_of_solve)
 {
     SquareRoots roots;
     SolverT for_a_family(bertini::MakeParameterHomotopyAsGiven(roots.family, bertini::Gamma::None()));
+    bertini::testing::SelectTheEndgame(for_a_family, bertini::algorithm::Endgame::Cauchy);
     BOOST_CHECK_THROW(for_a_family.Solve(SquareRoots::Points({2})), bertini::InvalidOperation);
 
     one_homotopy_solver_serves_many_solves::SquareRootOfNineFromFour problem;
     SolverT for_a_system(problem.homotopy, problem.target);
+    bertini::testing::SelectTheEndgame(for_a_system, bertini::algorithm::Endgame::Cauchy);
     BOOST_CHECK_THROW(for_a_system.Solve(SquareRoots::Points({2}), roots.At(4), roots.At(9)), bertini::InvalidOperation);
 }
 
@@ -4109,8 +4160,9 @@ BOOST_AUTO_TEST_CASE(each_kind_of_solver_refuses_the_other_kind_of_solve)
 BOOST_AUTO_TEST_CASE(a_zero_dim_solve_of_a_member_says_the_member_s_values_and_that_no_parameter_moved)
 {
     SquareRoots roots;
-    using ZeroDimSolverT = bertini::algorithm::ZeroDimSolver<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::Cauchy, bertini::System>;
+    using ZeroDimSolverT = bertini::algorithm::ZeroDimSolver<TrackerT, bertini::System>;
     ZeroDimSolverT zd(roots.family.Specialize(roots.At(9)));
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     auto const result = zd.Solve();
 
     BOOST_CHECK(SameNumber(result.Parameters().ValueOf(roots.s), ExactNumber(9)));
@@ -4126,6 +4178,7 @@ BOOST_AUTO_TEST_CASE(a_parameter_homotopy_solve_is_the_same_on_one_thread_and_on
     SquareRoots roots;
     auto solve_on = [&](unsigned num_threads) {
         SolverT solver(bertini::MakeParameterHomotopyAsGiven(roots.family, bertini::Gamma::Random()));
+        bertini::testing::SelectTheEndgame(solver, bertini::algorithm::Endgame::Cauchy);
         auto zdc = solver.Get<bertini::algorithm::ZeroDimConfig>();
         zdc.num_threads = num_threads;
         solver.Set(zdc);

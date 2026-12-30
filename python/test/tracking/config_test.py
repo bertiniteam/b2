@@ -273,9 +273,9 @@ def test_owner_update_reaches_the_tracker_and_endgame(solver):
     from bertini.tracking import SteppingConfig
     from bertini.endgame import EndgameConfig
     solver.update(max_step_size="0.05", num_sample_points=6)
-    assert solver.get_tracker().get_config(SteppingConfig).max_step_size == pb.multiprec.real_mp("0.05")
-    assert solver.get_endgame().get_config(EndgameConfig).num_sample_points == 6
-    # and it is the SOLVER'S OWN objects that changed, not copies
+    assert solver.get_config(SteppingConfig).max_step_size == pb.multiprec.real_mp("0.05")
+    assert solver.get_config(EndgameConfig).num_sample_points == 6
+    # and the same settings are reached by name
     assert solver.get_config('stepping').max_step_size == pb.multiprec.real_mp("0.05")
 
 
@@ -317,7 +317,6 @@ def test_the_solver_can_set_the_trackers_own_settings(solver):
     from bertini.tracking import TrackerConfig
     solver.update(path_truncation_threshold=1e3)
     assert solver.get_config(TrackerConfig).path_truncation_threshold == 1e3
-    assert solver.get_tracker().infinite_truncation_tolerance() == 1e3
 
 
 def test_exact_rational_settings_take_every_exact_spelling(solver):
@@ -449,13 +448,20 @@ def test_settings_round_trip_onto_another_solver():
 
 def test_settings_carry_across_precision_models():
     # the de-templated, precision-agnostic configs are what make this work: a bundle from a multiple-
-    # precision solver applies unchanged to a double or adaptive one.  This is the cross-stage carry
-    # an NID-style workflow needs.
+    # precision solver applies to a double or adaptive one.  This is the cross-stage carry an
+    # NID-style workflow needs.  Its fixed precision is the one setting that does not carry to a
+    # double solver, which works at 16 digits and refuses any other: an adaptive solver has no
+    # fixed precision, and skips it.
     src = pb.ZeroDimSolver(_square(), mptype='multiple')
     src.update(newton_during_endgame="1e-11")
     for mptype in ('double', 'adaptive'):
         dst = pb.ZeroDimSolver(_square(), mptype=mptype)
-        dst.set_settings(src.get_settings())
+        bundle = src.get_settings()
+        if mptype == 'double':
+            with pytest.raises(ValueError, match='fixed at 16'):
+                dst.set_settings(bundle)
+            bundle = {name: config for name, config in bundle.items() if name != 'fixed_precision'}
+        dst.set_settings(bundle)
         assert dst.get_config(TolerancesConfig).newton_during_endgame == 1e-11
 
 
@@ -487,7 +493,7 @@ def test_set_settings_accepts_dict_of_fields():
 # ------------------------------------------------ FixedPrecisionConfig.precision
 
 def test_fixed_multiple_precision_set_via_config():
-    # set a fixed-multiple solve's precision on the tracker's FixedPrecisionConfig -- no
+    # set a fixed-multiple solve's precision on the solver's FixedPrecisionConfig -- no
     # default_precision()-before-construct dance -- and it runs at that precision.
     import bertini as b
     from bertini.tracking import FixedPrecisionConfig
@@ -495,11 +501,16 @@ def test_fixed_multiple_precision_set_via_config():
     x = b.Variable('x'); s = b.System()
     s.add_function(x * x - 1); s.add_variable_group(b.VariableGroup([x]))
     solver = b.ZeroDimSolver(s, mptype='multiple')
-    assert solver.get_tracker().get_config(FixedPrecisionConfig).precision == 30   # honest report
-    solver.get_tracker().update(precision=70)
+    assert solver.get_config(FixedPrecisionConfig).precision == 30   # the precision in effect
+    assert {m.max_precision_used for m in solver.solve().paths.metadata} == {30}
+    solver.update(precision=70)
+    assert solver.get_config(FixedPrecisionConfig).precision == 70
     result = solver.solve()
     assert len(result.solutions) == 2
-    assert solver.get_tracker().precision == 70
+    assert {m.max_precision_used for m in result.paths.metadata} == {70}   # the solve ran at 70
+    with pytest.raises(ValueError, match='number of digits'):
+        solver.update(precision=0)                                     # 0 is no precision
+    assert solver.get_config(FixedPrecisionConfig).precision == 70
 
 
 @pytest.mark.parametrize("mptype", ["multiple", "adaptive"])
@@ -560,10 +571,11 @@ def test_double_precision_rejects_a_different_precision():
     x = b.Variable('x'); s = b.System()
     s.add_function(x * x - 1); s.add_variable_group(b.VariableGroup([x]))
     solver = b.ZeroDimSolver(s, mptype='double')
-    assert solver.get_tracker().get_config(FixedPrecisionConfig).precision == 16
-    solver.get_tracker().update(precision=50)
-    with pytest.raises(RuntimeError):
-        solver.solve()
+    assert solver.get_config(FixedPrecisionConfig).precision == 16                  # double is double
+    assert {m.max_precision_used for m in solver.solve().paths.metadata} == {16}
+    with pytest.raises(ValueError, match='fixed at 16'):
+        solver.update(precision=50)                                                  # refused at once
+    assert solver.get_config(FixedPrecisionConfig).precision == 16
 
 
 @pytest.mark.parametrize('precision', [20, 50], indirect=True)

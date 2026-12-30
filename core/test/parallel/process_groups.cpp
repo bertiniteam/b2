@@ -70,7 +70,7 @@ struct MpiForTheTests
 
 using Variable = bertini::node::Variable;
 using Amp = bertini::tracking::AMPTracker;
-using Solver = bertini::algorithm::ZeroDimSolver<Amp, bertini::endgame::EndgameSelector<Amp>::PSEG, bertini::System>;
+using Solver = bertini::algorithm::ZeroDimSolver<Amp, bertini::System>;
 
 // {x^2 - 1, y^2 - 4}: 4 paths.
 bertini::System TwoQuadrics()
@@ -255,7 +255,7 @@ struct SquareRoots
     bertini::ParameterValues At(long value) const { return bertini::ParameterValues{{s, bertini::ExactNumber(value)}}; }
 };
 
-using ParameterSolver = bertini::algorithm::HomotopySolver<Amp, bertini::endgame::EndgameSelector<Amp>::PSEG, bertini::System>;
+using ParameterSolver = bertini::algorithm::HomotopySolver<Amp, bertini::System>;
 
 /**
 A parameter homotopy solve on the whole world is bit-identical to its solve on one process, a

@@ -54,11 +54,11 @@ def test_precision_mode_follows_the_solver():
 
 
 def test_predictor_change_is_reflected():
-    """The discriminator: a bare System cannot know the predictor; only the solver's tracker can.
+    """The discriminator: a bare System cannot know the predictor; only the solver's settings can.
     Change it and the emitted odepredictor must follow."""
     sys = _circle_line()
     solver = pb.ZeroDimSolver(sys)
-    solver.get_tracker().predictor(Predictor.Euler)
+    solver.update(predictor=Predictor.Euler)
     text = solver.to_classic_input(sys)
     assert 'odepredictor: 0;' in text       # Euler
     assert 'odepredictor: 5;' not in text

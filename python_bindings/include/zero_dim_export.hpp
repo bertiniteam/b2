@@ -439,20 +439,6 @@ class ZDVisitor: public def_visitor<ZDVisitor<AlgoT> >
     public:
         template<class PyClass>
         void visit(PyClass& cl) const;
-
-    private:
-
-        using MutableTrackerGetter = typename AlgoT::TrackerT& (AlgoT::*)();
-        static MutableTrackerGetter GetTrackerMutable()
-        {
-            return &AlgoT::GetTracker;
-        };
-
-        using MutableEndgameGetter = typename AlgoT::EndgameT& (AlgoT::*)();
-        static MutableEndgameGetter GetEndgameMutable()
-        {
-            return &AlgoT::GetEndgame;
-        };
 };
 
 
@@ -614,8 +600,6 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
         "What observe_paths is built on; use that.")
     .def("_stop_observing_paths", &AlgoT::StopObservingPaths, (boost::python::arg("self"), boost::python::arg("name")),
         "What stop_observing_paths is built on; use that.")
-    .def("get_tracker", GetTrackerMutable(), return_internal_reference<>(), "get a mutable reference to the Tracker being used")
-    .def("get_endgame", GetEndgameMutable(), return_internal_reference<>(), "get a mutable reference to the Endgame being used")
     .def("target_system",
         +[](AlgoT& self) -> decltype(self.TargetSystem()) { return self.TargetSystem(); },
         return_internal_reference<>(),
@@ -643,11 +627,10 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
             else
                 opt.mptype = 1;
 
-            // predictor + step-size cadence + Newton: read off the live tracker.
-            auto const& tracker  = self.GetTracker();
-            auto const& stepping = tracker.template Get<SteppingConfig>();
-            auto const& newton   = tracker.template Get<NewtonConfig>();
-            opt.odepredictor      = classic::PredictorToClassic(tracker.GetPredictor());
+            // predictor + step-size cadence + Newton: the solver's settings for its tracker.
+            auto const& stepping = self.template Get<SteppingConfig>();
+            auto const& newton   = self.template Get<NewtonConfig>();
+            opt.odepredictor      = classic::PredictorToClassic(self.template Get<TrackerConfig>().predictor);
             opt.maxstepsize       = static_cast<double>(stepping.max_step_size);
             opt.stepsuccessfactor = static_cast<double>(stepping.step_size_success_factor);
             opt.stepfailfactor    = static_cast<double>(stepping.step_size_fail_factor);
@@ -937,9 +920,9 @@ inline void ExportStartSystemFactory()
 // Helper template — defined here so all split TUs can use it without duplication.  ZeroDim is no
 // longer templated on the start system; the concrete start system is chosen at construction (default
 // TotalDegreeLinearProduct, or an explicit factory) and held polymorphically.
-template<typename TrackerT, typename EndgameT>
+template<typename TrackerT>
 void ExportZeroDimSpecific(std::string const& class_name){
-    using ZeroDimT = algorithm::ZeroDimSolver<TrackerT, EndgameT, System>;
+    using ZeroDimT = algorithm::ZeroDimSolver<TrackerT, System>;
     // with_custodian_and_ward<1,2>: keep the Python System (ctor arg, index 2) alive as long as the
     // solver (self, index 1).  The solver's internal system is a SHALLOW copy that shares the
     // function-tree nodes' shared_ptrs with the user's System; those shared_ptrs carry boost.python
@@ -1023,9 +1006,9 @@ inline void ExportUserStartSystem(){
 
 // Bind one HomotopySolver variant.  It is made from (homotopy, target), of which it keeps its own
 // copies, and each solve is given its start points.
-template<typename TrackerT, typename EndgameT>
+template<typename TrackerT>
 void ExportZeroDimUserHomotopy(std::string const& class_name){
-    using ZeroDimT = algorithm::HomotopySolver<TrackerT, EndgameT, System>;
+    using ZeroDimT = algorithm::HomotopySolver<TrackerT, System>;
     // with_custodian_and_ward: the solver's copies share function-tree nodes with the Python
     // systems they were made from (see ExportZeroDimSpecific), so both systems are kept alive
     // as long as the solver (self, arg 1).

@@ -28,9 +28,9 @@ story), see :doc:`/tutorials/settings_and_precision/precision_matters/index`.
 
    names = {mptype: type(bertini.ZeroDimSolver(system, mptype=mptype)).__name__
             for mptype in ('double', 'multiple', 'adaptive')}
-   assert names['double']   == 'ZeroDimSolverPowerSeriesDoublePrecision'
-   assert names['multiple'] == 'ZeroDimSolverPowerSeriesFixedMultiplePrecision'
-   assert names['adaptive'] == 'ZeroDimSolverPowerSeriesAdaptivePrecision'
+   assert names['double']   == 'ZeroDimSolverDoublePrecision'
+   assert names['multiple'] == 'ZeroDimSolverFixedMultiplePrecision'
+   assert names['adaptive'] == 'ZeroDimSolverAdaptivePrecision'
 
 Reading solutions: convert with ``complex()``
 =============================================
@@ -86,9 +86,9 @@ An **adaptive** solve manages precision itself; its knobs live in the AMP config
 
    from bertini.tracking import AMPConfig
    amp = bertini.ZeroDimSolver(system, mptype='adaptive')
-   assert amp.get_tracker().get_config(AMPConfig).maximum_precision == 300
-   amp.get_tracker().update(maximum_precision=200)     # tighten the ceiling
-   assert amp.get_tracker().get_config(AMPConfig).maximum_precision == 200
+   assert amp.get_config(AMPConfig).maximum_precision == 300
+   amp.update(maximum_precision=200)                   # tighten the ceiling
+   assert amp.get_config(AMPConfig).maximum_precision == 200
 
 The config surface is the same shape across models
 ==================================================
