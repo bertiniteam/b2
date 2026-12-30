@@ -124,7 +124,7 @@ from ._coefficients import to_symbolic
 # the casual records surface: solve / save / load over the structured output directory
 from .records import (solve, save, load, annotate, solutions_of, provenance,
                       recording, records_dir, runs, tracks, crossing_checks,
-                      provenance_graph, plot_chain, Point, Solution, ZeroDimResult)
+                      provenance_graph, plot_chain, Point, Solution, ZeroDimResult, StartReference)
 from . import records
 
 # attach the friendly system-building methods and Slice.from_coefficients (was bertini.linalg.*)
@@ -136,7 +136,7 @@ from . import _slice_ops as _slice_ops
 _slice_ops.install(nag_algorithm.Slice)
 from . import _parameter_homotopy as _parameter_homotopy
 _parameter_homotopy.install()
-from ._parameter_homotopy import parameter_homotopy
+from ._parameter_homotopy import parameter_homotopy, MovingParameters
 from ._pybertini.system import ParameterHomotopy
 
 # --- sympy interop (#295) ----------------------------------------------------------------------
@@ -209,7 +209,7 @@ from . import operators
 
 # https://stackoverflow.com/questions/44834/what-does-all-mean-in-python
 # "a list of strings defining what symbols in a module will be exported when from <module> import * is used on the module"
-__all__ = ['solve','save','load','annotate','solutions_of','provenance','recording','records_dir','runs','tracks','crossing_checks','provenance_graph','plot_chain','Point','Solution','ZeroDimResult','records',
+__all__ = ['solve','save','load','annotate','solutions_of','provenance','recording','records_dir','runs','tracks','crossing_checks','provenance_graph','plot_chain','Point','Solution','ZeroDimResult','StartReference','MovingParameters','records',
            'Variable','variables','gather_variables','VariableGroup','Named','system','System',
            'jacobian','randomize','linalg','random_matrix','random_vector','random_real','random_complex','to_symbolic',
            'complex_mp','real_mp','int_mp','rational_mp',

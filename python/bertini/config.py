@@ -485,8 +485,8 @@ def _field_owners(owner):
     ``_config_holders``), so one flat call reaches a tracker's or an endgame's fields too.
 
     Two names for one field is resolved by distance, not refused: exactly one field name is
-    shared across the library's config structs -- ``final_tolerance``, on both TolerancesConfig
-    and EndgameConfig -- and on a solver the solver's own must keep winning, because
+    shared across the library's config structs -- ``final_tolerance`` -- and on a solver the solver's own
+    must keep winning, because
     ``solver.update(final_tolerance=...)`` is long-documented and reaches the endgame anyway
     through the solver's own push (b2#392).  A shadowed field stays reachable by naming its
     config: ``solver.configure(endgame={'final_tolerance': ...})``.

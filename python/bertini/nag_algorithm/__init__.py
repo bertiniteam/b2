@@ -337,88 +337,231 @@ def _solver_partial_result(self):
     return getattr(self, '_partial_result_of_last_solve', None)
 
 
-def _make_solve_returning_result(native_solve):
-    def solve(self, communicator=None, settings=None, show_progress=True, **field_settings):
-        from bertini.records import ZeroDimResult
+def _solve_and_return_the_result(solver, run_native, settings, show_progress, communicator):
+    """Run one solve and return its :class:`~bertini.records.ZeroDimResult`: the part every solve of
+    every solver shares.
 
-        # settings= : a dict of config fields; **field_settings: the same by keyword.  Both are
-        # applied via set() before solving -- collapsing make/set/solve to one line.  communicator,
-        # settings and show_progress are reserved names (MPI and display are solve-time choices,
-        # never config fields -- they must not touch the settings digest).
-        combined = dict(settings or {}, **field_settings)
-        if combined:
-            self.set(**combined)
+    ``settings`` are given to the solver for this solve and taken back afterwards, whatever
+    happens; an unknown config name raises before anything runs.  An error, or Ctrl-C, keeps what
+    the paths had computed in ``solver.partial_result``.
+    """
+    from bertini.records import ZeroDimResult
+    from bertini._progress import watching
 
-        self._partial_result_of_last_solve = None
+    solver._partial_result_of_last_solve = None
 
-        def result_of(bound_result):
-            return ZeroDimResult(bound_result, directory=self.records_path())
+    def result_of(bound_result):
+        return ZeroDimResult(bound_result, directory=solver.records_path())
 
-        from bertini._progress import watching
-        with watching(self, show_progress, communicator=communicator):
+    settings_before = None
+    if settings:
+        if not isinstance(settings, dict):
+            raise TypeError("settings is a dict of configs, keyed by their names, as get_settings() gives: "
+                            "settings={'endgame': {'final_tolerance': '1e-13'}}")
+        settings_before = solver.get_settings()
+        solver.set_settings(settings, strict=True)
+    try:
+        with watching(solver, show_progress, communicator=communicator):
             try:
-                bound_result, was_interrupted = native_solve(self, communicator)
+                bound_result, was_interrupted = run_native()
             except BaseException:
-                if self._has_partial_result():
-                    self._partial_result_of_last_solve = result_of(self._partial_result())
+                if solver._has_partial_result():
+                    solver._partial_result_of_last_solve = result_of(solver._partial_result())
                 raise
             result = result_of(bound_result)
             if was_interrupted:
                 # the solve stopped and returned, and its result is kept before the interrupt is raised
-                self._partial_result_of_last_solve = result
+                solver._partial_result_of_last_solve = result
                 raise KeyboardInterrupt
         return result
-    solve.__name__ = 'solve'
-    solve.__doc__ = """Run the solve and return what it computed.
+    finally:
+        if settings_before is not None:
+            solver.set_settings(settings_before)
 
-    A numerical error on one path ends that path, as ``SuccessCode.NumericalError``; any other
-    error, such as an exception raised by an observer, stops the solve and is raised from here on
-    any number of threads.  The paths that finished are then kept in :attr:`partial_result`, until
-    the next ``solve``.  Ctrl-C stops the solve in the same way and raises ``KeyboardInterrupt``;
-    :attr:`partial_result` holds what it had computed.  A stop asked for with
-    :func:`bertini.request_stop`, or by a wall-clock budget, is not an error: the result comes back
-    with ``was_stopped_early`` true.
 
-    Parameters
-    ----------
-    communicator : mpi4py communicator, optional
-        Solve across the processes of this communicator.  On a rank other than the manager's the
-        result is empty.
-    settings : dict, optional
-        Config fields to set before solving, by name.  The same by keyword: ``solve(final_tolerance=1e-13)``.
-        Each is applied with ``set()``, so make/set/solve becomes a single call.  ``communicator``,
-        ``settings`` and ``show_progress`` are never config fields.
-    show_progress : bool, optional
-        Report how far the solve has got.  On by default; it draws nothing unless the solve runs
-        past a few seconds and stderr is a terminal, so scripts, pipelines and test runs see
-        nothing.  Pass ``False`` to be certain of silence.
-
+_SOLVE_RETURNS = """
     Returns
     -------
     ZeroDimResult
-        What this solve found: its solutions, every path, and its records ticket (run id,
-        directory, recall count).  The solver keeps none of it: solving again makes another
-        result, and this one outlives the solver.  Drop it freely if the solve recorded: the
-        records hold the truth.
+        What this solve found: its solutions, every path, and what it was asked.  The solver keeps
+        none of it: solving again makes another result, and this one outlives the solver.
     """
-    return solve
+
+_SOLVE_ERRORS = """
+    A numerical error on one path ends that path, as ``SuccessCode.NumericalError``; any other
+    error, such as an exception raised by an observer, stops the solve and is raised from here on
+    any number of threads.  The paths that finished are then kept in :attr:`partial_result`, until
+    the next ``solve``.  Ctrl-C stops the solve in the same way and raises ``KeyboardInterrupt``.
+    A stop asked for with :func:`bertini.request_stop`, or by a wall-clock budget, is not an error:
+    the result comes back with ``was_stopped_early`` true.
+    """
+
+_SOLVE_SHARED_PARAMETERS = """
+    settings : dict, optional
+        Configs for this solve only, in the form :meth:`get_settings` gives and :meth:`set_settings`
+        takes: ``{'endgame': {'final_tolerance': '1e-13'}}``, or a config object for a name.  The
+        solver's own settings are as they were afterwards; to change them for every solve, use
+        ``set`` or ``set_settings``.  An unknown config name raises.
+    communicator : mpi4py communicator, optional
+        Solve across the processes of this communicator.  On a rank other than the manager's the
+        result is empty.
+    show_progress : bool, optional
+        Report how far the solve has got.  On by default; it draws nothing unless the solve runs
+        past a few seconds and stderr is a terminal.  Pass ``False`` to be certain of silence.
+"""
+
+
+def _zero_dim_solve(self, communicator=None, settings=None, show_progress=True):
+    return _solve_and_return_the_result(self, lambda: self._solve(communicator), settings, show_progress, communicator)
+
+
+_zero_dim_solve.__name__ = 'solve'
+_zero_dim_solve.__doc__ = """Solve the system: a path from each point of the start system this solver built.
+""" + _SOLVE_ERRORS + """
+    Parameters
+    ----------""" + _SOLVE_SHARED_PARAMETERS + _SOLVE_RETURNS
+
+
+def _homotopy_solve(self, start_points, *, start_parameters=None, target_parameters=None,
+                    settings=None, communicator=None, show_progress=True):
+    from bertini.random import set_random_seed as _set_seed, advance_solve_seed as _advance_seed
+    points, indices, run_id, values_of_the_result = _the_start(start_points)
+    points = _coerce_start_points(points)
+    digits = getattr(self, '_digits_of_its_start_points', None)
+    if digits is not None:
+        # a fixed multiple-precision tracker starts only from points at its own precision (#119)
+        from bertini.multiprec import at_precision as _at_precision
+        points = [_at_precision(p, digits) if len(p) else p for p in points]
+
+    if self._is_for_a_parameter_homotopy():
+        family = self._family
+        start = _the_start_values(family, values_of_the_result, start_parameters)
+        if target_parameters is None:
+            raise TypeError("this solver's homotopy is a family's parameter homotopy, so each solve says the values "
+                            "at its target: solve(start, target_parameters={...})")
+        from bertini._parameters import _values_as_lists
+        start_lists = _values_as_lists(family, start, "start")
+        target_lists = _values_as_lists(family, target_parameters, "target")
+
+        def run_native():
+            return self._solve_parameter_homotopy(points, indices, run_id, *start_lists, *target_lists, communicator)
+    else:
+        if start_parameters is not None or target_parameters is not None:
+            raise TypeError("this solver's homotopy has no parameters, so its solves take no values: solve(start)")
+
+        def run_native():
+            return self._solve_from(points, indices, run_id, communicator)
+
+    # each solve takes the next seed of the session's chain, so that a random gamma is drawn anew
+    # for each, and a script that sets its seed repeats them all
+    _set_seed(_advance_seed())
+    return _solve_and_return_the_result(self, run_native, settings, show_progress, communicator)
+
+
+_homotopy_solve.__name__ = 'solve'
+_homotopy_solve.__doc__ = """Track a path from each start point, and classify where the paths end.
+
+    For a family's parameter homotopy, the solve gives the values at the target, and at the start
+    unless the start points come from a result that knows them::
+
+        generic = bertini.solve(family.specialize(s=bertini.random_complex()))
+        solver  = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='none'))
+        here    = solver.solve(generic, target_parameters={s: 9})
+
+    Each solve takes the next seed of the session's chain (as :func:`bertini.solve` does), so a
+    random gamma is drawn anew for each, and a script that set its seed repeats every one.
+""" + _SOLVE_ERRORS + """
+    Parameters
+    ----------
+    start_points : ZeroDimResult, solutions, or a list of points
+        Where the paths start.  A result's solutions, or a view or slice of them
+        (``generic.solutions.real``), say where each came from: ``result.paths[k].start`` is the
+        solution path ``k`` started at.  Points given bare are in the coordinates of the system
+        they solve, as any solution is.
+    start_parameters : dict, optional
+        For a parameter homotopy, a value for every parameter of the family at the start, keyed by
+        the parameters.  Needed for points given bare, and for a result of a system that is not a
+        member of the family.  A result of a member knows the values it was solved at, and giving
+        them as well is refused: there is one way to say them.
+    target_parameters : dict, optional
+        For a parameter homotopy, the values at the end of the paths: what it names moves, and
+        what it does not name is held.  Required for a parameter homotopy; refused otherwise.""" \
+    + _SOLVE_SHARED_PARAMETERS + _SOLVE_RETURNS
+
+
+def _solve_as_recorded(self, show_progress=False):
+    """A solve from the start system made from the records, under the seed as it is now: what
+    :func:`bertini.records.retrack` runs.  Not for other use."""
+    return _solve_and_return_the_result(
+        self, lambda: self._solve_from_start_system(self._start_system_of_the_record, None),
+        None, show_progress, None)
+
+
+def _the_start(start_points):
+    """Where the paths start: the points, each one's index in the set it came from, that set's run
+    id, and the values of the parameters the set was solved at (``None`` for points given bare)."""
+    from bertini.records import ZeroDimResult, Solutions, Solution
+    if isinstance(start_points, ZeroDimResult):
+        start_points = start_points.solutions
+    if isinstance(start_points, Solutions):
+        bound = start_points._result
+        entries = list(start_points)
+        return (entries, [s.index for s in entries], bound.run_id(), bound._parameters())
+    entries = list(start_points)
+    bounds = {id(getattr(p, '_result', None)) for p in entries}
+    if entries and all(isinstance(p, Solution) and p._result is not None for p in entries) and len(bounds) == 1:
+        bound = entries[0]._result      # solutions of one result, listed by hand
+        return (entries, [s.index for s in entries], bound.run_id(), bound._parameters())
+    return (entries, [], '', None)
+
+
+def _the_start_values(family, values_of_the_result, start_parameters):
+    """The values at the start of a parameter homotopy solve: the result's, when the start points
+    are solutions of a member of the family, and otherwise the ones given."""
+    parameters_of_the_family = list(family.parameters) + list(family.slices)
+    if values_of_the_result is None:
+        if start_parameters is None:
+            raise TypeError("these start points are given bare, so the solve needs the values they solve: "
+                            "solve(points, start_parameters={...}, target_parameters={...})")
+        return start_parameters
+    known = [p for p in parameters_of_the_family if p in values_of_the_result]
+    if not known:          # a result of a system that is not a member of this family
+        if start_parameters is None:
+            raise TypeError("these start points are solutions of a system that is not a member of this family, so "
+                            "the solve needs the values of the family's parameters they solve: start_parameters={...}")
+        return start_parameters
+    missing = [p for p in parameters_of_the_family if p not in values_of_the_result]
+    if missing:
+        raise ValueError("these start points are solutions of a system with values for some of this family's "
+                         "parameters and not for " + ", ".join(_name_of_a_parameter(p) for p in missing))
+    if start_parameters is not None:
+        raise TypeError("these start points are solutions of a member of this family, and their result knows the "
+                        "values it was solved at (" + ", ".join(f"{_name_of_a_parameter(p)} = {values_of_the_result[p]}"
+                                                                for p in family.parameters)
+                        + "); leave start_parameters out")
+    return {p: values_of_the_result[p] for p in parameters_of_the_family}
+
+
+def _name_of_a_parameter(parameter):
+    """A parameter symbol's name, or a slice's: its name, or its place among the slices."""
+    if hasattr(parameter, 'has_name'):
+        return f"the slice '{parameter.name}'" if parameter.has_name() else f"slice {parameter.place}"
+    return str(parameter)
 
 
 def _attach_result_and_solve():
-    """Make every solver's solve() return a ZeroDimResult and give it partial_result (idempotent)."""
+    """Give every solver its solve, which returns a ZeroDimResult, and partial_result (idempotent)."""
     for name in dir(_pybnalag):
         if not name.startswith(('ZeroDimSolver', 'HomotopySolver')):
             continue
         cls = getattr(_pybnalag, name)
         if not isinstance(cls, type) or getattr(cls, '_b2_has_result', False):
             continue
-        native_solve = cls._solve
         if name.startswith('HomotopySolver'):
-            # the native solve of a HomotopySolver takes its start points; until this package's
-            # solve() takes them too, they are the ones the solver was made with
-            def native_solve(self, communicator, _solve_from=cls._solve):
-                return _solve_from(self, self._start_points_given_at_construction, communicator)
-        cls.solve = _make_solve_returning_result(native_solve)
+            cls.solve = _homotopy_solve
+            cls._solve_as_recorded = _solve_as_recorded
+        else:
+            cls.solve = _zero_dim_solve
         cls.partial_result = property(_solver_partial_result)
         cls.__repr__ = _solver_repr
         cls._b2_has_result = True
@@ -542,7 +685,8 @@ def ZeroDimSolver(system, *, endgame='powerseries', mptype='adaptive', startsyst
 
     Config settings may be applied at construction (via ``set``) so no separate ``set()`` is needed
     before solving -- either as a dict (``ZeroDimSolver(sys, settings={'final_tolerance': 1e-13})``)
-    or by keyword (``ZeroDimSolver(sys, final_tolerance=1e-13)``); the same go to ``solve(...)`` too.
+    or by keyword (``ZeroDimSolver(sys, final_tolerance=1e-13)``).  For one solve only, give configs to
+    ``solve(settings=...)``.
 
     Parameters
     ----------
@@ -713,69 +857,53 @@ def _coerce_start_points(start_points):
     return pts
 
 
-def HomotopySolver(homotopy, start_points, target=None, *, mptype='adaptive', precision=None, endgame='powerseries', amp_config=None):
-    """Track a homotopy you constructed, from a list of start points you already have (e.g. the
-    solutions of an earlier solve) -- the continuation primitive (parameter-homotopy workflow).
+def HomotopySolver(homotopy, *start_points_are_given_to_solve, target=None, mptype='adaptive', precision=None,
+                   endgame='powerseries', amp_config=None):
+    """A solver for one homotopy, which then serves any number of solves: ``solver.solve(start_points, ...)``.
 
-    This reuses the entire tracking pipeline (pre-endgame tracking, the midpath check, the
-    endgame, post-processing); it differs from :func:`ZeroDimSolver` only in that the homotopy and
-    the start points are supplied, not generated.
+    The homotopy is compiled once, here.  A family's parameter homotopy is the usual one; each
+    solve gives it values::
+
+        solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='none'))
+        for value in values:
+            here = solver.solve(generic, target_parameters={s: value})
 
     Parameters
     ----------
-    homotopy : System or StraightLineHomotopy
-        The homotopy to track, with a path variable; tracked from the start time (default 1)
-        down to 0.  Its t=1 slice must vanish at the given ``start_points``.  Pass the record
-        :func:`straight_line_homotopy` returns and the target comes with it.
-    start_points : iterable of vectors
-        The start points (at the start time).  An earlier solve's solutions, ``result.solutions``, work directly
-        when the variable coordinates line up (e.g. an affine homotopy).  Each point may be a list,
-        tuple, or numpy array; coordinates may be multiprecision scalars (``complex_mp`` /
-        ``real_mp``), Python or numpy numbers, or constant symbolic nodes -- they are all coerced
-        to multiprecision for you.  (Start points are transported values, refined by the tracker,
-        so double-precision input is fine here.)
+    homotopy : ParameterHomotopy, StraightLineHomotopy or System
+        What the paths are tracked along.  A :class:`~bertini.ParameterHomotopy`
+        (:func:`bertini.parameter_homotopy`) makes each solve's target from the values the solve
+        gives.  A record :func:`straight_line_homotopy` returned brings its target, its start and
+        its gamma, which results report.  A System with a path variable that you built needs
+        ``target``.
     target : System, optional
-        The system the solutions satisfy at t=0 -- used for dehomogenize / residual and for the
-        solver's consistency check.  It must NOT have a path variable.  Optional only when
-        ``homotopy`` is a :class:`StraightLineHomotopy`, which carries its own.
+        For a homotopy you built as a system only: the system the solutions satisfy at t = 0,
+        used for dehomogenizing, residuals and classifying.  It must have no path variable.
     mptype : {'adaptive', 'double', 'multiple'}
-        The precision MODEL; 'adaptive' (default) is the robust path.  Adaptive precision needs a
-        degree bound, so it is refused for a homotopy that is not polynomial unless you supply
-        ``amp_config``; such a homotopy tracks at fixed precision without any of this.
-    amp_config : AMPConfig, optional
-        An adaptive-precision configuration to install on the tracker instead of the one derived
-        from the system.  This is how an analytic homotopy gets adaptive precision: the derivation
-        needs a degree the system does not have, so you choose ``jacobian_eval_error_bound`` and
-        ``function_eval_error_bound`` yourself.  Ignored unless ``mptype`` is 'adaptive'.
+        The precision model; 'adaptive' (the default) is the robust path.  Adaptive precision
+        works its bounds out from the homotopy's degree, so a homotopy that is not polynomial
+        needs ``amp_config`` with its two evaluation bounds, or a fixed precision.
     precision : int, optional
-        The number of DIGITS the solver works at; omitted, it takes the default precision.  Either
-        way the default precision is left as it is.  A string here is the deprecated old spelling
-        of ``mptype`` and warns.
+        The number of digits the solver works at; omitted, the default precision.
     endgame : {'cauchy', 'powerseries'}
         Which endgame handles the singular endpoints.
+    amp_config : AMPConfig, optional
+        An adaptive-precision configuration to install on the tracker.  Ignored unless ``mptype``
+        is 'adaptive'.
 
     Returns
     -------
     solver
-        Call ``.solve()``; it returns the result, which has the solutions, as for any solver.
+        Its ``solve`` returns a :class:`~bertini.ZeroDimResult`.
 
-    Notes
-    -----
-    Whether the homotopy is projective is settled where it was *built* -- see
-    :func:`straight_line_homotopy`, which projectivizes by default.  This function only tracks what
-    it is given.  Start points written in your own (affine) coordinates are lifted onto the
-    homotopy's patch for you, so an earlier affine solve's solutions feed a projective homotopy
-    directly.
+    Raises
+    ------
+    TypeError
+        If start points are given here: they go to ``solve``.
     """
-    # A StraightLineHomotopy is what the builder hands back, and it knows its own target, so
-    # passing it is enough: unwrap it, and take the target from it unless one was given.
-    # a straight-line record says what it was built from and with which gamma, and the solver
-    # passes that on to every result
-    record = homotopy if isinstance(homotopy, StraightLineHomotopy) else None
-    if record is not None:
-        if target is None:
-            target = record.target
-        homotopy = record.homotopy
+    if start_points_are_given_to_solve:
+        raise TypeError("a HomotopySolver is made from its homotopy alone, and each solve is given its start points: "
+                        "HomotopySolver(homotopy, target=target).solve(start_points)")
 
     mptype, digits = _precision_model(mptype, precision)
     prec = {'double': 'double', 'multiple': 'multiple', 'fixed_multiple': 'multiple',
@@ -790,79 +918,57 @@ def HomotopySolver(homotopy, start_points, target=None, *, mptype='adaptive', pr
             "mptype in {{'adaptive','double','multiple'}}, endgame in {{'cauchy','powerseries'}}"
             .format(mptype, endgame))
     solver_cls = getattr(_pybnalag, cls_name)
-    # A frequent mix-up (issue #258): passing the start-point *solver* instead of its
-    # start *points*.  A solver is not iterable, so list(start_points) below would
-    # raise a cryptic "object is not iterable" naming an opaque class.  Catch it here and
-    # say what to do.  (A list / numpy array / tuple of vectors has no .solve/.get_tracker.)
-    if hasattr(start_points, 'solve') and hasattr(start_points, 'get_tracker'):
-        raise TypeError(
-            "HomotopySolver: start_points must be the actual start *points* (an iterable of "
-            "solution vectors), but a {} solver was passed.  Call its .solve() and then pass "
-            "the result's solutions:\n"
-            "    start_result = start_solver.solve()\n"
-            "    nag_algorithm.HomotopySolver(homotopy, start_result.solutions, target)"
-            .format(type(start_points).__name__))
-    points = _coerce_start_points(start_points)
-    if digits is not None:
-        # the start points at the solver's precision: converted above at the default precision, and
-        # a fixed multiple-precision tracker starts only from points at its own (#119)
-        from bertini.multiprec import at_precision as _at_precision
-        points = [_at_precision(p, digits) if len(p) else p for p in points]
-    # Validate the shapes HERE, at the Python boundary.  The native tracker checks them too, but
-    # it throws from inside the tracking loop (possibly on a worker thread), where the exception
-    # cannot propagate: the process aborts with no traceback, taking every computation in flight
-    # with it (issues #369, #383).  A mismatch is a caller error, so it must be a Python exception.
-    # The homotopy settles whether this solve is projective, because that was decided where it was
-    # built (b2#382).  Bring the target into the SAME coordinates rather than making the caller do
-    # it: homogenize a clone -- never their system, whose content is its identity and keys its
-    # records -- and take the patch FROM the homotopy, since a fresh draw would be a different
-    # patch and so different coordinates.
-    if homotopy.is_homogeneous() and not target.is_homogeneous() and target.is_polynomial():
-        from bertini import system as _bsys
-        try:
-            projective_target = _bsys.clone(target)
-            projective_target.homogenize()
-            projective_target.copy_patches(homotopy)
-            target = projective_target
-        except _CANNOT_BE_PROJECTIVE:
-            pass        # cannot be written projectively; the consistency check below will speak
 
-    n_vars = homotopy.num_variables()
-    # A projective homotopy has more coordinates than the user writes -- one homogenizing
-    # coordinate per affine group -- and its points live on a patch.  A caller holding solutions
-    # from an affine solve has the shorter vectors, and lifting them is mechanical, so do it here
-    # rather than make them find homogenize_point (b2#382).  A point that is already the full
-    # length is left alone.
-    import numpy as _np
-
-    def _lift(p):
-        if len(p) == n_vars:
-            return p
-        try:
-            return homotopy.homogenize_point(_np.asarray(p))
-        except Exception:
-            return p        # not a liftable length either; the check below says so, in Python
-    points = [_lift(p) for p in points]
-    for k, p in enumerate(points):
-        if len(p) != n_vars:
+    from bertini._pybertini.system import ParameterHomotopy as _ParameterHomotopy
+    if isinstance(homotopy, _ParameterHomotopy):
+        if target is not None:
+            raise TypeError("a parameter homotopy's solves make their target from the values each gives; leave target out")
+        system_tracked = homotopy.system
+        solver = _build_at_precision(digits, lambda: solver_cls(homotopy))
+        solver._family = homotopy.family
+        kept_alive = (homotopy,)
+    else:
+        # a straight-line record says what it was built from and with which gamma, and the solver
+        # passes that on to every result
+        record = homotopy if isinstance(homotopy, StraightLineHomotopy) else None
+        if record is not None:
+            if target is None:
+                target = record.target
+            homotopy = record.homotopy
+        if target is None:
+            raise TypeError("a homotopy you built as a system needs the system its solutions satisfy at t = 0: "
+                            "HomotopySolver(homotopy, target=target)")
+        # The homotopy settles whether this solve is projective, because that was decided where it
+        # was built (b2#382).  Bring the target into the SAME coordinates: homogenize a clone -- never
+        # the caller's system, whose content is its identity -- and take the patch FROM the
+        # homotopy, since a fresh draw would be another patch and so other coordinates.
+        if homotopy.is_homogeneous() and not target.is_homogeneous() and target.is_polynomial():
+            from bertini import system as _bsys
+            try:
+                projective_target = _bsys.clone(target)
+                projective_target.homogenize()
+                projective_target.copy_patches(homotopy)
+                target = projective_target
+            except _CANNOT_BE_PROJECTIVE:
+                pass        # cannot be written projectively; the solve's checks will speak
+        n_vars, n_fun = homotopy.num_variables(), homotopy.num_functions()
+        if n_fun != n_vars:
             raise ValueError(
-                "HomotopySolver: start point {} has {} coordinate(s) but the homotopy has {} "
-                "variable(s) (the path variable is not a coordinate); every start point needs "
-                "exactly one coordinate per variable, in the homotopy's variable order"
-                .format(k, len(p), n_vars))
-    n_fun = homotopy.num_functions()
-    if n_fun != n_vars:
-        raise ValueError(
-            "HomotopySolver: the homotopy has {} function(s) in {} variable(s), and tracking needs "
-            "a SQUARE system.  Square it first -- randomize it down to the variable count "
-            "(System.randomize) or cut it with a slice -- instead of tracking the overdetermined "
-            "system.".format(n_fun, n_vars))
-    # Adaptive precision derives its error bounds from the system's degree, and a homotopy that
-    # is not polynomial does not have one.  The C++ side refuses too, but it would refuse while
-    # the adaptive tracker is being constructed, and the text a user would see is about degree
-    # bounds rather than about the choice they actually made.  Tracking analytic homotopies at
-    # fixed precision works; only the adaptive criteria are unavailable.  See issue #439.
-    if mptype == 'adaptive' and amp_config is None and not homotopy.is_polynomial():
+                "HomotopySolver: the homotopy has {} function(s) in {} variable(s), and tracking needs "
+                "a SQUARE system.  Square it first -- randomize it down to the variable count "
+                "(System.randomize) or cut it with a slice -- instead of tracking the overdetermined "
+                "system.".format(n_fun, n_vars))
+        system_tracked = homotopy
+        if record is None:
+            solver = _build_at_precision(digits, lambda: solver_cls(homotopy, target))
+        else:
+            gamma = _as_gamma(record.gamma, "HomotopySolver")
+            solver = _build_at_precision(digits, lambda: solver_cls(homotopy, target, record.start, gamma))
+        kept_alive = (homotopy, target)
+
+    # Adaptive precision works its error bounds out from the homotopy's degree, and a homotopy that
+    # is not polynomial has none.  Tracking analytic homotopies at fixed precision works; see #439.
+    if mptype == 'adaptive' and amp_config is None and not system_tracked.is_polynomial():
         raise ValueError(
             "HomotopySolver: this homotopy is not polynomial, and adaptive precision needs a "
             "degree bound it therefore cannot have.  Tracking still works -- pass "
@@ -871,18 +977,10 @@ def HomotopySolver(homotopy, start_points, target=None, *, mptype='adaptive', pr
             "jacobian_eval_error_bound and function_eval_error_bound to values you can defend for "
             "this system, and pass it as amp_config=.")
 
-    user_start = _pybnalag.UserStartSystem(target, points)
-    if record is None:
-        solver = _build_at_precision(digits, lambda: solver_cls(homotopy, target))
-    else:
-        gamma = _as_gamma(record.gamma, "HomotopySolver")
-        solver = _build_at_precision(digits, lambda: solver_cls(homotopy, target, record.start, gamma))
-    solver._start_points_given_at_construction = user_start
-    holder = _HomotopySolverHolder(solver, homotopy, target, user_start)
-
+    solver._digits_of_its_start_points = digits
+    holder = _HomotopySolverHolder(solver, *kept_alive)
     if amp_config is not None and mptype == 'adaptive':
         holder.get_tracker().precision_setup(amp_config)
-
     return holder
 
 

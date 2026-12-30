@@ -1847,6 +1847,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
         public:
             /// \return The target system being solved.
             const SystemType&       TargetSystem() const { return *target_system_; }
+            /// \return Whether this solver tracks a family's parameter homotopy, whose solves say the values at their start and target.
+            bool IsForAParameterHomotopy() const { return parameter_homotopy_ != nullptr; }
             /// \return Whether the solver has a start system now: during a solve, and for ZeroDimSolver always.
             bool HasStartSystem() const { return start_system_ != nullptr; }
             /// \return Where the paths start.  Outside a solve only ZeroDimSolver has one.
@@ -1983,6 +1985,26 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \param start Where the paths start; it must outlive this call.
             \return The result on the manager; an empty one on a worker.
             */
+            /**
+            \brief Solve on a group of processes from the points of \p start: Solve(start set) on a group.
+            \param group The processes that run this solve.
+            \param start On the manager, the points and where each came from; every rank's must have the
+            manager's number of points (the manager sends each worker its points).
+            \return The result on the manager; an empty one on a worker.
+            */
+            template<typename C>
+            ZeroDimResult<BaseComplexT> RunParallel(parallel::ProcessGroup& group, StartSet<C> const& start)
+            {
+                RequireAHomotopyGivenAsASystem("RunParallel(group, start)");
+                RequireAnIndexForEachPoint(start);
+                start_of_this_solve_ = start_told_;
+                start_of_this_solve_.run_id = start.run_id;
+                start_of_this_solve_.indices = start.indices;
+                start_system::UserStartSystem const from_the_points(TargetSystem(), OnTheHomotopysPatch(start.points));
+                StartsFromForOneSolve const starting{*this, from_the_points};
+                return SolveOnGroupFromTheStartSystem(group);
+            }
+
             ZeroDimResult<BaseComplexT> RunParallel(parallel::ProcessGroup& group, StartSystemBaseT const& start)
             {
                 RequireAHomotopyGivenAsASystem("RunParallel(group, start)");

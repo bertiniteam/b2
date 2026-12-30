@@ -400,6 +400,37 @@ def _position(key, length, noun, describe_entries, look_up_by_index):
             key, describe_entries, entries, look_up_by_index))
 
 
+class StartReference:
+    """Which point a path started at: ``result.paths[k].start``.
+
+    Attributes
+    ----------
+    index : int
+        The point's index in the set it was taken from: for a set that was a result's solutions,
+        the solution's index there, so ``generic.solutions[path.start]`` is that solution.
+    run_id : str or None
+        The run id of the result the set came from; ``None`` for points given bare.
+    """
+
+    __slots__ = ('index', 'run_id')
+
+    def __init__(self, index, run_id):
+        """Name point ``index`` of the set from run ``run_id`` (``None`` for points given bare)."""
+        self.index = int(index)
+        self.run_id = run_id or None
+
+    def __eq__(self, other):
+        return isinstance(other, StartReference) and (self.index, self.run_id) == (other.index, other.run_id)
+
+    def __hash__(self):
+        return hash((self.index, self.run_id))
+
+    def __repr__(self):
+        if self.run_id is None:
+            return f"<point {self.index} of the points given>"
+        return f"<solution {self.index} of run {self.run_id}>"
+
+
 class Solutions:
     """The distinct finite solutions of a solve, ``result.solutions``, or a view of some of them.
 
@@ -442,8 +473,22 @@ class Solutions:
     def __getitem__(self, key):
         if isinstance(key, slice):
             return Solutions(self._result, self._entries[key], self._adjectives)
+        if isinstance(key, StartReference):
+            return self._the_solution_a_path_started_at(key)
         return self._entries[_position(key, len(self), 'solution', self._describe(),
                                        None if self._is_whole else 'result.solutions[index]')]
+
+    def _the_solution_a_path_started_at(self, start):
+        """The solution ``start`` names: ``generic.solutions[path.start]``."""
+        if start.run_id is None:
+            raise KeyError(f"{start!r} is a point that was given bare, not a solution of a result")
+        if start.run_id != self._result.run_id():
+            raise KeyError(f"{start!r} is a solution of run {start.run_id}, and these are solutions of run "
+                           f"{self._result.run_id()}")
+        for solution in self._entries:
+            if solution.index == start.index:
+                return solution
+        raise KeyError(f"{start!r} is not among {self._describe()}")
 
     def __eq__(self, other):
         """Whether ``other`` holds the same points in the same order.
@@ -651,6 +696,51 @@ class ZeroDimResult:
     def directory(self):
         """The records directory the run is in; ``None`` when the solve did not record."""
         return self._directory
+
+    @property
+    def parameters(self):
+        """The values of the parameters these solutions go with, as a dict keyed by the parameters
+        (the parameter symbols, then the slices): those of the system the paths ended on.  Empty
+        for a system with no parameters."""
+        return self._result._parameters()
+
+    @property
+    def start_parameters(self):
+        """The values of the parameters at the start of the homotopy, as a dict keyed as
+        :attr:`parameters` is: a parameter homotopy's start values; for any other homotopy the
+        start system's (none, for the start system :func:`bertini.solve` builds).
+
+        Raises :class:`~bertini.InvalidOperation` when the homotopy was a system you built: what it
+        started from is in its coefficients, and the solve cannot say it."""
+        self._require_its_start()
+        return self._result._start_parameters()
+
+    @property
+    def moved_parameters(self):
+        """What moved between the start and the target: the parameter symbols, and the rows of each
+        slice, as a :class:`~bertini.MovingParameters` that prints as a sentence.  It names nothing
+        for a homotopy between two systems, in which no parameter moves.
+
+        Raises :class:`~bertini.InvalidOperation` when the homotopy was a system you built."""
+        self._require_its_start()
+        from bertini._parameter_homotopy import MovingParameters
+        symbols, rows_of_slices, in_words = self._result._moved_parameters()
+        return MovingParameters(list(symbols), {handle: list(rows) for handle, rows in rows_of_slices}, in_words)
+
+    @property
+    def start_system_digest(self):
+        """The content digest of the homotopy's start system, as hex: for a parameter homotopy, the
+        family at its start values.
+
+        Raises :class:`~bertini.InvalidOperation` when the homotopy was a system you built."""
+        self._require_its_start()
+        return self._result._start_system_digest()
+
+    def _require_its_start(self):
+        if not self._result._knows_its_start():
+            from bertini import InvalidOperation
+            raise InvalidOperation("the homotopy of this solve was a system you built, so the solve cannot say what it "
+                                   "started from: its start system, the values there, and what moved")
 
     @property
     def gamma(self):
@@ -1594,7 +1684,7 @@ def _solver_for_run(run, directory):
     start = load_start_points(writer, header['start_points'], target)
     solver_class = getattr(_native, _nag._HOMOTOPY_SOLVER_CLASSES[(ask['tracker'], ask['endgame'])])
     native_solver = solver_class(homotopy, target)
-    native_solver._start_points_given_at_construction = start
+    native_solver._start_system_of_the_record = start
     solver = _nag._HomotopySolverHolder(native_solver, homotopy, target, start)
 
     _apply_recorded_settings(solver, _json.loads(writer.get_definition(ask['config']))['configs'])
@@ -1664,7 +1754,7 @@ def retrack(run, paths=None, directory=None, observers=(), show_progress=False):
         for observer in observers:
             solver.add_observer(observer)
         _random.set_random_seed(seed)
-        return solver.solve(show_progress=show_progress)
+        return solver._solve_as_recorded(show_progress=show_progress)   # under the recorded seed
     finally:
         _random.set_random_state(state)
         if ambient is None:

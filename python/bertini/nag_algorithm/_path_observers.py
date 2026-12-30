@@ -316,6 +316,15 @@ class Path:
         return None if len(coordinates) == 0 else coordinates
 
     @property
+    def start(self):
+        """Which point the path started at, a :class:`~bertini.records.StartReference`: its index in
+        the set it was taken from, and that set's run.  ``generic.solutions[path.start]`` is the
+        solution it started at, when the start points were ``generic``'s solutions."""
+        from bertini.records import StartReference
+        index, run_id = self._result._path_start(self.index)
+        return StartReference(index, run_id)
+
+    @property
     def solution(self):
         """The solution this path ended at: the entry of ``result.solutions`` that has it among its
         ``paths``. ``None`` if the path did not end at a finite solution: it ended at infinity or at a
