@@ -361,7 +361,37 @@ namespace bertini{
 
             .def("auto_patch",&SystemBaseT::AutoPatch, (arg("self")),"Apply a patch to the system, given its current variable group structure.")
             .def("copy_patches",&SystemBaseT::CopyPatches, (arg("self"), arg("other")),"Copy the patches from another system into this one.")
-            .def("get_patch",&SystemBaseT::GetPatch, (arg("self")),"Get (a reference to) the patches from the system.")
+            .def("get_patch",
+                +[](SystemBaseT const& self)
+                {
+                    if (!self.IsPatched())
+                        throw InvalidOperation("get_patch: the system is not patched; homogenize it and call auto_patch() "
+                                               "or set_patch() first");
+                    return self.GetPatch();
+                }, (arg("self")),
+                "A copy of the system's patch: changing it does not change the system.  See set_patch.  Raises "
+                "InvalidOperation for a system that is not patched.")
+            .def("set_patch",
+                +[](SystemBaseT& self, Patch const& patch)
+                {
+                    if (self.IsPatched() && patch.VariableGroupSizes() != self.GetPatch().VariableGroupSizes())
+                    {
+                        auto list = [](std::vector<unsigned> const& v)
+                        {
+                            std::string s = "[";
+                            for (size_t ii = 0; ii < v.size(); ++ii)
+                                s += (ii ? ", " : "") + std::to_string(v[ii]);
+                            return s + "]";
+                        };
+                        throw InvalidArgument("set_patch: the patch covers variable groups of sizes "
+                            + list(patch.VariableGroupSizes()) + ", but the system's groups have sizes "
+                            + list(self.GetPatch().VariableGroupSizes()) + " (homogenizing variables included)");
+                    }
+                    self.SetPatch(patch);
+                }, (arg("self"), arg("patch")),
+                "Replace the patch of a patched system by a copy of the given one, which must cover the same "
+                "variable groups (the same sizes, homogenizing variables included).  Raises InvalidOperation "
+                "for a system that is not patched or is sealed, and InvalidArgument for a patch on other groups.")
             .def("is_patched",&SystemBaseT::IsPatched, (arg("self")),"Check whether the system is patched.")
 
             .def("rescale_point_to_fit_patch",&SystemBaseT::template RescalePointToFitPatch<complex_dbl>,(arg("self"), arg("point")),"Return a rescaled version of the input point, which fits the patch for the system.")
@@ -430,8 +460,129 @@ namespace bertini{
             scope new_submodule_scope = new_submodule;
             new_submodule_scope.attr("__doc__") = "Systems of functions, for tracking &c.";
 
+            ExportPatch();
             ExportSystem();
             ExportStartSystems();
+        }
+
+        // Pickle support for Patch through its Boost serialization, which keeps every coefficient
+        // at its own precision (#672).
+        struct PatchPickleSuite : boost::python::pickle_suite
+        {
+            static boost::python::tuple getinitargs(Patch const&)
+            {
+                return boost::python::make_tuple();
+            }
+
+            static boost::python::object getstate(Patch const& p)
+            {
+                std::ostringstream oss;
+                {
+                    boost::archive::text_oarchive oa(oss);
+                    oa << p;
+                }
+                return boost::python::str(oss.str());
+            }
+
+            static void setstate(Patch& p, boost::python::object state)
+            {
+                std::string s = boost::python::extract<std::string>(state)();
+                std::istringstream iss(s);
+                {
+                    boost::archive::text_iarchive ia(iss);
+                    ia >> p;
+                }
+            }
+        };
+
+        // #672: a patch is one linear equation per variable group, sum_j c_j x_j = 1, over the
+        // group's variables (its homogenizing variable included).  Python sees, compares, stores and
+        // builds one; a System hands out a copy and takes one on the same variable groups.
+        void ExportPatch()
+        {
+            class_<Patch>("Patch",
+                "The patch of a homogenized system: for each variable group, one linear equation "
+                "sum_j c_j x_j = 1 over the group's variables (its homogenizing variable included), which "
+                "picks one point of each projective line.  Get a system's with System.get_patch(), replace "
+                "it with System.set_patch(), or build one from given coefficients with "
+                "Patch(coefficients), one vector per variable group.  Two patches are equal when their "
+                "groups are the same sizes and their coefficients are the same numbers exactly; the "
+                "precision a patch is currently working at plays no part.",
+                init<>())
+            .def("__init__", make_constructor(
+                +[](boost::python::list const& coefficients) -> std::shared_ptr<Patch>
+                {
+                    std::vector<Vec<complex_mp>> vectors;
+                    std::vector<unsigned> sizes;
+                    for (boost::python::ssize_t ii = 0; ii < len(coefficients); ++ii)
+                    {
+                        vectors.push_back(extract<Vec<complex_mp>>(coefficients[ii])());
+                        if (vectors.back().size() == 0)
+                            throw InvalidArgument("Patch: variable group " + std::to_string(ii)
+                                                  + " has no coefficients; every group has at least one variable");
+                        sizes.push_back(static_cast<unsigned>(vectors.back().size()));
+                    }
+                    return std::make_shared<Patch>(sizes, vectors);
+                }, default_call_policies(), (arg("coefficients"))),
+                "A patch with the given coefficients: a list with one vector of complex_mp per variable "
+                "group, in the order of the system's variable groups, each as long as its group (the "
+                "homogenizing variable included).  Each coefficient is kept at its own precision.")
+            .add_property("num_variable_groups", &Patch::NumVariableGroups,
+                "The number of variable groups the patch covers: one equation for each.")
+            .add_property("num_variables", &Patch::NumVariables,
+                "The number of variables the patch covers, homogenizing variables included: the length of a point it evaluates at.")
+            .add_property("variable_group_sizes",
+                +[](Patch const& p)
+                {
+                    boost::python::list sizes;
+                    for (auto s : p.VariableGroupSizes())
+                        sizes.append(s);
+                    return sizes;
+                },
+                "The number of variables in each group, homogenizing variable included, as a list.")
+            .add_property("coefficients",
+                +[](Patch const& p)
+                {
+                    boost::python::list groups;
+                    for (auto const& c : p.Coefficients())
+                        groups.append(Vec<complex_mp>(c));
+                    return groups;
+                },
+                "The coefficients, a list with one array of complex_mp per variable group, each entry at "
+                "the precision it is stored at (a drawn patch is drawn at the largest precision allowed).  "
+                "A copy: changing it does not change the patch.")
+            .add_property("precision", +[](Patch const& p){ return p.Precision(); },
+                "The precision, in digits, the patch is working at: that of the last multiprecision point "
+                "it evaluated at.  Its coefficients keep their own precision whatever this is.")
+            .def("eval",
+                +[](Patch const& p, Vec<complex_dbl> const& x) -> Vec<complex_dbl>
+                {
+                    if (static_cast<unsigned>(x.size()) != p.NumVariables())
+                        throw InvalidArgument("Patch.eval: a point of " + std::to_string(x.size())
+                            + " coordinates for a patch on " + std::to_string(p.NumVariables()) + " variables");
+                    return p.Eval(x);
+                }, (arg("self"), arg("point")),
+                "The values of the patch's equations at a point, sum_j c_j x_j - 1 for each variable group: "
+                "all zero when the point fits the patch.  The point is in the system's internal coordinates "
+                "(homogenizing variables included), as long as num_variables.  A double point gives double "
+                "values; a multiprecision point gives values at its precision.")
+            .def("eval",
+                +[](Patch const& p, Vec<complex_mp> const& x) -> Vec<complex_mp>
+                {
+                    if (static_cast<unsigned>(x.size()) != p.NumVariables())
+                        throw InvalidArgument("Patch.eval: a point of " + std::to_string(x.size())
+                            + " coordinates for a patch on " + std::to_string(p.NumVariables()) + " variables");
+                    return p.Eval(x);
+                }, (arg("self"), arg("point")),
+                "The values of the patch's equations at a multiprecision point, at the point's precision.")
+            .def(self == self)
+            .def(self != self)
+            .def("__str__", +[](Patch const& p){ std::ostringstream oss; oss << p; return oss.str(); })
+            .def_pickle(PatchPickleSuite())
+            ;
+            // a patch can change (set_patch takes a copy, but a Patch object is not frozen), so it
+            // has equality and no hash
+            scope().attr("Patch").attr("__hash__") = object();
         }
 
         void call_simplify(object obj){

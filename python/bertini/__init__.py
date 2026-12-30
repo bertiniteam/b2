@@ -101,6 +101,7 @@ I = symbolics.Complex(0, 1)                     # imaginary unit -- no dedicated
 # submodules (nag_algorithm.*, tracking.*); this just spares users the deep path.
 from .nag_algorithm import ZeroDimSolver, HomotopySolver, SolutionPathCollector, Slice, StartSystemType
 from ._event_log import EventLog
+from .system import Patch
 from .tracking import (AMPTracker, DoublePrecisionTracker, MultiplePrecisionTracker,
                        SuccessCode, Predictor)
 
@@ -203,7 +204,7 @@ from . import operators
 # https://stackoverflow.com/questions/44834/what-does-all-mean-in-python
 # "a list of strings defining what symbols in a module will be exported when from <module> import * is used on the module"
 __all__ = ['solve','save','load','annotate','solutions_of','provenance','recording','records_dir','runs','tracks','crossing_checks','provenance_graph','plot_chain','Solution','SolveResult','ZeroDimResult','records',
-           'Variable','variables','gather_variables','VariableGroup','Named','system','System',
+           'Variable','variables','gather_variables','VariableGroup','Named','system','System','Patch',
            'jacobian','randomize','linalg','random_matrix','random_vector','random_real','random_complex','to_symbolic',
            'complex_mp','real_mp','int_mp','rational_mp',
            'complex_iv_mp','real_iv_mp','interval',
