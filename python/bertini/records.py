@@ -32,6 +32,7 @@ the full solver-object API; these three verbs are sugar over it.
 """
 
 import json as _json
+import operator as _operator
 import os as _os
 import time as _time
 from pathlib import Path as _Path
@@ -41,7 +42,7 @@ import numpy as _np
 from ._pybertini import NotSupported as _NotSupported, UnsuitableSystem as _UnsuitableSystem
 
 __all__ = ['solve', 'save', 'load', 'recording', 'records_dir', 'refresh_index', 'retrack',
-           'Solution', 'SolveResult']
+           'Point', 'Solution', 'Solutions', 'ZeroDimResult']
 
 
 # --- the ambient directory -----------------------------------------------------------
@@ -148,77 +149,104 @@ def _directory(path=None):
     return OutputDirectory(str(path if path is not None else records_dir()))
 
 
-# --- solutions are points that remember ----------------------------------------------
+# --- points: coordinates that remember where they came from ---------------------------
 
-class Solution(_np.ndarray):
-    """A solution point: coordinates that remember where they came from.
+class Point(_np.ndarray):
+    """A point: coordinates that remember where they came from.
 
-    Behaves exactly like the numpy array you expect (index it, print it, feed it to a
-    solver), while carrying ``.provenance`` (``{'run': ..., 'index': ...}`` -- the
-    recorded path that produced it) and ``.annotations`` invisibly.  Arithmetic
-    produces plain derived points: a computed combination is a new thing, and its
-    provenance is honestly absent.
+    A point behaves exactly like the numpy array you expect: index it, print it, compute with it,
+    give it to a solver as a start point.  It also carries, invisibly:
 
-    A solution that a solve returned also knows its place and its paths:
+    * ``provenance``: ``{'run': ..., 'index': ...}``, the recorded path that produced it, when the
+      solve that made it was recorded; ``None`` otherwise.
+    * ``annotations``: a dict of notes made with :func:`annotate`.
 
-    Attributes
+    Arithmetic makes a new point that remembers nothing: a computed combination is a new thing,
+    and its provenance is honestly absent.
+
+    The endpoint of a path (``result.paths[i].endpoint``) is a point, and so is every solution
+    (``result.solutions[k]``, a :class:`Solution`).  A point that came from a solve knows the variable
+    groups of the system it was solved for, so :meth:`group` can pick out one group's coordinates.
+
+    Parameters
     ----------
-    index : int or None
-        The solution's place in ``result.solutions``.  ``None`` for a point that is not an entry
-        of a result's solutions.
-    paths : list of Path or None
-        The paths that ended at this solution, as ``result.paths[i]`` gives them: one for a simple
-        solution, as many as its multiplicity for a multiple one, the representative of the
-        cluster first.  They keep the result alive.  ``None`` for a point that is not an entry of
-        a result's solutions.
+    coordinates : array-like
+        The coordinates.
+    provenance : dict, optional
+        ``{'run': ..., 'index': ...}``: the recorded path the point came from.
+    annotations : dict, optional
+        Notes about the point.
     """
 
-    def __new__(cls, coordinates, provenance=None, annotations=None, index=None, result=None):
-        obj = _np.asarray(coordinates).view(cls)
-        obj.provenance = provenance
-        obj.annotations = dict(annotations or {})
-        obj._index = index
-        obj._result = result
-        return obj
+    def __new__(cls, coordinates, provenance=None, annotations=None):
+        point = _np.asarray(coordinates).view(cls)
+        point.provenance = provenance
+        point.annotations = dict(annotations or {})
+        return point
+
+    @classmethod
+    def _from_result(cls, coordinates, result, provenance=None):
+        """A point a solve computed, in the user's coordinates; ``result`` is the bound result."""
+        point = cls(coordinates, provenance=provenance)
+        point._result = result
+        return point
+
+    # What a point remembers of the solve it came from, besides its provenance and annotations: the
+    # bound result, which knows the system's variable groups.  A view of a point (a slice, a reshape)
+    # remembers it too, and a point computed by arithmetic does not.  A Solution remembers more.
+    _result = None
+    _remembered_of_the_solve = ('_result',)
 
     def __array_finalize__(self, obj):
         if obj is None:
             return
-        # views keep memory; arithmetic results get fresh (empty) provenance
         self.provenance = getattr(obj, 'provenance', None)
         self.annotations = dict(getattr(obj, 'annotations', {}) or {})
-        self._index = getattr(obj, '_index', None)
-        self._result = getattr(obj, '_result', None)
+        for name in self._remembered_of_the_solve:
+            setattr(self, name, getattr(obj, name, None))
 
     def __array_wrap__(self, out_arr, context=None, return_scalar=False):
-        # a derived point is a NEW point: provenance does not survive arithmetic
-        result = super().__array_wrap__(out_arr, context, return_scalar)
-        if isinstance(result, Solution) and context is not None:
-            result.provenance = None
-            result.annotations = {}
-            result._index = None
-            result._result = None
-        return result
+        # a derived point is a NEW point: it remembers nothing of where its operands came from
+        wrapped = super().__array_wrap__(out_arr, context, return_scalar)
+        if isinstance(wrapped, Point) and context is not None:
+            wrapped.provenance = None
+            wrapped.annotations = {}
+            for name in wrapped._remembered_of_the_solve:
+                setattr(wrapped, name, None)
+        return wrapped
 
-    @property
-    def index(self):
-        """The solution's place in ``result.solutions``; ``None`` if it is not one of them."""
-        return self._index
+    def group(self, group):
+        """The coordinates of this point that belong to one variable group.
 
-    @property
-    def paths(self):
-        """The paths that ended at this solution, the representative of its cluster first; ``None``
-        if the point is not one of a result's solutions."""
-        if self._index is None or self._result is None:
-            return None
-        from .nag_algorithm._path_observers import Path
-        return [Path(self._result, i) for i in self._result.paths_ending_at_solution(self._index)]
+        Parameters
+        ----------
+        group : VariableGroup or int
+            The variable group, or its place among the system's variable groups, counting from 0 in
+            the order they were added.
+
+        Returns
+        -------
+        numpy.ndarray
+            The group's coordinates: an affine group's affine coordinates, and a projective group's
+            coordinates as they are.
+
+        Raises
+        ------
+        ValueError
+            When the point did not come from a solve, and so does not know the system's variable
+            groups.
+        """
+        if self._result is None:
+            raise ValueError(
+                "this point did not come from a solve, so it does not know which of its coordinates belong "
+                "to which variable group; ask the system it is a point of: system.coordinates_of(point, group)")
+        return self._result.target_system().coordinates_of(_np.asarray(self), group)
 
     # numpy's ndarray .real/.imag are hardwired to its built-in complex types: on a
     # multiprecision-complex array the base attributes return silently WRONG values
     # (.real gives the complex values, .imag gives zeros), with no hook for user
     # dtypes.  A python subclass property CAN shadow the C-level attribute, so
-    # solution points -- the mp-complex arrays users actually hold -- are correct.
+    # points -- the mp-complex arrays users actually hold -- are correct.
     # Plain ndarrays are covered by the guarded np.real/np.imag/np.angle (see
     # bertini._numpy_guard) and by bertini.real/imag.
 
@@ -241,168 +269,482 @@ class Solution(_np.ndarray):
         return _np.ndarray.imag.__get__(self)
 
 
-class ZeroDimResult:
-    """The *answer* of a zero-dimensional solve: the finite solutions and their category views.
+class Solution(Point):
+    """A solution of a system: a :class:`Point` that a solve found, and an entry of ``result.solutions``.
 
-    A portable snapshot of the lists, made from the solve's result.  Iterate it (or index it, or take ``len``) for
-    the finite solutions -- the deliverable -- and read a category view for the rest:
+    A solution is one distinct point, however many paths ended there.  Its coordinates are the
+    endpoint of its *representative* path, the first of :attr:`paths`.  The other paths that ended
+    there have endpoints of their own, which agree with it to the accuracy they were computed to but
+    not to the last digit: a double root is two paths, with two endpoints, and one solution.
 
-    * :attr:`finite` -- the finite solutions (each carrying its records provenance when recorded)
-    * :attr:`real`, :attr:`singular`, :attr:`nonsingular` -- the finite solutions by class
-    * :attr:`at_infinity` -- endpoints that diverged (no finite value)
-    * :attr:`nonsolutions` -- finite endpoints that are not solutions of the target
+    A solution that is an entry of ``result.solutions`` knows its place there and its paths.  A
+    ``Solution`` made in any other way, or computed from one by arithmetic, is a plain point with
+    provenance: its :attr:`index`, :attr:`paths`, :attr:`multiplicity`, :attr:`is_real` and
+    :attr:`is_singular` are ``None``.
 
-    This is the zero-dimensional member of the result taxonomy.  A positive-dimensional solve
-    (numerical irreducible decomposition) will return an ``NIDResult`` of witness sets instead; a
-    :class:`SolveResult` is the records decorator that wraps whichever answer type.
-    """
-
-    def __init__(self, finite, real, singular, nonsingular, at_infinity, nonsolutions):
-        self.finite = finite                #: list: the finite solutions (the deliverable)
-        self.real = real                    #: list: the real finite solutions
-        self.singular = singular            #: list: the singular (multiple / ill-conditioned) finite solutions
-        self.nonsingular = nonsingular      #: list: the nonsingular (simple) finite solutions
-        self.at_infinity = at_infinity      #: list: the endpoints at infinity (diverged)
-        self.nonsolutions = nonsolutions    #: list: finite endpoints that are not solutions of the target
-
-    def __len__(self):
-        return len(self.finite)
-
-    def __iter__(self):
-        return iter(self.finite)
-
-    def __getitem__(self, k):
-        return self.finite[k]
-
-    def __repr__(self):
-        return ("ZeroDimResult(%d finite: %d real, %d singular, %d nonsingular; "
-                "%d at infinity, %d nonsolutions)"
-                % (len(self.finite), len(self.real), len(self.singular),
-                   len(self.nonsingular), len(self.at_infinity), len(self.nonsolutions)))
-
-    @classmethod
-    def _from_bound_result(cls, result, run_id=None):
-        """Snapshot the answer of a solve from the bound result.  ``run_id`` (when recording) tags
-        the finite solutions with their records provenance ``{run, index}``."""
-        all_sols = result.all_solutions()
-        # the DISTINCT finite solutions (one per multiplicity cluster), in the order result's
-        # finite_solutions() lists them; each keeps its representative path's records provenance
-        # and knows its place among them.
-        finite = [Solution(all_sols[int(path_index)],
-                           provenance=({'run': run_id, 'index': int(path_index)} if run_id else None),
-                           index=place, result=result)
-                  for place, path_index in enumerate(result._representative_paths())]
-        return cls(finite=finite,
-                   real=list(result.real_solutions()),
-                   singular=list(result.singular_solutions()),
-                   nonsingular=list(result.nonsingular_solutions()),
-                   at_infinity=list(result.infinite_solutions()),
-                   nonsolutions=list(result.nonsolutions()))
-
-
-class _SolutionList(list):
-    """The finite solutions of a result, which can also be called to choose among the solutions.
-
-    ``result.solutions`` is the list of the distinct finite solutions; ``result.solutions(real=False)``
-    is :meth:`SolveResult.solutions`, the solutions chosen by category.
-    """
-
-    def __init__(self, solutions, choose):
-        super().__init__(solutions)
-        self._choose = choose
-
-    def __call__(self, *args, **kwargs):
-        return self._choose(*args, **kwargs)
-
-
-class SolveResult:
-    """What a solve returns: everything it computed, and a claim ticket on the recorded run.
-
-    Iterating, indexing and ``len`` give the distinct finite solutions, and :attr:`solutions` is the
-    list of them.  The typed :attr:`answer` holds the categories of the solve (:class:`ZeroDimResult`
-    today; an ``NIDResult`` once numerical irreducible decomposition lands).  The rest of what the
-    solve computed is read with methods:
-
-    * the points: :meth:`all_solutions` (one for each path), :meth:`finite_solutions`,
-      :meth:`real_solutions`, :meth:`nonsingular_solutions`, :meth:`singular_solutions`,
-      :meth:`infinite_solutions`, :meth:`nonsolutions`, and :meth:`solutions`, which chooses by
-      category;
-    * what is known of each path: :meth:`path_metadata`, :meth:`metadata_for`, :attr:`paths` (a path's
-      index, metadata, endpoint, solution, attempts and observers), :meth:`report`,
-      :meth:`endgame_boundary_solutions`, :meth:`endgame_boundary_metadata`;
-    * how the solve went: :meth:`num_paths`, :meth:`num_paths_recalled`, :meth:`was_stopped_early`,
-      :meth:`num_paths_never_started`, :meth:`records_run_id`;
-    * :meth:`target_system`, :meth:`default_point_match_tolerance`, :meth:`same_point_tolerance` and
-      :meth:`to_dataframe`.
-
-    A result belongs to its solve alone: the solver that made it can be dropped, and solving again
-    makes another result without touching this one.
-
-    Forgetting to capture it loses nothing that was recorded -- the records hold the truth; another
-    ``solve`` of the same ask re-mints an equivalent result (recalled, not recomputed).
+    Parameters
+    ----------
+    coordinates : array-like
+        The coordinates.
+    provenance : dict, optional
+        ``{'run': ..., 'index': ...}``: the recorded path the point came from.
+    annotations : dict, optional
+        Notes about the point.
 
     Attributes
     ----------
-    answer : ZeroDimResult
-        The typed answer.
-    run_id : str
-        The recorded run's id; ``{run, index}`` is a point reference.  Empty when the solve did not
-        record.
-    directory : str or None
-        The records directory the run lives in.
-    num_recalled : int
-        How many paths were taken from the records instead of computed.
+    index : int or None
+        The solution's place in ``result.solutions``, in every view of them too.
+    paths : Paths or None
+        The paths that ended at this solution, the representative first and then the others in path
+        order.  There are as many as the solution's multiplicity.
+    multiplicity : int or None
+        How many paths ended at this solution.
+    is_real : bool or None
+        Whether the solution is real, to the solve's tolerance.
+    is_singular : bool or None
+        Whether the solution is singular: a multiple root, or one whose Jacobian is too badly
+        conditioned to be trusted as simple.
+    provenance : dict or None
+        ``{'run': ..., 'index': ...}``: the recorded run, and the index of the representative path.
+    annotations : dict
+        Notes about the point.
     """
 
-    def __init__(self, bound_result, directory=None):
-        """Wrap what a solve computed.
+    @classmethod
+    def _entry(cls, coordinates, result, index, representative_path):
+        """Entry ``index`` of ``result.solutions``; ``result`` is the bound result."""
+        run_id = result.run_id()
+        solution = cls._from_result(
+            coordinates, result, provenance=({'run': run_id, 'index': representative_path} if run_id else None))
+        solution._index = index
+        solution._representative_path = representative_path
+        return solution
 
-        Parameters
-        ----------
-        bound_result
-            The result a solver's ``solve`` makes, as the native layer gives it.
-        directory : str, optional
-            The records directory the solve recorded in; kept only if the solve recorded.
-        """
-        self._result = bound_result
-        self.run_id = bound_result.records_run_id()
-        self.directory = directory if self.run_id else None
-        self.num_recalled = int(bound_result.num_paths_recalled())
-        self.answer = ZeroDimResult._from_bound_result(bound_result, self.run_id or None)
+    _index = None
+    _representative_path = None
+    _remembered_of_the_solve = ('_result', '_index', '_representative_path')
 
     @property
-    def solutions(self):
-        """The distinct finite solutions, as a list; called, it chooses among all the solutions by
-        category (see :meth:`SolveResult.solutions`)."""
-        return _SolutionList(self.answer.finite, self._solutions_by_category)
+    def index(self):
+        """The solution's place in ``result.solutions``; ``None`` if it is not an entry of a result."""
+        return self._index
 
     @property
     def paths(self):
-        """The paths of the solve, by index: ``result.paths[i]`` has ``.index``, ``.solution``,
-        ``.endpoint``, ``.metadata``, ``.observers`` and ``.attempts``.  A path keeps the result alive."""
+        """The paths that ended at this solution, the representative first: a :class:`~bertini.nag_algorithm.Paths` view.
+
+        ``None`` if the solution is not an entry of a result.
+        """
+        if self._index is None or self._result is None:
+            return None
         from .nag_algorithm._path_observers import Paths
-        return Paths(self._result)
+        return Paths(self._result, self._result.paths_ending_at_solution(self._index),
+                     where='ending at solution {}'.format(self._index))
+
+    def _representative_metadata(self):
+        if self._representative_path is None or self._result is None:
+            return None
+        return self._result.path_metadata()[self._representative_path]
+
+    @property
+    def multiplicity(self):
+        """How many paths ended at this solution; ``None`` if it is not an entry of a result."""
+        metadata = self._representative_metadata()
+        return None if metadata is None else int(metadata.multiplicity)
+
+    @property
+    def is_real(self):
+        """Whether the solution is real, to the solve's tolerance; ``None`` if it is not an entry of a result."""
+        metadata = self._representative_metadata()
+        return None if metadata is None else bool(metadata.is_real)
+
+    @property
+    def is_singular(self):
+        """Whether the solution is singular; ``None`` if it is not an entry of a result."""
+        metadata = self._representative_metadata()
+        return None if metadata is None else bool(metadata.is_singular)
+
+
+def _solution_entries(result):
+    """Every entry of ``result.solutions``, in order, from the bound result."""
+    endpoints = result.endpoints(True)
+    return [Solution._entry(endpoints[path_index].copy(), result, index, path_index)
+            for index, path_index in enumerate(result._representative_paths())]
+
+
+def _solution_entry(result, index):
+    """Entry ``index`` of ``result.solutions``, from the bound result."""
+    representative_path = result.paths_ending_at_solution(index)[0]
+    return Solution._entry(result._path_solution(representative_path, True), result, index, representative_path)
+
+
+def _indices_text(indices):
+    """``index 3`` or ``indices 0, 2, 5``, shortened when there are many."""
+    shown = ', '.join(str(i) for i in indices[:8])
+    if len(indices) > 8:
+        shown += ', ... ({} in all)'.format(len(indices))
+    return ('index ' if len(indices) == 1 else 'indices ') + shown
+
+
+def _position(key, length, noun, describe_entries, look_up_by_index):
+    """The position ``key`` names in a collection of ``length`` entries, or an IndexError that says what to do.
+
+    ``noun`` is what one entry is (``'solution'``), and ``describe_entries`` what they all are
+    (``'2 real solutions'``); ``look_up_by_index`` is how to find one by its ``.index`` instead
+    (``'result.solutions[index]'``), or None for the whole collection, where the two are the same.
+    """
+    try:
+        position = _operator.index(key)
+    except TypeError:
+        raise TypeError('an entry is chosen by an integer or a slice, not {!r}'.format(key)) from None
+    if position < 0:
+        position += length
+    if 0 <= position < length:
+        return position
+    entries = {0: '', 1: ', entry 0'}.get(length, ', entries 0 to {}'.format(length - 1))
+    if look_up_by_index is None:
+        raise IndexError('there is no {} {}: there {} {}{}'.format(
+            noun, key, 'is' if length == 1 else 'are', describe_entries, entries))
+    raise IndexError(
+        'there is no entry {} in this view, which holds {}{}.  An entry of a view keeps the .index it has '
+        'in the whole collection; to look one up by that index, use {}'.format(
+            key, describe_entries, entries, look_up_by_index))
+
+
+class Solutions:
+    """The distinct finite solutions of a solve, ``result.solutions``, or a view of some of them.
+
+    Entry ``k`` of ``result.solutions`` is a :class:`Solution` with ``.index == k``.  It is indexed,
+    sliced and iterated like a list, has a length, and ``numpy.array(result.solutions)`` is the
+    solutions as an array, one row each.
+
+    A view holds some of the same solutions, and has the same views again:
+
+    * ``real`` -- the real solutions;
+    * ``singular`` -- the singular ones: multiple roots, and roots too badly conditioned to trust as
+      simple;
+    * ``nonsingular`` -- the others.
+
+    A view never renumbers.  Its entries are the same solutions, each with the ``.index`` it has in
+    ``result.solutions``: ``result.solutions.real[2]`` is the third real solution, and its ``.index``
+    is its place among all of them.  A slice is a view too.  Views combine:
+    ``result.solutions.real.nonsingular`` is the real solutions that are nonsingular.
+
+    A solution is one point however many paths ended there; see :class:`Solution`, and
+    ``solution.paths`` for those paths.
+    """
+
+    def __init__(self, result, entries, adjectives=(), is_whole=False):
+        """Hold ``entries``, solutions of the bound ``result``, described by ``adjectives`` (``('real',)``).
+
+        ``is_whole`` says that they are all of the result's solutions, ``result.solutions`` itself.
+        """
+        self._result = result
+        self._entries = tuple(entries)
+        self._adjectives = tuple(adjectives)
+        self._is_whole = is_whole
 
     def __len__(self):
-        return len(self.answer)
+        return len(self._entries)
 
     def __iter__(self):
-        return iter(self.answer)
+        return iter(self._entries)
 
-    def __getitem__(self, k):
-        return self.answer[k]
+    def __getitem__(self, key):
+        if isinstance(key, slice):
+            return Solutions(self._result, self._entries[key], self._adjectives)
+        return self._entries[_position(key, len(self), 'solution', self._describe(),
+                                       None if self._is_whole else 'result.solutions[index]')]
+
+    def _view(self, adjective, chooses):
+        return Solutions(self._result, [s for s in self._entries if chooses(s)], self._adjectives + (adjective,))
+
+    @property
+    def real(self):
+        """The real solutions among these, each keeping its ``.index``."""
+        return self._view('real', lambda s: s.is_real)
+
+    @property
+    def singular(self):
+        """The singular solutions among these, each keeping its ``.index``."""
+        return self._view('singular', lambda s: s.is_singular)
+
+    @property
+    def nonsingular(self):
+        """The nonsingular solutions among these, each keeping its ``.index``."""
+        return self._view('nonsingular', lambda s: not s.is_singular)
+
+    def __array__(self, dtype=None, copy=None):
+        if self._entries:
+            rows = _np.stack([_np.asarray(s) for s in self._entries])
+        else:
+            rows = _np.empty((0, self._num_coordinates()), dtype=self._coordinate_dtype())
+        return rows if dtype is None else rows.astype(dtype)
+
+    def _num_coordinates(self):
+        """How many coordinates a solution has: as many as the system has variables of its own."""
+        system = self._result.target_system()
+        return len(system.dehomogenize_point(_np.ones(system.num_variables(), dtype=complex)))
+
+    def _coordinate_dtype(self):
+        from ._pybertini.nag_algorithms import _ZeroDimResultDoublePrecision
+        if isinstance(self._result, _ZeroDimResultDoublePrecision):
+            return _np.dtype(complex)
+        from bertini.multiprec import complex_mp
+        return _np.dtype(complex_mp)
+
+    def _is_numbered_in_order(self):
+        return all(s.index == position for position, s in enumerate(self._entries))
+
+    def _describe(self):
+        noun = 'solution' if len(self) == 1 else 'solutions'
+        return ' '.join(('{}'.format(len(self)),) + self._adjectives + (noun,))
+
+    def __repr__(self):
+        if self._is_numbered_in_order():
+            return '<{}>'.format(self._describe())
+        return '<{}: {}>'.format(self._describe(), _indices_text([s.index for s in self._entries]))
+
+
+class ZeroDimResult:
+    """What a zero-dimensional solve found: its solutions, and every path that led to them.
+
+    A solve tracks one path from each start point, and each path ends in one of five ways: at a
+    solution of the system, at infinity, at a point that is not a solution, nowhere because it
+    failed, or not at all because the solve was told not to track it.  A result holds what the
+    solve found in two collections, and an index always means one thing in each:
+
+    * ``result.solutions`` (:class:`Solutions`) holds the distinct finite solutions.  Entry ``k`` is a
+      :class:`Solution` with ``.index == k``.
+    * ``result.paths`` (:class:`~bertini.nag_algorithm.Paths`) holds every path of the solve.  Entry
+      ``i`` is a :class:`~bertini.nag_algorithm.Path` with ``.index == i``: the path that began at
+      start point ``i``.
+
+    Indexing the result, taking its length and iterating over it do the same to ``result.solutions``.
+
+    >>> import bertini
+    >>> _ = bertini.random.set_random_seed(7)
+    >>> x, y = bertini.variables(['x', 'y'])
+    >>> system = bertini.System()
+    >>> _ = system.add_variable_group([x, y])
+    >>> _ = system.add_functions([(x - 1)**2 * (x + 2), x*y - 1])
+    >>> solver = bertini.nag_algorithm.ZeroDimSolver(system, mptype='double')
+    >>> result = solver.solve(show_progress=False)
+    >>> result
+    ZeroDimResult(2 solutions)
+    >>> result.solutions
+    <2 solutions>
+    >>> [solution.multiplicity for solution in result.solutions]
+    [1, 2]
+    >>> result.solutions.singular
+    <1 singular solution: index 1>
+    >>> result.paths
+    <6 paths>
+    >>> result.paths.infinite
+    <3 infinite paths: indices 0, 1, 5>
+    >>> double_root = result.solutions.singular[0]
+    >>> double_root.paths
+    <2 paths ending at solution 1: indices 3, 4>
+    >>> double_root.paths[1].solution.index == double_root.index
+    True
+
+    **Solutions and endpoints are different things.**  A path's ``endpoint`` is the point that path
+    computed.  A solution is a distinct point that one or more paths ended at, and its coordinates
+    are the endpoint of its representative path, the first of ``solution.paths``.  The two paths to
+    the double root above have two endpoints, which agree to the accuracy they were computed to and
+    differ in their last digits; they are one solution, of multiplicity 2.  ``path.solution`` is the
+    solution a path ended at, and ``solution.paths`` the paths that ended at a solution.
+
+    **A view never renumbers.**  ``result.solutions.real``, ``.singular`` and ``.nonsingular``, and
+    ``result.paths.infinite``, ``.failed`` and ``.nonsolutions``, hold the same objects as the whole
+    collection, fewer of them, and each keeps its own ``.index``: ``result.solutions.real[2].index``
+    is that solution's place in ``result.solutions``, which need not be 2.  The path views count
+    what the report counts: ``len(result.paths.infinite) == result.report.num_diverged``.
+
+    **Whole columns**: ``numpy.array(result.solutions)`` is the solutions as an array, one row
+    each; ``result.paths.endpoints`` and ``result.paths.metadata`` are every path's endpoint
+    (``None`` for a path that reached none) and metadata, in path order, and on a view the view's.
+
+    A result belongs to its solve alone: the solver that made it can be dropped, and solving again
+    makes another result without touching this one.  If the solve recorded, dropping the result
+    loses nothing: the records hold it, and solving the same problem again recalls it.
+
+    Parameters
+    ----------
+    bound_result
+        What the solver computed, as the native layer gives it.
+    directory : str, optional
+        The records directory the solve recorded in; kept only if the solve recorded.
+
+    Attributes
+    ----------
+    solutions : Solutions
+        The distinct finite solutions.
+    paths : Paths
+        Every path of the solve, by index.
+    num_paths : int
+        How many paths the solve had: one for each start point.
+    num_paths_recalled : int
+        How many paths were recalled from the records instead of tracked.
+    num_paths_never_started : int
+        How many paths were never begun, because the solve was stopped first.
+    was_stopped_early : bool
+        Whether the solve was stopped before every path had finished, by
+        :func:`bertini.request_stop`, Ctrl-C or a wall-clock limit.  If so, the paths it had not
+        finished are among ``result.paths.failed``.
+    run_id : str
+        The recorded run's id, empty when the solve did not record.  A point is referred to in the
+        records as ``{'run': run_id, 'index': path_index}``.
+    directory : str or None
+        The records directory the run is in; ``None`` when the solve did not record.
+    report : SolveReport
+        How every path ended, counted, and whether any path was lost: ``print(result.report)``.
+    midpath_check : MidpathCheckReport
+        The report of the check for paths that crossed, made at the endgame boundary.
+    target_system : System
+        The system the paths ended on: the homogenized, patched copy of the system solved, which
+        the internal coordinates of an endpoint are coordinates of.
+    default_point_match_tolerance : float
+        The tolerance :meth:`metadata_for` uses when it is given none.
+    same_point_tolerance : float
+        The tolerance within which the solve took two endpoints to be the same solution.
+    """
+
+    def __init__(self, bound_result, directory=None):
+        self._result = bound_result
+        self._directory = str(directory) if directory is not None and bound_result.run_id() else None
+        self._solutions = None
+        self._paths = None
+
+    @property
+    def solutions(self):
+        """The distinct finite solutions: :class:`Solutions`, entry ``k`` having ``.index == k``."""
+        if self._solutions is None:
+            self._solutions = Solutions(self._result, _solution_entries(self._result), is_whole=True)
+        return self._solutions
+
+    @property
+    def paths(self):
+        """Every path of the solve: :class:`~bertini.nag_algorithm.Paths`, entry ``i`` having ``.index == i``."""
+        if self._paths is None:
+            from .nag_algorithm._path_observers import Paths
+            self._paths = Paths(self._result)
+        return self._paths
+
+    def __len__(self):
+        return len(self.solutions)
+
+    def __iter__(self):
+        return iter(self.solutions)
+
+    def __getitem__(self, key):
+        return self.solutions[key]
+
+    @property
+    def num_paths(self):
+        """How many paths the solve had: one for each start point."""
+        return int(self._result.num_paths())
+
+    @property
+    def num_paths_recalled(self):
+        """How many paths were recalled from the records instead of tracked."""
+        return int(self._result.num_paths_recalled())
+
+    @property
+    def num_paths_never_started(self):
+        """How many paths were never begun, because the solve was stopped first."""
+        return int(self._result.num_paths_never_started())
+
+    @property
+    def was_stopped_early(self):
+        """Whether the solve was stopped before every path had finished."""
+        return bool(self._result.was_stopped_early())
+
+    @property
+    def run_id(self):
+        """The recorded run's id; empty when the solve did not record."""
+        return self._result.run_id()
+
+    @property
+    def directory(self):
+        """The records directory the run is in; ``None`` when the solve did not record."""
+        return self._directory
+
+    @property
+    def report(self):
+        """How every path ended, counted, and whether any path was lost: a ``SolveReport``."""
+        return self._result.report()
+
+    @property
+    def midpath_check(self):
+        """The report of the check for paths that crossed, made at the endgame boundary."""
+        return self._result.midpath_check()
+
+    @property
+    def target_system(self):
+        """The system the paths ended on: the homogenized, patched copy of the system solved."""
+        return self._result.target_system()
+
+    @property
+    def default_point_match_tolerance(self):
+        """The tolerance :meth:`metadata_for` uses when it is given none: the solve's final tolerance."""
+        return self._result.default_point_match_tolerance()
+
+    @property
+    def same_point_tolerance(self):
+        """The tolerance within which the solve took two endpoints to be the same solution."""
+        return self._result.same_point_tolerance()
 
     def __repr__(self):
         # a solve with recording off has no run and no directory; saying "run , records
         # at None" reads like something went wrong, when nothing did
-        parts = ['%d solutions' % len(self.answer)]
-        if self.num_recalled:
-            parts.append('%d recalled' % self.num_recalled)
+        parts = ['{} {}'.format(len(self), 'solution' if len(self) == 1 else 'solutions')]
+        if self.num_paths_recalled:
+            parts.append('{} recalled'.format(self.num_paths_recalled))
         if self.run_id:
-            parts.append('run %s' % self.run_id)
+            parts.append('run {}'.format(self.run_id))
         if self.directory:
-            parts.append('records at %s' % self.directory)
-        return 'SolveResult(%s)' % ', '.join(parts)
+            parts.append('records at {}'.format(self.directory))
+        return 'ZeroDimResult({})'.format(', '.join(parts))
+
+    def metadata_for(self, point, tol=None, *, coincident=False, user_coords=True, representatives_only=True):
+        """The metadata of the solution at a point.
+
+        The point is matched to the solutions, one candidate for each distinct solution, within the
+        infinity-norm tolerance ``tol``.  A point taken from this result's own solutions matches
+        itself with the default tolerance, and never more than one solution.
+
+        Parameters
+        ----------
+        point : array-like
+            The point, in the user's coordinates unless ``user_coords`` is false.
+        tol : float, optional
+            The match tolerance.  Omitted, or not positive: :attr:`default_point_match_tolerance`.
+        coincident : bool
+            Give a list of the metadata of every path that ended at the matched solution (its
+            length is the multiplicity) in place of the representative's alone.
+        user_coords : bool
+            Whether ``point`` is in the user's coordinates, or else in the solver's internal ones.
+        representatives_only : bool
+            Match the point only against the solutions (the default).  ``False`` matches it against
+            every path's endpoint, including the paths of a multiple solution that are not its
+            representative.
+
+        Returns
+        -------
+        PathMetaData or list of PathMetaData
+            The metadata of the matched solution's representative path, or with ``coincident`` the
+            metadata of every path that ended there.
+
+        Raises
+        ------
+        bertini.InvalidArgument
+            When no solution matches within ``tol``, or when more than one does (a ``tol`` too
+            coarse to tell them apart).
+        """
+        return self._result.metadata_for(point, -1.0 if tol is None else tol, coincident, user_coords,
+                                         representatives_only)
 
     def to_dataframe(self, *, user_coords=True, omit_infinite=True, merge_multiplicities=True,
                      group=None):
@@ -425,7 +767,7 @@ class SolveResult:
         ----------
         user_coords : bool
             Coordinates in YOUR variables (dehomogenized; default), or the solver's internal
-            homogenized on-patch coordinates when ``False`` -- the same choice as :meth:`all_solutions`.
+            homogenized on-patch coordinates when ``False`` -- as ``path.endpoint_in_internal_coordinates``.
         omit_infinite : bool
             Drop the endpoints not classified finite (``is_finite`` False) -- the at-infinity and
             failed paths.  ``True`` by default, so the frame holds just the genuine finite solutions;
@@ -437,9 +779,9 @@ class SolveResult:
             duplicate copies.  The grouping is the solver's own (the C++ clustering that computes
             multiplicity), read off ``multiplicity_representative``; this does not re-cluster.
         group : VariableGroup or int, optional
-            Project each solution onto one variable group -- the ``solution`` cell then holds only that
-            group's coordinates (Cluster G).  Pass the ``VariableGroup`` object or its 0-based FIFO index.
-            ``None`` (default) keeps the whole point.
+            Keep only one variable group's coordinates in the ``solution`` cell, as :meth:`Point.group`
+            gives them.  Pass the ``VariableGroup`` object or its 0-based place in the order the groups
+            were added.  ``None`` (default) keeps the whole point.
 
         Returns
         -------
@@ -450,23 +792,22 @@ class SolveResult:
 
         Notes
         -----
-        ``pandas`` is an optional dependency; this raises :class:`ImportError` if it is absent.  The
-        point accessors -- :meth:`all_solutions`, :meth:`finite_solutions`, :meth:`path_metadata`
-        -- are the no-pandas path.
+        ``pandas`` is an optional dependency; this raises :class:`ImportError` if it is absent.  Without
+        it, read ``result.solutions``, ``result.paths.endpoints`` and ``result.paths.metadata``.
         """
         try:
             import pandas as pd
         except ImportError as e:
             raise ImportError(
-                "SolveResult.to_dataframe() needs the optional 'pandas' dependency (install it, e.g. "
-                "`pip install pandas`).  Without pandas, use the point accessors instead: "
-                "all_solutions(), finite_solutions(), path_metadata()."
+                "ZeroDimResult.to_dataframe() needs the optional 'pandas' dependency (install it, e.g. "
+                "`pip install pandas`).  Without pandas, read result.solutions, result.paths.endpoints and "
+                "result.paths.metadata instead."
             ) from e
         from .nag_algorithm import PATH_METADATA_FIELDS
 
-        points = self.all_solutions(user_coords)
-        metadata = self.path_metadata()
-        system = self.target_system()       # the system these solutions satisfy (one shared reference)
+        points = self._result.endpoints(user_coords)
+        metadata = self._result.path_metadata()
+        system = self.target_system         # the system these solutions satisfy (one shared reference)
         rows = []
         for i in range(min(len(points), len(metadata))):
             m = metadata[i]
@@ -481,7 +822,7 @@ class SolveResult:
             # a multiprecision solve loses no precision.
             sol = points[i].copy()
             if group is not None:
-                sol = system.coordinates_of(sol, group)   # project onto one variable group (Cluster G)
+                sol = system.coordinates_of(sol, group)   # keep one variable group's coordinates
             row = {'solution': sol}
             for field in PATH_METADATA_FIELDS:
                 value = getattr(m, field)
@@ -497,54 +838,6 @@ class SolveResult:
         if 'cycle_number' in frame.columns:
             frame['cycle_number'] = frame['cycle_number'].astype('Int64')
         return frame
-
-
-# What a SolveResult reads from the bound result it holds, under the names the bound result has.
-# The ones that return points take group=, which projects each returned point onto one variable
-# group (Cluster G); the projection goes through the result's target system, whose layout the
-# user-coordinate points follow.
-_POINT_GETTERS = ('all_solutions', 'finite_solutions', 'real_solutions', 'nonsingular_solutions',
-                  'singular_solutions', 'infinite_solutions', 'nonsolutions')
-_OTHER_READERS = ('path_metadata', 'metadata_for', 'default_point_match_tolerance',
-                  'same_point_tolerance', 'endgame_boundary_solutions', 'endgame_boundary_metadata',
-                  'report', 'num_paths', 'num_paths_recalled', 'was_stopped_early',
-                  'num_paths_never_started', 'records_run_id', 'target_system')
-
-
-def _reader_of_the_bound_result(name, takes_group):
-    """A method of SolveResult that forwards to the bound result's method of the same name."""
-    from ._pybertini.nag_algorithms import _ZeroDimResultMultiplePrecision as _bound
-    native = getattr(_bound, name)
-    doc = native.__doc__ or ''
-    if not takes_group:
-        def reader(self, *args, **kwargs):
-            return getattr(self._result, name)(*args, **kwargs)
-    else:
-        def reader(self, *args, group=None, **kwargs):
-            points = getattr(self._result, name)(*args, **kwargs)
-            if group is None:
-                return points
-            system = self._result.target_system()
-            # all_solutions() holds an empty placeholder for a path that reached no endpoint (at
-            # infinity, or failed); there is nothing to project, and it stays empty so the list
-            # keeps one entry per path, aligned with path_metadata()
-            return [system.coordinates_of(p, group) if len(p) else p for p in points]
-        doc += (
-            "\n\ngroup=<VariableGroup or 0-based FIFO index>: project each returned point onto that "
-            "variable group -- return only its coordinates.  Default None keeps the whole point.")
-    reader.__name__ = name
-    reader.__qualname__ = 'SolveResult.' + name
-    reader.__doc__ = doc
-    return reader
-
-
-for _name in _POINT_GETTERS:
-    setattr(SolveResult, _name, _reader_of_the_bound_result(_name, True))
-for _name in _OTHER_READERS:
-    setattr(SolveResult, _name, _reader_of_the_bound_result(_name, False))
-SolveResult._solutions_by_category = _reader_of_the_bound_result('solutions', True)
-SolveResult._solutions_by_category.__name__ = 'solutions'
-del _name
 
 
 # --- chained solves -------------------------------------------------------------------
@@ -668,8 +961,8 @@ def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, 
         A homotopy you built (e.g. :func:`bertini.nag_algorithm.straight_line_homotopy`), for a
         CHAINED solve: its paths run from your ``start`` points at t=1 to ``system``'s
         solutions at t=0.  Requires ``start``.
-    start : SolveResult or iterable of points, optional
-        Where the paths start.  A prior :class:`SolveResult` (or its solutions) chains
+    start : ZeroDimResult or iterable of points, optional
+        Where the paths start.  A prior :class:`ZeroDimResult` (or its solutions) chains
         with full provenance -- the records link every new endpoint back through the
         prior run, all the way to the beginning.  Raw points (arrays) are archived as a
         *given*: provenance bottoms out honestly at data you supplied.
@@ -688,8 +981,8 @@ def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, 
 
     Returns
     -------
-    SolveResult
-        The finite solutions (as :class:`Solution` points that remember their run) plus
+    ZeroDimResult
+        The solutions (as :class:`Solution` points that remember their run), every path, and
         the run id when recorded -- a claim ticket, safe to drop.
     """
     from bertini import nag_algorithm as _nag
@@ -740,7 +1033,7 @@ def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, 
             raise
         if where is not None:
             zd.record_to(where)
-    # A bare solve() already returns a SolveResult built from the solver's own records state
+    # A bare solve() already returns a ZeroDimResult built from the solver's own records state
     # (the solver records itself); the free function differs only in the setup + recall
     # orchestration above and the auto-declare below.  Same result type either way.
     result = zd.solve(show_progress=show_progress)
@@ -755,7 +1048,7 @@ def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, 
 def save(*args, description='', directory=None):
     """Save almost anything under a name: ``save(thing)`` or ``save(name, thing)``.
 
-    A :class:`SolveResult` (or anything with ``.run_id`` and ``.solutions``) is declared
+    A :class:`ZeroDimResult` (or anything with ``.run_id`` and ``.solutions``) is declared
     as results with full provenance; any JSON-able value (dict, list, number, string) is
     recorded inline.  The declaration lands in ``history/`` (the points themselves
     live in ``results/``, referred to by {run, index}).  A nameless ``save(thing)``
@@ -1315,7 +1608,7 @@ def retrack(run, paths=None, directory=None, observers=(), show_progress=False):
 
     Parameters
     ----------
-    run : str or SolveResult
+    run : str or ZeroDimResult
         The run id, or the result of the recorded solve.
     paths : iterable of int, optional
         Track only these path indices; the others read ``NotSelected``.  Default: all of them.
@@ -1330,8 +1623,9 @@ def retrack(run, paths=None, directory=None, observers=(), show_progress=False):
 
     Returns
     -------
-    SolveResult
-        The answer.  ``.paths`` gives each path, and ``.path_metadata()`` the metadata of every one.
+    ZeroDimResult
+        What the solve found.  ``result.paths[i]`` is each path, and ``result.paths.metadata`` the
+        metadata of every one.
 
     Raises
     ------

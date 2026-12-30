@@ -527,8 +527,54 @@ struct SolveReport
 };
 
 /**
+\brief How a path of a zero-dimensional solve ended: each path ended in exactly one of these ways.
+
+SolveReport counts the paths by it, and ZeroDimResult::HowPathEnded says it for one path.
+
+\see HowPathEnded, SummarizeSolve
+*/
+enum class PathEnding
+{
+    Solution,     ///< At a finite solution of the target system: successful, finite, and not a nonsolution.
+    Nonsolution,  ///< At a finite point that is not a solution of the target (a nonsolution of an over-determined, squared-up system).
+    Infinite,     ///< At infinity: the endgame saw the path diverge, or its successful endpoint is too large to be finite.
+    Failed,       ///< Neither at a point nor cleanly at infinity: the tracker gave up, or the path was never begun or was stopped.
+    NotSelected   ///< Not tracked, because the solve was told to track only other paths (SetPathsToTrack).
+};
+
+/**
+\brief How a path ended, read from its metadata at the end of the solve.
+
+A path the endgame's security check truncated near infinity (SecurityMaxNormReached) is diverging,
+not failing: it is the security check catching a path on its way to infinity, exactly like a clean
+GoingToInfinity, and with infinite-path truncation on by default it is expected.
+
+\param metadata What is known of the path at the end of the solve.
+\return The one way the path ended.
+*/
+template<typename ComplexT>
+PathEnding HowPathEnded(PathMetaData<ComplexT> const& metadata)
+{
+    switch (metadata.endgame_success_code)
+    {
+        case SuccessCode::NotSelected:
+            return PathEnding::NotSelected;
+        case SuccessCode::Success:
+            if (metadata.is_nonsolution)
+                return PathEnding::Nonsolution;
+            return metadata.is_finite ? PathEnding::Solution : PathEnding::Infinite;
+        case SuccessCode::GoingToInfinity:
+        case SuccessCode::SecurityMaxNormReached:
+            return PathEnding::Infinite;
+        default:
+            return PathEnding::Failed;
+    }
+}
+
+/**
 \brief Build a SolveReport from the per-endpoint final metadata and the midpath-crossing report.
 Pure aggregation -- one pass, no solve state -- so it is unit-testable on synthetic metadata.
+Each path is counted by HowPathEnded.
 */
 template<typename ComplexT>
 SolveReport SummarizeSolve(std::vector<PathMetaData<ComplexT>> const& metadata,
@@ -539,7 +585,8 @@ SolveReport SummarizeSolve(std::vector<PathMetaData<ComplexT>> const& metadata,
     double finite_distinct = 0;
     for (auto const& m : metadata)
     {
-        if (m.endgame_success_code == SuccessCode::NotSelected)
+        auto const ending = HowPathEnded(m);
+        if (ending == PathEnding::NotSelected)
         {
             ++r.num_paths_not_selected;
             continue;
@@ -549,39 +596,31 @@ SolveReport SummarizeSolve(std::vector<PathMetaData<ComplexT>> const& metadata,
         if (m.max_precision_used > r.max_precision_used)
             r.max_precision_used = m.max_precision_used;
 
-        // A path the endgame's security check truncated near infinity (SecurityMaxNormReached) is
-        // diverging, not failing -- it is the security/max-norm heuristic catching a path on its way
-        // to infinity, exactly like a clean GoingToInfinity.  (The endgame tests classify the two
-        // together too.)  With infinite-path truncation on by default, these are expected, so they
-        // must not inflate num_failed / clear all_paths_resolved.
-        bool diverged = (m.endgame_success_code == SuccessCode::GoingToInfinity
-                      || m.endgame_success_code == SuccessCode::SecurityMaxNormReached);
-        if (m.endgame_success_code == SuccessCode::Success)
+        switch (ending)
         {
-            if (m.is_nonsolution)
-                ++r.num_nonsolutions;       // a nonsolution: finite, but not a solution of the target
-            else if (m.is_finite)
-            {
+            case PathEnding::Solution:
                 ++r.num_finite_endpoints;
                 finite_distinct += 1.0 / m.multiplicity;
                 if (m.is_singular) ++r.num_singular;
                 if (m.is_real)     ++r.num_real;
                 if (static_cast<double>(m.condition_number_internal_coords) > r.max_condition_number)
                     r.max_condition_number = static_cast<double>(m.condition_number_internal_coords);
-            }
-            else
-                diverged = true;
-        }
-
-        if (diverged)
-            ++r.num_diverged;
-        else if (m.endgame_success_code != SuccessCode::Success)   // neither a solution nor a clean divergence
-        {
-            ++r.num_failed;
-            ++r.failures_by_reason[m.endgame_success_code == SuccessCode::NeverStarted ? m.pre_endgame_success_code
-                                                                                       : m.endgame_success_code];
-            if (!m.error_message.empty())
-                ++r.numerical_errors[m.error_message];
+                break;
+            case PathEnding::Nonsolution:
+                ++r.num_nonsolutions;
+                break;
+            case PathEnding::Infinite:
+                ++r.num_diverged;
+                break;
+            case PathEnding::Failed:
+                ++r.num_failed;
+                ++r.failures_by_reason[m.endgame_success_code == SuccessCode::NeverStarted ? m.pre_endgame_success_code
+                                                                                           : m.endgame_success_code];
+                if (!m.error_message.empty())
+                    ++r.numerical_errors[m.error_message];
+                break;
+            case PathEnding::NotSelected:
+                break;
         }
     }
     r.num_finite_solutions = static_cast<unsigned long long>(finite_distinct + 0.5);
@@ -1277,6 +1316,22 @@ public:
         }
         throw InvalidArgument("there is no solution " + std::to_string(solution_index) + ": this result has "
                               + std::to_string(place));
+    }
+
+    /**
+    \brief How one path of this solve ended, as Report() counts it.
+
+    \param path_index The index of the path.
+    \return The one way the path ended.  Every path EndedAtSolution names a solution for ended as
+    PathEnding::Solution.
+    \throws InvalidArgument if there is no path with that index.
+    */
+    PathEnding HowPathEnded(std::size_t path_index) const
+    {
+        if (path_index >= path_metadata_.size())
+            throw InvalidArgument("there is no path " + std::to_string(path_index) + ": this solve had "
+                                  + std::to_string(path_metadata_.size()));
+        return algorithm::HowPathEnded(path_metadata_[path_index]);
     }
 
 private:

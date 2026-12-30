@@ -211,7 +211,7 @@ namespace bertini{
                 "Indices of the paths flagged as crossed on the first check.")
             ;
 
-            // SolveReport: the end-of-solve diagnostic summary (see the result's report() method).
+            // SolveReport: the end-of-solve diagnostic summary (a result's report).
             class_<SolveReport>("SolveReport", init<>())
             .def_readonly("num_paths_tracked", &SolveReport::num_paths_tracked,
                 "Number of paths the solve was asked to track (the start-system / Bezout count, less the "
@@ -227,6 +227,9 @@ namespace bertini{
                 "Number of paths that diverged to infinity -- a result, not a failure.")
             .def_readonly("num_failed", &SolveReport::num_failed,
                 "Number of paths the tracker could not resolve -- each one a possibly-missing solution.")
+            .def_readonly("num_nonsolutions", &SolveReport::num_nonsolutions,
+                "Number of paths that ended at a finite point that is not a solution of the target system, "
+                "as a squared-up over-determined system has.")
             .def_readonly("num_singular", &SolveReport::num_singular,
                 "Number of finite solutions flagged singular (multiple or ill-conditioned).")
             .def_readonly("num_real", &SolveReport::num_real,

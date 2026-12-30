@@ -235,14 +235,13 @@ for _ws_name in dir(_pybnalag):
 
 # --- to_dataframe: a ZeroDim solve as a pandas DataFrame -- the "database of solutions" ---
 #
-# One ROW per solution (per tracked path), columns = the coordinates (x0, x1, ...) followed by
-# every field of the per-path metadata.  Once it is a DataFrame, every category and its
-# metadata is a one-line filter -- df[df.is_finite], df[df.is_real & ~df.is_singular],
-# df[~df.is_finite] (at infinity) -- which is what the point/category accessors give you ad hoc.
+# One ROW per solution (per tracked path), columns = the solution followed by every field of the
+# per-path metadata.  Once it is a DataFrame, every category and its metadata is a one-line
+# filter -- df[df.is_finite], df[df.is_real & ~df.is_singular], df[~df.is_finite] (at infinity).
 #
-# pandas is an OPTIONAL dependency (mirrors meta_observer's collector-as-DataFrame): the point
-# accessors (all_solutions / finite_solutions / path_metadata / ...) are the no-pandas path;
-# to_dataframe raises a helpful ImportError if pandas is missing.
+# pandas is an OPTIONAL dependency (mirrors meta_observer's collector-as-DataFrame): the result's
+# collections (result.solutions, result.paths.endpoints, result.paths.metadata) are the no-pandas
+# path; to_dataframe raises a helpful ImportError if pandas is missing.
 
 #: Every field of a path's metadata, in a fixed order: the columns of ``to_dataframe``, and the
 #: list to read when capturing all of a path's metadata.  The classification flags come first,
@@ -303,7 +302,7 @@ def _attach_path_observers():
 _attach_path_observers()
 
 
-# --- solve() returns a SolveResult; partial_result holds what a solve that did not return got to ---
+# --- solve() returns a ZeroDimResult; partial_result holds what a solve that did not return got to ---
 #
 # A result belongs to its solve: the solver keeps none of it.  The one thing a solver keeps is the
 # result of a solve that did not return, in partial_result, until the next solve begins.
@@ -333,14 +332,14 @@ def _solver_partial_result(self):
     A solve that returns, and one that was stopped with :func:`bertini.request_stop`, leave this
     ``None``: the result is what ``solve`` returned.  A solve that raised an error, and one that
     was interrupted with Ctrl-C, did not return a result, and the paths that had finished are kept
-    here as a :class:`~bertini.records.SolveResult` until the next ``solve`` begins.
+    here as a :class:`~bertini.records.ZeroDimResult` until the next ``solve`` begins.
     """
     return getattr(self, '_partial_result_of_last_solve', None)
 
 
 def _make_solve_returning_result(native_solve):
     def solve(self, communicator=None, settings=None, show_progress=True, **field_settings):
-        from bertini.records import SolveResult
+        from bertini.records import ZeroDimResult
 
         # settings= : a dict of config fields; **field_settings: the same by keyword.  Both are
         # applied via set() before solving -- collapsing make/set/solve to one line.  communicator,
@@ -353,7 +352,7 @@ def _make_solve_returning_result(native_solve):
         self._partial_result_of_last_solve = None
 
         def result_of(bound_result):
-            return SolveResult(bound_result, directory=self.records_path())
+            return ZeroDimResult(bound_result, directory=self.records_path())
 
         from bertini._progress import watching
         with watching(self, show_progress, communicator=communicator):
@@ -378,7 +377,7 @@ def _make_solve_returning_result(native_solve):
     the next ``solve``.  Ctrl-C stops the solve in the same way and raises ``KeyboardInterrupt``;
     :attr:`partial_result` holds what it had computed.  A stop asked for with
     :func:`bertini.request_stop`, or by a wall-clock budget, is not an error: the result comes back
-    with ``was_stopped_early()`` true.
+    with ``was_stopped_early`` true.
 
     Parameters
     ----------
@@ -396,17 +395,17 @@ def _make_solve_returning_result(native_solve):
 
     Returns
     -------
-    SolveResult
-        What this solve computed -- the finite solutions, every other accessor of the solve, and
-        its records ticket (run id, directory, recall count).  The solver keeps none of it: solving
-        again makes another result, and this one outlives the solver.  Drop it freely if the solve
-        recorded: the records hold the truth.
+    ZeroDimResult
+        What this solve found: its solutions, every path, and its records ticket (run id,
+        directory, recall count).  The solver keeps none of it: solving again makes another
+        result, and this one outlives the solver.  Drop it freely if the solve recorded: the
+        records hold the truth.
     """
     return solve
 
 
 def _attach_result_and_solve():
-    """Make every solver's solve() return a SolveResult and give it partial_result (idempotent)."""
+    """Make every solver's solve() return a ZeroDimResult and give it partial_result (idempotent)."""
     for name in dir(_pybnalag):
         if not name.startswith(('ZeroDimSolver', 'HomotopySolver')):
             continue
@@ -420,6 +419,23 @@ def _attach_result_and_solve():
 
 
 _attach_result_and_solve()
+
+
+def _result_of_the_completed_solve(self):
+    """What the solve that is completing found, a :class:`~bertini.records.ZeroDimResult` of its own.
+
+    It is a copy, which the observer may keep after the solve returns: the solve returns another
+    result, equal to it.  ``None`` when the solve is ending on an error.
+    """
+    bound_result = self._result()
+    if bound_result is None:
+        return None
+    from bertini.records import ZeroDimResult
+    return ZeroDimResult(bound_result, directory=self.solver().records_path())
+
+
+_pybnalag.observers.AlgorithmComplete.result = _result_of_the_completed_solve
+_pybnalag.observers.AlgorithmComplete.result.__name__ = 'result'
 
 
 # --- ZeroDimSolver: a friendly factory over the bound ZeroDimSolver<endgame x precision> classes ---
@@ -557,8 +573,8 @@ def ZeroDimSolver(system, *, endgame='powerseries', mptype='adaptive', startsyst
         >>> solver = ZeroDimSolver(sys)
         >>> result = solver.solve(show_progress=False)
         >>> result
-        SolveResult(2 solutions)
-        >>> len(result.finite_solutions())
+        ZeroDimResult(2 solutions)
+        >>> len(result.solutions)
         2
     """
     mptype, digits = _precision_model(mptype, precision)
@@ -706,7 +722,7 @@ def HomotopySolver(homotopy, start_points, target=None, *, mptype='adaptive', pr
         down to 0.  Its t=1 slice must vanish at the given ``start_points``.  Pass the record
         :func:`straight_line_homotopy` returns and the target comes with it.
     start_points : iterable of vectors
-        The start points (at the start time).  An earlier solve's result, ``result.all_solutions()``, works directly
+        The start points (at the start time).  An earlier solve's solutions, ``result.solutions``, work directly
         when the variable coordinates line up (e.g. an affine homotopy).  Each point may be a list,
         tuple, or numpy array; coordinates may be multiprecision scalars (``complex_mp`` /
         ``real_mp``), Python or numpy numbers, or constant symbolic nodes -- they are all coerced
@@ -773,9 +789,9 @@ def HomotopySolver(homotopy, start_points, target=None, *, mptype='adaptive', pr
         raise TypeError(
             "HomotopySolver: start_points must be the actual start *points* (an iterable of "
             "solution vectors), but a {} solver was passed.  Call its .solve() and then pass "
-            "the result's .all_solutions():\n"
+            "the result's solutions:\n"
             "    start_result = start_solver.solve()\n"
-            "    nag_algorithm.HomotopySolver(homotopy, start_result.all_solutions(), target)"
+            "    nag_algorithm.HomotopySolver(homotopy, start_result.solutions, target)"
             .format(type(start_points).__name__))
     points = _coerce_start_points(start_points)
     if digits is not None:
@@ -1263,7 +1279,7 @@ def parameter_sweep(make_system, generic_parameters, target_parameters,
         The parameter values you want solved.  Results line up with this order.
     collect : callable, optional
         ``collect(result) -> value``.  If given, each solved point is reduced to ``collect(result)``,
-        where ``result`` is the :class:`~bertini.records.SolveResult` of that solve, and the return is
+        where ``result`` is the :class:`~bertini.records.ZeroDimResult` of that solve, and the return is
         the list of those values (instead of the results).  **Required** when ``comm`` is given --
         results cannot cross MPI ranks, so what is gathered must be a picklable value (e.g. a
         solution count, or ``result.to_dataframe()``).
@@ -1278,10 +1294,10 @@ def parameter_sweep(make_system, generic_parameters, target_parameters,
 
     Returns
     -------
-    list, one entry per ``target_parameters``: the :class:`~bertini.records.SolveResult` of each
-    solve, or -- if ``collect`` is given -- the ``collect(result)`` values.  A result exposes
-    ``.all_solutions()``, ``.path_metadata()`` and ``.to_dataframe()`` (let the solver do the
-    real/finite classification -- don't redo it by hand).
+    list, one entry per ``target_parameters``: the :class:`~bertini.records.ZeroDimResult` of each
+    solve, or -- if ``collect`` is given -- the ``collect(result)`` values.  A result has
+    ``.solutions`` (and ``.solutions.real``), ``.paths`` and ``.to_dataframe()`` (let the solver do
+    the real/finite classification -- don't redo it by hand).
 
     Examples
     --------
@@ -1309,7 +1325,7 @@ def parameter_sweep(make_system, generic_parameters, target_parameters,
 
     generic = make_system(generic_parameters)
     gen_solver = ZeroDimSolver(generic, mptype=mptype, endgame=endgame)
-    start_points = gen_solver.solve().all_solutions()
+    start_points = gen_solver.solve().paths.endpoints
 
     local = []   # (index, result-or-collected) for this rank's slice, in index order
     for i in my_indices:

@@ -433,7 +433,7 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
             return boost::python::make_tuple(result, false);
         },
         (boost::python::arg("self"), boost::python::arg("communicator")),
-        "What solve is built on, which returns a SolveResult; use that.  Returns the pair (result, "
+        "What solve is built on, which returns a ZeroDimResult; use that.  Returns the pair (result, "
         "was_interrupted).")
     .def("_has_partial_result",
         +[](AlgoT const& self){ return self.HasPartialResult(); },
@@ -650,8 +650,8 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
 
 
 // What a zero-dimensional solve computed, bound for the Python layer to wrap.  The classes are an
-// implementation detail, so their names begin with an underscore: bertini.records.SolveResult is
-// what a person holds, and it forwards to these.  The part that does not depend on the number type
+// implementation detail, so their names begin with an underscore: bertini.records.ZeroDimResult is
+// what a person holds, and it reads these.  The part that does not depend on the number type
 // is bound once, on AnyZeroDimResult; the typed accessors on each ZeroDimResult<ComplexT>.
 void ExportZeroDimResultBases();
 
@@ -660,98 +660,28 @@ void ExposeZeroDimResult(std::string const& class_name)
 {
     using ResultT = algorithm::ZeroDimResult<ComplexT>;
     class_<ResultT, std::shared_ptr<ResultT>, bases<algorithm::AnyZeroDimResult>>(class_name.c_str(), no_init)
-    .def("all_solutions",
-        +[](ResultT const& self, bool user_coords) -> decltype(self.SolutionsInternalCoords()) {
-            return user_coords ? self.SolutionsUserCoords() : self.SolutionsInternalCoords();
+    .def("endpoints",
+        +[](ResultT const& self, bool user_coordinates) -> decltype(self.SolutionsInternalCoords()) {
+            return user_coordinates ? self.SolutionsUserCoords() : self.SolutionsInternalCoords();
         },
-        (boost::python::arg("self"), boost::python::arg("user_coords") = true),
+        (boost::python::arg("self"), boost::python::arg("user_coordinates") = true),
         return_internal_reference<>(),
-        "get ALL the computed solutions, one per tracked path (finite, at-infinity, and failed alike).  by default they are in the coordinates of YOUR variables (dehomogenized, depatched).  pass user_coords=False to decline, getting the solver's internal coordinates instead: homogenized, lying on the target system's patch -- the representation to use for continuing work.  the container is computed at most once; repeated calls and indexing do not recompute it.  for the filtered view see solutions(); for the at-infinity ones see infinite_solutions.")
-    .def("solutions",
-        +[](ResultT const& self, bool singular, bool real, bool nonreal, bool nonsingular,
-            bool infinite, bool nonsolution, bool user_coords, bool merge_multiplicities){
+        "Every path's endpoint, in path order: in the user's coordinates by default, or in the solver's "
+        "homogenized internal coordinates with user_coordinates=False.  A path that reached no endpoint has an "
+        "empty one.  The container is computed at most once.")
+    .def("how_path_ended",
+        +[](ResultT const& self, std::size_t path_index) { return self.HowPathEnded(path_index); },
+        (boost::python::arg("self"), boost::python::arg("path_index")),
+        "How this path ended, as the report counts it: a _PathEnding.")
+    .def("how_paths_ended",
+        +[](ResultT const& self) -> boost::python::list {
             boost::python::list out;
-            // Each category flag toggles inclusion of one kind of endpoint.  A genuine finite
-            // solution is returned iff its singular-class AND its real-class are both enabled; the
-            // at-infinity and nonsolution endpoints are opt-in.  Default = every finite genuine
-            // solution (real + complex, simple + multiple), no at-infinity, no nonsolutions.
-            auto pred = [=](auto const& m) -> bool {
-                if (m.is_nonsolution) return nonsolution;   // finite, but not a solution of the target
-                if (!m.is_finite)     return infinite;      // at infinity (or a failed path's placeholder)
-                bool sing_ok = m.is_singular ? singular : nonsingular;
-                bool real_ok = m.is_real    ? real     : nonreal;
-                return sing_ok && real_ok;
-            };
-            for (auto const& p : self.SolutionsWhere(pred, user_coords, merge_multiplicities)) out.append(p);
+            for (std::size_t ii = 0; ii < self.NumPaths(); ++ii)
+                out.append(self.HowPathEnded(ii));
             return out;
         },
-        (boost::python::arg("self"),
-         boost::python::arg("singular") = true, boost::python::arg("real") = true,
-         boost::python::arg("nonreal") = true, boost::python::arg("nonsingular") = true,
-         boost::python::arg("infinite") = false, boost::python::arg("nonsolution") = false,
-         boost::python::arg("user_coords") = true, boost::python::arg("merge_multiplicities") = true),
-        "the solutions, filtered by category (returns points, not metadata).  By DEFAULT every finite "
-        "genuine solution -- real and complex, simple and multiple -- and nothing else.  Each keyword "
-        "toggles a category: singular / nonsingular select by conditioning, real / nonreal by realness "
-        "(a finite solution is returned only if BOTH its conditioning class and its realness class are "
-        "enabled), infinite=True also returns the at-infinity endpoints, and nonsolution=True also "
-        "returns the nonsolutions.  E.g. solutions(real=False) -> complex finite solutions only; "
-        "solutions(singular=False) -> nonsingular finite solutions; solutions(infinite=True) adds the "
-        "divergent paths.  merge_multiplicities=True (the DEFAULT) collapses a multiplicity-m solution "
-        "to its single representative (pass False to get all m coincident copies).  user_coords=False "
-        "gives the solver's internal coordinates.  See also real_solutions / nonsingular_solutions / "
-        "singular_solutions / infinite_solutions / nonsolutions for the common single-category views, "
-        "and all_solutions for the raw per-path list.")
-    .def("finite_solutions",
-        +[](ResultT const& self, bool user_coords, bool merge_multiplicities){
-            boost::python::list out;
-            for (auto const& p : self.FiniteSolutions(user_coords, merge_multiplicities)) out.append(p);
-            return out;
-        },
-        (boost::python::arg("self"), boost::python::arg("user_coords") = true, boost::python::arg("merge_multiplicities") = true),
-        "the FINITE solutions: successful endpoints the solver calls finite (is_finite applies endpoint_finite_threshold).  includes singular, nonsingular, and real solutions alike.  merge_multiplicities=True (default) collapses each multiple solution to one representative.  user coordinates by default; user_coords=False for internal coordinates.")
-    .def("real_solutions",
-        +[](ResultT const& self, bool user_coords, bool merge_multiplicities){
-            boost::python::list out;
-            for (auto const& p : self.RealSolutions(user_coords, merge_multiplicities)) out.append(p);
-            return out;
-        },
-        (boost::python::arg("self"), boost::python::arg("user_coords") = true, boost::python::arg("merge_multiplicities") = true),
-        "the REAL finite solutions (is_real applies the configured tolerance).  merge_multiplicities=True (default) collapses each multiple solution to one representative.")
-    .def("nonsingular_solutions",
-        +[](ResultT const& self, bool user_coords, bool merge_multiplicities){
-            boost::python::list out;
-            for (auto const& p : self.NonsingularSolutions(user_coords, merge_multiplicities)) out.append(p);
-            return out;
-        },
-        (boost::python::arg("self"), boost::python::arg("user_coords") = true, boost::python::arg("merge_multiplicities") = true),
-        "the NONSINGULAR finite solutions (simple, well-conditioned roots).  (Nonsingular solutions are simple, so merge_multiplicities is a no-op; kept for a uniform signature.)")
-    .def("singular_solutions",
-        +[](ResultT const& self, bool user_coords, bool merge_multiplicities){
-            boost::python::list out;
-            for (auto const& p : self.SingularSolutions(user_coords, merge_multiplicities)) out.append(p);
-            return out;
-        },
-        (boost::python::arg("self"), boost::python::arg("user_coords") = true, boost::python::arg("merge_multiplicities") = true),
-        "the SINGULAR finite solutions (multiple or ill-conditioned roots).  merge_multiplicities=True (default) collapses each multiple solution to one representative.")
-    .def("nonsolutions",
-        +[](ResultT const& self, bool user_coords){
-            boost::python::list out;
-            for (auto const& p : self.Nonsolutions(user_coords)) out.append(p);
-            return out;
-        },
-        (boost::python::arg("self"), boost::python::arg("user_coords") = true),
-        "the NONSOLUTIONS: finite, successful endpoints that are NOT solutions of the target system "
-        "-- the extraneous nonsolutions a squared-up over-determined system introduces (empty otherwise).  "
-        "Excluded from finite_solutions/real/singular; a regeneration cascade reads these to discard them.")
-    .def("infinite_solutions",
-        +[](ResultT const& self, bool user_coords){
-            boost::python::list out;
-            for (auto const& p : self.InfiniteSolutions(user_coords)) out.append(p);
-            return out;
-        },
-        (boost::python::arg("self"), boost::python::arg("user_coords") = true),
-        "the solutions AT INFINITY: endpoints not classified finite (is_finite is False).  these are the paths the endgame resolved as diverging -- its GoingToInfinity / SecurityMaxNormReached verdict, or a successful endpoint whose dehomogenized infinity norm exceeds endpoint_finite_threshold.  the complement of finite_solutions within all_solutions.  NOTE a path that FAILED before the endgame also has is_finite False (its point is not a real solution at infinity); inspect path_metadata()/report() to tell a true divergence from a tracking failure.")
+        (boost::python::arg("self")),
+        "How each path ended, as the report counts it, in path order: a list of _PathEnding.")
     .def("target_system",
         +[](ResultT const& self) -> System const& { return self.TargetSystem(); },
         return_internal_reference<>(),
@@ -759,13 +689,13 @@ void ExposeZeroDimResult(std::string const& class_name)
     .def("path_metadata", &ResultT::PathMetadata, return_internal_reference<>(),
         "The metadata of every path of the solve, one entry per path in path order: where the "
         "path got to, how its endgame ended, and what is known about its endpoint.  Entry i is "
-        "paths[i].metadata, and its endpoint is all_solutions()[i].  Its fields are listed in "
+        "result.paths[i].metadata, and its endpoint is endpoints()[i].  Its fields are listed in "
         "bertini.nag_algorithm.PATH_METADATA_FIELDS.")
     .def("metadata_for",
         // point taken BY VALUE (a copy from numpy) -- no writable Eigen::Ref, so the ADR-0001
         // adjacent-scalar hazard does not apply.  tol defaults to a sentinel (<= 0): when the caller
         // omits it, use the result's own point-match tolerance (final_tolerance) so metadata_for(pt)
-        // Just Works on a point taken from the result's own solution lists (the common case, issue's
+        // Just Works on a point taken from the result's own solutions (the common case, issue's
         // motivation).  Matching is against the multiplicity REPRESENTATIVES by default, so a fed-back
         // solution point resolves to its representative and can never be reported ambiguous.
         +[](ResultT const& self,
@@ -783,41 +713,27 @@ void ExposeZeroDimResult(std::string const& class_name)
         (boost::python::arg("self"), boost::python::arg("point"), boost::python::arg("tol") = -1.0,
          boost::python::arg("coincident") = false, boost::python::arg("user_coords") = true,
          boost::python::arg("representatives_only") = true),
-        "the PathMetaData for the solution matching `point` (issue #302).  Matches by the infinity-norm "
-        "tolerance `tol` (see is_distinct_up_to) against the multiplicity REPRESENTATIVES -- one candidate per "
-        "distinct solution.  tol is OPTIONAL: omit it (or pass a non-positive value) to use "
-        "default_point_match_tolerance() (the solver's final_tolerance).  Because representatives are at least "
-        "the same-point tolerance apart and the default window is smaller, a `pt` taken straight from "
-        "solutions() / real_solutions() / etc. (which return representatives) matches its own representative "
-        "back and is NEVER reported ambiguous -- feed a result straight back in and it Just Works.  The "
-        "return type NEVER depends on the point's multiplicity: by default returns exactly ONE record -- the "
-        "multiplicity-cluster representative (it carries .multiplicity, so you still learn m).  coincident=True "
-        "instead ALWAYS returns a LIST of every coincident copy's record (their per-path condition number / "
-        "residual / precision), length 1 for a simple root.  representatives_only=False matches against EVERY "
-        "endpoint including non-representative multiplicity copies -- a debugging view, rarely what you want.  "
-        "Raises if no solution matches within tol, or (only for a deliberately coarse tol) if the point matches "
-        "more than one distinct cluster.  `point` is in user coordinates unless user_coords=False.  Accepts any "
-        "numpy array of the solver's complex type -- which is exactly what the solution lists return.")
+        "What ZeroDimResult.metadata_for is built on; use that.  The metadata of the solution matching "
+        "`point`, or with coincident=True a list of the metadata of every path that ended there.  A "
+        "non-positive tol means default_point_match_tolerance().")
     .def("default_point_match_tolerance", &ResultT::DefaultPointMatchTolerance,
-        "the default infinity-norm tolerance metadata_for() uses when you omit `tol`: the solver's "
-        "final_tolerance (the accuracy each endpoint is computed to).  Since metadata_for matches against "
-        "representatives -- which are at least the same-point clustering tolerance apart -- this tight default "
-        "still resolves a fed-back solution to itself while making an ambiguous match structurally impossible.")
+        "The tolerance metadata_for uses when it is given none: the solver's final_tolerance when the solve "
+        "began.")
     .def("same_point_tolerance", &ResultT::SamePointTolerance,
-        "the same-point (clustering) tolerance, final_tolerance * same_point_tolerance_multiplier: the looser "
-        "tolerance the solver used to decide two endpoints are the SAME solution and cluster them into one "
-        "multiplicity (and that metadata_for(coincident=True) uses to gather a cluster's copies).")
+        "The tolerance within which the solve took two endpoints to be the same solution: final_tolerance * "
+        "same_point_tolerance_multiplier when the solve began.")
     .def("endgame_boundary_solutions", &ResultT::EndgameBoundarySolutions, return_internal_reference<>(),
-        "get the solutions (per-path point data) at the endgame boundary, where regular tracking switches to the endgame")
+        "What is known of every path at the endgame boundary, where tracking hands the path to the endgame, "
+        "in path order.")
     .def("ended_at_solution",
         +[](ResultT const& self, std::size_t path_index) -> boost::python::object {
             auto const place = self.EndedAtSolution(path_index);
             return place ? boost::python::object(*place) : boost::python::object();
         },
         (boost::python::arg("self"), boost::python::arg("path_index")),
-        "The place, among the distinct finite solutions finite_solutions() lists, of the solution this path "
-        "ended at; None if the path did not end at a finite solution.  A path of a multiple solution that is "
-        "not its representative ended at the representative's solution.")
+        "The index in result.solutions of the solution this path ended at; None if the path did not end at "
+        "a finite solution.  A path of a multiple solution that is not its representative ended at the "
+        "representative's solution.")
     .def("paths_ending_at_solution",
         +[](ResultT const& self, std::size_t solution_index) -> boost::python::list {
             boost::python::list out;
@@ -826,7 +742,7 @@ void ExposeZeroDimResult(std::string const& class_name)
             return out;
         },
         (boost::python::arg("self"), boost::python::arg("solution_index")),
-        "The indices of the paths that ended at the solution with this place in finite_solutions(): the "
+        "The indices of the paths that ended at the solution with this index in result.solutions: the "
         "representative of its multiplicity cluster first, then the others in path order.")
     .def("_representative_paths",
         +[](ResultT const& self) -> boost::python::list {
@@ -836,8 +752,8 @@ void ExposeZeroDimResult(std::string const& class_name)
             return out;
         },
         (boost::python::arg("self")),
-        "The index of the path that stands for each of the distinct finite solutions finite_solutions() "
-        "lists, in that order: the representative of its multiplicity cluster.")
+        "The index of the path that stands for each entry of result.solutions, in that order: the "
+        "representative of its multiplicity cluster.")
     .def("_path_observer_names",
         +[](ResultT const& self) -> boost::python::list
         {

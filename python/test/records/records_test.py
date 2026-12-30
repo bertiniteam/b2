@@ -35,19 +35,20 @@ def circle_line():
     return s
 
 
-def test_solveresult_wraps_a_zerodim_answer(tmp_path):
-    from bertini.records import ZeroDimResult
+def test_bertini_solve_returns_a_zero_dim_result(tmp_path):
+    from bertini.records import ZeroDimResult, Solutions
     r = pb.solve(circle_line(), seed=42, directory=str(tmp_path / 'records'))
-    # the answer is a typed ZeroDimResult...
-    assert isinstance(r.answer, ZeroDimResult)
-    assert len(r.answer) == 2
-    # ...with category views
-    for name in ('finite', 'real', 'singular', 'nonsingular', 'at_infinity', 'nonsolutions'):
-        assert isinstance(getattr(r.answer, name), list)
-    # ...and the SolveResult still behaves like the list of solutions it used to be
+    assert isinstance(r, ZeroDimResult)
+    # ...with views of its solutions and of its paths
+    assert isinstance(r.solutions, Solutions)
+    for name in ('real', 'singular', 'nonsingular'):
+        assert isinstance(getattr(r.solutions, name), Solutions)
+    for name in ('infinite', 'failed', 'nonsolutions'):
+        assert isinstance(getattr(r.paths, name), pb.nag_algorithm.Paths)
+    # ...and the result itself is shorthand for its solutions
     assert len(r) == 2 and len(r.solutions) == 2
-    assert list(r) == r.answer.finite
-    assert r[0] is r.answer.finite[0]
+    assert list(r) == list(r.solutions)
+    assert r[0] is r.solutions[0]
 
 
 def test_homotopy_solver_also_produces_a_zerodim_result():
@@ -59,13 +60,13 @@ def test_homotopy_solver_also_produces_a_zerodim_result():
     gen = System(); gen.add_variable_group(VariableGroup([x])); gen.add_function(x * x - 2)
     gsol = pb.ZeroDimSolver(gen)
     gr = gsol.solve()
-    assert isinstance(gr.answer, ZeroDimResult)                      # ZeroDimSolver
+    assert isinstance(gr, ZeroDimResult)                             # ZeroDimSolver
 
     tgt = System(); tgt.add_variable_group(VariableGroup([x])); tgt.add_function(x * x - 3)
     H = nag.straight_line_homotopy(tgt, gen, gamma=1)
-    hr = nag.HomotopySolver(H, gr.all_solutions(), tgt).solve()
-    assert isinstance(hr.answer, ZeroDimResult)                      # HomotopySolver too
-    assert len(hr.answer.finite) == 2 and len(hr.answer.real) == 2   # +-sqrt(3)
+    hr = nag.HomotopySolver(H, gr.solutions, tgt).solve()
+    assert isinstance(hr, ZeroDimResult)                             # HomotopySolver too
+    assert len(hr.solutions) == 2 and len(hr.solutions.real) == 2    # +-sqrt(3)
 
 
 def test_homotopy_solver_from_different_starts_is_never_recalled(tmp_path):
@@ -85,7 +86,7 @@ def test_homotopy_solver_from_different_starts_is_never_recalled(tmp_path):
         solver = nag.HomotopySolver(H, [np.array([pb.multiprec.complex_mp(value)])], tgt)
         solver.record_to(d)
         result = solver.solve()
-        return complex(result[0][0]), result.num_recalled, result.run_id
+        return complex(result[0][0]), result.num_paths_recalled, result.run_id
 
     plus, recalled_plus, run_plus = from_(2)
     minus, recalled_minus, run_minus = from_(-2)
@@ -101,39 +102,40 @@ def test_zerodim_result_categories_for_a_multiple_root():
     x, y = Variable('x'), Variable('y')
     s = System(); s.add_variable_group(VariableGroup([x, y]))
     s.add_function(x * x); s.add_function(y * y)
-    ans = pb.ZeroDimSolver(s).solve().answer
-    assert len(ans.finite) == 1                    # distinct, not the 4 coincident copies
-    assert len(ans.singular) == 1 and len(ans.nonsingular) == 0
-    assert len(ans.finite) == len(ans.real)        # (0,0) is real
+    solutions = pb.ZeroDimSolver(s).solve().solutions
+    assert len(solutions) == 1                     # distinct, not the 4 coincident copies
+    assert len(solutions.singular) == 1 and len(solutions.nonsingular) == 0
+    assert len(solutions) == len(solutions.real)   # (0,0) is real
+    assert solutions[0].multiplicity == 4 == len(solutions[0].paths)
 
 
 def test_solve_records_and_rerun_recalls(tmp_path):
     d = str(tmp_path / 'records')
     first = pb.solve(circle_line(), seed=42, directory=d)
     assert len(first) == 2
-    assert first.num_recalled == 0
+    assert first.num_paths_recalled == 0
     assert first.run_id
 
     again = pb.solve(circle_line(), seed=42, directory=d)
-    assert again.num_recalled == 2          # ensure-answered: nothing recomputed
+    assert again.num_paths_recalled == 2          # ensure-answered: nothing recomputed
     assert again.run_id == first.run_id
     for a, b in zip(first, again):
         assert all(abs(complex(u) - complex(v)) < 1e-12 for u, v in zip(a, b))
 
 
-def test_bare_solver_solve_returns_a_solveresult(tmp_path):
-    # the bare solver records ITSELF, so solve() hands back the same records-aware SolveResult
+def test_bare_solver_solve_returns_a_zero_dim_result(tmp_path):
+    # the bare solver records ITSELF, so solve() hands back the same records-aware ZeroDimResult
     # bertini.solve returns -- no dependence on the records-layer convenience.
-    from bertini.records import SolveResult
+    from bertini.records import ZeroDimResult
     d = str(tmp_path / 'records')
     solver = pb.ZeroDimSolver(circle_line())
     solver.record_to(d)
     result = solver.solve()
-    assert isinstance(result, SolveResult)
+    assert isinstance(result, ZeroDimResult)
     assert len(result) == 2
     assert result.run_id                         # it recorded on its own
     assert result.directory == d
-    assert result.num_recalled == 0
+    assert result.num_paths_recalled == 0
     assert not hasattr(result, 'solver')         # a result does not hold the solver that made it
 
 
@@ -144,25 +146,25 @@ def test_the_solver_holds_no_result_after_solve_returns(tmp_path):
     solver.record_to(d)
     result = solver.solve()
     assert not hasattr(solver, 'result')
-    assert not hasattr(pb.SolveResult, 'from_solver')
+    assert not hasattr(pb.ZeroDimResult, 'from_solver')
     assert result.run_id and len(result) == 2
 
 
 def test_bare_solver_result_recalls_like_bertini_solve(tmp_path):
-    # the bare solver's own recall shows up in its SolveResult.num_recalled
+    # the bare solver's own recall shows up in its result's num_paths_recalled
     d = str(tmp_path / 'records')
     pb.random.set_random_seed(7)
     first = pb.ZeroDimSolver(circle_line())
     first.record_to(d)
     r1 = first.solve()
-    assert r1.num_recalled == 0
+    assert r1.num_paths_recalled == 0
 
     pb.random.set_random_seed(7)
     second = pb.ZeroDimSolver(circle_line())
     second.record_to(d)
     r2 = second.solve()
     assert r2.run_id == r1.run_id                # same ask -> same run, recalled
-    assert r2.num_recalled == 2
+    assert r2.num_paths_recalled == 2
 
 
 def test_solutions_are_points_that_remember(tmp_path):
@@ -239,7 +241,7 @@ def test_consecutive_seedless_solves_get_distinct_seeds(tmp_path):
     first = pb.solve(circle_line(), directory=d)
     second = pb.solve(circle_line(), directory=d)
     assert second.run_id != first.run_id
-    assert second.num_recalled == 0
+    assert second.num_paths_recalled == 0
     seeds = [h['ask']['seed'] for h in _run_headers(tmp_path / 'records')]
     assert len(seeds) == 2 and seeds[0] != seeds[1]
 
@@ -269,8 +271,8 @@ def test_killed_seedless_session_reruns_skip_ahead(tmp_path):
     r1 = pb.solve(circle_line_r(2), directory=d)
     r2 = pb.solve(circle_line_r(3), directory=d)
     r3 = pb.solve(circle_line_r(5), directory=d)
-    assert r1.num_recalled == 2 and r2.num_recalled == 2
-    assert r3.num_recalled == 0
+    assert r1.num_paths_recalled == 2 and r2.num_paths_recalled == 2
+    assert r3.num_paths_recalled == 0
 
 
 def test_tracked_homotopy_is_archived_and_self_verifies(tmp_path):
@@ -420,7 +422,7 @@ def test_recording_true_records_into_bertini_output(tmp_path, monkeypatch):
     assert pb.recording() is True
     pb.solve(circle_line(), seed=42)
     assert (tmp_path / 'bertini_output' / 'history').is_dir()
-    assert pb.solve(circle_line(), seed=42).num_recalled == 2
+    assert pb.solve(circle_line(), seed=42).num_paths_recalled == 2
 
 
 def test_switching_off_and_on_keeps_the_directory_the_environment_named(tmp_path, monkeypatch):
@@ -466,7 +468,7 @@ def test_bare_solvers_record_and_recall_when_recording(ambient_records):
 
     pb.random.set_random_seed(4004)
     again = pb.ZeroDimSolver(circle_line(), mptype='adaptive')
-    assert again.solve().num_paths_recalled() == 2
+    assert again.solve().num_paths_recalled == 2
 
     pb.recording(False)
     bare = pb.ZeroDimSolver(circle_line(), mptype='adaptive')
@@ -490,7 +492,7 @@ def test_start_points_that_agree_in_double_are_different_asks(tmp_path):
                         start=[np.array([complex_mp(v), complex_mp(v)], dtype=np.dtype(complex_mp))])
                for v in (half, near)]
     assert results[0].run_id != results[1].run_id
-    assert results[1].num_recalled == 0
+    assert results[1].num_paths_recalled == 0
 
     # and the filed text reads back as the very points given
     filed = [complex_mp(json.loads(p.read_text())['points'][0][0][0])
@@ -588,12 +590,12 @@ def test_chained_solve_recalls_on_rerun(tmp_path):
     pb.set_random_seed = None   # noqa -- explicit seeds below control everything
     r1 = pb.solve(A, seed=42, directory=d)
     first = pb.solve(B, homotopy=straight_line_homotopy(B, A, gamma='random'), start=r1, seed=7, directory=d)
-    assert first.num_recalled == 0
+    assert first.num_paths_recalled == 0
 
     r1b = pb.solve(A, seed=42, directory=d)      # recalls r1
-    assert r1b.num_recalled == 2
+    assert r1b.num_paths_recalled == 2
     again = pb.solve(B, homotopy=straight_line_homotopy(B, A, gamma='random'), start=r1b, seed=7, directory=d)
-    assert again.num_recalled == 2
+    assert again.num_paths_recalled == 2
 
 
 def test_raw_start_points_become_a_given(tmp_path):
@@ -654,7 +656,7 @@ def test_depth_4_provenance_walk(tmp_path):
     assert {c.provenance['index'] for c in cold} == {0, 1}
     resumed = pb.solve(systems[2], homotopy=straight_line_homotopy(systems[2], systems[1], gamma='random'),
                        start=cold, seed=42, directory=d)
-    assert resumed.num_recalled == 2      # identical ask as results[2]: pure memo
+    assert resumed.num_paths_recalled == 2      # identical ask as results[2]: pure memo
 
 
 def test_recording_off_wins_over_a_named_directory(tmp_path):
@@ -746,7 +748,7 @@ def test_chained_deficient_target_paths_never_junk_success(tmp_path):
     d = str(tmp_path / 'records')
     r1 = pb.solve(A, seed=42, directory=d)
     r2 = pb.solve(B, homotopy=straight_line_homotopy(B, A, gamma='random'), start=r1, seed=42, directory=d)
-    for m in r2.path_metadata():
+    for m in r2.paths.metadata:
         # a path recorded successful must actually sit on a root
         assert float(m.function_residual) < 1e-6
 
@@ -782,8 +784,8 @@ import bertini as pb
 pb.default_precision(47)                       # nothing may lean on this session's state
 r = pb.records.retrack(sys.argv[1], directory=sys.argv[2],
                        paths=json.loads(sys.argv[3]))
-print(json.dumps([[[repr(c.real), repr(c.imag)] for c in p.tolist()] if len(p) else None
-                  for p in r.all_solutions(user_coords=False)]))
+print(json.dumps([None if p is None else [[repr(c.real), repr(c.imag)] for c in p.tolist()]
+                  for p in (path.endpoint_in_internal_coordinates for path in r.paths)]))
 '''
 
 
@@ -798,8 +800,8 @@ def _retrack_elsewhere(run, directory, paths=None):
 
 
 def _exact_endpoints(result):
-    return [[[repr(c.real), repr(c.imag)] for c in p.tolist()]
-            for p in result.all_solutions(user_coords=False)]
+    return [None if p is None else [[repr(c.real), repr(c.imag)] for c in p.tolist()]
+            for p in (path.endpoint_in_internal_coordinates for path in result.paths)]
 
 
 def _overdetermined():
@@ -878,17 +880,17 @@ def test_retrack_leaves_the_session_and_the_directory_alone(ambient_records):
     before = sorted((p, p.stat().st_size) for p in ambient_records.rglob('*') if p.is_file())
     state = pb.random.get_random_state()
     again = pb.records.retrack(r)
-    assert len(again) == 2 and again.num_recalled == 0 and not again.run_id
+    assert len(again) == 2 and again.num_paths_recalled == 0 and not again.run_id
     assert pb.random.get_random_state() == state
     assert pb.recording() is True
     assert sorted((p, p.stat().st_size) for p in ambient_records.rglob('*') if p.is_file()) == before
 
 
 def test_the_endgames_samples_are_recorded_and_recalled(ambient_records):
-    first = pb.solve(circle_line(), seed=42).path_metadata()
+    first = pb.solve(circle_line(), seed=42).paths.metadata
     again = pb.solve(circle_line(), seed=42)
-    assert again.num_recalled == 2
-    for a, b in zip(first, again.path_metadata()):
+    assert again.num_paths_recalled == 2
+    for a, b in zip(first, again.paths.metadata):
         assert len(a.endgame_samples) >= 2
         assert a.endgame_sample_times == b.endgame_sample_times
         assert all((np.asarray(p) == np.asarray(q)).all()

@@ -428,7 +428,7 @@ def certify(system, point, *, initial_precision=None, max_precision=None, max_ne
     point : array_like, or a sequence of them
         An approximate solution: one number per variable (``complex_mp``, ``real_mp``, ``int``,
         ``float`` or ``complex``).  Or several: a list of such points, or a two-dimensional array
-        with one point per row, as a result's ``all_solutions()`` returns.
+        with one point per row, as ``numpy.array(result.solutions)`` gives.
     initial_precision : int, optional
         The number of digits to start at.  Left out, or at most ``bertini.DOUBLE_PRECISION_DIGITS`` (16), it starts in double precision
         and goes on in multiple precision from the larger of the default precision and the

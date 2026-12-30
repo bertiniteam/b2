@@ -32,6 +32,7 @@ import pickle
 import weakref
 
 from bertini._pybertini.detail import AnyAbstractObserver as _AnyObserver
+from bertini._pybertini.nag_algorithms import _PathEnding
 
 from .._observer_types import ObserverTypes, EventTypes
 
@@ -252,54 +253,113 @@ class Attempt:
 
 
 class Path:
-    """One path of a solve: ``result.paths[i]``.
+    """One path of a solve: ``result.paths[i]``, the path that began at start point ``i``.
 
-    A path reads the result of its solve, and keeps it alive.
+    A path ends in one of five ways: at a solution, at infinity, at a point that is not a solution,
+    nowhere because it failed, or not at all because the solve was told not to track it.  What it
+    computed is its :attr:`endpoint`.  The solution it ended at, if it ended at one, is its
+    :attr:`solution`.
+
+    **An endpoint is not a solution.**  The endpoint is this path's own point.  A solution is a
+    distinct point that one or more paths ended at, and its coordinates are the endpoint of its
+    representative path.  The two paths to a double root have two endpoints, which agree to the
+    accuracy they were computed to and differ in their last digits, and both have the same
+    ``solution``.
+
+    A path reads the result of its solve, and keeps it alive.  Two paths are equal when they are
+    the same path of the same result.
 
     Attributes
     ----------
     index : int
-        The path's index: the position of its start point.
+        The path's index: the place of its start point, and its place in ``result.paths``.
+    endpoint : Point or None
+        What the path computed, in the user's coordinates; ``None`` if it reached no endpoint.
+    endpoint_in_internal_coordinates : numpy.ndarray or None
+        The same endpoint in the solver's homogenized coordinates, on the patch of
+        ``result.target_system``; ``None`` if it reached no endpoint.
+    solution : Solution or None
+        The entry of ``result.solutions`` this path ended at; ``None`` if it ended at none.
+    metadata : PathMetaData
+        What is known of the path at its end: how its endgame ended, its condition number,
+        precision, cycle number and the rest (``bertini.nag_algorithm.PATH_METADATA_FIELDS``).
+    endgame_boundary
+        What was known of the path at the endgame boundary, where tracking handed it to the endgame.
+    was_tracked : bool
+        Whether this solve tracked the path.
     observers
         The observers that watched the path, by the names given to ``observe_paths``:
         ``path.observers.steps``.  One that is not there is never given as an empty one; asking
         for it raises :class:`bertini.InvalidOperation`, which says why: the path was not selected,
         the observer was not stored, the path was not tracked, or the observer was released.
-
-    Its ``solution``, ``endpoint``, ``metadata``, ``attempts`` and ``was_tracked`` are described below.
+    attempts : list of Attempt
+        Every attempt at the path that has observers stored, oldest first.
     """
 
     def __init__(self, result, path_index):
+        """The path with index ``path_index`` of the bound ``result``."""
         self._result = result
         self.index = path_index
         self.observers = _Observers(result, path_index)
 
-    @property
-    def solution(self):
-        """The solution this path ended at: the entry of ``result.solutions`` that has the path among
-        its ``paths``, or ``None`` if the path did not end at a finite solution (it went to infinity,
-        failed, was not run, or ended at a nonsolution).  A path of a multiple solution that is not its
-        representative ended at the representative's solution.  It is ``None`` while the solve is
-        still running."""
-        place = self._result.ended_at_solution(self.index)
-        if place is None:
-            return None
-        from bertini.records import Solution
-        representative = self._result.paths_ending_at_solution(place)[0]
-        run_id = self._result.records_run_id()
-        return Solution(self._result._path_solution(representative, True),
-                        provenance=({'run': run_id, 'index': representative} if run_id else None),
-                        index=place, result=self._result)
+    def __eq__(self, other):
+        if not isinstance(other, Path):
+            return NotImplemented
+        return self._result is other._result and self.index == other.index
+
+    def __hash__(self):
+        return hash((id(self._result), self.index))
 
     @property
     def endpoint(self):
-        """The path's own endpoint in your coordinates, whatever it is; empty if it reached none."""
-        return self._result._path_solution(self.index, True)
+        """What the path computed, in the user's coordinates: a :class:`~bertini.records.Point`.
+
+        ``None`` if the path reached no endpoint.  If the path ended at a solution, its endpoint
+        agrees with the solution to the accuracy it was computed to, and is equal to it only for the
+        solution's representative path.
+        """
+        coordinates = self._result._path_solution(self.index, True)
+        if len(coordinates) == 0:
+            return None
+        from bertini.records import Point
+        run_id = self._result.run_id()
+        return Point._from_result(coordinates, self._result,
+                                  provenance=({'run': run_id, 'index': self.index} if run_id else None))
+
+    @property
+    def endpoint_in_internal_coordinates(self):
+        """The endpoint in the solver's homogenized coordinates, on the patch of ``result.target_system``.
+
+        ``None`` if the path reached no endpoint.  These are the coordinates to continue from, for
+        example as start points of another solve that reuses the target system's patch.
+        """
+        coordinates = self._result._path_solution(self.index, False)
+        return None if len(coordinates) == 0 else coordinates
+
+    @property
+    def solution(self):
+        """The solution this path ended at: the entry of ``result.solutions`` that has it among its ``paths``.
+
+        ``None`` if the path did not end at a finite solution: it ended at infinity or at a
+        nonsolution, failed, or was not tracked.  A path of a multiple solution that is not its
+        representative ended at the representative's solution.  It is ``None`` while the solve is
+        still running.
+        """
+        index = self._result.ended_at_solution(self.index)
+        if index is None:
+            return None
+        from bertini.records import _solution_entry
+        return _solution_entry(self._result, index)
 
     @property
     def metadata(self):
-        """The path's metadata, as in ``result.path_metadata()``."""
+        """What is known of the path at its end, as ``result.paths.metadata`` lists it."""
         return self._result.path_metadata()[self.index]
+
+    @property
+    def endgame_boundary(self):
+        """What was known of the path at the endgame boundary, where tracking handed it to the endgame."""
+        return self._result.endgame_boundary_solutions()[self.index]
 
     @property
     def was_tracked(self):
@@ -315,31 +375,127 @@ class Path:
                 for k in range(self._result._num_path_attempts(self.index))]
 
     def __repr__(self):
-        return '<path {}>'.format(self.index)
+        if isinstance(self._result, _LentResult):
+            return '<path {}>'.format(self.index)     # how it ended is not settled while the solve runs
+        ending = self._result.how_path_ended(self.index)
+        if ending == _PathEnding.solution:
+            index = self._result.ended_at_solution(self.index)
+            how = 'ended at a solution' if index is None else 'ended at solution {}'.format(index)
+        else:
+            how = {_PathEnding.nonsolution: 'ended at a nonsolution',
+                   _PathEnding.infinite: 'ended at infinity',
+                   _PathEnding.failed: 'failed',
+                   _PathEnding.not_selected: 'not selected'}[ending]
+        return '<path {}: {}>'.format(self.index, how)
 
 
 class Paths:
-    """The paths of a solve, by index: ``result.paths[i]``, ``for path in result.paths``."""
+    """The paths of a solve, ``result.paths``, or a view of some of them.
 
-    def __init__(self, result):
+    Entry ``i`` of ``result.paths`` is the :class:`Path` with ``.index == i``, the path that began at
+    start point ``i``.  It is indexed, sliced and iterated like a list, and has a length.
+
+    A view holds some of the same paths.  The views count what the solve's report counts:
+
+    * ``infinite`` -- the paths that ended at infinity (``report.num_diverged``);
+    * ``failed`` -- the paths that ended nowhere: the tracker gave up, or the path was never begun or
+      was stopped (``report.num_failed``);
+    * ``nonsolutions`` -- the paths that ended at a finite point that is not a solution of the system,
+      as a randomized over-determined system has (``report.num_nonsolutions``).
+
+    The other paths ended at a solution, which ``path.solution`` names, or were not tracked because
+    the solve was told to track only others.  ``solution.paths`` is a view too: the paths that ended
+    at one solution, the representative first.
+
+    A view never renumbers.  Its entries are the same paths, each with its own ``.index``:
+    ``result.paths.infinite[0].index`` is the index of the first path that ended at infinity.  A
+    slice is a view too, and every collection of paths has the same views: the kinds do not overlap,
+    so a view of a view is empty or the same.
+
+    Whole columns: :attr:`endpoints` and :attr:`metadata` give every path's endpoint and metadata, in
+    the order of the collection.
+    """
+
+    def __init__(self, result, indices=None, adjectives=(), where=None):
+        """Paths of the bound ``result``: those with ``indices`` (all of them by default), in that order.
+
+        ``adjectives`` (``('infinite',)``) and ``where`` (``'ending at solution 3'``) say what they are.
+        """
         self._result = result
+        self._is_whole = indices is None
+        self._indices = range(result._num_paths()) if indices is None else list(indices)
+        self._adjectives = tuple(adjectives)
+        self._where = where
 
     def __len__(self):
-        return self._result._num_paths()
-
-    def __getitem__(self, path_index):
-        if isinstance(path_index, slice):
-            return [Path(self._result, i) for i in range(*path_index.indices(len(self)))]
-        n = len(self)
-        i = int(path_index)
-        if i < 0:
-            i += n
-        if not 0 <= i < n:
-            raise IndexError('there is no path {}: the solve had {}'.format(path_index, n))
-        return Path(self._result, i)
+        return len(self._indices)
 
     def __iter__(self):
-        return (Path(self._result, i) for i in range(len(self)))
+        return (Path(self._result, i) for i in self._indices)
+
+    def __getitem__(self, key):
+        if isinstance(key, slice):
+            return Paths(self._result, self._indices[key], self._adjectives, self._where)
+        from bertini.records import _position
+        position = _position(key, len(self), 'path', self._describe(),
+                             None if self._is_whole else 'result.paths[index]')
+        return Path(self._result, self._indices[position])
+
+    def _view(self, ending, adjective):
+        endings = self._result.how_paths_ended()
+        return Paths(self._result, [i for i in self._indices if endings[i] == ending],
+                     self._adjectives + (adjective,), self._where)
+
+    @property
+    def infinite(self):
+        """The paths among these that ended at infinity, each keeping its ``.index``."""
+        return self._view(_PathEnding.infinite, 'infinite')
+
+    @property
+    def failed(self):
+        """The paths among these that failed, each keeping its ``.index``."""
+        return self._view(_PathEnding.failed, 'failed')
+
+    @property
+    def nonsolutions(self):
+        """The paths among these that ended at a nonsolution, each keeping its ``.index``."""
+        return self._view(_PathEnding.nonsolution, 'nonsolution')
+
+    @property
+    def endpoints(self):
+        """Every path's endpoint, in the order of the collection: a list of
+        :class:`~bertini.records.Point` in the user's coordinates, ``None`` for a path that reached none."""
+        from bertini.records import Point
+        all_endpoints = self._result.endpoints(True)
+        run_id = self._result.run_id()
+
+        def endpoint(i):
+            coordinates = all_endpoints[i]
+            if len(coordinates) == 0:
+                return None
+            return Point._from_result(coordinates.copy(), self._result,
+                                      provenance=({'run': run_id, 'index': i} if run_id else None))
+        return [endpoint(i) for i in self._indices]
+
+    @property
+    def metadata(self):
+        """Every path's metadata, in the order of the collection: a list of ``PathMetaData``."""
+        all_metadata = self._result.path_metadata()
+        return [all_metadata[i] for i in self._indices]
+
+    def _is_numbered_in_order(self):
+        return all(i == position for position, i in enumerate(self._indices))
+
+    def _describe(self):
+        words = ['{}'.format(len(self))] + list(self._adjectives) + ['path' if len(self) == 1 else 'paths']
+        if self._where:
+            words.append(self._where)
+        return ' '.join(words)
 
     def __repr__(self):
-        return '<{} paths>'.format(len(self))
+        if self._is_numbered_in_order() and not self._where:
+            return '<{}>'.format(self._describe())
+        from bertini.records import _indices_text
+        if not self._indices:
+            return '<{}>'.format(self._describe())
+        return '<{}: {}>'.format(self._describe(), _indices_text(list(self._indices)))

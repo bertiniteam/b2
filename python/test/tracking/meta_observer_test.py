@@ -173,8 +173,9 @@ def test_zerodim_lifecycle_events():
             elif isinstance(e, nag.observers.AlgorithmComplete):
                 completed.append(1)
                 solver_kinds.append(type(e.solver()).__name__)         # concrete solver
-                result_nsol.append(len(e.result().all_solutions()))   # concrete result API
-                result_kinds.append(type(e.result()).__name__)
+                result = e.result()
+                result_nsol.append(len(result.paths))
+                result_kinds.append(type(result).__name__)
             elif isinstance(e, nag.observers.PathStarted):
                 begins.append(e.path_index())
             elif isinstance(e, nag.observers.PathComplete):
@@ -189,9 +190,9 @@ def test_zerodim_lifecycle_events():
     assert sorted(begins) == [0, 1]
     assert solver_kinds == [type(solver).__name__]  # e.solver() gave the real solver
     assert result_nsol == [2]                       # e.result() gave the result of the solve
-    assert result_kinds[0].startswith('_ZeroDimResult')
+    assert result_kinds == ['ZeroDimResult']
     assert len(returned) == 2
-    assert not hasattr(solver, 'all_solutions')     # and the solver has none of its own
+    assert not hasattr(solver, 'paths')             # and the solver has none of its own
 
 
 def test_nag_observer_rejected_on_tracker_and_vice_versa():
@@ -222,7 +223,7 @@ def test_solution_path_collector_one_series_per_solution_path():
     solver.add_observer(a)
     result = solver.solve()
 
-    assert len(result.all_solutions()) == 2
+    assert len(result.paths) == 2
     assert len(a.series) == 2                       # exactly one per solution path
     for path in a.series:
         assert len(path) > 0
@@ -276,7 +277,7 @@ def test_zerodim_solve_collects_all_paths():
     solver.observe_paths(solver.observer_types.PathCollectionObserver, name='tracks')
     result = solver.solve()
 
-    assert len(result.all_solutions()) == 2
+    assert len(result.paths) == 2
 
     class a:    # every track of every path, in path order, as one collector on a serial solve's tracker gave them
         series = [track for path in result.paths for track in path.observers.tracks.series]

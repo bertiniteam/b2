@@ -116,10 +116,10 @@ def test_a_recalled_solve_reports_recall_instead_of_a_bar(ordinary, tmp_path):
     directory = str(tmp_path / 'records')
 
     first, _ = _solve_with_records(ordinary, directory, watched=False)
-    assert first.num_paths_recalled() == 0
+    assert first.num_paths_recalled == 0
 
     second, report = _solve_with_records(ordinary, directory, watched=True)
-    assert second.num_paths_recalled() == 9, 'the second solve was not the same ask'
+    assert second.num_paths_recalled == 9, 'the second solve was not the same ask'
 
     assert report.recalled == 9
     assert report.total == 9
@@ -133,7 +133,7 @@ def test_a_partly_recalled_solve_sizes_the_bar_to_the_tracked_paths_from_the_sta
     _solve_with_records(ordinary, directory, watched=False, only_paths=[1, 4])   # records two paths
 
     result, report = _solve_with_records(ordinary, directory, watched=True)
-    assert result.num_paths_recalled() == 2, 'the second solve was not the same ask'
+    assert result.num_paths_recalled == 2, 'the second solve was not the same ask'
 
     assert report.recalled == 2
     assert report.total == 9
@@ -181,7 +181,7 @@ def test_the_report_never_breaks_a_solve(ordinary):
     result = solver.solve(show_progress=False)
     solver.remove_observer(broken)
 
-    assert len(result.all_solutions()) == 9
+    assert len(result.paths) == 9
 
 
 def test_show_progress_false_attaches_nothing(ordinary):
@@ -192,7 +192,7 @@ def test_show_progress_false_attaches_nothing(ordinary):
         assert report is None
 
     result = solver.solve(show_progress=False)
-    assert len(result.answer) == 9
+    assert len(result.solutions) == 9
 
 
 def test_solving_through_the_casual_api_stays_silent(ordinary, capsys):
@@ -201,6 +201,6 @@ def test_solving_through_the_casual_api_stays_silent(ordinary, capsys):
     result = pb.solve(ordinary)
 
     captured = capsys.readouterr()
-    assert len(result.answer) == 9
+    assert len(result.solutions) == 9
     assert captured.out == ''
     assert captured.err == ''

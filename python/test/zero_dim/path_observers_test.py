@@ -118,9 +118,12 @@ def test_a_path_has_its_path_metadata_and_observers(num_threads, monkeypatch):
 
     paths = result.paths
     assert len(paths) == 24
-    solutions, metadata = result.all_solutions(), result.path_metadata()
+    endpoints, metadata = result.paths.endpoints, result.paths.metadata
     for path in paths:
-        assert np.array_equal(path.endpoint, solutions[path.index])
+        if path.endpoint is None:
+            assert endpoints[path.index] is None
+        else:
+            assert np.array_equal(path.endpoint, endpoints[path.index])
         assert path.metadata.path_index == path.index
         assert path.metadata.num_successful_steps == metadata[path.index].num_successful_steps
         assert path.was_tracked
@@ -374,7 +377,7 @@ def test_the_path_data_collector_records_what_the_tracker_reports(num_threads, m
     solver.observe_paths(lambda: Collector(coordinates='user'), name='user')
     result = solver.solve(show_progress=False)
 
-    target = result.target_system()
+    target = result.target_system
     for path in result.paths:
         python, internal, user = path.observers.python, path.observers.internal, path.observers.user
         assert len(internal) == len(python.times) > 0

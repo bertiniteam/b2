@@ -86,7 +86,7 @@ def _ctrl_c():
 
 def _stopped_taxonomy(result):
     """Count the kinds of path a stopped solve can leave behind."""
-    codes = [m.pre_endgame_success_code for m in result.path_metadata()]
+    codes = [m.pre_endgame_success_code for m in result.paths.metadata]
     return {
         'never_started': sum(c == pb.SuccessCode.NeverStarted for c in codes),
         'terminated':    sum(c == pb.SuccessCode.ExternallyTerminated for c in codes),
@@ -107,16 +107,16 @@ def test_ctrl_c_during_a_solve_raises_and_keeps_what_it_had_computed():
 
     assert trigger.fired                          # the stop really came from inside the solve
     partial = solver.partial_result
-    assert isinstance(partial, pb.SolveResult)
-    assert partial.was_stopped_early()
+    assert isinstance(partial, pb.ZeroDimResult)
+    assert partial.was_stopped_early
     kinds = _stopped_taxonomy(partial)
     assert kinds['never_started'] + kinds['terminated'] > 0
     assert kinds['success'] >= 3                  # at least the paths that triggered it finished
-    assert kinds['never_started'] == partial.num_paths_never_started()
+    assert kinds['never_started'] == partial.num_paths_never_started
     assert kinds['never_started'] + kinds['terminated'] + kinds['success'] == kinds['total']
 
     # the partial result is a result: one entry per path, finished ones readable
-    assert len(partial.all_solutions()) == kinds['total']
+    assert len(partial.paths.endpoints) == kinds['total']
 
     # Python's own SIGINT handling is exactly as it was, and no request is left standing
     assert signal.getsignal(signal.SIGINT) is before
@@ -142,7 +142,7 @@ def test_request_stop_from_inside_the_solve_stops_without_raising():
     result = solver.solve()                       # returns: a programmatic stop is not an error
 
     assert trigger.fired
-    assert result.was_stopped_early()
+    assert result.was_stopped_early
     assert solver.partial_result is None          # it returned, so there is nothing partial to keep
     assert not pb.stop_requested()                # withdrawn on the way out
     kinds = _stopped_taxonomy(result)
@@ -156,15 +156,15 @@ def test_being_stopped_once_is_not_sticky():
     trigger = _StopAfterPaths(2, pb.request_stop)
     solver.add_observer(trigger)
     stopped = solver.solve()
-    assert stopped.was_stopped_early()
+    assert stopped.was_stopped_early
     solver.remove_observer(trigger)
 
     finished = solver.solve()
-    assert not finished.was_stopped_early()
-    assert finished.num_paths_never_started() == 0
+    assert not finished.was_stopped_early
+    assert finished.num_paths_never_started == 0
     assert all(m.pre_endgame_success_code == pb.SuccessCode.Success
-               for m in finished.path_metadata())
-    assert stopped.was_stopped_early()            # the first result is not changed by the second solve
+               for m in finished.paths.metadata)
+    assert stopped.was_stopped_early            # the first result is not changed by the second solve
 
 
 def test_a_stale_request_does_not_stop_the_next_solve():
@@ -176,7 +176,7 @@ def test_a_stale_request_does_not_stop_the_next_solve():
     solver = pb.ZeroDimSolver(_many_paths_system(degree=2), mptype='adaptive')
     result = solver.solve()
 
-    assert not result.was_stopped_early()
+    assert not result.was_stopped_early
     assert not pb.stop_requested()
 
 
@@ -195,4 +195,4 @@ def test_homotopy_solver_stops_too():
     result = solver.solve()
 
     assert trigger.fired
-    assert result.was_stopped_early()
+    assert result.was_stopped_early

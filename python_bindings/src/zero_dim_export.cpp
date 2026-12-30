@@ -67,14 +67,24 @@ namespace bertini{
                 .def("solver", solver_getter, return_value_policy<reference_existing_object>());
 
             class_<AlgorithmStarted<AZ>,  bases<AlgorithmEvent<AZ>>, boost::noncopyable>("AlgorithmStarted",  no_init);
-            // .result() is what the algorithm computed, as the concrete result class (RTTI gives it
-            // from the base pointer), or None when the algorithm is ending on an error.  It is the
-            // algorithm's own, which only lives while the event is being handled: read it there.
-            auto result_getter = +[](const AlgorithmComplete<AZ>& e) -> AnyResult const* { return e.Result(); };
+            // ._result() is a copy of what the algorithm computed, as the concrete result class, or None
+            // when the algorithm is ending on an error.  The algorithm's own result lives only while the
+            // event is handled, and an observer may keep what it is given, so it is given a copy.  The
+            // Python layer wraps it (AlgorithmComplete.result, in bertini.nag_algorithm).
+            auto copy_of_result = +[](const AlgorithmComplete<AZ>& e) -> boost::python::object {
+                AnyResult const* const result = e.Result();
+                if (!result)
+                    return boost::python::object();
+                if (auto const* in_double = dynamic_cast<ZeroDimResult<complex_dbl> const*>(result))
+                    return boost::python::object(std::make_shared<ZeroDimResult<complex_dbl>>(*in_double));
+                if (auto const* in_multiple = dynamic_cast<ZeroDimResult<complex_mp> const*>(result))
+                    return boost::python::object(std::make_shared<ZeroDimResult<complex_mp>>(*in_multiple));
+                throw std::logic_error("AlgorithmComplete carries a result of a kind the Python bindings do not know");
+            };
             class_<AlgorithmComplete<AZ>, bases<AlgorithmEvent<AZ>>, boost::noncopyable>("AlgorithmComplete", no_init)
-                .def("result", result_getter, return_value_policy<reference_existing_object>(),
-                     "what the algorithm computed, valid while this event is handled; None when the "
-                     "algorithm is ending on an error");
+                .def("_result", copy_of_result,
+                     "What AlgorithmComplete.result is built on; use that.  A copy of what the algorithm "
+                     "computed, or None when the algorithm is ending on an error.");
 
             // .tracker() returns the tracker that actually executed this path; RTTI resolves the
             // Observable base pointer to the concrete tracker (registered with bases<Observable>),
@@ -116,27 +126,32 @@ namespace bertini{
 
             class_<AnyResult, boost::noncopyable>("_AnyResult", no_init);
 
+            // What ZeroDimResult's attributes read; bertini.records.ZeroDimResult documents each.
             class_<AnyZeroDimResult, bases<AnyResult>, boost::noncopyable>("_AnyZeroDimResult", no_init)
                 .def("num_paths", &AnyZeroDimResult::NumPaths,
                     "How many paths the solve had: one for each start point.")
                 .def("num_paths_recalled", &AnyZeroDimResult::NumPathsRecalled,
-                    "How many paths the solve recalled from the records instead of computing "
-                    "(0 on a fresh solve; num_paths on a full memo hit).")
+                    "How many paths the solve recalled from the records instead of tracking them.")
                 .def("was_stopped_early", &AnyZeroDimResult::WasStoppedEarly,
-                    "Was the solve stopped before it finished -- by Ctrl-C, or by request_stop()?  "
-                    "If so these results are a PARTIAL set: paths in flight were abandoned and read "
-                    "SuccessCode.ExternallyTerminated, paths not yet begun still read NeverStarted, and "
-                    "every count derived from them describes only what was tracked.  Solving again "
-                    "recalls the finished paths and tracks only the rest, if the solve was recorded.")
+                    "Whether the solve was stopped before every path had finished.")
                 .def("num_paths_never_started", &AnyZeroDimResult::NumPathsNeverStarted,
                     "How many paths the solve never began, because it was stopped first.")
-                .def("records_run_id", &AnyZeroDimResult::RunId, return_value_policy<copy_const_reference>(),
-                    "This solve's run id in the records (empty when the solve did not record).  "
-                    "Points are referenced as {run, index} pairs; this is the run half.")
+                .def("run_id", &AnyZeroDimResult::RunId, return_value_policy<copy_const_reference>(),
+                    "The solve's run id in the records; empty when the solve did not record.")
                 .def("report", &AnyZeroDimResult::Report,
-                    "a concise end-of-solve diagnostic summary (a SolveReport): how every path ended up -- finite solutions, diverged, or FAILED (by named reason) -- plus singular/real counts, max condition number, the path-crossing outcome, and all_paths_resolved.  print(result.report()) for a human-readable summary; a count alone can hide a path the tracker silently lost.")
-                .def("endgame_boundary_metadata", &AnyZeroDimResult::EndgameBoundaryMetadata, return_internal_reference<>(),
-                    "get the MidpathCheckReport from the path-crossing check at the endgame boundary: how many crossings were detected, which paths, how many re-track attempts were made, and whether the check ultimately passed")
+                    "The SolveReport: how every path ended, by category, and whether any path was lost.")
+                .def("midpath_check", &AnyZeroDimResult::EndgameBoundaryMetadata, return_internal_reference<>(),
+                    "The MidpathCheckReport of the path-crossing check at the endgame boundary.")
+                ;
+
+            // How a path ended, for the Python layer's views of the paths (result.paths.infinite, ...).
+            enum_<PathEnding>("_PathEnding",
+                    "How a path of a zero-dimensional solve ended, as SolveReport counts it.")
+                .value("solution", PathEnding::Solution)
+                .value("nonsolution", PathEnding::Nonsolution)
+                .value("infinite", PathEnding::Infinite)
+                .value("failed", PathEnding::Failed)
+                .value("not_selected", PathEnding::NotSelected)
                 ;
         }
 

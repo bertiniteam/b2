@@ -308,9 +308,9 @@ def _random_state_repr(self):
 # ----- the rest ----------------------------------------------------------------------
 
 def _midpath_report_repr(self):
-    passed = _ask(lambda: self.passed())
-    crossings = _ask(lambda: self.num_crossings_detected())
-    attempts = _ask(lambda: self.num_resolve_attempts())
+    passed = _ask(lambda: self.passed)
+    crossings = _ask(lambda: self.num_crossings_detected)
+    attempts = _ask(lambda: self.num_resolve_attempts)
 
     parts = ['passed' if passed else 'did not pass']
     if crossings is not None:

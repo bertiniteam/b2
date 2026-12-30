@@ -3556,6 +3556,86 @@ BOOST_AUTO_TEST_CASE(there_is_no_solution_or_path_past_the_last)
     BOOST_CHECK_NO_THROW(result.PathsEndingAtSolution(num_solutions - 1));
     BOOST_CHECK_THROW(result.PathsEndingAtSolution(num_solutions), bertini::InvalidArgument);
     BOOST_CHECK_THROW(result.EndedAtSolution(result.NumPaths()), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(result.HowPathEnded(result.NumPaths()), bertini::InvalidArgument);
+}
+
+
+BOOST_AUTO_TEST_CASE(how_a_path_ended_is_read_from_its_endgame_code_and_its_endpoint)
+{
+    using bertini::SuccessCode;
+    using bertini::algorithm::PathEnding;
+    using MetadataT = bertini::algorithm::PathMetaData<bertini::complex_dbl>;
+
+    auto ended = [](SuccessCode code, bool is_finite, bool is_nonsolution)
+    {
+        MetadataT m;
+        m.endgame_success_code = code;
+        m.is_finite = is_finite;
+        m.is_nonsolution = is_nonsolution;
+        return bertini::algorithm::HowPathEnded(m);
+    };
+
+    BOOST_CHECK(ended(SuccessCode::Success, true, false) == PathEnding::Solution);
+    BOOST_CHECK(ended(SuccessCode::Success, true, true) == PathEnding::Nonsolution);
+    BOOST_CHECK(ended(SuccessCode::Success, false, true) == PathEnding::Nonsolution);
+    BOOST_CHECK(ended(SuccessCode::Success, false, false) == PathEnding::Infinite);
+    BOOST_CHECK(ended(SuccessCode::GoingToInfinity, false, false) == PathEnding::Infinite);
+    BOOST_CHECK(ended(SuccessCode::SecurityMaxNormReached, false, false) == PathEnding::Infinite);
+    BOOST_CHECK(ended(SuccessCode::NotSelected, false, false) == PathEnding::NotSelected);
+    BOOST_CHECK(ended(SuccessCode::NeverStarted, false, false) == PathEnding::Failed);
+    BOOST_CHECK(ended(SuccessCode::ExternallyTerminated, false, false) == PathEnding::Failed);
+    BOOST_CHECK(ended(SuccessCode::MaxNumStepsTaken, false, false) == PathEnding::Failed);
+    BOOST_CHECK(ended(SuccessCode::CycleNumTooHigh, false, false) == PathEnding::Failed);
+}
+
+
+// {x y - 1, (x - 1)^2 (x + 1)} has paths that end at solutions and paths that end at infinity; a restricted
+// solve of it also has paths that were not selected.
+BOOST_AUTO_TEST_CASE(how_each_path_ended_agrees_with_the_report_and_with_the_solution_it_ended_at)
+{
+    using namespace bertini;
+    using algorithm::PathEnding;
+
+    auto x = node::Variable::Make("x");
+    auto y = node::Variable::Make("y");
+    System sys;
+    sys.AddFunction(x*y - 1);
+    sys.AddFunction(pow(x - 1, 2) * (x + 1));
+    sys.AddVariableGroup(VariableGroup{x, y});
+
+    SolverT zd(sys);
+    zd.DefaultSetup();
+
+    auto check = [](SolverT::ResultT const& result)
+    {
+        std::map<PathEnding, unsigned long long> count;
+        for (std::size_t ii = 0; ii < result.NumPaths(); ++ii)
+        {
+            auto const ending = result.HowPathEnded(ii);
+            ++count[ending];
+            BOOST_CHECK(ending == algorithm::HowPathEnded(result.PathMetadata()[ii]));
+            if (result.EndedAtSolution(ii))
+                BOOST_CHECK(ending == PathEnding::Solution);
+        }
+
+        auto const report = result.Report();
+        BOOST_CHECK_EQUAL(count[PathEnding::Solution], report.num_finite_endpoints);
+        BOOST_CHECK_EQUAL(count[PathEnding::Nonsolution], report.num_nonsolutions);
+        BOOST_CHECK_EQUAL(count[PathEnding::Infinite], report.num_diverged);
+        BOOST_CHECK_EQUAL(count[PathEnding::Failed], report.num_failed);
+        BOOST_CHECK_EQUAL(count[PathEnding::NotSelected], report.num_paths_not_selected);
+        return count;
+    };
+
+    auto const result = zd.Solve();
+    auto const count = check(result);
+    BOOST_CHECK_GT(count.at(PathEnding::Solution), 0u);
+    BOOST_CHECK_GT(count.at(PathEnding::Infinite), 0u);
+
+    zd.SetPathsToTrack({0});
+    auto const restricted_result = zd.Solve();
+    auto const restricted_count = check(restricted_result);
+    BOOST_CHECK_EQUAL(restricted_count.at(PathEnding::NotSelected), restricted_result.NumPaths() - 1);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -71,16 +71,17 @@ def test_a_numerical_error_fails_its_path_and_the_solve_goes_on(num_threads):
     solver = _one_target_value_overflows(num_threads)
     result = solver.solve(show_progress=False)
 
-    assert [m.endgame_success_code for m in result.path_metadata()] \
+    assert [m.endgame_success_code for m in result.paths.metadata] \
         == [Code.Success, Code.NumericalError, Code.Success]
-    messages = [m.error_message for m in result.path_metadata()]
+    messages = [m.error_message for m in result.paths.metadata]
     assert messages[0] == messages[2] == ''
     assert 'verflow' in messages[1]
-    assert [len(s) for s in result.all_solutions()] == [1, 0, 1]
-    assert not result.was_stopped_early()
+    assert [None if p is None else len(p) for p in result.paths.endpoints] == [1, None, 1]
+    assert [p.index for p in result.paths.failed] == [1]
+    assert not result.was_stopped_early
     assert solver.partial_result is None
 
-    report = result.report()
+    report = result.report
     assert report.num_failed == 1
     assert report.failures_by_reason == {Code.NumericalError: 1}
     assert report.numerical_errors == {messages[1]: 1}
@@ -95,9 +96,9 @@ def test_a_numerical_error_is_recorded_and_recalled(tmp_path):
     again.record_to(str(tmp_path / 'records'))
     again_result = again.solve(show_progress=False)
 
-    assert again_result.num_paths_recalled() == 3
-    message = list(again_result.path_metadata())[1].error_message
-    assert message and message == list(first_result.path_metadata())[1].error_message
+    assert again_result.num_paths_recalled == 3
+    message = list(again_result.paths.metadata)[1].error_message
+    assert message and message == list(first_result.paths.metadata)[1].error_message
 
 
 @pytest.mark.parametrize('num_threads', THREADS)
@@ -122,18 +123,18 @@ def test_finished_paths_are_kept_when_an_observer_raises(num_threads):
         solver.solve(show_progress=False)
 
     partial = solver.partial_result
-    metadata = list(partial.path_metadata())
+    metadata = list(partial.paths.metadata)
     assert all(m.endgame_success_code == Code.Success for m in metadata[:4])
     assert metadata[4].pre_endgame_success_code == Code.ExternallyTerminated
-    assert len(partial.finite_solutions()) >= 4
-    assert partial.was_stopped_early()
+    assert len(partial.solutions) >= 4
+    assert partial.was_stopped_early
 
     solver.remove_observer(trouble)
     result = solver.solve(show_progress=False)
-    assert len(result.finite_solutions()) == 9
-    assert not result.was_stopped_early()
+    assert len(result.solutions) == 9
+    assert not result.was_stopped_early
     assert solver.partial_result is None            # the next solve began by dropping it
-    assert partial.was_stopped_early()              # and the partial result is its own
+    assert partial.was_stopped_early              # and the partial result is its own
 
 
 @pytest.mark.parametrize('num_threads', THREADS)
@@ -181,11 +182,11 @@ def test_a_solve_refuses_observers_on_its_own_tracker_and_endgame(num_threads, w
         solver.solve(show_progress=False)
     assert solver.partial_result is None or all(
         m.pre_endgame_success_code == Code.NeverStarted
-        for m in solver.partial_result.path_metadata())     # no path ran
+        for m in solver.partial_result.paths.metadata)     # no path ran
 
     member.remove_observer(observer)
     result = solver.solve(show_progress=False)
-    assert all(m.endgame_success_code == Code.Success for m in result.path_metadata())
+    assert all(m.endgame_success_code == Code.Success for m in result.paths.metadata)
 
 
 class _TrackerRaises(pb.tracking.observers.amp.CustomObserver):
@@ -202,5 +203,5 @@ def test_a_solve_forgets_what_the_last_one_found(monkeypatch):
     with pytest.raises(ValueError):
         solver.solve(show_progress=False)
     partial = solver.partial_result
-    assert len(partial.finite_solutions()) == 0
-    assert partial.num_paths_never_started() == 8
+    assert len(partial.solutions) == 0
+    assert partial.num_paths_never_started == 8

@@ -70,7 +70,7 @@ def test_factory_returns_a_real_solver():
     # the returned object is a genuine solver, not just a class lookup: solve end to end.
     solver = ZeroDimSolver(_system(), mptype='amp')
     result = solver.solve()
-    assert len(result.all_solutions()) == 2
+    assert len(result.paths) == 2
 
 
 def test_precision_is_an_integer_number_of_digits():
@@ -124,13 +124,13 @@ def test_startsystem_inferred_from_variable_groups():
     # projective system would THROW ("more than one affine variable group") if total degree were
     # (wrongly) inferred, so successfully constructing AND solving it proves MHom was chosen.
     single = ZeroDimSolver(_system())
-    assert len(single.solve().finite_solutions()) == 2
+    assert len(single.solve().solutions) == 2
 
     multi = ZeroDimSolver(_two_affine_group_system())     # total degree would throw here
-    assert len(multi.solve().finite_solutions()) == 2       # x*y=1, x+y=0 -> (i,-i) and (-i,i)
+    assert len(multi.solve().solutions) == 2       # x*y=1, x+y=0 -> (i,-i) and (-i,i)
 
     proj = ZeroDimSolver(_projective_system())            # projective group -> MHom
-    assert len(proj.solve().all_solutions()) >= 1
+    assert len(proj.solve().paths) >= 1
 
 
 def test_fixed_multiple_precision_solves():
@@ -140,4 +140,4 @@ def test_fixed_multiple_precision_solves():
     # precision is now uniform (sourced from the multiprecision default), so a plain multiple-
     # precision solve completes.  See ZeroDimConfig::initial_precision.
     solver = ZeroDimSolver(_system(), mptype='multiple')
-    assert len(solver.solve().finite_solutions()) == 2
+    assert len(solver.solve().solutions) == 2

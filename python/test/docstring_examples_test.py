@@ -14,7 +14,8 @@ import bertini
 from bertini.nag_algorithm import ZeroDimSolver
 
 
-@pytest.mark.parametrize("documented", [bertini.to_symbolic, ZeroDimSolver], ids=lambda f: f.__name__)
+@pytest.mark.parametrize("documented", [bertini.to_symbolic, ZeroDimSolver, bertini.ZeroDimResult],
+                         ids=lambda f: f.__name__)
 def test_the_docstring_examples_run(documented):
     tests = doctest.DocTestFinder().find(documented)
     assert tests and sum(len(t.examples) for t in tests) > 0, "no examples found: hidden behind '::'?"

@@ -40,7 +40,7 @@ Forward (define in sympy, solve with bertini)::
     sys = system_from_sympy([x**2 + y**2 - 1, x + y], [x, y])
     solver = ZeroDimCauchyAdaptivePrecisionTotalDegree(sys)
     result = solver.solve()
-    result.all_solutions()   # in your variables, comparable with sympy.solve output
+    result.solutions         # in your variables, comparable with sympy.solve output
 
 Reverse (inspect bertini trees symbolically)::
 

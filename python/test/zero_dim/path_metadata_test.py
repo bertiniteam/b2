@@ -67,7 +67,7 @@ def _solve_with_paths_to_infinity(endgame):
 def test_a_path_has_a_cycle_number_exactly_when_its_endgame_succeeded(endgame):
     result = _solve_with_paths_to_infinity(endgame)
     with_one = without = 0
-    for m in result.path_metadata():
+    for m in result.paths.metadata:
         if m.endgame_success_code == pb.SuccessCode.Success:
             assert isinstance(m.cycle_number, int) and m.cycle_number >= 1, m.path_index
             with_one += 1
@@ -80,7 +80,7 @@ def test_a_path_has_a_cycle_number_exactly_when_its_endgame_succeeded(endgame):
 def test_no_cycle_number_survives_json_and_pickling():
     import pickle
     result = _solve_with_paths_to_infinity('cauchy')
-    m = next(m for m in result.path_metadata() if m.cycle_number is None)
+    m = next(m for m in result.paths.metadata if m.cycle_number is None)
     assert type(m).from_json(m.to_json()).cycle_number is None
     assert pickle.loads(pickle.dumps(m)).cycle_number is None
 
@@ -98,14 +98,14 @@ def test_the_metadata_is_named_for_paths():
     """b2#540: it describes every path, the ones that reached no solution among them."""
     result = _solve_with_paths_to_infinity('cauchy')
     assert not hasattr(result, 'solution_metadata')
-    metadata = result.path_metadata()
-    assert len(metadata) == len(result.paths) == len(result.all_solutions())
+    metadata = result.paths.metadata
+    assert len(metadata) == len(result.paths) == len(result.paths.endpoints)
     assert type(metadata[0]).__name__ == 'PathMetaDataDoublePrec'
 
 
-def test_a_paths_index_is_its_endpoints_position_among_all_solutions():
+def test_a_paths_index_is_its_endpoints_position_among_the_endpoints():
     result = _solve_with_paths_to_infinity('cauchy')
-    for k, m in enumerate(result.path_metadata()):
+    for k, m in enumerate(result.paths.metadata):
         assert m.path_index == k
         assert result.paths[k].metadata.path_index == k
         assert result.paths[k].index == k
