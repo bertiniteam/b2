@@ -16,11 +16,13 @@ spelled out in full.
 ## Why this is a fair comparison
 
 Each test system is built once in Python with pybertini and emitted to a **single classic Bertini
-input file** via `System.to_classic_input(...)`. That one file — same equations, same precision
-mode, same predictor, same tolerances, same step-size cadence — is handed to *every* solver. So
+input file** via `bertini.classic.input_file(system, solver)`, whose settings are those of a solver
+made for the system. That one file — same equations, same precision mode, same predictor, same
+tolerances, same step-size cadence — is handed to *every* solver. So
 "same settings in both" is not a promise we have to police; it is true by construction. (The
-emitter is exercised by `python/test/classes/classic_writer_test.py` and round-trip fidelity is
-pinned in C++ by `classic_parsing_test::classic_writer_round_trips_a_system`.)
+emitter is exercised by `python/test/classes/classic_writer_test.py` and
+`python/test/zero_dim/classic_input_test.py`; in C++, `test_classic` pins the system's round trip
+and `test_settings` and `test_nag_algorithms` the settings'.)
 
 Two phases:
 

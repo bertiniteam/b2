@@ -849,7 +849,7 @@ BOOST_AUTO_TEST_CASE(multipoint_emoji_variable_parses)
 
 // ---- the classic-input round trip, and the three defects found in it -----------------
 //
-// SystemToClassicFile() emits a complete Bertini 1 file (CONFIG ... END; then
+// ClassicInputFile() emits a complete Bertini 1 file (CONFIG ... END; then
 // INPUT ... END;) because its purpose is running the same problem in Bertini 1.  The
 // grammar reads the INPUT-section body.  The two must round-trip, and where they cannot,
 // they must say so rather than yield an empty system.  See #395, #396, #397.
@@ -871,18 +871,18 @@ BOOST_AUTO_TEST_CASE(classic_file_of_a_system_with_no_functions_does_not_crash)
     // REGRESSION (#395): this SEGFAULTED.  CoefficientBound ends in
     //   max(f_vals.array().abs().maxCoeff(), dh_dx.array().abs().maxCoeff(), bound)
     // and with no functions both arrays are EMPTY -- Eigen's maxCoeff() on an empty array
-    // is undefined behaviour.  SystemToClassicFile reaches it because the CONFIG section
+    // is undefined behaviour.  ClassicInputFile reaches it because the CONFIG section
     // emits `coefficientbound:`.  DegreeBound(), in the same file, already guarded the
     // identical case; CoefficientBound never did.
     bertini::System empty;
-    BOOST_CHECK_NO_THROW(bertini::classic::SystemToClassicFile(empty));
+    BOOST_CHECK_NO_THROW(bertini::classic::ClassicInputFile(empty, ""));
     BOOST_CHECK_EQUAL(empty.CoefficientBound<bertini::complex_dbl>(), 0.0);
 
     using bertini::node::Variable;
     bertini::System vars_only;
     bertini::VariableGroup vg{Variable::Make("x")};
     vars_only.AddVariableGroup(vg);          // variables, but still no functions
-    BOOST_CHECK_NO_THROW(bertini::classic::SystemToClassicFile(vars_only));
+    BOOST_CHECK_NO_THROW(bertini::classic::ClassicInputFile(vars_only, ""));
 }
 
 BOOST_AUTO_TEST_CASE(a_full_classic_file_parses_back_into_the_same_system)
@@ -890,7 +890,7 @@ BOOST_AUTO_TEST_CASE(a_full_classic_file_parses_back_into_the_same_system)
     // REGRESSION (#396): the emitted file could not be read back -- it failed at line 2 on
     // the CONFIG block, `expected "=" found "tracktype: 0;"`.
     auto sys = TorusSystem();
-    auto text = bertini::classic::SystemToClassicFile(sys);
+    auto text = bertini::classic::ClassicInputFile(sys, "");
 
     bertini::System back;
     BOOST_REQUIRE_NO_THROW(back = bertini::System(text));
@@ -900,7 +900,7 @@ BOOST_AUTO_TEST_CASE(a_full_classic_file_parses_back_into_the_same_system)
     // The CONFIG section is deliberately NOT compared: `coefficientbound` is estimated by
     // evaluating at RANDOM points, so two emissions of one system differ there.
     auto body = [](std::string const& t){ return t.substr(t.find("INPUT")); };
-    BOOST_CHECK_EQUAL(body(text), body(bertini::classic::SystemToClassicFile(back)));
+    BOOST_CHECK_EQUAL(body(text), body(bertini::classic::ClassicInputFile(back, "")));
 }
 
 BOOST_AUTO_TEST_CASE(a_bare_input_section_body_still_parses)
@@ -965,7 +965,7 @@ BOOST_AUTO_TEST_CASE(degree_bound_agrees_between_a_built_and_a_parsed_system)
     // The consequence that matters: a system round-tripped through classic input must track
     // under the SAME AMP degree bound as the one it was built from.
     auto built = TorusSystem();
-    bertini::System parsed(bertini::classic::SystemToClassicFile(built));
+    bertini::System parsed(bertini::classic::ClassicInputFile(built, ""));
     BOOST_CHECK_EQUAL(built.DegreeBound(), 4);
     BOOST_CHECK_EQUAL(parsed.DegreeBound(), built.DegreeBound());
 }
@@ -989,7 +989,7 @@ BOOST_AUTO_TEST_CASE(classic_file_of_a_non_polynomial_system_says_why_the_degree
     BOOST_CHECK_THROW(s.DegreeBound(), std::runtime_error);
 
     std::string text;
-    BOOST_REQUIRE_NO_THROW(text = classic::SystemToClassicFile(s));
+    BOOST_REQUIRE_NO_THROW(text = classic::ClassicInputFile(s, ""));
     BOOST_CHECK(text.find("% degreebound:") != std::string::npos);
     BOOST_CHECK(text.find("\ndegreebound:") == std::string::npos);
 

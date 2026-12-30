@@ -22,7 +22,8 @@
 /**
 \file classic_writer.hpp
 
-\brief Emit a System (and, with a config, a whole solve) as a Bertini 1 *classic* input file.
+\brief Emit a System as the INPUT section of a Bertini 1 *classic* input file, and a whole file
+from a system and settings.
 
 The classic parser (io/parsing) reads Bertini 1 input files; this is its inverse.  Emitting a
 `CONFIG ... END;\nINPUT ... END;` file lets the *same* problem be run in Bertini 1 for
@@ -37,7 +38,7 @@ yields an equivalent system.
 
 #include "bertini2/system/system.hpp"
 #include "bertini2/function_tree/find.hpp"
-#include "bertini2/trackers/config.hpp"
+#include "bertini2/io/classic_settings.hpp"
 
 #include <ostream>
 #include <sstream>
@@ -60,7 +61,7 @@ namespace bertini{
         coordinates a solver works in, which classic syntax does not express.  Parsing the text back
         gives the system in user coordinates; `System::CanonicalEncodingText` keeps the internal form.
 
-        No `INPUT`/`END;` wrapper -- WriteClassicInput adds that.  Functions are named `f0, f1, ...`
+        No `INPUT`/`END;` wrapper -- ClassicInputFile adds that.  Functions are named `f0, f1, ...`
         positionally (Bertini 2 functions carry no user name after parsing).
 
         \throws InvalidOperation if functions were added after the system was homogenized, so that
@@ -121,106 +122,120 @@ namespace bertini{
 
 
         /**
-        \brief Tracking / precision settings to emit in the CONFIG section, in Bertini 1 terms.
+        \brief Write the two settings of a classic file that are its system's: the coefficient bound
+        and the degree bound, which adaptive precision reads.
 
-        Defaults mirror Bertini 2's defaults for an adaptive zero-dim solve, so the emitted file runs
-        the *same* problem with the *same* knobs in Bertini 1 (the random start system aside).
+        A system that is not polynomial has no degree bound, and asking for one throws.  The
+        setting is then left out, with a comment saying why, rather than given a made-up number:
+        "this is what Bertini 1 would read, if it could" is still a useful thing to look at.
+        \param w The writer.
+        \param sys The system the file solves, in user coordinates.
         */
-        struct ClassicWriteOptions
+        inline void WriteSystemBounds(ClassicSettingsWriter& w, System const& sys)
         {
-            int           tracktype              = 0;      ///< 0 = zero-dimensional solve
-            int           mptype                 = 2;      ///< 0 double, 1 fixed-multiple, 2 adaptive
-            int           odepredictor           = 5;      ///< 5 = RKF45 (the Bertini 2 default)
-            double        tracktolbeforeeg        = 1e-5;  ///< Newton tolerance before the endgame
-            double        tracktolduringeg        = 1e-6;  ///< Newton tolerance during the endgame
-            double        finaltol                = 1e-11; ///< final tracking tolerance
-            // step-size cadence -- governs how aggressively a path may take a big step (i.e. jump),
-            // so it must be controlled for a fair crossing-rate comparison against Bertini 1.
-            double        maxstepsize             = 0.1;   ///< MaxStepSize (B2 SteppingConfig default 1/10)
-            double        stepsuccessfactor       = 2.0;   ///< StepSuccessFactor (B2 default 2)
-            double        stepfailfactor          = 0.5;   ///< StepFailFactor (B2 default 1/2)
-            unsigned      stepsforincrease         = 5;     ///< StepsForIncrease (B2 default 5)
-            unsigned long maxnumbersteps          = 100000;///< MaxNumberSteps (B2 default 1e5)
-            unsigned      maxnewtonits             = 2;     ///< MaxNewtonIts (B2 default 2)
-            unsigned      maxcrossedpathresolves   = 2;     ///< endgame-boundary crossed-path re-track attempts
-        };
-
-        /**
-        \brief Map a Bertini 2 `Predictor` to its Bertini 1 classic `odepredictor` integer.
-
-        The inverse of the classic settings parser's predictor table (`settings_parsers/tracking.hpp`).
-        `HeunEuler` has no classic number; it is emitted as `1` (Heun), its nearest classic relative.
-        */
-        inline int PredictorToClassic(tracking::Predictor p)
-        {
-            using P = tracking::Predictor;
-            switch (p)
-            {
-                case P::Constant:          return -1;
-                case P::Euler:             return 0;
-                case P::Heun:              return 1;
-                case P::RK4:               return 2;
-                case P::HeunEuler:         return 1;
-                case P::RKNorsett34:       return 4;
-                case P::RKF45:             return 5;
-                case P::RKCashKarp45:      return 6;
-                case P::RKDormandPrince56: return 7;
-                case P::RKVerner67:        return 8;
-            }
-            return 5; // RKF45 -- the Bertini 2 default, a safe fallback
-        }
-
-        /**
-        \brief Emit the CONFIG-section body (no CONFIG/END wrapper).  The AMP coefficient/degree
-        bounds are derived from the system; the rest come from `opt`.
-        */
-        inline void EmitConfig(std::ostream& out, System const& sys, ClassicWriteOptions const& opt)
-        {
-            auto num = [](double v){ std::ostringstream s; s << std::setprecision(15) << v; return s.str(); };
-            out << "tracktype: "              << opt.tracktype              << ";\n";
-            out << "mptype: "                 << opt.mptype                 << ";\n";
-            out << "odepredictor: "           << opt.odepredictor           << ";\n";
-            out << "tracktolbeforeeg: "       << num(opt.tracktolbeforeeg)  << ";\n";
-            out << "tracktolduringeg: "       << num(opt.tracktolduringeg)  << ";\n";
-            out << "finaltol: "               << num(opt.finaltol)          << ";\n";
-            out << "maxstepsize: "            << num(opt.maxstepsize)       << ";\n";
-            out << "stepsuccessfactor: "      << num(opt.stepsuccessfactor) << ";\n";
-            out << "stepfailfactor: "         << num(opt.stepfailfactor)    << ";\n";
-            out << "stepsforincrease: "       << opt.stepsforincrease       << ";\n";
-            out << "maxnumbersteps: "         << opt.maxnumbersteps         << ";\n";
-            out << "maxnewtonits: "           << opt.maxnewtonits           << ";\n";
-            out << "maxcrossedpathresolves: " << opt.maxcrossedpathresolves << ";\n";
-            out << "coefficientbound: "       << num(static_cast<double>(sys.CoefficientBound<complex_dbl>())) << ";\n";
-            // A system that is not a polynomial one has no degree bound, and asking for one now
-            // throws.  Write the file anyway -- "this is what Bertini 1 would eat, if it could
-            // eat it" is a useful thing to look at -- but say why the setting is absent instead
-            // of inventing a number.  `%` is a comment in this format, and our own parser strips
-            // comments, so the file still reads back into b2.
+            using N = ClassicNames<tracking::AdaptiveMultiplePrecisionConfig>;
+            w(N::coefficient_bound, static_cast<double>(sys.CoefficientBound<complex_dbl>()));
             if (sys.IsPolynomial())
-                out << "degreebound: "        << sys.DegreeBound()          << ";\n";
+                w(N::degree_bound, static_cast<double>(sys.DegreeBound()));
             else
-                out << "% degreebound: omitted -- this system is not polynomial, so it has none\n";
+                w.Comment(std::string(N::degree_bound) + ": omitted -- this system is not polynomial, so it has none");
         }
 
-        /// \brief Write a complete Bertini 1 classic input file: `CONFIG ... END;\nINPUT ... END;`.
-        inline void WriteClassicInput(std::ostream& out, System const& sys,
-                                      ClassicWriteOptions const& opt = ClassicWriteOptions{})
+        /// \cond
+        namespace detail_writer {
+            template<typename HolderT, typename... ConfigTs>
+            void WriteConfigsOf(ClassicSettingsWriter& w, HolderT const& holder, bertini::detail::TypeList<ConfigTs...>)
+            {
+                // the fixed precision is written by the solver, which knows what it means for its kind
+                auto write = [&](auto const& config){
+                    if constexpr (!std::is_same<std::decay_t<decltype(config)>, tracking::FixedPrecisionConfig>::value)
+                        WriteClassic(w, config);
+                };
+                (write(holder.template Get<ConfigTs>()), ...);
+            }
+        }
+        /// \endcond
+
+        /**
+        \brief A solver's settings as a classic `CONFIG` body: every setting of its own, its
+        tracker's and its endgame's configs that has a classic name, and the choices its types make
+        (`tracktype`, `mptype`, `endgamenum`).
+
+        Written from the configs the solver holds, never from numbers typed in here, so the text
+        describes the solve the solver would run (#613).  Settings with no classic name are not
+        written; the coefficient and degree bounds are the system's (`ClassicInputFile`).
+
+        \param solver A zero-dimensional solver (a `HomotopySolver`).
+        \return The settings, one `name: value;` to a line, with no `CONFIG`/`END;` around them.
+        */
+        template<typename SolverT>
+        std::string SolverToClassicConfig(SolverT const& solver)
         {
-            out << "CONFIG\n";
-            EmitConfig(out, sys, opt);
+            using TrackerT = typename SolverT::TrackerT;
+            using EndgameT = typename SolverT::EndgameT;
+            using TrackerTraitsT = tracking::TrackerTraits<TrackerT>;
+
+            std::ostringstream out;
+            ClassicSettingsWriter w(out);
+
+            w.Comment("what is solved, and how");
+            WriteClassic(w, algorithm::classic::AlgoChoice::ZeroDim);
+            WriteClassic(w, TrackerTraitsT::IsAdaptivePrec ? tracking::PrecisionType::Adaptive
+                            : std::is_same<typename TrackerTraitsT::BaseComplexT, complex_dbl>::value
+                                ? tracking::PrecisionType::Fixed
+                                : tracking::PrecisionType::FixedMultiple);
+            std::string const endgame_name = endgame::AlgoTraits<EndgameT>::kRecordName;
+            if (endgame_name == "powerseries")
+                WriteClassic(w, algorithm::classic::EndgameChoiceConfig{algorithm::classic::EndgameChoice::PowerSeries});
+            else if (endgame_name == "cauchy")
+                WriteClassic(w, algorithm::classic::EndgameChoiceConfig{algorithm::classic::EndgameChoice::Cauchy});
+            else
+                throw std::invalid_argument("SolverToClassicConfig: the endgame '" + endgame_name
+                                            + "' has no classic endgamenum");
+
+            w.Comment("the solve's");
+            detail_writer::WriteConfigsOf(w, solver, typename SolverT::Config::UsedConfigs{});
+            w.Comment("the tracker's");
+            detail_writer::WriteConfigsOf(w, solver.GetTracker(), typename TrackerTraitsT::NeededConfigs{});
+            // A fixed-multiple solve runs at its tracker's precision, or, unset (0), at the solve's
+            // initial precision.  A double-precision solve has no precision to choose.
+            if constexpr (!TrackerTraitsT::IsAdaptivePrec
+                          && !std::is_same<typename TrackerTraitsT::BaseComplexT, complex_dbl>::value)
+            {
+                tracking::FixedPrecisionConfig fixed = solver.GetTracker().template Get<tracking::FixedPrecisionConfig>();
+                if (fixed.precision == 0)
+                    fixed.precision = solver.template Get<algorithm::ZeroDimConfig>().initial_precision;
+                WriteClassic(w, fixed);
+            }
+            w.Comment("the endgame's");
+            detail_writer::WriteConfigsOf(w, solver.GetEndgame(), typename endgame::AlgoTraits<EndgameT>::NeededConfigs{});
+            return out.str();
+        }
+
+        /**
+        \brief A whole Bertini 1 classic input file: `CONFIG ... END;` then `INPUT ... END;`.
+
+        The settings come from whoever holds them -- a solver writes its own
+        (`SolverToClassicConfig`) -- and are never typed in here.  The system's coefficient and
+        degree bounds are added to them, since they belong to the file's system
+        (`WriteSystemBounds`).
+        \param sys The system, written in user coordinates.  \see EmitSystem.
+        \param settings Classic settings, one `name: value;` to a line, such as
+        `SolverToClassicConfig` writes; empty for Bertini 1's defaults.
+        \return The text of the file.
+        */
+        inline std::string ClassicInputFile(System const& sys, std::string const& settings)
+        {
+            std::ostringstream out;
+            out << "CONFIG\n" << settings;
+            if (!settings.empty() && settings.back() != '\n')
+                out << "\n";
+            ClassicSettingsWriter w(out);
+            WriteSystemBounds(w, sys);
             out << "END;\n\nINPUT\n";
             EmitSystem(out, sys);
             out << "END;\n";
+            return out.str();
         }
-
-        /// \brief The complete classic input file as a string.  \see WriteClassicInput.
-        inline std::string SystemToClassicFile(System const& sys,
-                                               ClassicWriteOptions const& opt = ClassicWriteOptions{})
-        {
-            std::ostringstream ss;
-            WriteClassicInput(ss, sys, opt);
-            return ss.str();
-        }
-
     } // namespace classic
 } // namespace bertini

@@ -10,9 +10,9 @@ The comparison
 ================
 
 The fair way to compare two solvers is to hand them the **same problem with the same settings**.  We
-build each system once in pybertini and emit it as a Bertini-1 classic input with
-:py:meth:`System.to_classic_input`, which writes the equations *and* the tracking knobs (precision
-mode, predictor, tolerances, step cadence).  Both solvers read that one file, each builds its own
+build each system once in pybertini, make a solver for it, and write both as a Bertini-1 classic
+input with :py:func:`bertini.classic.input_file`: the equations from the system, and the tracking
+settings from the solver (precision mode, predictor, tolerances, step cadence).  Both solvers read that one file, each builds its own
 random start system, and solves.  We time only the solver subprocess (never parsing/IO) and keep the
 fastest of a few repeats, serial (``BERTINI_NUM_THREADS=1``):
 

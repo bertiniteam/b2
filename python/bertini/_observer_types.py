@@ -26,8 +26,26 @@ written for a kind of tracker or endgame, and live side by side in one module fo
 give the ones for the object at hand, observers and events apart.
 """
 
+import functools
+import types
+
 from bertini._pybertini.detail import AnyAbstractObserver as _AnyObserver
 from bertini._pybertini.detail import AnyEvent as _AnyEvent
+
+
+@functools.lru_cache(maxsize=None)
+def _public_types_in(module, base):
+    """{name: class} of the public classes in a bound module that derive from ``base``.
+
+    A function of the module and the base alone, which do not change while the program runs, so
+    it is computed once per pair (b2#669); the mapping is read-only, since every caller shares it.
+    """
+    # A name with a leading underscore is a class behind another name: an event that carries a
+    # point is one class for each number type, all under the event's one public name.
+    return types.MappingProxyType(
+        {n: getattr(module, n) for n in dir(module)
+         if not n.startswith('_')
+         and isinstance(getattr(module, n), type) and issubclass(getattr(module, n), base)})
 
 
 class _TypesOf:
@@ -50,12 +68,7 @@ class _TypesOf:
         module = object.__getattribute__(self, '_modules')[kind]
         if module is None:
             return {}
-        base = type(self)._base
-        # A name with a leading underscore is a class behind another name: an event that carries a
-        # point is one class for each number type, all under the event's one public name.
-        return {n: getattr(module, n) for n in dir(module)
-                if not n.startswith('_')
-                and isinstance(getattr(module, n), type) and issubclass(getattr(module, n), base)}
+        return _public_types_in(module, type(self)._base)
 
     @property
     def tracker(self):

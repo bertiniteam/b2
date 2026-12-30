@@ -3,7 +3,7 @@
 Every system is built in Python with pybertini and is genuinely zero-dimensional, so the
 solution count is a known constant we can use as a correctness check (see ``expected_count``).
 The driver emits each system *once* to a classic Bertini-1 input file via
-``System.to_classic_input(...)`` and feeds that single file to every solver, so the problem and
+``bertini.classic.input_file(system, solver)`` and feeds that single file to every solver, so the problem and
 all tracking settings are identical across solvers by construction.
 
 Add a new family by writing a generator that returns a built ``bertini.System`` and registering

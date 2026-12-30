@@ -1,6 +1,6 @@
 """The classic-input round trip, and the three defects found in it.
 
-``System.to_classic_input()`` emits a complete Bertini 1 file (``CONFIG ... END;`` then
+``bertini.classic.input_file(system)`` writes a complete Bertini 1 file (``CONFIG ... END;`` then
 ``INPUT ... END;``) because its purpose is running the same problem in Bertini 1.
 ``bertini.parse.system()`` reads the INPUT-section body.  The two must round-trip, and when
 they cannot, they must say so rather than hand back an empty system.
@@ -37,10 +37,10 @@ def test_empty_system_emits_classic_input_without_crashing():
 
     ``CoefficientBound`` ended in ``max(f_vals...maxCoeff(), dh_dx...maxCoeff(), bound)``,
     and with no functions both are EMPTY -- Eigen's ``maxCoeff()`` on an empty array is
-    undefined behaviour.  ``to_classic_input()`` reaches it because the CONFIG section
+    undefined behaviour.  ``input_file()`` reaches it because the CONFIG section
     emits ``coefficientbound:``.
     """
-    text = System().to_classic_input()
+    text = bertini.classic.input_file(System())
     assert 'coefficientbound:' in text
 
 
@@ -50,18 +50,18 @@ def test_system_with_variables_but_no_functions_emits_classic_input():
     vg = VariableGroup()
     vg.append(Variable('x'))
     s.add_variable_group(vg)
-    assert 'coefficientbound:' in s.to_classic_input()
+    assert 'coefficientbound:' in bertini.classic.input_file(s)
 
 
 # --------------------------------------------------------------- #396
 
 def test_full_classic_file_round_trips():
-    """REGRESSION (#396): parse.system() could not read what to_classic_input() writes.
+    """REGRESSION (#396): parse.system() could not read a whole classic file it had written.
 
     It failed at line 2 on the CONFIG block: ``expected "=" found "tracktype: 0;"``.
     """
     s, _ = whitney_ish()
-    back = bertini.parse.system(s.to_classic_input())
+    back = bertini.parse.system(bertini.classic.input_file(s))
     assert back.num_functions() == 1
     assert back.num_variables() == 3
 
@@ -70,8 +70,8 @@ def test_round_trip_preserves_the_input_section_verbatim():
     """The CONFIG section is NOT compared: ``coefficientbound`` is estimated by evaluating
     at random points, so it differs between two emissions of the very same system."""
     s, _ = whitney_ish()
-    a = s.to_classic_input()
-    b = bertini.parse.system(a).to_classic_input()
+    a = bertini.classic.input_file(s)
+    b = bertini.classic.input_file(bertini.parse.system(a))
     body = lambda t: t.split('INPUT', 1)[1]
     assert body(a) == body(b)
 
@@ -128,7 +128,7 @@ def test_parsed_power_of_a_sum_reports_its_total_degree(expr, total_degree):
     """
     p = bertini.parse.system(
         "variable_group x, y, z;\nfunction f0;\nf0 = %s;\n" % expr)
-    assert int(re.search(r'degreebound: (\d+)', p.to_classic_input()).group(1)) == total_degree
+    assert int(re.search(r'degreebound: (\d+)', bertini.classic.input_file(p)).group(1)) == total_degree
 
 
 def test_degree_bound_agrees_between_a_built_and_a_parsed_system():
@@ -136,5 +136,5 @@ def test_degree_bound_agrees_between_a_built_and_a_parsed_system():
     track under the SAME AMP degree bound as the one it was built from."""
     s, _ = whitney_ish()
     p = bertini.parse.system(s.to_classic_input())
-    db = lambda S: int(re.search(r'degreebound: (\d+)', S.to_classic_input()).group(1))
+    db = lambda S: int(re.search(r'degreebound: (\d+)', bertini.classic.input_file(S)).group(1))
     assert db(s) == db(p) == 4

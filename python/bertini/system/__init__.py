@@ -84,6 +84,20 @@ def _system_add(self, *objects):
 System.add = _system_add
 
 
+_native_system_to_classic_input = System.to_classic_input
+
+
+def _system_to_classic_input(self, **settings):
+    if settings:
+        from ..nag_algorithm import _refuse_classic_settings
+        _refuse_classic_settings('System', settings)
+    return _native_system_to_classic_input(self)
+
+
+_system_to_classic_input.__doc__ = _native_system_to_classic_input.__doc__
+System.to_classic_input = _system_to_classic_input
+
+
 _native_system_eval = System.eval
 
 

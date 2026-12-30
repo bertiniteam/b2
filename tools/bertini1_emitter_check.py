@@ -2,7 +2,7 @@
 """Check the classic emitter against a real Bertini 1.
 
 Emits a small system with complex multiprecision, real multiprecision, rational and integer
-coefficients through ``System.to_classic_input()``, runs Bertini 1 on the file in a scratch
+coefficients through ``bertini.classic.input_file()``, runs Bertini 1 on the file in a scratch
 directory, and matches every finite solution Bertini 1 reports against bertini2's own solve
 of the same system.  Also checks that the emitted text reparses into bertini2 with the same
 values.  This is the one check the test suite cannot carry: it needs a Bertini 1 install,
@@ -65,7 +65,7 @@ def main(argv=None):
     scratch.mkdir(parents=True, exist_ok=True)
 
     s = the_system()
-    text = s.to_classic_input(mptype=2)
+    text = pb.classic.input_file(s, pb.ZeroDimSolver(s, mptype='adaptive'))
     (scratch / 'input').write_text(text)
     print(text[text.find('INPUT'):].rstrip())
 

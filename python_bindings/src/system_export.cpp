@@ -59,26 +59,28 @@ namespace bertini{
             .def("differentiate", &SystemBaseT::Differentiate, (arg("self")), "differentiate the system with respect to the declared variable groups")
 
             .def("to_classic_input",
-                +[](SystemBaseT const& self, int mptype, int odepredictor,
-                    double tracktolbeforeeg, double tracktolduringeg, double finaltol,
-                    double maxstepsize, double stepsuccessfactor, double stepfailfactor,
-                    unsigned stepsforincrease, unsigned long maxnumbersteps, unsigned maxnewtonits,
-                    unsigned maxcrossedpathresolves){
-                    bertini::classic::ClassicWriteOptions opt;
-                    opt.mptype = mptype;                       opt.odepredictor = odepredictor;
-                    opt.tracktolbeforeeg = tracktolbeforeeg;   opt.tracktolduringeg = tracktolduringeg;
-                    opt.finaltol = finaltol;                   opt.maxstepsize = maxstepsize;
-                    opt.stepsuccessfactor = stepsuccessfactor; opt.stepfailfactor = stepfailfactor;
-                    opt.stepsforincrease = stepsforincrease;   opt.maxnumbersteps = maxnumbersteps;
-                    opt.maxnewtonits = maxnewtonits;           opt.maxcrossedpathresolves = maxcrossedpathresolves;
-                    return bertini::classic::SystemToClassicFile(self, opt);
+                +[](SystemBaseT const& self){ return bertini::classic::SystemToClassic(self); },
+                (arg("self")),
+                "This system in Bertini 1's classic syntax: the body of an INPUT section (variable groups, "
+                "subfunctions, functions), with no settings and no INPUT/END; around it.  Settings are not "
+                "part of a system: a solver writes its own (solver.to_classic_config()), and "
+                "bertini.classic.input_file(system, solver) puts the two together into a whole file.  The "
+                "system is written in user coordinates: its variable groups as declared and its functions as "
+                "written, so a homogenized system is written as it was before homogenizing and a patch is not "
+                "written; parse.system reads the text back to the system in user coordinates, and "
+                "canonical_encoding() keeps the internal form.  Raises if functions were added after "
+                "homogenizing, since the system then has no known form in user coordinates.  Constants print "
+                "exactly: a multiprecision float shows every digit of the binary value it holds (so 0.3 "
+                "appears as 0.2999..., to its last binary digit, and reads back as the same number at any "
+                "precision that holds it), while an Integer or Rational prints as itself (1/3).  A "
+                "coefficient that must be exact belongs in a Rational.")
+            .def("_classic_input_file",
+                +[](SystemBaseT const& self, std::string const& settings){
+                    return bertini::classic::ClassicInputFile(self, settings);
                 },
-                (arg("self"), arg("mptype") = 2, arg("odepredictor") = 5,
-                 arg("tracktolbeforeeg") = 1e-5, arg("tracktolduringeg") = 1e-6, arg("finaltol") = 1e-11,
-                 arg("maxstepsize") = 0.1, arg("stepsuccessfactor") = 2.0, arg("stepfailfactor") = 0.5,
-                 arg("stepsforincrease") = 5u, arg("maxnumbersteps") = 100000ul, arg("maxnewtonits") = 2u,
-                 arg("maxcrossedpathresolves") = 2u),
-                "Emit this system as a Bertini 1 classic input file (a CONFIG + INPUT string) so the same problem can be solved in Bertini 1 for cross-validation.  The system is written in user coordinates: its variable groups as declared and its functions as written, so a homogenized system is written as it was before homogenizing and a patch is not written; parse.system reads the text back to the system in user coordinates, and canonical_encoding() keeps the internal form.  Raises if functions were added after homogenizing, since the system then has no known form in user coordinates.  Every tracking knob that governs path resolution -- predictor, tolerances, and the FULL step-size cadence (maxstepsize / stepsuccessfactor / stepfailfactor / stepsforincrease) plus maxnewtonits -- is settable, so the emitted file is fully controlled against a Bertini 2 solve (defaults mirror Bertini 2's).  mptype: 0 double, 1 fixed-multiple, 2 adaptive.  odepredictor: 0 Euler, 2 RK4, 5 RKF45, 6 Cash-Karp.  AMP coeff/degree bounds are derived from the system.  Run `bertini1` on the result in a SCRATCH dir (it writes many files into its CWD).  Constants print exactly: a multiprecision float shows every digit of the binary value it holds (so 0.3 appears as 0.2999..., to its last binary digit, and reads back as the same number at any precision that holds it), while an Integer or Rational prints as itself (1/3).  A coefficient that must be exact belongs in a Rational.")
+                (arg("self"), arg("settings")),
+                "A whole classic file of this system and the given CONFIG settings, with the system's "
+                "coefficient and degree bounds added.  Use bertini.classic.input_file.")
 
             // The interval overloads are registered before every point overload, so they are
             // tried LAST (boost::python resolves in LIFO order): an array of numbers reaches a

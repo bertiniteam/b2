@@ -1,9 +1,13 @@
-"""System.to_classic_input(): emit a Bertini 1 classic input file (CONFIG + INPUT).
+"""Bertini 1 classic text from Python: a system's (System.to_classic_input), and a whole file
+(bertini.classic.input_file), whose settings come from a solver (#613).
 
 Round-trip fidelity (emit -> re-parse -> same evaluations) is pinned in C++
-(classic_parsing_test::classic_writer_round_trips_a_system).  Here we check the binding: the
-wrapper, the system body, and the selectable CONFIG knobs.
+(classic_parsing_test), and the settings' round trip in C++ too (classic_settings_test,
+solver_header_and_parsed_configs).  Here we check the binding: the system body, the file around it,
+and the refusal of the old keyword settings.
 """
+
+import pytest
 
 import bertini
 
@@ -17,26 +21,28 @@ def _circle_line():
     return sys
 
 
-def test_emits_config_and_input_sections():
-    text = _circle_line().to_classic_input()
-    assert 'CONFIG' in text
-    assert 'INPUT' in text
-    assert text.count('END;') == 2                 # one closes CONFIG, one closes INPUT
-    assert 'tracktype: 0;' in text                 # zero-dim solve
-
-
-def test_emits_the_system_body():
+def test_a_system_writes_itself_alone():
     text = _circle_line().to_classic_input()
     assert 'variable_group x, y;' in text
     assert 'function f0, f1;' in text
     assert 'f0 = ' in text and 'f1 = ' in text
+    for not_a_system in ('CONFIG', 'INPUT', 'END;', 'tracktype', 'mptype', 'coefficientbound'):
+        assert not_a_system not in text
 
 
-def test_mptype_and_predictor_are_selectable():
-    assert 'mptype: 2;' in _circle_line().to_classic_input()             # adaptive default
-    assert 'mptype: 0;' in _circle_line().to_classic_input(mptype=0)     # double
-    assert 'odepredictor: 0;' in _circle_line().to_classic_input(odepredictor=0)
-    assert 'odepredictor: 5;' in _circle_line().to_classic_input()       # RKF45 default
+def test_a_file_without_a_solver_has_only_the_systems_own_settings():
+    text = bertini.classic.input_file(_circle_line())
+    assert text.startswith('CONFIG\n')
+    assert text.count('END;') == 2                 # one closes CONFIG, one closes INPUT
+    config = text.split('END;')[0]
+    assert 'coefficientbound:' in config and 'degreebound: 2;' in config
+    assert 'mptype' not in config
+    assert _circle_line().to_classic_input() in text
+
+
+def test_the_old_keyword_settings_are_refused_with_the_way_on():
+    with pytest.raises(TypeError, match=r"writes the system alone.*mptype, odepredictor.*bertini.classic.input_file"):
+        _circle_line().to_classic_input(mptype=0, odepredictor=0)
 
 
 def test_float_coefficients_print_full_precision():

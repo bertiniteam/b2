@@ -30,6 +30,7 @@
 
 
 #include "bertini2/io/parsing/settings_parsers/base.hpp"
+#include "bertini2/io/classic_settings.hpp"
 #include "bertini2/endgames/config.hpp"
 
 
@@ -67,8 +68,8 @@ namespace bertini {
 
 
 
-                    std::string level_name = "securitylevel";
-                    std::string maxnorm_name = "securitymaxnorm";
+                    std::string level_name = ::bertini::classic::ClassicNames<endgame::SecurityConfig>::level;
+                    std::string maxnorm_name = ::bertini::classic::ClassicNames<endgame::SecurityConfig>::max_norm;
 
 
                     root_rule_.name("config::Security");
@@ -158,11 +159,11 @@ namespace bertini {
 
 
 
-                    std::string samplefactor_name = "samplefactor";
-                    std::string numpoints_name = "numsamplepoints";
-                    std::string mintrack_name = "nbhdradius";
-                    std::string final_tol_name = "finaltol";
-                    std::string cyclecutoff_name = "cycletimecutoff";
+                    std::string samplefactor_name = ::bertini::classic::ClassicNames<endgame::EndgameConfig>::sample_factor;
+                    std::string numpoints_name = ::bertini::classic::ClassicNames<endgame::EndgameConfig>::num_sample_points;
+                    std::string mintrack_name = ::bertini::classic::ClassicNames<endgame::EndgameConfig>::min_track_time;
+                    std::string final_tol_name = ::bertini::classic::ClassicNames<endgame::EndgameConfig>::final_tolerance;
+                    std::string cyclecutoff_name = ::bertini::classic::ClassicNames<endgame::EndgameConfig>::cycle_cutoff_time;
 
 
                     root_rule_.name("config::Endgame");
@@ -287,7 +288,7 @@ namespace bertini {
 
 
 
-                    std::string maxcycle_name = "maxcyclenum";
+                    std::string maxcycle_name = ::bertini::classic::ClassicNames<endgame::PowerSeriesConfig>::max_cycle_number;
 
 
                     root_rule_.name("bertini::endgame::PowerSeriesConfig");
@@ -364,7 +365,7 @@ namespace bertini {
 
 
 
-                    std::string ratiocutoff_name = "ratiotimecutoff";
+                    std::string ratiocutoff_name = ::bertini::classic::ClassicNames<endgame::CauchyConfig>::ratio_cutoff_time;
 
 
                     root_rule_.name("config::Cauchy");
@@ -439,9 +440,9 @@ namespace bertini {
 
 
 
-                    std::string min_cycle_name = "mincycletrackback";
-                    std::string junk_removal_name = "junkremovaltrackback";
-                    std::string maxdepth_name = "maxldtdepth";
+                    std::string min_cycle_name = ::bertini::classic::ClassicNames<endgame::TrackBackConfig>::min_cycle;
+                    std::string junk_removal_name = ::bertini::classic::ClassicNames<endgame::TrackBackConfig>::junk_removal_test;
+                    std::string maxdepth_name = ::bertini::classic::ClassicNames<endgame::TrackBackConfig>::max_depth_LDT;
 
                     root_rule_.name("bertini::endgame::TrackBackConfig");
 

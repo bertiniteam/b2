@@ -58,7 +58,7 @@ the LAST `-` and the extension; the optional role label (givens carry `cli_input
     `System::ContentDigest()`, so the definition id **equals** the system's identity
     digest and `jq -r .encoding <file> | sha256sum` reproduces it.  Classic (Bertini
     1) syntax appears nowhere in the records: it is an input/compatibility format
-    for replicating results in that software (`bertini.to_classic_input` produces it
+    for replicating results in that software (`bertini.classic.input_file` produces it
     on demand), not an output format -- and it cannot express the block structure.
   - **`configs/`** are JSON with the digest embedded; the digest contract is over the
     `b2cfgenc/<n>` canonical text the JSON is derived from.
