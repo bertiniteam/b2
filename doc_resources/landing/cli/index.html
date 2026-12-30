@@ -63,11 +63,15 @@
               <code>variable_group</code>, multihomogeneous otherwise.  User-defined homotopies and
               parameter homotopies are not available from the command.
             </li>
-            <li>
-              A setting it does not know is ignored without a message.  For example, an input with
-              <code>ParameterHomotopy: 1;</code> runs as an ordinary solve.
-            </li>
           </ul>
+          <p>
+            A setting it does not know stops the run before anything is solved, with a message that
+            names it and the settings whose names are close to it.  Bertini 1 warns and goes on;
+            Bertini 2 does not, because the solve would not be the one asked for.  For example,
+            <code>ParameterHomotopy: 1;</code> is refused, with a pointer to what does parameter
+            homotopies.  A setting it knows but the solve does not use, such as one for the other
+            endgame, is allowed, as in Bertini 1.
+          </p>
           <p>
             For what the command does not do, the Python package (see the
             <a href="../python/index.html">Python documentation</a>) builds systems, homotopies and
@@ -110,7 +114,12 @@ END;</code></pre>
         <p>
           The precision is chosen by <code>MPType</code> (0 double, 1 fixed multiple precision,
           2 adaptive, the default) and the endgame by <code>EndgameNum</code> (1 power series, the
-          default, as in Bertini 1; 2 Cauchy).
+          default, as in Bertini 1; 2 Cauchy).  Names of settings are read without regard to case.
+        </p>
+        <p>
+          From Python, <code>bertini.classic.input_file(system, solver)</code> writes an input file
+          with the system and every setting of the solver that has a classic name, and this command
+          reads it back to the same settings.
         </p>
 
         <h2 id="output">Output</h2>
