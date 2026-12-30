@@ -769,12 +769,13 @@ def HomotopySolver(homotopy, start_points, target=None, *, mptype='adaptive', pr
     """
     # A StraightLineHomotopy is what the builder hands back, and it knows its own target, so
     # passing it is enough: unwrap it, and take the target from it unless one was given.
-    gamma_of_the_homotopy = None
-    if isinstance(homotopy, StraightLineHomotopy):
+    # a straight-line record says what it was built from and with which gamma, and the solver
+    # passes that on to every result
+    record = homotopy if isinstance(homotopy, StraightLineHomotopy) else None
+    if record is not None:
         if target is None:
-            target = homotopy.target
-        gamma_of_the_homotopy = _as_gamma(homotopy.gamma, "HomotopySolver")
-        homotopy = homotopy.homotopy
+            target = record.target
+        homotopy = record.homotopy
 
     mptype, digits = _precision_model(mptype, precision)
     prec = {'double': 'double', 'multiple': 'multiple', 'fixed_multiple': 'multiple',
@@ -871,10 +872,11 @@ def HomotopySolver(homotopy, start_points, target=None, *, mptype='adaptive', pr
             "this system, and pass it as amp_config=.")
 
     user_start = _pybnalag.UserStartSystem(target, points)
-    if gamma_of_the_homotopy is None:
+    if record is None:
         solver = _build_at_precision(digits, lambda: solver_cls(homotopy, target))
     else:
-        solver = _build_at_precision(digits, lambda: solver_cls(homotopy, target, gamma_of_the_homotopy))
+        gamma = _as_gamma(record.gamma, "HomotopySolver")
+        solver = _build_at_precision(digits, lambda: solver_cls(homotopy, target, record.start, gamma))
     solver._start_points_given_at_construction = user_start
     holder = _HomotopySolverHolder(solver, homotopy, target, user_start)
 

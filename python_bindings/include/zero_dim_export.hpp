@@ -970,8 +970,8 @@ void ExportZeroDimUserHomotopy(std::string const& class_name){
         init<System const&, System const&>(
             (boost::python::arg("homotopy"), boost::python::arg("target")))
             [with_custodian_and_ward<1, 2, with_custodian_and_ward<1, 3> >()])
-    .def(init<System const&, System const&, Gamma const&>(
-            (boost::python::arg("homotopy"), boost::python::arg("target"), boost::python::arg("gamma")))
+    .def(init<System const&, System const&, System const&, Gamma const&>(
+            (boost::python::arg("homotopy"), boost::python::arg("target"), boost::python::arg("start"), boost::python::arg("gamma")))
             [with_custodian_and_ward<1, 2, with_custodian_and_ward<1, 3> >()])
     .def(ZDVisitor<ZeroDimT>())
     .def("_solve",

@@ -3677,6 +3677,7 @@ struct SquareRootOfNineFromFour
 {
     bertini::System homotopy;   ///< x^2 - (9 - 5 t), with path variable t
     bertini::System target;     ///< x^2 - 9
+    bertini::System start;      ///< x^2 - 4
 
     SquareRootOfNineFromFour()
     {
@@ -3687,6 +3688,8 @@ struct SquareRootOfNineFromFour
         homotopy.AddPathVariable(t);
         target.AddVariableGroup(bertini::VariableGroup{x});
         target.AddFunction(x*x - 9);
+        start.AddVariableGroup(bertini::VariableGroup{x});
+        start.AddFunction(x*x - 4);
     }
 
     static StartPointsT StartPoints(std::vector<int> const& values)
@@ -3920,11 +3923,19 @@ BOOST_AUTO_TEST_CASE(a_result_refuses_to_say_the_gamma_of_a_homotopy_the_caller_
     BOOST_CHECK(!result.KnowsItsGamma());
     BOOST_CHECK_THROW(result.GammaUsed(), bertini::InvalidOperation);
 
-    SolverT told(problem.homotopy, problem.target, bertini::Gamma::None());   // as built by MakeStraightLineHomotopy
+    BOOST_CHECK(!result.KnowsItsStart());
+    BOOST_CHECK_THROW(result.StartSystemDigest(), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(result.StartParameters(), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(result.MovedParameters(), bertini::InvalidOperation);
+
+    SolverT told(problem.homotopy, problem.target, problem.start, bertini::Gamma::None());   // as MakeStraightLineHomotopy built it
     auto const told_result = told.Solve(SquareRootOfNineFromFour::StartPoints({2}));
     BOOST_REQUIRE(told_result.KnowsItsGamma());
     BOOST_CHECK(told_result.GammaUsed().IsNone());
-    BOOST_CHECK_THROW(SolverT(problem.homotopy, problem.target, bertini::Gamma::Random()), bertini::InvalidArgument);
+    BOOST_REQUIRE(told_result.KnowsItsStart());
+    BOOST_CHECK_EQUAL(told_result.StartSystemDigest(), problem.start.ContentDigest().Hex());
+    BOOST_CHECK(told_result.MovedParameters().IsEmpty());   // two systems: the whole system moved, and no parameter
+    BOOST_CHECK_THROW(SolverT(problem.homotopy, problem.target, problem.start, bertini::Gamma::Random()), bertini::InvalidArgument);
 }
 
 
@@ -3937,6 +3948,194 @@ BOOST_AUTO_TEST_CASE(a_solve_at_fixed_precision_reports_no_adaptive_precision_bo
     bertini::SampCont<bertini::complex_dbl> start_points{bertini::Vec<bertini::complex_dbl>::Constant(1, 2.0)};
     auto const result = solver.Solve(start_points);
     BOOST_CHECK(!result.AdaptivePrecisionBoundsUsed().has_value());
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+
+// A HomotopySolver for a family's parameter homotopy: built once, and each solve gives the start
+// points, the values they solve and the values at the target.
+BOOST_AUTO_TEST_SUITE(a_parameter_homotopy_solver_serves_a_sweep, * boost::unit_test::label("ambient_threads"))
+
+using TrackerT = bertini::tracking::AMPTracker;
+using SolverT = bertini::algorithm::HomotopySolver<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::Cauchy, bertini::System>;
+using bertini::ParameterValues;
+using bertini::ExactNumber;
+
+// x^2 - s: its solutions are the two square roots of s.
+struct SquareRoots
+{
+    std::shared_ptr<bertini::node::Variable> x = bertini::node::Variable::Make("x");
+    std::shared_ptr<bertini::node::Variable> s = bertini::node::Variable::Make("s");
+    bertini::System family;
+
+    SquareRoots()
+    {
+        family.AddVariableGroup(bertini::VariableGroup{x});
+        family.AddParameter(s);
+        family.AddFunction(x*x - s);
+    }
+
+    ParameterValues At(long value) const { return ParameterValues{{s, ExactNumber(value)}}; }
+
+    static bertini::SampCont<bertini::complex_mp> Points(std::vector<int> const& values)
+    {
+        bertini::SampCont<bertini::complex_mp> points;
+        for (auto const value : values)
+            points.push_back(bertini::Vec<bertini::complex_mp>::Constant(1, bertini::complex_mp(value)));
+        return points;
+    }
+};
+
+// The real parts of the endpoints, in the user's coordinates, sorted.
+std::vector<double> SortedRealParts(SolverT::ResultT const& result)
+{
+    std::vector<double> parts;
+    for (auto const& endpoint : result.SolutionsUserCoords())
+        if (endpoint.size() > 0)
+            parts.push_back(static_cast<double>(real(endpoint(0))));
+    std::sort(parts.begin(), parts.end());
+    return parts;
+}
+
+bool SameNumber(ExactNumber const& u, ExactNumber const& v) { return u.AtPrecision(60) == v.AtPrecision(60); }
+
+
+BOOST_AUTO_TEST_CASE(one_solver_moves_the_same_start_points_to_each_target_of_a_sweep)
+{
+    SquareRoots roots;
+    SolverT solver(bertini::MakeParameterHomotopyAsGiven(roots.family, bertini::Gamma::None()));
+    for (long target : {9, 16, 25})
+    {
+        auto const result = solver.Solve(SquareRoots::Points({2, -2}), roots.At(4), roots.At(target));
+        auto const parts = SortedRealParts(result);
+        double const root = std::sqrt(static_cast<double>(target));
+        BOOST_REQUIRE_EQUAL(parts.size(), 2u);
+        BOOST_CHECK_SMALL(parts[0] + root, 1e-10);
+        BOOST_CHECK_SMALL(parts[1] - root, 1e-10);
+        BOOST_CHECK(SameNumber(result.Parameters().ValueOf(roots.s), ExactNumber(target)));
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE(a_result_says_its_values_what_moved_its_gamma_and_its_start_system)
+{
+    SquareRoots roots;
+    SolverT solver(bertini::MakeParameterHomotopyAsGiven(roots.family, bertini::Gamma::None()));
+    auto const result = solver.Solve(SquareRoots::Points({2, -2}), roots.At(4), roots.At(9));
+
+    BOOST_REQUIRE(result.KnowsItsStart());
+    BOOST_CHECK(SameNumber(result.StartParameters().ValueOf(roots.s), ExactNumber(4)));
+    BOOST_CHECK(SameNumber(result.Parameters().ValueOf(roots.s), ExactNumber(9)));
+    BOOST_REQUIRE_EQUAL(result.MovedParameters().symbols.size(), 1u);
+    BOOST_CHECK(result.MovedParameters().symbols[0] == roots.s);
+    BOOST_CHECK(result.GammaUsed().IsNone());
+    BOOST_CHECK_EQUAL(result.StartSystemDigest(), roots.family.Specialize(roots.At(4)).ContentDigest().Hex());
+    BOOST_CHECK_EQUAL(result.TargetSystem().ContentDigest().Hex(), roots.family.Specialize(roots.At(9)).ContentDigest().Hex());
+    BOOST_CHECK_EQUAL(result.Path(1).Start().index, 1u);
+    BOOST_CHECK(result.Path(1).Start().run_id.empty());   // points given bare
+}
+
+
+BOOST_AUTO_TEST_CASE(a_solve_from_an_earlier_result_starts_at_its_solutions_and_its_values)
+{
+    SquareRoots roots;
+    SolverT solver(bertini::MakeParameterHomotopyAsGiven(roots.family, bertini::Gamma::None()));
+    auto const at_nine = solver.Solve(SquareRoots::Points({2, -2}), roots.At(4), roots.At(9));
+    auto const at_sixteen = solver.Solve(at_nine, roots.At(16));
+
+    BOOST_CHECK(SameNumber(at_sixteen.StartParameters().ValueOf(roots.s), ExactNumber(9)));
+    auto const parts = SortedRealParts(at_sixteen);
+    BOOST_REQUIRE_EQUAL(parts.size(), 2u);
+    BOOST_CHECK_SMALL(parts[0] + 4.0, 1e-10);
+    BOOST_CHECK_SMALL(parts[1] - 4.0, 1e-10);
+    for (std::size_t path = 0; path < at_sixteen.NumPaths(); ++path)
+    {
+        auto const start = at_sixteen.Path(path).Start();
+        BOOST_CHECK_EQUAL(start.run_id, at_nine.RunId());
+        BOOST_CHECK_EQUAL(start.index, path);   // solution `path` of the earlier result
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE(a_random_gamma_is_drawn_for_each_solve_from_the_seed)
+{
+    SquareRoots roots;
+    SolverT solver(bertini::MakeParameterHomotopyAsGiven(roots.family, bertini::Gamma::Random()));
+
+    bertini::SetGlobalSeed(21);
+    auto const first = solver.Solve(SquareRoots::Points({2, -2}), roots.At(4), roots.At(9));
+    bertini::SetGlobalSeed(21);
+    auto const again = solver.Solve(SquareRoots::Points({2, -2}), roots.At(4), roots.At(9));
+    bertini::SetGlobalSeed(22);
+    auto const other_seed = solver.Solve(SquareRoots::Points({2, -2}), roots.At(4), roots.At(9));
+
+    BOOST_REQUIRE(first.GammaUsed().IsStated());
+    auto const gamma = first.GammaUsed().StatedValue().AtPrecision(30);
+    BOOST_CHECK_SMALL(static_cast<double>(abs(gamma)) - 1.0, 1e-25);
+    BOOST_CHECK(gamma == again.GammaUsed().StatedValue().AtPrecision(30));
+    BOOST_CHECK(gamma != other_seed.GammaUsed().StatedValue().AtPrecision(30));
+    auto const parts = SortedRealParts(first);
+    BOOST_REQUIRE_EQUAL(parts.size(), 2u);
+    BOOST_CHECK_SMALL(parts[1] - 3.0, 1e-10);
+}
+
+
+BOOST_AUTO_TEST_CASE(points_in_the_family_s_own_coordinates_are_brought_onto_a_projectivized_homotopy_s_patch)
+{
+    SquareRoots roots;
+    SolverT solver(bertini::MakeParameterHomotopyProjectivized(roots.family, bertini::Gamma::None()));
+    BOOST_CHECK_EQUAL(solver.Homotopy().NumVariables(), 2u);   // x and its homogenizing coordinate
+    auto const result = solver.Solve(SquareRoots::Points({2, -2}), roots.At(4), roots.At(9));
+    auto const parts = SortedRealParts(result);
+    BOOST_REQUIRE_EQUAL(parts.size(), 2u);
+    BOOST_CHECK_SMALL(parts[0] + 3.0, 1e-10);
+    BOOST_CHECK_SMALL(parts[1] - 3.0, 1e-10);
+}
+
+
+BOOST_AUTO_TEST_CASE(each_kind_of_solver_refuses_the_other_kind_of_solve)
+{
+    SquareRoots roots;
+    SolverT for_a_family(bertini::MakeParameterHomotopyAsGiven(roots.family, bertini::Gamma::None()));
+    BOOST_CHECK_THROW(for_a_family.Solve(SquareRoots::Points({2})), bertini::InvalidOperation);
+
+    one_homotopy_solver_serves_many_solves::SquareRootOfNineFromFour problem;
+    SolverT for_a_system(problem.homotopy, problem.target);
+    BOOST_CHECK_THROW(for_a_system.Solve(SquareRoots::Points({2}), roots.At(4), roots.At(9)), bertini::InvalidOperation);
+}
+
+
+BOOST_AUTO_TEST_CASE(a_zero_dim_solve_of_a_member_says_the_member_s_values_and_that_no_parameter_moved)
+{
+    SquareRoots roots;
+    using ZeroDimSolverT = bertini::algorithm::ZeroDimSolver<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::Cauchy, bertini::System>;
+    ZeroDimSolverT zd(roots.family.Specialize(roots.At(9)));
+    auto const result = zd.Solve();
+
+    BOOST_CHECK(SameNumber(result.Parameters().ValueOf(roots.s), ExactNumber(9)));
+    BOOST_REQUIRE(result.KnowsItsStart());
+    BOOST_CHECK_EQUAL(result.StartParameters().NumValues(), 0u);   // the start system it built has no parameters
+    BOOST_CHECK(result.MovedParameters().IsEmpty());
+    BOOST_CHECK_EQUAL(result.StartSystemDigest().size(), 64u);
+}
+
+
+BOOST_AUTO_TEST_CASE(a_parameter_homotopy_solve_is_the_same_on_one_thread_and_on_four)
+{
+    SquareRoots roots;
+    auto solve_on = [&](unsigned num_threads) {
+        SolverT solver(bertini::MakeParameterHomotopyAsGiven(roots.family, bertini::Gamma::Random()));
+        auto zdc = solver.Get<bertini::algorithm::ZeroDimConfig>();
+        zdc.num_threads = num_threads;
+        solver.Set(zdc);
+        bertini::SetGlobalSeed(31);
+        return solver.Solve(SquareRoots::Points({2, -2}), roots.At(4), roots.At(9));
+    };
+    auto const serial = solve_on(1);
+    auto const threaded = solve_on(4);
+    for (std::size_t path = 0; path < serial.NumPaths(); ++path)
+        BOOST_CHECK(serial.SolutionsInternalCoords()[path] == threaded.SolutionsInternalCoords()[path]);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

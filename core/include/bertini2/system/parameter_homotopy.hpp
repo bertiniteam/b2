@@ -111,6 +111,11 @@ public:
     /// \return The choice.
     Gamma const& ChosenGamma() const { return gamma_; }
 
+    /// \brief The family as the homotopy was built from it: projectivized (homogenized and
+    /// patched, with the homotopy's patch), or as given.  Its parameters have no values.
+    /// \return The system.
+    System const& PreparedFamily() const { return prepared_; }
+
     /// \brief Whether the homotopy is over projective coordinates that the family was not given in.
     /// \return Whether it was made by MakeParameterHomotopyProjectivized from an affine family.
     bool IsProjectivized() const { return is_projectivized_; }

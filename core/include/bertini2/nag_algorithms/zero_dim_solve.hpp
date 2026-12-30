@@ -46,6 +46,7 @@
 #include "bertini2/nag_algorithms/path_observers.hpp"
 #include "bertini2/system/start_base.hpp"   // start_system::StartSystem + StartSystemFactory / MakeStartFactory
 #include "bertini2/system/start/user.hpp"   // start_system::User: start points given as they are
+#include "bertini2/system/parameter_homotopy.hpp"
 #include "bertini2/parallel.hpp"
 #include "bertini2/records/output_directory.hpp"
 #include "bertini2/records/producer.hpp"
@@ -772,6 +773,49 @@ struct AnyZeroDimResult : public AnyResult
 };
 
 /**
+\brief The values a system's parameters have: each parameter symbol and each slice that has one.
+\param system The system.
+\return The values; empty for a system with no parameters.
+*/
+inline ParameterValues ValuesOfTheParametersOf(System const& system)
+{
+    ParameterValues values;
+    for (auto const& symbol : system.Parameters())
+        if (system.HasParameterValue(symbol))
+            values.Set(symbol, system.ParameterValue(symbol));
+    for (auto const& slice : system.Slices())
+        if (system.HasSliceValue(slice))
+            values.Set(slice, system.SliceValue(slice));
+    return values;
+}
+
+
+/// \brief Which point a path started at.
+struct StartReference
+{
+    std::size_t index;    ///< The point's index in the set it was taken from: for a set that was a result's solutions, the solution's index there.
+    std::string run_id;   ///< The id of the run that set came from; empty for points given bare.
+};
+
+
+/**
+\brief Where the paths of a solve start: the points, where each was taken from, and the values of
+the parameters they solve.
+
+Point `k` starts path `k`.  A solve from a result's solutions fills it from the result; a solve
+from points given bare has only the points and, for a parameter homotopy, their values.
+*/
+template<typename ComplexT>
+struct StartSet
+{
+    SampCont<ComplexT> points;         ///< The points, in the coordinates of the system they solve; a solver brings them onto its homotopy's patch.
+    std::vector<std::size_t> indices;  ///< Each point's index in the set it was taken from; empty for 0, 1, 2, and so on.
+    std::string run_id;                ///< The id of the run the set came from: a result's RunId(); empty for points given bare.
+    ParameterValues parameters;        ///< The values of the parameters the points solve; for a parameter homotopy, every parameter's.
+};
+
+
+/**
 \brief What one zero-dimensional solve computed: its paths, their endpoints, and what was found out
 about them afterwards.
 
@@ -1157,6 +1201,38 @@ public:
     }
 
     /**
+    \brief The values of the parameters these solutions go with: those of the system the paths
+    ended on, read off it.  Empty for a system with no parameters.
+    \return A value for each parameter symbol and each slice that has one.
+    */
+    ParameterValues Parameters() const { return ValuesOfTheParametersOf(target_system_); }
+
+    /**
+    \brief Whether this result can say what its homotopy started from: its start system, the
+    values of the parameters there, and what moved.  False only when the homotopy was a system
+    the caller built and nothing was told about its start.
+    */
+    bool KnowsItsStart() const { return knows_its_start_; }
+
+    /// \brief The values of the parameters at the start of the homotopy: a parameter homotopy's
+    /// start values; for any other homotopy, the start system's (none, for a start system the solver built).
+    /// \return The values.
+    /// \throws InvalidOperation if the result does not know its start; see KnowsItsStart().
+    ParameterValues const& StartParameters() const { RequireItsStart(); return start_parameters_; }
+
+    /// \brief What moved between the start and the target: the parameter symbols, and the rows of
+    /// each slice.  Empty for a homotopy between two systems, in which no parameter moves.
+    /// \return What moved.
+    /// \throws InvalidOperation if the result does not know its start; see KnowsItsStart().
+    bertini::MovingParameters const& MovedParameters() const { RequireItsStart(); return moved_parameters_; }
+
+    /// \brief The content digest of the homotopy's start system, as hex: the family at its start
+    /// values, for a parameter homotopy.
+    /// \return The digest.
+    /// \throws InvalidOperation if the result does not know its start; see KnowsItsStart().
+    std::string const& StartSystemDigest() const { RequireItsStart(); return start_system_digest_; }
+
+    /**
     \brief One path of this solve: its index, its result, and the observers that watched it.
 
     A view, not a copy: it reads the result it came from, and is good for as long as that
@@ -1174,6 +1250,17 @@ public:
 
         /// \brief The path's index: the position of its start point.
         std::size_t Index() const { return index_; }
+
+        /**
+        \brief Which point the path started at: its index in the set of start points it was
+        taken from (for a set that was a result's solutions, the solution's index there), and the
+        run that set came from (empty for points given bare).
+        */
+        StartReference Start() const
+        {
+            return StartReference{ result_->start_indices_.empty() ? index_ : result_->start_indices_[index_],
+                                   result_->start_run_id_ };
+        }
 
         /// \brief The result this is a view of.
         ZeroDimResult const& Result() const { return *result_; }
@@ -1450,9 +1537,44 @@ private:
     bool stopped_early_ = false;                                    ///< Whether the solve was stopped partway.
     std::optional<tracking::AdaptivePrecisionBounds> adaptive_precision_bounds_used_;  ///< The adaptive-precision bounds the paths were tracked with; empty at fixed precision.
     std::optional<Gamma> gamma_used_;                                ///< The gamma of the homotopy; empty only for a homotopy the caller built as a system, and then GammaUsed() refuses.
+    bool knows_its_start_ = false;                                   ///< Whether the solver knew the homotopy's start system.
+    ParameterValues start_parameters_;                               ///< The values of the parameters at the start.
+    bertini::MovingParameters moved_parameters_;                     ///< What moved between the start and the target.
+    std::string start_system_digest_;                                ///< The start system's content digest, as hex.
+    std::string start_run_id_;                                       ///< The run the start points came from; empty for points given bare.
+    std::vector<std::size_t> start_indices_;                         ///< Each path's start point's index in its set; empty when path k started at point k.
+
+    /// Refuse to say what the start was when the solver did not know it.
+    void RequireItsStart() const
+    {
+        if (!knows_its_start_)
+            throw InvalidOperation("the homotopy of this solve was a system you built, so the solve cannot say what it "
+                                   "started from: its start system, the values there, and what moved");
+    }
     unsigned long long num_never_started_ = 0;                      ///< Paths never begun, because the solve stopped.
 };
 
+
+
+/**
+\brief A result's distinct finite solutions as the start of another solve: their points in the user's
+coordinates, each solution's index, the result's run id, and the values of the parameters they go with.
+\param result The result.
+\return The start set.
+*/
+template<typename ComplexT>
+StartSet<ComplexT> StartSetOf(ZeroDimResult<ComplexT> const& result)
+{
+    StartSet<ComplexT> start;
+    auto const solutions = result.FiniteSolutions(/*user_coords=*/true, /*merge_multiplicities=*/true);
+    start.points.assign(solutions.begin(), solutions.end());
+    start.indices.resize(start.points.size());
+    for (std::size_t k = 0; k < start.indices.size(); ++k)
+        start.indices[k] = k;
+    start.run_id = result.RunId();
+    start.parameters = result.Parameters();
+    return start;
+}
 
 
 /**
@@ -1558,7 +1680,120 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             /// that built its homotopy says which.
             virtual std::optional<Gamma> GammaOfTheHomotopy() const { return gamma_of_the_homotopy_; }
 
-            std::optional<Gamma> gamma_of_the_homotopy_;   ///< The gamma the homotopy was built with, when the solver was told it.
+            std::optional<Gamma> gamma_of_the_homotopy_;   ///< The gamma the homotopy was built with, when the solver was told it, or the one this solve uses.
+
+            /// \brief What a solve's result is to say about where its paths started.
+            struct StartOfASolve
+            {
+                bool is_known = false;               ///< Whether the solver knows the homotopy's start system.
+                ParameterValues parameters;          ///< The start system's parameter values.
+                bertini::MovingParameters moved;     ///< What moved between the start and the target.
+                std::string system_digest;           ///< The start system's content digest, as hex.
+                std::string run_id;                  ///< The run the start points came from; empty for points given bare.
+                std::vector<std::size_t> indices;    ///< Each start point's index in its set; empty for 0, 1, 2, and so on.
+            };
+
+            StartOfASolve start_told_;            ///< What the solver knows of its homotopy's start apart from any solve: ZeroDimSolver's own start system, or a straight-line homotopy's, told at construction.
+            StartOfASolve start_of_this_solve_;   ///< What the solve in progress, or the last one, is to say about its start.
+            std::shared_ptr<ParameterHomotopy> parameter_homotopy_;   ///< The family's parameter homotopy this solver tracks along; null for a homotopy given as a system.
+
+            /// \brief Refuse a solve that gives values when the homotopy was given as a system.
+            /// \param what The call, for the message.
+            /// \return The parameter homotopy.
+            ParameterHomotopy& RequireAParameterHomotopy(std::string const& what)
+            {
+                if (!parameter_homotopy_)
+                    throw InvalidOperation(what + ": this solver tracks a homotopy given as a system, which has no "
+                                           "parameters to give values to.  Give the start alone: Solve(start)");
+                return *parameter_homotopy_;
+            }
+
+            /// \brief Refuse a solve that gives no values when the homotopy is a family's parameter homotopy.
+            /// \param what The call, for the message.
+            void RequireAHomotopyGivenAsASystem(std::string const& what) const
+            {
+                if (parameter_homotopy_)
+                    throw InvalidOperation(what + ": this solver tracks a family's parameter homotopy, so each solve "
+                                           "says the values at its start and its target: Solve(start, target)");
+            }
+
+            /// \brief Refuse a start set whose indices are not one for each point.
+            /// \param start The start set.
+            template<typename C>
+            static void RequireAnIndexForEachPoint(StartSet<C> const& start)
+            {
+                if (!start.indices.empty() && start.indices.size() != start.points.size())
+                    throw InvalidArgument("a start set gives each point an index in the set it came from, or none at all; "
+                                          "this one has " + std::to_string(start.points.size()) + " points and "
+                                          + std::to_string(start.indices.size()) + " indices");
+            }
+
+            /**
+            \brief The points, on the homotopy's patch.  A point with fewer coordinates than the homotopy
+            has variables is taken to be in the target's own coordinates and brought onto the patch
+            with the target's HomogenizePoint; any other is taken as it is, and the tracker checks it.
+            \param points The points.
+            \return The points to track from.
+            */
+            template<typename C>
+            SampCont<C> OnTheHomotopysPatch(SampCont<C> const& points) const
+            {
+                auto const num_variables = static_cast<Eigen::Index>(Homotopy().NumVariables());
+                bool const target_is_over_the_homotopys_coordinates =
+                    static_cast<Eigen::Index>(TargetSystem().NumVariables()) == num_variables;
+                SampCont<C> on_the_patch;
+                for (auto const& point : points)
+                    on_the_patch.push_back(point.size() < num_variables && target_is_over_the_homotopys_coordinates
+                                           ? TargetSystem().template HomogenizePoint<C>(point) : point);
+                return on_the_patch;
+            }
+
+            /// \brief Puts this thread's draw stream back as it was, when it goes out of scope.
+            struct KeepsTheThreadStream
+            {
+                records::DrawStream stream_at_entry_ = records::ThreadDrawStream();  ///< The stream as it was.
+                /// \brief Put the stream back.
+                ~KeepsTheThreadStream() { records::ThreadDrawStream() = stream_at_entry_; }
+            };
+
+            /// The key of the stream a random gamma is drawn from.  Paths use the keys below twice
+            /// the number of paths, and the bounds estimate the largest key, so nothing else draws here.
+            static constexpr uint64_t stream_key_of_the_gamma_ = std::numeric_limits<uint64_t>::max() - 1;
+
+            /**
+            \brief The gamma of this solve, put in place on the parameter homotopy: the one it was
+            built with, or, for `Gamma::Random()`, a number of modulus one drawn now.
+
+            The draw is from a stream keyed by the seed alone, and the thread's stream is put back,
+            so a seeded solve repeats its gamma, on any number of threads and processes.
+
+            \param homotopy The parameter homotopy.
+            \return The gamma, as a result reports it.
+            */
+            static Gamma GammaForThisSolve(ParameterHomotopy& homotopy)
+            {
+                if (!homotopy.ChosenGamma().IsRandom())
+                    return homotopy.ChosenGamma();
+                ExactNumber drawn;
+                {
+                    KeepsTheThreadStream const keeps_the_stream;
+                    ReseedThisThread(stream_key_of_the_gamma_);
+                    drawn = ExactNumber(bertini::multiprecision::RandomUnit(MaxPrecisionAllowed()));
+                }
+                homotopy.SetGamma(drawn);
+                return Gamma::Value(drawn);
+            }
+
+            /**
+            \brief A solver for a family's parameter homotopy, shared with nobody: this solver's copy.
+            \param homotopy The copy.
+            */
+            explicit HomotopySolver(std::shared_ptr<ParameterHomotopy> homotopy)
+             : HomotopySolver(std::shared_ptr<const SystemType>(homotopy, &homotopy->AsSystem()),
+                              std::make_shared<const SystemType>(homotopy->PreparedFamily()))
+            {
+                parameter_homotopy_ = std::move(homotopy);
+            }
 
             // Hook: install rank 0's authoritative systems on every rank before a distributed solve.
             // A user-supplied homotopy (plain HomotopySolver) is the user's responsibility across
@@ -1618,22 +1853,41 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             {}
 
             /**
-            \brief A solver for a homotopy that MakeStraightLineHomotopy built with \p gamma, so that its
-            results can say which gamma it was.  Otherwise as HomotopySolver(homotopy, target).
+            \brief A solver for a homotopy that MakeStraightLineHomotopy built from \p start to \p target
+            with \p gamma, so that its results can say what it started from and which gamma it had.
+            Otherwise as HomotopySolver(homotopy, target).
 
             \param homotopy The homotopy, as MakeStraightLineHomotopy returned it.
             \param target The system the solutions satisfy at the target time.
+            \param start The system it was built from at the start time.
             \param gamma The gamma it was built with: `Gamma::None()`, or the number, also when it was drawn.
             \throws InvalidArgument if \p gamma is `Gamma::Random()`: the number drawn is what a result reports.
             */
-            HomotopySolver(SystemType const& homotopy, SystemType const& target, Gamma const& gamma)
+            HomotopySolver(SystemType const& homotopy, SystemType const& target, SystemType const& start, Gamma const& gamma)
              : HomotopySolver(homotopy, target)
             {
                 if (gamma.IsRandom())
                     throw InvalidArgument("give the gamma a straight-line homotopy was built with as the number that was "
                                           "drawn, not as Gamma::Random()");
                 gamma_of_the_homotopy_ = gamma;
+                start_told_.is_known = true;
+                start_told_.parameters = ValuesOfTheParametersOf(start);
+                start_told_.system_digest = start.ContentDigest().Hex();
             }
+
+            /**
+            \brief A solver for a family's parameter homotopy, which then serves any number of solves.
+
+            The solver keeps its own copy, which shares the compiled program.  Each solve gives the
+            start points, the values of the parameters there, and the values at the target:
+            Solve(start, target).
+
+            \param homotopy The homotopy, as MakeParameterHomotopyProjectivized or
+            MakeParameterHomotopyAsGiven made it; any start and target it has are replaced by each solve's.
+            */
+            explicit HomotopySolver(ParameterHomotopy const& homotopy)
+             : HomotopySolver(std::make_shared<ParameterHomotopy>(homotopy))
+            {}
 
 
             /**
@@ -1702,6 +1956,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             ZeroDimResult<BaseComplexT> RunParallel(parallel::ProcessGroup& group, StartSystemBaseT const& start)
             {
+                RequireAHomotopyGivenAsASystem("RunParallel(group, start)");
+                start_of_this_solve_ = start_told_;
                 StartsFromForOneSolve const starting{*this, start};
                 return SolveOnGroupFromTheStartSystem(group);
             }
@@ -2221,8 +2477,92 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             ZeroDimResult<BaseComplexT> Solve(StartSystemBaseT const& start)
             {
+                RequireAHomotopyGivenAsASystem("Solve(start)");
+                start_of_this_solve_ = start_told_;
                 StartsFromForOneSolve const starting{*this, start};
                 return SolveFromTheStartSystem();
+            }
+
+            /**
+            \brief Track a path from each point of \p start to the target, and classify the endpoints.
+
+            \param start The points, where each came from, and no parameter values: this solver's
+            homotopy was given as a system.  A point in the target's own coordinates is brought
+            onto the homotopy's patch.
+            \return What the solve computed; see Solve(start system).
+            */
+            template<typename C>
+            ZeroDimResult<BaseComplexT> Solve(StartSet<C> const& start)
+            {
+                RequireAHomotopyGivenAsASystem("Solve(start)");
+                RequireAnIndexForEachPoint(start);
+                if (start.parameters.NumValues() != 0)
+                    throw InvalidArgument("Solve(start): this solver tracks a homotopy given as a system, which has no "
+                                          "parameters; the start set gives values for some");
+                start_of_this_solve_ = start_told_;
+                start_of_this_solve_.run_id = start.run_id;
+                start_of_this_solve_.indices = start.indices;
+                start_system::User const from_the_points(TargetSystem(), OnTheHomotopysPatch(start.points));
+                StartsFromForOneSolve const starting{*this, from_the_points};
+                return SolveFromTheStartSystem();
+            }
+
+            /**
+            \brief A solve of a family's parameter homotopy: from the points of \p start, which solve the
+            family at `start.parameters`, to the family at \p target.
+
+            The start gives every parameter a value; the target names what moves, and what it does
+            not name is held (ParameterHomotopy::SetStartAndTarget).  A random gamma is drawn for
+            the solve from the seed.  The points are in the family's own coordinates, and are
+            brought onto the homotopy's patch.
+
+            \param start The points, where each came from, and the values they solve.
+            \param target The values at the end of the paths.
+            \return What the solve computed; its result says the values, what moved, the gamma and
+            where each path started.
+            \throws InvalidOperation if this solver's homotopy was given as a system.
+            */
+            template<typename C>
+            ZeroDimResult<BaseComplexT> Solve(StartSet<C> const& start, ParameterValues const& target)
+            {
+                auto& homotopy = RequireAParameterHomotopy("Solve(start, target)");
+                RequireAnIndexForEachPoint(start);
+                homotopy.SetStartAndTarget(start.parameters, target);
+                gamma_of_the_homotopy_ = GammaForThisSolve(homotopy);
+                target_system_ = std::make_shared<const SystemType>(homotopy.TargetSystem());
+                start_of_this_solve_ = StartOfASolve{ true, homotopy.StartParameters(), homotopy.MovingParameters(),
+                                                      homotopy.StartSystem().ContentDigest().Hex(),
+                                                      start.run_id, start.indices };
+                start_system::User const from_the_points(TargetSystem(), OnTheHomotopysPatch(start.points));
+                StartsFromForOneSolve const starting{*this, from_the_points};
+                return SolveFromTheStartSystem();
+            }
+
+            /**
+            \brief A solve of a family's parameter homotopy from points given bare.
+            \param start_points The points, in the family's own coordinates.
+            \param start The values of every parameter, which the points solve.
+            \param target The values at the end of the paths.
+            \return What the solve computed; see Solve(start set, target).
+            */
+            template<typename C>
+            ZeroDimResult<BaseComplexT> Solve(SampCont<C> const& start_points, ParameterValues const& start,
+                                              ParameterValues const& target)
+            {
+                return Solve(StartSet<C>{start_points, {}, {}, start}, target);
+            }
+
+            /**
+            \brief A solve of a family's parameter homotopy from the solutions of an earlier solve: its
+            distinct finite solutions, at the values it was solved for.
+            \param start The earlier result.
+            \param target The values at the end of the paths.
+            \return What the solve computed; each path's Start() names a solution of \p start.
+            */
+            template<typename C>
+            ZeroDimResult<BaseComplexT> Solve(ZeroDimResult<C> const& start, ParameterValues const& target)
+            {
+                return Solve(StartSetOf(start), target);
             }
 
             /**
@@ -2231,9 +2571,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \param start_points The start points, in the homotopy's coordinates: point `i` starts path `i`.
             \return What the solve computed; see Solve(start).
             */
-            ZeroDimResult<BaseComplexT> Solve(SampCont<BaseComplexT> const& start_points)
+            template<typename C>
+            ZeroDimResult<BaseComplexT> Solve(SampCont<C> const& start_points)
             {
-                return Solve(start_system::User(TargetSystem(), start_points));
+                return Solve(StartSet<C>{start_points, {}, {}, {}});
             }
 
         protected:
@@ -2572,6 +2913,12 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 result_.path_observers_.assign(num_as_size_t, {});
 
                 result_.gamma_used_ = GammaOfTheHomotopy();
+                result_.knows_its_start_ = start_of_this_solve_.is_known;
+                result_.start_parameters_ = start_of_this_solve_.parameters;
+                result_.moved_parameters_ = start_of_this_solve_.moved;
+                result_.start_system_digest_ = start_of_this_solve_.system_digest;
+                result_.start_run_id_ = start_of_this_solve_.run_id;
+                result_.start_indices_ = start_of_this_solve_.indices;
                 WorkOutAutoBoundsForThisSolve();
 
                 SetMidpathRetrackTol(this->template Get<Tolerances>().newton_before_endgame);
@@ -2611,11 +2958,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             {
                 if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
                 {
-                    struct PutsTheThreadStreamBack
-                    {
-                        records::DrawStream stream_at_entry_ = records::ThreadDrawStream();
-                        ~PutsTheThreadStreamBack() { records::ThreadDrawStream() = stream_at_entry_; }
-                    } const puts_the_stream_back;
+                    KeepsTheThreadStream const keeps_the_stream;
 
                     ReseedThisThread(stream_key_of_the_bounds_estimate_);
                     GetTracker().WorkOutAutoBounds();
@@ -5013,6 +5356,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                EngineT(OwnedT::SharedHomotopy(), OwnedT::SharedTarget())
             {
                 this->StartFrom(OwnedT::BuiltStart());
+                this->start_told_.is_known = true;   // the start system it built has no parameters, and none move
+                this->start_told_.system_digest = OwnedT::BuiltStart().ContentDigest().Hex();
+                this->start_of_this_solve_ = this->start_told_;
             }
 
             /**
