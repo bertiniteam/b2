@@ -105,6 +105,7 @@ void ExportTrackingEvents()
     class_<PredictorMatrixSolveFailure<EmitterT>,          bases<MatrixSolveFailure<EmitterT>>, boost::noncopyable>("PredictorMatrixSolveFailure",          no_init);
     class_<FirstStepPredictorMatrixSolveFailure<EmitterT>, bases<MatrixSolveFailure<EmitterT>>, boost::noncopyable>("FirstStepPredictorMatrixSolveFailure", no_init);
     class_<CorrectorMatrixSolveFailure<EmitterT>,          bases<MatrixSolveFailure<EmitterT>>, boost::noncopyable>("CorrectorMatrixSolveFailure",          no_init);
+    class_<CorrectorFailedToConverge<EmitterT>,            bases<TEv>, boost::noncopyable>("CorrectorFailedToConverge", no_init);
 
     class_<AnySuccessfulPredict<EmitterT>, bases<TEv>, boost::noncopyable>("SuccessfulPredict", no_init);
     class_<AnySuccessfulCorrect<EmitterT>, bases<TEv>, boost::noncopyable>("SuccessfulCorrect", no_init);

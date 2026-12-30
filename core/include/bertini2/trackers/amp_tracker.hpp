@@ -893,7 +893,11 @@ namespace bertini{
 
                 if (corrector_code==SuccessCode::MatrixSolveFailure || corrector_code==SuccessCode::FailedToConverge)
                 {
-                    NotifyObservers(CorrectorMatrixSolveFailure<EmitterType>(*this));
+                    // handled alike, but the event says which failure it was (b2#647)
+                    if (corrector_code==SuccessCode::MatrixSolveFailure)
+                        NotifyObservers(CorrectorMatrixSolveFailure<EmitterType>(*this));
+                    else
+                        NotifyObservers(CorrectorFailedToConverge<EmitterType>(*this));
                     NewtonConvergenceError();
                     return corrector_code;
                 }
