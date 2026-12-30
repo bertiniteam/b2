@@ -134,6 +134,12 @@ build/doctest` from `python/docs/` (the output goes under `python/docs/build/`, 
 gitignored).  Behavior changes that alter tutorial output (path counts, verdicts, printed
 tables) will fail there -- update the prose *and* the doctest expectations together.
 
+**Before pushing any docstring change, run `PYTHON=<env python> tools/build_docs_check.sh`**: CI's
+docs job, the doctests and `sphinx-build -b html -W`.  The doc lints never render a docstring, so
+only this catches reStructuredText in one, and binding docstrings (`python_bindings/src/*_export.cpp`)
+are rendered too, after the bindings are rebuilt and installed.  `|x|` in a docstring is a
+substitution reference: write a formula with bars as a literal, ``` ``max_i |p_i|`` ```.
+
 Committed tutorial figures ship as **both** `.png` and `.svg` and are regenerated ONLY
 through `tools/refresh_doc_artifacts.py`.  Mind the flags: the default (no flags) runs the
 **timing benchmark tables**, not plots -- to redraw one figure use

@@ -141,7 +141,7 @@ def _common_point_type(p, q):
 
 
 def norm_inf(p):
-    """The infinity norm of a point, max_i |p_i|, as a float (#670).
+    """The infinity norm of a point, ``max_i |p_i|``, as a float (#670).
 
     One core call: a multiprecision point's entries are measured from their parts rounded to doubles,
     so nothing is allocated per entry, and the result is accurate to a double.

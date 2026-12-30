@@ -185,6 +185,30 @@ def test_an_events_data_can_be_read(mptype, endgame):
         assert not any(path.observers.endgame.recomputed for path in result.paths)   # only an adaptive endgame does
 
 
+@pytest.mark.parametrize('mptype', ['double', 'adaptive'])
+def test_a_corrector_that_does_not_converge_says_so(mptype):
+    """Newton's running out of iterations in the corrector is CorrectorFailedToConverge, and a
+    matrix-solve failure only a Jacobian that could not be factored (#647).  On this path of
+    x^2 + 1 the Jacobian is fine, and the corrector's failures were all announced as
+    CorrectorMatrixSolveFailure."""
+    x = pb.Variable('x')
+    system = pb.System()
+    system.add_variable_group(pb.VariableGroup([x]))
+    system.add_function(x * x + 1)
+
+    pb.random.set_random_seed(125425)
+    solver = ZeroDimSolver(system, mptype=mptype, num_threads=1)
+    solver.observe_paths(pb.EventLog, name='log')
+    solver.solve(show_progress=False)
+
+    logs = [path.observers.log for path in solver.paths]
+    assert sum(log.count('CorrectorFailedToConverge') for log in logs) > 0
+    assert sum(log.count('CorrectorMatrixSolveFailure') for log in logs) == 0
+    assert issubclass(solver.event_types.tracker.CorrectorFailedToConverge, solver.event_types.tracker.TrackingEvent)
+    assert not issubclass(solver.event_types.tracker.CorrectorFailedToConverge,
+                          solver.event_types.tracker.MatrixSolveFailure)
+
+
 def test_event_types_of_the_tracker_and_the_endgame_are_apart():
     pb.random.set_random_seed(7)
     solver = ZeroDimSolver(_cyclic(3), mptype='adaptive', endgame='cauchy')

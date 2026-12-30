@@ -24,6 +24,7 @@
 #include <memory>
 
 #include "bertini2/trackers/amp_tracker.hpp"
+#include "bertini2/trackers/fixed_precision_tracker.hpp"
 #include "bertini2/trackers/observers.hpp"
 
 extern double threshold_clearance_d;
@@ -411,6 +412,87 @@ BOOST_AUTO_TEST_CASE(owning_observer_outlives_caller_reference)
     // detaching releases the tracker's ownership -> the observer is destroyed
     tracker.RemoveObserver(*weak.lock());
     BOOST_CHECK(weak.expired());
+}
+
+
+// Counts the corrector's two kinds of failure.
+template<typename TrackerT>
+struct CorrectorFailureCounter : public bertini::Observer<TrackerT>
+{
+    using Emitter = typename bertini::tracking::TrackerTraits<TrackerT>::EventEmitterType;
+
+    unsigned matrix_solve_failures = 0;   ///< CorrectorMatrixSolveFailure events heard.
+    unsigned failures_to_converge = 0;    ///< CorrectorFailedToConverge events heard.
+
+    bertini::ObserveResult Observe(bertini::AnyEvent const& e) override
+    {
+        if (dynamic_cast<const bertini::tracking::CorrectorMatrixSolveFailure<Emitter>*>(&e))
+            ++matrix_solve_failures;
+        else if (dynamic_cast<const bertini::tracking::CorrectorFailedToConverge<Emitter>*>(&e))
+            ++failures_to_converge;
+        return bertini::ObserveResult::KeepObserving;
+    }
+};
+
+// Tracks y^2 = t + 1 from t = 1 to 0 with one Newton iteration a step and steps of up to 1/2, so
+// that Newton fails to converge on the large steps, and returns what the corrector announced.  The
+// Jacobian, 2y, is never singular on the path (y goes from sqrt(2) to 1), so no failure is a
+// failure to solve a linear system.
+template<typename TrackerT, typename ComplexT>
+CorrectorFailureCounter<TrackerT> CorrectorFailuresOnLargeSteps()
+{
+    using namespace bertini::tracking;
+
+    Var y = Variable::Make("y");
+    Var t = Variable::Make("t");
+    System sys;
+    sys.AddFunction(y*y - t - 1);
+    sys.AddPathVariable(t);
+    sys.AddVariableGroup(VariableGroup{y});
+
+    TrackerT tracker(sys);
+    SteppingConfig stepping;
+    stepping.initial_step_size = bertini::mpq_rational(1, 2);
+    stepping.max_step_size = bertini::mpq_rational(1, 2);
+    NewtonConfig newton;
+    newton.min_num_newton_iterations = 1;
+    newton.max_num_newton_iterations = 1;
+    tracker.Setup(Predictor::Euler, 1e-8, 1e5, stepping, newton);
+    if constexpr (TrackerTraits<TrackerT>::IsAdaptivePrec)
+        tracker.PrecisionSetup(AMPConfigFrom(sys));
+
+    CorrectorFailureCounter<TrackerT> counter;
+    tracker.AddObserver(counter);
+    Vec<ComplexT> start(1), end_point;
+    using std::sqrt;
+    start << sqrt(ComplexT(2));
+    auto const code = tracker.TrackPath(end_point, ComplexT(1), ComplexT(0), start);
+    tracker.RemoveObserver(counter);
+    BOOST_CHECK(code == bertini::SuccessCode::Success);
+    return counter;
+}
+
+/**
+Newton's running out of iterations in the corrector is announced as CorrectorFailedToConverge, and
+CorrectorMatrixSolveFailure only when a Jacobian could not be factored (b2#647).  Every corrector
+failure used to be announced as a matrix-solve failure, which sent a reader of the events looking
+for a singular Jacobian on a path whose Jacobian was fine.
+*/
+BOOST_AUTO_TEST_CASE(a_corrector_that_does_not_converge_says_so)
+{
+    DefaultPrecision(30);
+    using namespace bertini::tracking;
+
+    auto const in_double = CorrectorFailuresOnLargeSteps<DoublePrecisionTracker, complex_dbl>();
+    auto const in_multiple = CorrectorFailuresOnLargeSteps<MultiplePrecisionTracker, mpfr>();
+    auto const adaptive = CorrectorFailuresOnLargeSteps<AMPTracker, mpfr>();
+    for (auto const& counts : {std::make_pair(in_double.failures_to_converge, in_double.matrix_solve_failures),
+                               std::make_pair(in_multiple.failures_to_converge, in_multiple.matrix_solve_failures),
+                               std::make_pair(adaptive.failures_to_converge, adaptive.matrix_solve_failures)})
+    {
+        BOOST_CHECK_GT(counts.first, 0u);
+        BOOST_CHECK_EQUAL(counts.second, 0u);
+    }
 }
 
 
