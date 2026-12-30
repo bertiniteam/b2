@@ -214,7 +214,11 @@ namespace bertini{
                 }
                 else if (corrector_code!=SuccessCode::Success)
                 {
-                    this->NotifyObservers(CorrectorMatrixSolveFailure<EmitterType >(*this));
+                    // the event says which failure it was (b2#647)
+                    if (corrector_code == SuccessCode::MatrixSolveFailure)
+                        this->NotifyObservers(CorrectorMatrixSolveFailure<EmitterType >(*this));
+                    else if (corrector_code == SuccessCode::FailedToConverge)
+                        this->NotifyObservers(CorrectorFailedToConverge<EmitterType >(*this));
 
                     this->next_stepsize_ = RealT(Get<Stepping>().step_size_fail_factor)*this->current_stepsize_;
                     UpdateStepsize();

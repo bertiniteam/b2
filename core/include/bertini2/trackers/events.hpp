@@ -262,9 +262,21 @@ namespace bertini {
     ADD_BERTINI_EVENT_TYPE(FirstStepPredictorMatrixSolveFailure,MatrixSolveFailure);
 
     /**
-    \brief Linear algebra declared a failure, during correction
+    \brief Linear algebra declared a failure, during correction: a Jacobian could not be factored.
+
+    Only that.  Newton's running out of iterations is CorrectorFailedToConverge.
     */
     ADD_BERTINI_EVENT_TYPE(CorrectorMatrixSolveFailure,MatrixSolveFailure);
+
+    /**
+    \brief Newton's method took its most iterations (max_num_newton_iterations) in correction
+    without coming within the tracking tolerance.
+
+    Every Jacobian along the way was factored.  This is what a step too large for the path usually
+    ends in, and the tracker shortens the step.  It is not a MatrixSolveFailure: that is
+    CorrectorMatrixSolveFailure (b2#647: both used to be announced as a matrix-solve failure).
+    */
+    ADD_BERTINI_EVENT_TYPE(CorrectorFailedToConverge,TrackingEvent);
     ////////////
     //
     //  Stepsize events

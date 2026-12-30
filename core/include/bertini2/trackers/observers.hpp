@@ -681,9 +681,11 @@ namespace bertini {
 
 
                 else if (auto p = dynamic_cast<const CorrectorMatrixSolveFailure<EmitterT>*>(&e))
-                    BOOST_LOG_TRIVIAL(severity_level::trace) << "corrector, matrix solve failure or failure to converge";
+                    BOOST_LOG_TRIVIAL(severity_level::trace) << "corrector, matrix solve failure";
+                else if (auto p = dynamic_cast<const CorrectorFailedToConverge<EmitterT>*>(&e))
+                    BOOST_LOG_TRIVIAL(severity_level::trace) << "corrector, failure to converge";
                 else if (auto p = dynamic_cast<const PredictorMatrixSolveFailure<EmitterT>*>(&e))
-                    BOOST_LOG_TRIVIAL(severity_level::trace) << "predictor, matrix solve failure or failure to converge";
+                    BOOST_LOG_TRIVIAL(severity_level::trace) << "predictor, matrix solve failure";
                 else if (auto p = dynamic_cast<const FirstStepPredictorMatrixSolveFailure<EmitterT>*>(&e))
                     BOOST_LOG_TRIVIAL(severity_level::trace) << "Predictor, matrix solve failure in initial solve of prediction";
 
