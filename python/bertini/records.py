@@ -293,18 +293,6 @@ class Solution(Point):
 
     Attributes
     ----------
-    index : int or None
-        The solution's place in ``result.solutions``, in every view of them too.
-    paths : Paths or None
-        The paths that ended at this solution, the representative first and then the others in path
-        order.  There are as many as the solution's multiplicity.
-    multiplicity : int or None
-        How many paths ended at this solution.
-    is_real : bool or None
-        Whether the solution is real, to the solve's tolerance.
-    is_singular : bool or None
-        Whether the solution is singular: a multiple root, or one whose Jacobian is too badly
-        conditioned to be trusted as simple.
     provenance : dict or None
         ``{'run': ..., 'index': ...}``: the recorded run, and the index of the representative path.
     annotations : dict
@@ -332,10 +320,9 @@ class Solution(Point):
 
     @property
     def paths(self):
-        """The paths that ended at this solution, the representative first: a :class:`~bertini.nag_algorithm.Paths` view.
-
-        ``None`` if the solution is not an entry of a result.
-        """
+        """The paths that ended at this solution, the representative first: a
+        :class:`~bertini.nag_algorithm.Paths` view. ``None`` if the solution is not an entry of a
+        result."""
         if self._index is None or self._result is None:
             return None
         from .nag_algorithm._path_observers import Paths
@@ -355,13 +342,15 @@ class Solution(Point):
 
     @property
     def is_real(self):
-        """Whether the solution is real, to the solve's tolerance; ``None`` if it is not an entry of a result."""
+        """Whether the solution is real, to the solve's tolerance; ``None`` if it is not an entry of a
+        result."""
         metadata = self._representative_metadata()
         return None if metadata is None else bool(metadata.is_real)
 
     @property
     def is_singular(self):
-        """Whether the solution is singular; ``None`` if it is not an entry of a result."""
+        """Whether the solution is singular: a multiple root, or one whose Jacobian is too badly
+        conditioned to be trusted as simple."""
         metadata = self._representative_metadata()
         return None if metadata is None else bool(metadata.is_singular)
 
@@ -596,39 +585,6 @@ class ZeroDimResult:
         What the solver computed, as the native layer gives it.
     directory : str, optional
         The records directory the solve recorded in; kept only if the solve recorded.
-
-    Attributes
-    ----------
-    solutions : Solutions
-        The distinct finite solutions.
-    paths : Paths
-        Every path of the solve, by index.
-    num_paths : int
-        How many paths the solve had: one for each start point.
-    num_paths_recalled : int
-        How many paths were recalled from the records instead of tracked.
-    num_paths_never_started : int
-        How many paths were never begun, because the solve was stopped first.
-    was_stopped_early : bool
-        Whether the solve was stopped before every path had finished, by
-        :func:`bertini.request_stop`, Ctrl-C or a wall-clock limit.  If so, the paths it had not
-        finished are among ``result.paths.failed``.
-    run_id : str
-        The recorded run's id, empty when the solve did not record.  A point is referred to in the
-        records as ``{'run': run_id, 'index': path_index}``.
-    directory : str or None
-        The records directory the run is in; ``None`` when the solve did not record.
-    report : SolveReport
-        How every path ended, counted, and whether any path was lost: ``print(result.report)``.
-    midpath_check : MidpathCheckReport
-        The report of the check for paths that crossed, made at the endgame boundary.
-    target_system : System
-        The system the paths ended on: the homogenized, patched copy of the system solved, which
-        the internal coordinates of an endpoint are coordinates of.
-    default_point_match_tolerance : float
-        The tolerance :meth:`metadata_for` uses when it is given none.
-    same_point_tolerance : float
-        The tolerance within which the solve took two endpoints to be the same solution.
     """
 
     def __init__(self, bound_result, directory=None):
@@ -646,7 +602,8 @@ class ZeroDimResult:
 
     @property
     def paths(self):
-        """Every path of the solve: :class:`~bertini.nag_algorithm.Paths`, entry ``i`` having ``.index == i``."""
+        """Every path of the solve: :class:`~bertini.nag_algorithm.Paths`, entry ``i`` having ``.index ==
+        i``."""
         if self._paths is None:
             from .nag_algorithm._path_observers import Paths
             self._paths = Paths(self._result)
@@ -678,12 +635,15 @@ class ZeroDimResult:
 
     @property
     def was_stopped_early(self):
-        """Whether the solve was stopped before every path had finished."""
+        """Whether the solve was stopped before every path had finished, by :func:`bertini.request_stop`,
+        Ctrl-C or a wall-clock limit.  If so, the paths it had not finished are among
+        ``result.paths.failed``."""
         return bool(self._result.was_stopped_early())
 
     @property
     def run_id(self):
-        """The recorded run's id; empty when the solve did not record."""
+        """The recorded run's id, empty when the solve did not record.  A point is referred to in the
+        records as ``{'run': run_id, 'index': path_index}``."""
         return self._result.run_id()
 
     @property
@@ -693,7 +653,7 @@ class ZeroDimResult:
 
     @property
     def report(self):
-        """How every path ended, counted, and whether any path was lost: a ``SolveReport``."""
+        """How every path ended, counted, and whether any path was lost: ``print(result.report)``."""
         return self._result.report()
 
     @property
@@ -703,7 +663,8 @@ class ZeroDimResult:
 
     @property
     def target_system(self):
-        """The system the paths ended on: the homogenized, patched copy of the system solved."""
+        """The system the paths ended on: the homogenized, patched copy of the system solved, which the
+        internal coordinates of an endpoint are coordinates of."""
         return self._result.target_system()
 
     @property

@@ -8,6 +8,7 @@ Formulating and solving systems
 
    all_solutions/index
    zerodim_solver/index
+   reading_a_result/index
    real_points/index
    critical_points/index
 

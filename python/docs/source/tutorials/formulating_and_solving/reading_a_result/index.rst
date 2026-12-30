@@ -1,0 +1,188 @@
+🔎 Reading the result of a solve
+*********************************************
+
+.. testsetup:: *
+
+   import bertini
+
+A solve returns a result, and everything the solve found is read from it.  A result holds two collections:
+
+* ``result.solutions``, the distinct finite solutions of the system;
+* ``result.paths``, every path the solve tracked, one from each start point.
+
+Both are indexed with square brackets, iterated, and have a length.  This page reads one result from end to end.
+
+A system with something in every part
+=====================================
+
+The system :math:`(x-1)^2 (x+2) = 0`, :math:`xy = 1` has two solutions: :math:`(-2, -\tfrac12)`, and :math:`(1, 1)`, which is a double root.  Its total degree is :math:`3 \times 2 = 6`, so the solve tracks six paths, and the ones that do not end at a solution end at infinity.
+
+.. testcode::
+
+    import numpy as np
+    import bertini
+
+    bertini.random.set_random_seed(7)
+    x, y = bertini.variables(['x', 'y'])
+    system = bertini.System()
+    system.add_variable_group([x, y])
+    system.add_functions([(x - 1)**2 * (x + 2), x*y - 1])
+
+    solver = bertini.ZeroDimSolver(system, mptype='double')
+    result = solver.solve(show_progress=False)
+    print(result)
+
+.. testoutput::
+
+    ZeroDimResult(2 solutions)
+
+The result belongs to this solve alone.  The solver can be dropped or used again, and the result stays as it is.
+
+The solutions
+=============
+
+``result.solutions`` is the distinct finite solutions.  Each is a point, with some facts about it:
+
+.. testcode::
+
+    print(result.solutions)
+    for solution in result.solutions:
+        print(solution.index, np.round(np.asarray(solution).real, 6),
+              'multiplicity', solution.multiplicity,
+              'real' if solution.is_real else 'not real')
+
+.. testoutput::
+
+    <2 solutions>
+    0 [-2.  -0.5] multiplicity 1 real
+    1 [1. 1.] multiplicity 2 real
+
+A solution's ``index`` is its place in ``result.solutions``.  Indexing the result, taking its length and iterating over it are shorthand for doing the same to ``result.solutions``, so ``result[0]`` is ``result.solutions[0]`` and ``len(result)`` is 2.
+
+.. testcode::
+
+    assert len(result) == len(result.solutions) == 2
+    assert np.array_equal(result[0], result.solutions[0])
+
+The paths
+=========
+
+``result.paths`` is every path, and a path says how it ended:
+
+.. testcode::
+
+    print(result.paths)
+    for path in result.paths:
+        print(path)
+
+.. testoutput::
+
+    <6 paths>
+    <path 0: ended at infinity>
+    <path 1: ended at infinity>
+    <path 2: ended at solution 0>
+    <path 3: ended at solution 1>
+    <path 4: ended at solution 1>
+    <path 5: ended at infinity>
+
+A path's ``index`` is the index of the start point it began at.  What is known about how the path went, such as its condition number and the precision it needed, is its ``metadata``.  Metadata belongs to a path, not to a solution, because it describes one track.
+
+.. testcode::
+
+    path = result.paths[3]
+    assert path.index == 3
+    assert path.metadata.multiplicity == 2
+    assert path.solution.index == 1
+
+An endpoint is not a solution
+=============================
+
+A path's ``endpoint`` is the point that path computed.  A solution is a distinct point that one or more paths ended at.  Paths 3 and 4 both ended at the double root, so there are two endpoints and one solution:
+
+.. testcode::
+
+    double_root = result.solutions[1]
+    print(double_root.paths)
+
+    first, second = double_root.paths.endpoints
+    assert not np.array_equal(first, second)          # two computations of one point
+    assert np.abs(first - second).max() < 1e-8        # which agree to the accuracy they were computed to
+
+.. testoutput::
+
+    <2 paths ending at solution 1: indices 3, 4>
+
+The solution's coordinates are the endpoint of the first of its paths.  ``solution.paths`` is how to look at everything that was counted as one solution, and ``path.solution`` goes the other way.  A path that ended at infinity has no solution:
+
+.. testcode::
+
+    assert result.paths[0].solution is None
+
+A view never renumbers
+======================
+
+A view is some of a collection.  The views of the solutions are ``real``, ``nonreal``, ``singular`` and ``nonsingular``.  The views of the paths are ``infinite``, ``failed``, ``nonsolutions`` and ``not_selected``.
+
+.. testcode::
+
+    print(result.solutions.singular)
+    print(result.paths.infinite)
+
+.. testoutput::
+
+    <1 singular solution: index 1>
+    <3 infinite paths: indices 0, 1, 5>
+
+A view holds the same objects as the whole collection, and each keeps its own ``index``.  The first singular solution is solution 1, and it says so:
+
+.. testcode::
+
+    assert result.solutions.singular[0].index == 1
+    assert [path.index for path in result.paths.infinite] == [0, 1, 5]
+
+So an index always means one thing: a solution's index is its place among all the solutions, and a path's index is its place among all the paths, whichever view it was reached through.  Views combine, as in ``result.solutions.real.nonsingular``.
+
+Counts
+======
+
+``result.report`` counts what the collections hold, and the two agree:
+
+.. testcode::
+
+    report = result.report
+    assert report.num_finite_solutions == len(result.solutions) == 2
+    assert report.num_singular == len(result.solutions.singular) == 1
+    assert report.num_infinite == len(result.paths.infinite) == 3
+    assert report.num_failed == len(result.paths.failed) == 0
+    assert result.num_paths == len(result.paths) == 6
+
+``print(result.report)`` writes the same counts as a table.  Other facts about the solve are attributes of the result too: ``result.was_stopped_early``, ``result.num_paths_recalled``, and ``result.run_id`` when the solve was recorded.
+
+Arrays
+======
+
+``numpy.array(result.solutions)`` is the solutions as one array, a row for each.  ``result.paths.endpoints`` and ``result.paths.metadata`` are whole columns of the paths, in path order.  A path that reached no endpoint has ``None`` in its place, so the column lines up with the paths:
+
+.. testcode::
+
+    assert np.array(result.solutions).shape == (2, 2)
+
+    endpoints = result.paths.endpoints
+    assert len(endpoints) == 6
+    assert [endpoint is None for endpoint in endpoints] == [True, True, False, False, False, True]
+
+A view has the same columns, restricted to the view, so ``double_root.paths.endpoints`` above was the two endpoints at the double root.
+
+Where to go next
+================
+
+* :doc:`/tutorials/formulating_and_solving/solution_dataframe/index` puts a result into a pandas DataFrame with ``result.to_dataframe()``.
+* :doc:`/tutorials/observing_metadata_more/observers_and_path_data/index` attaches observers to paths; they are read from ``result.paths[i].observers``.
+* :doc:`/tutorials/settings_and_precision/stopping_and_budgets/index` covers a solve that is stopped.  One that is interrupted leaves what it had computed in ``solver.partial_result``.
+
+Complete example
+================
+
+.. literalinclude:: reading_a_result.py
+   :language: python
+   :caption: reading_a_result.py

@@ -273,27 +273,11 @@ class Path:
     ----------
     index : int
         The path's index: the place of its start point, and its place in ``result.paths``.
-    endpoint : Point or None
-        What the path computed, in the user's coordinates; ``None`` if it reached no endpoint.
-    endpoint_in_internal_coordinates : numpy.ndarray or None
-        The same endpoint in the solver's homogenized coordinates, on the patch of
-        ``result.target_system``; ``None`` if it reached no endpoint.
-    solution : Solution or None
-        The entry of ``result.solutions`` this path ended at; ``None`` if it ended at none.
-    metadata : PathMetaData
-        What is known of the path at its end: how its endgame ended, its condition number,
-        precision, cycle number and the rest (``bertini.nag_algorithm.PATH_METADATA_FIELDS``).
-    endgame_boundary
-        What was known of the path at the endgame boundary, where tracking handed it to the endgame.
-    was_tracked : bool
-        Whether this solve tracked the path.
     observers
         The observers that watched the path, by the names given to ``observe_paths``:
         ``path.observers.steps``.  One that is not there is never given as an empty one; asking
         for it raises :class:`bertini.InvalidOperation`, which says why: the path was not selected,
         the observer was not stored, the path was not tracked, or the observer was released.
-    attempts : list of Attempt
-        Every attempt at the path that has observers stored, oldest first.
     """
 
     def __init__(self, result, path_index):
@@ -312,12 +296,10 @@ class Path:
 
     @property
     def endpoint(self):
-        """What the path computed, in the user's coordinates: a :class:`~bertini.records.Point`.
-
-        ``None`` if the path reached no endpoint.  If the path ended at a solution, its endpoint
-        agrees with the solution to the accuracy it was computed to, and is equal to it only for the
-        solution's representative path.
-        """
+        """What the path computed, in the user's coordinates: a :class:`~bertini.records.Point`. ``None``
+        if the path reached no endpoint. If the path ended at a solution, its endpoint agrees with the
+        solution to the accuracy it was computed to, and is equal to it only for the solution's
+        representative path."""
         coordinates = self._result._path_solution(self.index, True)
         if len(coordinates) == 0:
             return None
@@ -329,22 +311,18 @@ class Path:
     @property
     def endpoint_in_internal_coordinates(self):
         """The endpoint in the solver's homogenized coordinates, on the patch of ``result.target_system``.
-
-        ``None`` if the path reached no endpoint.  These are the coordinates to continue from, for
-        example as start points of another solve that reuses the target system's patch.
-        """
+        ``None`` if the path reached no endpoint. These are the coordinates to continue from, for
+        example as start points of another solve that reuses the target system's patch."""
         coordinates = self._result._path_solution(self.index, False)
         return None if len(coordinates) == 0 else coordinates
 
     @property
     def solution(self):
-        """The solution this path ended at: the entry of ``result.solutions`` that has it among its ``paths``.
-
-        ``None`` if the path did not end at a finite solution: it ended at infinity or at a
-        nonsolution, failed, or was not tracked.  A path of a multiple solution that is not its
-        representative ended at the representative's solution.  It is ``None`` while the solve is
-        still running.
-        """
+        """The solution this path ended at: the entry of ``result.solutions`` that has it among its
+        ``paths``. ``None`` if the path did not end at a finite solution: it ended at infinity or at a
+        nonsolution, failed, or was not tracked. A path of a multiple solution that is not its
+        representative ended at the representative's solution. It is ``None`` while the solve is still
+        running."""
         index = self._result.ended_at_solution(self.index)
         if index is None:
             return None
@@ -353,7 +331,8 @@ class Path:
 
     @property
     def metadata(self):
-        """What is known of the path at its end, as ``result.paths.metadata`` lists it."""
+        """What is known of the path at its end: how its endgame ended, its condition number, precision,
+        cycle number and the rest (``bertini.nag_algorithm.PATH_METADATA_FIELDS``)."""
         return self._result.path_metadata()[self.index]
 
     @property
@@ -363,8 +342,8 @@ class Path:
 
     @property
     def was_tracked(self):
-        """Whether the solve tracked this path.  A path that was recalled from records, one the solve
-        was told not to track (``NotSelected``) and one that never started were not tracked, and nothing
+        """Whether the solve tracked this path. A path that was recalled from records, one the solve was
+        told not to track (``NotSelected``) and one that never started were not tracked, and nothing
         watched them."""
         return self._result._num_path_attempts(self.index) > 0
 
