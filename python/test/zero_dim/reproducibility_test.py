@@ -54,10 +54,10 @@ def _path_by_path(endgame, num_threads):
     cfg = solver.get_config(pb.nag_algorithm.ZeroDimConfig)
     cfg.num_threads = num_threads
     solver.set_config(cfg)
-    solver.solve()
+    result = solver.solve()
     out = []
-    for point, md in zip(solver.all_solutions(), solver.path_metadata()):
-        out.append(([repr(c) for c in point],
+    for point, md in zip(result.paths.endpoints, result.paths.metadata):
+        out.append(([] if point is None else [repr(c) for c in point],
                     {f: repr(getattr(md, f)) for f in _FIELDS}))
     return out
 
@@ -87,10 +87,10 @@ def test_max_precision_used_covers_every_track_of_a_path(endgame):
     pb.random.set_random_seed(20261005)
     solver = ZeroDimSolver(_cyclic(5), endgame=endgame)
     solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
-    solver.solve()
+    result = solver.solve()
 
-    assert len(solver.paths) == 120
-    for path in solver.paths:
+    assert len(result.paths) == 120
+    for path in result.paths:
         stepped = path.observers.steps.diagnostics()[:, 2]     # the precision column, at every accepted step
         if len(stepped) == 0:
             continue

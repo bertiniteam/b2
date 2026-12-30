@@ -26,8 +26,8 @@ def _paths_collected(rec_dir, recall):
     cfg.recall = recall
     solver.set_config(cfg)
     solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
-    solver.solve()
-    return sum(path.was_tracked for path in solver.paths)
+    result = solver.solve()
+    return sum(path.was_tracked for path in result.paths)
 
 
 def test_recall_default_true_then_false(tmp_path):

@@ -41,28 +41,28 @@ def test_solution_count(circle_intersection_solver):
     Mirrors zero_dim/can_run_griewank_osborn — checks the result, not just
     that the solver runs.
     """
-    circle_intersection_solver.solve()
-    solns = circle_intersection_solver.all_solutions()
+    result = circle_intersection_solver.solve()
+    solns = result.paths.endpoints
     assert len(solns) == 2
 
 
-def test_solve_returns_a_result_and_repr_is_informative(circle_intersection_solver):
-    from bertini.records import SolveResult
+def test_solve_returns_a_result_and_reprs_are_informative(circle_intersection_solver):
+    from bertini.records import ZeroDimResult
     solver = circle_intersection_solver
 
-    # before solving: repr says so, not the useless default object line
+    # the solver's repr says what the solver is, not the useless default object line
     r = repr(solver)
     assert 'object at 0x' not in r
-    assert 'not yet solved' in r
     assert 'ZeroDimSolver' in r and 'cauchy' in r and 'adaptive' in r   # kind is spelled out
 
-    # solve() returns a SolveResult; repr now carries the tally
+    # solve() returns a ZeroDimResult; its repr carries the tally, and the solver's repr is as it was
     result = solver.solve()
-    assert isinstance(result, SolveResult)
-    r = repr(solver)
+    assert isinstance(result, ZeroDimResult)
+    assert repr(solver) == r
+    r = repr(result)
     assert 'object at 0x' not in r
-    assert '2 finite solutions' in r
-    assert 'of 2 paths' in r
+    assert '2 solutions' in r
+    assert result.num_paths == 2
 
 
 def test_repr_counts_distinct_solutions_for_a_multiple_root():
@@ -73,12 +73,11 @@ def test_repr_counts_distinct_solutions_for_a_multiple_root():
     sys.add_function(u * u)
     sys.add_function(v * v)
     solver = ZeroDimSolver(sys)
-    solver.solve()
-    r = repr(solver)
-    assert '1 finite solution ' in r                 # distinct, singular pluralization
-    assert '1 singular' in r
-    assert 'of 4 paths' in r
-    assert len(solver.finite_solutions()) == 1       # matches the merged accessor
+    result = solver.solve()
+    assert repr(result) == 'ZeroDimResult(1 solution)'     # distinct, singular pluralization
+    assert result.report.num_singular == 1
+    assert result.num_paths == 4
+    assert len(result.solutions) == 1                # matches the repr
 
 
 def test_settings_accepted_in_constructor(circle_intersection_solver):
@@ -89,16 +88,16 @@ def test_settings_accepted_in_constructor(circle_intersection_solver):
     sys.add_function(x + y)
     solver = ZeroDimSolver(sys, final_tolerance=1e-13)     # one-line make+set
     assert float(solver.get_config(EndgameConfig).final_tolerance) == 1e-13
-    solver.solve()
-    assert len(solver.all_solutions()) == 2                # still solves correctly
+    result = solver.solve()
+    assert len(result.paths.endpoints) == 2                # still solves correctly
 
 
 def test_settings_accepted_in_solve(circle_intersection_solver):
     solver = circle_intersection_solver
     result = solver.solve(final_tolerance=1e-12)           # set-then-solve in one call
     assert float(solver.get_config(EndgameConfig).final_tolerance) == 1e-12
-    from bertini.records import SolveResult
-    assert isinstance(result, SolveResult)
+    from bertini.records import ZeroDimResult
+    assert isinstance(result, ZeroDimResult)
 
 
 def test_settings_dict_accepted_in_constructor_and_solve(circle_intersection_solver):
@@ -143,8 +142,8 @@ def test_custom_tolerances(circle_intersection_solver):
     tols.newton_during_endgame = 1e-4
     solver.set_config(tols)
 
-    solver.solve()
-    solns = solver.all_solutions()
+    result = solver.solve()
+    solns = result.paths.endpoints
     assert len(solns) == 2
 
 
@@ -160,15 +159,15 @@ def test_power_series_endgame_variant():
     sys.add_variable_group(pb.VariableGroup([x, y]))
 
     solver = ZeroDimSolver(sys, endgame='powerseries', mptype='adaptive', startsystem='binomial')
-    solver.solve()
-    solns = solver.all_solutions()
+    result = solver.solve()
+    solns = result.paths.endpoints
     assert len(solns) == 2
 
 
 # --- coordinate representations of solutions ---
-# solutions() returns USER coordinates by default (the variables you wrote);
-# solutions(user_coords=False) is the explicit opt-out giving the solver's
-# internal representation: homogenized, lying on the target system's patch.
+# a path's endpoint is in USER coordinates (the variables you wrote);
+# endpoint_in_internal_coordinates is the solver's internal representation:
+# homogenized, lying on the target system's patch.
 # see ADR-0013.
 
 import numpy as np
@@ -191,20 +190,19 @@ def _distance_to_known(pt):
 
 @pytest.fixture
 def solved():
-    """the circle/line system, its variables, and a solved solver."""
+    """the circle/line system, its variables, and the result of solving it."""
     x, y = pb.Variable('x'), pb.Variable('y')
     sys = pb.System()
     sys.add_function(x**2 + y**2 - 1)
     sys.add_function(x + y)
     sys.add_variable_group(pb.VariableGroup([x, y]))
     solver = ZeroDimSolver(sys, endgame='cauchy', mptype='adaptive', startsystem='binomial')
-    solver.solve()
-    return sys, solver
+    return sys, solver.solve()
 
 
 def test_solutions_are_in_user_coordinates_by_default(solved):
-    _, solver = solved
-    sols = solver.all_solutions()
+    _, result = solved
+    sols = result.paths.endpoints
     assert len(sols) == 2
     for s in sols:
         assert len(s) == 2  # the user's variables, not [h, x, y]
@@ -212,11 +210,11 @@ def test_solutions_are_in_user_coordinates_by_default(solved):
 
 
 def test_solutions_internal_coords_are_explicit_optout(solved):
-    _, solver = solved
-    internal = solver.all_solutions(user_coords=False)
+    _, result = solved
+    internal = [p.endpoint_in_internal_coordinates for p in result.paths]
     assert len(internal) == 2
-    ts = solver.target_system()
-    user = solver.all_solutions()
+    ts = result.target_system
+    user = result.paths.endpoints
     for i in range(2):
         assert len(internal[i]) == 3  # [hom_var, x, y]
         dehomed = ts.dehomogenize_point(internal[i])
@@ -230,10 +228,10 @@ def test_solutions_internal_coords_are_explicit_optout(solved):
 
 def test_homogenize_point_reenters_internal_coordinates(solved):
     """the lift: user coords -> homogenized, on the target system's patch."""
-    _, solver = solved
-    ts = solver.target_system()
-    user = solver.all_solutions()
-    internal = solver.all_solutions(user_coords=False)
+    _, result = solved
+    ts = result.target_system
+    user = result.paths.endpoints
+    internal = [p.endpoint_in_internal_coordinates for p in result.paths]
     for i in range(2):
         lifted = ts.homogenize_point(user[i])
         assert len(lifted) == 3
@@ -247,10 +245,10 @@ def test_homogenize_point_reenters_internal_coordinates(solved):
 
 
 def test_variable_orderings_label_the_representations(solved):
-    sys, solver = solved
+    sys, result = solved
     user_names = [v.name for v in sys.variable_ordering()]
     assert user_names == ['x', 'y']
 
-    internal_names = [v.name for v in solver.target_system().variable_ordering()]
+    internal_names = [v.name for v in result.target_system.variable_ordering()]
     assert len(internal_names) == 3
     assert internal_names[1:] == ['x', 'y']  # leading entry is the homogenizing variable

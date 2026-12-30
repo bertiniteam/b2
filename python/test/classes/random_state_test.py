@@ -38,8 +38,8 @@ def test_a_solve_after_setting_a_state_finds_what_the_solve_after_getting_it_fou
 
     def solved():
         solver = bertini.nag_algorithm.ZeroDimSolver(system)
-        solver.solve()
-        return sorted(repr([complex(c) for c in s]) for s in solver.all_solutions())
+        result = solver.solve()
+        return sorted(repr([complex(c) for c in s]) for s in result.paths.endpoints)
 
     bertini.random.set_random_seed(3)
     _draws_from_here()

@@ -280,8 +280,8 @@ def test_the_points_on_one_line_are_moved_to_another_line(gamma):
     target_member = family.specialize({line: second_line})
 
     solver = nag_algorithm.HomotopySolver(one_path.system, on_the_first, target_member)
-    solver.solve()
-    moved = solver.all_solutions()
+    result = solver.solve()
+    moved = result.paths.endpoints
     assert len(moved) == 2
     for point in moved:
         as_double = np.array([complex(point[0]), complex(point[1])])

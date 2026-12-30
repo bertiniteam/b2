@@ -32,8 +32,8 @@ def _solve(fixed, start_moving, end_moving, start_points, nvars):
     b = na.straight_line_homotopy(end_moving, start_moving, fixed=fixed,
                                   gamma=pb.to_symbolic(GAMMA), projectivize=False)
     solver = na.user_homotopy(b.homotopy, start_points, b.target)
-    solver.solve()
-    return b.homotopy, _roots(solver.all_solutions(), nvars)
+    result = solver.solve()
+    return b.homotopy, _roots(result.paths.endpoints, nvars)
 
 
 def _fixed_rows_have_zero_dHdt(H, num_fixed_rows, num_vars):
@@ -120,9 +120,9 @@ def test_the_builder_projectivizes_by_default():
     # end systems so nothing is concatenated by hand, and the solver lifts the affine start points
     sp = [np.array([C('1'), C('0')]), np.array([C('-1'), C('0')])]
     solver = na.user_homotopy(b.homotopy, sp, b.target)
-    solver.solve()
+    result = solver.solve()
     r = round(1 / np.sqrt(2), 4)
-    assert _roots(solver.finite_solutions(), 2) == sorted([(r, r), (-r, -r)])
+    assert _roots(result.solutions, 2) == sorted([(r, r), (-r, -r)])
 
 
 def test_projectivize_false_builds_the_homotopy_as_written():
@@ -185,9 +185,9 @@ def test_rows_may_be_given_as_lists_of_functions():
 
     sp = [np.array([C('1'), C('0')]), np.array([C('-1'), C('0')])]
     solver = na.user_homotopy(b.homotopy, sp, b.target)
-    solver.solve()
+    result = solver.solve()
     r = round(1 / np.sqrt(2), 4)
-    assert _roots(solver.finite_solutions(), 2) == sorted([(r, r), (-r, -r)])
+    assert _roots(result.solutions, 2) == sorted([(r, r), (-r, -r)])
 
 
 def test_rows_as_lists_need_a_variable_structure():
@@ -206,9 +206,9 @@ def test_the_start_system_is_what_you_solve_for_start_points():
     pts = na.ZeroDimSolver(b.start).solve().solutions          # circle meets y = 0
     assert len(pts) == 2
     solver = na.user_homotopy(b.homotopy, pts, b.target)
-    solver.solve()
+    result = solver.solve()
     r = round(1 / np.sqrt(2), 4)
-    assert _roots(solver.finite_solutions(), 2) == sorted([(r, r), (-r, -r)])
+    assert _roots(result.solutions, 2) == sorted([(r, r), (-r, -r)])
 
 
 def test_the_record_remembers_the_gamma_it_drew():

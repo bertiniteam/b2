@@ -63,8 +63,8 @@ def _cyclic_system(n):
     return sys
 
 
-def _distinct_finite(solver):
-    finite = [m for m in solver.path_metadata()
+def _distinct_finite(result):
+    finite = [m for m in result.paths.metadata
               if int(m.endgame_success_code) == OK and m.is_finite]
     return round(sum(1.0 / m.multiplicity for m in finite))
 
@@ -103,20 +103,20 @@ def test_serial_vs_parallel_solution_count(circle_intersection_solver):
     solver = circle_intersection_solver
     comm = MPI.COMM_WORLD
 
-    solver.solve(communicator=comm)
+    result = solver.solve(communicator=comm)
 
     if pb.parallel.is_manager():
-        solns = solver.all_solutions()
+        solns = result.paths.endpoints
         assert len(solns) == 2, f"Expected 2 solutions, got {len(solns)}"
 
 
 def test_serial_solve_works(circle_intersection_solver):
     """Verify serial solve() still works (backward compatibility)."""
     solver = circle_intersection_solver
-    solver.solve()
+    result = solver.solve()
 
     if pb.parallel.is_manager():
-        solns = solver.all_solutions()
+        solns = result.paths.endpoints
         assert len(solns) == 2
 
 
@@ -139,26 +139,24 @@ def _solve_cyclic5(solver_cls):
     solver.set_config(tol)
     comm = MPI.COMM_WORLD
     if comm.Get_size() > 1:
-        solver.solve(communicator=comm)
-    else:
-        solver.solve()
-    return solver
+        return solver.solve(communicator=comm)
+    return solver.solve()
 
 
 def test_distributed_cyclic5_double_matches_known_count():
-    solver = _solve_cyclic5(ZeroDimSolver)
+    result = _solve_cyclic5(ZeroDimSolver)
     if pb.parallel.is_manager():
-        assert len(solver.all_solutions()) == 120
-        assert _distinct_finite(solver) == CYCLIC5_FINITE
+        assert len(result.paths.endpoints) == 120
+        assert _distinct_finite(result) == CYCLIC5_FINITE
 
 
 def test_distributed_cyclic5_adaptive_matches_known_count():
     # Guards the endgame-boundary precision-transfer fix: adaptive-precision distributed solve must
     # recover all 70 finite solutions, not a precision-degraded subset.
-    solver = _solve_cyclic5(ZeroDimSolver)
+    result = _solve_cyclic5(ZeroDimSolver)
     if pb.parallel.is_manager():
-        assert len(solver.all_solutions()) == 120
-        assert _distinct_finite(solver) == CYCLIC5_FINITE
+        assert len(result.paths.endpoints) == 120
+        assert _distinct_finite(result) == CYCLIC5_FINITE
 
 
 # Guards the multihomogeneous-start-system MPI serialization fix.  MHomogeneous::serialize() used to
@@ -182,15 +180,15 @@ def _cyclic5_path_by_path(comm=None):
     pb.random.set_random_seed(20261005)
     solver = ZeroDimSolver(_cyclic_system(5))
     if comm is not None:
-        solver.solve(communicator=comm)
+        result = solver.solve(communicator=comm)
     else:
-        solver.solve()
+        result = solver.solve()
     if not pb.parallel.is_manager():
         return None
-    return [([repr(c) for c in point],
+    return [([] if point is None else [repr(c) for c in point],
              (int(md.endgame_success_code), int(md.num_successful_steps), int(md.num_failed_steps),
               int(md.max_precision_used), repr(md.final_time_used), repr(md.condition_number_internal_coords)))
-            for point, md in zip(solver.all_solutions(), solver.path_metadata())]
+            for point, md in zip(result.paths.endpoints, result.paths.metadata)]
 
 
 def test_distributed_solve_is_bit_identical_to_serial():
@@ -218,20 +216,20 @@ def test_distributed_mhom_eigenvalues_match_known_count():
 
     comm = MPI.COMM_WORLD
     if comm.Get_size() > 1:
-        solver.solve(communicator=comm)   # this is the broadcast path that used to crash
+        result = solver.solve(communicator=comm)   # this is the broadcast path that used to crash
     else:
-        solver.solve()
+        result = solver.solve()
 
     if pb.parallel.is_manager():
-        assert _distinct_finite(solver) == n   # all n distinct eigenvalues recovered
+        assert _distinct_finite(result) == n   # all n distinct eigenvalues recovered
 
 
 def test_a_communicator_of_one_rank_solves(circle_intersection_solver):
     """With no worker ranks the manager has nobody to send paths to; it used to return a solve
     in which no path had been tracked."""
     solver = circle_intersection_solver
-    solver.solve(communicator=MPI.COMM_SELF)
-    assert _distinct_finite(solver) == 2
+    result = solver.solve(communicator=MPI.COMM_SELF)
+    assert _distinct_finite(result) == 2
 
 
 class _RaisesOnPath(pb.nag_algorithm.observers.CustomObserver):
@@ -261,14 +259,14 @@ def test_an_error_on_one_rank_is_raised_on_every_rank(num_threads, monkeypatch):
     types = MPI.COMM_WORLD.allgather(type(caught.value).__name__)
     assert types.count('ValueError') == 1
     if pb.parallel.is_manager():
-        done = [m.endgame_success_code == pb.SuccessCode.Success for m in solver.path_metadata()]
+        done = [m.endgame_success_code == pb.SuccessCode.Success for m in solver.partial_result.paths.metadata]
         assert all(done[:4]) and not done[4]
 
     # and the ranks are still in step: the next solve works
     solver.remove_observer(trouble)
-    solver.solve(communicator=MPI.COMM_WORLD)
+    result = solver.solve(communicator=MPI.COMM_WORLD)
     if pb.parallel.is_manager():
-        assert _distinct_finite(solver) == 6
+        assert _distinct_finite(result) == 6
 
 
 def test_an_error_on_the_manager_is_raised_on_every_rank(tmp_path):

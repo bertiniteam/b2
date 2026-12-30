@@ -497,8 +497,8 @@ def test_fixed_multiple_precision_set_via_config():
     solver = b.ZeroDimSolver(s, mptype='multiple')
     assert solver.get_tracker().get_config(FixedPrecisionConfig).precision == 30   # honest report
     solver.get_tracker().update(precision=70)
-    solver.solve()
-    assert len(solver.finite_solutions()) == 2
+    result = solver.solve()
+    assert len(result.solutions) == 2
     assert solver.get_tracker().precision == 70
 
 
@@ -512,11 +512,11 @@ def test_a_solver_built_at_a_precision_leaves_the_default_alone(mptype):
     s.add_function(x * x - 2); s.add_variable_group(b.VariableGroup([x]))
     solver = b.ZeroDimSolver(s, mptype=mptype, precision=70)
     assert b.default_precision() == 30
-    solver.solve()
+    result = solver.solve()
     assert b.default_precision() == 30
-    assert len(solver.finite_solutions()) == 2
+    assert len(result.solutions) == 2
     if mptype == "multiple":
-        assert all(b.precision(p) == 70 for p in solver.finite_solutions())
+        assert all(b.precision(p) == 70 for p in result.solutions)
 
 
 @pytest.mark.parametrize("mptype", ["multiple", "adaptive"])
@@ -532,9 +532,9 @@ def test_a_homotopy_solver_built_at_a_precision_starts_from_points_at_it(mptype)
     start = b.System(); start.add_function(x * x - 1); start.add_variable_group(b.VariableGroup([x]))
     solver = na.HomotopySolver(na.straight_line_homotopy(target, start, gamma='random'), [[1.0], [-1.0]],
                                mptype=mptype, precision=70)
-    solver.solve()
+    result = solver.solve()
     assert b.default_precision() == 30
-    assert len(solver.finite_solutions()) == 2
+    assert len(result.solutions) == 2
 
 
 @pytest.mark.parametrize("default", [20, 30, 70])
@@ -546,8 +546,9 @@ def test_a_solution_comes_back_at_the_precision_of_its_endpoint(default):
     x = b.Variable('x'); s = b.System()
     s.add_function(x * x - 2); s.add_variable_group(b.VariableGroup([x]))
     solver = b.ZeroDimSolver(s, mptype='adaptive')
-    solver.solve()
-    internal, user = solver.all_solutions(False), solver.all_solutions(True)
+    result = solver.solve()
+    internal = [p.endpoint_in_internal_coordinates for p in result.paths]
+    user = result.paths.endpoints
     assert len(user) == 2
     for p_internal, p_user in zip(internal, user):
         assert b.precision(p_user) == b.max_precision(p_internal)

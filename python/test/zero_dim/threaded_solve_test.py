@@ -31,15 +31,14 @@ def _solve_with(num_threads):
     cfg = solver.get_config(pb.nag_algorithm.ZeroDimConfig)
     cfg.num_threads = num_threads
     solver.set_config(cfg)
-    solver.solve()
-    return solver
+    return solver.solve()
 
 
-def _solution_key_set(solver, tol=6):
+def _solution_key_set(result, tol=6):
     """A hashable, order-independent representation of the solution set."""
     keys = set()
-    for v in solver.all_solutions():
-        if len(v) == 0:
+    for v in result.paths.endpoints:
+        if v is None:
             continue
         keys.add(tuple(sorted((round(complex(c).real, tol), round(complex(c).imag, tol))
                               for c in v)))
@@ -58,11 +57,11 @@ def test_num_threads_config_roundtrips():
 @pytest.mark.parametrize("num_threads", [2, 4, 8])
 def test_threaded_matches_serial(num_threads):
     """The whole point: more threads, identical answers."""
-    serial = _solve_with(1)
-    threaded = _solve_with(num_threads)
+    serial_result = _solve_with(1)
+    threaded_result = _solve_with(num_threads)
 
-    assert len(serial.all_solutions()) == 9
-    assert _solution_key_set(threaded) == _solution_key_set(serial)
+    assert len(serial_result.paths.endpoints) == 9
+    assert _solution_key_set(threaded_result) == _solution_key_set(serial_result)
 
 
 def test_lifecycle_observer_fires_under_threads():
@@ -198,9 +197,9 @@ def test_solution_path_collector_under_threads():
     with pytest.warns(DeprecationWarning, match='observe_paths'):
         collector = SolutionPathCollector()
     solver.add_observer(collector)
-    solver.solve()
+    result = solver.solve()
 
-    assert len(solver.all_solutions()) == 9
+    assert len(result.paths.endpoints) == 9
     assert len(collector.series) == 9                          # one per solution path
     assert sorted(p.path_index for p in collector.series) == list(range(9))
     for path in collector.series:

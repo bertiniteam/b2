@@ -22,8 +22,8 @@ def test_solve_once_then_sweep_a_parameter():
     generic.add_variable_group(pb.VariableGroup([xg]))
     generic.add_function(xg * xg - 4)
     zd0 = pb.ZeroDimSolver(generic, endgame='cauchy', mptype='adaptive', startsystem='binomial')
-    zd0.solve()
-    start_points = zd0.all_solutions()
+    generic_result = zd0.solve()
+    start_points = generic_result.solutions
     assert _roots_real(start_points) == [-2.0, 2.0]
 
     # Now reuse those two solutions as start points to move the parameter p: 4 -> p_target,
@@ -41,8 +41,8 @@ def test_solve_once_then_sweep_a_parameter():
         target.add_function(x * x - p_target)
 
         solver = pb.nag_algorithm.user_homotopy(H, start_points, target)
-        solver.solve()
-        assert _roots_real(solver.all_solutions()) == expected
+        result = solver.solve()
+        assert _roots_real(result.paths.endpoints) == expected
 
 
 def test_user_homotopy_rejects_bad_mptype():
@@ -55,7 +55,7 @@ def test_user_homotopy_rejects_bad_mptype():
 
 
 def test_user_homotopy_rejects_solver_as_start_points():
-    # Regression for issue #258: passing the start-point *solver* (not its .all_solutions())
+    # Regression for issue #258: passing the start-point *solver* (not its result's solutions)
     # used to fail with a cryptic "object is not iterable"; now it explains the mistake.
     x, t = pb.Variable('x'), pb.Variable('t')
     H = pb.System(); H.add_variable_group(pb.VariableGroup([x])); H.add_function(x * x - (4 - 3 * t)); H.add_path_variable(t)
@@ -77,9 +77,9 @@ def test_straight_line_homotopy_helper_with_gamma_one():
     target = pb.System(); target.add_variable_group(pb.VariableGroup([x])); target.add_function(x * x - 9)
 
     gen_solver = pb.ZeroDimSolver(generic, endgame='cauchy', mptype='adaptive', startsystem='binomial')
-    gen_solver.solve()
+    generic_result = gen_solver.solve()
 
     b = pb.nag_algorithm.straight_line_homotopy(target, generic, gamma=1)
-    solver = pb.nag_algorithm.user_homotopy(b, gen_solver.all_solutions())
-    solver.solve()
-    assert _roots_real(solver.all_solutions()) == [-3.0, 3.0]
+    solver = pb.nag_algorithm.user_homotopy(b, generic_result.solutions)
+    result = solver.solve()
+    assert _roots_real(result.paths.endpoints) == [-3.0, 3.0]

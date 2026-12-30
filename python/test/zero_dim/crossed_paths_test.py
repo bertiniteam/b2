@@ -3,7 +3,7 @@
 Two *distinct* paths landing on the same point at the endgame boundary is a probability-0 event:
 it is a path crossing (under-resolved tracking), which the zero-dim solver is supposed to detect
 and re-track.  Mirrors the C++ tests in ``core/test/nag_algorithms/zero_dim.cpp``; here we exercise
-the whole pipeline and the ``endgame_boundary_metadata`` report.
+the whole pipeline and the result's ``midpath_check`` report.
 
 Rather than fish for a crossing inside a big *random* system (slow, and *which* seed crosses depends
 on platform floating point), we **construct** a tiny homotopy whose crossing is a deterministic,
@@ -96,12 +96,12 @@ def _solve(resolve_attempts, predictor=pb.Predictor.Euler, step=COARSE_STEP, tol
     zd.max_num_crossed_path_resolve_attempts = resolve_attempts
     solver.set_config(zd)
 
-    solver.solve()
+    result = solver.solve()
 
-    report = solver.endgame_boundary_metadata()
+    report = result.midpath_check
     roots = sorted({round(complex(v[0]).real, 3)
-                    for v in solver.all_solutions() if len(v) > 0})
-    return report, roots, solver.path_metadata()
+                    for v in result.paths.endpoints if v is not None})
+    return report, roots, result.paths.metadata
 
 
 def test_crossing_is_detected_then_resolved():

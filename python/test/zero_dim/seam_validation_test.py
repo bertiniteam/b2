@@ -64,8 +64,8 @@ def test_overdetermined_homotopy_is_a_value_error():
 def test_well_shaped_homotopy_still_solves():
     H, target = _straight_homotopy()
     solver = na.HomotopySolver(H, [[2], [-2]], target, mptype='double')
-    solver.solve()
-    roots = sorted(round(complex(s[0]).real, 6) for s in solver.all_solutions())
+    result = solver.solve()
+    roots = sorted(round(complex(s[0]).real, 6) for s in result.paths.endpoints)
     assert roots == [-3.0, 3.0]
 
 
@@ -141,9 +141,9 @@ def test_the_builder_accepts_slices_for_the_moving_rows():
                                   gamma=pb.to_symbolic(pb.multiprec.complex_mp('0.6', '0.8')))
     assert b.homotopy.num_functions() == 2
     solver = na.HomotopySolver(b, [[1, 0], [-1, 0]], mptype='double')   # target comes with it
-    solver.solve()
+    result = solver.solve()
     r = round(1 / np.sqrt(2), 4)
-    roots = sorted((round(complex(s[0]).real, 4), round(complex(s[1]).real, 4)) for s in solver.all_solutions())
+    roots = sorted((round(complex(s[0]).real, 4), round(complex(s[1]).real, 4)) for s in result.paths.endpoints)
     assert roots == sorted([(r, r), (-r, -r)])
 
 

@@ -25,8 +25,8 @@ def _metadata(mptype):
     system.add_variable_group([x, y])
     system.add_functions([x ** 2 + y ** 2 - 1, x - y])
     solver = ZeroDimSolver(system, mptype=mptype)
-    solver.solve(show_progress=False)
-    return list(solver.path_metadata())
+    result = solver.solve(show_progress=False)
+    return list(result.paths.metadata)
 
 
 def _same(a, b):

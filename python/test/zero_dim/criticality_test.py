@@ -56,10 +56,10 @@ def test_critical_points_of_interlocking_circles():
 
     solver = pb.ZeroDimSolver(sys, endgame='cauchy', mptype='adaptive',
                                             startsystem='binomial')
-    solver.solve()
+    result = solver.solve()
 
     finite = []
-    for s in solver.solutions():
+    for s in result.solutions:
         p = np.array(s)
         xyz = (complex(p[0]), complex(p[1]), complex(p[2]))
         if all(abs(w) < 1e6 for w in xyz):

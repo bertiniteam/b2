@@ -105,7 +105,7 @@ def test_unit_draws_also_honor_the_seed():
 
 
 # --- end-to-end: a whole solve is reproducible under a fixed seed ---
-# The solver's target system carries a random patch; solutions(user_coords=False)
+# The solver's target system carries a random patch; a path's endpoint_in_internal_coordinates
 # exposes those patched (internal) coordinates.  Same seed -> identical patch ->
 # identical internal coordinates.  Either seed -> the same user solutions, since
 # the patch is just a representation.
@@ -126,17 +126,16 @@ def _solve_circle_line(seed):
     sys.add_function(x + y)
     sys.add_variable_group(pb.VariableGroup([x, y]))
     solver = ZeroDimSolver(sys, endgame='cauchy', mptype='adaptive', startsystem='binomial')
-    solver.solve()
-    return solver
+    return solver.solve()
 
 
 def _as_complex(pt):
     return np.array([complex(pt[i]) for i in range(len(pt))])
 
 
-def _sorted_internal(solver):
+def _sorted_internal(result):
     """Internal (patched) coords, sorted to a canonical order for comparison."""
-    internal = [_as_complex(s) for s in solver.all_solutions(user_coords=False)]
+    internal = [_as_complex(p.endpoint_in_internal_coordinates) for p in result.paths]
     return sorted(internal, key=lambda v: (round(v[1].real, 9), round(v[1].imag, 9)))
 
 
@@ -168,18 +167,18 @@ def test_seed_zero_reproduces_a_solve_path_by_path(num_threads, monkeypatch):
         cfg = solver.get_config(pb.nag_algorithm.ZeroDimConfig)
         cfg.num_threads = num_threads
         solver.set_config(cfg)
-        solver.solve()
-        trials.append([([repr(c) for c in point], int(md.num_successful_steps),
+        result = solver.solve()
+        trials.append([([] if point is None else [repr(c) for c in point], int(md.num_successful_steps),
                         int(md.num_failed_steps), bool(md.is_finite))
-                       for point, md in zip(solver.all_solutions(), solver.path_metadata())])
+                       for point, md in zip(result.paths.endpoints, result.paths.metadata)])
     assert trials[0] == trials[1] == trials[2]
 
 
 def test_user_solutions_are_seed_independent():
     """The patch differs by seed, but the actual solutions do not."""
     for seed in (31415, 27182):
-        solver = _solve_circle_line(seed)
-        sols = solver.all_solutions()
+        result = _solve_circle_line(seed)
+        sols = result.paths.endpoints
         assert len(sols) == 2
         for s in sols:
             d = min(np.linalg.norm(_as_complex(s) - k) for k in KNOWN)

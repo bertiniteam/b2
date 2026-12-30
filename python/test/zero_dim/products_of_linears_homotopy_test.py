@@ -68,8 +68,8 @@ def test_user_authored_product_of_linears_solves_to_known_roots():
     T, S = _target(), _start()
     b = nag_algorithm.straight_line_homotopy(T, S, gamma=pb.to_symbolic(_GAMMA))
     solver = nag_algorithm.user_homotopy(b, _start_points())
-    solver.solve()
-    sols = solver.all_solutions()
+    result = solver.solve()
+    sols = result.paths.endpoints
 
     assert len(sols) == 4                                   # guard against an empty/short result
 
@@ -85,9 +85,9 @@ def test_metadata_splits_real_and_complex():
     T, S = _target(), _start()
     b = nag_algorithm.straight_line_homotopy(T, S, gamma=pb.to_symbolic(_GAMMA))
     solver = nag_algorithm.user_homotopy(b, _start_points())
-    solver.solve()
+    result = solver.solve()
 
-    md = solver.path_metadata()
+    md = result.paths.metadata
     assert len(md) == 4
     assert all(m.is_finite for m in md)
     assert not any(m.is_singular for m in md)
@@ -149,8 +149,8 @@ def test_multi_affine_group_products_of_linears_solves():
         nag_algorithm.straight_line_homotopy(T, S, gamma=pb.to_symbolic(_GAMMA))
     b = nag_algorithm.straight_line_homotopy(T, S, gamma=pb.to_symbolic(_GAMMA), projectivize=False)
     solver = nag_algorithm.user_homotopy(b, start_points)
-    solver.solve()
-    sols = solver.all_solutions()
+    result = solver.solve()
+    sols = result.paths.endpoints
 
     assert len(sols) == 4
     phi, psi = (1 + math.sqrt(5)) / 2, (1 - math.sqrt(5)) / 2

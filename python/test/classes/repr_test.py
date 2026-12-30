@@ -212,7 +212,7 @@ def test_a_solve_result_names_only_what_it_has():
 
     described = repr(pb.solve(system))
 
-    assert described.startswith('SolveResult(')
+    assert described.startswith('ZeroDimResult(')
     assert 'solutions' in described
     assert 'None' not in described          # it used to say "records at None"
     assert 'run ,' not in described         # ... and "run " with nothing after it

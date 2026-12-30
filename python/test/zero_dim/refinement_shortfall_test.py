@@ -25,9 +25,9 @@ def test_x_squared_plus_one_at_a_tolerance_double_can_barely_give(endgame):
         pb.random.set_random_seed(seed)
         solver = ZeroDimSolver(system, endgame=endgame, mptype='double', num_threads=1)
         solver.update(final_tolerance=1e-14)
-        solver.solve()
-        codes = [str(m.endgame_success_code) for m in solver.path_metadata()]
+        result = solver.solve()
+        codes = [str(m.endgame_success_code) for m in result.paths.metadata]
         assert codes == ['Success', 'Success'], (seed, codes)
-        for p in solver.finite_solutions():
+        for p in result.solutions:
             root = complex(np.asarray(p, dtype=complex).ravel()[0])
             assert min(abs(root - 1j), abs(root + 1j)) < 1e-13, (seed, root)

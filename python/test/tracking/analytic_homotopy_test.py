@@ -76,9 +76,9 @@ def test_fixed_precision_tracks_an_analytic_homotopy(mptype):
     arcsin(1/2) + 2*pi*k or pi - arcsin(1/2) + 2*pi*k."""
     H, target = sine_homotopy()
     solver = bertini.HomotopySolver(H, start_points(), target, mptype=mptype)
-    solver.solve()
+    result = solver.solve()
 
-    ends = [complex(s[0]) for s in solver.all_solutions() if len(s)]
+    ends = [complex(s[0]) for s in result.paths.endpoints if s is not None]
     assert len(ends) == len(ZEROS_OF_SINE)
 
     exact = [np.pi / 6 + 2 * np.pi * k for k in (-1, 0, 1)] + \
@@ -118,9 +118,9 @@ def test_adaptive_precision_works_when_the_bounds_are_set_by_hand():
 
     solver = bertini.HomotopySolver(H, start_points(), target,
                                     mptype='adaptive', amp_config=config)
-    solver.solve()
+    result = solver.solve()
 
-    ends = [complex(s[0]) for s in solver.all_solutions() if len(s)]
+    ends = [complex(s[0]) for s in result.paths.endpoints if s is not None]
     assert len(ends) == len(ZEROS_OF_SINE)
     exact = [np.pi / 6 + 2 * np.pi * k for k in (-1, 0, 1)] + \
             [5 * np.pi / 6 + 2 * np.pi * k for k in (-1, 0, 1)]
@@ -135,8 +135,8 @@ def test_the_endgame_finds_the_cycle_number_at_a_transcendental_branch_point():
     points = [np.array([bertini.multiprec.complex_mp(v)])
               for v in ('0', '3.14159265358979323846264338327950288')]
     solver = bertini.HomotopySolver(H, points, target, mptype='multiple')
-    solver.solve()
+    result = solver.solve()
 
-    assert all(m.cycle_number == 2 for m in solver.path_metadata())
-    for s in solver.all_solutions():
+    assert all(m.cycle_number == 2 for m in result.paths.metadata)
+    for s in result.paths.endpoints:
         assert abs(complex(s[0]) - np.pi / 2) < 1e-9

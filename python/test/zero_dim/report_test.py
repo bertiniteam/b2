@@ -1,4 +1,4 @@
-"""solver.report(): the end-of-solve diagnostic summary (SolveReport).
+"""result.report: the end-of-solve diagnostic summary (SolveReport).
 
 Correctness of the bucketing/failure logic is pinned in C++ (zero_dim.cpp,
 solve_report_buckets_metadata_and_flags_failures).  Here we verify the binding: a clean solve's
@@ -9,7 +9,7 @@ import bertini as pb
 from bertini import ZeroDimSolver
 
 
-def _two_circles_solver():
+def _two_circles_result():
     # x^2 - 1 = 0 and y^2 - 1 = 0: total degree 4, all four roots finite, none at infinity.
     x, y = pb.Variable('x'), pb.Variable('y')
     sys = pb.System()
@@ -17,12 +17,11 @@ def _two_circles_solver():
     sys.add_function(y**2 - 1)
     sys.add_variable_group(pb.VariableGroup([x, y]))
     solver = ZeroDimSolver(sys, mptype='double')
-    solver.solve()
-    return solver
+    return solver.solve()
 
 
 def test_report_on_a_clean_solve():
-    r = _two_circles_solver().report()
+    r = _two_circles_result().report
 
     assert r.num_paths_tracked == 4
     assert r.num_finite_solutions == 4
@@ -37,7 +36,7 @@ def test_report_on_a_clean_solve():
 
 
 def test_report_str_is_human_readable():
-    text = str(_two_circles_solver().report())
+    text = str(_two_circles_result().report)
     assert text
     assert 'finite solutions' in text
     assert 'FAILED' in text
@@ -46,7 +45,7 @@ def test_report_str_is_human_readable():
 
 def test_failures_keyed_by_named_success_code():
     # a clean solve has no failures, but the dict is keyed by the NAMED SuccessCode enum, never ints
-    fails = _two_circles_solver().report().failures_by_reason
+    fails = _two_circles_result().report.failures_by_reason
     assert isinstance(fails, dict)
     for code in fails:
         assert isinstance(code, pb.SuccessCode)

@@ -24,8 +24,8 @@ def _metadata():
     system.add_variable_group([x, y])
     system.add_functions([x ** 2 + y ** 2 - 1, x - y])
     solver = ZeroDimSolver(system)
-    solver.solve(show_progress=False)
-    return list(solver.path_metadata())
+    result = solver.solve(show_progress=False)
+    return list(result.paths.metadata)
 
 
 def test_both_measures_are_there_under_their_names():

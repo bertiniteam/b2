@@ -87,8 +87,8 @@ def test_solving_systems_in_a_loop_that_reuses_its_names():
             for seed in (1, 2):
                 pb.random.set_random_seed(seed)
                 solver = pb.ZeroDimSolver(system)
-                solver.solve()
-                print(len(solver.all_solutions()))
+                result = solver.solve()
+                print(len(result.paths.endpoints))
         ''', threads=1)
     assert out.split() == ['2', '2', '3', '3', '4', '4', '5', '5']
 

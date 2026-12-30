@@ -29,9 +29,9 @@ def _solve(endgame, mptype, scale=100, **settings):
     solver = ZeroDimSolver(system, endgame=endgame, mptype=mptype)
     if settings:
         solver.update(**settings)
-    solver.solve(show_progress=False)
-    codes = [str(m.endgame_success_code) for m in solver.path_metadata()]
-    return codes, solver.solutions()
+    result = solver.solve(show_progress=False)
+    codes = [str(m.endgame_success_code) for m in result.paths.metadata]
+    return codes, result.solutions
 
 
 @pytest.mark.parametrize('mptype', PRECISION_MODELS)

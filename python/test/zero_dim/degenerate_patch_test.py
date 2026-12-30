@@ -39,12 +39,12 @@ def test_both_roots_of_x_squared_plus_one_in_double(endgame):
     for seed in FAILED_BEFORE_605 + FAILED_ON_PATCHES_400_TIMES_DEGENERATE + FAILED_FOR_A_STEP_THAT_NEVER_GREW:
         pb.random.set_random_seed(seed)
         solver = ZeroDimSolver(system, endgame=endgame, mptype='double', num_threads=1)
-        solver.solve()
+        result = solver.solve()
 
-        codes = [str(m.endgame_success_code) for m in solver.path_metadata()]
+        codes = [str(m.endgame_success_code) for m in result.paths.metadata]
         assert codes == ['Success', 'Success'], (seed, codes)
 
-        roots = sorted((complex(np.asarray(p, dtype=complex).ravel()[0]) for p in solver.finite_solutions()),
+        roots = sorted((complex(np.asarray(p, dtype=complex).ravel()[0]) for p in result.solutions),
                        key=lambda z: z.imag)
         assert len(roots) == 2, seed
         assert abs(roots[0] + 1j) < 1e-11 and abs(roots[1] - 1j) < 1e-11, (seed, roots)

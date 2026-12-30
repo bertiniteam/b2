@@ -26,10 +26,10 @@ def _solve(scale, endgame='powerseries', seed=1):
                           y - pb.to_symbolic(2) * x])
     solver = ZeroDimSolver(system, endgame=endgame)
     solver.update(max_norm=1e8)          # the roots are finite; keep the security ceiling above them
-    solver.solve(show_progress=False)
-    metadata = list(solver.path_metadata())
+    result = solver.solve(show_progress=False)
+    metadata = list(result.paths.metadata)
     assert [str(m.endgame_success_code) for m in metadata] == ['Success', 'Success']
-    return solver, metadata
+    return result, metadata
 
 
 def test_both_estimates_are_there_under_their_names():
@@ -78,8 +78,8 @@ def test_metadata_round_trips_with_both_estimates():
 
 def test_the_dataframe_has_the_named_columns():
     pytest.importorskip('pandas')
-    solver, _ = _solve(3.0)
-    columns = list(solver.to_dataframe().columns)
+    result, _ = _solve(3.0)
+    columns = list(result.to_dataframe().columns)
     assert 'accuracy_estimate_internal_coords' in columns
     assert 'accuracy_estimate_user_coords' in columns
     assert 'accuracy_estimate' not in columns

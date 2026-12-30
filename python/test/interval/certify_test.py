@@ -496,8 +496,8 @@ def test_every_solution_of_a_solve_certifies_and_the_count_is_proved():
     s = circle_and_hyperbola()
     bertini.random.set_random_seed(1)
     solver = bertini.ZeroDimSolver(s)
-    solver.solve()
-    certificates = certify(s, solver.all_solutions())
+    result = solver.solve()
+    certificates = certify(s, result.paths.endpoints)
     assert len(certificates) == 4
     assert all(c.is_certified and c.is_certified_real for c in certificates)
     assert len(distinct_certified_roots(certificates)) == 4      # with Bezout's bound of 4: exactly four roots

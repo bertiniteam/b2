@@ -25,8 +25,8 @@ def _one_var_solver(build_function):
     return ZeroDimSolver(sys, endgame='cauchy', mptype='double', startsystem='binomial')
 
 
-def _tally(solver):
-    succ = [m for m in solver.path_metadata() if int(m.endgame_success_code) == OK]
+def _tally(result):
+    succ = [m for m in result.paths.metadata if int(m.endgame_success_code) == OK]
     return {
         'success': len(succ),
         'finite': sum(1 for m in succ if m.is_finite),
@@ -37,9 +37,9 @@ def _tally(solver):
 
 def test_finite_real_nonsingular():
     solver = _one_var_solver(lambda x: x * x - 1)        # roots +/- 1
-    solver.solve()
-    assert _tally(solver) == {'success': 2, 'finite': 2, 'real': 2, 'singular': 0}
-    assert all(m.multiplicity == 1 for m in solver.path_metadata()
+    result = solver.solve()
+    assert _tally(result) == {'success': 2, 'finite': 2, 'real': 2, 'singular': 0}
+    assert all(m.multiplicity == 1 for m in result.paths.metadata
                if int(m.endgame_success_code) == OK)
 
 
@@ -57,9 +57,9 @@ def test_a_large_real_root_is_real(R):
     solver = ZeroDimSolver(sys)
     solver.update(max_norm='1e14', path_truncation_threshold='1e14',
                   endpoint_finite_threshold='1e12')     # keep roots this large
-    solver.solve()
-    assert _tally(solver) == {'success': 2, 'finite': 2, 'real': 2, 'singular': 0}
-    assert all(pb.is_real(s) for s in solver.solutions())
+    result = solver.solve()
+    assert _tally(result) == {'success': 2, 'finite': 2, 'real': 2, 'singular': 0}
+    assert all(pb.is_real(s) for s in result.solutions)
 
 
 @pytest.mark.parametrize("mptype", ['double', 'adaptive'])
@@ -70,8 +70,8 @@ def test_the_points_at_the_endgame_boundary_can_be_read(mptype):
     sys.add_variable_group(pb.VariableGroup([x]))
     sys.add_function(x * x - 1)
     solver = ZeroDimSolver(sys, mptype=mptype)
-    solver.solve()
-    boundary = solver.endgame_boundary_solutions()
+    result = solver.solve()
+    boundary = [p.endgame_boundary for p in result.paths]
     assert len(boundary) == 2
     for i in range(len(boundary)):
         assert boundary[i].success_code == pb.SuccessCode.Success
@@ -85,9 +85,9 @@ def test_an_abandoned_path_says_where_it_got_to():
     step tally, the precision.  Every path here is made to run out of steps partway."""
     solver = _one_var_solver(lambda x: x * x - 1)
     solver.get_tracker().get_stepping().update(max_num_steps=3)
-    solver.solve()
+    result = solver.solve()
 
-    metas = solver.path_metadata()
+    metas = result.paths.metadata
     assert len(metas) == 2
     for m in metas:
         assert m.pre_endgame_success_code == pb.SuccessCode.MaxNumStepsTaken
@@ -99,25 +99,25 @@ def test_an_abandoned_path_says_where_it_got_to():
 
 def test_a_successful_path_has_no_latest_path_point_but_a_step_tally():
     solver = _one_var_solver(lambda x: x * x - 1)
-    solver.solve()
-    for m in solver.path_metadata():
+    result = solver.solve()
+    for m in result.paths.metadata:
         assert int(m.endgame_success_code) == OK
-        assert len(m.latest_path_point) == 0                   # its endpoint is the solution itself
+        assert len(m.latest_path_point) == 0                  # its endpoint is the solution itself
         assert m.num_successful_steps > 0
         assert abs(m.final_time_used) < 0.1             # the endgame's latest time, near the target
 
 
 def test_finite_complex_not_real():
     solver = _one_var_solver(lambda x: x * x + 1)        # roots +/- i
-    solver.solve()
-    c = _tally(solver)
+    result = solver.solve()
+    c = _tally(result)
     assert c['success'] == 2 and c['finite'] == 2 and c['real'] == 0 and c['singular'] == 0
 
 
 def test_singular_double_root():
     solver = _one_var_solver(lambda x: x * x)            # double root at 0
-    solver.solve()
-    succ = [m for m in solver.path_metadata() if int(m.endgame_success_code) == OK]
+    result = solver.solve()
+    succ = [m for m in result.paths.metadata if int(m.endgame_success_code) == OK]
     assert len(succ) >= 1
     assert all(m.is_finite for m in succ)
     assert all(m.is_singular for m in succ)             # multiple and/or ill-conditioned
@@ -129,9 +129,9 @@ def test_singular_values_are_the_spectrum_behind_condition_number():
     them as the conjugate patch at the endpoint would, max(s_1, 1) / min(s_n, 1).  A clean solve
     flags no path as an unresolved crossing."""
     solver = _one_var_solver(lambda x: x * x - 1)        # two simple roots
-    solver.solve()
+    result = solver.solve()
     seen = 0
-    for m in solver.path_metadata():
+    for m in result.paths.metadata:
         if int(m.endgame_success_code) != OK:
             continue
         seen += 1
@@ -147,8 +147,8 @@ def test_singular_values_are_the_spectrum_behind_condition_number():
     assert seen == 2
 
     double = _one_var_solver(lambda x: (x - 1) * (x - 1))   # a double root: the singular value collapses
-    double.solve()
-    collapsed = [m for m in double.path_metadata()
+    double_result = double.solve()
+    collapsed = [m for m in double_result.paths.metadata
                  if int(m.endgame_success_code) == OK and m.singular_values_internal_coords[0] < 1e-3]
     assert collapsed
 
@@ -158,12 +158,12 @@ def test_endpoint_finite_threshold_is_applied():
     pp = solver.get_config(pb.nag_algorithm.PostProcessingConfig)
     pp.endpoint_finite_threshold = 0.5                   # 1 > 0.5 -> at infinity
     solver.set_config(pp)
-    solver.solve()
-    c = _tally(solver)
+    result = solver.solve()
+    c = _tally(result)
     assert c['success'] == 2 and c['finite'] == 0        # reclassified infinite by the lowered cutoff
     # at infinity the user's coordinates, and so their condition number, do not exist (b2#653)
-    assert all(np.isnan(m.condition_number_user_coords) for m in solver.path_metadata())
-    assert all(len(m.singular_values_user_coords) == 0 for m in solver.path_metadata())
+    assert all(np.isnan(m.condition_number_user_coords) for m in result.paths.metadata)
+    assert all(len(m.singular_values_user_coords) == 0 for m in result.paths.metadata)
 
 
 def test_condition_number_threshold_is_applied():
@@ -171,9 +171,9 @@ def test_condition_number_threshold_is_applied():
     pp = solver.get_config(pb.nag_algorithm.PostProcessingConfig)
     pp.condition_number_threshold = 1e-3                 # any condition number exceeds this
     solver.set_config(pp)
-    solver.solve()
-    c = _tally(solver)
-    assert c['success'] == 2 and c['singular'] == 2      # reclassified singular by the lowered threshold
+    result = solver.solve()
+    c = _tally(result)
+    assert c['success'] == 2 and c['singular'] == 2     # reclassified singular by the lowered threshold
 
 
 def test_postprocessing_config_roundtrip():
@@ -206,11 +206,11 @@ def test_point_match_tolerance_is_tighter_than_same_point_tolerance():
     multiplier.  Matching against representatives at the tighter scale is what makes the round-trip
     unambiguous (representatives are at least same_point_tolerance apart)."""
     solver = _one_var_solver(lambda x: x * x - 1)
-    solver.solve()
+    result = solver.solve()
     pp = solver.get_config(pb.nag_algorithm.PostProcessingConfig)
-    assert solver.same_point_tolerance() == pytest.approx(
-        solver.default_point_match_tolerance() * pp.same_point_tolerance_multiplier)
-    assert solver.default_point_match_tolerance() < solver.same_point_tolerance()
+    assert result.same_point_tolerance == pytest.approx(
+        result.default_point_match_tolerance * pp.same_point_tolerance_multiplier)
+    assert result.default_point_match_tolerance < result.same_point_tolerance
 
 
 def test_metadata_for_roundtrip_resolves_every_solution_to_its_representative():
@@ -219,11 +219,11 @@ def test_metadata_for_roundtrip_resolves_every_solution_to_its_representative():
     than the clustering tolerance.  This is the contract that a result taken from the solver and
     fed straight back Just Works."""
     solver = _one_var_solver(lambda x: x * x - 1)        # simple roots +/- 1
-    solver.solve()
-    for r in solver.real_solutions():                    # representatives (merge default)
-        m = solver.metadata_for(r)                       # default tol
+    result = solver.solve()
+    for r in result.solutions.real:                      # representatives
+        m = result.metadata_for(r)                       # default tol
         assert m.multiplicity_representative
-        m_tight = solver.metadata_for(r, tol=1e-13)      # far tighter than same_point_tolerance
+        m_tight = result.metadata_for(r, tol=1e-13)     # far tighter than same_point_tolerance
         assert m_tight.multiplicity_representative
 
 
@@ -232,23 +232,23 @@ def test_metadata_for_multiple_root_no_spurious_ambiguity():
     -- the regression.  It resolves to the representative (carrying the multiplicity), and
     coincident=True returns every copy in the cluster."""
     solver = _one_var_solver(lambda x: x * x)            # double root at 0, multiplicity 2
-    solver.solve()
-    reps = solver.real_solutions()
+    result = solver.solve()
+    reps = result.solutions.real
     assert len(reps) >= 1
     r0 = reps[0]
-    m = solver.metadata_for(r0, tol=1e-13)               # tight tol, the notebook's mistake
+    m = result.metadata_for(r0, tol=1e-13)               # tight tol, the notebook's mistake
     assert m.multiplicity_representative
     assert m.multiplicity == 2
-    assert len(solver.metadata_for(r0, coincident=True)) == 2   # the whole cluster
+    assert len(result.metadata_for(r0, coincident=True)) == 2  # the whole cluster
 
 
 def test_metadata_for_representatives_only_false_escape_hatch():
     """representatives_only=False matches against every endpoint (incl. non-representative copies) --
     a debugging view; it still resolves and carries the cluster's multiplicity."""
     solver = _one_var_solver(lambda x: x * x)            # double root at 0
-    solver.solve()
-    r0 = solver.real_solutions()[0]
-    m = solver.metadata_for(r0, tol=1e-13, representatives_only=False)
+    result = solver.solve()
+    r0 = result.solutions.real[0]
+    m = result.metadata_for(r0, tol=1e-13, representatives_only=False)
     assert m.multiplicity == 2
 
 
@@ -266,12 +266,11 @@ def test_every_path_carries_the_endgames_last_samples(endgame, mptype):
     def solve(threads):
         pb.random.set_random_seed(11)
         solver = pb.ZeroDimSolver(s, endgame=endgame, mptype=mptype, num_threads=threads)
-        solver.solve(show_progress=False)
-        return solver
+        return solver.solve(show_progress=False)
 
-    serial, threaded = solve(1), solve(3)
-    ends = serial.all_solutions(user_coords=False)
-    for m, other, end in zip(serial.path_metadata(), threaded.path_metadata(), ends):
+    serial_result, threaded_result = solve(1), solve(3)
+    ends = [p.endpoint_in_internal_coordinates for p in serial_result.paths]
+    for m, other, end in zip(serial_result.paths.metadata, threaded_result.paths.metadata, ends):
         times = [abs(complex(t)) for t in m.endgame_sample_times]
         assert len(times) == len(m.endgame_samples) >= 2
         assert times == sorted(times, reverse=True) and times[-1] > 0

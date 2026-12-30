@@ -28,19 +28,19 @@ def _make_system(params):
 _GENERIC = (C("0.371", "0.59"), C("-0.83", "0.21"))     # generic complex
 
 
-def test_returns_one_solver_per_target():
+def test_returns_one_result_per_target():
     targets = [(C("4", "0"), C("9", "0")), (C("2", "0"), C("5", "0"))]
-    solvers = parameter_sweep(_make_system, _GENERIC, targets)
-    assert len(solvers) == len(targets)
-    for solver in solvers:
-        assert len(solver.all_solutions()) == 4        # x^2=a, y^2=b -> 4 solutions
+    results = parameter_sweep(_make_system, _GENERIC, targets)
+    assert len(results) == len(targets)
+    for result in results:
+        assert len(result.paths.endpoints) == 4        # x^2=a, y^2=b -> 4 solutions
 
 
 def test_collect_reduces_each_solve():
     targets = [(C("4", "0"), C("9", "0")), (C("2", "0"), C("5", "0"))]
     counts = parameter_sweep(_make_system, _GENERIC, targets,
-                             collect=lambda s: len(s.all_solutions()))
-    assert counts == [4, 4]                             # collect-form returns values, not solvers
+                             collect=lambda r: len(r.paths.endpoints))
+    assert counts == [4, 4]                             # collect-form returns values, not results
 
 
 def test_sweep_matches_a_direct_solve():
@@ -50,12 +50,11 @@ def test_sweep_matches_a_direct_solve():
     target = (C("4", "0"), C("9", "0"))
     swept = parameter_sweep(_make_system, _GENERIC, [target])[0]
 
-    direct = ZeroDimSolver(_make_system(target), mptype='adaptive')
-    direct.solve()
+    direct = ZeroDimSolver(_make_system(target), mptype='adaptive').solve()
 
-    def key(solver):
+    def key(result):
         ks = set()
-        for v in solver.all_solutions():
+        for v in result.paths.endpoints:
             ks.add(tuple(sorted((round(complex(c).real, 5), round(complex(c).imag, 5)) for c in v)))
         return ks
 
