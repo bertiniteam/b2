@@ -8,7 +8,8 @@ from fractions import Fraction
 
 import bertini
 
-bertini.records_dir("circle_sweep_records")
+if not bertini.recording():      # record here, unless a directory is set already
+    bertini.records_dir("circle_sweep_records")
 bertini.random.set_random_seed(42)
 
 
