@@ -84,6 +84,12 @@ def test_a_bound_set_on_the_solver_is_the_one_the_result_reports():
     assert bounds['function_eval_error_bound'] == bounds['degree_bound'] * 50.0
 
 
+def test_a_result_says_which_gamma_the_homotopy_the_solver_built_had():
+    result = bertini.nag_algorithm.ZeroDimSolver(two_quadrics()).solve()
+    assert result.gamma != 'none' and result.gamma is not None
+    assert abs(abs(complex(result.gamma.eval())) - 1) < 1e-14   # the gamma trick: modulus one
+
+
 def test_a_solve_at_fixed_precision_reports_no_adaptive_precision_bounds():
     result = bertini.nag_algorithm.ZeroDimSolver(two_quadrics(), mptype='double').solve()
     assert result.adaptive_precision_bounds is None

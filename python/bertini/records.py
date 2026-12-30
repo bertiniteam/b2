@@ -653,6 +653,22 @@ class ZeroDimResult:
         return self._directory
 
     @property
+    def gamma(self):
+        """The gamma of the homotopy the paths were tracked along: ``'none'``, or the number, which
+        for a random gamma is the one drawn.
+
+        Raises :class:`~bertini.InvalidOperation` when the homotopy was a system you built: its
+        gamma, if it has one, is in the system's coefficients, and the solve cannot say it.  A
+        homotopy made by :func:`~bertini.nag_algorithm.straight_line_homotopy` and passed to the
+        solver as it was returned is not such a system."""
+        if not self._result._knows_its_gamma():
+            from bertini import InvalidOperation
+            raise InvalidOperation("the homotopy of this solve was a system you built, so the solve cannot say its "
+                                   "gamma: if it has one, it is in the system's coefficients")
+        used = self._result._gamma_used()
+        return 'none' if used.is_none() else used.stated_value()
+
+    @property
     def adaptive_precision_bounds(self):
         """The five bounds of the adaptive-precision criteria that this solve's paths were tracked
         with, as a dict keyed by the names :class:`~bertini.tracking.AMPConfig` gives them.

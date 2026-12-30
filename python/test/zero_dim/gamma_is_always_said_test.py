@@ -122,3 +122,26 @@ def test_projectivize_is_the_default_and_leaves_the_callers_systems_alone(ends):
     built = nag_algorithm.straight_line_homotopy(target, start, gamma='random')
     assert built.homotopy.is_homogeneous() and built.homotopy.num_variables() == 3
     assert not target.is_homogeneous() and not start.is_homogeneous()
+
+
+# ---- what a result says about the gamma ----
+
+START_POINTS = [np.array([1+0j, 1+0j]), np.array([1+0j, -1+0j]), np.array([-1+0j, 1+0j]), np.array([-1+0j, -1+0j])]
+
+
+def test_a_result_says_the_gamma_of_a_straight_line_homotopy_passed_as_it_was_built(ends):
+    target, start = ends
+    random = nag_algorithm.straight_line_homotopy(target, start, gamma='random', projectivize=False)
+    result = nag_algorithm.HomotopySolver(random, START_POINTS).solve()
+    assert str(result.gamma) == str(random.gamma)       # the number that was drawn
+
+    straight = nag_algorithm.straight_line_homotopy(target, start, gamma='none', projectivize=False)
+    assert nag_algorithm.HomotopySolver(straight, START_POINTS).solve().gamma == 'none'
+
+
+def test_a_result_refuses_to_say_the_gamma_of_a_homotopy_built_as_a_system(ends):
+    target, start = ends
+    built = nag_algorithm.straight_line_homotopy(target, start, gamma='random', projectivize=False)
+    result = nag_algorithm.HomotopySolver(built.homotopy, START_POINTS, target).solve()   # the system alone
+    with pytest.raises(bertini.InvalidOperation, match="a system you built, so the solve cannot say its gamma"):
+        result.gamma

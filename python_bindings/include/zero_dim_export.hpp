@@ -691,6 +691,12 @@ void ExposeZeroDimResult(std::string const& class_name)
         +[](ResultT const& self) -> System const& { return self.TargetSystem(); },
         return_internal_reference<>(),
         "get the prepared target system the paths ended on: the homogenized, auto-patched clone of the system you supplied.  its patch is the one internal-coordinate solutions lie on; use its dehomogenize_point/homogenize_point/variable_ordering to move between representations.")
+    .def("_knows_its_gamma", &ResultT::KnowsItsGamma, (boost::python::arg("self")),
+        "Whether the result can say which gamma its homotopy had: false only for a homotopy the caller built as a system.")
+    .def("_gamma_used",
+        +[](ResultT const& self) { return self.GammaUsed(); },
+        (boost::python::arg("self")),
+        "The gamma of the homotopy, as a Gamma.  Use gamma.")
     .def("adaptive_precision_bounds",
         +[](ResultT const& self) -> boost::python::object {
             auto const& used = self.AdaptivePrecisionBoundsUsed();
@@ -963,6 +969,9 @@ void ExportZeroDimUserHomotopy(std::string const& class_name){
     class_<ZeroDimT, std::shared_ptr<ZeroDimT>, bases<algorithm::AnyZeroDim> >(class_name.c_str(),
         init<System const&, System const&>(
             (boost::python::arg("homotopy"), boost::python::arg("target")))
+            [with_custodian_and_ward<1, 2, with_custodian_and_ward<1, 3> >()])
+    .def(init<System const&, System const&, Gamma const&>(
+            (boost::python::arg("homotopy"), boost::python::arg("target"), boost::python::arg("gamma")))
             [with_custodian_and_ward<1, 2, with_custodian_and_ward<1, 3> >()])
     .def(ZDVisitor<ZeroDimT>())
     .def("_solve",

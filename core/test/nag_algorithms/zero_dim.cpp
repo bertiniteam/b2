@@ -3900,6 +3900,34 @@ BOOST_AUTO_TEST_CASE(every_result_has_the_id_of_its_ask_whether_or_not_it_was_re
 }
 
 
+BOOST_AUTO_TEST_CASE(a_result_says_which_gamma_its_homotopy_had_when_the_solver_built_the_homotopy)
+{
+    using ZeroDimSolverT = bertini::algorithm::ZeroDimSolver<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::Cauchy, bertini::System>;
+    auto sys = bertini::system::Precon::GriewankOsborn();
+    ZeroDimSolverT zd(sys);
+    auto const built = zd.Solve();
+    BOOST_REQUIRE(built.KnowsItsGamma());
+    BOOST_REQUIRE(built.GammaUsed().IsStated());
+    BOOST_CHECK_SMALL(static_cast<double>(abs(built.GammaUsed().StatedValue().AtPrecision(30))) - 1.0, 1e-25);   // the gamma trick: modulus one
+}
+
+
+BOOST_AUTO_TEST_CASE(a_result_refuses_to_say_the_gamma_of_a_homotopy_the_caller_built_as_a_system)
+{
+    SquareRootOfNineFromFour problem;
+    SolverT solver(problem.homotopy, problem.target);
+    auto const result = solver.Solve(SquareRootOfNineFromFour::StartPoints({2}));
+    BOOST_CHECK(!result.KnowsItsGamma());
+    BOOST_CHECK_THROW(result.GammaUsed(), bertini::InvalidOperation);
+
+    SolverT told(problem.homotopy, problem.target, bertini::Gamma::None());   // as built by MakeStraightLineHomotopy
+    auto const told_result = told.Solve(SquareRootOfNineFromFour::StartPoints({2}));
+    BOOST_REQUIRE(told_result.KnowsItsGamma());
+    BOOST_CHECK(told_result.GammaUsed().IsNone());
+    BOOST_CHECK_THROW(SolverT(problem.homotopy, problem.target, bertini::Gamma::Random()), bertini::InvalidArgument);
+}
+
+
 BOOST_AUTO_TEST_CASE(a_solve_at_fixed_precision_reports_no_adaptive_precision_bounds)
 {
     using DoubleSolverT = bertini::algorithm::HomotopySolver<bertini::tracking::DoublePrecisionTracker,

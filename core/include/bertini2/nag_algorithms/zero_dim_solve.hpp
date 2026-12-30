@@ -1136,6 +1136,27 @@ public:
     }
 
     /**
+    \brief Whether this result can say which gamma its homotopy had: false only when the homotopy
+    was a system the caller built, whose gamma, if it has one, is in its coefficients.
+    */
+    bool KnowsItsGamma() const { return gamma_used_.has_value(); }
+
+    /**
+    \brief The gamma of the homotopy the paths were tracked along: `Gamma::None()`, or the number,
+    which for a random gamma is the one drawn.
+
+    \return The gamma.
+    \throws InvalidOperation if the homotopy was a system the caller built; see KnowsItsGamma().
+    */
+    Gamma const& GammaUsed() const
+    {
+        if (!gamma_used_)
+            throw InvalidOperation("the homotopy of this solve was a system you built, so the solve cannot say its "
+                                   "gamma: if it has one, it is in the system's coefficients");
+        return *gamma_used_;
+    }
+
+    /**
     \brief One path of this solve: its index, its result, and the observers that watched it.
 
     A view, not a copy: it reads the result it came from, and is good for as long as that
@@ -1428,6 +1449,7 @@ private:
     unsigned long long num_recalled_ = 0;                           ///< Paths taken from records.
     bool stopped_early_ = false;                                    ///< Whether the solve was stopped partway.
     std::optional<tracking::AdaptivePrecisionBounds> adaptive_precision_bounds_used_;  ///< The adaptive-precision bounds the paths were tracked with; empty at fixed precision.
+    std::optional<Gamma> gamma_used_;                                ///< The gamma of the homotopy; empty only for a homotopy the caller built as a system, and then GammaUsed() refuses.
     unsigned long long num_never_started_ = 0;                      ///< Paths never begun, because the solve stopped.
 };
 
@@ -1530,6 +1552,14 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 StartsFromForOneSolve& operator=(StartsFromForOneSolve const&) = delete;
             };
 
+            /// \brief The gamma of the homotopy the paths are tracked along, for the result to report.
+            /// \return The gamma the solver was told the homotopy was built with; empty when the
+            /// homotopy is a system the caller built and no gamma was given with it.  A solver
+            /// that built its homotopy says which.
+            virtual std::optional<Gamma> GammaOfTheHomotopy() const { return gamma_of_the_homotopy_; }
+
+            std::optional<Gamma> gamma_of_the_homotopy_;   ///< The gamma the homotopy was built with, when the solver was told it.
+
             // Hook: install rank 0's authoritative systems on every rank before a distributed solve.
             // A user-supplied homotopy (plain HomotopySolver) is the user's responsibility across
             // ranks, so this is a no-op here; ZeroDimSolver, which builds its systems, overrides it.
@@ -1586,6 +1616,24 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
              : HomotopySolver(std::make_shared<const SystemType>(Clone(homotopy)),
                               std::make_shared<const SystemType>(Clone(target)))
             {}
+
+            /**
+            \brief A solver for a homotopy that MakeStraightLineHomotopy built with \p gamma, so that its
+            results can say which gamma it was.  Otherwise as HomotopySolver(homotopy, target).
+
+            \param homotopy The homotopy, as MakeStraightLineHomotopy returned it.
+            \param target The system the solutions satisfy at the target time.
+            \param gamma The gamma it was built with: `Gamma::None()`, or the number, also when it was drawn.
+            \throws InvalidArgument if \p gamma is `Gamma::Random()`: the number drawn is what a result reports.
+            */
+            HomotopySolver(SystemType const& homotopy, SystemType const& target, Gamma const& gamma)
+             : HomotopySolver(homotopy, target)
+            {
+                if (gamma.IsRandom())
+                    throw InvalidArgument("give the gamma a straight-line homotopy was built with as the number that was "
+                                          "drawn, not as Gamma::Random()");
+                gamma_of_the_homotopy_ = gamma;
+            }
 
 
             /**
@@ -2523,6 +2571,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 result_.solutions_post_endgame_.assign(num_as_size_t, Vec<BaseComplexT>{});
                 result_.path_observers_.assign(num_as_size_t, {});
 
+                result_.gamma_used_ = GammaOfTheHomotopy();
                 WorkOutAutoBoundsForThisSolve();
 
                 SetMidpathRetrackTol(this->template Get<Tolerances>().newton_before_endgame);
@@ -4816,8 +4865,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 owned_start_    = owned_factory_(*owned_target_);                        // start system over the prepared target
                 // Treat the configured name as a BASE: mangle it only if it would collide with a
                 // user variable, so the injected path variable can never overlap a user symbol.
+                // The gamma trick: drawn here, as the builder would draw Gamma::Random(), and kept,
+                // so that a result can say which gamma its homotopy had.
+                owned_gamma_ = Gamma::Value(ExactNumber(bertini::multiprecision::RandomUnit(MaxPrecisionAllowed())));
                 owned_homotopy_ = std::make_shared<SystemType>(
-                    MakeStraightLineHomotopy(*owned_target_, *owned_start_, Gamma::Random(),
+                    MakeStraightLineHomotopy(*owned_target_, *owned_start_, owned_gamma_,
                                              UniquePathVariableName(*owned_target_, path_variable_name)));
             }
 
@@ -4842,6 +4894,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             std::shared_ptr<SystemType>       owned_target_;    ///< The built (cloned, prepared) target system, shared with the engine.
             std::shared_ptr<StartSystemBaseT> owned_start_;     ///< The owned start system.
             std::shared_ptr<SystemType>       owned_homotopy_;  ///< The built homotopy, shared with the engine.
+            Gamma                             owned_gamma_ = Gamma::None();  ///< The gamma drawn for the built homotopy.
             FactoryT                          owned_factory_;   ///< The start-system factory used to build the start system.
 
             // When the user's system was over-determined, SquareUp randomizes it down to square for
@@ -5005,6 +5058,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             /// \brief The records name the PRISTINE user-supplied system as this
             /// solve's target (see HomotopySolver::RecordsTargetSystem).
             SystemType const& RecordsTargetSystem() const override { return OwnedT::UserTarget(); }
+
+            /// \brief The gamma this solver drew for the homotopy it built.
+            /// \return The gamma.
+            std::optional<Gamma> GammaOfTheHomotopy() const override { return this->owned_gamma_; }
 
             /// \brief Whether the supplied system was over-determined and squared-up by randomization.
             bool WasRandomized() const { return this->was_randomized_; }
