@@ -1634,16 +1634,27 @@ namespace bertini
         for (unsigned ii=0; ii < num_evaluations; ii++)
         {
             Vec<ComplexT> randy = RandomOfUnits<ComplexT>(static_cast<unsigned>(NumVariables()));
-            Vec<ComplexT> f_vals;
-            if (HavePathVariable())
-                f_vals = Eval(randy, RandomUnit<ComplexT>());
-            else
-                f_vals = Eval(randy);
 
-            Mat<ComplexT> dh_dx = Jacobian<ComplexT>();
+            if (!HavePathVariable())
+            {
+                Vec<ComplexT> f_vals = Eval(randy);
+                Mat<ComplexT> dh_dx = Jacobian<ComplexT>();
+                bound = max(f_vals.array().abs().maxCoeff(),
+                             dh_dx.array().abs().maxCoeff(), bound);
+                continue;
+            }
 
-            bound = max(f_vals.array().abs().maxCoeff(),
-                         dh_dx.array().abs().maxCoeff(), bound);
+            // A homotopy: at five real times from the start to the target, the largest kept.
+            // Not at one random time of modulus one, where the denominator of a parameter's
+            // path under a gamma, gamma*t + (1-t), can be near zero.
+            for (int quarters = 4; quarters >= 0; --quarters)
+            {
+                ComplexT const time(RealT(quarters) / RealT(4));
+                Vec<ComplexT> f_vals = Eval(randy, time);
+                Mat<ComplexT> dh_dx = Jacobian<ComplexT>();
+                bound = max(f_vals.array().abs().maxCoeff(),
+                             dh_dx.array().abs().maxCoeff(), bound);
+            }
         }
         return bound;
     }

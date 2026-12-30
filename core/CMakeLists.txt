@@ -1179,6 +1179,7 @@ endif()
         test/tracking_basics/path_observers.cpp
         test/tracking_basics/expand_to_function_tree_test.cpp
         test/tracking_basics/amp_jacobian_estimate_test.cpp
+        test/tracking_basics/adaptive_precision_bounds_test.cpp
     )
 
     # What b2 relies on from FLINT, checked on every platform: rigorous enclosures, exact

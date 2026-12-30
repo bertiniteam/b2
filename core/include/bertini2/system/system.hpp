@@ -2375,7 +2375,14 @@ namespace bertini {
         /**
         Compute an estimate of an upper bound of the absolute values of the coefficients in the system.
 
-        \param num_evaluations The number of times to compute this estimate.  Default is 1.
+        The estimate is the largest absolute value among the functions and the Jacobian at a
+        random point whose coordinates have modulus one.  A system with a path variable is
+        evaluated there at five real times, 1, 3/4, 1/2, 1/4 and 0, and the largest value is
+        used: a homotopy's coefficients change along the path, and a parameter under a gamma
+        leaves the segment between its two values, so the two ends alone can miss the largest.
+        Every parameter must have a value.
+
+        \param num_evaluations The number of random points to do this at.  Default is 1.
         \returns An upper bound on the absolute values of the coefficients.
         */
         template <typename NumT>

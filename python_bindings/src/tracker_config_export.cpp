@@ -9,6 +9,45 @@ namespace bertini{
 
         using namespace bertini::tracking;
 
+        // An adaptive-precision bound, in Python: its number, or the string 'auto'.
+        static boost::python::object BoundToPython(AdaptivePrecisionBound const& bound)
+        {
+            if (bound.IsAuto())
+                return boost::python::str("auto");
+            return boost::python::object(bound.StatedValue());
+        }
+
+        // What Python gave for a bound: a number, or the string 'auto'.  Any other string is a
+        // TypeError, so that the config's setters go on to read it as a number written out.
+        static AdaptivePrecisionBound BoundFromPython(boost::python::object const& value, std::string const& name)
+        {
+            if (PyUnicode_Check(value.ptr()))
+            {
+                if (std::string(boost::python::extract<std::string>(value)) == "auto")
+                    return AdaptivePrecisionBound::Auto();
+            }
+            else if (boost::python::extract<double> number(value); number.check() && !PyBool_Check(value.ptr()))
+                return AdaptivePrecisionBound::Value(number());
+
+            PyErr_SetString(PyExc_TypeError,
+                (name + " is a number, or 'auto' for a bound that is worked out from the system when a solve starts").c_str());
+            boost::python::throw_error_already_set();
+            return AdaptivePrecisionBound::Auto();   // not reached
+        }
+
+        // The Python property of one bound of an AMPConfig.
+        template<AdaptivePrecisionBound AdaptiveMultiplePrecisionConfig::* bound>
+        static boost::python::object GetBound(AdaptiveMultiplePrecisionConfig const& config)
+        {
+            return BoundToPython(config.*bound);
+        }
+
+        template<AdaptivePrecisionBound AdaptiveMultiplePrecisionConfig::* bound>
+        static void SetBound(AdaptiveMultiplePrecisionConfig& config, boost::python::object const& value)
+        {
+            config.*bound = BoundFromPython(value, "an adaptive-precision bound");
+        }
+
         void ExportConfigSettings()
         {
             enum_<Predictor>("Predictor")
@@ -98,19 +137,30 @@ namespace bertini{
                 .def("set_bounds_from", &AdaptiveMultiplePrecisionConfig::SetBoundsFrom,
                      "Set the degree, coefficient and linear-solve bounds from a system.  Refuses "
                      "a system that is not polynomial, which has no degree bound.")
-                .def_readwrite("coefficient_bound", &AdaptiveMultiplePrecisionConfig::coefficient_bound)
-                .def_readwrite("degree_bound", &AdaptiveMultiplePrecisionConfig::degree_bound)
-                .def_readwrite("linear_solve_error_bound",
-                               &AdaptiveMultiplePrecisionConfig::linear_solve_error_bound)
-                .def_readwrite("jacobian_eval_error_bound",
-                               &AdaptiveMultiplePrecisionConfig::jacobian_eval_error_bound)
-                .def_readwrite("function_eval_error_bound",
-                               &AdaptiveMultiplePrecisionConfig::function_eval_error_bound)
+                .add_property("coefficient_bound",
+                              &GetBound<&AdaptiveMultiplePrecisionConfig::coefficient_bound>, &SetBound<&AdaptiveMultiplePrecisionConfig::coefficient_bound>,
+                              "The bound B on the coefficients of the system: a number you chose, or 'auto', the default, "
+                              "for one that is worked out from the system when a solve starts.")
+                .add_property("degree_bound",
+                              &GetBound<&AdaptiveMultiplePrecisionConfig::degree_bound>, &SetBound<&AdaptiveMultiplePrecisionConfig::degree_bound>,
+                              "The bound D on the degrees of the system's polynomials: a number you chose, or 'auto', the default, "
+                              "for one that is worked out from the system when a solve starts.")
+                .add_property("linear_solve_error_bound",
+                              &GetBound<&AdaptiveMultiplePrecisionConfig::linear_solve_error_bound>, &SetBound<&AdaptiveMultiplePrecisionConfig::linear_solve_error_bound>,
+                              "The bound on the growth in error from a linear solve: a number you chose, or 'auto', the default, "
+                              "for one that is worked out from the system when a solve starts.")
+                .add_property("jacobian_eval_error_bound",
+                              &GetBound<&AdaptiveMultiplePrecisionConfig::jacobian_eval_error_bound>, &SetBound<&AdaptiveMultiplePrecisionConfig::jacobian_eval_error_bound>,
+                              "The bound on the error of evaluating the Jacobian: a number you chose, or 'auto', the default, "
+                              "for one that is worked out from the system when a solve starts.")
+                .add_property("function_eval_error_bound",
+                              &GetBound<&AdaptiveMultiplePrecisionConfig::function_eval_error_bound>, &SetBound<&AdaptiveMultiplePrecisionConfig::function_eval_error_bound>,
+                              "The bound on the error of evaluating the functions: a number you chose, or 'auto', the default, "
+                              "for one that is worked out from the system when a solve starts.")
                 .def_readwrite("safety_digits_1", &AdaptiveMultiplePrecisionConfig::safety_digits_1)
                 .def_readwrite("safety_digits_2", &AdaptiveMultiplePrecisionConfig::safety_digits_2)
                 .def_readwrite("maximum_precision", &AdaptiveMultiplePrecisionConfig::maximum_precision)
                 .def_readwrite("max_num_precision_decreases", &AdaptiveMultiplePrecisionConfig::max_num_precision_decreases)
-                .def_readwrite("coefficient_bound", &AdaptiveMultiplePrecisionConfig::coefficient_bound)
                 ;
 
             def("amp_config_from", &AMPConfigFrom, "make an AMPConfig from a System with generated settings for system-specific things, and default settings otherwise (such as safety digits).");

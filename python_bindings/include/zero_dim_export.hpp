@@ -691,6 +691,27 @@ void ExposeZeroDimResult(std::string const& class_name)
         +[](ResultT const& self) -> System const& { return self.TargetSystem(); },
         return_internal_reference<>(),
         "get the prepared target system the paths ended on: the homogenized, auto-patched clone of the system you supplied.  its patch is the one internal-coordinate solutions lie on; use its dehomogenize_point/homogenize_point/variable_ordering to move between representations.")
+    .def("adaptive_precision_bounds",
+        +[](ResultT const& self) -> boost::python::object {
+            auto const& used = self.AdaptivePrecisionBoundsUsed();
+            if (!used)
+                return boost::python::object();   // None: a solve at fixed precision has no such bounds
+            auto as_python = [](tracking::AdaptivePrecisionBound const& bound) -> boost::python::object {
+                if (bound.IsAuto())
+                    return boost::python::str("auto");
+                return boost::python::object(bound.StatedValue());
+            };
+            boost::python::dict bounds;
+            bounds["coefficient_bound"]         = as_python(used->coefficient_bound);
+            bounds["degree_bound"]              = as_python(used->degree_bound);
+            bounds["linear_solve_error_bound"]  = as_python(used->linear_solve_error_bound);
+            bounds["jacobian_eval_error_bound"] = as_python(used->jacobian_eval_error_bound);
+            bounds["function_eval_error_bound"] = as_python(used->function_eval_error_bound);
+            return bounds;
+        },
+        (boost::python::arg("self")),
+        "The five bounds of the adaptive-precision criteria that the paths were tracked with, by the "
+        "names AMPConfig gives them; None for a solve at fixed precision.")
     .def("path_metadata", &ResultT::PathMetadata, return_internal_reference<>(),
         "The metadata of every path of the solve, one entry per path in path order: where the "
         "path got to, how its endgame ended, and what is known about its endpoint.  Entry i is "

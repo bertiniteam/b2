@@ -652,6 +652,16 @@ class ZeroDimResult:
         return self._directory
 
     @property
+    def adaptive_precision_bounds(self):
+        """The five bounds of the adaptive-precision criteria that this solve's paths were tracked
+        with, as a dict keyed by the names :class:`~bertini.tracking.AMPConfig` gives them.
+
+        A bound the config leaves ``'auto'`` is worked out from the homotopy when the solve starts,
+        and these are the numbers that were worked out, beside the ones you chose.  ``None`` for a
+        solve at fixed precision, which has no such bounds."""
+        return self._result.adaptive_precision_bounds()
+
+    @property
     def report(self):
         """How every path ended, counted, and whether any path was lost: ``print(result.report)``."""
         return self._result.report()

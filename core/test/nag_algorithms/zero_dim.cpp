@@ -3813,6 +3813,87 @@ BOOST_AUTO_TEST_CASE(a_zero_dim_solver_which_builds_its_start_system_refuses_suc
     BOOST_CHECK_THROW(zd.SetPathsToTrack({one_past_the_last_path}), std::out_of_range);
 }
 
+
+BOOST_AUTO_TEST_CASE(a_result_reports_the_adaptive_precision_bounds_its_paths_were_tracked_with)
+{
+    SquareRootOfNineFromFour problem;
+    SolverT solver(problem.homotopy, problem.target);
+    auto const result = solver.Solve(SquareRootOfNineFromFour::StartPoints({2, -2}));
+
+    BOOST_REQUIRE(result.AdaptivePrecisionBoundsUsed().has_value());
+    auto const& bounds = *result.AdaptivePrecisionBoundsUsed();
+    BOOST_CHECK_EQUAL(bounds.degree_bound.StatedValue(), 2.0);
+    BOOST_CHECK_EQUAL(bounds.linear_solve_error_bound.StatedValue(), 1.0);
+    BOOST_CHECK_GE(bounds.coefficient_bound.StatedValue(), 9.0 - 1.0);   // x^2 - 9 at t = 0, |x| = 1
+    BOOST_CHECK_EQUAL(bounds.function_eval_error_bound.StatedValue(), 2.0 * bounds.coefficient_bound.StatedValue());
+}
+
+
+BOOST_AUTO_TEST_CASE(a_bound_the_caller_chose_is_the_one_the_result_reports)
+{
+    SquareRootOfNineFromFour problem;
+    SolverT solver(problem.homotopy, problem.target);
+    auto config = solver.GetTracker().Get<bertini::tracking::AdaptiveMultiplePrecisionConfig>();
+    config.coefficient_bound = 50;
+    solver.GetTracker().PrecisionSetup(config);
+
+    auto const result = solver.Solve(SquareRootOfNineFromFour::StartPoints({2}));
+    BOOST_CHECK_EQUAL(result.AdaptivePrecisionBoundsUsed()->coefficient_bound.StatedValue(), 50.0);
+    BOOST_CHECK_EQUAL(result.AdaptivePrecisionBoundsUsed()->function_eval_error_bound.StatedValue(), 100.0);
+}
+
+
+BOOST_AUTO_TEST_CASE(the_bounds_a_solve_works_out_do_not_depend_on_what_was_drawn_before_it)
+{
+    SquareRootOfNineFromFour problem;
+    SolverT solver(problem.homotopy, problem.target);
+    auto const start_points = SquareRootOfNineFromFour::StartPoints({2, -2});
+
+    bertini::SetGlobalSeed(5);
+    auto const first = solver.Solve(start_points);
+    for (int ii = 0; ii < 10; ++ii)
+        bertini::RandomUnit<bertini::complex_dbl>();   // draws between the solves
+    auto const second = solver.Solve(start_points);
+
+    BOOST_CHECK_EQUAL(first.AdaptivePrecisionBoundsUsed()->coefficient_bound.StatedValue(),
+                      second.AdaptivePrecisionBoundsUsed()->coefficient_bound.StatedValue());
+}
+
+
+BOOST_AUTO_TEST_CASE(the_bounds_a_solve_works_out_are_the_same_on_one_thread_and_on_four)
+{
+    SquareRootOfNineFromFour problem;
+    auto const start_points = SquareRootOfNineFromFour::StartPoints({2, -2});
+
+    auto solve_on = [&](unsigned num_threads) {
+        SolverT solver(problem.homotopy, problem.target);
+        auto zdc = solver.Get<bertini::algorithm::ZeroDimConfig>();
+        zdc.num_threads = num_threads;
+        solver.Set(zdc);
+        bertini::SetGlobalSeed(9);
+        return solver.Solve(start_points);
+    };
+    auto const serial = solve_on(1);
+    auto const threaded = solve_on(4);
+
+    BOOST_CHECK_EQUAL(serial.AdaptivePrecisionBoundsUsed()->coefficient_bound.StatedValue(),
+                      threaded.AdaptivePrecisionBoundsUsed()->coefficient_bound.StatedValue());
+    for (std::size_t path = 0; path < serial.NumPaths(); ++path)
+        BOOST_CHECK(serial.SolutionsInternalCoords()[path] == threaded.SolutionsInternalCoords()[path]);
+}
+
+
+BOOST_AUTO_TEST_CASE(a_solve_at_fixed_precision_reports_no_adaptive_precision_bounds)
+{
+    using DoubleSolverT = bertini::algorithm::HomotopySolver<bertini::tracking::DoublePrecisionTracker,
+        bertini::endgame::EndgameSelector<bertini::tracking::DoublePrecisionTracker>::Cauchy, bertini::System>;
+    SquareRootOfNineFromFour problem;
+    DoubleSolverT solver(problem.homotopy, problem.target);
+    bertini::SampCont<bertini::complex_dbl> start_points{bertini::Vec<bertini::complex_dbl>::Constant(1, 2.0)};
+    auto const result = solver.Solve(start_points);
+    BOOST_CHECK(!result.AdaptivePrecisionBoundsUsed().has_value());
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 } // namespace zero_dim_tests

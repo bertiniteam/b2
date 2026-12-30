@@ -1113,6 +1113,19 @@ public:
     std::string const& RunId() const override { return run_id_; }
 
     /**
+    \brief The bounds of the adaptive-precision criteria that this solve's paths were tracked with.
+
+    A tracker's config may leave a bound auto, to be worked out from the homotopy when the solve
+    starts; these are the numbers that were worked out, beside the ones the caller chose.
+
+    \return The five bounds; empty for a solve at fixed precision, which has none.
+    */
+    std::optional<tracking::AdaptivePrecisionBounds> const& AdaptivePrecisionBoundsUsed() const
+    {
+        return adaptive_precision_bounds_used_;
+    }
+
+    /**
     \brief One path of this solve: its index, its result, and the observers that watched it.
 
     A view, not a copy: it reads the result it came from, and is good for as long as that
@@ -1403,6 +1416,7 @@ private:
     std::vector<std::vector<PathObserverSet>> path_observers_;      ///< For each path, the observers stored for each attempt at it, oldest first.
     unsigned long long num_recalled_ = 0;                           ///< Paths taken from records.
     bool stopped_early_ = false;                                    ///< Whether the solve was stopped partway.
+    std::optional<tracking::AdaptivePrecisionBounds> adaptive_precision_bounds_used_;  ///< The adaptive-precision bounds the paths were tracked with; empty at fixed precision.
     unsigned long long num_never_started_ = 0;                      ///< Paths never begun, because the solve stopped.
 };
 
@@ -2497,6 +2511,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 result_.solutions_post_endgame_.assign(num_as_size_t, Vec<BaseComplexT>{});
                 result_.path_observers_.assign(num_as_size_t, {});
 
+                WorkOutAutoBoundsForThisSolve();
+
                 SetMidpathRetrackTol(this->template Get<Tolerances>().newton_before_endgame);
 
                 // Default the start-point precision to the initial ambient precision.  A caller can
@@ -2505,6 +2521,39 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 if (!start_point_precision_set_by_user_)
                     start_point_precision_ = this->template Get<ZeroDimConf>().initial_precision;
             }
+
+            /**
+            \brief Adaptive precision: work out the bounds the tracker's config leaves auto, from the
+            homotopy as it is for this solve, and note in the result the bounds the paths are tracked with.
+
+            The coefficient bound is estimated at a random point.  That point is drawn from a
+            stream keyed by the seed alone, with a key no path uses, and the thread's stream is
+            then put back.  So the bounds are the same on one thread, on many, and on every rank
+            of a distributed solve, they do not depend on what was drawn before the solve, and
+            working them out moves no later draw.  The per-thread trackers are copies of this
+            one, made afterwards, so every path of the solve tracks with the same bounds.
+
+            A solve at fixed precision has no such bounds, and this does nothing.
+            */
+            void WorkOutAutoBoundsForThisSolve()
+            {
+                if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
+                {
+                    struct PutsTheThreadStreamBack
+                    {
+                        records::DrawStream stream_at_entry_ = records::ThreadDrawStream();
+                        ~PutsTheThreadStreamBack() { records::ThreadDrawStream() = stream_at_entry_; }
+                    } const puts_the_stream_back;
+
+                    ReseedThisThread(stream_key_of_the_bounds_estimate_);
+                    GetTracker().WorkOutAutoBounds();
+                    result_.adaptive_precision_bounds_used_ = GetTracker().AdaptivePrecisionInForce().Bounds();
+                }
+            }
+
+            /// The key of the stream the bounds estimate draws its point from.  Paths use the keys
+            /// below twice the number of paths, so no path draws from this stream.
+            static constexpr uint64_t stream_key_of_the_bounds_estimate_ = std::numeric_limits<uint64_t>::max();
 
             /**
             Reference-bundle over the tracker/endgame/systems/observers a single path needs.
@@ -4364,6 +4413,24 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 }
                 // (the settings digest lives in ask.config; deref is the reader's job)
                 header["num_paths"] = static_cast<std::int64_t>(num_start_points_);
+                // The adaptive-precision bounds the paths are tracked with.  They are in the header
+                // and not in the ask: the ask's config says which of them are auto, and those
+                // follow from the homotopy and the seed, which the ask holds.
+                if (auto const& bounds = result_.adaptive_precision_bounds_used_)
+                {
+                    auto as_json = [](tracking::AdaptivePrecisionBound const& bound) -> boost::json::value
+                    {
+                        if (bound.IsAuto())
+                            return "auto";
+                        return boost::json::value(records::ExactDoubleText(bound.StatedValue()));
+                    };
+                    header["adaptive_precision_bounds"] = boost::json::object{
+                        {"coefficient_bound",         as_json(bounds->coefficient_bound)},
+                        {"degree_bound",              as_json(bounds->degree_bound)},
+                        {"linear_solve_error_bound",  as_json(bounds->linear_solve_error_bound)},
+                        {"jacobian_eval_error_bound", as_json(bounds->jacobian_eval_error_bound)},
+                        {"function_eval_error_bound", as_json(bounds->function_eval_error_bound)}};
+                }
                 // what it takes to track this run again, beside the ask's homotopy, config, seed
                 header["tracked_target"] = tracked_target_digest_hex;
                 header["start_points"] = start_points_id;

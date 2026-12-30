@@ -27,6 +27,8 @@
 
 \brief Configs and settings for tracking.
 */
+#include <optional>
+
 #include "bertini2/mpfr_extensions.hpp"
 #include "bertini2/common/error.hpp"
 #include "bertini2/eigen_extensions.hpp"
@@ -191,7 +193,93 @@ namespace tracking{
 
 
     /**
+    \brief One bound of the adaptive-precision criteria: a number the caller chose, or `Auto()`,
+    which is worked out from the system that is tracked.
+
+    A bound is `Auto()` unless it is given a number, and it is given one by assignment:
+    `config.coefficient_bound = 1000`.  A bound that is a number reads as that number wherever a
+    number is wanted.  One that is `Auto()` has no number to give, and reading it throws.
+    */
+    class AdaptivePrecisionBound
+    {
+    public:
+        /// \brief A bound to be worked out from the system that is tracked.
+        AdaptivePrecisionBound() = default;
+
+        /// \brief A bound the caller chose.  Not explicit, so that a bound is assigned like a number.
+        /// \param value The number.
+        AdaptivePrecisionBound(NumErrorT value) : value_(value) {}
+
+        /// \brief A bound to be worked out from the system that is tracked.
+        /// \return The bound.
+        static AdaptivePrecisionBound Auto() { return AdaptivePrecisionBound(); }
+
+        /// \brief A bound the caller chose.
+        /// \param value The number.
+        /// \return The bound.
+        static AdaptivePrecisionBound Value(NumErrorT value) { return AdaptivePrecisionBound(value); }
+
+        /// \brief Whether the bound is left to be worked out.
+        /// \return Whether it has no number.
+        bool IsAuto() const { return !value_.has_value(); }
+
+        /// \brief The number of a bound that has one.
+        /// \return The number.
+        /// \throws InvalidOperation if the bound is `Auto()`.
+        NumErrorT StatedValue() const
+        {
+            if (!value_)
+                throw InvalidOperation("this adaptive-precision bound is auto, so it has no number until it is "
+                                       "worked out from a system: AdaptiveMultiplePrecisionConfig::WithAutoBoundsWorkedOutFrom");
+            return *value_;
+        }
+
+        /// \brief The number, where a number is wanted: the criteria read a bound in their formulas.
+        /// \throws InvalidOperation if the bound is `Auto()`.
+        operator NumErrorT() const { return StatedValue(); }
+
+    private:
+        std::optional<NumErrorT> value_;  ///< The number; empty for `Auto()`.
+    };
+
+    /// \brief Print a bound: its number, or `auto`.
+    /// \param out The stream.
+    /// \param bound The bound.
+    /// \return The stream.
+    inline
+    std::ostream& operator<<(std::ostream & out, AdaptivePrecisionBound const& bound)
+    {
+        if (bound.IsAuto())
+            return out << "auto";
+        return out << bound.StatedValue();
+    }
+
+
+    /**
+    \brief The five bounds of the adaptive-precision criteria, by themselves.
+
+    A solve's result reports the bounds its paths were tracked with in this form.  There every
+    bound the criteria read is a number; the degree bound is still auto for a homotopy that has
+    no degree and was given its two evaluation bounds.
+    */
+    struct AdaptivePrecisionBounds
+    {
+        AdaptivePrecisionBound coefficient_bound;          ///< \f$B\f$, the bound on the coefficients.
+        AdaptivePrecisionBound degree_bound;               ///< \f$D\f$, the bound on the degrees.
+        AdaptivePrecisionBound linear_solve_error_bound;   ///< \f$\epsilon\f$, the bound on the growth in error from a linear solve.
+        AdaptivePrecisionBound jacobian_eval_error_bound;  ///< \f$\Phi\f$, the bound on the error of evaluating the Jacobian.
+        AdaptivePrecisionBound function_eval_error_bound;  ///< \f$\Psi\f$, the bound on the error of evaluating the functions.
+    };
+
+
+    /**
     Holds the program parameters with respect to Adaptive Multiple Precision.
+
+    Each of its five bounds is a number the caller chose or `Auto()`, the default.  An auto bound
+    is worked out from the homotopy that is tracked, with its parameters' values in place, when
+    a solve starts (WithAutoBoundsWorkedOutFrom); a tracker tracks with the config that results,
+    in which every bound the criteria read is a number.  A config's identity in the records holds
+    `auto` for an auto bound, and the numbers a solve used are reported by its result.
 
     These criteria are developed in \cite AMP1, \cite AMP2.
 
@@ -214,14 +302,14 @@ namespace tracking{
     */
     struct AdaptiveMultiplePrecisionConfig
     {
-        NumErrorT coefficient_bound;  ///< User-defined bound on the sum of the abs vals of the coeffs for any polynomial in the system (for adaptive precision).
-        NumErrorT degree_bound; ///<  User-set bound on degrees of polynomials in the system - tricky to compute for factored polys, subfuncs, etc. (for adaptive precision).
+        AdaptivePrecisionBound coefficient_bound;  ///< Bound on the sum of the abs vals of the coeffs for any polynomial in the system, \f$B\f$.  Auto: estimated by System::CoefficientBound.
+        AdaptivePrecisionBound degree_bound; ///< Bound on the degrees of the polynomials in the system, \f$D\f$.  Auto: System::DegreeBound, which only a polynomial system has.
 
         /// \brief Bound on the growth in error from a linear solve.  Used for AMP criteria A and
         /// B, where it is called \f$\epsilon\f$ in \cite AMP1 and \cite AMP2; see the top of page
         /// 13 of the former.  A pessimistic bound is \f$2^n\f$; we use \f$n^2\f$ in the number of
-        /// variables.
-        NumErrorT linear_solve_error_bound;
+        /// variables, and that is what auto gives.
+        AdaptivePrecisionBound linear_solve_error_bound;
 
         /// \brief Bound on the error of evaluating the Jacobian, divided by the unit roundoff
         /// error \f$10^{-P}\f$.  Used for AMP criteria A and B, where it is called \f$\Phi\f$
@@ -231,15 +319,15 @@ namespace tracking{
         /// below; that recipe is what SetErrorBoundsFromDegreeAndCoefficient applies.  The
         /// quantity itself is more general than the recipe, which is why it is spelled out
         /// rather than named after a Greek letter: a caller with a system that has no degree
-        /// can set this directly.
-        NumErrorT jacobian_eval_error_bound;
+        /// can set this directly.  Auto: \f$D(D-1)B\f$.
+        AdaptivePrecisionBound jacobian_eval_error_bound;
 
         /// \brief Bound on the error of evaluating the functions, divided by the unit roundoff
         /// error.  Used for AMP criterion C, where it is called \f$\Psi\f$ in \cite AMP1 and
         /// \cite AMP2.
         ///
-        /// For a polynomial system this is \f$DB\f$; see the note above.
-        NumErrorT function_eval_error_bound;
+        /// For a polynomial system this is \f$DB\f$, and that is what auto gives; see the note above.
+        AdaptivePrecisionBound function_eval_error_bound;
 
         int safety_digits_1 = 1; ///< User-chosen setting for the number of safety digits used during Criteria A & B.
         int safety_digits_2 = 1; ///< User-chosen setting for the number of safety digits used during Criterion C.
@@ -307,35 +395,81 @@ namespace tracking{
             SetErrorBoundsFromDegreeAndCoefficient();
         }
 
-        /// \brief Construct with default AMP bounds and safety digits.
-        ///
-        /// The three error bounds are normally recomputed from the system before tracking
-        /// (\see SetAMPConfigFrom).  They are nonetheless initialized here so that a
-        /// default-constructed config is fully deterministic: the linear-solve bound takes the
-        /// single-variable value (\f$1^2\f$), and the two evaluation bounds are derived from the
-        /// default degree and coefficient bounds so the object is internally consistent.  Leaving
-        /// them uninitialized produced garbage (e.g. NaN) that broke value comparison and pickle
-        /// round-tripping.
-        AdaptiveMultiplePrecisionConfig() : coefficient_bound(1000), degree_bound(5), linear_solve_error_bound(1), safety_digits_1(1), safety_digits_2(1), maximum_precision(300)
+        /**
+        \brief A copy of this config in which the bounds that were auto are numbers, worked out
+        from a system: what a tracker of that system tracks with.
+
+        A bound the caller chose is kept.  The linear-solve bound is the square of the number of
+        variables.  The coefficient bound is estimated by evaluating the system
+        (System::CoefficientBound), so the system must have a value for every parameter.  The
+        degree bound is the system's, if it is polynomial.  The two evaluation bounds follow from
+        the degree and coefficient bounds, as in SetErrorBoundsFromDegreeAndCoefficient.
+
+        \param sys The system that will be tracked.
+        \return The copy.  Its degree bound is still auto if \p sys is not polynomial and both
+        evaluation bounds were chosen: nothing reads it then.
+        \throws UnsuitableSystem if an evaluation bound is auto and there is no degree bound to
+        work it out from: \p sys is not polynomial, and the caller chose none.
+        */
+        AdaptiveMultiplePrecisionConfig WithAutoBoundsWorkedOutFrom(System const& sys) const
         {
-            SetErrorBoundsFromDegreeAndCoefficient();
+            using std::pow;
+            AdaptiveMultiplePrecisionConfig worked_out = *this;
+
+            if (worked_out.linear_solve_error_bound.IsAuto())
+                worked_out.linear_solve_error_bound = pow(NumErrorT(sys.NumVariables()),2);
+            if (worked_out.degree_bound.IsAuto() && sys.IsPolynomial())
+                worked_out.degree_bound = NumErrorT(sys.DegreeBound());
+            if (worked_out.coefficient_bound.IsAuto())
+                worked_out.coefficient_bound = sys.CoefficientBound<complex_dbl>();
+
+            if (worked_out.jacobian_eval_error_bound.IsAuto() || worked_out.function_eval_error_bound.IsAuto())
+            {
+                // There is no accepted way to bound these for an analytic system (issue #439), so
+                // none is invented: the caller chooses them, or a degree bound to derive them from.
+                if (worked_out.degree_bound.IsAuto())
+                    throw UnsuitableSystem("adaptive precision works its error bounds out from the "
+                        "degree of the system, and this system is not a polynomial one, so it has no "
+                        "degree.  Two ways on: track with a fixed-precision tracker, at double or at "
+                        "multiple precision, which needs no such bound; or set this config's "
+                        "jacobian_eval_error_bound and function_eval_error_bound yourself and hand it "
+                        "to the tracker, choosing values you can defend for your system.");
+                NumErrorT const D = worked_out.degree_bound, B = worked_out.coefficient_bound;
+                if (worked_out.jacobian_eval_error_bound.IsAuto())
+                    worked_out.jacobian_eval_error_bound = D*(D-NumErrorT(1))*B;
+                if (worked_out.function_eval_error_bound.IsAuto())
+                    worked_out.function_eval_error_bound = D*B;
+            }
+            return worked_out;
         }
 
-        /// \brief Construct AMP settings derived from a system's bounds, where that is possible.
-        ///
-        /// A system that is not polynomial has no degree bound, so there is nothing to derive from
-        /// and the defaults are kept.  This constructor is what a solver's automatic setup calls,
-        /// and it must not refuse, or an analytic homotopy could not be handed a configuration the
-        /// caller chose: the refusal would fire first, during construction.  The defaults are
-        /// internally consistent and are NOT a claim about such a system, so
-        /// \see SetAMPConfigFrom, which a deliberate caller uses, does refuse.  A caller who wants
-        /// adaptive precision here supplies the two evaluation error bounds themselves.
-        explicit
-        AdaptiveMultiplePrecisionConfig(System const& sys) : AdaptiveMultiplePrecisionConfig()
+        /// \brief Whether a tracker can track with this config as it is: the three bounds the
+        /// criteria read are numbers.
+        /// \return Whether the linear-solve bound and the two evaluation bounds are numbers.
+        bool HasTheBoundsTheCriteriaRead() const
         {
-            if (sys.IsPolynomial())
-                SetAMPConfigFrom(sys);
+            return !linear_solve_error_bound.IsAuto()
+                && !jacobian_eval_error_bound.IsAuto()
+                && !function_eval_error_bound.IsAuto();
         }
+
+        /// \brief The five bounds by themselves: what a solve's result reports of the config it tracked with.
+        /// \return The bounds, each as it is in this config.
+        AdaptivePrecisionBounds Bounds() const
+        {
+            return AdaptivePrecisionBounds{ coefficient_bound, degree_bound, linear_solve_error_bound,
+                                            jacobian_eval_error_bound, function_eval_error_bound };
+        }
+
+        /// \brief A config whose five bounds are auto, with the default safety digits.
+        AdaptiveMultiplePrecisionConfig() = default;
+
+        /// \brief A config whose five bounds are auto, as the default one: they are worked out
+        /// from the system a tracker tracks when a solve starts, not here.  The parameter is there
+        /// so that every tracker's precision config can be made the same way.
+        explicit
+        AdaptiveMultiplePrecisionConfig(System const& /*sys*/) : AdaptiveMultiplePrecisionConfig()
+        {}
     }; // re: AdaptiveMultiplePrecisionConfig
 
     /// \brief Stream-insertion for AdaptiveMultiplePrecisionConfig, printing its bounds and safety digits.

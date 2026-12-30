@@ -59,6 +59,12 @@ namespace {
         return out;
     }
 
+    // An adaptive-precision bound: its number as ExactDouble writes it, or the word `auto`.
+    std::string ExactBound(tracking::AdaptivePrecisionBound const& bound)
+    {
+        return bound.IsAuto() ? std::string("auto") : ExactDouble(bound.StatedValue());
+    }
+
     std::string ExactRational(mpq_rational const& q)
     {
         return q.str();
@@ -171,11 +177,14 @@ std::string CanonicalEncoding(tracking::AdaptiveMultiplePrecisionConfig const& c
         // hash, forcing a b2cfgenc version bump and making every existing record a new ask rather
         // than a recall.  The members were renamed because a Greek letter told a caller nothing;
         // the preimage keeps the old spellings for exactly as long as this encoding version does.
-        << " coefficient_bound=" << ExactDouble(c.coefficient_bound)
-        << " degree_bound=" << ExactDouble(c.degree_bound)
-        << " epsilon=" << ExactDouble(c.linear_solve_error_bound)
-        << " Phi=" << ExactDouble(c.jacobian_eval_error_bound)
-        << " Psi=" << ExactDouble(c.function_eval_error_bound)
+        // A bound the caller chose is in the identity as its number.  One left auto is in it as
+        // the word, never as the number worked out for a solve: that number depends on the
+        // homotopy's values and on the seed, which are in the ask beside the config.
+        << " coefficient_bound=" << ExactBound(c.coefficient_bound)
+        << " degree_bound=" << ExactBound(c.degree_bound)
+        << " epsilon=" << ExactBound(c.linear_solve_error_bound)
+        << " Phi=" << ExactBound(c.jacobian_eval_error_bound)
+        << " Psi=" << ExactBound(c.function_eval_error_bound)
         << " safety_digits_1=" << c.safety_digits_1
         << " safety_digits_2=" << c.safety_digits_2
         << " maximum_precision=" << c.maximum_precision
