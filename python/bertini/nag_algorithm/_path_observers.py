@@ -401,11 +401,12 @@ class Paths:
     * ``failed`` -- the paths that ended nowhere: the tracker gave up, or the path was never begun or
       was stopped (``report.num_failed``);
     * ``nonsolutions`` -- the paths that ended at a finite point that is not a solution of the system,
-      as a randomized over-determined system has (``report.num_nonsolutions``).
+      as a randomized over-determined system has (``report.num_nonsolutions``);
+    * ``not_selected`` -- the paths that were not tracked because the solve was told to track only
+      others (``report.num_paths_not_selected``).
 
-    The other paths ended at a solution, which ``path.solution`` names, or were not tracked because
-    the solve was told to track only others.  ``solution.paths`` is a view too: the paths that ended
-    at one solution, the representative first.
+    The other paths ended at a solution, which ``path.solution`` names.  ``solution.paths`` is a view
+    too: the paths that ended at one solution, the representative first.
 
     A view never renumbers.  Its entries are the same paths, each with its own ``.index``:
     ``result.paths.infinite[0].index`` is the index of the first path that ended at infinity.  A
@@ -460,6 +461,11 @@ class Paths:
     def nonsolutions(self):
         """The paths among these that ended at a nonsolution, each keeping its ``.index``."""
         return self._view(_PathEnding.nonsolution, 'nonsolution')
+
+    @property
+    def not_selected(self):
+        """The paths among these that the solve was told not to track, each keeping its ``.index``."""
+        return self._view(_PathEnding.not_selected, 'not selected')
 
     @property
     def endpoints(self):

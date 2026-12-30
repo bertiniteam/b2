@@ -387,6 +387,9 @@ def test_views_of_solutions_combine_and_views_of_paths_do_not_overlap():
     assert [s.index for s in solutions.real.singular] == [s.index for s in solutions if s.is_real and s.is_singular]
     assert len(solutions.singular) + len(solutions.nonsingular) == len(solutions)
     assert len(solutions.singular.nonsingular) == 0
+    assert len(solutions.real) + len(solutions.nonreal) == len(solutions)
+    assert len(solutions.real.nonreal) == 0
+    assert [s.index for s in solutions.nonreal] == [s.index for s in solutions if not s.is_real]
 
     paths = result.paths
     assert len(paths.infinite.failed) == 0 and len(paths.infinite.nonsolutions) == 0
@@ -503,7 +506,23 @@ def test_the_path_views_agree_with_the_report_on_failed_paths():
 def test_the_path_views_agree_with_the_report_when_some_paths_were_not_selected():
     solver = _a_double_root_and_paths_to_infinity()
     solver.set_paths_to_track([0, 2, 3])
-    _check_the_path_views_agree_with_the_report(solver.solve(show_progress=False))
+    result = solver.solve(show_progress=False)
+    _check_the_path_views_agree_with_the_report(result)
+
+    assert [p.index for p in result.paths.not_selected] == [1, 4, 5]
+    assert len(result.paths.not_selected) == result.report.num_paths_not_selected
+    assert repr(result.paths.not_selected) == '<3 not selected paths: indices 1, 4, 5>'
+    assert len(ZeroDimSolver(_circle_system()).solve(show_progress=False).paths.not_selected) == 0
+
+
+def test_every_path_is_in_exactly_one_view_or_ended_at_a_solution():
+    solver = _a_double_root_and_paths_to_infinity()
+    solver.set_paths_to_track([0, 2, 3])
+    paths = solver.solve(show_progress=False).paths
+
+    ended_at_a_solution = [p.index for p in paths if p.solution is not None]
+    in_a_view = [p.index for view in (paths.infinite, paths.failed, paths.nonsolutions, paths.not_selected) for p in view]
+    assert sorted(ended_at_a_solution + in_a_view) == list(range(len(paths)))
 
 
 # --- points, columns and arrays ---------------------------------------------------------------------

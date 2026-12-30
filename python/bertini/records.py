@@ -421,7 +421,7 @@ class Solutions:
 
     A view holds some of the same solutions, and has the same views again:
 
-    * ``real`` -- the real solutions;
+    * ``real`` -- the real solutions, and ``nonreal`` -- the others;
     * ``singular`` -- the singular ones: multiple roots, and roots too badly conditioned to trust as
       simple;
     * ``nonsingular`` -- the others.
@@ -457,6 +457,20 @@ class Solutions:
         return self._entries[_position(key, len(self), 'solution', self._describe(),
                                        None if self._is_whole else 'result.solutions[index]')]
 
+    def __eq__(self, other):
+        """Whether ``other`` holds the same points in the same order.
+
+        The answer is one ``True`` or ``False`` for the whole collection, where comparing two points
+        with ``==`` gives one for each coordinate.  ``other`` may be another collection of solutions
+        or a list or tuple of points.
+        """
+        if not isinstance(other, (Solutions, list, tuple)):
+            return NotImplemented
+        return len(self) == len(other) and all(
+            _np.array_equal(_np.asarray(mine), _np.asarray(theirs)) for mine, theirs in zip(self, other))
+
+    __hash__ = None     # compared by what it holds, like a list
+
     def _view(self, adjective, chooses):
         return Solutions(self._result, [s for s in self._entries if chooses(s)], self._adjectives + (adjective,))
 
@@ -464,6 +478,11 @@ class Solutions:
     def real(self):
         """The real solutions among these, each keeping its ``.index``."""
         return self._view('real', lambda s: s.is_real)
+
+    @property
+    def nonreal(self):
+        """The solutions among these that are not real, each keeping its ``.index``."""
+        return self._view('nonreal', lambda s: not s.is_real)
 
     @property
     def singular(self):
@@ -556,8 +575,9 @@ class ZeroDimResult:
     differ in their last digits; they are one solution, of multiplicity 2.  ``path.solution`` is the
     solution a path ended at, and ``solution.paths`` the paths that ended at a solution.
 
-    **A view never renumbers.**  ``result.solutions.real``, ``.singular`` and ``.nonsingular``, and
-    ``result.paths.infinite``, ``.failed`` and ``.nonsolutions``, hold the same objects as the whole
+    **A view never renumbers.**  ``result.solutions.real``, ``.nonreal``, ``.singular`` and
+    ``.nonsingular``, and ``result.paths.infinite``, ``.failed``, ``.nonsolutions`` and
+    ``.not_selected``, hold the same objects as the whole
     collection, fewer of them, and each keeps its own ``.index``: ``result.solutions.real[2].index``
     is that solution's place in ``result.solutions``, which need not be 2.  The path views count
     what the report counts: ``len(result.paths.infinite) == result.report.num_infinite``.
