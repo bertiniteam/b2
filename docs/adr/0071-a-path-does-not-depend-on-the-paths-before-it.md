@@ -90,3 +90,50 @@ solver and leave it in place for anyone reusing a tracker or an endgame by hand.
   distributed-equals-serial test is in `python/test/parallel/test_mpi_zerodim.py`.
 - The guarantee is bit-identity for one build on one machine.  Different compilers, libraries
   or instruction sets may round differently.
+
+## Amendment (2026-12-30, #673): a system does not depend on what it evaluated before
+
+The same holds one level down.  A patch and the linear-forms, products-of-linears and randomization
+blocks keep their coefficients at full precision (the master; a patch's and a slice's are drawn at
+`MaxPrecisionAllowed()`) and a working copy at the working precision.  The working copy depended on
+the holder's history in three ways:
+
+- A new holder (and a loaded one) copied the master without rounding it, while recording the default
+  precision as its own, so until its first change of precision it computed with 1000-digit
+  coefficients, and afterwards with rounded ones.
+- A lower precision was reached by rounding the working copy again (and the blocks skipped the
+  multiprecision copy altogether at 16 digits), so a holder that had been at a higher precision on the
+  way held other digits than one that had not: rounding twice is not rounding once.
+- The patch's copy constructor, which `System.clone()` uses, took the default precision as its own
+  and copied the master's digits into the working copy, so a clone evaluated differently from its
+  original and from a deep copy.
+
+Refining several endpoints one after another against one system therefore gave other last digits
+than refining each against a system of its own, deterministically, in a run of b2-real on Barth's
+sextic (6,207 of 15,562 vertices, each by about the refinement's accuracy).
+
+**The working copy is a function of the master and the working precision alone: the master rounded
+once.**  Each holder makes it in one place (`Patch::RoundWorkingCoefficients`, the blocks'
+`RoundWorking`), called when it is made, copied or loaded and at every change of precision, whichever
+way the precision moves.  The patch's copy constructor is memberwise, since what it copies is now
+always consistent.  The interval copies were already exact copies of the master (ADR-0082) and are
+unchanged.
+
+- **Do not lower a working copy's precision by rounding it in place,** to save the copy from the
+  master: that is rounding twice.  Do not leave a holder's working copy at the master's digits
+  until "the first real change of precision".
+- **A new holder of coefficients makes its working copy the same way,** from its master, in one
+  function every path through it calls.
+- Pinned by `an_evaluation_does_not_depend_on_the_precisions_the_system_was_at_before`
+  (`system_test.cpp`: each of the four holders, fresh against having been at a higher, a lower, 16 and
+  50 digits, copied, cloned and loaded from an archive), `a_patch_evaluates_as_its_coefficients_and_the_point_say`
+  (`patch_test.cpp`), and in Python `evaluation_history_test.py`, which refines a run of points at
+  mixed precisions against one system, a deep copy and a clone.  Each fails against the old code.
+- Results of patched and sliced systems, and of start systems built from products of linears, change
+  in their last places: `BehaviorNumber` is 15.
+- **Coefficients are drawn at the ceiling, `MaxPrecisionAllowed()`, never at the default precision
+  in force.**  The patch, the slice, gamma and the start systems already were; `Randomize` drew its
+  matrix at the default precision, so a randomized system depended on the precision it was built at.
+  It now draws under `ScopedDefaultPrecision(MaxPrecisionAllowed())` like the others (pinned by
+  `randomize_does_not_depend_on_the_precision_it_is_called_at`).  A new random master is drawn the
+  same way.

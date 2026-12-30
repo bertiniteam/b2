@@ -228,24 +228,14 @@ public:
         // every evaluation, which is cheap precisely because of this early return (ADR-0057).
         if (precision_==new_precision)
             return;
-        if (new_precision > DoublePrecision())
-        {
-            auto& wm = std::get<Mat<complex_mp>>(coefficients_working_);
-            for (Eigen::Index r = 0; r < wm.rows(); ++r)
-                for (Eigen::Index c = 0; c < wm.cols(); ++c)
-                {
-                    wm(r, c).precision(new_precision);
-                    if (new_precision > precision_)
-                        wm(r, c) = coefficients_highest_precision_(r, c);
-                }
-        }
+        precision_ = new_precision;
+        RoundWorking();
         // The interval copy stays the exact master; only the precision its entries work at moves
         // (WorkingPrecision: the ball is not rounded).
         auto& wi = std::get<Mat<complex_iv_mp>>(coefficients_working_);
         for (Eigen::Index r = 0; r < wi.rows(); ++r)
             for (Eigen::Index c = 0; c < wi.cols(); ++c)
                 wi(r, c).working_precision(new_precision);
-        precision_ = new_precision;
     }
 
     /**
@@ -364,11 +354,26 @@ private:
         wm.resize(M.rows(), M.cols());
         for (Eigen::Index r = 0; r < M.rows(); ++r)
             for (Eigen::Index c = 0; c < M.cols(); ++c)
-            {
                 wd(r, c) = complex_dbl(M(r, c));
-                wm(r, c) = M(r, c);
-            }
+        RoundWorking();
         ForgetIntervalWorking();     // the master changed: copies made from the old one are not its
+    }
+
+    /// \brief Make the multiprecision working copy the master rounded to the working precision.
+    ///
+    /// Rounded once, from the master, whatever precision the copy held before: rounding the working
+    /// copy in place, or keeping the master's digits until the first change of precision, made an
+    /// evaluation depend on the precisions the block had been at before (#673).
+    void RoundWorking() const
+    {
+        const auto& M = coefficients_highest_precision_;
+        auto& wm = std::get<Mat<complex_mp>>(coefficients_working_);
+        for (Eigen::Index r = 0; r < M.rows(); ++r)
+            for (Eigen::Index c = 0; c < M.cols(); ++c)
+            {
+                wm(r, c) = M(r, c);                  // the master's digits (assignment keeps the source's precision)
+                wm(r, c).precision(precision_);      // then one rounding to the working precision
+            }
     }
 
     /// Make the copy of the master matrix for interval type T, if there is none.
@@ -420,7 +425,10 @@ private:
         ar & std::get<0>(coefficients_working_);
         ar & std::get<1>(coefficients_working_);
         if (Archive::is_loading::value)
+        {
+            RoundWorking();           // what the archive holds may be from a version that rounded differently (#673)
             ForgetIntervalWorking();  // derived from the master, not archived: made again by the first evaluation over intervals
+        }
     }
 };
 
