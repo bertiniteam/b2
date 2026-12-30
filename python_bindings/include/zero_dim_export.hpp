@@ -891,7 +891,7 @@ void ExposeZeroDimResult(std::string const& class_name)
 
 
 // Map a Start enum choice to a clone factory -- the one place a concrete start-system type is named
-// on the binding side.  User is rejected: it needs the user_homotopy path (RefToGiven).
+// on the binding side.
 inline start_system::StartSystemFactory<System> StartFactoryFor(blackbox::type::Start which)
 {
     switch (which)
@@ -900,9 +900,6 @@ inline start_system::StartSystemFactory<System> StartFactoryFor(blackbox::type::
             return start_system::MakeStartFactory<start_system::MHomogeneous>();
         case blackbox::type::Start::TotalDegreeBinomial:
             return start_system::MakeStartFactory<start_system::TotalDegreeBinomial>();
-        case blackbox::type::Start::User:
-            throw InvalidArgument("the UserStartSystem is not a clone-owned start; build the "
-                                     "homotopy with nag_algorithm.user_homotopy(...) instead");
         case blackbox::type::Start::TotalDegreeLinearProduct:
         default:
             return start_system::MakeStartFactory<start_system::TotalDegreeLinearProduct>();
@@ -914,8 +911,8 @@ inline void ExportStartSystemEnum()
 {
     boost::python::enum_<blackbox::type::Start>("StartSystemType",
         "Which start system a ZeroDim solver builds: total_degree_binomial (the default for "
-        "1-homogeneous systems), total_degree_linear_product, or mhomogeneous. "
-        "User homotopies use nag_algorithm.user_homotopy(...) instead.")
+        "1-homogeneous systems), total_degree_linear_product, or mhomogeneous.  A homotopy "
+        "you built, or a family's parameter homotopy, is solved by bertini.HomotopySolver.")
         .value("total_degree_linear_product", blackbox::type::Start::TotalDegreeLinearProduct)
         .value("total_degree_binomial", blackbox::type::Start::TotalDegreeBinomial)
         .value("mhomogeneous", blackbox::type::Start::MHom)

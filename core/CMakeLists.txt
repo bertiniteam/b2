@@ -473,7 +473,6 @@ set(BERTINI2_EXE_HEADERS
     include/bertini2/blackbox/algorithm_builder.hpp
     include/bertini2/blackbox/global_configs.hpp
     include/bertini2/blackbox/switches_zerodim.hpp
-    include/bertini2/blackbox/user_homotopy.hpp
 )
 
 
@@ -1088,7 +1087,6 @@ endif()
     b2_add_test_executable(test_blackbox SOURCES
         test/blackbox/zerodim.cpp
         test/blackbox/parsing.cpp
-        test/blackbox/user_homotopy.cpp
     )
 
     b2_add_test_executable(test_classic SOURCES

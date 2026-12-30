@@ -184,8 +184,6 @@ std::unique_ptr<algorithm::AnyZeroDim> ZeroDimSpecifyStart(ZeroDimRT const& rt, 
             return ZeroDimSpecifyTracker(rt, ts..., start_system::MakeStartFactory<start_system::TotalDegreeBinomial>());
         case type::Start::MHom:
             return ZeroDimSpecifyTracker(rt, ts..., start_system::MakeStartFactory<start_system::MHomogeneous>());
-        case type::Start::User:
-            throw InternalError("trying to use generic zero dim with user homotopy.  use the specific UserBlaBla instead");
     }
     throw InternalError("unrecognized start system type in ZeroDimSpecifyStart");
 }
