@@ -54,7 +54,45 @@ The core is written in template-heavy C++, and is exposed to Python through Boos
 ⚖️ Licenses
 ------------------
 
-Bertini2 and its direct components are available under GPL3, with additional clauses in section 7 to protect the Bertini name.  Bertini2 also uses open source softwares, with their own licenses, which may be found in the Bertini2 repository, in the licenses folder.
+Bertini 2 is free software under the GNU General Public License, version 3, with additional terms under its section 7: legal notices and author attributions must be kept, a modified version must be marked as modified, the name Bertini belongs to the original program, and a program that depends on Bertini 2 indemnifies its authors against contractual assumptions of liability.  The texts are in the `licenses folder <https://github.com/bertiniteam/b2/tree/develop/licenses>`_ of the repository.
+
+Bertini 2 is built on other free software, each under its own license.  A wheel from PyPI (``pip install bertini2``) contains these libraries, compiled:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 45 35
+
+   * - Library
+     - What Bertini 2 uses it for
+     - License
+   * - `GMP <https://gmplib.org>`_
+     - integers and rationals of any size
+     - GNU LGPL v3 or later, or GNU GPL v2 or later
+   * - `MPFR <https://www.mpfr.org>`_
+     - real numbers of any precision
+     - GNU LGPL v3 or later
+   * - `MPC <https://www.multiprecision.org/mpc/>`_
+     - complex numbers of any precision
+     - GNU LGPL v3 or later
+   * - `FLINT <https://flintlib.org>`_
+     - interval (ball) arithmetic, for certification
+     - GNU LGPL v3 or later
+   * - `Boost <https://www.boost.org>`_
+     - parsing, serialization, logging, files, threads, and the Python bindings (Boost.Python)
+     - Boost Software License 1.0
+   * - `Eigen <https://eigen.tuxfamily.org>`_
+     - linear algebra (compiled into Bertini 2)
+     - Mozilla Public License 2.0
+   * - `eigenpy <https://github.com/stack-of-tasks/eigenpy>`_
+     - passing Eigen matrices to and from NumPy
+     - BSD 2-Clause
+   * - `mimalloc <https://github.com/microsoft/mimalloc>`_
+     - memory for multiprecision numbers (compiled into Bertini 2)
+     - MIT
+
+A wheel for Windows also contains the runtime libraries these were built with: the GCC runtime (``libgcc_s_seh``, GNU GPL v3 with the GCC Runtime Library Exception), MinGW-w64's winpthreads (``libwinpthread``, MIT and BSD 3-Clause Clear), and Microsoft's C++ runtime (``msvcp140``, Microsoft's terms for the Visual C++ redistributable).
+
+Installing the wheel also installs `NumPy <https://numpy.org>`_ (BSD 3-Clause) and `tqdm <https://github.com/tqdm/tqdm>`_ (MPL 2.0 and MIT), as packages of their own.  Building Bertini 2 from source uses these same libraries, installed on your machine, and, for running on several processes, an MPI implementation of your choice under its own license.
 
 🤖 Notes on use of AI
 --------------------------------------

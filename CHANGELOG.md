@@ -109,6 +109,7 @@ A major version, because code written for 4.0 can behave differently: recording 
 - The package's metadata names its documentation, `https://bertini2.org`, so PyPI links to it.
 - The front page of the Python documentation opens with the four showpieces, each image a link to its page.
 - Each entry of the Python documentation's bibliography says where it is cited: a line naming every page that cites it, in reading order, each linked to its first citation there and followed by a count when it cites the entry more than once (`python/docs/source/_ext/cited_in.py`).
+- The licenses section of the welcome page names the additional terms of Bertini 2's license, and every library a wheel contains, what Bertini 2 uses it for, and its license: GMP, MPFR, MPC, FLINT, Boost, Eigen, eigenpy and mimalloc, and on Windows the GCC, winpthreads and Microsoft C++ runtimes; and the Python packages a wheel installs beside it.
 - The logo of the Python documentation is white in dark mode, where the black one was hard to read on dark grey.
 - The welcome page's picture of homotopy continuation is the one drawn from a real solve (the tutorial "The classic continuation cartoon, from real data"), in place of the hand-drawn one.
 
