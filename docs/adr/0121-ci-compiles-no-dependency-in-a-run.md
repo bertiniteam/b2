@@ -56,7 +56,9 @@ So the manylinux and macOS wheels need Boost.Python and eigenpy compiled for the
    and `requires-python` is `>= 3.11`.
 
 4. **eigenpy 4 is built from GitHub's archive of its tag, against the pinned jrl-cmakemodules**
-   (`-DJRL_CMAKEMODULES_SOURCE_DIR`), never against a fetch of `master`.
+   (`-DJRL_CMAKEMODULES_SOURCE_DIR`), never against a fetch of `master`.  b2's own root
+   `CMakeLists.txt` fetches the same tag when no jrl-cmakemodules is installed; it fetched the
+   default branch, so every wheel configured against that day's `master`.
 
 5. **A bundle carries the Eigen its eigenpy was built against.**  The macOS bundle holds Eigen's
    headers at `EIGEN_VERSION` (the image has them in `/usr/local`), and the wheel job no longer
@@ -79,7 +81,8 @@ So the manylinux and macOS wheels need Boost.Python and eigenpy compiled for the
 - **Do not put a from-source fallback back into a wheel job**, or a Boost build into the C++ test
   jobs: a missing bundle is a loud failure that names its workflow, not a run that compiles Boost
   on a scarce runner.  Do not make the image workflow rebuild bundles the release holds, or let
-  eigenpy's CMake fetch jrl-cmakemodules' `master`.
+  eigenpy's CMake or b2's own fetch jrl-cmakemodules' `master`; move the tag in
+  `CMakeLists.txt` with `JRL_CMAKEMODULES_VERSION`.
 - Do not install Homebrew's `eigen` (or `eigen@3`) for a macOS wheel or the macOS C++ tests: the
   Eigen in the bundle is the one its eigenpy was built against.
 - Do not move the Linux C++ test job to Eigen 5 without another job keeping 3.4 tested, or raise
