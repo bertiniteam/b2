@@ -19,7 +19,7 @@ name: Documentation lint 📑
 # Every change build_and_test.yml runs for reaches this lint through it: it calls the WHOLE workflow
 # as its prerequisite gate (workflow_call below).  The standalone triggers here are only for the
 # paths build_and_test deliberately `paths-ignore`s and this workflow reads (Doxyfile, doc_resources,
-# and the docs site's tools, whose tests the tools_tests job runs; ADR-0116), so a change to them is
+# and the docs site's tools, whose tests the tools_tests job runs; ADR-0117), so a change to them is
 # still checked.  Do not add a path build_and_test does not ignore (its own tools, this file,
 # .editorconfig): every such change then ran the lint twice, once standalone and once as the gate
 # (#611).

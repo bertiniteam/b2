@@ -1,4 +1,4 @@
-# ADR-0116: The documentation switcher reads the versions when a page opens, and Doxygen's header is asked of the Doxygen that builds
+# ADR-0117: The documentation switcher reads the versions when a page opens, and Doxygen's header is asked of the Doxygen that builds
 
 **Status:** Accepted
 **Date:** 2026-12-30

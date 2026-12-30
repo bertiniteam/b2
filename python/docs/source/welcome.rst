@@ -94,6 +94,8 @@ A wheel for Windows also contains the runtime libraries these were built with: t
 
 Installing the wheel also installs `NumPy <https://numpy.org>`_ (BSD 3-Clause) and `tqdm <https://github.com/tqdm/tqdm>`_ (MPL 2.0 and MIT), as packages of their own.  Building Bertini 2 from source uses these same libraries, installed on your machine, and, for running on several processes, an MPI implementation of your choice under its own license.
 
+Every wheel carries the text of each of these licenses, and `THIRD_PARTY_NOTICES.md <https://github.com/bertiniteam/b2/blob/develop/licenses/THIRD_PARTY_NOTICES.md>`_, which says where each library's source is and which file holds its license; they are in the ``licenses`` folder of the installed package's ``dist-info``, and in the repository's ``licenses`` folder.
+
 🤖 Notes on use of AI
 --------------------------------------
 
