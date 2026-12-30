@@ -189,6 +189,60 @@ def _system_jacobian(self, usercoordinates=True):
 
 System.jacobian = _system_jacobian
 
+
+# --- Patch (#672): coefficients and points converted at the seam, and a repr -----------------------
+_native_patch_init = Patch.__init__
+_native_patch_eval = Patch.eval
+
+
+def _patch_coefficient_vector(group):
+    from bertini._pybertini.multiprec import complex_mp as _complex_mp
+    if isinstance(group, _np.ndarray) and group.dtype == _np.dtype(_complex_mp):
+        return group
+    # a float is taken as the double it is, exactly; a caller who meant a decimal writes the text
+    return _np.array([c if isinstance(c, _complex_mp) else _complex_mp(c) for c in group],
+                     dtype=_np.dtype(_complex_mp))
+
+
+def _patch_init(self, coefficients=None):
+    """A patch: with no argument an empty one, else one with the given coefficients.
+
+    Parameters
+    ----------
+    coefficients : list of vectors, optional
+        One vector per variable group, in the order of the system's groups, each as long as its group
+        (the homogenizing variable included).  An entry may be a ``complex_mp``, a ``real_mp``, a
+        Python number (taken as the double it is, exactly) or a decimal string (read at the current
+        default precision).
+    """
+    if coefficients is None:
+        _native_patch_init(self)
+        return
+    if isinstance(coefficients, Patch):
+        raise TypeError("Patch(coefficients) takes coefficient vectors; to copy a patch use copy.copy")
+    _native_patch_init(self, [_patch_coefficient_vector(g) for g in coefficients])
+
+
+def _patch_eval(self, point):
+    return _native_patch_eval(self, _eval_argument(point))
+
+
+_patch_eval.__doc__ = ((_native_patch_eval.__doc__ or "").rstrip() + "\n\n" +
+                       "The point may be a numpy array (double or multiprecision), or a list or tuple of numbers.")
+
+
+def _patch_repr(self):
+    sizes = self.variable_group_sizes
+    if not sizes:
+        return '<Patch: empty>'
+    groups = '1 variable group' if len(sizes) == 1 else '%d variable groups' % len(sizes)
+    return '<Patch: %s, of sizes %s>' % (groups, ', '.join(str(n) for n in sizes))
+
+
+Patch.__init__ = _patch_init
+Patch.eval = _patch_eval
+Patch.__repr__ = _patch_repr
+
 # Override C++ submodule reference with the Python wrapper (which has AbstractStartSystem removed).
 # Can't use 'from . import start_system': the star import already set that name to the C++ submodule.
 import importlib as _importlib

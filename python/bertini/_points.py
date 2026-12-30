@@ -91,3 +91,127 @@ def coerce_point_vector(value):
     if any(isinstance(e, (_complex_mp, _real_mp)) for e in value):
         return _np.array([e if isinstance(e, _complex_mp) else _complex_mp(e) for e in value])
     return _np.asarray(value, dtype=complex)
+
+
+# --- points compared as the solve compares its endpoints (#304, #670) -----------------------------
+
+_native_measures = None
+
+
+def _measures():
+    """The native module holding the point measures, imported at first use."""
+    global _native_measures
+    if _native_measures is None:
+        from bertini._pybertini import multiprec
+        _native_measures = multiprec
+    return _native_measures
+
+
+def _same_type_arrays(p, q):
+    """Whether two arguments are numpy arrays of one number dtype, which the native measures take as
+    they are: the common case, kept free of the conversions (#670)."""
+    return (type(p) is _np.ndarray and type(q) is _np.ndarray and p.dtype == q.dtype
+            and p.dtype != object)
+
+def _common_point_type(p, q):
+    """Two point vectors as arrays of one number type, the wider of the two: multiprecision over double,
+    complex over real.  The native measures take two points of one type."""
+    from bertini._pybertini.multiprec import complex_mp as _complex_mp, real_mp as _real_mp
+
+    p, q = coerce_point_vector(p), coerce_point_vector(q)
+    p, q = _np.asarray(p), _np.asarray(q)
+    if p.dtype == q.dtype:
+        return p, q
+
+    def kind(a):
+        if a.dtype == _np.dtype(_complex_mp):
+            return True, True
+        if a.dtype == _np.dtype(_real_mp):
+            return True, False
+        return False, _np.iscomplexobj(a)
+
+    (p_mp, p_complex), (q_mp, q_complex) = kind(p), kind(q)
+    multiprecision, complex_ = p_mp or q_mp, p_complex or q_complex
+    if multiprecision:
+        target = _complex_mp if complex_ else _real_mp
+        convert = lambda a: a if a.dtype == _np.dtype(target) else _np.array([target(v) for v in a], dtype=_np.dtype(target))
+    else:
+        convert = lambda a: a.astype(complex if complex_ else float)
+    return convert(p), convert(q)
+
+
+def norm_inf(p):
+    """The infinity norm of a point, max_i |p_i|, as a float (#670).
+
+    One core call: a multiprecision point's entries are measured from their parts rounded to doubles,
+    so nothing is allocated per entry, and the result is accurate to a double.
+
+    Parameters
+    ----------
+    p : array_like
+        The point: a numpy array of ``complex_mp``, ``real_mp``, complex or float, or a list of numbers.
+
+    Returns
+    -------
+    float
+        ``max_i |p_i|``; 0.0 for an empty point.
+    """
+    if type(p) is _np.ndarray and p.dtype != object:
+        return _measures().norm_inf(p)
+    return _measures().norm_inf(_np.asarray(coerce_point_vector(p)))
+
+
+def relative_distance(p, q):
+    """The distance between two points relative to their size, as a float (#670).
+
+    ``max_i |p_i - q_i| / max(1, norm_inf(p), norm_inf(q))``: absolute for points of size up to 1,
+    relative beyond, and symmetric in ``p`` and ``q``.  It is the measure the zero-dimensional solve
+    groups its endpoints by, and :func:`is_distinct_up_to` compares it to a tolerance; a caller
+    looking for the nearest of several points wants the value.  A multiprecision difference is taken
+    at the higher of the two numbers' precisions, never the default precision, so points known to
+    more digits than the default are compared to all of them.
+
+    Parameters
+    ----------
+    p, q : array_like
+        The points, of one length.  Of any number types: a double point compared with a multiprecision
+        one is converted to multiprecision, exactly.
+
+    Returns
+    -------
+    float
+        The relative distance.
+
+    Raises
+    ------
+    InvalidArgument
+        If the points differ in length.
+    """
+    if _same_type_arrays(p, q):
+        return _measures().relative_distance(p, q)
+    return _measures().relative_distance(*_common_point_type(p, q))
+
+
+def is_distinct_up_to(p, q, tol):
+    """Whether two points differ by more than ``tol`` relative to their size (#304, #670).
+
+    True when ``relative_distance(p, q) > tol``, that is when
+    ``max_i |p_i - q_i| > tol * max(1, norm_inf(p), norm_inf(q))``; False when they are the same to
+    within it.  The solve groups its endpoints by the same measure.  Points of different lengths are
+    distinct.  (Before 5.0 the tolerance was absolute: ``max_i |p_i - q_i| > tol``.)
+
+    Parameters
+    ----------
+    p, q : array_like
+        The points, of any number types, as for :func:`relative_distance`.
+    tol : float
+        The relative tolerance.
+
+    Returns
+    -------
+    bool
+        Whether the points are distinct.
+    """
+    if _same_type_arrays(p, q):
+        return _measures().is_distinct_up_to(p, q, float(tol))
+    return _measures().is_distinct_up_to(*_common_point_type(p, q), float(tol))

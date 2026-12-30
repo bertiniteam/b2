@@ -76,7 +76,7 @@ def random_vector(size, real=False, symbolic=False):
     """A random length-``size`` vector of bounded-modulus numbers, at the current default precision.
 
     The natural random projection / linear-functional coefficient vector (generic and
-    seed-reproducible, unlike the quantized orthonormal :func:`random_matrix`).
+    seed-reproducible).
 
     Parameters
     ----------
@@ -131,11 +131,9 @@ def random_matrix(rows, cols, real=False, units=False, orthonormal=True, symboli
     Reproducible via :func:`bertini.random.set_random_seed`.  A projection is just a linear
     functional with zero constant term, so its gradient row is exactly ``random_matrix(1, n)``.
 
-    For a **generic real** direction (e.g. a real projection), prefer :func:`bertini.random_vector`
-    with ``real=True``: a real *orthonormal* matrix is QR-factored from a matrix of real units (+/-1),
-    so its entries are **quantized** (a real ``random_matrix(3, 1)`` has entries +/-1/sqrt(3)) and look
-    seed-independent -- fine for conditioning, but not a generic direction.  ``random_vector`` draws
-    continuous bounded-modulus reals instead (generic and seed-reproducible).
+    A real *orthonormal* matrix is QR-factored from a matrix of continuous real draws, so its
+    entries are generic (they were once quantized, factored from +/-1).  For an orthonormal matrix
+    with exact entries, orthonormal at every precision, use :func:`orthonormal`.
     """
     if orthonormal:
         M = _np.array(_pybrand.conjugate_orthonormal_matrix(rows, cols, real))
@@ -155,4 +153,53 @@ def random_matrix(rows, cols, real=False, units=False, orthonormal=True, symboli
     return M
 
 
-__all__ = dir(_pybrand) + ['random_matrix', 'derive_solve_seed']
+def orthonormal(n, real=True, symbolic=False):
+    """A random ``n`` x ``n`` orthogonal (real) or unitary (complex) matrix with exact rational entries (#670).
+
+    Drawn by the Cayley transform: for a random skew-symmetric ``A`` (skew-Hermitian when complex),
+    ``Q = (I + A)^{-1} (I - A)``.  ``A``'s entries are rationals, so ``Q``'s are too, and ``Q`` is
+    orthonormal exactly; it is rounded to the current default precision only when it is handed out,
+    or handed out exact with ``symbolic=True``.  The draw comes from the random stream, so
+    :func:`set_random_seed` reproduces it.
+
+    What it adds to :func:`random_matrix`, which QR-factors a floating-point draw at the default
+    precision, is exactness: the matrix is orthonormal at every precision it is rounded to, and with
+    ``symbolic=True`` a randomized system's coefficients stay exact.  It is not drawn from the Haar
+    measure (it never has eigenvalue -1), which genericity does not need.
+
+    Parameters
+    ----------
+    n : int
+        The size of the matrix.
+    real : bool, default True
+        True for a real orthogonal matrix, False for a complex unitary one (Gaussian-rational entries).
+    symbolic : bool, default False
+        False for a numpy array of numbers: ``real_mp`` when ``real``, else ``complex_mp``, each the
+        exact entry correctly rounded to the current default precision.  True for a numpy object array
+        of exact :class:`~bertini.symbolics.Rational` nodes, ready to drop into expressions; the
+        precision is then chosen where the system is evaluated.
+
+    Returns
+    -------
+    numpy.ndarray
+        The ``n`` x ``n`` matrix.
+
+    Notes
+    -----
+    The exact entries' numerators and denominators grow with ``n`` (their common denominator divides
+    ``det(I + A)``), so the matrix costs O(n^3) operations on numbers of O(n) words: fine for the size
+    of a system's function count, not meant for thousands.
+    """
+    if isinstance(n, bool) or not isinstance(n, (int, _np.integer)) or n < 0:
+        raise ValueError("orthonormal: n is the size of the matrix, a whole number at least 0; %r was given" % (n,))
+    Q = _pybrand._orthonormal(int(n), bool(real), bool(symbolic))
+    if symbolic:
+        M = _np.empty((int(n), int(n)), dtype=object)
+        for i, row in enumerate(Q):
+            for j, entry in enumerate(row):
+                M[i, j] = entry
+        return M
+    return _np.asarray(Q).reshape(int(n), int(n))
+
+
+__all__ = dir(_pybrand) + ['random_matrix', 'derive_solve_seed', 'orthonormal']

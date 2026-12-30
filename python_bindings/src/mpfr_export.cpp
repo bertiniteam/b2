@@ -312,6 +312,40 @@ namespace bertini{
 
 
 
+        // A read-only view of a point: eigenpy maps a contiguous numpy array of the matching dtype
+        // in place, where a Vec<T> const& would copy every entry -- for multiprecision numbers, an
+        // allocation each, which was most of a distance's cost (#670).
+        template <typename T>
+        using PointRef = Eigen::Ref<const Vec<T>>;
+
+        // The point measures for one number type T: norm_inf, relative_distance, is_distinct_up_to (#670).
+        template <typename T>
+        void ExportPointMeasures(std::string const& kind)
+        {
+            def("norm_inf",
+                +[](PointRef<T> p) -> double { return bertini::InfinityNorm(p); },
+                (arg("p")),
+                ("The infinity norm of a " + kind + " point, max_i |p_i|, as a float (#670).  Multiprecision "
+                 "entries are measured from their parts rounded to doubles, so nothing is allocated; the "
+                 "result is accurate to a double.").c_str());
+            def("relative_distance",
+                +[](PointRef<T> p, PointRef<T> q) -> double { return bertini::RelativeDistance(p, q); },
+                (arg("p"), arg("q")),
+                ("The distance between two " + kind + " points relative to their size, "
+                 "max_i |p_i - q_i| / max(1, norm_inf(p), norm_inf(q)), as a float (#670): absolute for points "
+                 "of size up to 1, relative beyond, and symmetric in p and q.  It is the measure the "
+                 "zero-dimensional solve groups its endpoints by.  A multiprecision difference is taken at the "
+                 "higher of the two numbers' precisions, never the default.  Raises InvalidArgument for points "
+                 "of different lengths.").c_str());
+            def("is_distinct_up_to",
+                +[](PointRef<T> p, PointRef<T> q, double tol) -> bool { return bertini::IsDistinct(p, q, tol); },
+                (arg("p"), arg("q"), arg("tol")),
+                ("True if two " + kind + " points differ by more than tol relative to their size, "
+                 "relative_distance(p, q) > tol; False if they are the same to within it (#304).  The "
+                 "tolerance is relative since #670; it was absolute, max_i |p_i - q_i| > tol.  Points of "
+                 "different lengths are distinct.").c_str());
+        }
+
         void ExposeFreeNumFns()
         {
             unsigned (*def_prec1)() = &bertini::DefaultPrecision;
@@ -342,34 +376,15 @@ namespace bertini{
             // double precision.  The core's DoublePrecision() is its one source.
             scope().attr("DOUBLE_PRECISION_DIGITS") = bertini::DoublePrecision();
 
-            // is_distinct_up_to (issue #304): tolerance-based point inequality in the infinity norm.
-            // Overloaded for complex_mp and real_mp vectors (points and, e.g., projection-value vectors).
-            // Points are taken by const& (read-only), so the ADR-0001 writable-Ref + adjacent-scalar
-            // hazard does not apply.
-            def("is_distinct_up_to",
-                +[](Vec<complex_mp> const& p, Vec<complex_mp> const& q, double tol) -> bool {
-                    return bertini::IsDistinct(p, q, tol); },
-                (arg("p"), arg("q"), arg("tol")),
-                "True if points p and q differ by more than tol in the infinity norm (max_i abs(p_i - q_i)); "
-                "False if they are the same to within tol.  The tolerance-based point-equality test "
-                "(issue #304).  Accepts complex_mp or real_mp vectors; different-length points are distinct.");
-            def("is_distinct_up_to",
-                +[](Vec<real_mp> const& p, Vec<real_mp> const& q, double tol) -> bool {
-                    return bertini::IsDistinct(p, q, tol); },
-                (arg("p"), arg("q"), arg("tol")),
-                "True if real points p and q differ by more than tol in the infinity norm (issue #304).");
-            // ...and the double-precision points (complex_dbl / real_dbl), so callers need not think
-            // about which numeric type they are holding.
-            def("is_distinct_up_to",
-                +[](Vec<std::complex<double>> const& p, Vec<std::complex<double>> const& q, double tol) -> bool {
-                    return bertini::IsDistinct(p, q, tol); },
-                (arg("p"), arg("q"), arg("tol")),
-                "True if complex-double points p and q differ by more than tol in the infinity norm (issue #304).");
-            def("is_distinct_up_to",
-                +[](Vec<double> const& p, Vec<double> const& q, double tol) -> bool {
-                    return bertini::IsDistinct(p, q, tol); },
-                (arg("p"), arg("q"), arg("tol")),
-                "True if real-double points p and q differ by more than tol in the infinity norm (issue #304).");
+            // Points compared as the solve compares its endpoints (#304, #670): norm_inf, relative_distance
+            // and is_distinct_up_to, each a single core call returning a double or a bool, for the four
+            // number types.  Points are taken by const& (read-only), so the ADR-0001 writable-Ref +
+            // adjacent-scalar hazard does not apply.  Registered in order, so the last overload tried
+            // first is complex_mp's, which the python layer's coercion of lists produces.
+            ExportPointMeasures<double>("real-double");
+            ExportPointMeasures<std::complex<double>>("complex-double");
+            ExportPointMeasures<real_mp>("real multiprecision");
+            ExportPointMeasures<complex_mp>("complex multiprecision");
 
             // -- precision of whole vectors / matrices -----------------------------------------
             // precision(A) reads; at_precision(A, digits) is a NEW array, every entry rounded to

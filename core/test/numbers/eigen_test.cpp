@@ -26,6 +26,7 @@
 
 
 #include "bertini2/eigen_extensions.hpp"
+#include "bertini2/linalg/cayley_orthonormal.hpp"
 
 #include <Eigen/Dense>
 #include <Eigen/LU>
@@ -589,7 +590,8 @@ using bertini::KahanMatrix;
 BOOST_AUTO_TEST_SUITE_END()
 
 
-// issue #304: IsDistinct / IsSamePoint -- the infinity-norm tolerance point comparison.
+// issues #304 and #670: IsDistinct / IsSamePoint -- the point comparison, relative to the points'
+// size since #670 -- and the measures under it, InfinityNorm and RelativeDistance.
 BOOST_AUTO_TEST_SUITE(point_distinctness)
 
 BOOST_AUTO_TEST_CASE(is_distinct_infinity_norm)
@@ -616,6 +618,79 @@ BOOST_AUTO_TEST_CASE(is_distinct_infinity_norm)
     db << 1.0, 2.0 + 1e-9;
     BOOST_CHECK(!IsDistinct(da, db, 1e-6));
     BOOST_CHECK( IsDistinct(da, db, 1e-12));
+}
+
+BOOST_AUTO_TEST_CASE(a_tolerance_is_relative_to_the_size_of_the_points)
+{
+    // The same tolerance means the same number of correct digits at every size: 1e8 and 1e8 + 1 agree
+    // to 8 digits, and 1e-3 and 2e-3 differ by 1e-3, which against size 1 is 1e-3 (b2#670).
+    using namespace bertini;
+
+    Vec<complex_dbl> big_a(1), big_b(1), small_a(1), small_b(1);
+    big_a << complex_dbl(1e8, 0);
+    big_b << complex_dbl(1e8 + 1, 0);
+    small_a << complex_dbl(1e-3, 0);
+    small_b << complex_dbl(2e-3, 0);
+
+    BOOST_CHECK(!IsDistinct(big_a, big_b, 1e-6));
+    BOOST_CHECK( IsDistinct(big_a, big_b, 1e-9));
+    BOOST_CHECK( IsDistinct(small_a, small_b, 1e-6));
+    BOOST_CHECK(!IsDistinct(small_a, small_b, 1e-2));
+
+    BOOST_CHECK_CLOSE(RelativeDistance(big_a, big_b), 1 / (1e8 + 1), 1e-10);
+    BOOST_CHECK_CLOSE(RelativeDistance(small_a, small_b), 1e-3, 1e-10);
+    BOOST_CHECK_EQUAL(RelativeDistance(big_a, big_b), RelativeDistance(big_b, big_a));   // symmetric
+}
+
+BOOST_AUTO_TEST_CASE(infinity_norm_and_relative_distance_of_each_number_type)
+{
+    using namespace bertini;
+    DefaultPrecision(30);
+
+    Vec<complex_mp> a(3), b(3);
+    a << complex_mp(3, 4), complex_mp(-1), complex_mp(0, 2);
+    b << complex_mp(3, 4), complex_mp(-1), complex_mp(0, "2.5");
+    BOOST_CHECK_EQUAL(InfinityNorm(a), 5.0);
+    BOOST_CHECK_EQUAL(RelativeDistance(a, b), 0.5 / 5.0);
+
+    Vec<real_mp> ra(2), rb(2);
+    ra << real_mp(-7), real_mp(2);
+    rb << real_mp(-7), real_mp(3);
+    BOOST_CHECK_EQUAL(InfinityNorm(ra), 7.0);
+    BOOST_CHECK_EQUAL(RelativeDistance(ra, rb), 1.0 / 7.0);
+
+    Vec<double> da(2), db(2);
+    da << 0.25, -0.5;
+    db << 0.25, 0.0;
+    BOOST_CHECK_EQUAL(InfinityNorm(da), 0.5);
+    BOOST_CHECK_EQUAL(RelativeDistance(da, db), 0.5);      // size below 1: absolute
+
+    Vec<complex_mp> empty(0);
+    BOOST_CHECK_EQUAL(InfinityNorm(empty), 0.0);
+    BOOST_CHECK_EQUAL(RelativeDistance(empty, empty), 0.0);
+    BOOST_CHECK_THROW(RelativeDistance(a, Vec<complex_mp>(2)), InvalidArgument);
+}
+
+BOOST_AUTO_TEST_CASE(a_distance_is_taken_at_the_points_precision_not_the_default)
+{
+    // Two points 1e-45 apart, one held to 60 digits and the other exact: at the default precision,
+    // 20 digits, the difference would round away.  The subtraction is at 60 digits, whichever
+    // argument holds them (b2#670).
+    using namespace bertini;
+
+    DefaultPrecision(60);
+    Vec<complex_mp> near(1), one(1);
+    near << complex_mp(real_mp("1") + real_mp("1e-45"), real_mp(0));
+    DefaultPrecision(30);
+    one << complex_mp(1);
+    BOOST_REQUIRE_EQUAL(Precision(near(0)), 60u);
+    BOOST_REQUIRE_EQUAL(Precision(one(0)), 30u);
+
+    DefaultPrecision(20);
+    BOOST_CHECK_CLOSE(RelativeDistance(near, one), 1e-45, 1e-6);
+    BOOST_CHECK_CLOSE(RelativeDistance(one, near), 1e-45, 1e-6);
+    BOOST_CHECK(IsDistinct(near, one, 1e-50));
+    BOOST_CHECK(!IsDistinct(near, one, 1e-40));
 }
 
 BOOST_AUTO_TEST_SUITE_END()
@@ -666,6 +741,61 @@ BOOST_AUTO_TEST_CASE(a_very_wide_draw_is_orthonormal)
     BOOST_REQUIRE_EQUAL(M.rows(), 4);
     BOOST_REQUIRE_EQUAL(M.cols(), 2000);
     BOOST_CHECK_SMALL((M * M.adjoint() - Mat<complex_mp>::Identity(4, 4)).norm(), real_mp("1e-25"));
+}
+
+// b2#670: the Cayley transform of a random rational skew matrix is orthogonal, or unitary, exactly.
+BOOST_AUTO_TEST_CASE(a_cayley_matrix_is_orthonormal_exactly)
+{
+    using namespace bertini;
+    using bertini::linalg::GaussianRational;
+
+    for (bool real : {true, false})
+        for (unsigned n : {1u, 2u, 5u})
+        {
+            SetGlobalSeed(17);
+            auto const Q = linalg::RandomCayleyOrthonormal(n, real);
+            BOOST_REQUIRE_EQUAL(Q.size(), static_cast<size_t>(n) * n);
+            auto at = [&](unsigned i, unsigned j) -> GaussianRational const& { return Q[static_cast<size_t>(i) * n + j]; };
+
+            for (unsigned i = 0; i < n; ++i)
+                for (unsigned j = 0; j < n; ++j)
+                {
+                    // (Q^H Q)(i, j) = sum_k conj(Q(k, i)) Q(k, j), in exact rationals
+                    mpq_rational re(0), im(0);
+                    for (unsigned k = 0; k < n; ++k)
+                    {
+                        auto const& u = at(k, i);
+                        auto const& v = at(k, j);
+                        re += u.real * v.real + u.imag * v.imag;
+                        im += u.real * v.imag - u.imag * v.real;
+                    }
+                    BOOST_CHECK(re == mpq_rational(i == j ? 1 : 0));
+                    BOOST_CHECK(im == 0);
+                }
+
+            if (real)
+                for (auto const& q : Q)
+                    BOOST_CHECK(q.imag == 0);
+
+            // the same seed draws the same matrix, another seed another
+            SetGlobalSeed(17);
+            auto const again = linalg::RandomCayleyOrthonormal(n, real);
+            SetGlobalSeed(18);
+            auto const other = linalg::RandomCayleyOrthonormal(n, real);
+            bool same = true, differs = false;
+            for (size_t k = 0; k < Q.size(); ++k)
+            {
+                same = same && again[k].real == Q[k].real && again[k].imag == Q[k].imag;
+                differs = differs || other[k].real != Q[k].real || other[k].imag != Q[k].imag;
+            }
+            BOOST_CHECK(same);
+            if (n > 1 || !real)          // the 1 x 1 real matrix is [1] whatever the seed
+                BOOST_CHECK(differs);
+
+            DefaultPrecision(50);
+            Mat<complex_mp> const M = linalg::RoundCayleyOrthonormal<complex_mp>(Q, n);
+            BOOST_CHECK_SMALL((M.adjoint() * M - Mat<complex_mp>::Identity(n, n)).norm(), real_mp("1e-48"));
+        }
 }
 
 BOOST_AUTO_TEST_CASE(a_wide_real_draw_has_distinct_columns)
