@@ -238,6 +238,76 @@ BOOST_AUTO_TEST_CASE(two_groups_record_into_one_directory)
     }
 }
 
+// x^2 - s: its solutions are the two square roots of s.
+struct SquareRoots
+{
+    std::shared_ptr<Variable> x = Variable::Make("x");
+    std::shared_ptr<Variable> s = Variable::Make("s");
+    bertini::System family;
+
+    SquareRoots()
+    {
+        family.AddVariableGroup(bertini::VariableGroup{x});
+        family.AddParameter(s);
+        family.AddFunction(x*x - s);
+    }
+
+    bertini::ParameterValues At(long value) const { return bertini::ParameterValues{{s, bertini::ExactNumber(value)}}; }
+};
+
+using ParameterSolver = bertini::algorithm::HomotopySolver<Amp, bertini::endgame::EndgameSelector<Amp>::PSEG, bertini::System>;
+
+/**
+A parameter homotopy solve on the whole world is bit-identical to its solve on one process, a
+random gamma included.  The workers are given no start at all, as when their earlier result is
+empty: the manager's is the solve's.
+*/
+BOOST_AUTO_TEST_CASE(a_parameter_homotopy_solve_on_the_world_matches_its_serial_solve)
+{
+    auto& world = bertini::parallel::World();
+    SquareRoots roots;
+    bertini::algorithm::StartSet<bertini::complex_mp> start;
+    start.parameters = roots.At(4);
+    for (int value : {2, -2})
+        start.points.push_back(bertini::Vec<bertini::complex_mp>::Constant(1, bertini::complex_mp(value)));
+    auto const nothing = bertini::algorithm::StartSet<bertini::complex_mp>{};
+
+    bertini::SetGlobalSeed(20261230);
+    ParameterSolver alone(bertini::MakeParameterHomotopyProjectivized(roots.family, bertini::Gamma::Random()));
+    auto const serial = alone.Solve(start, roots.At(9));
+
+    bertini::SetGlobalSeed(20261230);
+    ParameterSolver together(bertini::MakeParameterHomotopyProjectivized(roots.family, bertini::Gamma::Random()));
+    auto const parallel = together.RunParallel(world, world.IsManager() ? start : nothing, roots.At(9));
+
+    if (world.IsManager())
+    {
+        CheckBitIdentical(PathByPath{ serial.SolutionsInternalCoords(), serial.PathMetadata() },
+                          PathByPath{ parallel.SolutionsInternalCoords(), parallel.PathMetadata() });
+        BOOST_CHECK(serial.GammaUsed().StatedValue().AtPrecision(40) == parallel.GammaUsed().StatedValue().AtPrecision(40));
+    }
+}
+
+/// A start the manager refuses ends the solve on every rank, with the manager's reason.
+BOOST_AUTO_TEST_CASE(a_start_the_manager_refuses_ends_the_solve_on_every_rank)
+{
+    auto& world = bertini::parallel::World();
+    SquareRoots roots;
+    bertini::algorithm::StartSet<bertini::complex_mp> no_values;   // the start gives no value for s
+    no_values.points.push_back(bertini::Vec<bertini::complex_mp>::Constant(1, bertini::complex_mp(2)));
+    ParameterSolver solver(bertini::MakeParameterHomotopyAsGiven(roots.family, bertini::Gamma::None()));
+    try
+    {
+        solver.RunParallel(world, no_values, roots.At(9));
+        BOOST_ERROR("a start with no value for s was not refused");
+    }
+    catch (bertini::InvalidArgument const& e)
+    {
+        BOOST_CHECK_MESSAGE(std::string(e.what()).find("has none for 's'") != std::string::npos, e.what());
+    }
+    BOOST_CHECK(world.AllTrue(true));   // every rank got here
+}
+
 /**
 On a communicator that returns MPI's errors rather than aborting, as mpi4py's do, a failed MPI call
 is an exception naming the call.  It once went unnoticed: a failed duplicate read as a group of one,

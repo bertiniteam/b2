@@ -1785,6 +1785,35 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             }
 
             /**
+            \brief Put a parameter homotopy solve's start and target in place: the homotopy's values and
+            gamma, the system the paths end on, and what the result is to say about its start.
+
+            \param start Where the paths start, and the values there.
+            \param target The values at the end of the paths.
+            \param what The call, for a refusal's message.
+            \return The start points, on the homotopy's patch.
+            */
+            template<typename C>
+            SampCont<C> PutTheStartAndTargetInPlace(StartSet<C> const& start, ParameterValues const& target,
+                                                    std::string const& what)
+            {
+                auto& homotopy = RequireAParameterHomotopy(what);
+                RequireAnIndexForEachPoint(start);
+                // the solver tracks its own copy of the homotopy (a worker of an earlier solve on a
+                // group may have been tracking the manager's)
+                homotopy_ = std::shared_ptr<const SystemType>(parameter_homotopy_, &homotopy.AsSystem());
+                GetTracker().SetSystem(Homotopy());
+
+                homotopy.SetStartAndTarget(start.parameters, target);
+                gamma_of_the_homotopy_ = GammaForThisSolve(homotopy);
+                target_system_ = std::make_shared<const SystemType>(homotopy.TargetSystem());
+                start_of_this_solve_ = StartOfASolve{ true, homotopy.StartParameters(), homotopy.MovingParameters(),
+                                                      homotopy.StartSystem().ContentDigest().Hex(),
+                                                      start.run_id, start.indices };
+                return OnTheHomotopysPatch(start.points);
+            }
+
+            /**
             \brief A solver for a family's parameter homotopy, shared with nobody: this solver's copy.
             \param homotopy The copy.
             */
@@ -2525,17 +2554,71 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             template<typename C>
             ZeroDimResult<BaseComplexT> Solve(StartSet<C> const& start, ParameterValues const& target)
             {
-                auto& homotopy = RequireAParameterHomotopy("Solve(start, target)");
-                RequireAnIndexForEachPoint(start);
-                homotopy.SetStartAndTarget(start.parameters, target);
-                gamma_of_the_homotopy_ = GammaForThisSolve(homotopy);
-                target_system_ = std::make_shared<const SystemType>(homotopy.TargetSystem());
-                start_of_this_solve_ = StartOfASolve{ true, homotopy.StartParameters(), homotopy.MovingParameters(),
-                                                      homotopy.StartSystem().ContentDigest().Hex(),
-                                                      start.run_id, start.indices };
-                start_system::User const from_the_points(TargetSystem(), OnTheHomotopysPatch(start.points));
+                auto const points = PutTheStartAndTargetInPlace(start, target, "Solve(start, target)");
+                start_system::User const from_the_points(TargetSystem(), points);
                 StartsFromForOneSolve const starting{*this, from_the_points};
                 return SolveFromTheStartSystem();
+            }
+
+            /**
+            \brief A solve of a family's parameter homotopy on a group of processes.
+
+            Every rank calls this.  The manager's start and target are the solve's, since a worker's
+            need not be anything: an earlier result on a worker is empty.  The manager puts them in
+            place, draws a random gamma, and sends every rank the homotopy with its values, the
+            system the paths end on, and the start points; the paths are then tracked as in any
+            solve on a group.  If the manager refuses the start or the target, every rank throws:
+            the manager the refusal itself, a worker an InvalidArgument with its message.
+
+            \param group The processes that run this solve.
+            \param start On the manager, where the paths start; elsewhere, not read.
+            \param target On the manager, the values at the end of the paths; elsewhere, not read.
+            \return The result on the manager; an empty one on a worker.
+            */
+            template<typename C>
+            ZeroDimResult<BaseComplexT> RunParallel(parallel::ProcessGroup& group, StartSet<C> const& start,
+                                                    ParameterValues const& target)
+            {
+                RequireAParameterHomotopy("RunParallel(group, start, target)");
+
+                SampCont<C> points;
+                System homotopy_with_its_values, system_the_paths_end_on;
+                std::exception_ptr refusal;
+                std::string refusal_in_words;
+                if (group.IsManager())
+                {
+                    try
+                    {
+                        points = PutTheStartAndTargetInPlace(start, target, "RunParallel(group, start, target)");
+                        homotopy_with_its_values = Homotopy();
+                        system_the_paths_end_on = TargetSystem();
+                    }
+                    catch (std::exception const& e)
+                    {
+                        refusal = std::current_exception();
+                        refusal_in_words = e.what();
+                    }
+                }
+                group.Broadcast(refusal_in_words);
+                if (!refusal_in_words.empty())
+                {
+                    if (refusal)
+                        std::rethrow_exception(refusal);
+                    throw InvalidArgument("the manager of this group refused the solve: " + refusal_in_words);
+                }
+
+                group.Broadcast(homotopy_with_its_values);
+                group.Broadcast(system_the_paths_end_on);
+                group.Broadcast(points);
+                if (!group.IsManager())
+                {
+                    homotopy_ = std::make_shared<const SystemType>(std::move(homotopy_with_its_values));
+                    target_system_ = std::make_shared<const SystemType>(std::move(system_the_paths_end_on));
+                    GetTracker().SetSystem(Homotopy());
+                }
+                start_system::User const from_the_points(TargetSystem(), points);
+                StartsFromForOneSolve const starting{*this, from_the_points};
+                return SolveOnGroupFromTheStartSystem(group);
             }
 
             /**
