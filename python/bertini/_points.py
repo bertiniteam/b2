@@ -95,6 +95,24 @@ def coerce_point_vector(value):
 
 # --- points compared as the solve compares its endpoints (#304, #670) -----------------------------
 
+_native_measures = None
+
+
+def _measures():
+    """The native module holding the point measures, imported at first use."""
+    global _native_measures
+    if _native_measures is None:
+        from bertini._pybertini import multiprec
+        _native_measures = multiprec
+    return _native_measures
+
+
+def _same_type_arrays(p, q):
+    """Whether two arguments are numpy arrays of one number dtype, which the native measures take as
+    they are: the common case, kept free of the conversions (#670)."""
+    return (type(p) is _np.ndarray and type(q) is _np.ndarray and p.dtype == q.dtype
+            and p.dtype != object)
+
 def _common_point_type(p, q):
     """Two point vectors as arrays of one number type, the wider of the two: multiprecision over double,
     complex over real.  The native measures take two points of one type."""
@@ -138,8 +156,9 @@ def norm_inf(p):
     float
         ``max_i |p_i|``; 0.0 for an empty point.
     """
-    from bertini._pybertini import multiprec as _native
-    return _native.norm_inf(_np.asarray(coerce_point_vector(p)))
+    if type(p) is _np.ndarray and p.dtype != object:
+        return _measures().norm_inf(p)
+    return _measures().norm_inf(_np.asarray(coerce_point_vector(p)))
 
 
 def relative_distance(p, q):
@@ -168,8 +187,9 @@ def relative_distance(p, q):
     InvalidArgument
         If the points differ in length.
     """
-    from bertini._pybertini import multiprec as _native
-    return _native.relative_distance(*_common_point_type(p, q))
+    if _same_type_arrays(p, q):
+        return _measures().relative_distance(p, q)
+    return _measures().relative_distance(*_common_point_type(p, q))
 
 
 def is_distinct_up_to(p, q, tol):
@@ -192,5 +212,6 @@ def is_distinct_up_to(p, q, tol):
     bool
         Whether the points are distinct.
     """
-    from bertini._pybertini import multiprec as _native
-    return _native.is_distinct_up_to(*_common_point_type(p, q), float(tol))
+    if _same_type_arrays(p, q):
+        return _measures().is_distinct_up_to(p, q, float(tol))
+    return _measures().is_distinct_up_to(*_common_point_type(p, q), float(tol))

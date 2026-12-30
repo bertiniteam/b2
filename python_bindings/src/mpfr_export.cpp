@@ -312,18 +312,24 @@ namespace bertini{
 
 
 
+        // A read-only view of a point: eigenpy maps a contiguous numpy array of the matching dtype
+        // in place, where a Vec<T> const& would copy every entry -- for multiprecision numbers, an
+        // allocation each, which was most of a distance's cost (#670).
+        template <typename T>
+        using PointRef = Eigen::Ref<const Vec<T>>;
+
         // The point measures for one number type T: norm_inf, relative_distance, is_distinct_up_to (#670).
         template <typename T>
         void ExportPointMeasures(std::string const& kind)
         {
             def("norm_inf",
-                +[](Vec<T> const& p) -> double { return bertini::InfinityNorm(p); },
+                +[](PointRef<T> p) -> double { return bertini::InfinityNorm(p); },
                 (arg("p")),
                 ("The infinity norm of a " + kind + " point, max_i |p_i|, as a float (#670).  Multiprecision "
                  "entries are measured from their parts rounded to doubles, so nothing is allocated; the "
                  "result is accurate to a double.").c_str());
             def("relative_distance",
-                +[](Vec<T> const& p, Vec<T> const& q) -> double { return bertini::RelativeDistance(p, q); },
+                +[](PointRef<T> p, PointRef<T> q) -> double { return bertini::RelativeDistance(p, q); },
                 (arg("p"), arg("q")),
                 ("The distance between two " + kind + " points relative to their size, "
                  "max_i |p_i - q_i| / max(1, norm_inf(p), norm_inf(q)), as a float (#670): absolute for points "
@@ -332,7 +338,7 @@ namespace bertini{
                  "higher of the two numbers' precisions, never the default.  Raises InvalidArgument for points "
                  "of different lengths.").c_str());
             def("is_distinct_up_to",
-                +[](Vec<T> const& p, Vec<T> const& q, double tol) -> bool { return bertini::IsDistinct(p, q, tol); },
+                +[](PointRef<T> p, PointRef<T> q, double tol) -> bool { return bertini::IsDistinct(p, q, tol); },
                 (arg("p"), arg("q"), arg("tol")),
                 ("True if two " + kind + " points differ by more than tol relative to their size, "
                  "relative_distance(p, q) > tol; False if they are the same to within it (#304).  The "

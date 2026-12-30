@@ -122,8 +122,10 @@ def test_metadata_for_finds_a_large_solution_by_the_relative_measure():
 
 def test_the_core_call_costs_less_than_the_python_it_replaces():
     """The issue measured 36 us for the distance in Python and 10 us with numpy's loops over the mp
-    dtype, at 3 variables and 60 digits; the core call should cost a few.  Asserted loosely: a shared
-    machine's timings only bound the ratio."""
+    dtype, at 3 variables and 60 digits; the core call should cost a few (1.6 us against numpy's 4.4 on
+    an M3 Max).  A shared runner's timings are noisy, so the two are timed in alternating rounds of
+    many calls each -- a busy stretch slows both alike -- and each keeps its best round; only their
+    order is asserted."""
     bertini.default_precision(60)
     rng = np.random.default_rng(1)
     p = _mp_point(rng.normal(size=3) + 1j * rng.normal(size=3))
@@ -133,6 +135,12 @@ def test_the_core_call_costs_less_than_the_python_it_replaces():
         a, b = p.astype(complex), q.astype(complex)
         return np.max(np.abs(a - b)) / max(1.0, np.max(np.abs(a)), np.max(np.abs(b)))
 
-    core = min(timeit.repeat(lambda: bertini.relative_distance(p, q), number=200, repeat=5)) / 200
-    numpy = min(timeit.repeat(in_numpy, number=200, repeat=5)) / 200
-    assert core < numpy
+    def in_core():
+        return bertini.relative_distance(p, q)
+
+    calls, rounds = 5000, 9
+    core = numpy = float('inf')
+    for _ in range(rounds):
+        core = min(core, timeit.timeit(in_core, number=calls) / calls)
+        numpy = min(numpy, timeit.timeit(in_numpy, number=calls) / calls)
+    assert core < numpy, "relative_distance %.2f us, numpy %.2f us" % (core * 1e6, numpy * 1e6)
