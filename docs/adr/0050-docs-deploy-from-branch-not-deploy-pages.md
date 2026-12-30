@@ -9,7 +9,7 @@ bertini2.org keeps historical docs: each real release lives forever under `/vX.Y
 moving `/stable/` points at the newest release, and the root is a landing page listing
 versions (see the docs-versioning scheme). `build_docs.yml` builds a single-version `site/`
 (Doxygen → `site/cpp`, Sphinx **furo** → `site/python`, custom landing → `site/index.html`)
-and `tools/assemble_versioned_docs.py` folds it into a persistent **`docs-store` branch**:
+and `tools/docs_site/assemble_versioned_docs.py` folds it into a persistent **`docs-store` branch**:
 the durable byte store, one `/vX.Y.Z/` per release, `versions.json` + root `index.html`
 derived from whatever version dirs are present (truth-vs-derived, mirroring the records
 doctrine).

@@ -14,6 +14,11 @@ maintainers=[
     {name="silviana amethyst", email="amethyst@mpi-cbg.de"}
 ]
 description = "Software for numerical algebraic geometry"
+# Bertini 2's own license (PEP 639): GPL v3 or later, with the additional terms of its section 7.
+# Every license text goes into every wheel's dist-info/licenses/: Bertini 2's, and those of the
+# libraries a wheel contains, which licenses/THIRD_PARTY_NOTICES.md lists.
+license = "GPL-3.0-or-later AND LicenseRef-Bertini2-Additional-Terms"
+license-files = ["licenses/*", "licenses/third_party/*"]
 
 [project.optional-dependencies]
 test = ["pytest"]
@@ -22,6 +27,7 @@ test = ["pytest"]
 bertini2 = "bertini._cli:main"
 
 [project.urls]
+Documentation = "https://bertini2.org"
 Repository = "https://github.com/bertiniteam/b2"
 
 [build-system]
