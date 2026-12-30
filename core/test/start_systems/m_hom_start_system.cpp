@@ -697,7 +697,7 @@ static void CheckStartRoundTrip(std::shared_ptr<StartSystem> const& orig)
     }
 }
 
-// A User start system read from an archive used to hold a reference to a System that was a local
+// A UserStartSystem read from an archive used to hold a reference to a System that was a local
 // of the read, gone when the read returned; saving it again read through that reference.  It keeps
 // a copy now.  Round trip twice, with the original and the first archive gone, so the second save
 // reads what the first load made.
@@ -713,7 +713,7 @@ BOOST_AUTO_TEST_CASE(a_user_start_system_survives_two_serialization_round_trips)
         bertini::SampCont<bertini::complex_mp> points;
         for (int value : {2, -2})
             points.push_back(bertini::Vec<bertini::complex_mp>::Constant(1, bertini::complex_mp(value)));
-        auto const original = std::make_shared<bertini::start_system::User>(target, points);
+        auto const original = std::make_shared<bertini::start_system::UserStartSystem>(target, points);
         identity = original->GivenStartIdentity();
         once = RoundTripStart(original);
     }   // the original, its system and the first archive are gone
@@ -735,7 +735,7 @@ BOOST_AUTO_TEST_CASE(a_user_start_system_with_points_in_double_survives_a_serial
     bertini::SampCont<complex_dbl> points;
     for (double value : {2.0, -2.0})
         points.push_back(bertini::Vec<complex_dbl>::Constant(1, complex_dbl(value)));
-    auto const original = std::make_shared<bertini::start_system::User>(target, points);
+    auto const original = std::make_shared<bertini::start_system::UserStartSystem>(target, points);
 
     auto const copy = RoundTripStart(original);
     BOOST_REQUIRE(copy);

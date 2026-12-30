@@ -45,7 +45,7 @@
 #include "bertini2/nag_algorithms/events.hpp"
 #include "bertini2/nag_algorithms/path_observers.hpp"
 #include "bertini2/system/start_base.hpp"   // start_system::StartSystem + StartSystemFactory / MakeStartFactory
-#include "bertini2/system/start/user.hpp"   // start_system::User: start points given as they are
+#include "bertini2/system/start/user_start_system.hpp"   // start_system::UserStartSystem: start points given as they are
 #include "bertini2/system/parameter_homotopy.hpp"
 #include "bertini2/parallel.hpp"
 #include "bertini2/records/output_directory.hpp"
@@ -2531,7 +2531,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 start_of_this_solve_ = start_told_;
                 start_of_this_solve_.run_id = start.run_id;
                 start_of_this_solve_.indices = start.indices;
-                start_system::User const from_the_points(TargetSystem(), OnTheHomotopysPatch(start.points));
+                start_system::UserStartSystem const from_the_points(TargetSystem(), OnTheHomotopysPatch(start.points));
                 StartsFromForOneSolve const starting{*this, from_the_points};
                 return SolveFromTheStartSystem();
             }
@@ -2555,7 +2555,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             ZeroDimResult<BaseComplexT> Solve(StartSet<C> const& start, ParameterValues const& target)
             {
                 auto const points = PutTheStartAndTargetInPlace(start, target, "Solve(start, target)");
-                start_system::User const from_the_points(TargetSystem(), points);
+                start_system::UserStartSystem const from_the_points(TargetSystem(), points);
                 StartsFromForOneSolve const starting{*this, from_the_points};
                 return SolveFromTheStartSystem();
             }
@@ -2616,7 +2616,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     target_system_ = std::make_shared<const SystemType>(std::move(system_the_paths_end_on));
                     GetTracker().SetSystem(Homotopy());
                 }
-                start_system::User const from_the_points(TargetSystem(), points);
+                start_system::UserStartSystem const from_the_points(TargetSystem(), points);
                 StartsFromForOneSolve const starting{*this, from_the_points};
                 return SolveOnGroupFromTheStartSystem(group);
             }

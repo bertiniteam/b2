@@ -15,7 +15,7 @@ namespace bertini{
             ExportZeroDimSpecific<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::PSEG>("ZeroDimSolverPowerSeriesDoublePrecision");
             ExportZeroDimSpecific<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::Cauchy>("ZeroDimSolverCauchyDoublePrecision");
 
-            // the User start system is not tracker-specific; register it once, here.
+            // the UserStartSystem is not tracker-specific; register it once, here.
             ExportUserStartSystem();
             ExportZeroDimUserHomotopy<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::PSEG>("HomotopySolverPowerSeriesDoublePrecision");
             ExportZeroDimUserHomotopy<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::Cauchy>("HomotopySolverCauchyDoublePrecision");

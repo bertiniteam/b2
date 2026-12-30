@@ -304,7 +304,7 @@ BOOST_AUTO_TEST_CASE(reference_managed_systems_GO)
 // Run ZeroDim from a USER-CONSTRUCTED homotopy and a GIVEN list of start points -- the
 // parameter-homotopy workflow.  Crucially this reuses the ENTIRE ZeroDim solve pipeline
 // (pre-endgame tracking, the midpath check, the endgame, post-processing) UNCHANGED: it is the
-// same engine, merely driven from start_system::User (start points come
+// same engine, merely driven from start_system::UserStartSystem (start points come
 // from the supplied list, not generated) and a user-supplied homotopy (taken as-is,
 // not formed by homogenizing + coupling a start system).
 //
@@ -2018,7 +2018,7 @@ struct PlantedCrossing
 
     bertini::System H, target;
     bertini::SampCont<bertini::complex_mp> start_points;
-    std::unique_ptr<bertini::start_system::User> start;
+    std::unique_ptr<bertini::start_system::UserStartSystem> start;
     std::unique_ptr<SolverT> solver;
     SolverT::ResultT result;   ///< What the solver's solve returned.
 
@@ -2048,7 +2048,7 @@ struct PlantedCrossing
             Vec<complex_mp> p(1); p(0) = v;
             start_points.push_back(p);
         }
-        start  = std::make_unique<start_system::User>(target, start_points);
+        start  = std::make_unique<start_system::UserStartSystem>(target, start_points);
         solver = std::make_unique<SolverT>(H, target);
         solver->DefaultSetup();
 
@@ -2286,7 +2286,7 @@ struct GivenStartSolve
 
     bertini::System H, target;
     bertini::SampCont<bertini::complex_mp> start_points;
-    std::unique_ptr<bertini::start_system::User> start;
+    std::unique_ptr<bertini::start_system::UserStartSystem> start;
     std::unique_ptr<SolverT> solver;
     SolverT::ResultT result;   ///< What the solver's solve returned.
 
@@ -2303,7 +2303,7 @@ struct GivenStartSolve
 
         Vec<complex_mp> p(1); p(0) = from;
         start_points.push_back(p);
-        start  = std::make_unique<start_system::User>(target, start_points);
+        start  = std::make_unique<start_system::UserStartSystem>(target, start_points);
         solver = std::make_unique<SolverT>(H, target);
         solver->DefaultSetup();
         solver->RecordTo(std::make_shared<records::OutputDirectory>(dir));
@@ -2362,7 +2362,7 @@ BOOST_AUTO_TEST_CASE(given_start_identity_is_exact)
         SampCont<complex_mp> pts;
         Vec<complex_mp> p(1); p(0) = v;
         pts.push_back(p);
-        return start_system::User(target, pts).GivenStartIdentity();
+        return start_system::UserStartSystem(target, pts).GivenStartIdentity();
     };
     // 2 and 2 + 2^-40: a small difference, exactly representable at any working precision
     complex_mp a(2), b(complex_dbl(2.0 + std::ldexp(1.0, -40), 0.0));
@@ -3775,7 +3775,7 @@ BOOST_AUTO_TEST_CASE(a_start_system_gives_the_start_points_as_a_list_of_points_d
     auto const start_points = SquareRootOfNineFromFour::StartPoints({2, -2});
 
     auto const from_points = solver.Solve(start_points);
-    auto const from_a_start_system = solver.Solve(bertini::start_system::User(problem.target, start_points));
+    auto const from_a_start_system = solver.Solve(bertini::start_system::UserStartSystem(problem.target, start_points));
 
     BOOST_REQUIRE_EQUAL(from_points.NumPaths(), from_a_start_system.NumPaths());
     for (std::size_t path = 0; path < from_points.NumPaths(); ++path)

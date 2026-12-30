@@ -57,7 +57,7 @@ auto StepTwo(bertini::System const& target_sys, bertini::System const& start_sys
     using namespace tracking;
     using namespace algorithm;
 
-    auto userss = bertini::start_system::User(start_sys, solns);
+    auto userss = bertini::start_system::UserStartSystem(start_sys, solns);
 
     auto zd = bertini::algorithm::HomotopySolver<TrackerT, typename bertini::endgame::EndgameSelector<TrackerT>::Cauchy, bertini::System>(target_sys, userss, homotopy);
 

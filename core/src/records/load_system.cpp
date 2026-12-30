@@ -71,17 +71,17 @@ std::shared_ptr<const System> LoadSystem(OutputDirectory const& directory, std::
 namespace {
 
     template <typename ComplexT>
-    std::shared_ptr<start_system::User> UserStartFrom(boost::json::array const& points, System const& target)
+    std::shared_ptr<start_system::UserStartSystem> UserStartFrom(boost::json::array const& points, System const& target)
     {
         SampCont<ComplexT> decoded;
         for (auto const& p : points)
             decoded.push_back(DecodePoint<ComplexT>(p.as_array()));
-        return std::make_shared<start_system::User>(target, decoded);
+        return std::make_shared<start_system::UserStartSystem>(target, decoded);
     }
 
 } // unnamed namespace
 
-std::shared_ptr<start_system::User> LoadStartPoints(OutputDirectory const& directory, std::string const& id,
+std::shared_ptr<start_system::UserStartSystem> LoadStartPoints(OutputDirectory const& directory, std::string const& id,
                                                     System const& target)
 {
     auto const text = directory.GetDefinition(id);

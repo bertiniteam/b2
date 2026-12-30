@@ -835,7 +835,7 @@ inline start_system::StartSystemFactory<System> StartFactoryFor(blackbox::type::
         case blackbox::type::Start::TotalDegreeBinomial:
             return start_system::MakeStartFactory<start_system::TotalDegreeBinomial>();
         case blackbox::type::Start::User:
-            throw InvalidArgument("the User start system is not a clone-owned start; build the "
+            throw InvalidArgument("the UserStartSystem is not a clone-owned start; build the "
                                      "homotopy with nag_algorithm.user_homotopy(...) instead");
         case blackbox::type::Start::TotalDegreeLinearProduct:
         default:
@@ -918,23 +918,23 @@ void ExportZeroDimSpecific(std::string const& class_name){
 // --- user-homotopy ZeroDim: run a homotopy YOU built from a list of start points YOU have ---
 //
 // This is the SAME ZeroDim template (same Solve / pre-endgame / midpath / endgame /
-// post-processing), instantiated with start_system::User (start points come from the supplied
+// post-processing), instantiated with start_system::UserStartSystem (start points come from the supplied
 // list) and a user-supplied homotopy (taken as-is, not formed).  Nothing about the
 // solve loop is re-implemented here -- this only registers the class + a constructor.
 
-// Build a start_system::User from a target system + a Python list of start-point vectors
-// (each element an complex_mp vector via eigenpy).  The User keeps a copy of `target`, which shares
+// Build a start_system::UserStartSystem from a target system + a Python list of start-point vectors
+// (each element an complex_mp vector via eigenpy).  The UserStartSystem keeps a copy of `target`, which shares
 // its function-tree nodes, so the Python target is kept alive with it (#510).
-inline std::shared_ptr<start_system::User>
+inline std::shared_ptr<start_system::UserStartSystem>
 MakeUserStartSystem(System const& target, boost::python::list const& start_points)
 {
     SampCont<complex_mp> solns{
         boost::python::stl_input_iterator<Vec<complex_mp>>(start_points),
         boost::python::stl_input_iterator<Vec<complex_mp>>() };
-    return std::make_shared<start_system::User>(target, solns);
+    return std::make_shared<start_system::UserStartSystem>(target, solns);
 }
 
-// __init__ for a User start system: build it, and keep the Python target alive as long as it (#510).
+// __init__ for a UserStartSystem: build it, and keep the Python target alive as long as it (#510).
 // By hand, because with_custodian_and_ward does not work with make_constructor, whose arguments are offset.
 inline void InitUserStartSystem(boost::python::object self, boost::python::object target,
                                 boost::python::list start_points)
@@ -944,9 +944,9 @@ inline void InitUserStartSystem(boost::python::object self, boost::python::objec
         boost::python::throw_error_already_set();
 }
 
-// Register the User start system once (it is not tracker-specific).
+// Register the UserStartSystem once (it is not tracker-specific).
 inline void ExportUserStartSystem(){
-    class_<start_system::User, std::shared_ptr<start_system::User>, boost::noncopyable>(
+    class_<start_system::UserStartSystem, std::shared_ptr<start_system::UserStartSystem>, boost::noncopyable>(
         "UserStartSystem",
         "A start system that is simply a list of start points you already have (e.g. solutions "
         "from an earlier solve), to be tracked through a homotopy you constructed.  Built for you "
@@ -954,7 +954,7 @@ inline void ExportUserStartSystem(){
         no_init)
         .def("__init__", &InitUserStartSystem, (arg("self"), arg("target_system"), arg("start_points")),
             "UserStartSystem(target_system, start_points): start_points is a list of vectors.")
-        .def("num_start_points", &start_system::User::NumStartPoints)
+        .def("num_start_points", &start_system::UserStartSystem::NumStartPoints)
         ;
 }
 
@@ -975,7 +975,7 @@ void ExportZeroDimUserHomotopy(std::string const& class_name){
             [with_custodian_and_ward<1, 2, with_custodian_and_ward<1, 3> >()])
     .def(ZDVisitor<ZeroDimT>())
     .def("_solve",
-        +[](ZeroDimT& self, start_system::User const& start, boost::python::object comm) -> boost::python::tuple {
+        +[](ZeroDimT& self, start_system::UserStartSystem const& start, boost::python::object comm) -> boost::python::tuple {
             using ResultT = algorithm::ZeroDimResult<typename ZeroDimT::BaseComplexT>;
             return SolveFromPython<ResultT>(comm,
                 [&self, &start]{ return self.Solve(start); },

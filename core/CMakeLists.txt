@@ -315,7 +315,7 @@ set(system_start_headers
     include/bertini2/system/start/total_degree_linear_product.hpp
     include/bertini2/system/start/total_degree_binomial.hpp
     include/bertini2/system/start/mhom.hpp
-    include/bertini2/system/start/user.hpp
+    include/bertini2/system/start/user_start_system.hpp
     include/bertini2/system/start/utility.hpp
 )
 
@@ -428,7 +428,7 @@ set(system_source_files
     src/system/start/total_degree_linear_product.cpp
     src/system/start/total_degree_binomial.cpp
     src/system/start/mhom.cpp
-    src/system/start/user.cpp
+    src/system/start/user_start_system.cpp
 )
 
 set(tracking_source_files

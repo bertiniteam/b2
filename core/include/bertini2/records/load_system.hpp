@@ -39,7 +39,7 @@ system is the archived one, byte for byte in its identity, or the load fails.
 
 #include "bertini2/records/output_directory.hpp"
 #include "bertini2/system/system.hpp"
-#include "bertini2/system/start/user.hpp"
+#include "bertini2/system/start/user_start_system.hpp"
 
 namespace bertini {
 namespace records {
@@ -82,7 +82,7 @@ std::shared_ptr<const System> LoadSystem(OutputDirectory const& directory, std::
 
 Throws std::runtime_error if there is no such definition or it is not a list of points.
 */
-std::shared_ptr<start_system::User> LoadStartPoints(OutputDirectory const& directory, std::string const& id,
+std::shared_ptr<start_system::UserStartSystem> LoadStartPoints(OutputDirectory const& directory, std::string const& id,
                                                     System const& target);
 
 } // namespace records
