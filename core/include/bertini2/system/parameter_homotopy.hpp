@@ -163,9 +163,43 @@ public:
     System const& AsSystem() const { return homotopy_; }
 
     /// \brief What moves between the start and target that were given.
-    /// \return The symbols, and the rows of each slice.
+    /// \return The symbols, and the rows of each slice.  (The type is named in full because
+    /// this function has its name.)
     /// \throws InvalidOperation if the start and target have not been given.
-    MovingParameters const& WhatMoves() const;
+    bertini::MovingParameters const& MovingParameters() const;
+
+    /// \brief Every parameter's value at the start, t = 1, as the start gave it.
+    /// \return A value for each symbol and each slice of the family.
+    /// \throws InvalidOperation if the start and target have not been given.
+    ParameterValues const& StartParameters() const;
+
+    /// \brief Every parameter's value at the target, t = 0: what the target names, and the start's
+    /// value for what it does not.
+    /// \return A value for each symbol and each slice of the family; each slice whole.
+    /// \throws InvalidOperation if the start and target have not been given.
+    ParameterValues const& TargetParameters() const;
+
+    /**
+    \brief The family as the homotopy was built from it (projectivized, or as given) at its start
+    values: the homotopy at t = 1, as a system with no path variable.
+
+    It shares the compiled program and is over the homotopy's coordinates, with the homotopy's
+    patch, so a point given in the family's own coordinates is brought onto the homotopy's with
+    its HomogenizePoint.
+
+    \return The system.
+    \throws InvalidOperation if the start and target have not been given.
+    */
+    System StartSystem() const;
+
+    /**
+    \brief The family as the homotopy was built from it at its target values: the homotopy at
+    t = 0, as a system with no path variable, which is the system the paths end on.
+
+    \return The system.
+    \throws InvalidOperation if the start and target have not been given.
+    */
+    System TargetSystem() const;
 
 private:
     friend ParameterHomotopy MakeParameterHomotopyProjectivized(System const&, Gamma const&);
@@ -192,7 +226,12 @@ private:
     std::vector<size_t> moving_blocks_;  ///< for each slice of the family, by place, the index of its moving block in the homotopy
     bool has_start_and_target_ = false;
     bool has_random_gamma_value_ = false;
-    MovingParameters what_moves_;
+    bertini::MovingParameters moving_parameters_;  ///< what moves between the start and target given
+    ParameterValues start_parameters_;    ///< every parameter's value at the start
+    ParameterValues target_parameters_;   ///< every parameter's value at the target
+
+    /// Refuse to say anything about the start and target before they are given.
+    void RequireStartAndTarget(std::string const& what) const;
 };
 
 /**

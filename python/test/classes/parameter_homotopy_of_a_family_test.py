@@ -94,7 +94,7 @@ def test_a_family_has_a_parameter_homotopy_with_no_start_and_target_yet(sliced):
     with pytest.raises(bertini.InvalidOperation, match="has no start and target yet"):
         homotopy.system.eval(POINT3, 0.5)
     with pytest.raises(bertini.InvalidOperation, match="no start and target yet"):
-        homotopy.what_moves()
+        homotopy.moving_parameters()
 
 
 def test_gamma_is_always_said_and_says_what_it_is(sliced):
@@ -137,13 +137,13 @@ def test_with_no_gamma_it_is_the_start_member_at_one_and_the_target_member_at_ze
     assert np.allclose(one_path.system.eval(POINT3, 1.0), at_start, rtol=0, atol=1e-14)
     assert np.allclose(one_path.system.eval(POINT3, 0.0), at_target, rtol=0, atol=1e-14)
     # the homotopy it was made from still has no start and target
-    assert str(one_path.what_moves()) == "moving: rows 0, 1 of the slice 'L'"
+    assert str(one_path.moving_parameters()) == "moving: rows 0, 1 of the slice 'L'"
 
 
 def test_a_symbol_follows_its_curve_and_the_other_is_held(symbols):
     homotopy = bertini.parameter_homotopy(symbols.family, gamma='none', projectivize=False)
     one_path = homotopy.specialize(start=symbols.start, target={symbols.b: symbols.target[symbols.b]})
-    moving = one_path.what_moves()
+    moving = one_path.moving_parameters()
     assert [s.name for s in moving.symbols] == ['b'] and moving.rows_of_slices == {}
     assert repr(moving) == "moving: b"
 
@@ -151,6 +151,28 @@ def test_a_symbol_follows_its_curve_and_the_other_is_held(symbols):
     b_here = Fraction(3, 10)*symbols.start[symbols.b] + Fraction(7, 10)*symbols.target[symbols.b]
     member = symbols.family.specialize({symbols.a: symbols.start[symbols.a], symbols.b: b_here})
     assert np.allclose(one_path.system.eval(POINT2, t), member.eval(POINT2), rtol=0, atol=1e-13)
+
+
+def test_the_start_and_target_parameters_state_every_parameter(symbols):
+    homotopy = bertini.parameter_homotopy(symbols.family, gamma='none', projectivize=False)
+    one_path = homotopy.specialize(start=symbols.start, target={symbols.b: symbols.target[symbols.b]})
+    a, b = symbols.a, symbols.b
+    assert str(one_path.start_parameters[a]) == '3/7' and str(one_path.start_parameters[b]) == '-5/4'
+    assert str(one_path.target_parameters[a]) == '3/7'          # not named by the target, so held
+    assert str(one_path.target_parameters[b]) == '2/11'
+    with pytest.raises(bertini.InvalidOperation, match="no start and target yet"):
+        homotopy.start_parameters
+
+
+def test_the_start_and_target_systems_are_the_homotopy_at_one_and_at_zero(sliced):
+    L = sliced.L
+    one_path = bertini.parameter_homotopy(sliced.family, gamma='none').specialize(
+        start={L: sliced.witness_slice}, target={L: sliced.far_slice})
+    lifted = one_path.target_system.homogenize_point(POINT3)
+    assert not one_path.target_system.have_path_variable()
+    assert np.allclose(one_path.system.eval(lifted, 0.0), one_path.target_system.eval(lifted), rtol=0, atol=1e-14)
+    assert np.allclose(one_path.system.eval(lifted, 1.0), one_path.start_system.eval(lifted), rtol=0, atol=1e-14)
+    assert (coefficients(one_path.target_parameters[L]) == coefficients(sliced.far_slice)).all()
 
 
 def test_naming_a_row_and_stating_the_whole_slice_are_one_homotopy(sliced):
@@ -163,7 +185,7 @@ def test_naming_a_row_and_stating_the_whole_slice_are_one_homotopy(sliced):
     assert by_the_row.system.content_digest() == by_the_whole.system.content_digest()
     assert by_a_range.system.content_digest() == by_the_whole.system.content_digest()
 
-    moving = by_the_row.what_moves()
+    moving = by_the_row.moving_parameters()
     assert moving.symbols == [] and moving.rows_of_slices == {L: [1]}
     assert str(moving) == "moving: row 1 of the slice 'L'"
 

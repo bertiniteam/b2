@@ -69,6 +69,12 @@ double LargestDifference(A const& u, B const& v)
     return largest;
 }
 
+/// Whether two exact numbers are the same number: equal at 60 digits, which the rationals here are only when equal.
+bool SameNumber(ExactNumber const& u, ExactNumber const& v)
+{
+    return u.AtPrecision(60) == v.AtPrecision(60);
+}
+
 bool MessageNames(std::exception const& e, std::string const& what)
 {
     return std::string(e.what()).find(what) != std::string::npos;
@@ -204,6 +210,68 @@ BOOST_AUTO_TEST_CASE(with_no_gamma_the_homotopy_is_the_start_member_at_one_and_t
     BOOST_CHECK(LargestDifference(homotopy.AsSystem().Jacobian(point, complex_mp(0)), at_target.Jacobian(point)) < 1e-37);
 }
 
+BOOST_AUTO_TEST_CASE(the_start_and_target_systems_are_the_homotopy_at_one_and_at_zero)
+{
+    const bertini::ScopedDefaultPrecision precision_for_this_test(40);
+    WithSymbols with;
+    for (bool with_gamma : {false, true})
+    {
+        auto const homotopy = MakeParameterHomotopyAsGiven(with.family, with_gamma ? Gamma::Value(AGamma()) : Gamma::None())
+                                  .Specialize(with.Start(), with.Target());
+        auto const point = WithSymbols::APoint();
+        auto const start_system = homotopy.StartSystem();
+        auto const target_system = homotopy.TargetSystem();
+        BOOST_CHECK(!start_system.HavePathVariable());
+        BOOST_CHECK(!target_system.HavePathVariable());
+        BOOST_CHECK(LargestDifference(homotopy.AsSystem().Eval(point, complex_mp(1)), start_system.Eval(point)) < 1e-37);
+        BOOST_CHECK(LargestDifference(homotopy.AsSystem().Eval(point, complex_mp(0)), target_system.Eval(point)) < 1e-37);
+        BOOST_CHECK(LargestDifference(homotopy.AsSystem().Jacobian(point, complex_mp(0)), target_system.Jacobian(point)) < 1e-37);
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE(the_target_parameters_are_what_the_target_names_and_the_start_values_of_the_rest)
+{
+    WithSymbols with;
+    ParameterValues only_b;
+    only_b.Set(with.b, with.Target().ValueOf(with.b));
+    auto const homotopy = MakeParameterHomotopyAsGiven(with.family, Gamma::None()).Specialize(with.Start(), only_b);
+
+    BOOST_CHECK(SameNumber(homotopy.StartParameters().ValueOf(with.a), with.Start().ValueOf(with.a)));
+    BOOST_CHECK(SameNumber(homotopy.StartParameters().ValueOf(with.b), with.Start().ValueOf(with.b)));
+    BOOST_CHECK(SameNumber(homotopy.TargetParameters().ValueOf(with.a), with.Start().ValueOf(with.a)));   // held
+    BOOST_CHECK(SameNumber(homotopy.TargetParameters().ValueOf(with.b), with.Target().ValueOf(with.b)));
+    BOOST_CHECK(SameNumber(homotopy.TargetSystem().ParameterValue(with.a), with.Start().ValueOf(with.a)));
+}
+
+
+BOOST_AUTO_TEST_CASE(a_slice_named_by_a_row_is_whole_among_the_target_parameters)
+{
+    Sliced sliced;
+    auto const L = sliced.family.SliceNamed("L");
+    ParameterValues const start{{L, sliced.WitnessSlice()}};
+    ParameterValues target;
+    target.Set(L.Rows({1}), sliced.AnotherLinear());
+    auto const homotopy = MakeParameterHomotopyAsGiven(sliced.family, Gamma::None()).Specialize(start, target);
+
+    auto const& at_the_target = homotopy.TargetParameters().ValueOf(L);
+    BOOST_CHECK_EQUAL(at_the_target.Dimension(), 2u);
+    BOOST_CHECK(LargestDifference(at_the_target.Coefficients(), sliced.AnotherSlice().Coefficients()) == 0);
+    BOOST_CHECK(LargestDifference(homotopy.StartParameters().ValueOf(L).Coefficients(), sliced.WitnessSlice().Coefficients()) == 0);
+}
+
+
+BOOST_AUTO_TEST_CASE(nothing_is_said_of_the_start_and_target_before_they_are_given)
+{
+    WithSymbols with;
+    auto const built = MakeParameterHomotopyAsGiven(with.family, Gamma::None());
+    BOOST_CHECK_THROW(built.StartParameters(), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(built.TargetParameters(), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(built.StartSystem(), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(built.TargetSystem(), bertini::InvalidOperation);
+}
+
+
 BOOST_AUTO_TEST_CASE(a_parameter_that_enters_nonlinearly_stays_in_the_family_along_the_path)
 {
     // at every time the homotopy is a member of the family: the one whose parameters are on the
@@ -297,7 +365,7 @@ BOOST_AUTO_TEST_CASE(a_row_that_is_the_same_at_both_ends_is_held_exactly)
     auto const homotopy = MakeParameterHomotopyAsGiven(sliced.family, Gamma::Value(AGamma()))
                               .Specialize(ParameterValues{{L, sliced.WitnessSlice()}}, ParameterValues{{L, sliced.AnotherSlice()}});
 
-    auto const& moving = homotopy.WhatMoves();
+    auto const& moving = homotopy.MovingParameters();
     BOOST_CHECK(moving.symbols.empty());
     BOOST_REQUIRE_EQUAL(moving.rows_of_slices.size(), 1u);
     BOOST_CHECK(moving.rows_of_slices[0].first == L);
@@ -334,7 +402,7 @@ BOOST_AUTO_TEST_CASE(naming_a_row_and_stating_the_whole_slice_are_one_homotopy)
     auto const point = Sliced::APoint();
     complex_mp const t("0.52", "-0.2");
     BOOST_CHECK_EQUAL(LargestDifference(by_the_row.AsSystem().Eval(point, t), by_the_whole.AsSystem().Eval(point, t)), 0.);
-    BOOST_CHECK(by_the_row.WhatMoves().rows_of_slices[0].second == std::vector<unsigned>{1});
+    BOOST_CHECK(by_the_row.MovingParameters().rows_of_slices[0].second == std::vector<unsigned>{1});
 
     // a handle to rows says so, and is another handle than the whole
     BOOST_CHECK(L.Rows({1}).IsPart());
@@ -356,27 +424,27 @@ BOOST_AUTO_TEST_CASE(what_the_target_does_not_name_is_held_and_so_is_what_it_nam
 
     // only b is named: a is held at its start value
     auto const one_named = built.Specialize(with.Start(), ParameterValues{{with.b, b_at_target}});
-    BOOST_REQUIRE_EQUAL(one_named.WhatMoves().symbols.size(), 1u);
-    BOOST_CHECK(one_named.WhatMoves().symbols[0] == with.b);
+    BOOST_REQUIRE_EQUAL(one_named.MovingParameters().symbols.size(), 1u);
+    BOOST_CHECK(one_named.MovingParameters().symbols[0] == with.b);
 
     // a is named with the value it has at the start: the same homotopy
     ParameterValues both;
     both.Set(with.a, with.Start().ValueOf(with.a)).Set(with.b, b_at_target);
     auto const both_named = built.Specialize(with.Start(), both);
-    BOOST_REQUIRE_EQUAL(both_named.WhatMoves().symbols.size(), 1u);
+    BOOST_REQUIRE_EQUAL(both_named.MovingParameters().symbols.size(), 1u);
 
     // "the same value" is the same number, however it is held: a rational and the multiprecision
     // number equal to it are one value
     ParameterValues dyadic_start, held_as_a_literal;
     dyadic_start.Set(with.a, ExactNumber(mpq_rational(3, 8), mpq_rational(-5, 16))).Set(with.b, with.Start().ValueOf(with.b));
     held_as_a_literal.Set(with.a, ExactNumber(complex_mp("0.375", "-0.3125"))).Set(with.b, b_at_target);
-    BOOST_CHECK_EQUAL(built.Specialize(dyadic_start, held_as_a_literal).WhatMoves().symbols.size(), 1u);
+    BOOST_CHECK_EQUAL(built.Specialize(dyadic_start, held_as_a_literal).MovingParameters().symbols.size(), 1u);
 
     // and a value rounded to sixty digits is another number than the rational it was rounded from,
     // so it moves: nothing is decided by a tolerance
     ParameterValues rounded;
     rounded.Set(with.a, ExactNumber(with.Start().ValueOf(with.a).AtPrecision(60))).Set(with.b, b_at_target);
-    BOOST_CHECK_EQUAL(built.Specialize(with.Start(), rounded).WhatMoves().symbols.size(), 2u);
+    BOOST_CHECK_EQUAL(built.Specialize(with.Start(), rounded).MovingParameters().symbols.size(), 2u);
 
     auto const point = WithSymbols::APoint();
     complex_mp const t("0.37", "0.11");
@@ -532,7 +600,7 @@ BOOST_AUTO_TEST_CASE(the_start_states_every_parameter_and_the_target_only_parame
                           [](bertini::InvalidArgument const& e){ return MessageNames(e, "it has none for 'b'"); });
     BOOST_CHECK_EXCEPTION(built.SetStartAndTarget(with.Start(), ParameterValues{{with.x, ExactNumber(2)}}), bertini::InvalidArgument,
                           [](bertini::InvalidArgument const& e){ return MessageNames(e, "'x' is not a parameter of this family"); });
-    BOOST_CHECK_THROW(built.WhatMoves(), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(built.MovingParameters(), bertini::InvalidOperation);
     BOOST_CHECK_THROW(built.AsSystem().Eval(WithSymbols::APoint(), complex_mp("0.5")), bertini::InvalidOperation);
 
     Sliced sliced;
@@ -632,8 +700,8 @@ BOOST_AUTO_TEST_CASE(a_copy_has_its_own_start_and_target)
     auto const expected = MakeParameterHomotopyAsGiven(sliced.family, Gamma::None()).Specialize(start, ParameterValues{{L, sliced.AnotherSlice()}});
     BOOST_CHECK_EQUAL(LargestDifference(original.AsSystem().Eval(point, t), expected.AsSystem().Eval(point, t)), 0.);
     BOOST_CHECK(LargestDifference(original.AsSystem().Eval(point, t), copy.AsSystem().Eval(point, t)) > 0.01);
-    BOOST_CHECK(copy.WhatMoves().rows_of_slices[0].second == (std::vector<unsigned>{0, 1}));
-    BOOST_CHECK(original.WhatMoves().rows_of_slices[0].second == std::vector<unsigned>{1});
+    BOOST_CHECK(copy.MovingParameters().rows_of_slices[0].second == (std::vector<unsigned>{0, 1}));
+    BOOST_CHECK(original.MovingParameters().rows_of_slices[0].second == std::vector<unsigned>{1});
 }
 
 BOOST_AUTO_TEST_CASE(symbols_and_a_slice_move_together)
@@ -654,7 +722,7 @@ BOOST_AUTO_TEST_CASE(symbols_and_a_slice_move_together)
 
     auto const homotopy = MakeParameterHomotopyAsGiven(family, Gamma::None()).Specialize(start, target);
     std::ostringstream printed;
-    printed << homotopy.WhatMoves();
+    printed << homotopy.MovingParameters();
     BOOST_CHECK_EQUAL(printed.str(), "moving: s; row 0 of the slice 'L'");
 
     auto const point = Sliced::APoint();

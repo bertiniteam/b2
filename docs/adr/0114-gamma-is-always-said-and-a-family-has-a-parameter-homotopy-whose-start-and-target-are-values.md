@@ -67,7 +67,7 @@ numbers are the same when they are the same number, however each is held: an int
 rational of its value and the multiprecision number of its value are one.  Two rows of a slice
 are the same when every coefficient is.  There is no tolerance and no evaluation.  If nothing
 moves, `SetStartAndTarget` refuses: every path would stand still, and the cause is a forgotten target.
-`WhatMoves()` says which symbols and which rows of which slices move.
+`MovingParameters()` (Python `moving_parameters()`) says which symbols and which rows of which slices move.
 
 **A symbol follows a curve; a moving row of a slice is a blend.**  A symbol `s` is replaced in the
 functions by `tau*s0 + (1-tau)*s1`, where `tau` is `t` with no gamma and

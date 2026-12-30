@@ -32,7 +32,7 @@ once, and each use gives it a start and a target::
     one_path = slice_homotopy.specialize(start={L: witness_slice},
                                          target={L[-1]: another_linear}, gamma=g)
     one_path.system          # a System with a path variable: what a tracker is given
-    one_path.what_moves()    # moving: row 1 of the slice 'L'
+    one_path.moving_parameters()    # moving: row 1 of the slice 'L'
 """
 
 from bertini._pybertini import system as _system
@@ -41,7 +41,7 @@ from bertini._pybertini.system import ParameterHomotopy as _ParameterHomotopy
 _native = {}
 
 
-class WhatMoves:
+class MovingParameters:
     """What moves along a parameter homotopy, between the start and the target it was given.
 
     Everything else is held.  It is decided by comparing the values as they were given, exactly.
@@ -58,7 +58,7 @@ class WhatMoves:
     __slots__ = ('symbols', 'rows_of_slices', '_in_words')
 
     def __init__(self, symbols, rows_of_slices, in_words):
-        """Store what moves.  Made by :meth:`ParameterHomotopy.what_moves`.
+        """Store what moves.  Made by :meth:`ParameterHomotopy.moving_parameters`.
 
         Parameters
         ----------
@@ -165,7 +165,7 @@ def specialize(self, *, start, target, gamma=None):
     "The same value" is the same number, exactly.  ``Fraction(3, 8)`` and the multiprecision
     number ``0.375`` are one value, and that parameter is held.  ``Fraction(1, 3)`` and one third
     rounded to sixty digits are two numbers, and that parameter moves, by very little:
-    :meth:`what_moves` will list it.  To hold something, leave it out of the target, or give it
+    :meth:`moving_parameters` will list it.  To hold something, leave it out of the target, or give it
     the very value it has at the start.
 
     The copy shares the compiled program and has its own values.
@@ -195,17 +195,31 @@ def specialize(self, *, start, target, gamma=None):
                                  *_values_as_lists(family, target, "target"), gamma)
 
 
-def what_moves(self):
+def moving_parameters(self):
     """What moves between the start and target this homotopy was given: the parameter symbols whose value
     changes, and for each slice the rows that change.  Everything else is held.
 
     Returns
     -------
-    WhatMoves
+    MovingParameters
         The symbols and the rows; it prints as a sentence.
     """
-    symbols, rows_of_slices, in_words = _native['what_moves'](self)
-    return WhatMoves(list(symbols), {handle: list(rows) for handle, rows in rows_of_slices}, in_words)
+    symbols, rows_of_slices, in_words = _native['moving_parameters'](self)
+    return MovingParameters(list(symbols), {handle: list(rows) for handle, rows in rows_of_slices}, in_words)
+
+
+def _start_parameters(self):
+    """Every parameter's value at the start, t = 1, as a dict keyed by the family's parameter
+    symbols and slices, as :meth:`System.parameter_values` gives them.  Raises until the homotopy
+    has its start and target."""
+    return self.start_system.parameter_values()
+
+
+def _target_parameters(self):
+    """Every parameter's value at the target, t = 0: what the target named, and the start's value
+    for what it did not; each slice whole.  A dict keyed as :attr:`start_parameters` is.  Raises
+    until the homotopy has its start and target."""
+    return self.target_system.parameter_values()
 
 
 def _repr(self):
@@ -219,7 +233,7 @@ def _repr(self):
     chosen = self._gamma
     gamma = 'none' if chosen.is_none() else ('random' if chosen.is_random() else 'stated')
     coordinates = 'projectivized' if self.is_projectivized else 'as given'
-    moving = str(self.what_moves()) if self.has_start_and_target() else 'no start and target yet'
+    moving = str(self.moving_parameters()) if self.has_start_and_target() else 'no start and target yet'
     return f"<parameter homotopy of a family with {' and '.join(parts)}, gamma {gamma}, {coordinates}: {moving}>"
 
 
@@ -228,9 +242,11 @@ def install():
     if getattr(_ParameterHomotopy, "_b2_parameter_homotopy_installed", False):
         return
     _native['specialize'] = _ParameterHomotopy._specialize
-    _native['what_moves'] = _ParameterHomotopy._what_moves
+    _native['moving_parameters'] = _ParameterHomotopy._moving_parameters
     _ParameterHomotopy.gamma = property(_gamma, doc=_gamma.__doc__)
     _ParameterHomotopy.specialize = specialize
-    _ParameterHomotopy.what_moves = what_moves
+    _ParameterHomotopy.moving_parameters = moving_parameters
+    _ParameterHomotopy.start_parameters = property(_start_parameters, doc=_start_parameters.__doc__)
+    _ParameterHomotopy.target_parameters = property(_target_parameters, doc=_target_parameters.__doc__)
     _ParameterHomotopy.__repr__ = _repr
     _ParameterHomotopy._b2_parameter_homotopy_installed = True

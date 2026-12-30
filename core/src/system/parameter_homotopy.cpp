@@ -379,7 +379,8 @@ void ParameterHomotopy::SetStartAndTarget(ParameterValues const& start, Paramete
             throw InvalidArgument("SetStartAndTarget: the start gives every slice a value, and it has none for " + InWords(slice));
 
     // ---- each slice at the start and target: over the user's variables, and as the homotopy's block holds it
-    MovingParameters moving;
+    bertini::MovingParameters moving;
+    ParameterValues every_value_at_the_start, every_value_at_the_target;
     std::vector<Mat<complex_mp>> start_blocks, target_blocks;
     for (auto const& slice : slices)
     {
@@ -431,6 +432,8 @@ void ParameterHomotopy::SetStartAndTarget(ParameterValues const& start, Paramete
         auto const at_target = Slice::FromCoefficients(prepared_.VariablesOfASlice(), target_coefficients, /*homogeneous=*/false);
         start_blocks.push_back(prepared_.BlockOfASlice(at_start, "SetStartAndTarget").Coefficients());
         target_blocks.push_back(prepared_.BlockOfASlice(at_target, "SetStartAndTarget").Coefficients());
+        every_value_at_the_start.Set(slice, at_start);
+        every_value_at_the_target.Set(slice, at_target);
     }
 
     // ---- each symbol at the start and target
@@ -442,6 +445,8 @@ void ParameterHomotopy::SetStartAndTarget(ParameterValues const& start, Paramete
         if (!SameValue(at_start, at_target))
             moving.symbols.push_back(symbols_[ii]);
         values_of_the_symbols.Set(starts_[ii], at_start).Set(targets_[ii], at_target);
+        every_value_at_the_start.Set(symbols_[ii], at_start);
+        every_value_at_the_target.Set(symbols_[ii], at_target);
     }
 
     if (moving.IsEmpty())
@@ -455,7 +460,9 @@ void ParameterHomotopy::SetStartAndTarget(ParameterValues const& start, Paramete
     for (size_t ii = 0; ii < moving_blocks_.size(); ++ii)
         std::get<blocks::MovingLinearFormsBlock>(homotopy_.blocks_[moving_blocks_[ii]])
             .SetStartAndTarget(start_blocks[ii], target_blocks[ii]);
-    what_moves_ = std::move(moving);
+    moving_parameters_ = std::move(moving);
+    start_parameters_ = std::move(every_value_at_the_start);
+    target_parameters_ = std::move(every_value_at_the_target);
     has_start_and_target_ = true;
 }
 
@@ -478,12 +485,48 @@ ParameterHomotopy ParameterHomotopy::Specialize(ParameterValues const& start, Pa
 }
 
 
-MovingParameters const& ParameterHomotopy::WhatMoves() const
+bertini::MovingParameters const& ParameterHomotopy::MovingParameters() const
 {
     if (!has_start_and_target_)
-        throw InvalidOperation("WhatMoves: this homotopy has no start and target yet, so nothing can be said to move.  Give it "
+        throw InvalidOperation("MovingParameters: this homotopy has no start and target yet, so nothing can be said to move.  Give it "
                                "a start and a target with SetStartAndTarget");
-    return what_moves_;
+    return moving_parameters_;
+}
+
+
+void ParameterHomotopy::RequireStartAndTarget(std::string const& what) const
+{
+    if (!has_start_and_target_)
+        throw InvalidOperation(what + ": this homotopy has no start and target yet.  Give it them with "
+                               "SetStartAndTarget, or make a copy that has them with Specialize");
+}
+
+
+ParameterValues const& ParameterHomotopy::StartParameters() const
+{
+    RequireStartAndTarget("StartParameters");
+    return start_parameters_;
+}
+
+
+ParameterValues const& ParameterHomotopy::TargetParameters() const
+{
+    RequireStartAndTarget("TargetParameters");
+    return target_parameters_;
+}
+
+
+System ParameterHomotopy::StartSystem() const
+{
+    RequireStartAndTarget("StartSystem");
+    return prepared_.Specialize(start_parameters_);
+}
+
+
+System ParameterHomotopy::TargetSystem() const
+{
+    RequireStartAndTarget("TargetSystem");
+    return prepared_.Specialize(target_parameters_);
 }
 
 

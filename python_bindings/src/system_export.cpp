@@ -635,6 +635,12 @@ namespace bertini{
                 .add_property("_gamma", +[](ParameterHomotopy const& self){ return self.ChosenGamma(); },
                     "The gamma the homotopy was built with, as a Gamma.  Use gamma.")
                 .def("has_start_and_target", &ParameterHomotopy::HasStartAndTarget, (arg("self")), "Whether the start and target have been given.")
+                .add_property("start_system", +[](ParameterHomotopy const& self){ return self.StartSystem(); },
+                    "The family as the homotopy was built from it, at the start values: the homotopy at t = 1, as a System with no path variable.  "
+                    "It is over the homotopy's coordinates and patch.  Raises until the homotopy has its start and target.")
+                .add_property("target_system", +[](ParameterHomotopy const& self){ return self.TargetSystem(); },
+                    "The family as the homotopy was built from it, at the target values: the homotopy at t = 0, as a System with no path variable, "
+                    "which is the system the paths end on.  Raises until the homotopy has its start and target.")
                 .def("has_every_value", &ParameterHomotopy::HasEveryValue, (arg("self")),
                     "Whether the homotopy can be evaluated: it has its start and target, and its gamma if that is drawn.")
                 .def("_specialize",
@@ -654,9 +660,9 @@ namespace bertini{
                     (arg("self"), arg("start_parameters"), arg("start_values"), arg("start_slices_of_the_system"), arg("start_slices"),
                      arg("target_parameters"), arg("target_values"), arg("target_slices_of_the_system"), arg("target_slices"), arg("gamma")),
                     "A copy of the homotopy with a start and a target, each as two pairs of lists, and the gamma drawn for it as a number node, or None.  Use specialize.")
-                .def("_what_moves",
+                .def("_moving_parameters",
                     +[](ParameterHomotopy const& self) {
-                        auto const& moving = self.WhatMoves();
+                        auto const& moving = self.MovingParameters();
                         boost::python::list symbols;
                         for (auto const& symbol : moving.symbols)
                             symbols.append(symbol);
@@ -673,7 +679,7 @@ namespace bertini{
                         return boost::python::make_tuple(symbols, rows_of_slices, in_words.str());
                     },
                     (arg("self")),
-                    "What moves between the start and target: the symbols, the rows of each slice, and both in words.  Use what_moves.")
+                    "What moves between the start and target: the symbols, the rows of each slice, and both in words.  Use moving_parameters.")
                 ;
 
             def("make_parameter_homotopy_projectivized", &MakeParameterHomotopyProjectivized, (arg("family"), arg("gamma")),
