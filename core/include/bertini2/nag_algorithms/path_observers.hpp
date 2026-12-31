@@ -56,7 +56,7 @@ namespace bertini {
         /**
         \brief What `ObservePaths` returns: the way to get one request's observer from a path.
 
-        It carries the observer's type, so `solver.Path(i).Get(key)` returns that type with no cast
+        It carries the observer's type, so `result_zd.Paths()[i].Get(key)` returns that type with no cast
         where it is used, and two requests for the same type stay apart.
 
         \tparam ObserverT The observer type the request makes.

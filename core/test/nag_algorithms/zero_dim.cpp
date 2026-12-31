@@ -57,6 +57,24 @@ using Variable = bertini::node::Variable;
 // Shared by the zero_dim_* suites below.
 using TrackerT = bertini::tracking::DoublePrecisionTracker;
 
+// How many paths ended at a solution whose SolutionMetaData `keeps` keeps: a solution of multiplicity m counts m times.
+template<typename ResultT, typename KeepT>
+std::size_t NumPathsThatEndedAtASolution(ResultT const& result_zd, KeepT keeps)
+{
+    std::size_t count = 0;
+    for (auto const& path : result_zd.Paths())
+        if (path.EndedAtASolution() && keeps(path.Metadata().solution))
+            ++count;
+    return count;
+}
+
+// How many paths ended at a solution: a solution of multiplicity m counts m times.
+template<typename ResultT>
+std::size_t NumPathsThatEndedAtASolution(ResultT const& result_zd)
+{
+    return NumPathsThatEndedAtASolution(result_zd, [](bertini::algorithm::SolutionMetaData const&){ return true; });
+}
+
 // The cyclic-5 roots system: 120 total-degree paths, 70 of them to finite solutions.
 static bertini::System Cyclic5()
 {
@@ -130,14 +148,13 @@ static CuspOutcome SolveCusp(bertini::algorithm::Endgame which_endgame, int c, b
 
     CuspOutcome out;
     double const exact = static_cast<double>(root);
-    auto const& points = result.SolutionsUserCoords();
-    for (std::size_t ii = 0; ii < points.size(); ++ii)
+    for (auto const& path : result.Paths())
     {
-        auto const& m = result.PathMetadata()[ii];
+        auto const& m = path.Metadata();
         if (m.endgame.success_code != SuccessCode::Success || m.endgame.cycle_number != static_cast<unsigned>(c))
         {
             std::ostringstream miss;
-            miss << " [path " << ii << ": " << m.pre_endgame.success_code << "/" << m.endgame.success_code
+            miss << " [path " << path.Index() << ": " << m.pre_endgame.success_code << "/" << m.endgame.success_code
                  << ", cycle number " << m.endgame.cycle_number.value_or(0) << ", t " << m.LatestTimeUsed()
                  << ", precision " << m.MaxPrecisionUsed() << "]";
             out.misses += miss.str();
@@ -149,7 +166,7 @@ static CuspOutcome SolveCusp(bertini::algorithm::Endgame which_endgame, int c, b
         else
         {
             ++(m.endgame.cycle_number == static_cast<unsigned>(c) ? out.right : out.wrong_cycle);
-            out.worst_error = std::max(out.worst_error, std::abs(complex_dbl(points[ii](0)) - exact));
+            out.worst_error = std::max(out.worst_error, std::abs(complex_dbl(path.Endpoint()(0)) - exact));
         }
     }
     return out;
@@ -348,12 +365,10 @@ BOOST_AUTO_TEST_CASE(user_homotopy_parameter_homotopy_solves)
     zd.DefaultSetup();
     auto const result = zd.Solve(start_points);
 
-    auto const& sols = result.SolutionsUserCoords();
-    auto const& md   = result.PathMetadata();
     std::vector<complex_dbl> ends;
-    for (size_t i = 0; i < sols.size(); ++i)
-        if (md[i].endgame.success_code == SuccessCode::Success && sols[i].size() == 1)
-            ends.push_back(complex_dbl(sols[i](0)));
+    for (auto const& path : result.Paths())
+        if (path.Metadata().endgame.success_code == SuccessCode::Success && path.HasEndpoint())
+            ends.push_back(complex_dbl(path.Endpoint()(0)));
 
     BOOST_CHECK_EQUAL(ends.size(), 2u);
     bool has_pos = false, has_neg = false;
@@ -398,14 +413,11 @@ BOOST_AUTO_TEST_CASE(mhom_solves_two_variable_group_system)
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
-    // Collect the successfully-tracked solutions (a failed path leaves an empty placeholder).
-    auto const& sols = result.SolutionsUserCoords();
-    auto const& md   = result.PathMetadata();
-    using SolVec = std::decay_t<decltype(sols[0])>;
-    std::vector<SolVec> good;
-    for (size_t i = 0; i < sols.size(); ++i)
-        if (md[i].endgame.success_code == SuccessCode::Success && sols[i].size() == 2)
-            good.push_back(sols[i]);
+    // Collect the successfully-tracked solutions (a failed path has no endpoint).
+    std::vector<Vec<complex_mp>> good;
+    for (auto const& path : result.Paths())
+        if (path.Metadata().endgame.success_code == SuccessCode::Success && path.HasEndpoint())
+            good.push_back(path.Endpoint());
 
     BOOST_REQUIRE_EQUAL(good.size(), 2u); // both MHom paths solved (the m-homogeneous Bezout number)
 
@@ -592,10 +604,9 @@ BOOST_AUTO_TEST_CASE(solve_report_from_a_real_solve)
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
-    auto const& meta = result.PathMetadata();
     auto r = result.Report();
 
-    BOOST_CHECK_EQUAL(r.num_paths_tracked, meta.size());                       // total degree 2*2 = 4
+    BOOST_CHECK_EQUAL(r.num_paths_tracked, result.Paths().size());             // total degree 2*2 = 4
     BOOST_CHECK_EQUAL(r.num_finite_endpoints + r.num_infinite + r.num_failed,  // the buckets partition
                       r.num_paths_tracked);
     BOOST_CHECK_EQUAL(r.num_finite_solutions, 4u);
@@ -628,12 +639,15 @@ BOOST_AUTO_TEST_CASE(cyclic5_amp_does_not_overescalate_precision)
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
-    BOOST_CHECK_EQUAL(result.FiniteSolutions().size(), 70u);
+    BOOST_CHECK_EQUAL(NumPathsThatEndedAtASolution(result), 70u);
 
     unsigned escalated = 0;
-    for (auto const& m : result.PathMetadata())
+    for (auto const& path : result.Paths())
+    {
+        auto const& m = path.Metadata();
         if (m.endgame.success_code == SuccessCode::Success && m.MaxPrecisionUsed() > DoublePrecision())
             ++escalated;
+    }
     BOOST_TEST_MESSAGE("cyclic5 AMP finite paths that escalated to multiprecision: " << escalated << " / 70");
     BOOST_CHECK_LT(escalated, 10u);   // ~39 before the ADR-0038 fix; ~2 after
 }
@@ -652,8 +666,9 @@ BOOST_AUTO_TEST_CASE(precision_metadata_sees_increases_made_between_endgame_trac
     auto const result = zd.Solve();
 
     unsigned above_double = 0;
-    for (auto const& m : result.PathMetadata())
+    for (auto const& path : result.Paths())
     {
+        auto const& m = path.Metadata();
         bool const used_more_than_double = m.MaxPrecisionUsed() > DoublePrecision();
         above_double += used_more_than_double;
         BOOST_CHECK_EQUAL(m.PrecisionChanged(), used_more_than_double);
@@ -684,23 +699,33 @@ BOOST_AUTO_TEST_CASE(filtered_solution_accessors)
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
-    auto r = result.Report();
-    BOOST_CHECK_EQUAL(result.FiniteSolutions().size(),      4u);
-    BOOST_CHECK_EQUAL(result.RealSolutions().size(),        4u);
-    BOOST_CHECK_EQUAL(result.NonsingularSolutions().size(), 4u);
-    BOOST_CHECK_EQUAL(result.SingularSolutions().size(),    0u);
+    using bertini::algorithm::SolutionMetaData;
+    auto const is_real = [](SolutionMetaData const& found){ return found.is_real; };
+    auto const is_singular = [](SolutionMetaData const& found){ return found.is_singular; };
+    auto const is_nonsingular = [](SolutionMetaData const& found){ return !found.is_singular; };
 
-    // the accessors agree with the report's counts
-    BOOST_CHECK_EQUAL(result.FiniteSolutions().size(), r.num_finite_endpoints);
-    BOOST_CHECK_EQUAL(result.RealSolutions().size(),   r.num_real);
-    BOOST_CHECK_EQUAL(result.SingularSolutions().size(), r.num_singular);
+    auto r = result.Report();
+    BOOST_CHECK_EQUAL(NumPathsThatEndedAtASolution(result),                 4u);
+    BOOST_CHECK_EQUAL(NumPathsThatEndedAtASolution(result, is_real),        4u);
+    BOOST_CHECK_EQUAL(NumPathsThatEndedAtASolution(result, is_nonsingular), 4u);
+    BOOST_CHECK_EQUAL(NumPathsThatEndedAtASolution(result, is_singular),    0u);
+
+    // the counts agree with the report's
+    BOOST_CHECK_EQUAL(NumPathsThatEndedAtASolution(result), r.num_finite_endpoints);
+    BOOST_CHECK_EQUAL(NumPathsThatEndedAtASolution(result, is_real), r.num_real);
+    BOOST_CHECK_EQUAL(NumPathsThatEndedAtASolution(result, is_singular), r.num_singular);
 
     // singular + nonsingular partition the finite set
-    BOOST_CHECK_EQUAL(result.SingularSolutions().size() + result.NonsingularSolutions().size(),
-                      result.FiniteSolutions().size());
+    BOOST_CHECK_EQUAL(NumPathsThatEndedAtASolution(result, is_singular) + NumPathsThatEndedAtASolution(result, is_nonsingular),
+                      NumPathsThatEndedAtASolution(result));
 
-    // user vs internal coordinates: same count, different representation
-    BOOST_CHECK_EQUAL(result.FiniteSolutions(false).size(), result.FiniteSolutions(true).size());
+    // a path that ended at a solution has its endpoint in both coordinates
+    for (auto const& path : result.Paths())
+        if (path.EndedAtASolution())
+        {
+            BOOST_CHECK(path.HasEndpoint());
+            BOOST_CHECK(path.EndpointInInternalCoordinates().size() != 0);
+        }
 }
 
 // The Bertini 1.7-compatible solution-file writers (output::Classic): each file is count-led and
@@ -745,15 +770,16 @@ BOOST_AUTO_TEST_CASE(classic_solution_file_output)
     BOOST_CHECK_EQUAL(first_count(sing.str()),    0);
     BOOST_CHECK_EQUAL(first_count(raw.str()),     4);
 
-    // the count in the file agrees with the corresponding accessor
-    BOOST_CHECK_EQUAL(first_count(fin.str()),  static_cast<long>(result.FiniteSolutions().size()));
-    BOOST_CHECK_EQUAL(first_count(sing.str()), static_cast<long>(result.SingularSolutions().size()));
+    // the count in the file agrees with how many paths ended at such a solution
+    BOOST_CHECK_EQUAL(first_count(fin.str()),  static_cast<long>(NumPathsThatEndedAtASolution(result)));
+    BOOST_CHECK_EQUAL(first_count(sing.str()), static_cast<long>(NumPathsThatEndedAtASolution(result,
+                          [](bertini::algorithm::SolutionMetaData const& found){ return found.is_singular; })));
 
     // exactly one coordinate block (NumVariables lines) per finite solution
     BOOST_CHECK_EQUAL(coord_lines(fin.str()), sys.NumVariables() * 4u);
 }
 
-// InfiniteSolutions: the at-infinity complement of FiniteSolutions.  The system {x*y - 1, x - 1}
+// Paths().Infinite(): the paths that ended at infinity.  The system {x*y - 1, x - 1}
 // has Bezout number 2 but exactly one affine solution (1,1); the second total-degree path must
 // diverge -- so there is one finite endpoint and one at infinity.
 BOOST_AUTO_TEST_CASE(infinite_solutions_at_infinity)
@@ -779,20 +805,21 @@ BOOST_AUTO_TEST_CASE(infinite_solutions_at_infinity)
     auto const result = zd.Solve();
 
     auto r = result.Report();
-    BOOST_CHECK_EQUAL(result.PathMetadata().size(), 2u);   // Bezout 2
-    BOOST_CHECK_EQUAL(result.FiniteSolutions().size(),       1u);
-    BOOST_CHECK_EQUAL(result.InfiniteSolutions().size(),     1u);
+    BOOST_CHECK_EQUAL(result.Paths().size(), 2u);   // Bezout 2
+    BOOST_CHECK_EQUAL(NumPathsThatEndedAtASolution(result), 1u);
+    BOOST_CHECK_EQUAL(result.Paths().Infinite().size(),     1u);
 
-    // finite + infinite partition the whole list (no failed paths on this clean solve)
+    // finite + infinite partition the paths (no failed paths on this clean solve)
     BOOST_CHECK_EQUAL(r.num_failed, 0u);
-    BOOST_CHECK_EQUAL(result.FiniteSolutions().size() + result.InfiniteSolutions().size(),
-                      result.PathMetadata().size());
+    BOOST_CHECK_EQUAL(NumPathsThatEndedAtASolution(result) + result.Paths().Infinite().size(),
+                      result.Paths().size());
 
     // the at-infinity count matches the report's diverged bucket
-    BOOST_CHECK_EQUAL(result.InfiniteSolutions().size(), r.num_infinite);
+    BOOST_CHECK_EQUAL(result.Paths().Infinite().size(), r.num_infinite);
 
-    // user vs internal coordinates: same count
-    BOOST_CHECK_EQUAL(result.InfiniteSolutions(false).size(), result.InfiniteSolutions(true).size());
+    // a path at infinity has no endpoint in the user's coordinates
+    for (auto const& path : result.Paths().Infinite())
+        BOOST_CHECK(!path.HasEndpoint());
 }
 
 // The security ceiling is ONE rule, and both endgames apply it: at security level 0, two
@@ -833,8 +860,9 @@ CeilingOutcome SolveLargeFiniteRoots(bertini::algorithm::Endgame which_endgame, 
     auto const result = zd.Solve();
 
     CeilingOutcome out;
-    for (auto const& m : result.PathMetadata())
+    for (auto const& path : result.Paths())
     {
+        auto const& m = path.Metadata();
         if (m.endgame.success_code == SuccessCode::SecurityMaxNormReached)
             ++out.truncated;
         else if (m.endgame.success_code == SuccessCode::Success && m.solution.is_finite)
@@ -894,12 +922,12 @@ BOOST_AUTO_TEST_CASE(multiplicity_representative_marks_one_per_cluster)
     zd.DefaultSetup();
     auto const repeated_root_result = zd.Solve();
 
-    auto const& md = repeated_root_result.PathMetadata();
-    BOOST_CHECK_EQUAL(md.size(), 4u);                                // Bezout 2*2 = 4 paths
+    BOOST_CHECK_EQUAL(repeated_root_result.Paths().size(), 4u);    // Bezout 2*2 = 4 paths
 
     unsigned representatives = 0, duplicates = 0;
-    for (auto const& m : md)
+    for (auto const& path : repeated_root_result.Paths())
     {
+        auto const& m = path.Metadata();
         if (!m.solution.is_finite) continue;
         if (m.solution.is_solution_representative) { ++representatives; BOOST_CHECK_EQUAL(m.solution.multiplicity, 4); }
         else                                 ++duplicates;
@@ -921,8 +949,8 @@ BOOST_AUTO_TEST_CASE(multiplicity_representative_marks_one_per_cluster)
     zd2.DefaultSetup();
     auto const simple_roots_result = zd2.Solve();
     unsigned reps2 = 0;
-    for (auto const& m : simple_roots_result.PathMetadata())
-        if (m.solution.is_finite && m.solution.is_solution_representative) ++reps2;
+    for (auto const& path : simple_roots_result.Paths())
+        if (path.Metadata().solution.is_finite && path.Metadata().solution.is_solution_representative) ++reps2;
     BOOST_CHECK_EQUAL(reps2, 4u);
 }
 
@@ -946,11 +974,11 @@ BOOST_AUTO_TEST_CASE(merge_multiplicities_and_metadata_for_point)
     auto const result = zd.Solve();
 
     // #299: the multiplicity-4 solution collapses to ONE representative with merge, stays 4 without.
-    BOOST_CHECK_EQUAL(result.FiniteSolutions(true, /*merge_multiplicities=*/true ).size(), 1u);
-    BOOST_CHECK_EQUAL(result.FiniteSolutions(true, /*merge_multiplicities=*/false).size(), 4u);
+    BOOST_CHECK_EQUAL(result.Solutions().size(), 1u);
+    BOOST_CHECK_EQUAL(NumPathsThatEndedAtASolution(result), 4u);
 
     // #302: look the (0,0) solution up by point -> the representative, carrying multiplicity 4.
-    auto const pt  = result.FiniteSolutions(true, /*merge_multiplicities=*/true)[0];   // (0,0)
+    auto const pt  = result.Solutions()[0].Point();   // (0,0)
     auto const rep = result.MetadataForPoint(pt, 1e-5);
     BOOST_CHECK(rep.solution.is_solution_representative);
     BOOST_CHECK_EQUAL(rep.solution.multiplicity, 4);
@@ -1009,11 +1037,11 @@ BOOST_AUTO_TEST_CASE(metadata_lookup_passes_over_paths_without_an_endpoint)
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
-    auto const finite = result.FiniteSolutions(true, /*merge_multiplicities=*/true);
+    auto const finite = result.Solutions().Points();
     BOOST_REQUIRE_EQUAL(finite.size(), 1u);
     bool some_path_has_no_endpoint = false;
-    for (auto const& pt : result.SolutionsUserCoords())
-        some_path_has_no_endpoint = some_path_has_no_endpoint || pt.size() == 0;
+    for (auto const& path : result.Paths())
+        some_path_has_no_endpoint = some_path_has_no_endpoint || !path.HasEndpoint();
     BOOST_REQUIRE(some_path_has_no_endpoint);   // otherwise this test exercises nothing
 
     BOOST_CHECK_EQUAL(result.CoincidentMetadataForPoint(finite[0], 1e-5).size(), 1u);
@@ -1232,16 +1260,18 @@ BOOST_AUTO_TEST_CASE(every_member_of_a_cluster_reports_its_multiplicity)
     zd.Set(pp);
     auto const result = zd.Solve();
 
-    auto const all = result.FiniteSolutions(true, /*merge_multiplicities=*/false);
-    BOOST_REQUIRE_EQUAL(all.size(), 4u);
-    for (auto const& pt : all)
+    BOOST_REQUIRE_EQUAL(NumPathsThatEndedAtASolution(result), 4u);
+    for (auto const& path : result.Paths())
     {
+        if (!path.EndedAtASolution())
+            continue;
+        auto const pt = path.Endpoint();
         int const expected = abs(pt(0) - 100.0) < 0.5 ? 1 : 3;
         auto const md = result.MetadataForPoint(pt, 1e-5, /*user_coords=*/true, /*representatives_only=*/false);
         BOOST_CHECK_EQUAL(md.solution.multiplicity, expected);
     }
 
-    auto const distinct = result.FiniteSolutions(true, /*merge_multiplicities=*/true);
+    auto const distinct = result.Solutions().Points();
     BOOST_REQUIRE_EQUAL(distinct.size(), 2u);
     for (auto const& pt : distinct)
     {
@@ -1272,18 +1302,18 @@ void CheckFinalToleranceHoldsInUserCoordinates(int S, bertini::algorithm::Endgam
     double const tol = static_cast<double>(zd.template Get<endgame::EndgameConfig>().final_tolerance);
 
     unsigned finite = 0;
-    auto const& points = result.SolutionsUserCoords();
-    for (std::size_t ii = 0; ii < points.size(); ++ii)
+    for (auto const& path : result.Paths())
     {
-        auto const& m = result.PathMetadata()[ii];
+        auto const& m = path.Metadata();
         if (m.endgame.success_code != SuccessCode::Success || !m.solution.is_finite)
             continue;
         ++finite;
-        double const size = std::max(1.0, static_cast<double>(points[ii].template lpNorm<Eigen::Infinity>()));
+        auto const point = path.Endpoint();
+        double const size = std::max(1.0, static_cast<double>(point.template lpNorm<Eigen::Infinity>()));
         BOOST_CHECK_LE(static_cast<double>(m.endgame.accuracy_estimate_user_coords), tol * size * 1.000001);
 
         // relative residuals of the two equations: each is a relative error of a coordinate, times its degree
-        complex_dbl const px(points[ii](0)), py(points[ii](1));
+        complex_dbl const px(point(0)), py(point(1));
         double const Sd = S;
         BOOST_CHECK_LE(std::abs(px*px*px/(2*Sd*Sd*Sd) - 1.0), 10*tol);
         BOOST_CHECK_LE(std::abs(py*py/(3*Sd*px) - 1.0), 10*tol);
@@ -1448,8 +1478,8 @@ BOOST_AUTO_TEST_CASE(fixed_multiple_precision_set_via_config)
     // at it
     BOOST_CHECK_EQUAL(zd.Get<tracking::FixedPrecisionConfig>().precision, 30u);
     auto const natural_result = zd.Solve();
-    for (auto const& m : natural_result.PathMetadata())
-        BOOST_CHECK_EQUAL(m.MaxPrecisionUsed(), 30u);
+    for (auto const& path : natural_result.Paths())
+        BOOST_CHECK_EQUAL(path.Metadata().MaxPrecisionUsed(), 30u);
 
     // choose a different fixed precision via the config, then solve at it
     auto fp = zd.Get<tracking::FixedPrecisionConfig>();
@@ -1460,8 +1490,8 @@ BOOST_AUTO_TEST_CASE(fixed_multiple_precision_set_via_config)
 
     auto const result = zd.Solve();
     BOOST_CHECK_EQUAL(result.Report().num_finite_solutions, 2u);
-    for (auto const& m : result.PathMetadata())
-        BOOST_CHECK_EQUAL(m.MaxPrecisionUsed(), 70u);   // the solve ran at 70
+    for (auto const& path : result.Paths())
+        BOOST_CHECK_EQUAL(path.Metadata().MaxPrecisionUsed(), 70u);   // the solve ran at 70
 
     // a fixed precision is a number of digits: 0 is refused, and the precision is as it was
     fp.precision = 0;
@@ -1526,9 +1556,9 @@ BOOST_AUTO_TEST_CASE(max_precision_used_is_recorded_on_failed_endgames)
 
     unsigned failed_after_escalating = 0;
     auto const num_vars = zd.Homotopy().NumVariables();
-    auto const& points = result.SolutionsInternalCoords();
-    for (auto const& m : result.PathMetadata())
+    for (auto const& path : result.Paths())
     {
+        auto const& m = path.Metadata();
         if (m.endgame.success_code == SuccessCode::Success)
             continue;
         // the endgame escalated past double before failing; the metadata must say so
@@ -1541,7 +1571,7 @@ BOOST_AUTO_TEST_CASE(max_precision_used_is_recorded_on_failed_endgames)
         BOOST_CHECK_EQUAL(m.LatestPathPoint().size(), static_cast<Eigen::Index>(num_vars));
         BOOST_CHECK(abs(m.LatestTimeUsed()) <= 0.1);
         BOOST_CHECK_GT(m.NumSuccessfulSteps(), 0u);
-        BOOST_CHECK_EQUAL(points[m.path_index].size(), 0);
+        BOOST_CHECK_EQUAL(path.EndpointInInternalCoordinates().size(), 0);
     }
     BOOST_CHECK_GE(failed_after_escalating, 1u);   // the scenario must actually occur
 }
@@ -1578,8 +1608,8 @@ BOOST_AUTO_TEST_CASE(a_stop_request_stops_a_solve_and_the_solver_says_so)
     BOOST_CHECK_GT(result.NumPathsNeverStarted(), 0u);
 
     // every path was left untouched, which is a different statement from "failed"
-    for (auto const& md : result.PathMetadata())
-        BOOST_CHECK(md.pre_endgame.success_code == SuccessCode::NeverStarted);
+    for (auto const& path : result.Paths())
+        BOOST_CHECK(path.Metadata().pre_endgame.success_code == SuccessCode::NeverStarted);
 }
 
 /**
@@ -1638,10 +1668,10 @@ BOOST_AUTO_TEST_CASE(a_path_abandoned_before_the_endgame_is_stamped_with_where_i
     auto const result = zd.Solve();
 
     auto const num_vars = zd.Homotopy().NumVariables();
-    auto const& points = result.SolutionsInternalCoords();
-    BOOST_REQUIRE(!result.PathMetadata().empty());
-    for (auto const& md : result.PathMetadata())
+    BOOST_REQUIRE(!result.Paths().empty());
+    for (auto const& path : result.Paths())
     {
+        auto const& md = path.Metadata();
         BOOST_CHECK(md.pre_endgame.success_code == SuccessCode::MaxNumStepsTaken);
         BOOST_CHECK_EQUAL(md.NumSuccessfulSteps() + md.NumFailedSteps(), 3u);
         BOOST_CHECK_EQUAL(md.LatestPathPoint().size(), static_cast<Eigen::Index>(num_vars));
@@ -1652,7 +1682,7 @@ BOOST_AUTO_TEST_CASE(a_path_abandoned_before_the_endgame_is_stamped_with_where_i
         if (md.NumSuccessfulSteps() > 0)
             BOOST_CHECK_LT(abs(md.LatestTimeUsed()), 1.0);
         BOOST_CHECK_EQUAL(md.MaxPrecisionUsed(), DoublePrecision());
-        BOOST_CHECK_EQUAL(points[md.path_index].size(), 0);
+        BOOST_CHECK_EQUAL(path.EndpointInInternalCoordinates().size(), 0);
     }
     BOOST_CHECK(!result.WasStoppedEarly());   // running out of budget is not being stopped
 }
@@ -1674,8 +1704,9 @@ BOOST_AUTO_TEST_CASE(a_successful_path_carries_its_step_tally_and_no_latest_path
     auto const result = zd.Solve();
 
     unsigned successes = 0;
-    for (auto const& md : result.PathMetadata())
+    for (auto const& path : result.Paths())
     {
+        auto const& md = path.Metadata();
         if (md.endgame.success_code != SuccessCode::Success)
             continue;
         ++successes;
@@ -1708,12 +1739,13 @@ void EveryPointHandedBackIsOnTheHomotopysPatch(bertini::algorithm::Endgame which
     BOOST_CHECK(homotopy.GetPatch() == patch_before);
 
     unsigned successes = 0;
-    for (auto const& md : result.PathMetadata())
+    for (auto const& path : result.Paths())
     {
+        auto const& md = path.Metadata();
         if (md.endgame.success_code != SuccessCode::Success)
             continue;
         ++successes;
-        auto const& endpoint = result.SolutionsInternalCoords()[md.path_index];
+        auto const& endpoint = path.EndpointInInternalCoordinates();
         BOOST_CHECK_SMALL(patch_before.Eval(endpoint).template lpNorm<Eigen::Infinity>(), 1e-12);
         for (auto const& sample : md.endgame.samples)
             BOOST_CHECK_SMALL(patch_before.Eval(sample).template lpNorm<Eigen::Infinity>(), 1e-12);
@@ -1749,9 +1781,10 @@ BOOST_AUTO_TEST_CASE(a_per_path_wall_clock_budget_abandons_paths_that_exceed_it)
     auto const abandoned_result = zd.Solve();
 
     auto const num_vars = zd.Homotopy().NumVariables();
-    BOOST_REQUIRE(!abandoned_result.PathMetadata().empty());
-    for (auto const& md : abandoned_result.PathMetadata())
+    BOOST_REQUIRE(!abandoned_result.Paths().empty());
+    for (auto const& path : abandoned_result.Paths())
     {
+        auto const& md = path.Metadata();
         BOOST_CHECK(md.pre_endgame.success_code == SuccessCode::WallClockLimitReached);
         BOOST_CHECK_EQUAL(md.LatestPathPoint().size(), static_cast<Eigen::Index>(num_vars));
         BOOST_CHECK_EQUAL(md.pre_endgame.wall_clock_limit_seconds, 1e-9);
@@ -1761,8 +1794,9 @@ BOOST_AUTO_TEST_CASE(a_per_path_wall_clock_budget_abandons_paths_that_exceed_it)
     cfg.max_path_wall_clock_duration = 3600;
     zd.Set(cfg);
     auto const generous_result = zd.Solve();
-    for (auto const& md : generous_result.PathMetadata())
+    for (auto const& path : generous_result.Paths())
     {
+        auto const& md = path.Metadata();
         BOOST_CHECK(md.pre_endgame.success_code == SuccessCode::Success);
         BOOST_CHECK_EQUAL(md.pre_endgame.wall_clock_limit_seconds, 3600);
     }
@@ -1789,9 +1823,10 @@ BOOST_AUTO_TEST_CASE(a_whole_solve_wall_clock_budget_reads_as_an_interrupt)
     auto const out_of_time_result = zd.Solve();
 
     BOOST_CHECK(out_of_time_result.WasStoppedEarly());
-    BOOST_CHECK_EQUAL(out_of_time_result.NumPathsNeverStarted(), out_of_time_result.PathMetadata().size());
-    for (auto const& md : out_of_time_result.PathMetadata())
+    BOOST_CHECK_EQUAL(out_of_time_result.NumPathsNeverStarted(), out_of_time_result.Paths().size());
+    for (auto const& path : out_of_time_result.Paths())
     {
+        auto const& md = path.Metadata();
         BOOST_CHECK(md.pre_endgame.success_code == SuccessCode::NeverStarted);
         BOOST_CHECK_EQUAL(md.pre_endgame.wall_clock_limit_seconds, 0);
     }
@@ -1801,8 +1836,8 @@ BOOST_AUTO_TEST_CASE(a_whole_solve_wall_clock_budget_reads_as_an_interrupt)
     auto const generous_result = zd.Solve();
     BOOST_CHECK(!generous_result.WasStoppedEarly());
     BOOST_CHECK_EQUAL(generous_result.NumPathsNeverStarted(), 0u);
-    for (auto const& md : generous_result.PathMetadata())
-        BOOST_CHECK(md.pre_endgame.success_code == SuccessCode::Success);
+    for (auto const& path : generous_result.Paths())
+        BOOST_CHECK(path.Metadata().pre_endgame.success_code == SuccessCode::Success);
 }
 
 // Sleeps, at the first step of the path it watches, for as long as it is told.  It makes a
@@ -1866,11 +1901,12 @@ BOOST_AUTO_TEST_CASE(a_path_the_whole_solve_budget_cuts_reads_as_interrupted_in_
             auto const result = zd.Solve();
             BOOST_CHECK(result.WasStoppedEarly());
 
-            auto const& metadata = result.PathMetadata();
-            BOOST_REQUIRE(!metadata.empty());
-            BOOST_CHECK(metadata[0].pre_endgame.success_code == SuccessCode::ExternallyTerminated);
-            for (auto const& md : metadata)
+            auto const paths = result.Paths();
+            BOOST_REQUIRE(!paths.empty());
+            BOOST_CHECK(paths[0].Metadata().pre_endgame.success_code == SuccessCode::ExternallyTerminated);
+            for (auto const& path : paths)
             {
+                auto const& md = path.Metadata();
                 BOOST_TEST_CONTEXT("path " << md.path_index)
                 {
                     BOOST_CHECK(md.pre_endgame.success_code != SuccessCode::WallClockLimitReached);
@@ -1887,7 +1923,7 @@ BOOST_AUTO_TEST_CASE(a_path_the_whole_solve_budget_cuts_reads_as_interrupted_in_
                 found_the_record = true;
                 BOOST_CHECK_EQUAL(std::string(record.at("pre_endgame_success_code_name").as_string()), "ExternallyTerminated");
                 BOOST_CHECK_EQUAL(record.at("pre_endgame_success_code").as_int64(),
-                                  static_cast<std::int64_t>(metadata[0].pre_endgame.success_code));
+                                  static_cast<std::int64_t>(paths[0].Metadata().pre_endgame.success_code));
             }
             BOOST_CHECK(found_the_record);
         }
@@ -1910,16 +1946,15 @@ BOOST_AUTO_TEST_CASE(paths_a_solve_was_told_not_to_track_are_not_selected_rather
     zd.SetPathsToTrack({1});
 
     auto const result = zd.Solve();
-    auto const& metadata = result.PathMetadata();
-    BOOST_REQUIRE_GT(metadata.size(), 2u);
-    for (std::size_t path = 0; path < metadata.size(); ++path)
+    BOOST_REQUIRE_GT(result.Paths().size(), 2u);
+    for (auto const& path : result.Paths())
     {
-        if (path == 1)
-            BOOST_CHECK(metadata[path].pre_endgame.success_code == SuccessCode::Success);
+        if (path.Index() == 1)
+            BOOST_CHECK(path.Metadata().pre_endgame.success_code == SuccessCode::Success);
         else
         {
-            BOOST_CHECK(metadata[path].pre_endgame.success_code == SuccessCode::NotSelected);
-            BOOST_CHECK(metadata[path].endgame.success_code == SuccessCode::NotSelected);
+            BOOST_CHECK(path.Metadata().pre_endgame.success_code == SuccessCode::NotSelected);
+            BOOST_CHECK(path.Metadata().endgame.success_code == SuccessCode::NotSelected);
         }
     }
 
@@ -1927,7 +1962,7 @@ BOOST_AUTO_TEST_CASE(paths_a_solve_was_told_not_to_track_are_not_selected_rather
     BOOST_CHECK(!result.WasStoppedEarly());
 
     auto const report = result.Report();
-    BOOST_CHECK_EQUAL(report.num_paths_not_selected, metadata.size() - 1);
+    BOOST_CHECK_EQUAL(report.num_paths_not_selected, result.Paths().size() - 1);
     BOOST_CHECK_EQUAL(report.num_paths_tracked, 1u);
     BOOST_CHECK_EQUAL(report.num_finite_endpoints + report.num_nonsolutions + report.num_infinite
                           + report.num_failed,
@@ -1951,8 +1986,8 @@ BOOST_AUTO_TEST_CASE(a_later_solve_with_no_restriction_tracks_the_paths_an_earli
 
     zd.SetPathsToTrack({});
     auto const full_result = zd.Solve();
-    for (auto const& md : full_result.PathMetadata())
-        BOOST_CHECK(md.pre_endgame.success_code == SuccessCode::Success);
+    for (auto const& path : full_result.Paths())
+        BOOST_CHECK(path.Metadata().pre_endgame.success_code == SuccessCode::Success);
     BOOST_CHECK_EQUAL(full_result.Report().num_paths_not_selected, 0u);
     BOOST_CHECK_EQUAL(full_result.Report().num_paths_tracked, full_result.NumPaths());
 }
@@ -2103,13 +2138,18 @@ BOOST_AUTO_TEST_CASE(clean_solve_reports_no_crossings)
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
-    auto const& report = result.EndgameBoundaryMetadata();
+    auto const& report = result.MidpathReport();
     BOOST_CHECK(report.passed);
     BOOST_CHECK_EQUAL(report.num_crossings_detected, 0u);
     BOOST_CHECK_EQUAL(report.num_resolve_attempts, 0u);
-    BOOST_CHECK(result.EndgameBoundaryPoints().size() > 0u);
-    for (auto const& m : result.PathMetadata())
-        BOOST_CHECK(m.midpath == bertini::algorithm::MidpathMetaData{});   // nothing found, nothing tracked again
+    std::size_t num_at_the_boundary = 0;
+    for (auto const& path : result.Paths())
+    {
+        BOOST_CHECK(path.Metadata().midpath == bertini::algorithm::MidpathMetaData{});   // nothing found, nothing tracked again
+        if (path.Tracks().PreEndgame().EndpointInInternalCoordinates().size() != 0)
+            ++num_at_the_boundary;
+    }
+    BOOST_CHECK_GT(num_at_the_boundary, 0u);
 }
 
 
@@ -2197,34 +2237,34 @@ struct PlantedCrossing
 BOOST_AUTO_TEST_CASE(unresolved_crossing_is_flagged_on_the_affected_paths)
 {
     PlantedCrossing detect_only(0);
-    auto const& report = detect_only.result.EndgameBoundaryMetadata();
-    auto const& md     = detect_only.result.PathMetadata();
+    auto const& report = detect_only.result.MidpathReport();
     BOOST_REQUIRE(!report.passed);
     BOOST_REQUIRE(report.num_crossings_detected > 0u);
 
     std::set<unsigned long long> crossed(report.crossed_path_indices.begin(), report.crossed_path_indices.end());
-    for (size_t i = 0; i < md.size(); ++i)
+    for (auto const& path : detect_only.result.Paths())
     {
-        BOOST_CHECK_EQUAL(md[i].midpath.crossing_unresolved, crossed.count(i) > 0);
-        BOOST_CHECK_EQUAL(md[i].midpath.crossing_detected, crossed.count(i) > 0);
-        BOOST_CHECK_EQUAL(md[i].midpath.num_times_tracked_again, 0u);    // told not to track again
+        auto const& midpath = path.Metadata().midpath;
+        BOOST_CHECK_EQUAL(midpath.crossing_unresolved, crossed.count(path.Index()) > 0);
+        BOOST_CHECK_EQUAL(midpath.crossing_detected, crossed.count(path.Index()) > 0);
+        BOOST_CHECK_EQUAL(midpath.num_times_tracked_again, 0u);    // told not to track again
     }
 
     PlantedCrossing resolved(2);
-    auto const& report2 = resolved.result.EndgameBoundaryMetadata();
-    auto const& md2     = resolved.result.PathMetadata();
+    auto const& report2 = resolved.result.MidpathReport();
     BOOST_CHECK(report2.num_crossings_detected > 0u);        // the same crossing was seen ...
     if (report2.passed)                                       // ... and, once resolved, nobody is flagged
-        for (auto const& m : md2)
-            BOOST_CHECK(!m.midpath.crossing_unresolved);
+        for (auto const& path : resolved.result.Paths())
+            BOOST_CHECK(!path.Metadata().midpath.crossing_unresolved);
 
     // each path the first check found was found, and tracked again at least once, as many times as
     // the report's rounds at most
     for (auto const index : report2.crossed_path_indices)
     {
-        BOOST_CHECK(md2[index].midpath.crossing_detected);
-        BOOST_CHECK_GE(md2[index].midpath.num_times_tracked_again, 1u);
-        BOOST_CHECK_LE(md2[index].midpath.num_times_tracked_again, report2.num_resolve_attempts);
+        auto const& midpath = resolved.result.Paths()[index].Metadata().midpath;
+        BOOST_CHECK(midpath.crossing_detected);
+        BOOST_CHECK_GE(midpath.num_times_tracked_again, 1u);
+        BOOST_CHECK_LE(midpath.num_times_tracked_again, report2.num_resolve_attempts);
     }
 }
 
@@ -2260,17 +2300,17 @@ BOOST_AUTO_TEST_CASE(a_path_tracked_again_keeps_the_observers_of_every_attempt)
         });
 
         auto const& result = resolved.result;
-        auto const& report = result.EndgameBoundaryMetadata();
+        auto const& report = result.MidpathReport();
         BOOST_REQUIRE(report.num_crossings_detected > 0u);
         BOOST_REQUIRE(report.num_resolve_attempts > 0u);
 
         std::set<std::size_t> crossed(report.crossed_path_indices.begin(), report.crossed_path_indices.end());
         bool some_path_was_tracked_again = false;
-        for (std::size_t i = 0; i < result.PathMetadata().size(); ++i)
+        for (std::size_t i = 0; i < result.Paths().size(); ++i)
         {
             BOOST_TEST_CONTEXT(num_threads << " thread(s), path " << i)
             {
-                auto const path = result.Path(i);
+                auto const path = result.Paths()[i];
                 BOOST_REQUIRE_GE(path.NumAttempts(), 1u);
                 if (crossed.count(i) == 0)
                     BOOST_CHECK_EQUAL(path.NumAttempts(), 1u);
@@ -2333,14 +2373,14 @@ BOOST_AUTO_TEST_CASE(an_unresolved_crossing_is_written_into_the_path_record)
     auto const dir = FreshCrossingRecords("flagged");
     PlantedCrossing detect_only(0, std::make_shared<bertini::records::OutputDirectory>(dir));
 
-    auto const& report = detect_only.result.EndgameBoundaryMetadata();
+    auto const& report = detect_only.result.MidpathReport();
     BOOST_REQUIRE(!report.passed);
     BOOST_REQUIRE(report.num_crossings_detected > 0u);
     std::set<std::size_t> crossed(report.crossed_path_indices.begin(), report.crossed_path_indices.end());
 
     auto const results = detect_only.solver->Records()->Results(detect_only.result.RunId());
     auto const newest  = NewestPathRecords(results);
-    BOOST_REQUIRE_EQUAL(newest.size(), detect_only.result.PathMetadata().size());
+    BOOST_REQUIRE_EQUAL(newest.size(), detect_only.result.Paths().size());
     for (auto const& [index, rec] : newest)
         BOOST_CHECK_EQUAL(RecordSaysCrossingUnresolved(rec), crossed.count(index) > 0);
 
@@ -2358,7 +2398,7 @@ BOOST_AUTO_TEST_CASE(the_crossing_check_itself_is_recorded_once_per_run)
     auto const dir = FreshCrossingRecords("report");
     PlantedCrossing detect_only(0, std::make_shared<bertini::records::OutputDirectory>(dir));
 
-    auto const& report = detect_only.result.EndgameBoundaryMetadata();
+    auto const& report = detect_only.result.MidpathReport();
     std::vector<boost::json::object> midpath;
     for (auto const& rec : detect_only.solver->Records()->Results(detect_only.result.RunId()))
         if (std::string(rec.at("kind").as_string()) == "midpath")
@@ -2384,17 +2424,16 @@ BOOST_AUTO_TEST_CASE(a_recalled_path_remembers_that_its_crossing_was_never_resol
 {
     auto const dir = FreshCrossingRecords("recall");
     PlantedCrossing first(0, std::make_shared<bertini::records::OutputDirectory>(dir));
-    auto const flagged_first = first.result.PathMetadata();
-    BOOST_REQUIRE(!first.result.EndgameBoundaryMetadata().passed);
+    BOOST_REQUIRE(!first.result.MidpathReport().passed);
 
     PlantedCrossing again(0, std::make_shared<bertini::records::OutputDirectory>(dir));
     BOOST_REQUIRE_EQUAL(again.result.RunId(), first.result.RunId());   // the same ask
     BOOST_REQUIRE(again.result.NumPathsRecalled() > 0u);
 
-    auto const& md = again.result.PathMetadata();
-    BOOST_REQUIRE_EQUAL(md.size(), flagged_first.size());
-    for (std::size_t i = 0; i < md.size(); ++i)
-        BOOST_CHECK_EQUAL(md[i].midpath.crossing_unresolved, flagged_first[i].midpath.crossing_unresolved);
+    BOOST_REQUIRE_EQUAL(again.result.Paths().size(), first.result.Paths().size());
+    for (auto const& path : again.result.Paths())
+        BOOST_CHECK_EQUAL(path.Metadata().midpath.crossing_unresolved,
+                          first.result.Paths()[path.Index()].Metadata().midpath.crossing_unresolved);
 }
 
 
@@ -2434,7 +2473,7 @@ struct GivenStartSolve
 
     bertini::complex_dbl Endpoint() const
     {
-        return bertini::complex_dbl(result.SolutionsUserCoords().at(0)(0));
+        return bertini::complex_dbl(result.Paths()[0].Endpoint()(0));
     }
 };
 
@@ -2510,7 +2549,7 @@ BOOST_AUTO_TEST_CASE(a_clean_solve_records_a_crossing_check_that_passed)
     zd.RecordTo(std::make_shared<records::OutputDirectory>(dir));
     auto const result = zd.Solve();
 
-    BOOST_REQUIRE(result.EndgameBoundaryMetadata().passed);
+    BOOST_REQUIRE(result.MidpathReport().passed);
 
     auto const results = zd.Records()->Results(result.RunId());
     unsigned num_midpath = 0;
@@ -2551,8 +2590,12 @@ BOOST_AUTO_TEST_CASE(endpoint_singular_values_are_the_spectrum_behind_the_condit
         auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, System>(sys);
         bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
         zd.DefaultSetup();
-        auto const result = zd.Solve();
-        return result.PathMetadata();
+        auto const result_zd = zd.Solve();
+        // the metadata is copied out: the result does not outlive this function
+        std::vector<algorithm::ZeroDimMetaData<complex_dbl>> metadata;
+        for (auto const& path : result_zd.Paths())
+            metadata.push_back(path.Metadata());
+        return metadata;
     };
 
     // two simple roots: a full-rank Jacobian everywhere, modest condition numbers
@@ -2602,8 +2645,9 @@ BOOST_AUTO_TEST_CASE(an_endpoints_condition_number_does_not_depend_on_the_patch)
         auto zd = algorithm::ZeroDimSolver<TrackerT, System>(sys);
         zd.DefaultSetup();
         auto const result = zd.Solve();
-        for (auto const& m : result.PathMetadata())
+        for (auto const& path : result.Paths())
         {
+            auto const& m = path.Metadata();
             BOOST_REQUIRE(m.endgame.success_code == SuccessCode::Success);
             BOOST_CHECK_CLOSE(m.endgame.condition_number_internal_coords, 2.0, 1e-10);
             BOOST_CHECK_CLOSE(m.endgame.singular_values_internal_coords(0), 2.0, 1e-10);
@@ -2677,7 +2721,7 @@ BOOST_AUTO_TEST_CASE(the_trackers_own_settings_survive_the_solvers_setup)
     auto const result = zd.Solve();
     BOOST_CHECK_EQUAL(zd.Get<TrackerConfig>().path_truncation_threshold, 1e3);
     BOOST_CHECK(zd.Get<TrackerConfig>().predictor == Predictor::HeunEuler);
-    BOOST_CHECK_EQUAL(result.FiniteSolutions().size(), 2ul);
+    BOOST_CHECK_EQUAL(NumPathsThatEndedAtASolution(result), 2ul);
 }
 
 /**
@@ -2705,8 +2749,8 @@ BOOST_AUTO_TEST_CASE(the_midpath_checker_reads_the_solvers_config)
     {   // as it comes: distinct paths, no crossings reported
         auto zd = make_solver();
         auto const result = zd.Solve();
-        BOOST_CHECK(result.EndgameBoundaryMetadata().passed);
-        BOOST_CHECK_EQUAL(result.EndgameBoundaryMetadata().num_crossings_detected, 0u);
+        BOOST_CHECK(result.MidpathReport().passed);
+        BOOST_CHECK_EQUAL(result.MidpathReport().num_crossings_detected, 0u);
     }
 
     {   // the same solve, with a tolerance so wide that every pair coincides
@@ -2719,8 +2763,8 @@ BOOST_AUTO_TEST_CASE(the_midpath_checker_reads_the_solvers_config)
         cfg.max_num_crossed_path_resolve_attempts = 0;
         zd.Set<algorithm::ZeroDimConfig>(cfg);
         auto const result = zd.Solve();
-        BOOST_CHECK(!result.EndgameBoundaryMetadata().passed);
-        BOOST_CHECK_GT(result.EndgameBoundaryMetadata().num_crossings_detected, 0u);
+        BOOST_CHECK(!result.MidpathReport().passed);
+        BOOST_CHECK_GT(result.MidpathReport().num_crossings_detected, 0u);
     }
 }
 
@@ -2741,12 +2785,13 @@ using PostProcessing = bertini::algorithm::PostProcessingConfig;
 
 // tally the classification flags over the successfully-tracked endpoints
 struct Counts { int success = 0, finite = 0, real = 0, singular = 0; };
-template<typename MDVec>
-Counts Tally(MDVec const& md)
+template<typename PathsT>
+Counts Tally(PathsT const& paths)
 {
     Counts c;
-    for (auto const& m : md)
+    for (auto const& path : paths)
     {
+        auto const& m = path.Metadata();
         if (m.endgame.success_code != bertini::SuccessCode::Success) continue;
         ++c.success;
         if (m.solution.is_finite)   ++c.finite;
@@ -2770,14 +2815,14 @@ BOOST_AUTO_TEST_CASE(finite_real_nonsingular)
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
-    auto c = Tally(result.PathMetadata());
+    auto c = Tally(result.Paths());
     BOOST_CHECK_EQUAL(c.success, 2);
     BOOST_CHECK_EQUAL(c.finite, 2);
     BOOST_CHECK_EQUAL(c.real, 2);
     BOOST_CHECK_EQUAL(c.singular, 0);
-    for (auto const& m : result.PathMetadata())
-        if (m.endgame.success_code == SuccessCode::Success)
-            BOOST_CHECK_EQUAL(m.solution.multiplicity, 1);
+    for (auto const& path : result.Paths())
+        if (path.Metadata().endgame.success_code == SuccessCode::Success)
+            BOOST_CHECK_EQUAL(path.Metadata().solution.multiplicity, 1);
 }
 
 
@@ -2801,8 +2846,9 @@ void CheckCycleNumbersExactlyWhereTheEndgameSucceeded(bertini::algorithm::Endgam
     auto const result = zd.Solve();
 
     int with = 0, without = 0;
-    for (auto const& m : result.PathMetadata())
+    for (auto const& path : result.Paths())
     {
+        auto const& m = path.Metadata();
         bool const succeeded = m.endgame.success_code == SuccessCode::Success;
         BOOST_CHECK_MESSAGE(m.endgame.cycle_number.has_value() == succeeded,
             "path " << m.path_index << " ended " << m.endgame.success_code << " and "
@@ -2844,7 +2890,7 @@ BOOST_AUTO_TEST_CASE(finite_complex_not_real)
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
-    auto c = Tally(result.PathMetadata());
+    auto c = Tally(result.Paths());
     BOOST_CHECK_EQUAL(c.success, 2);
     BOOST_CHECK_EQUAL(c.finite, 2);
     BOOST_CHECK_EQUAL(c.real, 0);     // +/- i are not real
@@ -2866,15 +2912,14 @@ BOOST_AUTO_TEST_CASE(singular_double_root)
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
-    auto const& md = result.PathMetadata();
-    auto c = Tally(md);
+    auto c = Tally(result.Paths());
     BOOST_CHECK(c.success >= 1);                 // the endgame should reach the singular endpoint
     BOOST_CHECK_EQUAL(c.singular, c.success);    // every successful endpoint here is singular
     BOOST_CHECK_EQUAL(c.finite, c.success);      // ... and finite (at 0)
     if (c.success == 2)                          // both paths clustered -> multiplicity 2
-        for (auto const& m : md)
-            if (m.endgame.success_code == SuccessCode::Success)
-                BOOST_CHECK_EQUAL(m.solution.multiplicity, 2);
+        for (auto const& path : result.Paths())
+            if (path.Metadata().endgame.success_code == SuccessCode::Success)
+                BOOST_CHECK_EQUAL(path.Metadata().solution.multiplicity, 2);
 }
 
 
@@ -2896,7 +2941,7 @@ BOOST_AUTO_TEST_CASE(endpoint_finite_threshold_is_applied)
     zd.Set(pp);
     auto const result = zd.Solve();
 
-    auto c = Tally(result.PathMetadata());
+    auto c = Tally(result.Paths());
     BOOST_CHECK_EQUAL(c.success, 2);
     BOOST_CHECK_EQUAL(c.finite, 0);              // the lowered threshold reclassifies both as infinite
 }
@@ -2920,7 +2965,7 @@ BOOST_AUTO_TEST_CASE(condition_number_threshold_is_applied)
     zd.Set(pp);
     auto const result = zd.Solve();
 
-    auto c = Tally(result.PathMetadata());
+    auto c = Tally(result.Paths());
     BOOST_CHECK_EQUAL(c.success, 2);
     BOOST_CHECK_EQUAL(c.singular, 2);            // reclassified singular purely by the lowered threshold
 }
@@ -2952,15 +2997,13 @@ BOOST_AUTO_TEST_CASE(endpoint_on_positive_dimensional_component_is_singular)
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
-    auto const& md  = result.PathMetadata();
-    auto const& pts = result.SolutionsUserCoords();
-
     unsigned on_sphere = 0, isolated = 0;
-    for (size_t ii = 0; ii < md.size(); ++ii)
+    for (auto const& path : result.Paths())
     {
-        if (md[ii].endgame.success_code != SuccessCode::Success || !md[ii].solution.is_finite)
+        auto const& m = path.Metadata();
+        if (m.endgame.success_code != SuccessCode::Success || !m.solution.is_finite)
             continue;
-        const auto& p = pts[ii];
+        const auto p = path.Endpoint();
         const double sphere_residual =
             abs(p(0)*p(0) + p(1)*p(1) + p(2)*p(2) - 1.0);
 
@@ -2970,15 +3013,15 @@ BOOST_AUTO_TEST_CASE(endpoint_on_positive_dimensional_component_is_singular)
             // CONDITION NUMBER (not merely by path multiplicity) -- the spectral condition
             // number of a rank-deficient Jacobian exceeds any sane threshold.
             ++on_sphere;
-            BOOST_CHECK(md[ii].solution.is_singular);
-            BOOST_CHECK_GT(md[ii].endgame.condition_number_internal_coords, 1e8);
+            BOOST_CHECK(m.solution.is_singular);
+            BOOST_CHECK_GT(m.endgame.condition_number_internal_coords, 1e8);
         }
         else if (abs(p(0) - 5.0) < 1e-6 && abs(p(1)) < 1e-6 && abs(p(2)) < 1e-6)
         {
             // the line ∩ plane point: genuinely isolated and well-conditioned.
             ++isolated;
-            BOOST_CHECK(!md[ii].solution.is_singular);
-            BOOST_CHECK_LT(md[ii].endgame.condition_number_internal_coords, 1e8);
+            BOOST_CHECK(!m.solution.is_singular);
+            BOOST_CHECK_LT(m.endgame.condition_number_internal_coords, 1e8);
         }
     }
     BOOST_CHECK_GE(on_sphere, 1u);               // the junk paths must actually be exercised
@@ -3129,15 +3172,14 @@ BOOST_AUTO_TEST_CASE(a_completed_path_reports_how_it_ended)
     auto const result = zd.Solve();
     zd.RemoveObserver(collector);
 
-    auto const& md = result.PathMetadata();
-    BOOST_CHECK_EQUAL(collector.outcomes.size(), md.size());
+    BOOST_CHECK_EQUAL(collector.outcomes.size(), result.Paths().size());
 
     // what the event said, as each path finished, is what the solver recorded for it -- a
     // watcher can tally outcomes live instead of reading metadata a worker is still writing.
     // Not every path of this system succeeds; that it ends SOMEWHERE definite is the point.
     for (auto const& [index, said] : collector.outcomes)
     {
-        auto const& recorded = md[index];
+        auto const& recorded = result.Paths()[index].Metadata();
         auto const wrote = recorded.pre_endgame.success_code == SuccessCode::Success
                          ? recorded.endgame.success_code
                          : recorded.pre_endgame.success_code;
@@ -3182,7 +3224,7 @@ BOOST_AUTO_TEST_CASE(square_system_solves_without_randomization)
     bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     BOOST_CHECK(!zd.WasRandomized());
     auto const result = zd.Solve();
-    BOOST_CHECK_EQUAL(result.FiniteSolutions().size(), 2u);
+    BOOST_CHECK_EQUAL(NumPathsThatEndedAtASolution(result), 2u);
 }
 
 // An OVER-determined system is squared up by randomization, and the extraneous solutions the
@@ -3207,13 +3249,15 @@ BOOST_AUTO_TEST_CASE(overdetermined_system_is_squared_and_filtered)
     auto const result = zd.Solve();
 
     // the randomized (square) system had MORE endpoints than genuine solutions ...
-    BOOST_CHECK_GT(result.SolutionsUserCoords().size(), 2u);
+    BOOST_CHECK_GT(result.NumPaths(), 2u);
     // ... but after filtering against the original system, exactly the two genuine roots remain.
-    auto fin = result.FiniteSolutions();
-    BOOST_CHECK_EQUAL(fin.size(), 2u);
+    BOOST_CHECK_EQUAL(NumPathsThatEndedAtASolution(result), 2u);
     bool has_pp = false, has_nn = false;
-    for (auto const& p : fin)
+    for (auto const& path : result.Paths())
     {
+        if (!path.EndedAtASolution())
+            continue;
+        auto const p = path.Endpoint();
         auto a = complex_dbl(p(0)), b = complex_dbl(p(1));
         if (std::abs(a - complex_dbl(1))  < 1e-6 && std::abs(b - complex_dbl(1))  < 1e-6) has_pp = true;
         if (std::abs(a - complex_dbl(-1)) < 1e-6 && std::abs(b - complex_dbl(-1)) < 1e-6) has_nn = true;
@@ -3222,17 +3266,18 @@ BOOST_AUTO_TEST_CASE(overdetermined_system_is_squared_and_filtered)
     BOOST_CHECK(has_nn);
 
     // the filtered-out points are flagged is_nonsolution (not is_finite=false) and surfaced by
-    // Nonsolutions(); they stay geometrically finite.  How many of the squaring's extra roots land
+    // Paths().Nonsolutions(); they stay geometrically finite.  How many of the squaring's extra roots land
     // finite vs. diverge is RNG-dependent, so assert the ROBUST invariants, not an exact count:
     unsigned num_nonsol = 0;
-    for (auto const& m : result.PathMetadata())
-        if (m.solution.is_nonsolution) { ++num_nonsol; BOOST_CHECK(m.solution.is_finite); }   // a nonsolution is finite
-    BOOST_CHECK_EQUAL(num_nonsol, result.Nonsolutions().size());
+    for (auto const& path : result.Paths())
+        if (path.Metadata().solution.is_nonsolution) { ++num_nonsol; BOOST_CHECK(path.Metadata().solution.is_finite); }   // a nonsolution is finite
+    BOOST_CHECK_EQUAL(num_nonsol, result.Paths().Nonsolutions().size());
     BOOST_CHECK_EQUAL(result.Report().num_nonsolutions, num_nonsol);
-    // every endpoint is exactly one of: a genuine finite solution, a finite nonsolution, or at
-    // infinity -- so the three accessors partition the full per-path list.
-    BOOST_CHECK_EQUAL(result.FiniteSolutions().size() + result.Nonsolutions().size() + result.InfiniteSolutions().size(),
-                      result.SolutionsUserCoords().size());
+    // every path ended at a genuine finite solution or at a finite nonsolution, or it did not end
+    // at a finite point (at infinity, or failed): the counts partition the paths.
+    BOOST_CHECK_EQUAL(NumPathsThatEndedAtASolution(result) + result.Paths().Nonsolutions().size()
+                          + result.Paths().Infinite().size() + result.Paths().Failed().size(),
+                      result.NumPaths());
 }
 
 // An UNDER-determined system has a positive-dimensional solution set, so ZeroDimSolver refuses it
@@ -3311,7 +3356,7 @@ BOOST_AUTO_TEST_CASE(an_auxiliary_coordinate_is_not_evidence_that_a_solution_ran
 
         BOOST_REQUIRE_EQUAL(zd.template Get<bertini::tracking::TrackerConfig>().path_truncation_threshold, 10);
         auto const result = zd.Solve();
-        return Tally(result.PathMetadata());
+        return Tally(result.Paths());
     };
 
     auto const plain = solve_it(false);
@@ -3375,8 +3420,9 @@ std::pair<unsigned, unsigned> SucceededAndInDouble(bertini::algorithm::Endgame w
     zd.DefaultSetup();
     auto const result = zd.Solve();
     unsigned succeeded = 0, in_double = 0;
-    for (auto const& m : result.PathMetadata())
+    for (auto const& path : result.Paths())
     {
+        auto const& m = path.Metadata();
         if (m.endgame.success_code != SuccessCode::Success)
             continue;
         ++succeeded;
@@ -3436,16 +3482,16 @@ BOOST_AUTO_TEST_CASE(a_final_tolerance_beyond_double_raises_the_endgames_precisi
         zd.Set(eg);
         auto const result = zd.Solve();
         unsigned succeeded = 0;
-        auto const& points = result.SolutionsUserCoords();
-        for (std::size_t ii = 0; ii < points.size(); ++ii)
+        for (auto const& path : result.Paths())
         {
-            auto const& m = result.PathMetadata()[ii];
+            auto const& m = path.Metadata();
             if (m.endgame.success_code != SuccessCode::Success)
                 continue;
             ++succeeded;
             BOOST_CHECK_GT(m.MaxPrecisionUsed(), DoublePrecision());
             // the roots of x^3 = 2, y^2 = 3x, to 20 digits: relative residuals
-            complex_mp const px(points[ii](0)), py(points[ii](1));
+            auto const point = path.Endpoint();
+            complex_mp const px(point(0)), py(point(1));
             BOOST_CHECK_LE(static_cast<double>(abs(px*px*px/2 - 1)), 1e-19);
             BOOST_CHECK_LE(static_cast<double>(abs(py*py/(3*px) - 1)), 1e-19);
         }
@@ -3499,6 +3545,15 @@ BOOST_AUTO_TEST_CASE(a_solver_has_no_partial_result_before_a_solve_and_after_one
 
 BOOST_AUTO_TEST_CASE(a_result_outlives_its_solver)
 {
+    // the endpoint of the first path that ended at a solution
+    auto const first_endpoint_at_a_solution = [](SolverT::ResultT const& result_zd)
+    {
+        for (auto const& path : result_zd.Paths())
+            if (path.EndedAtASolution())
+                return path.Endpoint();
+        return bertini::Vec<bertini::complex_dbl>();
+    };
+
     std::optional<SolverT::ResultT> result;
     std::size_t num_finite = 0;
     bertini::Vec<bertini::complex_dbl> first_point;
@@ -3508,17 +3563,16 @@ BOOST_AUTO_TEST_CASE(a_result_outlives_its_solver)
         bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
         zd.DefaultSetup();
         result.emplace(zd.Solve());
-        num_finite = result->FiniteSolutions().size();
-        first_point = result->FiniteSolutions().front();
+        num_finite = NumPathsThatEndedAtASolution(*result);
+        first_point = first_endpoint_at_a_solution(*result);
     }   // the solver and the system it solved are gone
 
     BOOST_REQUIRE_GT(num_finite, 0u);
-    BOOST_CHECK_EQUAL(result->FiniteSolutions().size(), num_finite);
-    BOOST_CHECK_EQUAL(result->SolutionsUserCoords().size(), result->NumPaths());
-    BOOST_CHECK(result->FiniteSolutions().front() == first_point);
-    BOOST_CHECK_EQUAL(result->PathMetadata().size(), result->NumPaths());
+    BOOST_CHECK_EQUAL(NumPathsThatEndedAtASolution(*result), num_finite);
+    BOOST_CHECK(first_endpoint_at_a_solution(*result) == first_point);
+    BOOST_CHECK_EQUAL(result->Paths().size(), result->NumPaths());
     BOOST_CHECK_EQUAL(result->Report().num_finite_endpoints, num_finite);
-    BOOST_CHECK_NO_THROW(result->Path(0).Metadata());
+    BOOST_CHECK_NO_THROW(result->Paths()[0].Metadata());
 }
 
 
@@ -3531,24 +3585,26 @@ BOOST_AUTO_TEST_CASE(two_solves_on_one_solver_give_results_that_do_not_affect_ea
 
     auto const first = zd.Solve();
     BOOST_REQUIRE_GT(first.NumPaths(), 1u);
-    auto const first_endpoints = first.SolutionsInternalCoords();
+    std::vector<bertini::Vec<bertini::complex_dbl>> first_endpoints;   // copies, to compare with later
+    for (auto const& path : first.Paths())
+        first_endpoints.push_back(path.EndpointInInternalCoordinates());
     BOOST_CHECK(!first.WasStoppedEarly());
     BOOST_CHECK_EQUAL(first.NumPathsNeverStarted(), 0u);
 
     zd.SetPathsToTrack({0});    // the second solve tracks one path and leaves the rest
     auto const second = zd.Solve();
 
-    BOOST_CHECK(second.PathMetadata()[0].pre_endgame.success_code == bertini::SuccessCode::Success);
-    BOOST_CHECK(second.PathMetadata()[1].pre_endgame.success_code == bertini::SuccessCode::NotSelected);
-    BOOST_CHECK_EQUAL(second.SolutionsInternalCoords()[1].size(), 0);
+    BOOST_CHECK(second.Paths()[0].Metadata().pre_endgame.success_code == bertini::SuccessCode::Success);
+    BOOST_CHECK(second.Paths()[1].Metadata().pre_endgame.success_code == bertini::SuccessCode::NotSelected);
+    BOOST_CHECK_EQUAL(second.Paths()[1].EndpointInInternalCoordinates().size(), 0);
 
     // the first, read after the second has run, is as it was returned
     BOOST_CHECK(!first.WasStoppedEarly());
     BOOST_CHECK_EQUAL(first.NumPathsNeverStarted(), 0u);
-    BOOST_CHECK(first.PathMetadata()[1].pre_endgame.success_code != bertini::SuccessCode::NotSelected);
-    BOOST_REQUIRE_EQUAL(first.SolutionsInternalCoords().size(), first_endpoints.size());
+    BOOST_CHECK(first.Paths()[1].Metadata().pre_endgame.success_code != bertini::SuccessCode::NotSelected);
+    BOOST_REQUIRE_EQUAL(first.Paths().size(), first_endpoints.size());
     for (std::size_t i = 0; i < first_endpoints.size(); ++i)
-        BOOST_CHECK(first.SolutionsInternalCoords()[i] == first_endpoints[i]);
+        BOOST_CHECK(first.Paths()[i].EndpointInInternalCoordinates() == first_endpoints[i]);
 }
 
 
@@ -3632,50 +3688,53 @@ BOOST_AUTO_TEST_CASE(a_path_and_the_solution_it_ended_at_name_each_other)
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
-    auto const solutions = result.FiniteSolutions(true, true);
-    auto const& metadata = result.PathMetadata();
+    auto const solutions = result.Solutions();
     BOOST_REQUIRE_EQUAL(solutions.size(), 2u);
 
     std::size_t num_ended_at_a_solution = 0;
     bool some_path_did_not = false;
-    for (std::size_t ii = 0; ii < metadata.size(); ++ii)
+    for (auto const& path : result.Paths())
     {
-        auto const place = result.EndedAtSolution(ii);
-        bool const finite_solution = metadata[ii].endgame.success_code == SuccessCode::Success
-                                     && metadata[ii].solution.is_finite && !metadata[ii].solution.is_nonsolution;
-        BOOST_CHECK_EQUAL(place.has_value(), finite_solution);
-        if (!place)
+        auto const& m = path.Metadata();
+        bool const finite_solution = m.endgame.success_code == SuccessCode::Success
+                                     && m.solution.is_finite && !m.solution.is_nonsolution;
+        BOOST_CHECK_EQUAL(path.EndedAtASolution(), finite_solution);
+        if (!path.EndedAtASolution())
         {
             some_path_did_not = true;
             continue;
         }
         ++num_ended_at_a_solution;
-        BOOST_REQUIRE_LT(*place, solutions.size());
+        auto const solution = path.Solution();
+        BOOST_REQUIRE_LT(solution.Index(), solutions.size());
 
         // the path ended where its solution is
-        auto const& endpoint = result.SolutionsUserCoords()[ii];
-        BOOST_CHECK_SMALL(static_cast<double>((endpoint - solutions[*place]).template lpNorm<Eigen::Infinity>()), 1e-5);
+        BOOST_CHECK_SMALL(static_cast<double>((path.Endpoint() - solution.Point()).template lpNorm<Eigen::Infinity>()), 1e-5);
 
         // and the solution names the path back
-        auto const paths = result.PathsEndingAtSolution(*place);
-        BOOST_CHECK(std::find(paths.begin(), paths.end(), ii) != paths.end());
+        bool is_among_its_solutions_paths = false;
+        for (auto const& other : solution.Paths())
+            if (other.Index() == path.Index())
+                is_among_its_solutions_paths = true;
+        BOOST_CHECK(is_among_its_solutions_paths);
     }
     BOOST_CHECK(some_path_did_not);
 
     std::size_t num_named = 0;
     bool some_solution_is_multiple = false;
-    for (std::size_t kk = 0; kk < solutions.size(); ++kk)
+    for (auto const& solution : solutions)
     {
-        auto const paths = result.PathsEndingAtSolution(kk);
+        auto const paths = solution.Paths();
         BOOST_REQUIRE(!paths.empty());
         num_named += paths.size();
         some_solution_is_multiple = some_solution_is_multiple || paths.size() > 1;
 
-        BOOST_CHECK(metadata[paths.front()].solution.is_solution_representative);
-        BOOST_CHECK_EQUAL(static_cast<std::size_t>(metadata[paths.front()].solution.multiplicity), paths.size());
-        BOOST_CHECK(std::is_sorted(paths.begin() + 1, paths.end()));
-        for (auto path : paths)
-            BOOST_CHECK(result.EndedAtSolution(path) == std::optional<std::size_t>(kk));
+        BOOST_CHECK(paths.front().Metadata().solution.is_solution_representative);
+        BOOST_CHECK_EQUAL(static_cast<std::size_t>(paths.front().Metadata().solution.multiplicity), paths.size());
+        for (std::size_t place = 2; place < paths.size(); ++place)
+            BOOST_CHECK_LT(paths[place - 1].Index(), paths[place].Index());   // after the representative, in path order
+        for (auto const& path : paths)
+            BOOST_CHECK_EQUAL(path.Solution().Index(), solution.Index());
     }
     BOOST_CHECK(some_solution_is_multiple);
     BOOST_CHECK_EQUAL(num_named, num_ended_at_a_solution);
@@ -3689,11 +3748,11 @@ BOOST_AUTO_TEST_CASE(there_is_no_solution_or_path_past_the_last)
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
-    auto const num_solutions = result.FiniteSolutions(true, true).size();
-    BOOST_CHECK_NO_THROW(result.PathsEndingAtSolution(num_solutions - 1));
-    BOOST_CHECK_THROW(result.PathsEndingAtSolution(num_solutions), bertini::InvalidArgument);
-    BOOST_CHECK_THROW(result.EndedAtSolution(result.NumPaths()), bertini::InvalidArgument);
-    BOOST_CHECK_THROW(result.HowPathEnded(result.NumPaths()), bertini::InvalidArgument);
+    auto const num_solutions = result.Solutions().size();
+    BOOST_CHECK_NO_THROW(result.Solutions()[num_solutions - 1].Paths());
+    BOOST_CHECK_THROW(result.Solutions()[num_solutions], bertini::InvalidArgument);
+    BOOST_CHECK_NO_THROW(result.Paths()[result.NumPaths() - 1].HowItEnded());
+    BOOST_CHECK_THROW(result.Paths()[result.NumPaths()], bertini::InvalidArgument);
 }
 
 
@@ -3747,12 +3806,12 @@ BOOST_AUTO_TEST_CASE(how_each_path_ended_agrees_with_the_report_and_with_the_sol
     auto check = [](SolverT::ResultT const& result)
     {
         std::map<PathEnding, unsigned long long> count;
-        for (std::size_t ii = 0; ii < result.NumPaths(); ++ii)
+        for (auto const& path : result.Paths())
         {
-            auto const ending = result.HowPathEnded(ii);
+            auto const ending = path.HowItEnded();
             ++count[ending];
-            BOOST_CHECK(ending == algorithm::HowPathEnded(result.PathMetadata()[ii]));
-            if (result.EndedAtSolution(ii))
+            BOOST_CHECK(ending == algorithm::HowPathEnded(path.Metadata()));
+            if (path.EndedAtASolution())
                 BOOST_CHECK(ending == PathEnding::Solution);
         }
 
@@ -3797,9 +3856,9 @@ BOOST_AUTO_TEST_CASE(the_reports_solution_counts_are_counts_of_distinct_solution
 
     BOOST_CHECK_EQUAL(report.num_finite_endpoints, 3u);   // x = 1 twice, x = -1 once
     BOOST_CHECK_EQUAL(report.num_finite_solutions, 2u);
-    BOOST_CHECK_EQUAL(report.num_finite_solutions, result.FiniteSolutions(true, true).size());
-    BOOST_CHECK_EQUAL(report.num_real,             result.RealSolutions(true, true).size());
-    BOOST_CHECK_EQUAL(report.num_singular,         result.SingularSolutions(true, true).size());
+    BOOST_CHECK_EQUAL(report.num_finite_solutions, result.Solutions().size());
+    BOOST_CHECK_EQUAL(report.num_real,             result.Solutions().Real().size());
+    BOOST_CHECK_EQUAL(report.num_singular,         result.Solutions().Singular().size());
     BOOST_CHECK_EQUAL(report.num_real,             2u);
     BOOST_CHECK_EQUAL(report.num_singular,         1u);   // the double root, once
 }
@@ -3848,9 +3907,9 @@ struct SquareRootOfNineFromFour
 std::vector<double> RealPartsOfEndpoints(SolverT::ResultT const& result)
 {
     std::vector<double> real_parts;
-    for (auto const& endpoint : result.SolutionsUserCoords())
-        real_parts.push_back(endpoint.size() == 0 ? std::numeric_limits<double>::quiet_NaN()
-                                                  : static_cast<double>(real(endpoint(0))));
+    for (auto const& path : result.Paths())
+        real_parts.push_back(path.HasEndpoint() ? static_cast<double>(real(path.Endpoint()(0)))
+                                                : std::numeric_limits<double>::quiet_NaN());
     return real_parts;
 }
 
@@ -3894,7 +3953,7 @@ BOOST_AUTO_TEST_CASE(a_second_solve_from_the_same_start_points_gives_the_same_en
     BOOST_REQUIRE_EQUAL(in_between.NumPaths(), 1u);
     BOOST_REQUIRE_EQUAL(first.NumPaths(), second.NumPaths());
     for (std::size_t path = 0; path < first.NumPaths(); ++path)
-        BOOST_CHECK(first.SolutionsInternalCoords()[path] == second.SolutionsInternalCoords()[path]);
+        BOOST_CHECK(first.Paths()[path].EndpointInInternalCoordinates() == second.Paths()[path].EndpointInInternalCoordinates());
 }
 
 
@@ -3926,7 +3985,7 @@ BOOST_AUTO_TEST_CASE(a_start_system_gives_the_start_points_as_a_list_of_points_d
 
     BOOST_REQUIRE_EQUAL(from_points.NumPaths(), from_a_start_system.NumPaths());
     for (std::size_t path = 0; path < from_points.NumPaths(); ++path)
-        BOOST_CHECK(from_points.SolutionsInternalCoords()[path] == from_a_start_system.SolutionsInternalCoords()[path]);
+        BOOST_CHECK(from_points.Paths()[path].EndpointInInternalCoordinates() == from_a_start_system.Paths()[path].EndpointInInternalCoordinates());
 }
 
 
@@ -3950,7 +4009,7 @@ BOOST_AUTO_TEST_CASE(a_path_the_start_points_do_not_have_is_refused_when_the_sol
 
     solver.SetPathsToTrack({1});
     auto const result = solver.Solve(SquareRootOfNineFromFour::StartPoints({2, -2}));
-    BOOST_CHECK(result.PathMetadata()[0].pre_endgame.success_code == bertini::SuccessCode::NotSelected);
+    BOOST_CHECK(result.Paths()[0].Metadata().pre_endgame.success_code == bertini::SuccessCode::NotSelected);
     BOOST_CHECK_SMALL(RealPartsOfEndpoints(result)[1] + 3.0, 1e-10);
 }
 
@@ -4036,7 +4095,7 @@ BOOST_AUTO_TEST_CASE(the_bounds_a_solve_works_out_are_the_same_on_one_thread_and
     BOOST_CHECK_EQUAL(serial.AdaptivePrecisionBoundsUsed()->coefficient_bound.StatedValue(),
                       threaded.AdaptivePrecisionBoundsUsed()->coefficient_bound.StatedValue());
     for (std::size_t path = 0; path < serial.NumPaths(); ++path)
-        BOOST_CHECK(serial.SolutionsInternalCoords()[path] == threaded.SolutionsInternalCoords()[path]);
+        BOOST_CHECK(serial.Paths()[path].EndpointInInternalCoordinates() == threaded.Paths()[path].EndpointInInternalCoordinates());
 }
 
 
@@ -4149,9 +4208,9 @@ struct SquareRoots
 std::vector<double> SortedRealParts(SolverT::ResultT const& result)
 {
     std::vector<double> parts;
-    for (auto const& endpoint : result.SolutionsUserCoords())
-        if (endpoint.size() > 0)
-            parts.push_back(static_cast<double>(real(endpoint(0))));
+    for (auto const& path : result.Paths())
+        if (path.HasEndpoint())
+            parts.push_back(static_cast<double>(real(path.Endpoint()(0))));
     std::sort(parts.begin(), parts.end());
     return parts;
 }
@@ -4192,8 +4251,8 @@ BOOST_AUTO_TEST_CASE(a_result_says_its_values_what_moved_its_gamma_and_its_start
     BOOST_CHECK(result.GammaUsed().IsNone());
     BOOST_CHECK_EQUAL(result.StartSystemDigest(), roots.family.Specialize(roots.At(4)).ContentDigest().Hex());
     BOOST_CHECK_EQUAL(result.TargetSystem().ContentDigest().Hex(), roots.family.Specialize(roots.At(9)).ContentDigest().Hex());
-    BOOST_CHECK_EQUAL(result.Path(1).Start().index, 1u);
-    BOOST_CHECK(result.Path(1).Start().run_id.empty());   // points given bare
+    BOOST_CHECK_EQUAL(result.Paths()[1].Start().index, 1u);
+    BOOST_CHECK(result.Paths()[1].Start().run_id.empty());   // points given bare
 }
 
 
@@ -4212,7 +4271,7 @@ BOOST_AUTO_TEST_CASE(a_solve_from_an_earlier_result_starts_at_its_solutions_and_
     BOOST_CHECK_SMALL(parts[1] - 4.0, 1e-10);
     for (std::size_t path = 0; path < at_sixteen.NumPaths(); ++path)
     {
-        auto const start = at_sixteen.Path(path).Start();
+        auto const start = at_sixteen.Paths()[path].Start();
         BOOST_CHECK_EQUAL(start.run_id, at_nine.RunId());
         BOOST_CHECK_EQUAL(start.index, path);   // solution `path` of the earlier result
     }
@@ -4302,7 +4361,7 @@ BOOST_AUTO_TEST_CASE(a_parameter_homotopy_solve_is_the_same_on_one_thread_and_on
     auto const serial = solve_on(1);
     auto const threaded = solve_on(4);
     for (std::size_t path = 0; path < serial.NumPaths(); ++path)
-        BOOST_CHECK(serial.SolutionsInternalCoords()[path] == threaded.SolutionsInternalCoords()[path]);
+        BOOST_CHECK(serial.Paths()[path].EndpointInInternalCoordinates() == threaded.Paths()[path].EndpointInInternalCoordinates());
 }
 
 BOOST_AUTO_TEST_SUITE_END()

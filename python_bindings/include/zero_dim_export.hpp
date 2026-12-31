@@ -782,14 +782,14 @@ void ExposeZeroDimResult(std::string const& class_name)
         "homogenized internal coordinates with user_coordinates=False.  A path that reached no endpoint has an "
         "empty one.  The container is computed at most once.")
     .def("how_path_ended",
-        +[](ResultT const& self, std::size_t path_index) { return self.HowPathEnded(path_index); },
+        +[](ResultT const& self, std::size_t path_index) { return self.Paths()[path_index].HowItEnded(); },
         (boost::python::arg("self"), boost::python::arg("path_index")),
         "How this path ended, as the report counts it: a _PathEnding.")
     .def("how_paths_ended",
         +[](ResultT const& self) -> boost::python::list {
             boost::python::list out;
-            for (std::size_t ii = 0; ii < self.NumPaths(); ++ii)
-                out.append(self.HowPathEnded(ii));
+            for (auto const& path : self.Paths())
+                out.append(path.HowItEnded());
             return out;
         },
         (boost::python::arg("self")),
@@ -834,7 +834,7 @@ void ExposeZeroDimResult(std::string const& class_name)
         "The content digest of the homotopy's start system, as hex.  Use start_system_digest.")
     .def("_path_start",
         +[](ResultT const& self, std::size_t path_index) {
-            auto const start = self.Path(path_index).Start();
+            auto const start = self.Paths()[path_index].Start();
             return boost::python::make_tuple(start.index, start.run_id);
         },
         (boost::python::arg("self"), boost::python::arg("path_index")),
@@ -926,8 +926,10 @@ void ExposeZeroDimResult(std::string const& class_name)
         "empty if it did not get there.  What path.tracks.pre_endgame.endpoint is built on.")
     .def("ended_at_solution",
         +[](ResultT const& self, std::size_t path_index) -> boost::python::object {
-            auto const place = self.EndedAtSolution(path_index);
-            return place ? boost::python::object(*place) : boost::python::object();
+            auto const path = self.Paths()[path_index];
+            if (!path.EndedAtASolution())
+                return boost::python::object();
+            return boost::python::object(path.Solution().Index());
         },
         (boost::python::arg("self"), boost::python::arg("path_index")),
         "The index in result.solutions of the solution this path ended at; None if the path did not end at "
@@ -936,8 +938,8 @@ void ExposeZeroDimResult(std::string const& class_name)
     .def("paths_ending_at_solution",
         +[](ResultT const& self, std::size_t solution_index) -> boost::python::list {
             boost::python::list out;
-            for (auto const path_index : self.PathsEndingAtSolution(solution_index))
-                out.append(path_index);
+            for (auto const& path : self.Solutions()[solution_index].Paths())
+                out.append(path.Index());
             return out;
         },
         (boost::python::arg("self"), boost::python::arg("solution_index")),
@@ -946,8 +948,8 @@ void ExposeZeroDimResult(std::string const& class_name)
     .def("_representative_paths",
         +[](ResultT const& self) -> boost::python::list {
             boost::python::list out;
-            for (auto const path_index : self.RepresentativePathsOfFiniteSolutions())
-                out.append(path_index);
+            for (auto const& solution : self.Solutions())
+                out.append(solution.RepresentativePath().Index());
             return out;
         },
         (boost::python::arg("self")),
@@ -965,7 +967,7 @@ void ExposeZeroDimResult(std::string const& class_name)
     .def("_path_observer",
         +[](ResultT const& self, std::size_t path_index, std::string const& name, boost::python::object attempt) -> boost::python::object
         {
-            auto path = self.Path(path_index);
+            auto path = self.Paths()[path_index];
             if (!attempt.is_none())
                 path = path.Attempt(boost::python::extract<std::size_t>(attempt));
             return bertini::python::PythonObjectOfObserver(path.Get(name));
@@ -973,17 +975,21 @@ void ExposeZeroDimResult(std::string const& class_name)
         (boost::python::arg("self"), boost::python::arg("path_index"), boost::python::arg("name"), boost::python::arg("attempt") = boost::python::object()),
         "The observer with this name that watched this path; what paths[i].observers is built on.")
     .def("_num_path_attempts",
-        +[](ResultT const& self, std::size_t path_index) -> std::size_t { return self.Path(path_index).NumAttempts(); },
+        +[](ResultT const& self, std::size_t path_index) -> std::size_t { return self.Paths()[path_index].NumAttempts(); },
         (boost::python::arg("self"), boost::python::arg("path_index")),
         "How many attempts at this path have observers stored.")
     .def("_num_paths",
-        +[](ResultT const& self) -> std::size_t { return self.PathMetadata().size(); },
+        +[](ResultT const& self) -> std::size_t { return self.NumPaths(); },
         "How many paths the solve had.")
     .def("_path_solution",
-        +[](ResultT const& self, std::size_t path_index, bool user_coords)
+        +[](ResultT const& self, std::size_t path_index, bool user_coords) -> Vec<ComplexT>
         {
-            auto const path = self.Path(path_index);
-            return user_coords ? path.SolutionUserCoords() : path.SolutionInternalCoords();
+            auto const path = self.Paths()[path_index];
+            if (!user_coords)
+                return path.EndpointInInternalCoordinates();
+            if (!path.HasEndpoint())
+                return Vec<ComplexT>();   // a path with no endpoint in the user's coordinates gives an empty one
+            return path.Endpoint();
         },
         (boost::python::arg("self"), boost::python::arg("path_index"), boost::python::arg("user_coords") = true),
         "One path's endpoint; empty if it reached none.")

@@ -64,23 +64,24 @@ void CheckFourNonsingularRootsAreFound(std::string const& which)
 
     BOOST_TEST_CONTEXT(which)
     {
-        auto const& metadata = result.PathMetadata();
-        BOOST_REQUIRE_EQUAL(metadata.size(), 4u);
+        BOOST_REQUIRE_EQUAL(result.NumPaths(), 4u);
         BOOST_CHECK_EQUAL(result.Report().num_finite_solutions, 4u);
         auto const final_tolerance = zd.template Get<endgame::EndgameConfig>().final_tolerance;
-        for (std::size_t i = 0; i < metadata.size(); ++i)
+        for (auto const& path : result.Paths())
         {
-            BOOST_TEST_CONTEXT("path " << i)
+            BOOST_TEST_CONTEXT("path " << path.Index())
             {
-                BOOST_CHECK(metadata[i].endgame.success_code == SuccessCode::Success);
-                BOOST_CHECK(metadata[i].solution.is_finite);
+                auto const& metadata = path.Metadata();
+                BOOST_CHECK(metadata.endgame.success_code == SuccessCode::Success);
+                BOOST_CHECK(metadata.solution.is_finite);
                 // nothing estimates a cycle number with the endgame off
-                BOOST_CHECK(!metadata[i].endgame.cycle_number.has_value());
+                BOOST_CHECK(!metadata.endgame.cycle_number.has_value());
                 // the last Newton step passed the endgames' own test of convergence
-                BOOST_CHECK_GE(metadata[i].endgame.accuracy_digits, 11u);
-                BOOST_CHECK_LT(metadata[i].endgame.accuracy_estimate_user_coords, 10 * final_tolerance);
+                BOOST_CHECK_GE(metadata.endgame.accuracy_digits, 11u);
+                BOOST_CHECK_LT(metadata.endgame.accuracy_estimate_user_coords, 10 * final_tolerance);
 
-                auto const point = result.Path(i).SolutionUserCoords();
+                BOOST_REQUIRE(path.HasEndpoint());
+                auto const point = path.Endpoint();
                 BOOST_REQUIRE_EQUAL(point.size(), 2);
                 BOOST_CHECK_LT(std::abs(complex_dbl(point(0) * point(0)) - 2.0), 1e-10);
                 BOOST_CHECK_LT(std::abs(complex_dbl(point(1) * point(1)) - 3.0), 1e-10);
@@ -168,13 +169,13 @@ void CheckASingularEndpointFailsItsPath(std::string const& which)
             off.DefaultSetup();
             auto const result = off.Solve();
             BOOST_CHECK_EQUAL(result.Report().num_finite_solutions, 0u);
-            for (std::size_t i = 0; i < result.PathMetadata().size(); ++i)
+            for (auto const& path : result.Paths())
             {
-                BOOST_TEST_CONTEXT("path " << i)
+                BOOST_TEST_CONTEXT("path " << path.Index())
                 {
-                    auto const ending = result.HowPathEnded(i);
+                    auto const ending = path.HowItEnded();
                     BOOST_CHECK(ending == algorithm::PathEnding::Failed || ending == algorithm::PathEnding::Infinite);
-                    BOOST_CHECK(!result.PathMetadata()[i].endgame.cycle_number.has_value());
+                    BOOST_CHECK(!path.Metadata().endgame.cycle_number.has_value());
                 }
             }
 
@@ -223,19 +224,15 @@ BOOST_AUTO_TEST_CASE(the_projective_point_is_kept_and_the_user_coordinates_are_e
     zd.Set(security);
     auto const result = zd.Solve();
 
-    unsigned infinite = 0;
-    for (std::size_t i = 0; i < result.PathMetadata().size(); ++i)
+    auto const infinite = result.Paths().Infinite();
+    for (auto const& path : infinite)
     {
-        if (result.HowPathEnded(i) != algorithm::PathEnding::Infinite)
-            continue;
-        ++infinite;
-        BOOST_CHECK(result.PathMetadata()[i].endgame.success_code == SuccessCode::Success);
-        BOOST_CHECK_GT(result.Path(i).SolutionInternalCoords().size(), 0);
-        BOOST_CHECK_EQUAL(result.Path(i).SolutionUserCoords().size(), 0);
-        BOOST_CHECK_EQUAL(result.SolutionsUserCoords()[i].size(), 0);
-        BOOST_CHECK(!result.HasEndpointInUserCoords(i));
+        BOOST_CHECK(path.Metadata().endgame.success_code == SuccessCode::Success);
+        BOOST_CHECK_GT(path.EndpointInInternalCoordinates().size(), 0);
+        BOOST_CHECK(!path.HasEndpoint());
+        BOOST_CHECK_THROW(path.Endpoint(), InvalidOperation);
     }
-    BOOST_CHECK_EQUAL(infinite, 1u);
+    BOOST_CHECK_EQUAL(infinite.size(), 1u);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

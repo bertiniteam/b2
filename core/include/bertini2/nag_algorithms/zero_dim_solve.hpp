@@ -69,6 +69,7 @@
 #include <iostream>
 #include <map>
 #include <optional>
+#include <sstream>
 
 #include <boost/serialization/utility.hpp>
 
@@ -222,7 +223,7 @@ detects these at the boundary using a relaxed same-point tolerance and re-tracks
 with tightened settings (see ZeroDim::EGBoundaryAction).  This struct records the outcome so a caller
 can tell whether a solve hit crossings and whether they were resolved.
 
-\see ZeroDim::EndgameBoundaryMetadata
+\see ZeroDimResult::MidpathReport
 */
 struct MidpathCheckReport
 {
@@ -264,8 +265,8 @@ struct SolveReport
     unsigned long long num_finite_endpoints = 0; ///< raw count of finite, successful endpoints
     unsigned long long num_infinite = 0;         ///< paths ending at infinity (Success & !finite, GoingToInfinity, or SecurityMaxNormReached truncation)
     unsigned long long num_failed = 0;           ///< paths the tracker could not resolve (no solution, no clean divergence)
-    unsigned long long num_singular = 0;         ///< DISTINCT finite solutions flagged singular (multiple / ill-conditioned): one per multiplicity cluster, as many as ZeroDimResult::SingularSolutions(true, true) lists
-    unsigned long long num_real = 0;             ///< DISTINCT finite solutions flagged real: one per multiplicity cluster, as many as ZeroDimResult::RealSolutions(true, true) lists
+    unsigned long long num_singular = 0;         ///< DISTINCT finite solutions flagged singular (multiple / ill-conditioned): one per multiplicity cluster, as many as ZeroDimResult::Solutions().Singular() has
+    unsigned long long num_real = 0;             ///< DISTINCT finite solutions flagged real: one per multiplicity cluster, as many as ZeroDimResult::Solutions().Real() has
     unsigned long long num_nonsolutions = 0;     ///< finite endpoints that are NOT solutions of the target (nonsolutions of an over-determined, squared-up system)
     std::map<SuccessCode, unsigned long long> failures_by_reason; ///< histogram of the failed paths' SuccessCodes: the endgame's, or the pre-endgame track's for a path that never reached its endgame
     std::map<std::string, unsigned long long> numerical_errors;   ///< messages of the numerical errors that ended paths, each with how many paths it ended
@@ -278,7 +279,7 @@ struct SolveReport
 /**
 \brief How a path of a zero-dimensional solve ended: each path ended in exactly one of these ways.
 
-SolveReport counts the paths by it, and ZeroDimResult::HowPathEnded says it for one path.
+SolveReport counts the paths by it, and ZeroDimResult::PathView::HowItEnded says it for one path.
 
 \see HowPathEnded, SummarizeSolve
 */
@@ -508,7 +509,7 @@ struct AnyZeroDimResult : public AnyResult
     virtual SolveReport Report() const = 0;
 
     /// \brief The report of the midpath (path-crossing) check at the endgame boundary.
-    virtual MidpathCheckReport const& EndgameBoundaryMetadata() const = 0;
+    virtual MidpathCheckReport const& MidpathReport() const = 0;
 
     /// \brief The solve's run id in the records; empty when it was not recording.
     virtual std::string const& RunId() const = 0;
@@ -582,31 +583,16 @@ public:
     using ZeroDimMetaDataT = ZeroDimMetaData<ComplexT>;  ///< What is known of one path, stage by stage.
 
     /**
-    \brief Whether a path has an endpoint in the user's coordinates: it reached one, and the point
-    is not at infinity.
+    \brief Every path's endpoint in the coordinates of the user's original variables, in path order.
 
-    A point at infinity has no user coordinates: dehomogenizing it divides by a homogenizing
-    coordinate that is zero, or nearly, and gives meaningless numbers.  Its projective point is
-    still in the internal coordinates, when the endgame reached it (security level 1).
-
-    \param path_index The path.
-    \return Whether SolutionsUserCoords holds a point for it.
-    */
-    bool HasEndpointInUserCoords(std::size_t path_index) const
-    {
-        return solutions_post_endgame_[path_index].size() != 0
-            && HowPathEnded(path_index) != PathEnding::Infinite;
-    }
-
-    /**
-    \brief Get the computed solutions, in the coordinates of the user's
-    original variables.
+    C++ reads one path's endpoint as `Paths()[i].Endpoint()`.  This whole container is what the
+    Python bindings hand out by reference.
 
     The stored internal solutions are dehomogenized through the target
     system, once, lazily, into a cache; repeated calls return the cached
     container by const reference.  Assumes post-solve serial access, like
     the other accessors here.  A path with no endpoint, or whose endpoint is
-    at infinity, has an empty one (HasEndpointInUserCoords).
+    at infinity, has an empty one (PathView::HasEndpoint).
 
     \see SolutionsInternalCoords
     */
@@ -619,9 +605,9 @@ public:
             for (std::size_t index = 0; index < solutions_post_endgame_.size(); ++index)
             {
                 // A path that failed before or during the endgame leaves its endpoint
-                // slot default-constructed (zero coordinates); keep index alignment with
-                // PathMetadata (output filters on it) by emitting an empty
-                // placeholder rather than trying to dehomogenize an unset point.
+                // slot default-constructed (zero coordinates).  Entry i stays path i's
+                // by emitting an empty placeholder rather than trying to dehomogenize
+                // an unset point.
                 if (HasEndpointInUserCoords(index))
                     solutions_user_coords_.push_back(target_system_.DehomogenizePoint(solutions_post_endgame_[index]));
                 else
@@ -641,6 +627,9 @@ public:
     user-coordinates point back to this representation with
     System::HomogenizePoint on the target system.
 
+    C++ reads one path's endpoint here as `Paths()[i].EndpointInInternalCoordinates()`.  This whole
+    container is what the Python bindings hand out by reference.
+
     \see SolutionsUserCoords
     */
     const auto& SolutionsInternalCoords() const
@@ -649,95 +638,10 @@ public:
     }
 
     /**
-    \brief Select the solution points whose parallel metadata satisfies a predicate.
-
-    The backing for the FiniteSolutions / RealSolutions / Singular / Nonsingular convenience
-    accessors.  Returns points in user coordinates by default (pass user_coords=false for the
-    solver's internal coordinates), mirroring SolutionsUserCoords / SolutionsInternalCoords.
-    */
-    template<typename Pred>
-    SolnCont<Vec<ComplexT>> SolutionsWhere(Pred pred, bool user_coords = true,
-                                               bool merge_multiplicities = false) const
-    {
-        auto const& sols = user_coords ? SolutionsUserCoords() : SolutionsInternalCoords();
-        auto const& md   = PathMetadata();
-        SolnCont<Vec<ComplexT>> out;
-        for (size_t i = 0; i < md.size() && i < sols.size(); ++i)
-        {
-            // merge_multiplicities: keep only the chosen representative of each multiplicity
-            // cluster, so a multiplicity-m solution appears once rather than m times.  A no-op for
-            // simple / at-infinity / failed endpoints (each is its own representative).  Issue #299.
-            if (merge_multiplicities && !md[i].solution.is_solution_representative)
-                continue;
-            if (pred(md[i]))
-                out.push_back(sols[i]);
-        }
-        return out;
-    }
-
-    /**
-    \brief The finite solutions: successful, finite endpoints that ARE solutions of the target
-    (is_finite applies the configured endpoint_finite_threshold; nonsolutions are excluded).
-    Includes singular, nonsingular, and real solutions alike.
-    \see RealSolutions, SingularSolutions, NonsingularSolutions, Nonsolutions
-    */
-    SolnCont<Vec<ComplexT>> FiniteSolutions(bool user_coords = true, bool merge_multiplicities = false) const
-    {
-        return SolutionsWhere([](auto const& m){
-            return m.endgame.success_code == SuccessCode::Success && m.solution.is_finite && !m.solution.is_nonsolution; }, user_coords, merge_multiplicities);
-    }
-
-    /// \brief The real finite solutions (is_real applies the configured tolerance).
-    SolnCont<Vec<ComplexT>> RealSolutions(bool user_coords = true, bool merge_multiplicities = false) const
-    {
-        return SolutionsWhere([](auto const& m){
-            return m.endgame.success_code == SuccessCode::Success && m.solution.is_finite && !m.solution.is_nonsolution && m.solution.is_real; }, user_coords, merge_multiplicities);
-    }
-
-    /// \brief The nonsingular finite solutions (simple, well-conditioned roots).
-    SolnCont<Vec<ComplexT>> NonsingularSolutions(bool user_coords = true, bool merge_multiplicities = false) const
-    {
-        return SolutionsWhere([](auto const& m){
-            return m.endgame.success_code == SuccessCode::Success && m.solution.is_finite && !m.solution.is_nonsolution && !m.solution.is_singular; }, user_coords, merge_multiplicities);
-    }
-
-    /// \brief The singular finite solutions (multiple or ill-conditioned roots).
-    SolnCont<Vec<ComplexT>> SingularSolutions(bool user_coords = true, bool merge_multiplicities = false) const
-    {
-        return SolutionsWhere([](auto const& m){
-            return m.endgame.success_code == SuccessCode::Success && m.solution.is_finite && !m.solution.is_nonsolution && m.solution.is_singular; }, user_coords, merge_multiplicities);
-    }
-
-    /**
-    \brief The NONSOLUTIONS: finite, successful endpoints that are NOT solutions of the target
-    system -- the extraneous nonsolutions squaring up an over-determined system introduces.
-    Empty for a system solved without randomization.  These are excluded from FiniteSolutions /
-    RealSolutions / etc.; a regeneration cascade reads them to discard nonsolutions.  \see is_nonsolution
-    */
-    SolnCont<Vec<ComplexT>> Nonsolutions(bool user_coords = true) const
-    {
-        return SolutionsWhere([](auto const& m){
-            return m.endgame.success_code == SuccessCode::Success && m.solution.is_nonsolution; }, user_coords);
-    }
-
-    /**
-    \brief The solutions at infinity: endpoints not classified finite (is_finite is false) --
-    the complement of FiniteSolutions within the full solution list.  These are the paths the
-    endgame resolved as diverging (its GoingToInfinity / SecurityMaxNormReached verdict, or a
-    successful endpoint whose dehomogenized infinity norm exceeds endpoint_finite_threshold).
-
-    \note A path that FAILED before the endgame also leaves is_finite at its default (false) and
-    so appears here; its stored point is not a meaningful solution at infinity.  Consult the
-    endgame's success code in PathMetadata (or Report()) to distinguish a true divergence from a
-    tracking failure.  \see FiniteSolutions
-    */
-    SolnCont<Vec<ComplexT>> InfiniteSolutions(bool user_coords = true) const
-    {
-        return SolutionsWhere([](auto const& m){ return !m.solution.is_finite; }, user_coords);
-    }
-
-    /**
     \brief Every path's metadata, stage by stage, in path order.
+
+    C++ reads one path's metadata as `Paths()[i].Metadata()`.  This whole container is what the
+    Python bindings hand out by reference.
     */
     const auto& PathMetadata() const
     {
@@ -896,7 +800,9 @@ public:
     the solver's internal coordinates and in path order; empty for a path that did not get there.
 
     How that track ended, its last step size and its precision there are in the path's metadata,
-    under `pre_endgame`.
+    under `pre_endgame`.  C++ reads one path's point here as
+    `Paths()[i].Tracks().PreEndgame().EndpointInInternalCoordinates()`.  This whole container is
+    what the Python bindings hand out by reference.
     */
     const auto& EndgameBoundaryPoints() const
     {
@@ -904,13 +810,13 @@ public:
     }
 
     /**
-    \brief Get the report from the midpath (path-crossing) check performed at the endgame
-    boundary: how many crossings were detected, which paths, how many re-track attempts were
-    made, and whether the check ultimately passed.
+    \brief The report of the midpath (path-crossing) check performed at the endgame boundary: how
+    many crossings were detected, which paths, how many re-track attempts were made, and whether
+    the check ultimately passed.
 
     \see MidpathCheckReport
     */
-    const MidpathCheckReport& EndgameBoundaryMetadata() const override
+    MidpathCheckReport const& MidpathReport() const override
     {
         return midpath_report_;
     }
@@ -923,7 +829,7 @@ public:
     */
     SolveReport Report() const override
     {
-        return SummarizeSolve(PathMetadata(), EndgameBoundaryMetadata());
+        return SummarizeSolve(path_metadata_, midpath_report_);
     }
 
     /// \brief How many paths the solve had: one for each start point.
@@ -1014,8 +920,15 @@ public:
     /// \throws InvalidOperation if the result does not know its start; see KnowsItsStart().
     std::string const& StartSystemDigest() const { RequireItsStart(); return start_system_digest_; }
 
+    class PathTracks;
+    class SolutionView;
+
     /**
-    \brief One path of this solve: its index, its result, and the observers that watched it.
+    \brief One path of a solve: `result_zd.Paths()[17]` is the path that began at start point 17.
+
+    What the path computed is its Endpoint().  The solution it ended at, if it ended at one, is
+    its Solution().  An endpoint is not a solution: the two paths to a double root have two
+    endpoints and one solution.
 
     A view, not a copy: it reads the result it came from, and is good for as long as that
     result is.  An observer taken from it is held by shared_ptr and outlives the result.
@@ -1026,9 +939,50 @@ public:
     */
     struct PathView
     {
-        /// \brief The view of the path with the given index, as its last attempt left it.
-        PathView(ZeroDimResult const& result, std::size_t index) : result_(&result), index_(index)
-        {}
+        /// \brief How the path ended: at a solution, at a nonsolution, at infinity, failed, or not selected.
+        PathEnding HowItEnded() const { return algorithm::HowPathEnded(Metadata()); }
+
+        /// \brief Whether the path has an endpoint in the user's coordinates: it reached one, and
+        /// the point is not at infinity.  A point at infinity has no user coordinates.
+        bool HasEndpoint() const
+        {
+            return EndpointInInternalCoordinates().size() != 0 && HowItEnded() != PathEnding::Infinite;
+        }
+
+        /// \brief The path's endpoint in the user's coordinates.
+        /// \throws InvalidOperation if it has none, saying how the path ended; see HasEndpoint().
+        Vec<ComplexT> Endpoint() const
+        {
+            if (!HasEndpoint())
+                throw InvalidOperation("path " + std::to_string(index_) + " has no endpoint in the user's coordinates: "
+                                       + result_->WhyThePathHasNoEndpoint(index_));
+            return result_->target_system_.DehomogenizePoint(EndpointInInternalCoordinates());
+        }
+
+        /// \brief The path's endpoint in the solver's internal coordinates: homogenized, on the
+        /// patch.  Empty if the path reached none.  A point at infinity is read here and nowhere else.
+        /// \throws InvalidOperation for an earlier attempt.
+        Vec<ComplexT> const& EndpointInInternalCoordinates() const
+        {
+            RequireLastAttempt("endpoint");
+            return result_->solutions_post_endgame_[index_];
+        }
+
+        /// \brief The path's two tracking stages: its track to the endgame boundary, and its endgame.
+        PathTracks Tracks() const { return PathTracks(*result_, index_); }
+
+        /// \brief Whether the path ended at one of the result's solutions.
+        bool EndedAtASolution() const { return HowItEnded() == PathEnding::Solution; }
+
+        /// \brief The solution the path ended at.
+        /// \throws InvalidOperation if it ended at none, saying how it ended; see EndedAtASolution().
+        SolutionView Solution() const { return result_->SolutionAPathEndedAt(index_); }
+
+        /// \brief Whether two views are of the same attempt at the same path of the same result.
+        bool operator==(PathView const& other) const
+        {
+            return result_ == other.result_ && index_ == other.index_ && attempt_ == other.attempt_;
+        }
 
         /// \brief The path's index: the position of its start point.
         std::size_t Index() const { return index_; }
@@ -1053,25 +1007,6 @@ public:
         {
             RequireLastAttempt("metadata");
             return result_->path_metadata_[index_];
-        }
-
-        /// \brief The path's endpoint in the solver's internal coordinates; empty if it reached none.
-        /// \throws InvalidOperation for an earlier attempt.
-        Vec<ComplexT> const& SolutionInternalCoords() const
-        {
-            RequireLastAttempt("solution");
-            return result_->solutions_post_endgame_[index_];
-        }
-
-        /// \brief The path's endpoint in the user's coordinates; empty if it reached none, or if
-        /// its endpoint is at infinity (ZeroDimResult::HasEndpointInUserCoords).
-        /// \throws InvalidOperation for an earlier attempt.
-        Vec<ComplexT> SolutionUserCoords() const
-        {
-            auto const& internal = SolutionInternalCoords();
-            if (!result_->HasEndpointInUserCoords(index_))
-                return {};
-            return result_->target_system_.DehomogenizePoint(internal);
         }
 
         /// \brief How many attempts at this path have observers stored: more than one if it was tracked again after a crossing.
@@ -1108,6 +1043,13 @@ public:
         }
 
     private:
+        // A path is viewed only through the result: its Paths(), a solution's Paths(), or Attempt().
+        friend class ZeroDimResult;
+
+        /// \brief The view of the path with the given index, as its last attempt left it.
+        PathView(ZeroDimResult const& result, std::size_t index) : result_(&result), index_(index)
+        {}
+
         void RequireLastAttempt(std::string const& what) const
         {
             if (attempt_ && *attempt_ + 1 != NumAttempts())
@@ -1144,16 +1086,6 @@ public:
         std::optional<std::size_t> attempt_;  ///< Which attempt; none means the last.
     };
 
-    /// \brief The view of one path of this solve.
-    /// \throws InvalidArgument if there is no path with that index.
-    PathView Path(std::size_t index) const
-    {
-        if (index >= path_observers_.size())
-            throw InvalidArgument("there is no path " + std::to_string(index) + ": this solve had "
-                                  + std::to_string(path_observers_.size()));
-        return PathView(*this, index);
-    }
-
     /**
     \brief The system the paths of this solve ended on: the homogenized, patched system the endpoints
     in SolutionsInternalCoords lie on.
@@ -1164,96 +1096,388 @@ public:
     std::vector<PathObserverRequest> const& PathObserverRequests() const { return path_observer_requests_; }
 
     /**
-    \brief The place, among the distinct finite solutions, of the solution that a path ended at.
+    \brief One of the two tracking stages of a path, with the point it ended at: the track to the
+    endgame boundary, or the endgame.
 
-    The distinct finite solutions are the ones FiniteSolutions(true, true) lists: the paths that are
-    successful, finite and not nonsolutions, one for each multiplicity cluster, in path order.  A path
-    of a multiplicity cluster that is not its representative ended at the representative's solution.
-    Finding the place reads every path's metadata.
-
-    \param path_index The index of the path.
-    \return The index into FiniteSolutions(true, true); empty if the path did not end at a finite solution.
-    \throws InvalidArgument if there is no path with that index.
+    \tparam StageMetaDataT TrackMetaData<ComplexT> for the track to the boundary, EndgameMetaData<ComplexT> for the endgame.
     */
-    std::optional<std::size_t> EndedAtSolution(std::size_t path_index) const
+    template<typename StageMetaDataT>
+    class StageView
     {
-        if (path_index >= path_metadata_.size())
-            throw InvalidArgument("there is no path " + std::to_string(path_index) + ": this solve had "
-                                  + std::to_string(path_metadata_.size()));
-        if (!EndsAtFiniteSolution(path_index))
-            return std::nullopt;
+    public:
+        /// \brief Whether the stage ended at a point that has user coordinates: it reached one, and
+        /// the point is not at infinity.
+        bool HasEndpoint() const { return internal_->size() != 0 && !is_at_infinity_; }
 
+        /// \brief The point the stage ended at, in the user's coordinates.
+        /// \throws InvalidOperation if it has none, saying why; see HasEndpoint().
+        Vec<ComplexT> Endpoint() const
+        {
+            if (!HasEndpoint())
+                throw InvalidOperation("the " + stage_name_ + " of path " + std::to_string(path_index_)
+                                       + " has no endpoint in the user's coordinates: " + why_not_);
+            return result_->target_system_.DehomogenizePoint(*internal_);
+        }
+
+        /// \brief The point the stage ended at, in the solver's internal coordinates: homogenized,
+        /// on the patch.  Empty if the stage reached none.
+        Vec<ComplexT> const& EndpointInInternalCoordinates() const { return *internal_; }
+
+        /// \brief What the stage computed.
+        StageMetaDataT const& Metadata() const { return *metadata_; }
+
+    private:
+        friend class PathTracks;
+
+        StageView(ZeroDimResult const& result, std::size_t path_index, std::string stage_name,
+                  Vec<ComplexT> const& internal, StageMetaDataT const& metadata,
+                  bool is_at_infinity, std::string why_not)
+            : result_(&result), path_index_(path_index), stage_name_(std::move(stage_name)),
+              internal_(&internal), metadata_(&metadata), is_at_infinity_(is_at_infinity), why_not_(std::move(why_not))
+        {}
+
+        ZeroDimResult const* result_;     ///< The result this views.
+        std::size_t path_index_;          ///< The path.
+        std::string stage_name_;          ///< What to call the stage in a message.
+        Vec<ComplexT> const* internal_;   ///< The point the stage ended at, in internal coordinates.
+        StageMetaDataT const* metadata_;  ///< What the stage computed.
+        bool is_at_infinity_;             ///< Whether the point was judged to be at infinity.
+        std::string why_not_;             ///< Why there is no endpoint, for a message.
+    };
+
+    using TrackView = StageView<TrackMetaData<ComplexT>>;         ///< A path's track to the endgame boundary.
+    using EndgameRunView = StageView<EndgameMetaData<ComplexT>>;  ///< A path's endgame: its whole run, from the boundary to the target.
+
+    /// \brief The two tracking stages of one path: `result_zd.Paths()[17].Tracks()`.
+    class PathTracks
+    {
+    public:
+        /// \brief The track from the path's start to the endgame boundary.  Its endpoint is the
+        /// point at the boundary.
+        TrackView PreEndgame() const
+        {
+            auto const& metadata = result_->path_metadata_[path_index_].pre_endgame;
+            std::ostringstream why_not;
+            why_not << "the track ended as " << metadata.success_code << " and reached no point at the boundary";
+            return TrackView(*result_, path_index_, "track to the endgame boundary",
+                             result_->points_at_endgame_boundary_[path_index_], metadata,
+                             /*is_at_infinity=*/false, why_not.str());
+        }
+
+        /// \brief The endgame, from the boundary to the target.  Its endpoint is the path's.
+        EndgameRunView Endgame() const
+        {
+            return EndgameRunView(*result_, path_index_, "endgame",
+                                  result_->solutions_post_endgame_[path_index_],
+                                  result_->path_metadata_[path_index_].endgame,
+                                  result_->HowPathEnded(path_index_) == PathEnding::Infinite,
+                                  result_->WhyThePathHasNoEndpoint(path_index_));
+        }
+
+    private:
+        friend struct PathView;
+
+        PathTracks(ZeroDimResult const& result, std::size_t path_index) : result_(&result), path_index_(path_index) {}
+
+        ZeroDimResult const* result_;  ///< The result this views.
+        std::size_t path_index_;       ///< The path.
+    };
+
+    /**
+    \brief One distinct finite solution of a solve: `result_zd.Solutions()[3]`.
+
+    A solution is one point, however many paths ended there.  Its point is the endpoint of its
+    representative path, the first of Paths().  The other paths that ended there have endpoints of
+    their own, which agree with it to the accuracy they were computed to.
+    */
+    class SolutionView
+    {
+    public:
+        /// \brief The solution's place among the result's distinct finite solutions, which are in
+        /// path order of their representatives.  A view of some solutions never renumbers it.
+        std::size_t Index() const { return index_; }
+
+        /// \brief The solution's point: its representative path's endpoint, in the user's coordinates.
+        Vec<ComplexT> Point() const { return RepresentativePath().Endpoint(); }
+
+        /// \brief The path whose endpoint is given as the solution's point.
+        PathView RepresentativePath() const { return PathView(*result_, representative_); }
+
+        /// \brief Every path that ended at this solution: the representative first, then the others in path order.
+        std::vector<PathView> Paths() const
+        {
+            std::vector<PathView> paths{ RepresentativePath() };
+            for (std::size_t ii = 0; ii < result_->path_metadata_.size(); ++ii)
+                if (ii != representative_ && result_->EndsAtFiniteSolution(ii)
+                    && result_->ClusterRepresentative(ii) == std::optional<std::size_t>(representative_))
+                    paths.push_back(PathView(*result_, ii));
+            return paths;
+        }
+
+        /// \brief How many paths of the solution's segment ended at it.
+        int Multiplicity() const { return Found().multiplicity; }
+
+        /// \brief Whether the solution is real.
+        bool IsReal() const { return Found().is_real; }
+
+        /// \brief Whether the solution is singular: multiple, or ill-conditioned.
+        bool IsSingular() const { return Found().is_singular; }
+
+        /// \brief Whether two views are of the same solution of the same result.
+        bool operator==(SolutionView const& other) const
+        {
+            return result_ == other.result_ && representative_ == other.representative_;
+        }
+
+    private:
+        friend class ZeroDimResult;
+
+        SolutionView(ZeroDimResult const& result, std::size_t index, std::size_t representative)
+            : result_(&result), index_(index), representative_(representative)
+        {}
+
+        /// What postprocessing found about this solution: it is kept with the representative path.
+        SolutionMetaData const& Found() const { return result_->path_metadata_[representative_].solution; }
+
+        ZeroDimResult const* result_;  ///< The result this views.
+        std::size_t index_;            ///< Its place among the distinct finite solutions.
+        std::size_t representative_;   ///< Its representative path's index.
+    };
+
+    /**
+    \brief Some of a result's paths, in path order: `result_zd.Paths()`, or one of its views.
+
+    Square brackets give the path at a PLACE in this view.  In `result_zd.Paths()` a path's place
+    is its index; in a view of some paths it is not, and the path's Index() is still its own.
+    */
+    class PathsView
+    {
+    public:
+        /// \brief Walks a PathsView, giving each path as a PathView.
+        class Iterator
+        {
+        public:
+            /// \brief The iterator at one place of one view.
+            Iterator(PathsView const& view, std::size_t place) : view_(&view), place_(place) {}
+            PathView operator*() const { return (*view_)[place_]; }               ///< The path at this place.
+            Iterator& operator++() { ++place_; return *this; }                     ///< On to the next place.
+            bool operator!=(Iterator const& other) const { return place_ != other.place_; }  ///< Whether two iterators are at different places.
+        private:
+            PathsView const* view_;  ///< The view being walked.
+            std::size_t place_;      ///< The place in it.
+        };
+
+        /// \brief How many paths are in this view.
+        std::size_t size() const { return indices_.size(); }
+
+        /// \brief Whether this view has no paths.
+        bool empty() const { return indices_.empty(); }
+
+        /// \brief The path at a place in this view.
+        /// \throws InvalidArgument if the view has no such place.
+        PathView operator[](std::size_t place) const
+        {
+            if (place >= indices_.size())
+                throw InvalidArgument("there is no path at place " + std::to_string(place) + ": there are "
+                                      + std::to_string(indices_.size()));
+            return PathView(*result_, indices_[place]);
+        }
+
+        Iterator begin() const { return Iterator(*this, 0); }               ///< The first place.
+        Iterator end() const { return Iterator(*this, indices_.size()); }   ///< One past the last place.
+
+        /// \brief The paths of this view that ended neither at a point nor cleanly at infinity.
+        PathsView Failed() const { return Where(PathEnding::Failed); }
+
+        /// \brief The paths of this view that ended at infinity.
+        PathsView Infinite() const { return Where(PathEnding::Infinite); }
+
+        /// \brief The paths of this view that ended at a finite point that is not a solution of the target.
+        PathsView Nonsolutions() const { return Where(PathEnding::Nonsolution); }
+
+        /// \brief The paths of this view that the solve was told not to track.
+        PathsView NotSelected() const { return Where(PathEnding::NotSelected); }
+
+    private:
+        friend class ZeroDimResult;
+
+        PathsView(ZeroDimResult const& result, std::vector<std::size_t> indices)
+            : result_(&result), indices_(std::move(indices))
+        {}
+
+        /// The paths of this view that ended one way.
+        PathsView Where(PathEnding ending) const
+        {
+            std::vector<std::size_t> kept;
+            for (auto index : indices_)
+                if (result_->HowPathEnded(index) == ending)
+                    kept.push_back(index);
+            return PathsView(*result_, std::move(kept));
+        }
+
+        ZeroDimResult const* result_;       ///< The result this views.
+        std::vector<std::size_t> indices_;  ///< The indices of the paths of this view, ascending.
+    };
+
+    /**
+    \brief Some of a result's distinct finite solutions: `result_zd.Solutions()`, or one of its views.
+
+    Square brackets give the solution at a PLACE in this view.  A solution's Index() is its place
+    among all of the result's solutions, in every view.
+    */
+    class SolutionsView
+    {
+    public:
+        /// \brief How many solutions are in this view.
+        std::size_t size() const { return solutions_.size(); }
+
+        /// \brief Whether this view has no solutions.
+        bool empty() const { return solutions_.empty(); }
+
+        /// \brief The solution at a place in this view.
+        /// \throws InvalidArgument if the view has no such place.
+        SolutionView operator[](std::size_t place) const
+        {
+            if (place >= solutions_.size())
+                throw InvalidArgument("there is no solution at place " + std::to_string(place) + ": there are "
+                                      + std::to_string(solutions_.size()));
+            return solutions_[place];
+        }
+
+        auto begin() const { return solutions_.begin(); }  ///< The first solution.
+        auto end() const { return solutions_.end(); }      ///< One past the last solution.
+
+        /// \brief The real solutions of this view.
+        SolutionsView Real() const { return Where([](SolutionView const& s){ return s.IsReal(); }); }
+
+        /// \brief The solutions of this view that are not real.
+        SolutionsView Nonreal() const { return Where([](SolutionView const& s){ return !s.IsReal(); }); }
+
+        /// \brief The singular solutions of this view: multiple, or ill-conditioned.
+        SolutionsView Singular() const { return Where([](SolutionView const& s){ return s.IsSingular(); }); }
+
+        /// \brief The solutions of this view that are not singular.
+        SolutionsView Nonsingular() const { return Where([](SolutionView const& s){ return !s.IsSingular(); }); }
+
+        /// \brief The points of this view's solutions, in the user's coordinates, in this view's order.
+        SolnCont<Vec<ComplexT>> Points() const
+        {
+            SolnCont<Vec<ComplexT>> points;
+            for (auto const& solution : solutions_)
+                points.push_back(solution.Point());
+            return points;
+        }
+
+    private:
+        friend class ZeroDimResult;
+
+        explicit SolutionsView(std::vector<SolutionView> solutions) : solutions_(std::move(solutions)) {}
+
+        /// The solutions of this view that a predicate keeps.
+        template<typename Pred>
+        SolutionsView Where(Pred keeps) const
+        {
+            std::vector<SolutionView> kept;
+            for (auto const& solution : solutions_)
+                if (keeps(solution))
+                    kept.push_back(solution);
+            return SolutionsView(std::move(kept));
+        }
+
+        std::vector<SolutionView> solutions_;  ///< The solutions of this view, in order of Index().
+    };
+
+    /// \brief Every path of the solve, in path order.
+    PathsView Paths() const
+    {
+        std::vector<std::size_t> every_path(path_metadata_.size());
+        for (std::size_t ii = 0; ii < every_path.size(); ++ii)
+            every_path[ii] = ii;
+        return PathsView(*this, std::move(every_path));
+    }
+
+    /**
+    \brief The distinct finite solutions of the solve: one for each set of paths that ended at the
+    same point, in path order of their representatives.
+
+    Nonsolutions and points at infinity are not among them: read those from Paths().Nonsolutions()
+    and Paths().Infinite().
+    */
+    SolutionsView Solutions() const
+    {
+        std::vector<SolutionView> solutions;
+        for (std::size_t ii = 0; ii < path_metadata_.size(); ++ii)
+            if (IsDistinctFiniteSolution(ii))
+                solutions.push_back(SolutionView(*this, solutions.size(), ii));
+        return SolutionsView(std::move(solutions));
+    }
+
+private:
+    /// \brief The solution a path ended at, for PathView::Solution.
+    /// \throws InvalidOperation if the path ended at none, saying how it ended.
+    SolutionView SolutionAPathEndedAt(std::size_t path_index) const
+    {
         auto const representative = ClusterRepresentative(path_index);
-        if (!representative || !EndsAtFiniteSolution(*representative))
-            return std::nullopt;
+        if (!EndsAtFiniteSolution(path_index) || !representative || !EndsAtFiniteSolution(*representative))
+            throw InvalidOperation("path " + std::to_string(path_index) + " ended at no solution: "
+                                   + WhyThePathHasNoEndpoint(path_index));
 
+        // the solution's place: how many distinct finite solutions come before its representative
         std::size_t place = 0;
         for (std::size_t ii = 0; ii < *representative; ++ii)
             if (IsDistinctFiniteSolution(ii))
                 ++place;
-        return place;
+        return SolutionView(*this, place, *representative);
     }
 
-    /**
-    \brief The path that stands for each of the distinct finite solutions: the representative of its
-    multiplicity cluster.
-
-    \return The path indices, in path order; entry `k` is the first of PathsEndingAtSolution(k).
-    */
-    std::vector<std::size_t> RepresentativePathsOfFiniteSolutions() const
-    {
-        std::vector<std::size_t> paths;
-        for (std::size_t ii = 0; ii < path_metadata_.size(); ++ii)
-            if (IsDistinctFiniteSolution(ii))
-                paths.push_back(ii);
-        return paths;
-    }
-
-    /**
-    \brief The paths that ended at one of the distinct finite solutions.
-
-    \param solution_index The place of the solution in FiniteSolutions(true, true).
-    \return The indices of the paths that ended there: the representative of the solution's multiplicity
-    cluster first, then the others in path order.  There are as many as the solution's multiplicity.
-    \throws InvalidArgument if there is no solution with that index.
-    */
-    std::vector<std::size_t> PathsEndingAtSolution(std::size_t solution_index) const
-    {
-        std::size_t place = 0;
-        for (std::size_t ii = 0; ii < path_metadata_.size(); ++ii)
-        {
-            if (!IsDistinctFiniteSolution(ii))
-                continue;
-            if (place++ != solution_index)
-                continue;
-
-            std::vector<std::size_t> paths{ii};
-            for (std::size_t jj = 0; jj < path_metadata_.size(); ++jj)
-                if (jj != ii && EndsAtFiniteSolution(jj) && ClusterRepresentative(jj) == std::optional<std::size_t>(ii))
-                    paths.push_back(jj);
-            return paths;
-        }
-        throw InvalidArgument("there is no solution " + std::to_string(solution_index) + ": this result has "
-                              + std::to_string(place));
-    }
-
-    /**
-    \brief How one path of this solve ended, as Report() counts it.
-
-    \param path_index The index of the path.
-    \return The one way the path ended.  Every path EndedAtSolution names a solution for ended as
-    PathEnding::Solution.
-    \throws InvalidArgument if there is no path with that index.
-    */
+    /// \brief How one path of this solve ended, as Report() counts it: what PathView::HowItEnded says.
     PathEnding HowPathEnded(std::size_t path_index) const
     {
-        if (path_index >= path_metadata_.size())
-            throw InvalidArgument("there is no path " + std::to_string(path_index) + ": this solve had "
-                                  + std::to_string(path_metadata_.size()));
         return algorithm::HowPathEnded(path_metadata_[path_index]);
     }
 
-private:
+    /**
+    \brief Whether a path has an endpoint in the user's coordinates: what PathView::HasEndpoint says.
+
+    A point at infinity has no user coordinates: dehomogenizing it divides by a homogenizing
+    coordinate that is zero, or nearly, and gives meaningless numbers.  Its projective point is
+    still in the internal coordinates, when the endgame reached it (security level 1).
+    */
+    bool HasEndpointInUserCoords(std::size_t path_index) const
+    {
+        return solutions_post_endgame_[path_index].size() != 0
+            && HowPathEnded(path_index) != PathEnding::Infinite;
+    }
+
+    /// \brief In words, why a path has no endpoint in the user's coordinates, or ended at no solution.
+    std::string WhyThePathHasNoEndpoint(std::size_t path_index) const
+    {
+        auto const& metadata = path_metadata_[path_index];
+        std::ostringstream why;
+        switch (HowPathEnded(path_index))
+        {
+            case PathEnding::Infinite:
+                why << "it ended at infinity, and a point at infinity has no user coordinates";
+                break;
+            case PathEnding::NotSelected:
+                why << "the solve was told not to track it";
+                break;
+            case PathEnding::Nonsolution:
+                why << "it ended at a finite point that is not a solution of the target system";
+                break;
+            case PathEnding::Solution:
+                why << "it ended at a solution";
+                break;
+            case PathEnding::Failed:
+                if (metadata.pre_endgame.success_code != SuccessCode::Success)
+                    why << "its track to the endgame boundary ended as " << metadata.pre_endgame.success_code;
+                else
+                    why << "its endgame ended as " << metadata.endgame.success_code;
+                break;
+        }
+        return why.str();
+    }
+
     /// \brief Whether the path was successful, finite and not a nonsolution.
     bool EndsAtFiniteSolution(std::size_t path_index) const
     {
@@ -1261,7 +1485,7 @@ private:
         return m.endgame.success_code == SuccessCode::Success && m.solution.is_finite && !m.solution.is_nonsolution;
     }
 
-    /// \brief Whether the path is the representative of the cluster of a finite solution: the paths FiniteSolutions(true, true) lists.
+    /// \brief Whether the path is the representative of the cluster of a finite solution: one path for each of Solutions().
     bool IsDistinctFiniteSolution(std::size_t path_index) const
     {
         return EndsAtFiniteSolution(path_index) && path_metadata_[path_index].solution.is_solution_representative;
@@ -1385,7 +1609,7 @@ void PostProcessEndgame(ZeroDimResult<ComplexT>& result_zd, PostProcessingConfig
     result_zd.post_processing_thresholds_ = thresholds;
 
     // The endpoints in the user's coordinates are made once and kept, and a path has one there only
-    // while its endpoint is finite (HasEndpointInUserCoords).  The verdicts below may change which
+    // while its endpoint is finite (PathView::HasEndpoint).  The verdicts below may change which
     // endpoints are finite, so what was kept is made again at the next request.
     result_zd.solutions_user_coords_fresh_ = false;
 
@@ -1466,11 +1690,11 @@ template<typename ComplexT>
 StartSet<ComplexT> MakeStartSet(ZeroDimResult<ComplexT> const& result)
 {
     StartSet<ComplexT> start;
-    auto const solutions = result.FiniteSolutions(/*user_coords=*/true, /*merge_multiplicities=*/true);
-    start.points.assign(solutions.begin(), solutions.end());
-    start.indices.resize(start.points.size());
-    for (std::size_t k = 0; k < start.indices.size(); ++k)
-        start.indices[k] = k;
+    for (auto const& solution : result.Solutions())
+    {
+        start.points.push_back(solution.Point());
+        start.indices.push_back(solution.Index());
+    }
     start.run_id = result.RunId();
     start.parameters = result.Parameters();
     return start;
@@ -2201,7 +2425,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                                   << " path crossing(s) detected at the endgame boundary remained unresolved "
                                   << "after " << num_resolve_attempts << " re-track attempt(s); "
                                   << "the affected solutions may be wrong.  Consider a higher-order predictor "
-                                  << "or a tighter tracking tolerance.  See EndgameBoundaryMetadata()." << std::endl;
+                                  << "or a tighter tracking tolerance.  See MidpathReport()." << std::endl;
 
                     PostEGAction();
 
@@ -3640,7 +3864,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     auto const found = on_path_complete_.find(slot.request_id);
                     if (found == on_path_complete_.end())
                         continue;
-                    found->second(result_.Path(idx));
+                    found->second(result_.Paths()[idx]);
                     slot.observer.reset();
                     slot.released = true;
                 }
@@ -3806,7 +4030,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                               << " path crossing(s) detected at the endgame boundary remained unresolved "
                               << "after " << num_resolve_attempts << " re-track attempt(s); "
                               << "the affected solutions may be wrong.  Consider a higher-order predictor "
-                              << "or a tighter tracking tolerance.  See EndgameBoundaryMetadata()." << std::endl;
+                              << "or a tighter tracking tolerance.  See MidpathReport()." << std::endl;
             }
 
 
@@ -4508,14 +4732,14 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             \code
             auto steps = solver.template ObservePaths<StepCounter<TrackerType>>("steps");
-            auto const result = solver.Solve();
-            auto const& counter = result.Path(17).Get(steps);
+            auto const result_zd = solver.Solve();
+            auto const& counter = result_zd.Paths()[17].Get(steps);
             \endcode
 
             Do not call it while a solve is running.
 
             \tparam ObserverT The observer type.  This overload default-constructs it.
-            \param name The name of the request, used by result.Path(i).Get(name) and in error messages.
+            \param name The name of the request, used by result_zd.Paths()[i].Get(name) and in error messages.
             \param options Which paths, whether to store, and a function to call with each finished path.
             \return The key that gets this request's observer from a path.
             \throws InvalidArgument if the name is empty or taken, or the options contradict each other.
@@ -5543,8 +5767,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             solutions are the genuine ones PLUS spurious points that satisfy the combinations but not
             the original system.  Re-evaluate the ORIGINAL (un-randomized) system at each finite
             endpoint; a residual above a solve-accuracy threshold flags the point `is_nonsolution`
-            (it stays geometrically finite, but drops out of FiniteSolutions / Real / Singular and is
-            surfaced by Nonsolutions()), and the reported function_residual is updated to that
+            (it stays geometrically finite, but is not among the result's Solutions() and is among
+            its Paths().Nonsolutions()), and the reported function_residual is updated to that
             meaningful value.  A no-op unless the system was squared up.
             */
             void PostEGAction() override

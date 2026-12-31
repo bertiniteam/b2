@@ -106,9 +106,18 @@ struct Solved
 std::vector<algorithm::SolutionMetaData> SolutionMetaDataOfEachPath(ResultT const& result)
 {
     std::vector<algorithm::SolutionMetaData> out;
-    for (auto const& path : result.PathMetadata())
-        out.push_back(path.solution);
+    for (auto const& path : result.Paths())
+        out.push_back(path.Metadata().solution);
     return out;
+}
+
+// The index of each solution's representative path, in the order of the solutions.
+std::vector<std::size_t> RepresentativePathIndices(ResultT const& result_zd)
+{
+    std::vector<std::size_t> indices;
+    for (auto const& solution : result_zd.Solutions())
+        indices.push_back(solution.RepresentativePath().Index());
+    return indices;
 }
 
 // PostProcessingConfig has no comparison of its own; a test compares it field by field.
@@ -135,19 +144,19 @@ BOOST_AUTO_TEST_CASE(postprocessing_again_with_the_solves_own_thresholds_finds_w
             auto again = solved.result;
             algorithm::PostProcessEndgame(again, solved.Thresholds());
 
-            auto const& before = solved.result.PathMetadata();
-            auto const& after = again.PathMetadata();
+            auto const before = solved.result.Paths();
+            auto const after = again.Paths();
             BOOST_REQUIRE_EQUAL(after.size(), before.size());
             for (std::size_t ii = 0; ii < before.size(); ++ii)
             {
                 BOOST_TEST_CONTEXT("path " << ii)
                 {
-                    BOOST_CHECK(after[ii].solution == before[ii].solution);
-                    BOOST_CHECK(after[ii] == before[ii]);
+                    BOOST_CHECK(after[ii].Metadata().solution == before[ii].Metadata().solution);
+                    BOOST_CHECK(after[ii].Metadata() == before[ii].Metadata());
                 }
             }
             BOOST_CHECK_EQUAL(again.SamePointTolerance(), solved.result.SamePointTolerance());
-            BOOST_CHECK(again.RepresentativePathsOfFiniteSolutions() == solved.result.RepresentativePathsOfFiniteSolutions());
+            BOOST_CHECK(RepresentativePathIndices(again) == RepresentativePathIndices(solved.result));
         }
     }
 }
@@ -155,9 +164,11 @@ BOOST_AUTO_TEST_CASE(postprocessing_again_with_the_solves_own_thresholds_finds_w
 BOOST_AUTO_TEST_CASE(the_test_systems_have_a_double_root_and_nonsolutions)
 {
     Solved const double_root(ADoubleRoot());
-    auto const& metadata = double_root.result.PathMetadata();
-    BOOST_CHECK(std::any_of(metadata.begin(), metadata.end(),
-                            [](auto const& path){ return path.solution.multiplicity == 2 && path.solution.is_singular; }));
+    bool has_a_singular_double_root = false;
+    for (auto const& path : double_root.result.Paths())
+        if (path.Metadata().solution.multiplicity == 2 && path.Metadata().solution.is_singular)
+            has_a_singular_double_root = true;
+    BOOST_CHECK(has_a_singular_double_root);
 
     Solved const overdetermined(AnOverdeterminedSystem());
     BOOST_CHECK_GT(overdetermined.result.Report().num_nonsolutions, 0u);
@@ -175,19 +186,19 @@ BOOST_AUTO_TEST_CASE(a_much_larger_same_point_tolerance_merges_solutions_that_we
     algorithm::PostProcessEndgame(merged, thresholds);
 
     BOOST_CHECK_EQUAL(merged.Report().num_finite_solutions, 1u);
-    BOOST_CHECK_EQUAL(merged.RepresentativePathsOfFiniteSolutions().size(), 1u);
+    BOOST_CHECK_EQUAL(merged.Solutions().size(), 1u);
     BOOST_CHECK_CLOSE(merged.SamePointTolerance(), 10.0, 1e-10);
-    for (auto const& path : merged.PathMetadata())
+    for (auto const& path : merged.Paths())
     {
-        BOOST_CHECK_EQUAL(path.solution.multiplicity, 4);
-        BOOST_CHECK(path.solution.is_singular);    // a solution of more than one path is singular
+        BOOST_CHECK_EQUAL(path.Metadata().solution.multiplicity, 4);
+        BOOST_CHECK(path.Metadata().solution.is_singular);    // a solution of more than one path is singular
     }
 }
 
 BOOST_AUTO_TEST_CASE(a_condition_number_threshold_below_a_solutions_condition_number_makes_it_singular)
 {
     Solved const solved(OnlySimpleRoots());
-    auto const& path = solved.result.PathMetadata()[0];
+    auto const& path = solved.result.Paths()[0].Metadata();
     BOOST_REQUIRE(path.endgame.success_code == SuccessCode::Success);
     BOOST_REQUIRE(!path.solution.is_singular);
 
@@ -196,8 +207,8 @@ BOOST_AUTO_TEST_CASE(a_condition_number_threshold_below_a_solutions_condition_nu
     auto stricter = solved.result;
     algorithm::PostProcessEndgame(stricter, thresholds);
 
-    BOOST_CHECK(stricter.PathMetadata()[0].solution.is_singular);
-    BOOST_CHECK_EQUAL(stricter.PathMetadata()[0].solution.multiplicity, 1);
+    BOOST_CHECK(stricter.Paths()[0].Metadata().solution.is_singular);
+    BOOST_CHECK_EQUAL(stricter.Paths()[0].Metadata().solution.multiplicity, 1);
 }
 
 BOOST_AUTO_TEST_CASE(postprocessing_a_copy_leaves_the_result_it_was_given_as_it_was)
@@ -205,7 +216,7 @@ BOOST_AUTO_TEST_CASE(postprocessing_a_copy_leaves_the_result_it_was_given_as_it_
     Solved const solved(OnlySimpleRoots());
     auto const solution_metadata_before = SolutionMetaDataOfEachPath(solved.result);
     auto const same_point_tolerance_before = solved.result.SamePointTolerance();
-    auto const representatives_before = solved.result.RepresentativePathsOfFiniteSolutions();
+    auto const representatives_before = RepresentativePathIndices(solved.result);
 
     auto thresholds = solved.Thresholds();
     thresholds.same_point_tolerance_multiplier = 10 / solved.result.DefaultPointMatchTolerance();
@@ -216,7 +227,7 @@ BOOST_AUTO_TEST_CASE(postprocessing_a_copy_leaves_the_result_it_was_given_as_it_
 
     BOOST_CHECK(SolutionMetaDataOfEachPath(solved.result) == solution_metadata_before);
     BOOST_CHECK_EQUAL(solved.result.SamePointTolerance(), same_point_tolerance_before);
-    BOOST_CHECK(solved.result.RepresentativePathsOfFiniteSolutions() == representatives_before);
+    BOOST_CHECK(RepresentativePathIndices(solved.result) == representatives_before);
     BOOST_CHECK(SameThresholds(solved.result.PostProcessingThresholds(), solved.Thresholds()));
 }
 
@@ -240,9 +251,9 @@ BOOST_AUTO_TEST_CASE(a_result_keeps_the_thresholds_its_solutions_were_found_with
 BOOST_AUTO_TEST_CASE(an_endpoint_judged_infinite_on_postprocessing_has_no_point_in_the_users_coordinates)
 {
     Solved const solved(OnlySimpleRoots());
-    // Read the endpoints in the user's coordinates first: the result makes them once and keeps them,
-    // and a copy keeps what was made.
-    auto const& before = solved.result.SolutionsUserCoords();
+    std::vector<Vec<SolverT::BaseComplexT>> before;
+    for (auto const& path : solved.result.Paths())
+        before.push_back(path.Endpoint());
     BOOST_REQUIRE_EQUAL(before.size(), 4u);
     for (auto const& point : before)
         BOOST_REQUIRE_EQUAL(point.size(), 2);
@@ -254,21 +265,20 @@ BOOST_AUTO_TEST_CASE(an_endpoint_judged_infinite_on_postprocessing_has_no_point_
     algorithm::PostProcessEndgame(at_infinity, thresholds);
 
     BOOST_CHECK_EQUAL(at_infinity.Report().num_infinite, 4u);
-    auto const& after = at_infinity.SolutionsUserCoords();
-    BOOST_REQUIRE_EQUAL(after.size(), 4u);
-    for (std::size_t ii = 0; ii < after.size(); ++ii)
+    BOOST_REQUIRE_EQUAL(at_infinity.NumPaths(), 4u);
+    for (auto const& path : at_infinity.Paths())
     {
-        BOOST_TEST_CONTEXT("path " << ii)
+        BOOST_TEST_CONTEXT("path " << path.Index())
         {
-            BOOST_CHECK(!at_infinity.HasEndpointInUserCoords(ii));
-            BOOST_CHECK_EQUAL(after[ii].size(), 0);
+            BOOST_CHECK(!path.HasEndpoint());
+            BOOST_CHECK_THROW(path.Endpoint(), InvalidOperation);
         }
     }
 
     // and postprocessing again with the solve's own thresholds gives the points back
     algorithm::PostProcessEndgame(at_infinity, solved.Thresholds());
     for (std::size_t ii = 0; ii < before.size(); ++ii)
-        BOOST_CHECK(at_infinity.SolutionsUserCoords()[ii] == before[ii]);
+        BOOST_CHECK(at_infinity.Paths()[ii].Endpoint() == before[ii]);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

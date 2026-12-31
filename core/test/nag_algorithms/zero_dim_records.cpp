@@ -209,11 +209,11 @@ BOOST_AUTO_TEST_CASE(recording_solve_then_full_recall)
     BOOST_CHECK_EQUAL(recall_events, 1u);
 
     // recalled state is identical to computed state (same installer, same records)
-    auto const& first = fresh_result.SolutionsInternalCoords();
-    auto const& again = recalled_result.SolutionsInternalCoords();
+    auto const first = fresh_result.Paths();
+    auto const again = recalled_result.Paths();
     BOOST_REQUIRE_EQUAL(first.size(), again.size());
     for (std::size_t ii = 0; ii < first.size(); ++ii)
-        BOOST_CHECK_SMALL((first[ii] - again[ii]).norm(), 1e-14);
+        BOOST_CHECK_SMALL((first[ii].EndpointInInternalCoordinates() - again[ii].EndpointInInternalCoordinates()).norm(), 1e-14);
 }
 
 // ZeroDimConfig::recall == false forces a fresh re-track of an identical ask that would otherwise be
@@ -324,11 +324,11 @@ BOOST_AUTO_TEST_CASE(partial_directory_resumes_computing_only_the_missing)
         BOOST_CHECK(found);
     }
 
-    auto const& expected = uninterrupted_result.SolutionsInternalCoords();
-    auto const& actual = resumed_result.SolutionsInternalCoords();
+    auto const expected = uninterrupted_result.Paths();
+    auto const actual = resumed_result.Paths();
     BOOST_REQUIRE_EQUAL(expected.size(), actual.size());
     for (std::size_t ii = 0; ii < expected.size(); ++ii)
-        BOOST_CHECK_SMALL((expected[ii] - actual[ii]).norm(), 1e-14);
+        BOOST_CHECK_SMALL((expected[ii].EndpointInInternalCoordinates() - actual[ii].EndpointInInternalCoordinates()).norm(), 1e-14);
 
     // and the partial directory is now complete: a further rerun recalls everything
     SetGlobalSeed(42);
@@ -356,7 +356,7 @@ BOOST_AUTO_TEST_CASE(a_path_that_was_not_selected_is_not_recorded_and_is_tracked
     restricted.SetPathsToTrack({1});
     auto const restricted_result = restricted.Solve();
     BOOST_CHECK_EQUAL(restricted_result.NumPathsRecalled(), 0u);
-    BOOST_CHECK(restricted_result.PathMetadata()[0].pre_endgame.success_code == SuccessCode::NotSelected);
+    BOOST_CHECK(restricted_result.Paths()[0].Metadata().pre_endgame.success_code == SuccessCode::NotSelected);
 
     unsigned num_recorded_paths = 0;
     for (auto const& rec : restricted.Records()->Results(restricted_result.RunId()))
@@ -372,8 +372,8 @@ BOOST_AUTO_TEST_CASE(a_path_that_was_not_selected_is_not_recorded_and_is_tracked
     full.RecordTo(std::make_shared<records::OutputDirectory>(dir));
     auto const full_result = full.Solve();
     BOOST_CHECK_EQUAL(full_result.NumPathsRecalled(), 1u);
-    for (auto const& md : full_result.PathMetadata())
-        BOOST_CHECK(md.pre_endgame.success_code == SuccessCode::Success);
+    for (auto const& path : full_result.Paths())
+        BOOST_CHECK(path.Metadata().pre_endgame.success_code == SuccessCode::Success);
 }
 
 /// Hears the recall announcement and the paths that complete, in the order they come.
@@ -587,17 +587,19 @@ BOOST_AUTO_TEST_CASE(an_abandoned_path_is_recorded_with_where_it_got_to_and_reca
     auto const recalled_result = b.Solve();
     BOOST_CHECK_EQUAL(recalled_result.NumPathsRecalled(), 4u);
 
-    auto const& first = fresh_result.PathMetadata();
-    auto const& again = recalled_result.PathMetadata();
-    BOOST_REQUIRE_EQUAL(first.size(), again.size());
-    for (std::size_t ii = 0; ii < first.size(); ++ii)
+    auto const first_paths = fresh_result.Paths();
+    auto const again_paths = recalled_result.Paths();
+    BOOST_REQUIRE_EQUAL(first_paths.size(), again_paths.size());
+    for (std::size_t ii = 0; ii < first_paths.size(); ++ii)
     {
-        BOOST_CHECK(again[ii].pre_endgame.success_code == SuccessCode::MaxNumStepsTaken);
-        BOOST_CHECK_EQUAL(first[ii].NumSuccessfulSteps(), again[ii].NumSuccessfulSteps());
-        BOOST_CHECK_EQUAL(first[ii].NumFailedSteps(), again[ii].NumFailedSteps());
-        BOOST_REQUIRE_EQUAL(first[ii].LatestPathPoint().size(), again[ii].LatestPathPoint().size());
-        BOOST_CHECK_SMALL((first[ii].LatestPathPoint() - again[ii].LatestPathPoint()).norm(), 1e-15);
-        BOOST_CHECK_SMALL(abs(first[ii].LatestTimeUsed() - again[ii].LatestTimeUsed()), 1e-15);
+        auto const& first = first_paths[ii].Metadata();
+        auto const& again = again_paths[ii].Metadata();
+        BOOST_CHECK(again.pre_endgame.success_code == SuccessCode::MaxNumStepsTaken);
+        BOOST_CHECK_EQUAL(first.NumSuccessfulSteps(), again.NumSuccessfulSteps());
+        BOOST_CHECK_EQUAL(first.NumFailedSteps(), again.NumFailedSteps());
+        BOOST_REQUIRE_EQUAL(first.LatestPathPoint().size(), again.LatestPathPoint().size());
+        BOOST_CHECK_SMALL((first.LatestPathPoint() - again.LatestPathPoint()).norm(), 1e-15);
+        BOOST_CHECK_SMALL(abs(first.LatestTimeUsed() - again.LatestTimeUsed()), 1e-15);
     }
 }
 
@@ -634,8 +636,8 @@ BOOST_AUTO_TEST_CASE(recall_policy_decides_whether_an_abandonment_stands_in_for_
     };
     auto abandoned = [](ZD::ResultT const& result) {
         unsigned n = 0;
-        for (auto const& m : result.PathMetadata())
-            if (m.pre_endgame.success_code == SuccessCode::WallClockLimitReached) ++n;
+        for (auto const& path : result.Paths())
+            if (path.Metadata().pre_endgame.success_code == SuccessCode::WallClockLimitReached) ++n;
         return n;
     };
 
@@ -776,10 +778,13 @@ void DescribeBehavior(std::ostream& out, std::string const& name, System const& 
     zd.DefaultSetup();
     auto const result = zd.Solve();
     out << name;
-    for (auto const& m : result.PathMetadata())
+    for (auto const& path : result.Paths())
+    {
+        auto const& m = path.Metadata();
         out << " | " << m.NumSuccessfulSteps() << ' ' << m.NumFailedSteps() << ' '
             << m.endgame.cycle_number.value_or(0) << ' '    // 0: the endgame estimated none
             << records::CanonicalName(m.endgame.success_code);
+    }
     out << '\n';
 }
 
@@ -1319,10 +1324,10 @@ BOOST_AUTO_TEST_CASE(a_solves_metadata_reads_back_equal_in_every_field)
     solver.DefaultSetup();
     auto const result = solver.Solve();
 
-    auto const& metadata = result.PathMetadata();
-    BOOST_REQUIRE_EQUAL(metadata.size(), 4u);
-    for (auto m : metadata)
+    BOOST_REQUIRE_EQUAL(result.NumPaths(), 4u);
+    for (auto const& path : result.Paths())
     {
+        auto m = path.Metadata();   // a copy: operator== is not const
         auto const text = records::ZeroDimMetaDataToJson(m);
         auto metadata_loaded = records::ZeroDimMetaDataFromJson<complex_dbl>(text);
         BOOST_CHECK(metadata_loaded == m);

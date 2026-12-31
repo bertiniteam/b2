@@ -142,7 +142,7 @@ namespace bertini{
                     "The solve's run id in the records; empty when the solve did not record.")
                 .def("report", &AnyZeroDimResult::Report,
                     "The SolveReport: how every path ended, by category, and whether any path was lost.")
-                .def("midpath_check", &AnyZeroDimResult::EndgameBoundaryMetadata, return_internal_reference<>(),
+                .def("midpath_check", &AnyZeroDimResult::MidpathReport, return_internal_reference<>(),
                     "The MidpathCheckReport of the path-crossing check at the endgame boundary.")
                 ;
 

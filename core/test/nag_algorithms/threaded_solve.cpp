@@ -392,6 +392,17 @@ bertini::System Cyclic5()
     return sys;
 }
 
+// How many paths of a result ended at a solution: a solution of multiplicity m counts m times.
+template<typename ResultT>
+std::size_t NumPathsThatEndedAtASolution(ResultT const& result_zd)
+{
+    std::size_t count = 0;
+    for (auto const& path : result_zd.Paths())
+        if (path.EndedAtASolution())
+            ++count;
+    return count;
+}
+
 // Every path's endpoint and its whole metadata record, from a seeded adaptive-precision solve.
 struct PathByPath
 {
@@ -410,8 +421,11 @@ struct PathByPath
         cfg.num_threads = num_threads;
         zd.Set(cfg);
         auto const result = zd.Solve();
-        endpoints = result.SolutionsInternalCoords();
-        metadata = result.PathMetadata();
+        for (auto const& path : result.Paths())
+        {
+            endpoints.push_back(path.EndpointInInternalCoordinates());
+            metadata.push_back(path.Metadata());
+        }
     }
 };
 
@@ -481,14 +495,13 @@ void CheckMaxPrecisionUsedCoversEveryTrack(bertini::algorithm::Endgame which_end
         auto watch = zd.template ObservePaths<TrackerPrecisionWatch>("watch");
         auto const result = zd.Solve();
 
-        auto const& md = result.PathMetadata();
         bool some_path_raised_precision = false;
-        for (std::size_t i = 0; i < md.size(); ++i)
+        for (auto const& path : result.Paths())
         {
-            BOOST_TEST_CONTEXT(num_threads << " thread(s), path " << i)
+            BOOST_TEST_CONTEXT(num_threads << " thread(s), path " << path.Index())
             {
-                BOOST_CHECK_EQUAL(md[i].MaxPrecisionUsed(), result.Path(i).Get(watch).highest);
-                some_path_raised_precision = some_path_raised_precision || md[i].MaxPrecisionUsed() > 16;
+                BOOST_CHECK_EQUAL(path.Metadata().MaxPrecisionUsed(), path.Get(watch).highest);
+                some_path_raised_precision = some_path_raised_precision || path.Metadata().MaxPrecisionUsed() > 16;
             }
         }
         BOOST_CHECK(some_path_raised_precision);   // the premise: the check is not about doubles alone
@@ -512,8 +525,9 @@ Sols SolveWith(ZD& zd, unsigned num_threads)
     auto const result = zd.Solve();
 
     Sols out;
-    for (auto const& s : result.FiniteSolutions(/*user_coords=*/true))
-        out.push_back(s);
+    for (auto const& path : result.Paths())
+        if (path.EndedAtASolution())
+            out.push_back(path.Endpoint());
     return out;
 }
 
@@ -812,8 +826,7 @@ BOOST_AUTO_TEST_CASE(a_numerical_error_fails_its_path_alone)
         SetUp(zd, num_threads);
         SetGlobalSeed(7);
         auto const undisturbed_result = zd.Solve();
-        auto const undisturbed = undisturbed_result.PathMetadata();
-        auto const undisturbed_points = undisturbed_result.SolutionsInternalCoords();
+        auto const undisturbed = undisturbed_result.Paths();
 
         FailPath(zd, 3, std::overflow_error("too big"));
         std::optional<decltype(zd.Solve())> disturbed_result;
@@ -822,22 +835,24 @@ BOOST_AUTO_TEST_CASE(a_numerical_error_fails_its_path_alone)
         auto const& result = *disturbed_result;
         BOOST_CHECK(!result.WasStoppedEarly());
 
-        auto const& md = result.PathMetadata();
-        BOOST_REQUIRE_EQUAL(md.size(), 9u);
-        for (std::size_t i = 0; i < md.size(); ++i)
+        auto const paths = result.Paths();
+        BOOST_REQUIRE_EQUAL(paths.size(), 9u);
+        for (auto const& path : paths)
         {
-            if (i == 3)
+            if (path.Index() == 3)
                 continue;
-            BOOST_CHECK(md[i].endgame.success_code == SuccessCode::Success);
-            BOOST_CHECK(md[i].error_message.empty());
-            BOOST_CHECK_EQUAL(md[i].NumSuccessfulSteps(), undisturbed[i].NumSuccessfulSteps());
-            BOOST_CHECK(result.SolutionsInternalCoords()[i] == undisturbed_points[i]);
+            auto const& md = path.Metadata();
+            BOOST_CHECK(md.endgame.success_code == SuccessCode::Success);
+            BOOST_CHECK(md.error_message.empty());
+            BOOST_CHECK_EQUAL(md.NumSuccessfulSteps(), undisturbed[path.Index()].Metadata().NumSuccessfulSteps());
+            BOOST_CHECK(path.EndpointInInternalCoordinates() == undisturbed[path.Index()].EndpointInInternalCoordinates());
         }
-        BOOST_CHECK(md[3].pre_endgame.success_code == SuccessCode::NumericalError);
-        BOOST_CHECK(md[3].endgame.success_code == SuccessCode::NeverStarted);
-        BOOST_CHECK_EQUAL(md[3].error_message, "too big");
-        BOOST_CHECK_EQUAL(md[3].LatestPathPoint().size(), 3);    // it says where it got to
-        BOOST_CHECK_EQUAL(result.SolutionsInternalCoords()[3].size(), 0);
+        auto const& failed = paths[3].Metadata();
+        BOOST_CHECK(failed.pre_endgame.success_code == SuccessCode::NumericalError);
+        BOOST_CHECK(failed.endgame.success_code == SuccessCode::NeverStarted);
+        BOOST_CHECK_EQUAL(failed.error_message, "too big");
+        BOOST_CHECK_EQUAL(failed.LatestPathPoint().size(), 3);    // it says where it got to
+        BOOST_CHECK_EQUAL(paths[3].EndpointInInternalCoordinates().size(), 0);
 
         auto const report = result.Report();
         BOOST_CHECK_EQUAL(report.num_failed, 1u);
@@ -867,14 +882,14 @@ BOOST_AUTO_TEST_CASE(any_other_error_reaches_the_caller_and_finished_paths_are_k
         auto const& partial = zd.PartialResult();
         BOOST_CHECK(partial.WasStoppedEarly());
 
-        auto const& md = partial.PathMetadata();
+        auto const paths = partial.Paths();
         for (std::size_t i = 0; i < 3; ++i)
         {
-            BOOST_CHECK(md[i].endgame.success_code == SuccessCode::Success);
-            BOOST_CHECK(md[i].solution.is_finite);       // classified, so the solution accessors give it
+            BOOST_CHECK(paths[i].Metadata().endgame.success_code == SuccessCode::Success);
+            BOOST_CHECK(paths[i].Metadata().solution.is_finite);       // classified, so the solution accessors give it
         }
-        BOOST_CHECK(md[3].pre_endgame.success_code == SuccessCode::ExternallyTerminated);
-        BOOST_CHECK_GE(partial.FiniteSolutions().size(), 3u);
+        BOOST_CHECK(paths[3].Metadata().pre_endgame.success_code == SuccessCode::ExternallyTerminated);
+        BOOST_CHECK_GE(NumPathsThatEndedAtASolution(partial), 3u);
 
         // the solver works again, observers and all
         zd.StopObservingPaths("trouble");
@@ -883,7 +898,7 @@ BOOST_AUTO_TEST_CASE(any_other_error_reaches_the_caller_and_finished_paths_are_k
         BOOST_CHECK(!zd.HasPartialResult());
         BOOST_REQUIRE(again);
         BOOST_CHECK(!again->WasStoppedEarly());
-        BOOST_CHECK_EQUAL(again->FiniteSolutions().size(), 9u);
+        BOOST_CHECK_EQUAL(NumPathsThatEndedAtASolution(*again), 9u);
     }
 }
 

@@ -199,19 +199,19 @@ Seen SolveAndSee(unsigned num_threads)
     auto const result = zd.Solve();
 
     Seen seen;
-    auto const& md = result.PathMetadata();
-    for (std::size_t i = 0; i < md.size(); ++i)
+    std::size_t i = 0;
+    for (auto const& path : result.Paths())
     {
-        auto const path = result.Path(i);
         BOOST_CHECK_EQUAL(path.Index(), i);
         BOOST_CHECK_GE(path.NumAttempts(), 1u);
         seen.steps.push_back(path.Get(steps).record);
         seen.highest_precision.push_back(path.Get(steps).highest_precision);
-        seen.max_precision_used.push_back(md[i].MaxPrecisionUsed());
+        seen.max_precision_used.push_back(path.Metadata().MaxPrecisionUsed());
         seen.endgame_runs.push_back(path.Get(runs).runs);
         seen.endgame_events.push_back(path.Get(runs).events);
         seen.order.push_back(path.Get(both).order);
-        seen.pre_endgame_code.push_back(md[i].pre_endgame.success_code);
+        seen.pre_endgame_code.push_back(path.Metadata().pre_endgame.success_code);
+        ++i;
     }
     return seen;
 }
@@ -302,16 +302,16 @@ BOOST_AUTO_TEST_CASE(a_second_solve_stores_the_same_again)
         auto const first_result = zd.Solve();
         std::vector<std::vector<std::string>> first;
         for (std::size_t i = 0; i < 24; ++i)
-            first.push_back(first_result.Path(i).Get(steps).record);
+            first.push_back(first_result.Paths()[i].Get(steps).record);
 
         auto const second_result = zd.Solve();
         for (std::size_t i = 0; i < 24; ++i)
             BOOST_TEST_CONTEXT(num_threads << " threads, path " << i)
             {
-                BOOST_CHECK_EQUAL(second_result.Path(i).NumAttempts(), 1u);
-                BOOST_CHECK(second_result.Path(i).Get(steps).record == first[i]);
+                BOOST_CHECK_EQUAL(second_result.Paths()[i].NumAttempts(), 1u);
+                BOOST_CHECK(second_result.Paths()[i].Get(steps).record == first[i]);
                 // the first result is as it was when it was returned
-                BOOST_CHECK(first_result.Path(i).Get(steps).record == first[i]);
+                BOOST_CHECK(first_result.Paths()[i].Get(steps).record == first[i]);
             }
     }
 }
@@ -346,36 +346,36 @@ BOOST_AUTO_TEST_CASE(selection_and_storing_are_the_solvers_and_a_missing_observe
 
         auto const result = zd.Solve();
 
-        BOOST_CHECK(!result.Path(3).Get(some).record.empty());
-        BOOST_CHECK(!result.Path(17).Get(some).record.empty());
-        BOOST_CHECK(result.Path(3).Get("some") != nullptr);     // by name, whatever its type
-        BOOST_CHECK_EXCEPTION(result.Path(5).Get(some), InvalidOperation,
+        BOOST_CHECK(!result.Paths()[3].Get(some).record.empty());
+        BOOST_CHECK(!result.Paths()[17].Get(some).record.empty());
+        BOOST_CHECK(result.Paths()[3].Get("some") != nullptr);     // by name, whatever its type
+        BOOST_CHECK_EXCEPTION(result.Paths()[5].Get(some), InvalidOperation,
             [](InvalidOperation const& e){ return std::string(e.what()).find("path 5 was not selected for observer 'some'") != std::string::npos; });
 
         BOOST_CHECK_GT(heard->load(), 24u);
-        BOOST_CHECK_EXCEPTION(result.Path(3).Get(unstored), InvalidOperation,
+        BOOST_CHECK_EXCEPTION(result.Paths()[3].Get(unstored), InvalidOperation,
             [](InvalidOperation const& e){ return std::string(e.what()).find("store = false") != std::string::npos; });
 
-        BOOST_CHECK_THROW(result.Path(24), InvalidArgument);
-        BOOST_CHECK_THROW(result.Path(3).Get("nobody"), InvalidArgument);
+        BOOST_CHECK_THROW(result.Paths()[24], InvalidArgument);
+        BOOST_CHECK_THROW(result.Paths()[3].Get("nobody"), InvalidArgument);
 
         // asked for after the solve: that result does not have it, and says so
         auto late = zd.ObservePaths<Steps>("late");
-        BOOST_CHECK_EXCEPTION(result.Path(3).Get(late), InvalidArgument,
+        BOOST_CHECK_EXCEPTION(result.Paths()[3].Get(late), InvalidArgument,
             [](InvalidArgument const& e){ return std::string(e.what()).find("was not asked for on each path in this solve") != std::string::npos; });
 
         // a path the solve was told not to track was not watched
         zd.SetPathsToTrack({3});
         auto const later_result = zd.Solve();
-        BOOST_CHECK(!later_result.Path(3).Get(late).record.empty());
-        BOOST_CHECK_EXCEPTION(later_result.Path(17).Get(late), InvalidOperation,
+        BOOST_CHECK(!later_result.Paths()[3].Get(late).record.empty());
+        BOOST_CHECK_EXCEPTION(later_result.Paths()[17].Get(late), InvalidOperation,
             [](InvalidOperation const& e){ return std::string(e.what()).find("path 17 was not tracked") != std::string::npos; });
 
         // a request that is stopped is not in the next result; a result keeps the requests it was made with
         zd.StopObservingPaths("late");
-        BOOST_CHECK(!later_result.Path(3).Get(late).record.empty());
+        BOOST_CHECK(!later_result.Paths()[3].Get(late).record.empty());
         auto const last_result = zd.Solve();
-        BOOST_CHECK_THROW(last_result.Path(3).Get(late), InvalidArgument);
+        BOOST_CHECK_THROW(last_result.Paths()[3].Get(late), InvalidArgument);
         BOOST_CHECK_EQUAL(zd.PathObserverRequests().size(), 2u);
     }
 }
@@ -416,8 +416,8 @@ BOOST_AUTO_TEST_CASE(on_path_complete_gets_each_path_and_then_the_observer_is_re
         for (std::size_t i = 0; i < 24; ++i)
             BOOST_TEST_CONTEXT(num_threads << " threads, path " << i)
             {
-                BOOST_CHECK_EQUAL(num_steps_by_path.at(i), result.Path(i).Get(kept).record.size());
-                BOOST_CHECK_EXCEPTION(result.Path(i).Get(steps), InvalidOperation,
+                BOOST_CHECK_EQUAL(num_steps_by_path.at(i), result.Paths()[i].Get(kept).record.size());
+                BOOST_CHECK_EXCEPTION(result.Paths()[i].Get(steps), InvalidOperation,
                     [](InvalidOperation const& e){ return std::string(e.what()).find("released") != std::string::npos; });
             }
         for (auto const& observer : given)
@@ -459,7 +459,7 @@ BOOST_AUTO_TEST_CASE(an_error_in_on_path_complete_ends_the_solve)
         BOOST_CHECK(!zd.HasPartialResult());
         BOOST_CHECK(!result.WasStoppedEarly());
         for (std::size_t i = 0; i < 24; ++i)
-            BOOST_CHECK(!result.Path(i).Get(again).record.empty());
+            BOOST_CHECK(!result.Paths()[i].Get(again).record.empty());
     }
 }
 

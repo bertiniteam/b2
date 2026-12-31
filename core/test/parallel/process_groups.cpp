@@ -105,6 +105,18 @@ struct PathByPath
     std::vector<bertini::algorithm::ZeroDimMetaData<bertini::complex_mp>> metadata;
 };
 
+// Copy each path's endpoint in internal coordinates and its metadata out of a result.
+PathByPath ReadPathByPath(Solver::ResultT const& result_zd)
+{
+    PathByPath read;
+    for (auto const& path : result_zd.Paths())
+    {
+        read.endpoints.push_back(path.EndpointInInternalCoordinates());
+        read.metadata.push_back(path.Metadata());
+    }
+    return read;
+}
+
 // The solve of \p make_system with \p seed: on \p group if given, else on this process alone.
 template<typename MakeSystem>
 PathByPath Solve(MakeSystem make_system, unsigned long seed, bertini::parallel::ProcessGroup* group,
@@ -117,7 +129,7 @@ PathByPath Solve(MakeSystem make_system, unsigned long seed, bertini::parallel::
     if (!records.empty() && (!group || group->IsManager()))
         zd.RecordTo(bertini::records::OutputDirectory::Shared(records));
     auto const result = group ? zd.RunParallel(*group) : zd.Solve();   // a worker's is empty
-    return PathByPath{ result.SolutionsInternalCoords(), result.PathMetadata() };
+    return ReadPathByPath(result);
 }
 
 // Only BOOST_CHECK here, never REQUIRE: this runs on a group's manager alone, and a REQUIRE would
@@ -281,8 +293,7 @@ BOOST_AUTO_TEST_CASE(a_parameter_homotopy_solve_on_the_world_matches_its_serial_
 
     if (world.IsManager())
     {
-        CheckBitIdentical(PathByPath{ serial.SolutionsInternalCoords(), serial.PathMetadata() },
-                          PathByPath{ parallel.SolutionsInternalCoords(), parallel.PathMetadata() });
+        CheckBitIdentical(ReadPathByPath(serial), ReadPathByPath(parallel));
         BOOST_CHECK(serial.GammaUsed().StatedValue().AtPrecision(40) == parallel.GammaUsed().StatedValue().AtPrecision(40));
     }
 }
