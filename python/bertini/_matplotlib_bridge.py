@@ -29,12 +29,10 @@ registry, so that is what this module fills in.  A converter is consulted only f
 on its way to an axis, which is the one place where dropping digits is right: a screen
 resolves about three.  The values themselves are never touched.
 
-The complex converter *refuses* instead of converting, and that is the point of it.
-numpy's ``.real`` / ``.imag`` on an array of a user complex dtype return the array
-itself and an array of zeros -- see :mod:`bertini._numpy_guard` -- so
-``scatter(pts.real, pts.imag)`` draws every point on the x axis, with no error and no
-warning.  Because ``.real`` of a ``complex_mp`` array is still ``complex_mp``, refusing
-complex data at the axis catches exactly that mistake and says what to write instead.
+The complex converter *refuses* instead of converting: drawing a complex value would show its
+real part and call it the data.  Take the parts first -- ``scatter(pts.real, pts.imag)``; a
+``complex_mp`` array's ``.real`` and ``.imag`` are arrays of ``real_mp`` (#307, ADR-0122), which
+the real converter draws.
 
 Registration happens when :func:`install` runs, whether matplotlib is imported before
 bertini or long after it: if matplotlib is already loaded the converters go in
@@ -52,10 +50,7 @@ _CPLX_MP = _np.dtype(_complex_mp)
 
 _COMPLEX_MSG = (
     "a multiprecision complex value cannot be an axis coordinate.  Drawing it would show "
-    "its real parts and call them the data -- and numpy's .imag on a multiprecision "
-    "complex array is zeros rather than the imaginary parts, so the usual "
-    "scatter(z.real, z.imag) would put every point on the x axis.  Plot the parts "
-    "explicitly instead: scatter(bertini.real(z), bertini.imag(z))."
+    "its real parts and call them the data.  Plot the parts: scatter(z.real, z.imag)."
 )
 
 

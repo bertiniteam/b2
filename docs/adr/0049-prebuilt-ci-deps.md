@@ -1,6 +1,6 @@
 # ADR-0049: Prebuilt CI dependencies — image (Linux), tarballs (macOS), conda (Windows)
 
-**Status:** Accepted
+**Status:** Accepted; amended by ADR-0121 (no from-source fallback in a run; each bundle built once, as a `ci-deps` release asset, Linux included)
 **Date:** 2026-07-07
 
 ## Context

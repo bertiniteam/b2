@@ -4,9 +4,9 @@ name = "bertini2"
 # It is declared dynamic here and read by scikit-build-core (see
 # [tool.scikit-build.metadata.version] below) and by CMake (see CMakeLists.txt).
 dynamic = ["version"]
-requires-python = ">= 3.10"
+requires-python = ">= 3.12"
 readme = "README.md"
-dependencies = ["numpy", "tqdm"]
+dependencies = ["numpy>=2.5", "tqdm"]
 authors = [
     {name="Bertini Team"}
 ]
@@ -33,7 +33,7 @@ Repository = "https://github.com/bertiniteam/b2"
 [build-system]
 requires = [
     # >= 1.2: the version comes through the standard [[tool.dynamic-metadata]] table (ADR-0101)
-    "scikit-build-core>=1.2","numpy"
+    "scikit-build-core>=1.2","numpy>=2.5"
 ]
 build-backend = "scikit_build_core.build"
 

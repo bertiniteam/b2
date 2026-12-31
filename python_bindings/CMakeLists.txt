@@ -89,6 +89,14 @@ find_package(eigenpy 3.3 REQUIRED CONFIG)
 # so that we can `python_add_library`
 find_package(Python REQUIRED COMPONENTS Interpreter Development.Module NumPy)
 
+# numpy 2.5 is the floor: it is the first numpy whose ndarray .real and .imag a dtype of ours can
+# define (#307, ADR-0122).  The bindings compile against its C API (NPY_TARGET_VERSION below), and
+# importing them under an older numpy fails with numpy's own message naming the version needed.
+if(Python_NumPy_VERSION VERSION_LESS "2.5")
+    message(FATAL_ERROR "The Python bindings need numpy 2.5 or later to build against; found "
+                        "numpy ${Python_NumPy_VERSION} for ${Python_EXECUTABLE}.")
+endif()
+
 find_package(Eigen3 REQUIRED NO_MODULE)
 
 
@@ -225,6 +233,9 @@ target_include_directories(_pybertini
 )
 
 target_sources(_pybertini PRIVATE ${PYBERTINI_SOURCES} ${PYBERTINI_HEADERS})
+# the numpy C API of numpy 2.5, whose PyUFunc_AddLoopsFromSpecs gives our complex dtypes .real
+# and .imag (#307, ADR-0122)
+target_compile_definitions(_pybertini PRIVATE NPY_TARGET_VERSION=NPY_2_5_API_VERSION)
 
 if(NOT PROJECT_IS_TOP_LEVEL)
     target_link_libraries(_pybertini PUBLIC bertini2)

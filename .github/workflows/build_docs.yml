@@ -37,7 +37,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/build_and_test.yml
     with:
-      # Docs only need the ubuntu-26.04 / python-3.11 wheel; skip the full
+      # Docs only need the ubuntu-26.04 / python-3.12 wheel; skip the full
       # OS/Python matrix and the wheel/C++ test jobs.
       minimal: true
       ref: ${{ inputs.ref }}
@@ -125,7 +125,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
-          python-version: '3.11'
+          python-version: '3.12'
 
       - name: Compute build metadata
         id: meta
@@ -155,7 +155,7 @@ jobs:
       - name: Download built wheel
         uses: actions/download-artifact@v7
         with:
-          name: wheels-ubuntu-26.04-3.11
+          name: wheels-ubuntu-26.04-3.12
           path: dist/
 
       - name: Install bertini from built wheel

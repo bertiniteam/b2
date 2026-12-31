@@ -41,7 +41,7 @@ on:
   workflow_call:
     inputs:
       minimal:
-        description: 'Build only the ubuntu-26.04 / python-3.11 wheel; skip C++ tests, Windows, macOS, and wheel tests.'
+        description: 'Build only the ubuntu-26.04 / python-3.12 wheel; skip C++ tests, Windows, macOS, and wheel tests.'
         required: false
         type: boolean
         default: false
@@ -57,7 +57,7 @@ on:
         default: false
   # Once a week, the whole matrix on develop (#629), whatever the per-job records would skip: a push
   # whose tree a PR run tested builds only the other Pythons' wheels, so develop alone would never
-  # save the macOS 3.14 wheel's or the macOS C++ tests' caches, and caches expire after 7 days
+  # save the newest Python's macOS wheel's or the macOS C++ tests' caches, and caches expire after 7 days
   # unused.  Weekly, not nightly: a full run asks for three macOS runners.  A schedule runs on the
   # default branch (develop) and is not a push, so set_matrix gives it the full tier, never a skip.
   schedule:
@@ -70,7 +70,7 @@ on:
         type: boolean
         default: false
       minimal:
-        description: 'Build only the ubuntu-26.04 / python-3.11 wheel; skip C++ tests, Windows, macOS, and wheel tests.'
+        description: 'Build only the ubuntu-26.04 / python-3.12 wheel; skip C++ tests, Windows, macOS, and wheel tests.'
         required: false
         type: boolean
         default: false
@@ -89,9 +89,11 @@ concurrency:
   group: build-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Boost/Eigen/eigenpy versions are single-sourced in .github/ci-deps-versions.env and surfaced by
-# the `set_versions` job; the two jobs that build them from source consume it as job-level env.
-# That same file is in build-ci-image.yml's path filter, so a version bump rebuilds the Linux image.
+# Boost/Eigen/eigenpy versions and the Python list are single-sourced in .github/ci-deps-versions.env
+# and surfaced by the `set_versions` and `set_matrix` jobs.  That same file is in the path filters of
+# build-ci-image.yml and build-macos-deps.yml, so a bump there builds the missing prebuilt bundles.
+# No job here compiles a dependency (ADR-0121): the wheels take them from the prebuilt image and
+# bundles, Windows and the Python MPI job from conda-forge, the Linux C++ tests from Ubuntu.
 
 jobs:
   # Cheap, Doxygen-only gate (no compilation).  Every job that actually builds
@@ -110,6 +112,7 @@ jobs:
       eigen: ${{ steps.v.outputs.eigen }}
       eigenpy: ${{ steps.v.outputs.eigenpy }}
       flint: ${{ steps.v.outputs.flint }}
+      newest_python: ${{ steps.v.outputs.newest_python }}
       bertini2: ${{ steps.v.outputs.bertini2 }}
     steps:
       - uses: actions/checkout@v5
@@ -132,6 +135,7 @@ jobs:
             echo "eigen=$EIGEN_VERSION"
             echo "eigenpy=$EIGENPY_VERSION"
             echo "flint=$FLINT_VERSION"
+            echo "newest_python=${PYTHON_VERSIONS##* }"
             echo "bertini2=$BERTINI2_VERSION"
           } >> "$GITHUB_OUTPUT"
 
@@ -177,26 +181,34 @@ jobs:
           # require macOS 15.
           #
           # Two tiers (ADR-0081).  A push to develop, main or an integration branch, a tag, or a
-          # manual run with full_matrix builds every wheel: each OS at every Python.  A pull
-          # request runs the C++ tests on every OS but builds ONE wheel per OS, the Python
-          # versions spread so a PR still covers the oldest and the newest: x86_64 Linux at 3.11
-          # (the wheel docs_gate installs), aarch64 Linux at 3.10, macOS at 3.14, Windows at
-          # 3.12.  A version-specific break surfaces in the merge's run instead of the PR's.
+          # manual run with full_matrix builds every wheel: each OS at every Python
+          # (PYTHON_VERSIONS in .github/ci-deps-versions.env).  A pull request runs the C++ tests on
+          # every OS but builds ONE wheel per OS, the Python versions spread so a PR still covers
+          # every Python: x86_64 Linux at 3.12 (the oldest, and the wheel docs_gate installs),
+          # aarch64 Linux at 3.13, Windows at 3.14, macOS at 3.15 (the newest).  A
+          # version-specific break surfaces in the merge's run instead of the PR's.
           #
           # macOS runners are the scarce ones: GitHub often fails to acquire one at all ("not
           # acquired by Runner of type hosted even after multiple attempts"), so every macOS job
           # asked for is a chance for the run to be cancelled.  ADR-0097: the macOS C++ tests run
-          # in the 3.14 wheel job, after the wheel, and the other macOS wheels are built two
-          # Pythons to a job.  A PR asks for one macOS runner, a full run for three.
+          # in the newest Python's wheel job, after the wheel, and the other macOS wheels are built
+          # two Pythons to a job.  A PR asks for one macOS runner, a full run for three.
           #
           # A push whose tree has already been tested (ADR-0097): every job that passes records
           # its pass on its tree, and a push to develop, main or an integration branch builds only
           # the jobs no run has recorded (see "A tree is tested job by job" below).  A merge of a
           # PR whose base had not moved since its run has exactly the tree the PR's run tested.
           FULL_OS='["ubuntu-26.04","ubuntu-26.04-arm","macos-15"]'
-          ALL_PY='["3.10","3.11","3.12","3.13","3.14"]'
-          PR_WHEEL_PY='{"ubuntu-26.04":"3.11","ubuntu-26.04-arm":"3.10","macos-15":"3.14"}'
-          PR_WINDOWS_PY='3.12'
+          ALL_PY=$(set -a; . .github/ci-deps-versions.env; set +a; jq -cn --arg v "$PYTHON_VERSIONS" '$v | split(" ") | map(select(. != ""))')
+          NEWEST_PY=$(jq -r '.[-1]' <<<"$ALL_PY")
+          PR_WHEEL_PY=$(jq -cn --arg new "$NEWEST_PY" '{"ubuntu-26.04":"3.12","ubuntu-26.04-arm":"3.13","macos-15":$new}')
+          PR_WINDOWS_PY='3.14'
+          # A pick the list no longer holds would build a wheel no full run builds: fail instead.
+          for p in $(jq -r '.[]' <<<"$PR_WHEEL_PY") "$PR_WINDOWS_PY"; do
+            jq -e --arg p "$p" 'index($p) != null' <<<"$ALL_PY" >/dev/null \
+              || { echo "::error::the pull-request wheel Python $p is not in PYTHON_VERSIONS ($ALL_PY)"; exit 1; }
+          done
+          echo "Pythons: $ALL_PY; pull-request picks: $PR_WHEEL_PY, Windows $PR_WINDOWS_PY"
           TREE=$(git rev-parse 'HEAD^{tree}')
 
           if [[ "${{ inputs.minimal }}" == "true" ]]; then
@@ -251,12 +263,15 @@ jobs:
           # Each wheel entry: os, python-version (the Pythons it builds, space-separated), label
           # (the same joined by '-', for artifact names and its record), cpp (this job also runs the
           # macOS C++ tests), save_cache (this job saves the platform's compiler cache, set below).
-          # Linux builds one Python per job; macOS batches as described above.
+          # Linux builds one Python per job; macOS batches as described above: the newest Python
+          # alone, with the C++ tests, and the others two to a job, oldest first.
           WHEELS=$(jq -cn --argjson os "$OS" --argjson py "$ALL_PY" --argjson pick "$PR_WHEEL_PY" --arg tier "$TIER" '
             def entry($o; $pys; $cpp): {os: $o, "python-version": ($pys | join(" ")), label: ($pys | join("-")), cpp: $cpp, save_cache: false};
             [ $os[] as $o
               | if $o == "macos-15" then
-                  ( if $tier == "full" then entry($o; ["3.14"]; true), entry($o; ["3.10","3.11"]; false), entry($o; ["3.12","3.13"]; false)
+                  ( if $tier == "full" then
+                      entry($o; [$py[-1]]; true),
+                      ($py[:-1] | [range(0; length; 2) as $i | .[$i:$i+2]] | .[] | entry($o; .; false))
                     else entry($o; [$pick[$o]]; true) end )
                 else
                   ( if $tier == "full" then $py[] else $pick[$o] end ) as $p
@@ -275,9 +290,9 @@ jobs:
           fi
           PYMPI=false
           if [[ "${{ inputs.minimal }}" != "true" ]] && jq -e 'index("ubuntu-26.04") != null' <<<"$OS" >/dev/null; then PYMPI=true; fi
-          # docs_gate installs the x86_64 Linux 3.11 wheel of this run.
+          # docs_gate installs the x86_64 Linux 3.12 wheel of this run.
           DOCS=false
-          if [[ "${{ inputs.minimal }}" != "true" ]] && jq -e 'any(.[]; .os == "ubuntu-26.04" and ."python-version" == "3.11")' <<<"$WHEELS" >/dev/null; then
+          if [[ "${{ inputs.minimal }}" != "true" ]] && jq -e 'any(.[]; .os == "ubuntu-26.04" and ."python-version" == "3.12")' <<<"$WHEELS" >/dev/null; then
             DOCS=true
           fi
 
@@ -315,8 +330,8 @@ jobs:
               o=$(jq -r .os <<<"$w"); l=$(jq -r .label <<<"$w"); c=$(jq -r .cpp <<<"$w")
               need_wheel=true; passed "wheel-$o-$l" && need_wheel=false
               need_cpp=false;  if [[ "$c" == "true" ]] && ! passed "cpp-$o"; then need_cpp=true; fi
-              # the docs need this run's x86_64 3.11 wheel
-              if [[ "$DOCS" == "true" && "$o" == "ubuntu-26.04" && "$l" == "3.11" ]]; then need_wheel=true; fi
+              # the docs need this run's x86_64 3.12 wheel
+              if [[ "$DOCS" == "true" && "$o" == "ubuntu-26.04" && "$l" == "3.12" ]]; then need_wheel=true; fi
               if [[ "$need_wheel" == "true" || "$need_cpp" == "true" ]]; then
                 KEEP_WHEELS=$(jq -c --argjson w "$w" --argjson cpp "$need_cpp" '. + [$w | .cpp = $cpp]' <<<"$KEEP_WHEELS")
               fi
@@ -358,7 +373,7 @@ jobs:
             echo "docs=$DOCS"
           } >> "$GITHUB_OUTPUT"
 
-  # Linux only.  The macOS C++ tests run inside the macOS 3.14 wheel job (ADR-0097), so a run
+  # Linux only.  The macOS C++ tests run inside the newest Python's macOS wheel job (ADR-0097), so a run
   # asks for one macOS runner fewer; see the steps after its cibuildwheel step.
   test_cpp_unix:
     name: C++ tests on ${{ matrix.os }}
@@ -382,10 +397,23 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # Boost from Ubuntu, not compiled here (ADR-0121): Ubuntu 26.04's is 1.90, the version the
+      # wheels pin, and the step below fails if the two ever part.  Eigen is Ubuntu's too, 3.4.0,
+      # while the wheels use 5: this job keeps the oldest Eigen b2 accepts (3.4) built and tested.
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y wget libgmp-dev libmpfr-dev libmpc-dev libflint-dev libeigen3-dev libtool openmpi-bin libopenmpi-dev ccache
+          sudo apt-get install -y wget libgmp-dev libmpfr-dev libmpc-dev libflint-dev libeigen3-dev libtool openmpi-bin libopenmpi-dev ccache \
+            libboost-dev libboost-serialization-dev libboost-test-dev libboost-filesystem-dev libboost-graph-dev \
+            libboost-chrono-dev libboost-regex-dev libboost-timer-dev libboost-log-dev libboost-thread-dev
+      - name: Ubuntu's Boost is the pinned one
+        run: |
+          have=$(sed -n 's/^#define BOOST_LIB_VERSION "\(.*\)"/\1/p' /usr/include/boost/version.hpp | tr _ .)
+          echo "Ubuntu's Boost: $have; pinned: $BOOST_VERSION"
+          [[ "$BOOST_VERSION" == "$have" || "$BOOST_VERSION" == "$have.0" ]] || {
+            echo "::error::Ubuntu's Boost is $have, but .github/ci-deps-versions.env pins $BOOST_VERSION.  Move the pin (and the prebuilt bundles with it), or the runner."
+            exit 1
+          }
 
       # compiler cache: makes recompiles of unchanged C++ near-free.  the key is
       # deliberately loose (always save fresh, restore newest) -- ccache does its
@@ -398,38 +426,11 @@ jobs:
           restore-keys: |
             ccache-cpp-${{ matrix.os }}-
 
-      # The Boost this job builds (3+ minutes a run, #629), kept per Boost version, runner and
-      # compiler, so it is built again only when one of those changes.  Still the pinned Boost, not
-      # Ubuntu's own, which may differ from the wheels'.
-      - name: Compiler version, for the Boost cache key
-        id: compiler
-        run: echo "id=$(gcc -dumpfullversion)-$(lsb_release -rs)" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Boost base
-        id: boost_cache
-        uses: actions/cache@v5
-        with:
-          path: /tmp/boost-base
-          key: boost-base-${{ env.BOOST_VERSION }}-${{ matrix.os }}-gcc${{ steps.compiler.outputs.id }}
-
-      - name: Build Boost base
-        if: steps.boost_cache.outputs.cache-hit != 'true'
-        run: |
-          cd /tmp
-          bu="boost_$(echo "$BOOST_VERSION" | tr . _)"
-          curl -fsSL -o "$bu.tar.bz2" "https://archives.boost.io/release/${BOOST_VERSION}/source/$bu.tar.bz2"
-          tar xjf "$bu.tar.bz2"
-          cd "$bu"
-          ./bootstrap.sh --prefix=/tmp/boost-base \
-            --with-libraries=serialization,filesystem,graph,chrono,regex,timer,log,thread,test
-          ./b2 install -j$(nproc)
-
       - name: Configure
         env:
           CCACHE_DIR: ${{ github.workspace }}/.ccache
         run: |
           cmake -B build \
-            -DCMAKE_PREFIX_PATH=/tmp/boost-base \
             -DBUILD_PYTHON_BINDINGS=OFF \
             -DENABLE_UNIT_TESTING=ON \
             -DBERTINI2_TEST_UNITY_BUILD=ON \
@@ -456,8 +457,6 @@ jobs:
       # ctest under both thread settings, then the CLI's MPI and thread identity test.  The same
       # script runs the macOS C++ tests in the macOS wheel job.
       - name: Test (threaded, serial, MPI identity)
-        env:
-          LD_LIBRARY_PATH: /tmp/boost-base/lib:/tmp/boost-base/lib64
         run: tools/ci_cpp_tests.sh build
 
       # This job passed on this tree: a later push of the same tree need not run it again (#629).
@@ -503,12 +502,14 @@ jobs:
         with:
           environment-name: b2-mpi
           cache-environment: true
-          # Unquoted: micromamba receives each word as written, quotes included.
+          # Unquoted: micromamba receives each word as written, quotes included.  The newest Python
+          # the wheels are built for, and the versions the wheels pin (.github/ci-deps-versions.env).
           create-args: >-
-            python=3.13 numpy scipy tqdm pytest>=9 pytest-timeout
+            python=${{ needs.set_versions.outputs.newest_python }} numpy scipy tqdm pytest>=9 pytest-timeout
             cmake ninja ccache gxx_linux-64 pkg-config
-            gmp mpfr mpc libflint eigen eigenpy
-            libboost-devel libboost-python-devel
+            gmp mpfr mpc libflint=${{ needs.set_versions.outputs.flint }}
+            eigen=${{ needs.set_versions.outputs.eigen }} eigenpy=${{ needs.set_versions.outputs.eigenpy }}
+            libboost-devel=${{ needs.set_versions.outputs.boost }} libboost-python-devel=${{ needs.set_versions.outputs.boost }}
             openmpi mpi4py
             scikit-build-core>=1.2
 
@@ -595,11 +596,12 @@ jobs:
       # ~325 MB environment from conda-forge takes about as long as restoring a cache of it.
       # Python is pinned here because nothing else would pin it: the wheel jobs name theirs in the
       # matrix, and this job, left to the solver, took a Python newer than any wheel b2 ships for.
+      # The newest the wheels are built for (PYTHON_VERSIONS in .github/ci-deps-versions.env).
       - uses: conda-incubator/setup-miniconda@v4
         with:
           activate-environment: b2-windows
           environment-file: environment-win.yml
-          python-version: '3.14'
+          python-version: ${{ needs.set_versions.outputs.newest_python }}
           auto-activate: false
           channel-priority: strict
 
@@ -815,7 +817,7 @@ jobs:
       fail-fast: false
       matrix:
         # Entries from set_matrix: every Python on a full run, one per OS on a PR.  A macOS entry may
-        # build two Pythons in turn (python-version "3.10 3.11"; `label` names its artifact), and the
+        # build two Pythons in turn (python-version "3.12 3.13"; `label` names its artifact), and the
         # one with `cpp` also runs the macOS C++ tests after its wheel (ADR-0097).
         include: ${{ fromJson(needs.set_matrix.outputs.wheels) }}
 
@@ -842,9 +844,6 @@ jobs:
             ~/.cache/pip
             ~/.cache/cibuildwheel
             ~/Library/Caches/Homebrew
-            /tmp/boost_*.tar.bz2
-            /tmp/eigen-${{ env.EIGEN_VERSION }}.tar.gz
-            /tmp/eigenpy-${{ env.EIGENPY_VERSION }}.tar.gz
           # keyed by architecture too: runner.os is "Linux" on both x86_64 and aarch64 runners
           key: ${{ runner.os }}-${{ runner.arch }}-cibw-${{ matrix.label }}-${{ steps.download_key.outputs.hash }}
           restore-keys: |
@@ -860,7 +859,7 @@ jobs:
       # and its target, so a cross-arch entry can never be used -- it just occupies the 400M
       # budget and evicts the entries that could have been.
       # Restored here and saved right after cibuildwheel, not in actions/cache's post step, which a
-      # failed job skips: the macOS 3.14 job runs the C++ tests after its wheel, and a failed C++ test
+      # failed job skips: the macOS job of the newest Python runs the C++ tests after its wheel, and a failed C++ test
       # must not throw away what the wheel compiled (ADR-0097).
       - name: Restore ccache (bertini2 compile)
         uses: actions/cache/restore@v5
@@ -890,12 +889,13 @@ jobs:
         run: |
           SW_VERS=$(sw_vers -productVersion | cut -d. -f1)
           echo "MACOSX_DEPLOYMENT_TARGET=${SW_VERS}.0" >> $GITHUB_ENV
-      - uses: pypa/cibuildwheel@v3.4.1
+      # v4.2 is the first to build cp315 without the prerelease flag; v4.3.1 has 3.15.0 final.
+      - uses: pypa/cibuildwheel@v4.4.0
         env:
-          # Build cp310 through cp314 for both Linux (manylinux) and macOS (cp39 was
-          # dropped when eigenpy moved to >= 3.13, whose floor is Python 3.10).
-          # Boost.Python and eigenpy are rebuilt per target Python in BEFORE_BUILD
-          # so each wheel bundles a matching libboost_python3X.
+          # This job's Pythons, from set_matrix (PYTHON_VERSIONS in .github/ci-deps-versions.env),
+          # for both Linux (manylinux) and macOS.  Each Python has its own prebuilt Boost.Python and
+          # eigenpy (in the image, or the macOS bundle), so each wheel bundles a matching
+          # libboost_python3X.
           CIBW_BUILD: ${{ env.CIBW_BUILD }}
           CIBW_SKIP: "*-musllinux_* *-manylinux_i686"
           # This build's version (#623) into the Linux container, where tools/b2_version.py runs as
@@ -922,14 +922,12 @@ jobs:
             command -v mpicc &&
             test -f /usr/local/include/flint/flint.h
           # On macOS, Homebrew's boost-python3 / eigenpy bottles track the current
-          # Homebrew default Python (now 3.14), so a cp313 wheel that bundles them
-          # imports a libboost_python314.dylib into a 3.13 interpreter and segfaults.
-          # Install only the Python-version-independent libs from brew here; download
-          # Boost & eigenpy sources to /tmp for the per-Python build in BEFORE_BUILD.
+          # Homebrew default Python, so a wheel for any other Python that bundled them would
+          # import the wrong libboost_python3X.dylib and segfault.  Only the Python-independent
+          # libraries come from brew; Boost, eigenpy and Eigen come from the bundle (BEFORE_BUILD).
+          # Not brew's eigen: the bundle's eigenpy was built against the Eigen in the bundle.
           CIBW_BEFORE_ALL_MACOS: >
-            brew install gmp mpfr libmpc flint eigen@3 ccache &&
-            cd /tmp &&
-            { [ -f eigenpy-${{ env.EIGENPY_VERSION }}.tar.gz ] || curl -fsSL -o eigenpy-${{ env.EIGENPY_VERSION }}.tar.gz https://github.com/stack-of-tasks/eigenpy/releases/download/v${{ env.EIGENPY_VERSION }}/eigenpy-${{ env.EIGENPY_VERSION }}.tar.gz ; }
+            brew install gmp mpfr libmpc flint ccache
 
           # Deps are prebuilt in the image at /opt/deps/<cpXY-cpXY>.  Point the build at the active
           # Python's prefix via a stable /opt/deps/current symlink (CIBW_ENVIRONMENT_LINUX is a
@@ -942,55 +940,30 @@ jobs:
             ln -sfn "$DEPS" /opt/deps/current &&
             echo "using prebuilt Boost+eigenpy at $DEPS"
 
-          # On macOS, build all Boost components (including Boost.Python) into /tmp/deps-py
-          # so delocate sees only one set of dylibs. boost-base is used only for C++ tests.
-          # Prefer the prebuilt Boost+eigenpy bundle from the `ci-deps` release (built once by
-          # build-macos-deps.yml); fall back to building from source if it is missing (e.g. a
-          # version bump before the bundle is refreshed).  The bundle was tarred from /tmp with
+          # On macOS, Boost (all of it, Boost.Python included), eigenpy and Eigen's headers come from
+          # the prebuilt bundle of the `ci-deps` release (built once by build-macos-deps.yml), never
+          # compiled here (ADR-0121).  The bundle was tarred from /tmp with
           # hardcode-dll-paths=/tmp/deps-py/lib, so extracting it back to /tmp/deps-py keeps the
-          # dylib paths valid for delocate.  The asset name encodes the toolchain, so a version
-          # bump simply 404s and rebuilds -- never a silent ABI mismatch.
+          # dylib paths valid for delocate, which then sees only one set of dylibs.  The asset name
+          # encodes the toolchain, so a version bump or a new Python whose bundle has not been built
+          # fails here, saying which workflow builds it -- never a silent ABI mismatch.
           CIBW_BEFORE_BUILD_MACOS: |
             set -e
             pip install scikit-build-core numpy scipy
             PY_VER=$(python -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')")
             PY_TAG="cp$(echo "$PY_VER" | tr -d .)"
-            # the bundle is per-architecture: another architecture must not unpack the arm64 one,
-            # which would 'succeed' and then fail to link.  arm64 is the only macOS target since
-            # Intel was retired (2026-12-21); the Intel wheels never had a bundle and compiled
-            # Boost and eigenpy from source on every run.  The from-source path below remains
-            # for a version bump that has not had its bundle built yet.
-            case "$(uname -m)" in
-              arm64)  ASSET="deps-macos15-arm64-${PY_TAG}-boost${{ env.BOOST_VERSION }}-eigenpy${{ env.EIGENPY_VERSION }}.tar.gz" ;;
-              *)      ASSET="deps-macos15-$(uname -m)-${PY_TAG}-boost${{ env.BOOST_VERSION }}-eigenpy${{ env.EIGENPY_VERSION }}.tar.gz" ;;
-            esac
+            # the bundle is per-architecture, and arm64 is the only macOS target since Intel was
+            # retired (2026-12-21).
+            ASSET="deps-macos15-$(uname -m)-${PY_TAG}-boost${{ env.BOOST_VERSION }}-eigen${{ env.EIGEN_VERSION }}-eigenpy${{ env.EIGENPY_VERSION }}.tar.gz"
             URL="https://github.com/${{ github.repository }}/releases/download/ci-deps/${ASSET}"
             rm -rf /tmp/deps-py
-            if curl -fsSL -o /tmp/deps.tgz "$URL"; then
-              echo "== using prebuilt macOS deps: $ASSET =="
-              tar xzf /tmp/deps.tgz -C /tmp
-            else
-              echo "== prebuilt $ASSET not found; building Boost+eigenpy from source =="
-              PY_INC=$(python -c "import sysconfig; print(sysconfig.get_path('include'))")
-              PY_LIB=$(python -c "import sysconfig; print(sysconfig.get_config_var('LIBDIR') or '')")
-              mkdir -p /tmp/deps-py
-              cd /tmp
-              BU="boost_$(echo ${{ env.BOOST_VERSION }} | tr . _)"
-              [ -f "$BU.tar.bz2" ] || curl -fsSL -o "$BU.tar.bz2" "https://archives.boost.io/release/${{ env.BOOST_VERSION }}/source/$BU.tar.bz2"
-              rm -rf "$BU"; tar xjf "$BU.tar.bz2"
-              cd "$BU"
-              ./bootstrap.sh --with-python=$(which python) --prefix=/tmp/deps-py
-              printf 'using python : %s : %s : %s : %s ;\n' "$PY_VER" "$(which python)" "$PY_INC" "$PY_LIB" > user-config.jam
-              ./b2 install -j$(sysctl -n hw.ncpu) --user-config=user-config.jam python=$PY_VER --without-mpi hardcode-dll-paths=true dll-path=/tmp/deps-py/lib
-              cd /tmp
-              rm -rf eigenpy-${{ env.EIGENPY_VERSION }}; tar zxf eigenpy-${{ env.EIGENPY_VERSION }}.tar.gz
-              cd eigenpy-${{ env.EIGENPY_VERSION }}; mkdir -p bld; cd bld
-              # both homebrew prefixes: /opt/homebrew on apple silicon, /usr/local on intel.
-              # a prefix that does not exist on this runner is simply skipped.
-              cmake .. -DCMAKE_PREFIX_PATH="/tmp/deps-py;/opt/homebrew;/usr/local" -DCMAKE_INSTALL_PREFIX=/tmp/deps-py -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE=$(which python) -DPython3_NumPy_INCLUDE_DIR=$(python -c "import numpy; print(numpy.get_include())") -DBUILD_TESTING=OFF
-              make -j2 install
+            if ! curl -fsSL -o /tmp/deps.tgz "$URL"; then
+              echo "::error::the ci-deps release has no $ASSET.  Run the workflow 'Build macOS deps tarballs' (build-macos-deps.yml), which builds the bundles it lacks."
+              exit 1
             fi
-          CIBW_BEFORE_BUILD: "pip install scikit-build-core numpy"
+            echo "== using prebuilt macOS deps: $ASSET =="
+            tar xzf /tmp/deps.tgz -C /tmp
+          CIBW_BEFORE_BUILD: "pip install scikit-build-core 'numpy>=2.5'"
           # -DENABLE_MPI=OFF in both CMAKE_ARGS below: the wheels carry no MPI (#620).  The Linux image
           # has OpenMPI, which CMake would otherwise find; a private copy bundled into a wheel is not the
           # MPI that mpi4py starts under mpirun.  Python MPI comes from a source build (bertini2_mpi).
@@ -1102,13 +1075,15 @@ jobs:
         env:
           CCACHE_DIR: ${{ github.workspace }}/.ccache-cpp
           CCACHE_MAXSIZE: 400M
+          PY_FOR_BUNDLE: ${{ matrix.python-version }}
         run: |
           set -euo pipefail
-          brew install gmp mpfr libmpc flint eigen@3 open-mpi ccache ninja
-          # The wheel build leaves the bundle in /tmp/deps-py; if it stopped before unpacking one,
-          # fetch the bundle for this runner's Python 3.14 (the same asset the wheel asks for).
+          brew install gmp mpfr libmpc flint open-mpi ccache ninja
+          # The wheel build leaves the bundle (Boost and Eigen's headers) in /tmp/deps-py; if it
+          # stopped before unpacking one, fetch the bundle of this job's Python (the same asset the
+          # wheel asks for).
           if ! ls /tmp/deps-py/lib/libboost_unit_test_framework* >/dev/null 2>&1; then
-            ASSET="deps-macos15-arm64-cp314-boost${BOOST_VERSION}-eigenpy${EIGENPY_VERSION}.tar.gz"
+            ASSET="deps-macos15-arm64-cp${PY_FOR_BUNDLE//./}-boost${BOOST_VERSION}-eigen${EIGEN_VERSION}-eigenpy${EIGENPY_VERSION}.tar.gz"
             rm -rf /tmp/deps-py
             curl -fsSL -o /tmp/deps-cpp.tgz "https://github.com/${{ github.repository }}/releases/download/ci-deps/${ASSET}"
             tar xzf /tmp/deps-cpp.tgz -C /tmp
@@ -1356,7 +1331,7 @@ jobs:
   # C++ reference is assembled separately only at deploy).  Skipped for the minimal reusable call
   # (build_docs.yml builds the docs itself at deploy time).
   #
-  # It runs whatever the other wheel jobs did: it uses the x86_64 Linux 3.11 wheel alone, and with
+  # It runs whatever the other wheel jobs did: it uses the x86_64 Linux 3.12 wheel alone, and with
   # the default success() a cancelled or failed macOS wheel job skipped it without a word, which is
   # how docstrings that broke the build went unseen through #683, its merge and #686 (#687).  It
   # still waits for the whole matrix (needs cannot name one of its jobs); if the wheel it uses was
@@ -1374,7 +1349,7 @@ jobs:
 
       - uses: actions/setup-python@v6
         with:
-          python-version: '3.11'
+          python-version: '3.12'
 
       - name: Install Python deps for Sphinx
         run: |
@@ -1385,7 +1360,7 @@ jobs:
       - name: Download built wheel
         uses: actions/download-artifact@v7
         with:
-          name: wheels-ubuntu-26.04-3.11
+          name: wheels-ubuntu-26.04-3.12
           path: dist/
 
       - name: Install bertini from built wheel

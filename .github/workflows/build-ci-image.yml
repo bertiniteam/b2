@@ -1,10 +1,16 @@
 name: Build CI deps image 🐳
 
-# Builds the manylinux + prebuilt Boost/Boost.Python + eigenpy image consumed by the wheel matrix.
-# The expensive per-CPython Boost builds run in PARALLEL (one matrix runner each, inside the
-# manylinux container via docker run); a final job assembles them into the image and pushes it to
-# ghcr.io/bertiniteam/b2-manylinux-deps, tagged by TOOLCHAIN KEY.  Rare: only on docker/ changes or
-# dispatch.
+# Builds the manylinux + prebuilt Boost/Boost.Python + eigenpy image consumed by the wheel matrix,
+# and pushes it to ghcr.io/bertiniteam/b2-manylinux-deps, tagged by TOOLCHAIN KEY.  Rare: only on
+# docker/ changes, a change of .github/ci-deps-versions.env, or dispatch.
+#
+# Each (architecture, CPython) bundle of Boost.Python + eigenpy is built once and kept as an asset
+# of the `ci-deps` prerelease, named by everything it was built from, as the macOS bundles are.  A
+# `plan` job on Linux lists the bundles the release does not hold yet, the build-deps matrix builds
+# only those (in parallel, inside the manylinux container via docker run), and a final job fetches
+# every bundle of its architecture from the release and assembles the image.  So adding a Python
+# builds that Python alone, and a version bump builds every bundle once (ADR-0121).  A change to the
+# recipe changes no asset's name: after one, run this workflow by hand with `force`.
 #
 # One image per ARCHITECTURE, x86_64 and aarch64, each built on a runner of that architecture
 # (ubuntu-26.04-arm for aarch64) so nothing runs under emulation.  The x86_64 image keeps the
@@ -15,6 +21,12 @@ name: Build CI deps image 🐳
 
 on:
   workflow_dispatch:
+    inputs:
+      force:
+        description: 'Rebuild every Boost+eigenpy bundle, even those the ci-deps release already holds'
+        required: false
+        type: boolean
+        default: false
   push:
     # An integration branch (ADR-0074) that changes the image publishes its own tag, which its
     # wheel jobs pin; develop's tag is untouched.
@@ -29,35 +41,64 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # BOOST_VERSION / EIGEN_VERSION / EIGENPY_VERSION are single-sourced in
-  # .github/ci-deps-versions.env and loaded per-job (see the "Load dep versions" steps).
+  # The versions and the Python list are single-sourced in .github/ci-deps-versions.env and loaded
+  # per job (see the "Load dep versions" steps).
   MANYLINUX_TAG: "mlx2_34"
   IMAGE: "ghcr.io/bertiniteam/b2-manylinux-deps"
+  RELEASE_TAG: "ci-deps"   # the permanent prerelease that holds CI dependency bundles
 
 jobs:
+  plan:
+    name: Which bundles are missing
+    runs-on: ubuntu-26.04
+    outputs:
+      missing: ${{ steps.plan.outputs.missing }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -a; . .github/ci-deps-versions.env; set +a
+          have=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' 2>/dev/null || true)
+          missing='[]'
+          for arch in x86_64 aarch64; do
+            runner=ubuntu-26.04; [[ "$arch" == aarch64 ]] && runner=ubuntu-26.04-arm
+            for py in $PYTHON_VERSIONS; do
+              pytag="cp${py//./}-cp${py//./}"
+              asset="deps-${MANYLINUX_TAG}-${arch}-${pytag}-boost${BOOST_VERSION}-eigen${EIGEN_VERSION}-eigenpy${EIGENPY_VERSION}.tar.gz"
+              if [[ "${{ inputs.force }}" == "true" ]] || ! grep -qxF "$asset" <<<"$have"; then
+                echo "to build: $asset"
+                missing=$(jq -c --arg a "$arch" --arg r "$runner" --arg p "$pytag" --arg n "$asset" \
+                  '. + [{arch: $a, runner: $r, pytag: $p, asset: $n}]' <<<"$missing")
+              else
+                echo "present:  $asset"
+              fi
+            done
+          done
+          echo "missing=$missing" >> "$GITHUB_OUTPUT"
+
   build-deps:
     name: Boost+eigenpy ${{ matrix.arch }} ${{ matrix.pytag }}
+    needs: plan
+    if: ${{ needs.plan.outputs.missing != '[]' }}
     runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: write   # upload the bundle to the ci-deps release
     env:
       MANYLINUX_IMAGE: quay.io/pypa/manylinux_2_34_${{ matrix.arch }}
     strategy:
       fail-fast: false
       matrix:
-        arch: [x86_64, aarch64]
-        pytag: [cp310-cp310, cp311-cp311, cp312-cp312, cp313-cp313, cp314-cp314]
-        include:
-          - arch: x86_64
-            runner: ubuntu-26.04
-          - arch: aarch64
-            runner: ubuntu-26.04-arm
+        include: ${{ fromJson(needs.plan.outputs.missing) }}
     steps:
       - uses: actions/checkout@v5
-      # SOURCE the file, then write the three values out by name.  Do NOT cat it into
-      # $GITHUB_ENV: that file carries comments, and GitHub rejects the whole command with
-      # "Invalid format '# Single source of truth ...'" / "Unable to process file command
-      # 'env' successfully".  That is exactly what happened when the file was introduced, and
-      # it meant no image was ever built for the tag the wheel matrix asks for, so every
-      # Linux wheel job failed with "No such image" for two months.
+      # SOURCE the file, then write the values out by name.  Do NOT cat it into $GITHUB_ENV: that
+      # file carries comments, and GitHub rejects the whole command with "Invalid format '# Single
+      # source of truth ...'" / "Unable to process file command 'env' successfully".  That is
+      # exactly what happened when the file was introduced, and it meant no image was ever built
+      # for the tag the wheel matrix asks for, so every Linux wheel job failed with "No such image"
+      # for two months.
       - name: Load dep versions
         run: |
           set -a; . .github/ci-deps-versions.env; set +a
@@ -65,26 +106,32 @@ jobs:
             echo "BOOST_VERSION=$BOOST_VERSION"
             echo "EIGEN_VERSION=$EIGEN_VERSION"
             echo "EIGENPY_VERSION=$EIGENPY_VERSION"
-            echo "GMP_VERSION=$GMP_VERSION"
-            echo "MPFR_VERSION=$MPFR_VERSION"
-            echo "MPC_VERSION=$MPC_VERSION"
-            echo "FLINT_VERSION=$FLINT_VERSION"
+            echo "JRL_CMAKEMODULES_VERSION=$JRL_CMAKEMODULES_VERSION"
           } >> "$GITHUB_ENV"
       - name: Build Boost+eigenpy for ${{ matrix.pytag }} (manylinux)
         run: |
           docker run --rm -v "$PWD:/work" -w /work \
-            -e BOOST_VERSION -e EIGEN_VERSION -e EIGENPY_VERSION \
+            -e BOOST_VERSION -e EIGEN_VERSION -e EIGENPY_VERSION -e JRL_CMAKEMODULES_VERSION \
             "$MANYLINUX_IMAGE" \
             bash docker/manylinux-deps/build-python-deps.sh "${{ matrix.pytag }}"
-      - uses: actions/upload-artifact@v6
-        with:
-          name: deps-${{ matrix.arch }}-${{ matrix.pytag }}
-          path: deps-${{ matrix.pytag }}.tar.gz
-          if-no-files-found: error
+      - name: Publish the bundle to the ci-deps release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mv "deps-${{ matrix.pytag }}.tar.gz" "${{ matrix.asset }}"
+          ls -lh "${{ matrix.asset }}"
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --prerelease \
+                 --title "CI dependency bundles" \
+                 --notes "Prebuilt Boost + eigenpy bundles consumed by the wheel matrix. Not a software release."
+          gh release upload "$RELEASE_TAG" "${{ matrix.asset }}" --repo "$GITHUB_REPOSITORY" --clobber
 
   assemble-and-push:
     name: Assemble & push ${{ matrix.arch }} image
-    needs: build-deps
+    needs: [plan, build-deps]
+    # build-deps is skipped when every bundle is already in the release; it must not have failed.
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -114,14 +161,24 @@ jobs:
             echo "MPFR_VERSION=$MPFR_VERSION"
             echo "MPC_VERSION=$MPC_VERSION"
             echo "FLINT_VERSION=$FLINT_VERSION"
+            echo "PYTHON_VERSIONS=$PYTHON_VERSIONS"
           } >> "$GITHUB_ENV"
 
-      - name: Collect prebuilt deps into the build context
-        uses: actions/download-artifact@v7
-        with:
-          pattern: deps-${{ matrix.arch }}-*
-          merge-multiple: true
-          path: docker/manylinux-deps/deps
+      # Every Python's bundle for this architecture, from the release: those built just now and
+      # those an earlier run built.  A missing one fails here, before an image without it is pushed.
+      - name: Collect the bundles into the build context
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p docker/manylinux-deps/deps
+          for py in $PYTHON_VERSIONS; do
+            pytag="cp${py//./}-cp${py//./}"
+            asset="deps-${MANYLINUX_TAG}-${{ matrix.arch }}-${pytag}-boost${BOOST_VERSION}-eigen${EIGEN_VERSION}-eigenpy${EIGENPY_VERSION}.tar.gz"
+            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset" \
+              --output "docker/manylinux-deps/deps/deps-${pytag}.tar.gz"
+          done
+          ls -lh docker/manylinux-deps/deps
 
       - name: Compute toolchain tag
         id: tag
@@ -129,7 +186,6 @@ jobs:
           key="boost${BOOST_VERSION}-eigen${EIGEN_VERSION}-eigenpy${EIGENPY_VERSION}-flint${FLINT_VERSION}-${MANYLINUX_TAG}${{ matrix.suffix }}"
           echo "key=$key" >> "$GITHUB_OUTPUT"
           echo "Image: $IMAGE:$key"
-          ls -lh docker/manylinux-deps/deps
 
       - name: Log in to GHCR
         uses: docker/login-action@v4

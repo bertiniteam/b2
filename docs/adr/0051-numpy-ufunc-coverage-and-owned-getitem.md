@@ -1,6 +1,6 @@
 # ADR-0051: Full numpy ufunc coverage for the mp dtypes; getitem returns owned copies
 
-**Status:** Accepted
+**Status:** Accepted; §6 (component access) superseded by ADR-0122
 **Date:** 2026-07-08
 
 ## Context
@@ -94,7 +94,8 @@ that behavior faithfully.  Consequences:
    registered after being queried is permanently ignored (numpy
    RuntimeWarning).
 
-6. **Component access on complex arrays** goes through new array overloads of
+6. *(Superseded by ADR-0122: numpy 2.5 lets the dtypes define `.real` / `.imag`, which the
+   bindings now do; only the `np.angle` guard remains.)*  **Component access on complex arrays** goes through new array overloads of
    `multiprec.real`/`imag`/`arg` (returning `real_mp` arrays).  numpy cannot know
    a legacy user dtype is complex-like — `ndarray.real`/`.imag` are C getsets
    gated on `PyArray_ISCOMPLEX`, a hardwired builtin-type-number check (verified

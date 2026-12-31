@@ -1,6 +1,6 @@
 # ADR-0064: plotting converts at the axis, and refuses complex data there
 
-**Status:** Accepted
+**Status:** Accepted; reasoning amended by ADR-0122 (numpy's `.real` / `.imag` of a complex array are now its parts; the refusal of complex data at the axis stands)
 **Date:** 2026-09-21
 
 ## Context
@@ -54,7 +54,7 @@ does not matter, and bertini still imports on a machine with no matplotlib at al
 
 - **Do not "fix" the complex converter to plot real parts.**  Drawing the real parts of complex
   data is the failure mode this exists to prevent, not a convenience to restore.  If a caller
-  wants them, `bertini.real(z)` says so out loud.
+  wants them, `z.real` says so out loud (ADR-0122).
 - **Do not register a safe or same-kind cast between the mp dtypes and `float64`** to make
   `imshow`, `contour`, `boxplot` or `violinplot` work.  Those refuse because
   `np.can_cast(real_mp, float, "same_kind")` is `False`, and it must stay `False`: the same

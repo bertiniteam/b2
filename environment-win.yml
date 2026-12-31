@@ -13,19 +13,20 @@ dependencies:
   # a floor alone let the solver pick 21 once it came to prefer it.  Move this with the runner image.
   - clang =22.1.8
   - ninja
-  - numpy
+  - numpy >=2.5
   # numpy's and scipy's BLAS: OpenBLAS (a few MB) rather than MKL (109 MB).  b2 itself links no BLAS.
   - libblas=*=*openblas
   - gmp
   - mpfr
   - mpc
-  # FLINT, Boost and eigenpy at the versions .github/ci-deps-versions.env names for the Linux image
-  # and the macOS tarballs, so every platform builds against the same ones.  Unpinned, the solver
-  # moved to FLINT 3.6.0 and eigenpy 4.0.0 on its own.  Bump them together with that file.
+  # FLINT, Boost, Eigen and eigenpy at the versions .github/ci-deps-versions.env names for the Linux
+  # image and the macOS tarballs, so every platform builds against the same ones.  Unpinned, the
+  # solver once moved to FLINT 3.6.0 and eigenpy 4.0.0 on its own.  Bump them together with that
+  # file.  conda-forge's eigenpy 4.0.0 is built against Eigen 5.0.1 and has no Python 3.10 build.
   - libflint =3.5.0
   - libboost-devel =1.90.0
-  - eigen
-  - eigenpy =3.13.0
+  - eigen =5.0.1
+  - eigenpy =4.0.0
   - libboost-python-devel =1.90.0
   - vs2022_win-64
   - scipy

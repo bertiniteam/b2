@@ -171,9 +171,8 @@ def __getattr__(name):
 # deliberately kept OUT of __all__, so `from bertini import *` never clobbers the Python builtins.
 from . import _numpy_helpers as _numpy_helpers
 
-# make np.real/np.imag/np.angle raise (instead of silently returning wrong values)
-# on plain mp-complex arrays -- numpy has no user-dtype hook for component access,
-# and a crash is better than incorrect values.  See _numpy_guard for the story.
+# make np.angle raise in a sentence on multiprecision complex values: it recognises only numpy's
+# own complex types and would die inside arctan2.  See _numpy_guard.
 from . import _numpy_guard as _numpy_guard
 _numpy_guard.install()
 

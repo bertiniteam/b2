@@ -4,7 +4,7 @@ channels:
   - nodefaults
 dependencies:
   - gxx==15.3.0
-  - numpy
+  - numpy >=2.5
   - gmp
   - mpfr
   - mpc
