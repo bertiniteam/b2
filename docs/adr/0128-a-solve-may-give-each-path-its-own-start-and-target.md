@@ -1,11 +1,11 @@
-# ADR-0126: A solve may give each path its own start and target
+# ADR-0128: A solve may give each path its own start and target
 
 **Status:** Accepted
 **Date:** 2026-12-31
 
 ## Context
 
-A solve of a family's parameter homotopy had one start and one target (ADR-0121).  Every path went from the same member of the family to the same member.
+A solve of a family's parameter homotopy had one start and one target (ADR-0123).  Every path went from the same member of the family to the same member.
 
 Two uses do not fit.  A sampler has a list of parameter points and wants one path to each, from a start point that solves a member near it.  A tracker of faces moves each of many points along its own change of a slice.  Each could be written as one solve for every path.  That makes a result, a thread pool and a set of copies of the homotopy for every path, and it gives up running the paths side by side.
 
@@ -21,7 +21,7 @@ Three parts of a solve assumed one homotopy for all of its paths.  The midpath c
 
 **Every path's values are tried before any path is tracked.**  A path whose values are refused (nothing moves, a parameter has no value) refuses the whole solve, and the message names the path.
 
-**Each path sets its values when it starts** (`GiveThePathItsValues`), after its settings (ADR-0125).  The values go onto the parameter homotopy the path's tracker tracks, onto the endgame's copy of it, and into the system the path ends on.  The endgame is given its tracker again, which drops what it kept from the path before: the Cauchy endgame keeps a system made from the homotopy.  A thread has its own copy of the parameter homotopy, and a serial solve uses the solver's.  So a path of such a solve is, to the last bit, the path with its index in a solve of its own start and target with as many paths, on any number of threads (ADR-0071).
+**Each path sets its values when it starts** (`GiveThePathItsValues`), after its settings (ADR-0127).  The values go onto the parameter homotopy the path's tracker tracks, onto the endgame's copy of it, and into the system the path ends on.  The endgame is given its tracker again, which drops what it kept from the path before: the Cauchy endgame keeps a system made from the homotopy.  A thread has its own copy of the parameter homotopy, and a serial solve uses the solver's.  So a path of such a solve is, to the last bit, the path with its index in a solve of its own start and target with as many paths, on any number of threads (ADR-0071).
 
 **Endpoints of one target are grouped together, and two targets are never mixed.**  Paths whose target values are the same end on one member of the family, and `PostProcessEndgame` groups their endpoints into that member's solutions.  Endpoints of paths with different targets are different solutions however close they are.  Two targets are the same when every parameter has the same value in both, compared as given and exactly (`HaveTheSameValues`).  What is compared is every parameter's value at the target, so a target that names a parameter and one that holds it at the same value are one target.  The result keeps each path's target (`target_of_path_`), so postprocessing it again keeps the targets apart.
 

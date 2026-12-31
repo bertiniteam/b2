@@ -46,7 +46,7 @@ enum class Endgame
 {
     PowerSeries,   ///< The power-series endgame, Bertini 1's default (ADR-0058).
     Cauchy,        ///< The Cauchy endgame.
-    None           ///< No endgame: track to the target time and sharpen there with Newton's method (endgame::NoEndgame, ADR-0123).  Justified only when you know that every endpoint is nonsingular, which nothing checks.
+    None           ///< No endgame: track to the target time and sharpen there with Newton's method (endgame::NoEndgame, ADR-0125).  Justified only when you know that every endpoint is nonsingular, which nothing checks.
 };
 
 namespace classic{

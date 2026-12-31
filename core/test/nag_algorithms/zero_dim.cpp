@@ -1651,7 +1651,7 @@ BOOST_AUTO_TEST_CASE(a_path_abandoned_before_the_endgame_is_stamped_with_where_i
     zd.DefaultSetup();
 
     // Three steps of at most 1/2 could cover the 9/10 to the boundary, so the solve is not refused
-    // (ADR-0123); but steps begin at 1/10 and grow only after five successes in a row, so three
+    // (ADR-0125); but steps begin at 1/10 and grow only after five successes in a row, so three
     // steps reach t = 0.7 at the furthest, and every path runs out of them.
     auto stepping = zd.Get<SteppingConfig>();
     stepping.max_num_steps = 3;
@@ -1856,7 +1856,7 @@ struct SleepsAtItsFirstStep : public bertini::Observer<TrackerT>
 /**
 A whole-solve budget that runs out while paths are being tracked cuts them, and a path it cut reads
 as interrupted, ExternallyTerminated, wherever it is read: in either stage of its metadata, and in
-its record, which before ADR-0124 said WallClockLimitReached for a path cut on its way to the
+its record, which before ADR-0126 said WallClockLimitReached for a path cut on its way to the
 endgame boundary.  The solve says it was stopped early.  The same on one thread and on four: path 0
 sleeps past the budget at its first step, so it is cut on its track to the boundary; the paths other
 threads are tracking then may be cut too, and the paths not yet begun are never started.

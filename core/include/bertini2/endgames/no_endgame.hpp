@@ -47,7 +47,7 @@ and sharpens the point there with Newton's method.
 Selected with `ZeroDimConfig::endgame = Endgame::None` (Python `endgame='none'`, classic
 `endgamenum: 0`).  **Use it only when you know that every endpoint is nonsingular.**  That
 knowledge is the only thing that justifies it, and nothing here checks it: at a singular endpoint
-the path ends as the tracker ends it, and nothing watches for that (ADR-0123).  When it is known,
+the path ends as the tracker ends it, and nothing watches for that (ADR-0125).  When it is known,
 as it may be in a sweep between generic members of a family, an endgame's samples and
 extrapolations cost time and add nothing.
 

@@ -1,6 +1,6 @@
 # ADR-0095: An observer of a solve belongs to a path, and the solver makes it
 
-**Status:** Accepted; its refusal of observers attached to the solver's own tracker or endgame is superseded by ADR-0122, under which a solver hands out neither
+**Status:** Accepted; its refusal of observers attached to the solver's own tracker or endgame is superseded by ADR-0124, under which a solver hands out neither
 **Date:** 2026-12-23
 
 ## Context

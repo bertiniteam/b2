@@ -151,7 +151,7 @@ class FixedMultiplePowerSeriesEndgame(_EndgameBase):
 
 class AMPNoEndgame(_EndgameBase):
     """The endgame that is off, in adaptive precision: it tracks from the boundary to the target time
-    and sharpens the point there with Newton's method (ADR-0123).  Use it only when you know that
+    and sharpens the point there with Newton's method (ADR-0125).  Use it only when you know that
     every endpoint is nonsingular: that knowledge is the only thing that justifies it, and nothing
     checks it."""
     def __init__(self, tracker, boundary_time):

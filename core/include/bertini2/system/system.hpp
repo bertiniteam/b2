@@ -1623,7 +1623,7 @@ namespace bertini {
         coefficients of a blend (its operands are autonomous in t), the weights of a parameter
         homotopy's moving slice; linear-forms, products-of-linears and randomization blocks have no
         path variable of their own.  A block that depends on t holds that dependence as nodes so
-        that it can be substituted (ADR-0127).
+        that it can be substituted (ADR-0129).
 
         The substitution changes only how time is measured, never the functions of the space
         variables: at a time w the result is the same polynomial in x as this system at t(w).  So

@@ -20,7 +20,7 @@
 // additional terms in the b2/licenses/ directory.
 
 /**
-\file test/nag_algorithms/endgame_none.cpp  Tests the endgame that is off (NoEndgame, ADR-0123), the
+\file test/nag_algorithms/endgame_none.cpp  Tests the endgame that is off (NoEndgame, ADR-0125), the
 refusal of a step budget that cannot reach, and that an endpoint at infinity has no user coordinates.
 */
 

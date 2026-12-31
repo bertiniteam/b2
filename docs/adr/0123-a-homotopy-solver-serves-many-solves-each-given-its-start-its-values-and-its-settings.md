@@ -1,4 +1,4 @@
-# ADR-0121: A homotopy solver serves many solves, each given its start, its values and its settings
+# ADR-0123: A homotopy solver serves many solves, each given its start, its values and its settings
 
 **Status:** Accepted
 **Date:** 2026-12-30

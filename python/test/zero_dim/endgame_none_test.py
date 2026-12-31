@@ -17,7 +17,7 @@
 #  as well as COPYING.  Bertini2 is provided with permitted
 #  additional terms in the b2/licenses/ directory.
 
-"""The endgame that is off, endgame='none' (ADR-0123); a step budget that cannot reach, refused
+"""The endgame that is off, endgame='none' (ADR-0125); a step budget that cannot reach, refused
 when a solve starts; and an endpoint at infinity, which has no user coordinates.
 
 That the endgame off tracks each path the same on any number of threads, and what it computes, is

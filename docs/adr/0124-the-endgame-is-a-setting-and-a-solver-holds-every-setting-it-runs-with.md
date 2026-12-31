@@ -1,4 +1,4 @@
-# ADR-0122: The endgame is a setting, and a solver holds every setting it runs with
+# ADR-0124: The endgame is a setting, and a solver holds every setting it runs with
 
 **Status:** Accepted
 **Date:** 2026-12-30

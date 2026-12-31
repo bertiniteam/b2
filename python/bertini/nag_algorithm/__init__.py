@@ -976,7 +976,7 @@ def ZeroDimSolver(system, *, endgame='powerseries', mptype='adaptive', startsyst
     ----------
     system : the polynomial :class:`~bertini.System` to solve.
     endgame : ``'powerseries'`` (default, matching Bertini 1; ADR-0058), ``'cauchy'``, or ``'none'``,
-        which tracks to t = 0 and sharpens there with Newton's method (ADR-0123): the solver's
+        which tracks to t = 0 and sharpens there with Newton's method (ADR-0125): the solver's
         setting ``zero_dim.endgame``, which a solve's ``settings=`` may change for that solve.
         Use ``'none'`` only when you know that every endpoint is nonsingular: that knowledge is
         the only thing that justifies it, and the solver does not check it.  Python's ``None``
@@ -1175,7 +1175,7 @@ def HomotopySolver(homotopy, *start_points_are_given_to_solve, target=None, mpty
     endgame : {'powerseries', 'cauchy', 'none'}
         Which endgame finishes each path: the solver's setting ``zero_dim.endgame``, which a
         solve's ``settings=`` may change for that solve.  ``'none'`` tracks to t = 0 and sharpens
-        there with Newton's method (ADR-0123).  Use it only when you know that every endpoint is
+        there with Newton's method (ADR-0125).  Use it only when you know that every endpoint is
         nonsingular, as you may between generic members of a family: that knowledge is the only
         thing that justifies it, and the solver does not check it.  Python's ``None`` is refused.
     amp_config : AMPConfig, optional

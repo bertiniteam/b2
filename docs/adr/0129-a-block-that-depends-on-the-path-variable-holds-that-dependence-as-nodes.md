@@ -1,4 +1,4 @@
-# ADR-0127: A block that depends on the path variable holds that dependence as nodes
+# ADR-0129: A block that depends on the path variable holds that dependence as nodes
 
 **Status:** Accepted
 **Date:** 2026-12-31

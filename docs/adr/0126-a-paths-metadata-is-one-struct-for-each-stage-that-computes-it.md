@@ -1,4 +1,4 @@
-# ADR-0124: A path's metadata is one struct for each stage that computes it
+# ADR-0126: A path's metadata is one struct for each stage that computes it
 
 **Status:** Accepted
 **Date:** 2026-12-31

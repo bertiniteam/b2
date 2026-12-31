@@ -91,7 +91,7 @@ def test_the_kept_field_table_of_a_solver_is_the_one_computed_afresh(endgame, mp
 
 
 def test_a_solver_routes_every_endgames_fields_whichever_is_selected():
-    # A solver holds every endgame's settings (ADR-0122), so the endgame setting does not change
+    # A solver holds every endgame's settings (ADR-0124), so the endgame setting does not change
     # which fields it routes: a field of either endgame's config reaches a solver with either.
     power_only = set(config.writable_fields(pb.endgame.PowerSeriesConfig))
     cauchy_only = set(config.writable_fields(pb.endgame.CauchyConfig))
