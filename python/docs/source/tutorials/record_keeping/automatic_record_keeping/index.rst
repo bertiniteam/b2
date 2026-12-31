@@ -88,7 +88,7 @@ The three verbs
    where = os.path.join(tempfile.mkdtemp(), 'records')   # a scratch spot for this tutorial
 
    circle = pb.solve(s, seed=42, directory=where)
-   print(len(circle), 'solutions, recalled', circle.num_paths_recalled)
+   print(len(circle.solutions), 'solutions, recalled', circle.num_paths_recalled)
 
 .. testoutput::
 
@@ -110,7 +110,7 @@ Each solution is the numpy-like point you expect, and it *remembers where it cam
 
 .. testcode::
 
-   pt = circle[0]
+   pt = circle.solutions[0]
    print(sorted(pt.provenance))
 
 .. testoutput::
@@ -157,7 +157,7 @@ build — and the records follow every hop.  Chain by making a solver from the h
    solver.record_to(where)
    pb.random.set_random_seed(42)
    larger_circle = solver.solve(circle)
-   print(len(larger_circle))
+   print(len(larger_circle.solutions))
 
 .. testoutput::
 

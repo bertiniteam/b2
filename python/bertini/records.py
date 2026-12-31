@@ -575,7 +575,8 @@ class ZeroDimResult:
       ``i`` is a :class:`~bertini.nag_algorithm.Path` with ``.index == i``: the path that began at
       start point ``i``.
 
-    Indexing the result, taking its length and iterating over it do the same to ``result.solutions``.
+    The result itself has no length, no entries and no iteration: ``len(result.solutions)`` and
+    ``len(result.paths)`` each say what they count.
 
     >>> import bertini
     >>> _ = bertini.random.set_random_seed(7)
@@ -655,14 +656,13 @@ class ZeroDimResult:
             self._paths = Paths(self._result)
         return self._paths
 
-    def __len__(self):
-        return len(self.solutions)
-
-    def __iter__(self):
-        return iter(self.solutions)
+    # A result is not a list of its solutions: it has no length and is not iterated, so that what
+    # is counted or walked is always said, ``result.solutions`` or ``result.paths``.
+    __iter__ = None
 
     def __getitem__(self, key):
-        return self.solutions[key]
+        raise TypeError("a result is read through its solutions and its paths: result.solutions[{0!r}] "
+                        "is a solution, and result.paths[{0!r}] is a path".format(key))
 
     @property
     def num_paths(self):
@@ -812,7 +812,8 @@ class ZeroDimResult:
     def __repr__(self):
         # every result has a run id, and only a recorded one has a run to look up, so the
         # run is shown beside the directory it is in
-        parts = ['{} {}'.format(len(self), 'solution' if len(self) == 1 else 'solutions')]
+        num_solutions = len(self.solutions)
+        parts = ['{} {}'.format(num_solutions, 'solution' if num_solutions == 1 else 'solutions')]
         if self.num_paths_recalled:
             parts.append('{} recalled'.format(self.num_paths_recalled))
         if self.directory:

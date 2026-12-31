@@ -142,7 +142,7 @@ def test_a_result_works_after_its_solver_is_gone():
 
     assert watch() is None                              # nothing in the result keeps the solver alive
     assert isinstance(result, pb.ZeroDimResult)
-    assert len(result) == 2 and len(result.solutions) == 2
+    assert len(result.solutions) == 2
     assert len(result.paths) == result.num_paths == 4
     assert np.array_equal(np.array(result.solutions), expected)
     assert len(result.paths.metadata) == 4
@@ -178,7 +178,7 @@ def test_a_solution_keeps_its_result_alive():
 def test_two_solves_on_one_solver_give_two_independent_results():
     solver = _nine_paths()
     first = solver.solve(show_progress=False)
-    assert len(first) == 9
+    assert len(first.solutions) == 9
     first_endpoints = [np.array(p) for p in first.paths.endpoints]
 
     solver.set_paths_to_track([4])                      # the second solve tracks one path
@@ -187,9 +187,9 @@ def test_two_solves_on_one_solver_give_two_independent_results():
     assert second is not first
     assert second.paths[4].metadata.endgame.success_code == Code.Success
     assert all(path.metadata.pre_endgame.success_code == Code.NotSelected for path in second.paths if path.index != 4)
-    assert len(second) == 1
+    assert len(second.solutions) == 1
     # the first is what it was
-    assert len(first) == 9
+    assert len(first.solutions) == 9
     assert all(np.array_equal(np.array(p), q) for p, q in zip(first.paths.endpoints, first_endpoints))
     assert all(m.endgame.success_code == Code.Success for m in first.paths.metadata)
 
@@ -279,7 +279,7 @@ def test_an_error_during_a_solve_leaves_what_finished_as_the_partial_result():
     solver.remove_observer(trouble)
     result = solver.solve(show_progress=False)
     assert solver.partial_result is None
-    assert len(result) == 9 and partial.was_stopped_early
+    assert len(result.solutions) == 9 and partial.was_stopped_early
 
 
 def test_ctrl_c_during_a_solve_leaves_what_it_had_as_the_partial_result():
@@ -336,13 +336,19 @@ def test_every_way_to_solve_returns_a_zero_dim_result(tmp_path):
     assert type(pb.records.retrack(recorded, paths=[0])) is pb.ZeroDimResult
 
 
-def test_the_result_is_shorthand_for_its_solutions():
+def test_a_result_is_read_through_its_solutions_and_its_paths():
     result = _a_double_root_and_paths_to_infinity().solve(show_progress=False)
-    assert len(result) == len(result.solutions) == 2
-    assert all(result[k] is result.solutions[k] for k in range(len(result)))
-    assert [s.index for s in result] == [s.index for s in result.solutions] == [0, 1]
-    assert result[-1] is result.solutions[1]
+    assert len(result.solutions) == 2
+    assert [s.index for s in result.solutions] == [0, 1]
+    assert result.solutions[-1] is result.solutions[1]
     assert result.solutions is result.solutions                 # one collection, asked for twice
+    # the result itself has no length, no entries and no iteration: what is read is said
+    with pytest.raises(TypeError, match='has no len'):
+        len(result)
+    with pytest.raises(TypeError, match='not iterable'):
+        list(result)
+    with pytest.raises(TypeError, match=r'result\.solutions\[0\] is a solution'):
+        result[0]
 
 
 def test_every_index_means_one_thing():
@@ -489,7 +495,7 @@ def test_the_path_views_agree_with_the_report_on_paths_to_infinity():
 
 def test_the_path_views_agree_with_the_report_on_nonsolutions():
     result = _an_overdetermined_system().solve(show_progress=False)
-    assert len(result) == 2
+    assert len(result.solutions) == 2
     assert len(result.paths.nonsolutions) > 0
     assert all(path.metadata.solution.is_nonsolution and path.solution is None for path in result.paths.nonsolutions)
     _check_the_path_views_agree_with_the_report(result)
@@ -555,7 +561,7 @@ def _two_groups():
 def test_a_points_group_is_what_the_system_gives_as_that_groups_coordinates():
     solver, group_of_x, group_of_y = _two_groups()
     result = solver.solve(show_progress=False)
-    assert len(result) == 4
+    assert len(result.solutions) == 4
 
     for solution in result.solutions:
         point = np.asarray(solution)
@@ -675,8 +681,12 @@ def test_an_entry_past_the_last_is_an_index_error_that_says_what_to_do():
     result = _a_double_root_and_paths_to_infinity().solve(show_progress=False)
     with pytest.raises(IndexError, match='there are 2 solutions, entries 0 to 1'):
         result.solutions[2]
-    with pytest.raises(IndexError, match='there are 2 solutions'):
+    with pytest.raises(TypeError, match=r"result\.solutions\[5\] is a solution, and result\.paths\[5\] is a path"):
         result[5]
+    with pytest.raises(TypeError, match='not iterable'):
+        iter(result)
+    with pytest.raises(TypeError, match='has no len'):
+        len(result)
     with pytest.raises(IndexError, match=r'there are 6 paths, entries 0 to 5'):
         result.paths[6]
     with pytest.raises(IndexError, match=r'this view, which holds 1 singular solution, entry 0.*result\.solutions\[index\]'):

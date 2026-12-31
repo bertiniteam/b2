@@ -57,12 +57,20 @@ The solutions
     0 [-2.  -0.5] multiplicity 1 real
     1 [1. 1.] multiplicity 2 real
 
-A solution's ``index`` is its place in ``result.solutions``.  Indexing the result, taking its length and iterating over it are shorthand for doing the same to ``result.solutions``, so ``result[0]`` is ``result.solutions[0]`` and ``len(result)`` is 2.
+A solution's ``index`` is its place in ``result.solutions``.  The result itself has no length, no entries and no iteration, so what is counted or walked is always said: ``len(result.solutions)`` is 2, and ``len(result.paths)`` is 6.
 
 .. testcode::
 
-    assert len(result) == len(result.solutions) == 2
-    assert np.array_equal(result[0], result.solutions[0])
+    assert len(result.solutions) == 2
+    assert len(result.paths) == 6
+    try:
+        len(result)
+    except TypeError as refusal:
+        print(refusal)
+
+.. testoutput::
+
+    object of type 'ZeroDimResult' has no len()
 
 The paths
 =========

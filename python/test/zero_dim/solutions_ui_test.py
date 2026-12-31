@@ -39,7 +39,7 @@ def test_solutions_dedup_multiplicities_by_default(double_root):
     _, result = double_root
     assert len(result.solutions) == 1                                   # distinct solutions
     assert len([p.endpoint for p in result.paths if p.solution is not None]) == 4    # every endpoint
-    assert len(result) == 1
+    assert len(result.solutions) == 1
 
 
 def test_simple_roots_unaffected_by_merge(four_simple_roots):

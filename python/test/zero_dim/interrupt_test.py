@@ -147,7 +147,7 @@ def test_request_stop_from_inside_the_solve_stops_without_raising():
     assert not pb.stop_requested()                # withdrawn on the way out
     kinds = _stopped_taxonomy(result)
     assert kinds['never_started'] + kinds['terminated'] > 0
-    assert len(result) <= kinds['success']        # finite solutions come only from finished paths
+    assert len(result.solutions) <= kinds['success']        # finite solutions come only from finished paths
 
 
 def test_being_stopped_once_is_not_sticky():

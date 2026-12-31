@@ -56,10 +56,10 @@ def test_bertini_solve_returns_a_zero_dim_result(tmp_path):
         assert isinstance(getattr(r.solutions, name), Solutions)
     for name in ('infinite', 'failed', 'nonsolutions'):
         assert isinstance(getattr(r.paths, name), pb.nag_algorithm.Paths)
-    # ...and the result itself is shorthand for its solutions
-    assert len(r) == 2 and len(r.solutions) == 2
-    assert list(r) == list(r.solutions)
-    assert r[0] is r.solutions[0]
+    # ...and the result itself is not a list of its solutions: what is counted is said
+    assert len(r.solutions) == 2
+    with pytest.raises(TypeError):
+        len(r)
 
 
 def test_homotopy_solver_also_produces_a_zerodim_result():
@@ -97,7 +97,7 @@ def test_homotopy_solver_from_different_starts_is_never_recalled(tmp_path):
         solver = nag.HomotopySolver(H, target=tgt)
         solver.record_to(d)
         result = solver.solve([np.array([pb.multiprec.complex_mp(value)])])
-        return complex(result[0][0]), result.num_paths_recalled, result.run_id
+        return complex(result.solutions[0][0]), result.num_paths_recalled, result.run_id
 
     plus, recalled_plus, run_plus = from_(2)
     minus, recalled_minus, run_minus = from_(-2)
@@ -123,14 +123,14 @@ def test_zerodim_result_categories_for_a_multiple_root():
 def test_solve_records_and_rerun_recalls(tmp_path):
     d = str(tmp_path / 'records')
     first = pb.solve(circle_line(), seed=42, directory=d)
-    assert len(first) == 2
+    assert len(first.solutions) == 2
     assert first.num_paths_recalled == 0
     assert first.run_id
 
     again = pb.solve(circle_line(), seed=42, directory=d)
     assert again.num_paths_recalled == 2          # ensure-answered: nothing recomputed
     assert again.run_id == first.run_id
-    for a, b in zip(first, again):
+    for a, b in zip(first.solutions, again.solutions):
         assert all(abs(complex(u) - complex(v)) < 1e-12 for u, v in zip(a, b))
 
 
@@ -143,7 +143,7 @@ def test_bare_solver_solve_returns_a_zero_dim_result(tmp_path):
     solver.record_to(d)
     result = solver.solve()
     assert isinstance(result, ZeroDimResult)
-    assert len(result) == 2
+    assert len(result.solutions) == 2
     assert result.run_id                         # it recorded on its own
     assert result.directory == d
     assert result.num_paths_recalled == 0
@@ -158,7 +158,7 @@ def test_the_solver_holds_no_result_after_solve_returns(tmp_path):
     result = solver.solve()
     assert not hasattr(solver, 'result')
     assert not hasattr(pb.ZeroDimResult, 'from_solver')
-    assert result.run_id and len(result) == 2
+    assert result.run_id and len(result.solutions) == 2
 
 
 def test_bare_solver_result_recalls_like_bertini_solve(tmp_path):
@@ -180,7 +180,7 @@ def test_bare_solver_result_recalls_like_bertini_solve(tmp_path):
 
 def test_solutions_are_points_that_remember(tmp_path):
     r = pb.solve(circle_line(), seed=42, directory=str(tmp_path / 'records'))
-    s = r[0]
+    s = r.solutions[0]
     assert isinstance(s, pb.Solution)
     assert s.provenance == {'run': r.run_id, 'index': s.provenance['index']}
     # behaves like the array you expect
@@ -415,13 +415,13 @@ def test_nothing_is_recorded_unless_asked(tmp_path, monkeypatch):
     from bertini.nag_algorithm import straight_line_homotopy
     monkeypatch.chdir(tmp_path)
     r = pb.solve(circle_line(), seed=42)
-    assert len(r) == 2 and r.directory is None
+    assert len(r.solutions) == 2 and r.directory is None
     assert pb.ZeroDimSolver(circle_line()).solve().directory is None
     # a chained solve from raw points used to file the points even with recording off
     A, B = circle_line_r(1), circle_line_r(4)
     raw = [np.array([2 ** -0.5 + 0j, 2 ** -0.5 + 0j])]
     for _ in range(2):
-        assert len(solved_from(straight_line_homotopy(B, A, gamma='random'), raw, seed=7)) == 1
+        assert len(solved_from(straight_line_homotopy(B, A, gamma='random'), raw, seed=7).solutions) == 1
         pb.recording(False)                                  # and again, explicitly off
     assert list(tmp_path.iterdir()) == []
 
@@ -594,8 +594,8 @@ def test_chained_solve_records_point_refs(tmp_path):
 
     B = circle_line_r(4)
     r2 = solved_from(straight_line_homotopy(B, A, gamma='random'), r1, seed=42, directory=d)
-    assert len(r2) == 2
-    assert {abs(round(complex(s[0]).real, 10)) for s in r2} == {round(2 ** 0.5, 10)}
+    assert len(r2.solutions) == 2
+    assert {abs(round(complex(s[0]).real, 10)) for s in r2.solutions} == {round(2 ** 0.5, 10)}
 
     results_file = (tmp_path / 'records' / 'results' / r2.run_id[:2]
                     / (r2.run_id + '.jsonl'))
@@ -633,7 +633,7 @@ def test_raw_start_points_become_a_given(tmp_path):
     raw = [np.array([2 ** -0.5 + 0j, 2 ** -0.5 + 0j]),
            np.array([-(2 ** -0.5) + 0j, -(2 ** -0.5) + 0j])]
     r = solved_from(straight_line_homotopy(B, A, gamma='random'), raw, seed=7, directory=d)
-    assert len(r) == 2
+    assert len(r.solutions) == 2
 
     givens = []
     for journal in (tmp_path / 'records' / 'history').glob('*.jsonl'):
@@ -670,7 +670,7 @@ def test_depth_4_provenance_walk(tmp_path):
     for prior, target in zip(systems, systems[1:]):
         results.append(solved_from(straight_line_homotopy(target, prior, gamma='random'),
                                    results[-1], seed=42, directory=d))
-    assert all(len(r) == 2 for r in results)
+    assert all(len(r.solutions) == 2 for r in results)
 
     trail = pb.provenance(results[-1].solutions[0], directory=d)
     runs_walked = [hop['run'] for hop in trail if 'run' in hop]
@@ -692,7 +692,7 @@ def test_recording_off_wins_over_a_named_directory(tmp_path):
     d = tmp_path / 'records'
     pb.recording(False)
     r = pb.solve(circle_line(), seed=42, directory=str(d))
-    assert len(r) == 2
+    assert len(r.solutions) == 2
     assert r.directory is None and r.solutions[0].provenance is None
     assert not d.exists()
 
@@ -909,7 +909,7 @@ def test_retrack_leaves_the_session_and_the_directory_alone(ambient_records):
     before = sorted((p, p.stat().st_size) for p in ambient_records.rglob('*') if p.is_file())
     state = pb.random.get_random_state()
     again = pb.records.retrack(r)
-    assert len(again) == 2 and again.num_paths_recalled == 0 and again.directory is None
+    assert len(again.solutions) == 2 and again.num_paths_recalled == 0 and again.directory is None
     assert pb.random.get_random_state() == state
     assert pb.recording() is True
     assert sorted((p, p.stat().st_size) for p in ambient_records.rglob('*') if p.is_file()) == before

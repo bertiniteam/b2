@@ -59,7 +59,7 @@ Solve one member, at a generic complex centre, from scratch:
 .. testcode::
 
     generic = bertini.solve(family.specialize({a: bertini.random_complex()}))
-    print(generic.num_paths, len(generic))
+    print(generic.num_paths, len(generic.solutions))
 
 .. testoutput::
 

@@ -191,7 +191,7 @@ def test_zerodim_lifecycle_events():
     assert solver_kinds == [type(solver).__name__]  # e.solver() gave the real solver
     assert result_nsol == [2]                       # e.result() gave the result of the solve
     assert result_kinds == ['ZeroDimResult']
-    assert len(returned) == 2
+    assert len(returned.solutions) == 2
     assert not hasattr(solver, 'paths')             # and the solver has none of its own
 
 
