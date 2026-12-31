@@ -107,13 +107,17 @@ namespace bertini{
         \param metadata Each path's metadata; a track takes part when its `pre_endgame.success_code` is Success.
         \param start_system Where the paths started: `StartPoint<ComplexT>(index)` gives each path's start point.
         \param settings The tolerance two points are the same within.
+        \param homotopy_of_path For each path, the homotopy it was tracked along, as any label.  Two
+        tracks along different homotopies are not compared: they may pass through one point without
+        either having left its path.  Empty, the default, when every path had the same homotopy.
         \return The crossed paths, in the order they were found; empty when no two tracks ended at the same point.
         */
         template<typename ComplexT, typename StartSystemT>
         std::vector<CrossedPath> PostProcessMidpath(SolnCont<Vec<ComplexT>> const& boundary_points,
                                                     SolnCont<ZeroDimMetaData<ComplexT>> const& metadata,
                                                     StartSystemT const& start_system,
-                                                    MidpathConfig const& settings)
+                                                    MidpathConfig const& settings,
+                                                    std::vector<std::size_t> const& homotopy_of_path = {})
         {
             using PathIndT = CrossedPath::PathIndT;
             auto const& same_point_tolerance = settings.same_point_tolerance;
@@ -143,6 +147,8 @@ namespace bertini{
                 for (PathIndT jj = ii+1; jj < boundary_points.size(); ++jj)
                 {
                     if (!took_part(jj))
+                        continue;
+                    if (!homotopy_of_path.empty() && homotopy_of_path[ii] != homotopy_of_path[jj])
                         continue;
                     if (in_double.CertainlyFartherThan(ii, jj, screen_threshold))
                         continue;

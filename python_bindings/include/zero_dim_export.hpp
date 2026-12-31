@@ -836,6 +836,34 @@ void ExposeZeroDimResult(std::string const& class_name)
         +[](ResultT const& self) { return ParameterValuesAsDict(self.Parameters()); },
         (boost::python::arg("self")),
         "The values of the parameters these solutions go with, as a dict.  Use parameters.")
+    .def("_corresponding_system",
+        +[](ResultT const& self) -> System const& { return self.CorrespondingSystem(); },
+        return_internal_reference<>(),
+        "The system that corresponds to the endpoints: they are in its coordinates, and it takes a point between "
+        "the user's coordinates and the internal ones.  The target, for a result with one; otherwise the family "
+        "with no values.")
+    .def("_has_one_target", &ResultT::HasOneTarget, (boost::python::arg("self")),
+        "Whether every path had the same target values.  Use has_one_target.")
+    .def("_has_one_start", &ResultT::HasOneStart, (boost::python::arg("self")),
+        "Whether every path had the same start values.  Use has_one_start.")
+    .def("_path_parameters",
+        +[](ResultT const& self, std::size_t path_index)
+        {
+            if (path_index >= self.Paths().size())
+                throw std::out_of_range("there is no path " + std::to_string(path_index));
+            return ParameterValuesAsDict(self.Paths()[path_index].Parameters());
+        },
+        (boost::python::arg("self"), boost::python::arg("path_index")),
+        "The values of the parameters at the end of one path, as a dict.  What path.parameters is built on.")
+    .def("_path_start_parameters",
+        +[](ResultT const& self, std::size_t path_index)
+        {
+            if (path_index >= self.Paths().size())
+                throw std::out_of_range("there is no path " + std::to_string(path_index));
+            return ParameterValuesAsDict(self.Paths()[path_index].StartParameters());
+        },
+        (boost::python::arg("self"), boost::python::arg("path_index")),
+        "The values of the parameters at the start of one path, as a dict.  What path.start_parameters is built on.")
     .def("_knows_its_start", &ResultT::KnowsItsStart, (boost::python::arg("self")),
         "Whether the result can say what its homotopy started from: false only for a homotopy built as a system.")
     .def("_start_parameters",
@@ -952,8 +980,8 @@ void ExposeZeroDimResult(std::string const& class_name)
             auto const& point = self.EndgameBoundaryPoints().at(path_index);
             if (!user_coords || point.size() == 0)
                 return point;
-            // dehomogenized through the target system, as an endpoint is
-            return self.TargetSystem().DehomogenizePoint(point);
+            // dehomogenized as an endpoint is
+            return self.CorrespondingSystem().DehomogenizePoint(point);
         },
         (boost::python::arg("self"), boost::python::arg("path_index"), boost::python::arg("user_coords") = true),
         "One path's point at the endgame boundary, in the user's coordinates or the solver's internal ones; "
@@ -1252,6 +1280,40 @@ void ExportZeroDimUserHomotopy(std::string const& class_name){
         "What solve is built on for a family's parameter homotopy: the points, each one's index and its set's run "
         "id, the start and the target, each as four lists, and the settings some paths run with.  Returns the "
         "pair (result, was_interrupted).")
+    .def("_solve_parameter_homotopy_with_values_per_path",
+        +[](ZeroDimT& self, boost::python::list const& points, boost::python::list const& indices, std::string const& run_id,
+            boost::python::list const& start_of_each_path, boost::python::list const& target_of_each_path,
+            boost::python::list const& settings_per_path) -> boost::python::tuple {
+            using ResultT = algorithm::ZeroDimResult<typename ZeroDimT::BaseComplexT>;
+            auto const start = StartSetFromPython(points, indices, run_id);
+            // each entry is the four lists that say one set of values
+            auto const values_per_path = [](boost::python::list const& of_each_path)
+            {
+                ParameterValuesPerPath values;
+                for (boost::python::ssize_t path = 0; path < boost::python::len(of_each_path); ++path)
+                {
+                    boost::python::object const four = of_each_path[path];
+                    values.push_back(ParameterValuesFromLists(boost::python::extract<boost::python::list>(four[0]),
+                                                              boost::python::extract<boost::python::list>(four[1]),
+                                                              boost::python::extract<boost::python::list>(four[2]),
+                                                              boost::python::extract<boost::python::list>(four[3])));
+                }
+                return values;
+            };
+            auto const start_values = values_per_path(start_of_each_path);
+            auto const target_values = values_per_path(target_of_each_path);
+            auto const per_path = SettingsPerPathFromPython(settings_per_path);
+            // on threads only: there is no solve of this kind on a group of processes
+            return SolveFromPython<ResultT>(boost::python::object(),
+                [&]{ return self.Solve(start, start_values, target_values, per_path); },
+                [](bertini::parallel::ProcessGroup&) -> ResultT { throw InvalidOperation("a solve with values for each path does not run on a group of processes"); });
+        },
+        (boost::python::arg("self"), boost::python::arg("points"), boost::python::arg("indices"), boost::python::arg("run_id"),
+         boost::python::arg("start_of_each_path"), boost::python::arg("target_of_each_path"),
+         boost::python::arg("settings_per_path")),
+        "What solve is built on when each path has its own start and target: the points, each one's index and "
+        "its set's run id, for each path its start and its target, each as a tuple of four lists, and the "
+        "settings some paths run with.  Returns the pair (result, was_interrupted).")
     .def("_is_for_a_parameter_homotopy",
         +[](ZeroDimT const& self) { return self.IsForAParameterHomotopy(); },
         (boost::python::arg("self")),

@@ -434,6 +434,21 @@ class Path:
         return StartReference(index, run_id)
 
     @property
+    def parameters(self):
+        """The values of the parameters at the end of the path, as a dict keyed by the parameters:
+        the member of the family its endpoint goes with.  The result's, unless the solve gave each
+        path its own values."""
+        return self._result._path_parameters(self.index)
+
+    @property
+    def start_parameters(self):
+        """The values of the parameters at the start of the path, as a dict keyed by the
+        parameters.  The result's, unless the solve gave each path its own values.
+
+        Raises :class:`~bertini.InvalidOperation` when the homotopy was a system you built."""
+        return self._result._path_start_parameters(self.index)
+
+    @property
     def solution(self):
         """The solution this path ended at: the entry of ``result.solutions`` that has it among its
         ``paths``. ``None`` if the path did not end at a finite solution: it ended at infinity or at a

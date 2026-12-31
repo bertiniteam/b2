@@ -240,7 +240,7 @@ class Point(_np.ndarray):
             raise ValueError(
                 "this point did not come from a solve, so it does not know which of its coordinates belong "
                 "to which variable group; ask the system it is a point of: system.coordinates_of(point, group)")
-        return self._result.target_system().coordinates_of(_np.asarray(self), group)
+        return self._result._corresponding_system().coordinates_of(_np.asarray(self), group)
 
     # numpy's ndarray .real/.imag are hardwired to its built-in complex types: on a
     # multiprecision-complex array the base attributes return silently WRONG values
@@ -354,6 +354,15 @@ class Solution(Point):
         conditioned to be trusted as simple."""
         found = self._found_about_the_solution()
         return None if found is None else bool(found.is_singular)
+
+    @property
+    def parameters(self):
+        """The values of the parameters the solution goes with, as a dict keyed by the parameters:
+        a solution is a solution of one member of the family, the target of the paths that ended
+        at it.  ``None`` for a point that is not an entry of a result's solutions."""
+        if self._representative_path is None or self._result is None:
+            return None
+        return self._result._path_parameters(self._representative_path)
 
 
 def _solution_entries(result):
@@ -538,7 +547,7 @@ class Solutions:
 
     def _num_coordinates(self):
         """How many coordinates a solution has: as many as the system has variables of its own."""
-        system = self._result.target_system()
+        system = self._result._corresponding_system()
         return len(system.dehomogenize_point(_np.ones(system.num_variables(), dtype=complex)))
 
     def _coordinate_dtype(self):
@@ -703,8 +712,28 @@ class ZeroDimResult:
     def parameters(self):
         """The values of the parameters these solutions go with, as a dict keyed by the parameters
         (the parameter symbols, then the slices): those of the system the paths ended on.  Empty
-        for a system with no parameters."""
+        for a system with no parameters.
+
+        Raises :class:`~bertini.InvalidOperation` when the paths ended on different targets (see
+        :attr:`has_one_target`): then each path and each solution says its own,
+        ``result.paths[k].parameters`` and ``result.solutions[k].parameters``."""
         return self._result._parameters()
+
+    @property
+    def has_one_target(self):
+        """Whether every path had the same target values, so that the result has one target: one
+        system the paths ended on, and one set of :attr:`parameters`.
+
+        True for every solve but one that gave each path its own values
+        (``solve(points, start_parameters=[...], target_parameters=[...])``) with targets that
+        differ.  Two targets are the same when their values are equal as given, exactly."""
+        return self._result._has_one_target()
+
+    @property
+    def has_one_start(self):
+        """Whether every path had the same start values.  When not, :attr:`start_parameters`
+        raises, and each path says its own: ``result.paths[k].start_parameters``."""
+        return self._result._has_one_start()
 
     @property
     def start_parameters(self):
@@ -713,7 +742,8 @@ class ZeroDimResult:
         start system's (none, for the start system :func:`bertini.solve` builds).
 
         Raises :class:`~bertini.InvalidOperation` when the homotopy was a system you built: what it
-        started from is in its coefficients, and the solve cannot say it."""
+        started from is in its coefficients, and the solve cannot say it.  It also raises when the
+        paths had different start values (see :attr:`has_one_start`)."""
         self._require_its_start()
         return self._result._start_parameters()
 
@@ -767,7 +797,12 @@ class ZeroDimResult:
 
         A bound the config leaves ``'auto'`` is worked out from the homotopy when the solve starts,
         and these are the numbers that were worked out, beside the ones you chose.  ``None`` for a
-        solve at fixed precision, which has no such bounds."""
+        solve at fixed precision, which has no such bounds.
+
+        In a solve that gave each path its own start and target, the bounds are worked out once
+        for each homotopy, which a start and a target make, and this raises
+        :class:`~bertini.InvalidOperation` unless every path had the same
+        (:attr:`has_one_start` and :attr:`has_one_target`)."""
         return self._result.adaptive_precision_bounds()
 
     @property
@@ -783,7 +818,10 @@ class ZeroDimResult:
     @property
     def target_system(self):
         """The system the paths ended on: the homogenized, patched copy of the system solved, which the
-        internal coordinates of an endpoint are coordinates of."""
+        internal coordinates of an endpoint are coordinates of.
+
+        Raises :class:`~bertini.InvalidOperation` when the paths ended on different targets (see
+        :attr:`has_one_target`)."""
         return self._result.target_system()
 
     @property
@@ -923,7 +961,9 @@ class ZeroDimResult:
 
         points = self._result.endpoints(user_coords)
         metadata = self._result.path_metadata()
-        system = self.target_system         # the system these solutions satisfy (one shared reference)
+        # the system these solutions satisfy (one shared reference); when the paths ended on
+        # different targets, the family, with no values
+        system = self._result._corresponding_system()
         rows = []
         for i in range(min(len(points), len(metadata))):
             m = metadata[i]

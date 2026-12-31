@@ -141,6 +141,46 @@ A parameter's value is an exact number: an integer, a ``Fraction``, a decimal wr
 the system that is solved.
 
 
+A target for each path
+======================
+
+The sweep above is 19 solves, and each tracks both solutions.  To follow one solution across the
+sweep, give each path its own target: a list of targets has one entry for each start point.
+
+.. testcode::
+
+    centres = [Fraction(k, 5) for k in range(-9, 10)]
+    along = solver.solve([generic.solutions[0]] * len(centres),
+                         target_parameters=[{a: centre} for centre in centres])
+    for path, centre in zip(along.paths, centres):
+        px, py = complex(path.endpoint[0]).real, complex(path.endpoint[1]).real
+        assert abs((px - float(centre))**2 + py**2 - 1) < 1e-8    # on its own moved circle
+    print(along.num_paths, len(along.solutions), along.has_one_target)
+    print(along.paths[14].parameters[a], along.solutions[14].parameters[a])
+
+.. testoutput::
+
+    19 19 False
+    1 1
+
+This is one solve of 19 paths, each from the same solution of ``generic`` to its own member.  A
+path says the values it ended at, ``path.parameters``, and the values it started from,
+``path.start_parameters``.  A solution is a solution of one member, which ``solution.parameters``
+gives.  The result has no one set of values here, so ``along.parameters`` raises and says to ask a
+path or a solution.
+
+Paths with the same target end on the same member, and their endpoints are grouped into that
+member's solutions as in any solve.  Two targets are never mixed: endpoints of paths with different
+targets are different solutions, however close the points are.  Two targets are the same when their
+values are equal as given, exactly.
+
+The start values may be a list as well, ``start_parameters=[...]``, when each start point solves
+its own member.  A dict, or a result that knows its values, is the same for every path.
+
+Such a solve runs on threads and is not recorded: ``along.directory`` is ``None``, whatever the
+solver or the session records.
+
+
 Without an endgame
 ==================
 

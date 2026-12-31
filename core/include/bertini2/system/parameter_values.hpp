@@ -194,4 +194,21 @@ private:
     std::vector<std::pair<SliceValuedParameter, Slice>> slices_;  ///< The slice parameters and their slices, in the order first given.
 };
 
+/**
+\brief Whether two sets of parameter values give the same parameters the same values.
+
+Decided by comparing the values as they were given, exactly: nothing is rounded and no tolerance
+is used.  An integer equals the rational and the multiprecision number of its value.  Two slices
+are the same when they are slices of the same variables with the same coefficients.  The order
+the values were given in plays no part.
+
+\param a One set of values.
+\param b Another.
+\return Whether every parameter with a value in one has the same value in the other.
+*/
+bool HaveTheSameValues(ParameterValues const& a, ParameterValues const& b);
+
+/// Parameter values for each path of a solve: entry `k` is path `k`'s.
+using ParameterValuesPerPath = std::vector<ParameterValues>;
+
 } // namespace bertini

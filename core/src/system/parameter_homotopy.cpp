@@ -139,6 +139,31 @@ namespace {
 } // anonymous namespace
 
 
+bool HaveTheSameValues(ParameterValues const& a, ParameterValues const& b)
+{
+    if (a.Entries().size() != b.Entries().size() || a.SliceEntries().size() != b.SliceEntries().size())
+        return false;
+    for (auto const& entry : a.Entries())
+        if (!b.HasValue(entry.first) || !SameValue(entry.second, b.Value(entry.first)))
+            return false;
+    for (auto const& entry : a.SliceEntries())
+    {
+        if (!b.HasValue(entry.first))
+            return false;
+        Slice const& in_a = entry.second;
+        Slice const& in_b = b.Value(entry.first);
+        if (in_a.Variables() != in_b.Variables() || in_a.IsHomogeneous() != in_b.IsHomogeneous()
+            || in_a.Coefficients().rows() != in_b.Coefficients().rows()
+            || in_a.Coefficients().cols() != in_b.Coefficients().cols())
+            return false;
+        for (Eigen::Index r = 0; r < in_a.Coefficients().rows(); ++r)
+            if (!SameRow(in_a.Coefficients(), in_b.Coefficients(), r))
+                return false;
+    }
+    return true;
+}
+
+
 std::ostream& operator<<(std::ostream& out, MovingParameters const& moving)
 {
     if (moving.IsEmpty())

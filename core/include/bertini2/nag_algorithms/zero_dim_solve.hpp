@@ -431,6 +431,8 @@ different groups are at least \p tol apart, representatives included (ADR-0056 r
 \param points The points to group, all in the same coordinates.
 \param eligible Which points take part (nonzero); the others are left alone, and may be empty.
 \param tol The relative distance below which two points are the same.
+\param set_of_point For each point, the set it belongs to, as any label: two points of different
+sets are never the same point, however close.  Empty, the default, when all are of one set.
 \return For each point, the index of its group's representative: the group's lowest index.  A point
 that is not eligible is its own representative.
 */
@@ -439,7 +441,8 @@ that is not eligible is its own representative.
 template<typename ComplexT>
 std::vector<std::size_t> GroupSamePoints(std::vector<Vec<ComplexT>> const& points,
                                          std::vector<char> const& eligible,
-                                         NumErrorT tol)
+                                         NumErrorT tol,
+                                         std::vector<std::size_t> const& set_of_point = {})
 {
     std::vector<std::size_t> parent(points.size());
     for (std::size_t ii = 0; ii < parent.size(); ++ii)
@@ -468,6 +471,7 @@ std::vector<std::size_t> GroupSamePoints(std::vector<Vec<ComplexT>> const& point
         for (std::size_t jj = ii+1; jj < points.size(); ++jj)
         {
             if (!eligible[jj]) continue;
+            if (!set_of_point.empty() && set_of_point[ii] != set_of_point[jj]) continue;
             if (in_double.CertainlyFartherThan(ii, jj, static_cast<double>(tol * std::max(scale[ii], scale[jj]))))
                 continue;
             if (static_cast<NumErrorT>((points[ii] - points[jj]).template lpNorm<Eigen::Infinity>())
@@ -861,10 +865,18 @@ public:
     A tracker's config may leave a bound auto, to be worked out from the homotopy when the solve
     starts; these are the numbers that were worked out, beside the ones the caller chose.
 
+    In a solve that gave each path its own start and target, the auto bounds are worked out once
+    for each homotopy, which a start and a target make, so there is one answer only when every
+    path had the same start and the same target.
+
     \return The five bounds; empty for a solve at fixed precision, which has none.
+    \throws InvalidOperation if the paths had different start or target values; see HasOneStart()
+    and HasOneTarget().
     */
     std::optional<tracking::AdaptivePrecisionBounds> const& AdaptivePrecisionBoundsUsed() const
     {
+        RequireOneStart("the adaptive-precision bounds, which were worked out for each homotopy");
+        RequireOneTarget("the adaptive-precision bounds, which were worked out for each homotopy");
         return adaptive_precision_bounds_used_;
     }
 
@@ -893,8 +905,30 @@ public:
     \brief The values of the parameters these solutions go with: those of the system the paths
     ended on, read off it.  Empty for a system with no parameters.
     \return A value for each parameter symbol and each slice that has one.
+    \throws InvalidOperation if the paths ended on different targets; see HasOneTarget().  Each
+    path and each solution says its own: `result_zd.Paths()[k].Parameters()`.
     */
-    ParameterValues Parameters() const { return ValuesOfTheParameters(target_system_); }
+    ParameterValues Parameters() const
+    {
+        RequireOneTarget("the values of the parameters");
+        return ValuesOfTheParameters(target_system_);
+    }
+
+    /**
+    \brief Whether every path of the solve had the same target values, so that the result has
+    one target: one system the paths ended on, and one set of values of the parameters.
+
+    True for every solve but one that gave each path its own values (Solve(start, start values
+    for each path, target values for each path)) with targets that differ.  Two targets are
+    the same when their values are equal as given, exactly (HaveTheSameValues).
+    */
+    bool HasOneTarget() const
+    {
+        return std::all_of(target_of_path_.begin(), target_of_path_.end(), [](std::size_t t){ return t == 0; });
+    }
+
+    /// \brief Whether every path of the solve had the same start values.  \see HasOneTarget
+    bool HasOneStart() const { return has_one_start_; }
 
     /**
     \brief Whether this result can say what its homotopy started from: its start system, the
@@ -906,20 +940,39 @@ public:
     /// \brief The values of the parameters at the start of the homotopy: a parameter homotopy's
     /// start values; for any other homotopy, the start system's (none, for a start system the solver built).
     /// \return The values.
-    /// \throws InvalidOperation if the result does not know its start; see KnowsItsStart().
-    ParameterValues const& StartParameters() const { RequireItsStart(); return start_parameters_; }
+    /// \throws InvalidOperation if the result does not know its start (see KnowsItsStart()), or if
+    /// the paths had different start values (see HasOneStart()): then each path says its own.
+    ParameterValues const& StartParameters() const
+    {
+        RequireItsStart();
+        RequireOneStart("the values of the parameters at the start");
+        return start_parameters_;
+    }
 
     /// \brief What moved between the start and the target: the parameter symbols, and the rows of
     /// each slice.  Empty for a homotopy between two systems, in which no parameter moves.
     /// \return What moved.
-    /// \throws InvalidOperation if the result does not know its start; see KnowsItsStart().
-    bertini::MovingParameters const& MovedParameters() const { RequireItsStart(); return moved_parameters_; }
+    /// \throws InvalidOperation if the result does not know its start (see KnowsItsStart()), or if
+    /// the paths had different start or target values (see HasOneStart(), HasOneTarget()).
+    bertini::MovingParameters const& MovedParameters() const
+    {
+        RequireItsStart();
+        RequireOneStart("what moved");
+        RequireOneTarget("what moved");
+        return moved_parameters_;
+    }
 
     /// \brief The content digest of the homotopy's start system, as hex: the family at its start
     /// values, for a parameter homotopy.
     /// \return The digest.
-    /// \throws InvalidOperation if the result does not know its start; see KnowsItsStart().
-    std::string const& StartSystemDigest() const { RequireItsStart(); return start_system_digest_; }
+    /// \throws InvalidOperation if the result does not know its start (see KnowsItsStart()), or if
+    /// the paths had different start values (see HasOneStart()).
+    std::string const& StartSystemDigest() const
+    {
+        RequireItsStart();
+        RequireOneStart("the start system's digest");
+        return start_system_digest_;
+    }
 
     class PathTracks;
     class SolutionView;
@@ -997,6 +1050,28 @@ public:
         {
             return StartReference{ result_->start_indices_.empty() ? index_ : result_->start_indices_[index_],
                                    result_->start_run_id_ };
+        }
+
+        /// \brief The values of the parameters at the end of the path: the member of the family
+        /// its endpoint goes with.  The result's, unless the solve gave each path its own values.
+        /// \return A value for each parameter symbol and each slice that has one.
+        ParameterValues Parameters() const
+        {
+            if (result_->target_parameters_per_path_.empty())
+                return ValuesOfTheParameters(result_->target_system_);
+            return result_->target_parameters_per_path_[index_];
+        }
+
+        /// \brief The values of the parameters at the start of the path.  The result's, unless the
+        /// solve gave each path its own values.
+        /// \return The values.
+        /// \throws InvalidOperation if the result does not know its start; see ZeroDimResult::KnowsItsStart().
+        ParameterValues const& StartParameters() const
+        {
+            result_->RequireItsStart();
+            if (result_->start_parameters_per_path_.empty())
+                return result_->start_parameters_;
+            return result_->start_parameters_per_path_[index_];
         }
 
         /// \brief The result this is a view of.
@@ -1090,8 +1165,23 @@ public:
     /**
     \brief The system the paths of this solve ended on: the homogenized, patched system the endpoints
     in SolutionsInternalCoords lie on.
+    \throws InvalidOperation if the paths ended on different targets; see HasOneTarget().
     */
-    System const& TargetSystem() const { return target_system_; }
+    System const& TargetSystem() const
+    {
+        RequireOneTarget("the system the paths ended on");
+        return target_system_;
+    }
+
+    /**
+    \brief The system that corresponds to this result's endpoints: they are in its coordinates.  Its
+    variables and its patch take a point between the user's coordinates and the internal ones
+    (DehomogenizePoint, HomogenizePoint).  Every path's target has these coordinates.
+
+    For a result with one target it is that target.  When the paths ended on different targets
+    it is the family as the homotopy was built from it, whose parameters have no values.
+    */
+    System const& CorrespondingSystem() const { return target_system_; }
 
     /// \brief The requests for observers on each path, as they were when the solve began, in the order they were made.
     std::vector<PathObserverRequest> const& PathObserverRequests() const { return path_observer_requests_; }
@@ -1215,8 +1305,14 @@ public:
             return paths;
         }
 
-        /// \brief How many paths of the solution's segment ended at it.
+        /// \brief How many paths ended at it.  Only paths with the solution's target are counted:
+        /// two paths that ended on different targets are never one solution.
         int Multiplicity() const { return Found().multiplicity; }
+
+        /// \brief The values of the parameters the solution goes with: a solution is a solution of
+        /// one member of the family, the target of the paths that ended at it.
+        /// \return A value for each parameter symbol and each slice that has one.
+        ParameterValues Parameters() const { return RepresentativePath().Parameters(); }
 
         /// \brief Whether the solution is real.
         bool IsReal() const { return Found().is_real; }
@@ -1559,6 +1655,27 @@ private:
     std::string start_system_digest_;                                ///< The start system's content digest, as hex.
     std::string start_run_id_;                                       ///< The run the start points came from; empty for points given bare.
     std::vector<std::size_t> start_indices_;                         ///< Each path's start point's index in its set; empty when path k started at point k.
+    ParameterValuesPerPath start_parameters_per_path_;               ///< For each path, every parameter's value at its start; empty unless the solve gave each path its own values.
+    ParameterValuesPerPath target_parameters_per_path_;              ///< For each path, every parameter's value at its target; empty unless the solve gave each path its own values.
+    std::vector<std::size_t> target_of_path_;                        ///< For each path, the lowest index of a path with the same target values; empty unless the solve gave each path its own values.
+    bool has_one_start_ = true;                                      ///< Whether every path had the same start values.
+
+    /// Refuse to say one thing for the whole result when its paths ended on different targets.
+    void RequireOneTarget(std::string const& what) const
+    {
+        if (!HasOneTarget())
+            throw InvalidOperation("the paths of this solve ended on different targets, so the result has no one answer for "
+                                   + what + ".  Ask a path or a solution: result_zd.Paths()[k].Parameters(), "
+                                   "result_zd.Solutions()[k].Parameters()");
+    }
+
+    /// Refuse to say one thing for the whole result when its paths had different start values.
+    void RequireOneStart(std::string const& what) const
+    {
+        if (!HasOneStart())
+            throw InvalidOperation("the paths of this solve had different start values, so the result has no one answer for "
+                                   + what + ".  Ask a path: result_zd.Paths()[k].StartParameters()");
+    }
 
     /// Refuse to say what the start was when the solver did not know it.
     void RequireItsStart() const
@@ -1590,7 +1707,10 @@ Two finite endpoints are one solution when the infinity norm of the difference o
 *dehomogenized* coordinates is below `final_tolerance * same_point_tolerance_multiplier`, relative to
 max(1, their size), or when a chain of such pairs joins them (GroupSamePoints).  Comparing the user's
 coordinates, and not the internal ones, which carry the homogenizing variable and the patch's
-scaling, is essential.  Every path of a solution has the solution's multiplicity, and the one with
+scaling, is essential.  When the solve gave each path its own values, only endpoints of paths with
+the same target values are compared: they solve the same member of the family, and two paths that
+ended on different targets are two solutions however close their endpoints (ZeroDimResult::HasOneTarget).
+Every path of a solution has the solution's multiplicity, and the one with
 the lowest index is its representative.  As in Bertini 1, a solution is singular when it has more
 than one path, or when the condition number at the endpoint, in the solver's internal coordinates,
 exceeds `condition_number_threshold` (the tracker's running estimate is never used: see
@@ -1666,7 +1786,9 @@ void PostProcessEndgame(ZeroDimResult<ComplexT>& result_zd, PostProcessingConfig
             eligible[ii] = 1;
         }
 
-    result_zd.cluster_representative_ = GroupSamePoints(user_points, eligible, result_zd.same_point_tolerance_);
+    // endpoints of one target are grouped together, and two targets are never mixed
+    result_zd.cluster_representative_ = GroupSamePoints(user_points, eligible, result_zd.same_point_tolerance_,
+                                                        result_zd.target_of_path_);
 
     std::vector<int> cluster_size(num_paths, 0);
     for (auto representative : result_zd.cluster_representative_)
@@ -1895,6 +2017,68 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 SettingsPerPathForOneSolve(SettingsPerPathForOneSolve const&) = delete;
                 SettingsPerPathForOneSolve& operator=(SettingsPerPathForOneSolve const&) = delete;
+            };
+
+            /// \brief What a solve that gives each path its own start and target keeps while it runs.
+            struct ValuesPerPath
+            {
+                ParameterValuesPerPath every_value_at_the_start;    ///< For each path, every parameter's value at its start.
+                ParameterValuesPerPath every_value_at_the_target;   ///< For each path, every parameter's value at its target.
+                std::vector<std::size_t> homotopy_of_path;          ///< For each path, the lowest index of a path with the same start and the same target.
+                std::vector<std::size_t> target_of_path;            ///< For each path, the lowest index of a path with the same target.
+                bool has_one_start = true;                          ///< Whether every path has the same start values.
+                /// At adaptive precision, for the first path of each homotopy, the tracker's config with its auto bounds worked out from that homotopy: every path along it tracks with it.  Empty at the other indices, and at fixed precision.
+                std::vector<std::optional<tracking::AdaptiveMultiplePrecisionConfig>> adaptive_precision_of_homotopy;
+                std::string digest_of_the_homotopies;               ///< SHA-256, as hex, over the content digests of the paths' homotopies, in path order: it joins the ask.
+                SystemType target_of_the_path;                      ///< The system the path a serial solve is tracking ends on.
+            };
+
+            std::optional<ValuesPerPath> values_per_path_;   ///< Present during a solve that gives each path its own start and target.
+
+            /// \brief Marks a solve as one that gives each path its own start and target, until the solve ends.
+            struct ValuesPerPathForOneSolve
+            {
+                HomotopySolver& solver_;   ///< The solver that is solving.
+
+                /// \brief The solve is beginning: \p solver has a place for its paths' values.
+                /// \param solver The solver.
+                explicit ValuesPerPathForOneSolve(HomotopySolver& solver) : solver_(solver)
+                {
+                    solver_.values_per_path_.emplace();
+                }
+                /// \brief The solve is over: no path has values of its own.
+                ~ValuesPerPathForOneSolve() { solver_.values_per_path_.reset(); }
+
+                ValuesPerPathForOneSolve(ValuesPerPathForOneSolve const&) = delete;
+                ValuesPerPathForOneSolve& operator=(ValuesPerPathForOneSolve const&) = delete;
+            };
+
+            /**
+            \brief Keeps one solve out of the records: the solver's records directory is set aside
+            until the solve ends, and the one the environment names is not attached.
+            */
+            struct NotRecordedForOneSolve
+            {
+                HomotopySolver& solver_;                                  ///< The solver that is solving.
+                std::shared_ptr<records::OutputDirectory> set_aside_;     ///< The solver's directory, to give back.
+
+                /// \brief The solve is beginning: \p solver records nothing.
+                /// \param solver The solver.
+                explicit NotRecordedForOneSolve(HomotopySolver& solver)
+                 : solver_(solver), set_aside_(std::move(solver.records_))
+                {
+                    solver_.records_.reset();
+                    solver_.is_solving_without_records_ = true;
+                }
+                /// \brief The solve is over: the solver records as it did before.
+                ~NotRecordedForOneSolve()
+                {
+                    solver_.records_ = std::move(set_aside_);
+                    solver_.is_solving_without_records_ = false;
+                }
+
+                NotRecordedForOneSolve(NotRecordedForOneSolve const&) = delete;
+                NotRecordedForOneSolve& operator=(NotRecordedForOneSolve const&) = delete;
             };
 
             /**
@@ -2826,6 +3010,147 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             }
 
             /**
+            \brief A solve of a family's parameter homotopy in which each path has its own start and
+            target: path `k` goes from `start.points[k]`, which solves the family at `start_values[k]`,
+            to the family at `target_values[k]`.
+
+            Each path's values are those a solve of one start and target would be given: the start
+            gives every parameter a value, and the target names what moves.  Every path's values
+            are tried before any path is tracked, so a path whose values are refused (nothing
+            moves, a parameter has no value) refuses the whole solve, and the message names the path.
+            One gamma is drawn for the solve.
+
+            Paths with the same target values end on one member of the family, and their endpoints
+            are grouped into that member's solutions.  Two targets are never mixed: endpoints of
+            paths with different targets are different solutions however close they are.  Targets
+            are the same when their values are equal as given, exactly (HaveTheSameValues).  The
+            midpath check compares only paths with the same start and the same target.  At adaptive
+            precision the bounds left auto are worked out once for each homotopy: once for each
+            start and target that some path has.
+
+            The result says what each path and each solution goes with (`Paths()[k].Parameters()`,
+            `Paths()[k].StartParameters()`, `Solutions()[k].Parameters()`), and says one thing for
+            the whole solve only where the paths agree (ZeroDimResult::HasOneTarget, HasOneStart).
+
+            This solve runs on threads, and not on a group of processes.  It is not recorded, whether
+            recording was asked for on the solver or by the environment: its result's WasRecorded() is false.
+
+            \param start The points, and where each came from.  Its `parameters` is empty: \p start_values says them.
+            \param start_values For each point, the values of every parameter, which the point solves.
+            \param target_values For each point, the values at the end of its path.
+            \param settings_per_path Settings that some paths of this solve run with in place of the solver's;
+            none by default.
+            \return What the solve computed.
+            \throws InvalidOperation if this solver's homotopy was given as a system.
+            \throws InvalidArgument if the start set gives values, if there is no point, if there is not one
+            entry of \p start_values and of \p target_values for each point, or if a path's values are refused.
+            */
+            template<typename C>
+            ZeroDimResult<BaseComplexT> Solve(StartSet<C> const& start, ParameterValuesPerPath const& start_values,
+                                              ParameterValuesPerPath const& target_values,
+                                              SettingsPerPath const& settings_per_path = {})
+            {
+                std::string const what = "Solve(start, start values for each path, target values for each path)";
+                auto& homotopy = RequireAParameterHomotopy(what);
+                RequireAnIndexForEachPoint(start);
+                if (start.parameters.NumValues() != 0)
+                    throw InvalidArgument(what + ": the start set gives values of the parameters, and so does the second "
+                                          "argument.  The start values are given one way: leave the start set's "
+                                          "`parameters` empty, or solve with one start and target, Solve(start, target)");
+                auto const num_paths = start.points.size();
+                if (num_paths == 0)
+                    throw InvalidArgument(what + ": there is no start point, so no path to give a start and a target");
+                if (start_values.size() != num_paths || target_values.size() != num_paths)
+                    throw InvalidArgument(what + ": each path has its own start and target values, one entry for each "
+                                          "start point.  There are " + std::to_string(num_paths) + " start points, "
+                                          + std::to_string(start_values.size()) + " start values and "
+                                          + std::to_string(target_values.size()) + " target values");
+
+                homotopy_ = std::shared_ptr<const SystemType>(parameter_homotopy_, &homotopy.AsSystem());
+                tracker_.SetSystem(Homotopy());
+
+                ValuesPerPathForOneSolve const with_values{*this};
+                NotRecordedForOneSolve const not_recorded{*this};
+                auto& values = *values_per_path_;
+
+                // Every path's values are tried, on a copy, before any path is tracked.  Path 0's go
+                // onto the solver's own homotopy, whose target gives the result its coordinates.
+                auto const try_values = [&](ParameterHomotopy& on, std::size_t path)
+                {
+                    try { on.SetStartAndTarget(start_values[path], target_values[path]); }
+                    catch (InvalidArgument const& refusal)
+                    {
+                        throw InvalidArgument(what + ": the values of path " + std::to_string(path) + " are refused.  "
+                                              + refusal.what());
+                    }
+                };
+                try_values(homotopy, 0);
+                gamma_of_the_homotopy_ = GammaForThisSolve(homotopy);
+                target_system_ = std::make_shared<const SystemType>(homotopy.TargetSystem());
+                start_of_this_solve_ = StartOfASolve{ true, homotopy.StartParameters(), homotopy.MovingParameters(),
+                                                      homotopy.StartSystem().ContentDigest().Hex(),
+                                                      start.run_id, start.indices };
+
+                ParameterHomotopy trial(homotopy);
+                std::string digests;
+                for (std::size_t path = 0; path < num_paths; ++path)
+                {
+                    try_values(trial, path);
+                    values.every_value_at_the_start.push_back(trial.StartParameters());
+                    values.every_value_at_the_target.push_back(trial.TargetParameters());
+
+                    // the lowest earlier path with the same target, and with the same start and target
+                    std::size_t same_target = path, same_homotopy = path;
+                    for (std::size_t earlier = 0; earlier < path; ++earlier)
+                    {
+                        if (values.target_of_path[earlier] != earlier)
+                            continue;   // not the first of its target: the first was compared, or will be
+                        if (HaveTheSameValues(values.every_value_at_the_target[earlier], values.every_value_at_the_target[path]))
+                        {
+                            same_target = earlier;
+                            break;
+                        }
+                    }
+                    for (std::size_t earlier = same_target; earlier < path; ++earlier)
+                        if (values.target_of_path[earlier] == same_target && values.homotopy_of_path[earlier] == earlier
+                            && HaveTheSameValues(values.every_value_at_the_start[earlier], values.every_value_at_the_start[path]))
+                        {
+                            same_homotopy = earlier;
+                            break;
+                        }
+                    values.target_of_path.push_back(same_target);
+                    values.homotopy_of_path.push_back(same_homotopy);
+                    if (!HaveTheSameValues(values.every_value_at_the_start[0], values.every_value_at_the_start[path]))
+                        values.has_one_start = false;
+                    // the bounds left auto are worked out once for each homotopy, which a start and
+                    // a target make, from the stream a solve works its bounds out from
+                    values.adaptive_precision_of_homotopy.emplace_back();
+                    if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
+                        if (same_homotopy == path)
+                        {
+                            KeepsTheThreadStream const keeps_the_stream;
+                            ReseedThisThread(stream_key_of_the_bounds_estimate_);
+                            values.adaptive_precision_of_homotopy.back() =
+                                tracker_.template Get<tracking::AdaptiveMultiplePrecisionConfig>()
+                                    .WithAutoBoundsWorkedOutFrom(trial.AsSystem());
+                        }
+                    if (same_homotopy == path)
+                        digests += trial.AsSystem().ContentDigest().Hex();
+                    digests += ' ' + std::to_string(same_homotopy) + '\n';
+                }
+                values.digest_of_the_homotopies = detail::Sha256(digests).Hex();
+                // With more than one target the result has no one system the paths ended on: what it
+                // keeps for its coordinates is the family with no values, which can mislead nobody.
+                if (std::any_of(values.target_of_path.begin(), values.target_of_path.end(), [](std::size_t t){ return t != 0; }))
+                    target_system_ = std::make_shared<const SystemType>(homotopy.PreparedFamily());
+
+                auto const points = OnTheHomotopysPatch(start.points);
+                start_system::UserStartSystem const from_the_points(TargetSystem(), points);
+                StartsFromForOneSolve const starting{*this, from_the_points};
+                return SolveFromTheStartSystem(settings_per_path);
+            }
+
+            /**
             \brief A solve of a family's parameter homotopy on a group of processes.
 
             Every rank calls this.  The manager's start and target are the solve's, since a worker's
@@ -2904,6 +3229,23 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                                               SettingsPerPath const& settings_per_path = {})
             {
                 return Solve(StartSet<C>{start_points, {}, {}, start}, target, settings_per_path);
+            }
+
+            /**
+            \brief A solve in which each path has its own start and target, from points given bare.
+            \param start_points The points, in the family's own coordinates.
+            \param start_values For each point, the values of every parameter, which the point solves.
+            \param target_values For each point, the values at the end of its path.
+            \param settings_per_path Settings that some paths of this solve run with in place of the solver's;
+            none by default.
+            \return What the solve computed; see Solve(start set, start values for each path, target values for each path).
+            */
+            template<typename C>
+            ZeroDimResult<BaseComplexT> Solve(SampCont<C> const& start_points, ParameterValuesPerPath const& start_values,
+                                              ParameterValuesPerPath const& target_values,
+                                              SettingsPerPath const& settings_per_path = {})
+            {
+                return Solve(StartSet<C>{start_points, {}, {}, {}}, start_values, target_values, settings_per_path);
             }
 
             /**
@@ -3378,6 +3720,13 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 result_.start_system_digest_ = start_of_this_solve_.system_digest;
                 result_.start_run_id_ = start_of_this_solve_.run_id;
                 result_.start_indices_ = start_of_this_solve_.indices;
+                if (values_per_path_)
+                {
+                    result_.start_parameters_per_path_ = values_per_path_->every_value_at_the_start;
+                    result_.target_parameters_per_path_ = values_per_path_->every_value_at_the_target;
+                    result_.target_of_path_ = values_per_path_->target_of_path;
+                    result_.has_one_start_ = values_per_path_->has_one_start;
+                }
                 WorkOutAutoBoundsForThisSolve();
 
                 num_retrack_escalations_ = 0;
@@ -3452,6 +3801,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // a copy of the tracker's homotopy that the endgame tracks on, so that each path's
                 // endgame can have a patch of its own without touching the homotopy (b2#651)
                 System& endgame_homotopy;
+                // In a solve that gives each path its own start and target (GiveThePathItsValues):
+                // the parameter homotopy `tracker` tracks, which each path sets its values on, and
+                // `target_sys` to assign to.  Null in any other solve.
+                ParameterHomotopy* homotopy_of_the_path = nullptr;
+                SystemType* target_of_the_path = nullptr;
             };
 
             BeforeEGContext MemberBeforeEGContext()
@@ -3460,6 +3814,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             }
             DuringEGContext MemberDuringEGContext()
             {
+                if (values_per_path_)
+                    return DuringEGContext{ values_per_path_->target_of_the_path, tracker_, endgame_, path_prec_,
+                                            MemberEndgameHomotopy(), parameter_homotopy_.get(),
+                                            &values_per_path_->target_of_the_path };
                 return DuringEGContext{ TargetSystem(), tracker_, endgame_, path_prec_, MemberEndgameHomotopy() };
             }
 
@@ -3790,10 +4148,14 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 EndgameSelectionT endgame;
                 tracking::PathPrecisionRecorder<TrackerType> path_prec;
                 System          endgame_sys; // the endgame's copy of `sys`, on each path's own patch (b2#651)
+                // In a solve that gives each path its own start and target: this thread's copy of the
+                // parameter homotopy, which `tracker` then tracks in place of `sys`.
+                std::optional<ParameterHomotopy> homotopy_of_the_path;
 
                 DuringEGContext Context()
                 {
-                    return DuringEGContext{ target_sys, tracker, endgame, path_prec, endgame_sys };
+                    return DuringEGContext{ target_sys, tracker, endgame, path_prec, endgame_sys,
+                                            homotopy_of_the_path ? &*homotopy_of_the_path : nullptr, &target_sys };
                 }
             };
 
@@ -3816,8 +4178,15 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     // the path's precision recorder.
                     std::unique_ptr<PathThreadState> s(
                         new PathThreadState{ Clone(tracker_.GetSystem()), Clone(TargetSystem()),
-                                             tracker_, endgame_, {}, Clone(tracker_.GetSystem()) });
-                    s->tracker.SetSystem(s->sys);       // re-point the copy at its own System
+                                             tracker_, endgame_, {}, Clone(tracker_.GetSystem()), {} });
+                    if (values_per_path_)
+                    {
+                        // a copy shares the compiled program and has its own values, which each path sets
+                        s->homotopy_of_the_path.emplace(*parameter_homotopy_);
+                        s->tracker.SetSystem(s->homotopy_of_the_path->AsSystem());
+                    }
+                    else
+                        s->tracker.SetSystem(s->sys);       // re-point the copy at its own System
                     std::visit([&s](auto& selected){ selected.SetTracker(s->tracker); }, s->endgame);  // ... and the endgame at that tracker
                     ThreadPrecision(this->template Get<ZeroDimConf>().initial_precision);
                     return s;
@@ -4025,6 +4394,36 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 }, ctx.endgame);
             }
 
+            /**
+            \brief In a solve that gives each path its own start and target, give path \p soln_ind
+            its values; in any other solve, nothing.
+
+            The values go onto the parameter homotopy the path's tracker tracks, onto the endgame's
+            copy of that homotopy, and into the system the path ends on.  The endgame drops what it
+            keeps from the path before (the Cauchy endgame keeps a system made from the homotopy),
+            and at adaptive precision the tracker is given the bounds worked out for the path's
+            homotopy when the solve began.  So a path's result does not depend on the paths its
+            tracker ran earlier (ADR-0071).
+
+            \param ctx The tracker, the endgame and the systems the path runs on.
+            \param soln_ind The path's index.
+            */
+            void GiveThePathItsValues(DuringEGContext ctx, SolnIndT soln_ind) const
+            {
+                if (!values_per_path_)
+                    return;
+                auto const path = static_cast<std::size_t>(soln_ind);
+                auto& homotopy = *ctx.homotopy_of_the_path;
+                homotopy.SetStartAndTarget(values_per_path_->every_value_at_the_start[path],
+                                           values_per_path_->every_value_at_the_target[path]);
+                *ctx.target_of_the_path = homotopy.TargetSystem();
+                ctx.endgame_homotopy = Clone(homotopy.AsSystem());
+                std::visit([&ctx](auto& selected){ selected.SetTracker(ctx.tracker); }, ctx.endgame);
+                if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
+                    ctx.tracker.SetAdaptivePrecisionInForce(
+                        *values_per_path_->adaptive_precision_of_homotopy[values_per_path_->homotopy_of_path[path]]);
+            }
+
             /// \brief Make \p selection hold an \p EndgameT paired with \p tracker, if it does not hold one already.
             /// \param selection The endgame a path runs on.
             /// \param tracker The tracker the path runs on.
@@ -4121,6 +4520,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     // before anything observes the path: its endgame is the one its settings select
                     auto const settings = SettingsThePathRunsWith(soln_ind);
                     GiveThePathItsSettings(ctx, settings);
+                    GiveThePathItsValues(ctx, soln_ind);
 
                     this->NotifyObservers(PathStarted<AnyZeroDim>(*this, static_cast<std::size_t>(soln_ind), exec_tracker));
 
@@ -4383,8 +4783,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             /// \return The paths found at the same point as another; empty when the check passed.
             std::vector<CrossedPath> CheckForPathCrossings() const
             {
+                // in a solve that gives each path its own start and target, only paths along one
+                // homotopy are compared
                 return PostProcessMidpath(result_.points_at_endgame_boundary_, result_.path_metadata_,
-                                          StartSystem(), this->template Get<MidpathConfig>());
+                                          StartSystem(), this->template Get<MidpathConfig>(),
+                                          values_per_path_ ? values_per_path_->homotopy_of_path : std::vector<std::size_t>{});
             }
 
             /**
@@ -5278,7 +5681,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             void MaybeAttachAmbientRecords()
             {
-                if (records_)
+                if (records_ || is_solving_without_records_)
                     return;
                 if (auto const dir = records::AmbientRecordsPath())
                     records_ = records::OutputDirectory::Shared(*dir);
@@ -5402,6 +5805,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 if (!settings_per_path_.empty())
                     ask["settings_per_path"] =
                         detail::Sha256(records::CanonicalSettingsPerPathText(settings_per_path_)).Hex();
+                // a solve that gives each path its own start and target tracks a homotopy for
+                // each: "homotopy" above is path 0's, and this slot holds them all
+                if (values_per_path_)
+                    ask["homotopy_of_each_path"] = values_per_path_->digest_of_the_homotopies;
                 ask["seed"] = static_cast<std::int64_t>(GetGlobalSeed());
                 return ask;
             }
@@ -5818,6 +6225,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
         ///////
 
             std::shared_ptr<records::OutputDirectory> records_;  ///< The attached output directory (null = not recording).
+            bool is_solving_without_records_ = false;  ///< True during a solve that is not recorded, whatever was asked for (NotRecordedForOneSolve).
             std::string records_run_id_;      ///< This solve's run id in the records (ask hash prefix).
             std::vector<boost::json::object> records_start_refs_;  ///< Per-path start provenance (point_ref/given_ref); empty = canonical start labels.
             std::string records_start_identity_;  ///< Identity of externally supplied start data (joins the ask); empty = starts derive from target+seed.

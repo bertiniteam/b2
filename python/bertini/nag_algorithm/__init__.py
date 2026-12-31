@@ -484,9 +484,12 @@ def _settings_for_some_paths(solver, settings_per_path, num_paths):
 
 
 def _solve_and_return_the_result(solver, run_native, settings, show_progress, communicator,
-                                 settings_per_path=None, num_paths=0):
+                                 settings_per_path=None, num_paths=0, is_recorded=True):
     """Run one solve and return its :class:`~bertini.records.ZeroDimResult`: the part every solve of
     every solver shares.
+
+    ``is_recorded`` is False for a solve that is not recorded whatever the solver records: its
+    result has no directory.
 
     ``settings`` are given to the solver for this solve and taken back afterwards, whatever
     happens, a config name the solver does not have included.  ``settings_per_path`` are read with
@@ -499,7 +502,7 @@ def _solve_and_return_the_result(solver, run_native, settings, show_progress, co
     solver._partial_result_of_last_solve = None
 
     def as_zero_dim_result(bound_result):
-        return ZeroDimResult(bound_result, directory=solver.records_path())
+        return ZeroDimResult(bound_result, directory=solver.records_path() if is_recorded else None)
 
     settings_before = None
     if settings:
@@ -608,7 +611,21 @@ def _homotopy_solve(self, start_points, *, start_parameters=None, target_paramet
         from bertini.multiprec import at_precision as _at_precision
         points = [_at_precision(p, digits) if len(p) else p for p in points]
 
-    if self._is_for_a_parameter_homotopy():
+    is_recorded = True
+    if self._is_for_a_parameter_homotopy() and (isinstance(start_parameters, list) or isinstance(target_parameters, list)):
+        # each path has its own start and target
+        family = self._family
+        if communicator is not None:
+            raise TypeError("a solve that gives each path its own values runs on threads, and not on a group of "
+                            "processes: leave communicator out")
+        start_of_each_path, target_of_each_path = _the_values_of_each_path(
+            family, values_of_the_result, start_parameters, target_parameters, len(points))
+        is_recorded = False
+
+        def run_native(for_some_paths):
+            return self._solve_parameter_homotopy_with_values_per_path(
+                points, indices, run_id, start_of_each_path, target_of_each_path, for_some_paths)
+    elif self._is_for_a_parameter_homotopy():
         family = self._family
         start = _the_start_values(family, values_of_the_result, start_parameters)
         if target_parameters is None:
@@ -631,10 +648,13 @@ def _homotopy_solve(self, start_points, *, start_parameters=None, target_paramet
     # each solve takes the next seed of the session's chain, so that a random gamma is drawn anew
     # for each, and a script that sets its seed repeats them all
     _set_seed(_advance_seed())
-    from bertini.records import _record_where_the_paths_start
-    _record_where_the_paths_start(self, entries, points)
+    if is_recorded:
+        from bertini.records import _record_where_the_paths_start
+        _record_where_the_paths_start(self, entries, points)
+    else:
+        self.set_recorded_start_provenance('[]', '')    # what an earlier solve was told is forgotten
     return _solve_and_return_the_result(self, run_native, settings, show_progress, communicator,
-                                        settings_per_path, len(points))
+                                        settings_per_path, len(points), is_recorded=is_recorded)
 
 
 _homotopy_solve.__name__ = 'solve'
@@ -649,6 +669,24 @@ _homotopy_solve.__doc__ = """Track a path from each start point, and classify wh
 
     Each solve takes the next seed of the session's chain (as :func:`bertini.solve` does), so a
     random gamma is drawn anew for each, and a script that set its seed repeats every one.
+
+    **Each path with its own start and target.**  When ``start_parameters`` or
+    ``target_parameters`` is a list, it has one entry for each start point, in order, and path
+    ``k`` goes from its own start values to its own target values.  A dict beside a list is the
+    same for every path::
+
+        result = solver.solve(points, start_parameters=[{s: 4}, {s: 9}], target_parameters=[{s: 9}, {s: 16}])
+        result.paths[1].parameters          # {s: 16}
+        result.paths[1].start_parameters    # {s: 9}
+        result.solutions[0].parameters      # a solution is a solution of one member
+
+    Paths with the same target values end on one member of the family, and their endpoints are
+    grouped into that member's solutions.  Two targets are never mixed: endpoints of paths with
+    different targets are different solutions however close they are.  Targets are the same when
+    their values are equal as given, exactly.  ``result.parameters`` raises unless
+    ``result.has_one_target``.  Every path's values are tried before any path is tracked.  This
+    solve runs on threads (``communicator`` is refused), and it is not recorded:
+    ``result.directory`` is ``None`` whatever the solver or the environment says.
 """ + _SOLVE_ERRORS + """
     Parameters
     ----------
@@ -657,14 +695,16 @@ _homotopy_solve.__doc__ = """Track a path from each start point, and classify wh
         (``generic.solutions.real``), say where each came from: ``result.paths[k].start`` is the
         solution path ``k`` started at.  Points given bare are in the coordinates of the system
         they solve, as any solution is.
-    start_parameters : dict, optional
+    start_parameters : dict, or list of dict, optional
         For a parameter homotopy, a value for every parameter of the family at the start, keyed by
         the parameters.  Needed for points given bare, and for a result of a system that is not a
         member of the family.  A result of a member knows the values it was solved at, and giving
-        them as well is refused: there is one way to say them.
-    target_parameters : dict, optional
+        them as well is refused: there is one way to say them.  A list gives each path its own;
+        see below.
+    target_parameters : dict, or list of dict, optional
         For a parameter homotopy, the values at the end of the paths: what it names moves, and
-        what it does not name is held.  Required for a parameter homotopy; refused otherwise.""" \
+        what it does not name is held.  Required for a parameter homotopy; refused otherwise.
+        A list gives each path its own.""" \
     + _SOLVE_SHARED_PARAMETERS + _SOLVE_RETURNS
 
 
@@ -728,6 +768,44 @@ def _the_start_values(family, values_of_the_result, start_parameters):
                                                                 for p in family.parameters)
                         + "); leave start_parameters out")
     return {p: values_of_the_result[p] for p in parameters_of_the_family}
+
+
+def _the_values_of_each_path(family, values_of_the_result, start_parameters, target_parameters, num_paths):
+    """The start and the target of each path of a solve that gives each path its own, as the bound
+    solve takes them: two lists with one entry for each path.
+
+    A list says one for each path, in path order; a dict says the same for every path.  The start
+    may be left out when the start points are solutions of a member of the family, whose result
+    knows the values, and is then the same for every path."""
+    from bertini._parameters import _values_as_lists
+    example = ("solve(points, start_parameters=[{s: 4}, {s: 9}], target_parameters=[{s: 9}, {s: 16}]): a list "
+               "has one entry for each path, and a dict is the same for every path")
+    if target_parameters is None:
+        raise TypeError("this solver's homotopy is a family's parameter homotopy, so each solve says the values "
+                        "at its target.  " + example)
+
+    def for_each_path(values, which_end):
+        if isinstance(values, dict):
+            return [values] * num_paths
+        if not isinstance(values, list):
+            raise TypeError(f"the {which_end} values are a dict, the same for every path, or a list of dicts, "
+                            f"one for each path.  {example}")
+        if len(values) != num_paths:
+            raise ValueError(f"there are {num_paths} start points and {len(values)} {which_end} values: a list "
+                             "gives one for each path")
+        return values
+
+    if isinstance(start_parameters, list):
+        if values_of_the_result is not None and any(
+                p in values_of_the_result for p in list(family.parameters) + list(family.slices)):
+            raise TypeError("these start points are solutions of a member of this family, and their result knows "
+                            "the values it was solved at; leave start_parameters out")
+        starts = for_each_path(start_parameters, "start")
+    else:
+        starts = [_the_start_values(family, values_of_the_result, start_parameters)] * num_paths
+    targets = for_each_path(target_parameters, "target")
+    return ([_values_as_lists(family, start, "start") for start in starts],
+            [_values_as_lists(family, target, "target") for target in targets])
 
 
 def _name_of_a_parameter(parameter):

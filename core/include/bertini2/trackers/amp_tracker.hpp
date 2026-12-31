@@ -597,6 +597,19 @@ namespace bertini{
 
 
             /**
+            \brief Track with a config whose auto bounds were worked out elsewhere: by a solver,
+            once for the paths along one homotopy, before this tracker is given that homotopy's values.
+
+            \param with_bounds The tracker's config with every bound the criteria read a number
+            (AdaptiveMultiplePrecisionConfig::WithAutoBoundsWorkedOutFrom).
+            */
+            void SetAdaptivePrecisionInForce(AdaptiveMultiplePrecisionConfig const& with_bounds)
+            {
+                adaptive_precision_in_force_ = with_bounds;
+            }
+
+
+            /**
             \brief Switch preservation of precision after tracking on / off
 
             When on, the tracker changes back to the precision it started the path at once tracking is done.  Off by default: the tracker ends at the precision the path ended at.
