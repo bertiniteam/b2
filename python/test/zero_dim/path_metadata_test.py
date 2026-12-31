@@ -125,6 +125,27 @@ def test_a_paths_index_is_its_endpoints_position_among_the_endpoints():
         assert result.paths[k].index == k
 
 
+def test_two_runs_of_one_solve_have_equal_metadata_whatever_time_they_took():
+    """A wall-clock time is not a fact about what was computed: == leaves the times out, as the C++
+    structs' does, and compares everything else, the fields that are read-only in Python included."""
+    first, again = _solve_with_paths_to_infinity('powerseries'), _solve_with_paths_to_infinity('powerseries')
+    for a, b in zip(first.paths, again.paths):
+        assert a.metadata == b.metadata
+        assert not (a.metadata != b.metadata)
+        assert a.metadata.pre_endgame == b.metadata.pre_endgame
+        assert a.metadata.endgame == b.metadata.endgame
+
+    import copy
+    whole = first.paths[0].metadata
+    stage = copy.copy(whole.pre_endgame)            # a copy: the attribute is the stage inside the whole
+    stage.time_seconds += 1.0                       # another time, the same track
+    assert stage == whole.pre_endgame
+    stage.num_successful_steps += 1                 # another track
+    assert stage != whole.pre_endgame
+    assert first.paths[0].metadata != first.paths[1].metadata      # another path: its index differs
+    assert (whole == 3) is False and (whole != 3) is True
+
+
 def test_the_totals_of_a_path_are_those_of_its_two_tracks():
     result = _solve_with_paths_to_infinity('cauchy')
     for m in result.paths.metadata:

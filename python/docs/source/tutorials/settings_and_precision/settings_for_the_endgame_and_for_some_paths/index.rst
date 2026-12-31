@@ -3,12 +3,8 @@
 
 .. testsetup:: *
 
-   import numpy as np
    import bertini
    bertini.random.set_random_seed(20261231)
-
-   def same_point(one, other):
-       return bool((np.asarray(one) == np.asarray(other)).all())
 
 A solver's settings are for every path of every solve, from the start time to the target time.
 Two things can be said more finely.  The tracker can be given other settings from the endgame
@@ -57,11 +53,10 @@ of that name with those fields changed, so one field can be named and the rest s
    with_small_steps = solver.solve()
 
    for before, after in zip(as_before.paths, with_small_steps.paths):
-       same_point_at_the_boundary = same_point(after.tracks.pre_endgame.endpoint,
-                                               before.tracks.pre_endgame.endpoint)
+       same_to_the_boundary = after.metadata.pre_endgame == before.metadata.pre_endgame
        more_steps_in_the_endgame = (after.metadata.endgame.num_successful_steps
                                     > before.metadata.endgame.num_successful_steps)
-       print(same_point_at_the_boundary, more_steps_in_the_endgame)
+       print(same_to_the_boundary, more_steps_in_the_endgame)
 
 .. testoutput::
 
@@ -70,9 +65,10 @@ of that name with those fields changed, so one field can be named and the rest s
    True True
    True True
 
-Each path reached the boundary at the same point, to the last bit (``same_point`` compares two
-points exactly), and the endgame took the smaller steps.  These settings decide what is computed,
-so they are part of the solver's identity, and the two solves are two runs.
+The track to the boundary is the same track: its metadata is equal, and ``==`` on metadata
+compares every fact about what was computed and leaves out the wall-clock times.  The endgame took
+the smaller steps.  These settings decide what is computed, so they are part of the solver's
+identity, and the two solves are two runs.
 
 .. testcode::
 
@@ -112,7 +108,7 @@ the form ``settings=`` takes, and the paths they are for.
        ({'stepping': {'initial_step_size': '1/200', 'max_step_size': '1/200'}}, [0, 3])])
 
    for path, before in zip(result.paths, as_before.paths):
-       print(path.index, same_point(path.endpoint, before.endpoint),
+       print(path.index, path.metadata == before.metadata,
              path.metadata.pre_endgame.num_successful_steps >= 180)
 
 .. testoutput::
@@ -123,9 +119,8 @@ the form ``settings=`` takes, and the paths they are for.
    3 False True
 
 Paths 0 and 3 took steps of at most a two-hundredth, at least 180 of them to cross the nine
-tenths to the endgame boundary, and ended a few bits from where they ended before.  Paths 1 and
-2 ended where they did in the solve without the settings, to the last bit: a path does not
-depend on the other paths of its solve, or on what they run with.
+tenths to the endgame boundary.  Paths 1 and 2 are the paths of the solve without the settings:
+a path does not depend on the other paths of its solve or on what they run with.
 
 A config given as a dict of fields is the solver's own, as it is for that solve, with those
 fields changed.  The paths can also be chosen by a function of the index, and a path can be

@@ -283,6 +283,7 @@ A major version, because code written for 4.0 can behave differently: recording 
 
 ### Fixed
 
+- `==` on a path's metadata compared the wall-clock times, so the metadata of one path from two runs of one solve was never equal.  A time is not a fact about what was computed.  `==` on `ZeroDimMetaData`, `TrackMetaData`, `MidpathMetaData`, `EndgameMetaData` and `SolutionMetaData` is now the C++ structs' own: it leaves `time_seconds` out and compares everything else, the fields that are read-only in Python among them (the singular values, the point a failed path stopped at).
 - A solve given `settings=` with a config name the solver does not have left the configs named before it changed on the solver.  The solver is now as it was, whatever the solve was refused for.
 - A `UserStartSystem` read from an archive owns the system it was made for, and keeps its points.  It held a reference to a system that was gone when the read returned, and one with multiprecision points came back with none, because the load read only one of the two point containers the save writes.
 - A solve restricted to some paths (`set_paths_to_track`) reported the paths it was told not to track as failures, and its report said that not all paths were resolved.  Those paths have the outcome `NotSelected` and their own count (ADR-0115).

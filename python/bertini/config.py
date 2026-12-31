@@ -318,7 +318,10 @@ def _enhance_config_class(cls):
     cls.from_dict = _make_from_dict()
     try:
         cls.__repr__ = _make_repr(fields)
-        cls.__eq__ = _make_eq(fields)
+        # A class that binds its own == keeps it: a path's metadata compares every fact about what
+        # was computed, read-only ones included, and leaves the wall-clock times out.
+        if not getattr(cls, '_equality_is_its_own', False):
+            cls.__eq__ = _make_eq(fields)
         # Make the class picklable (copy.copy/deepcopy too) via to_dict/from_dict, overriding the
         # Boost.Python "pickling not enabled" default.
         exact = _writes_itself_exactly(cls)

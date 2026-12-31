@@ -135,6 +135,10 @@ void ExposeTrackMetaData(std::string const& class_name){
         +[](std::string const& text){ return records::StageMetaDataFromJson(text, "pre_endgame", records::DecodeTrackMetaData<NumT>); },
         (arg("text")), kStageFromJsonDoc)
     .staticmethod("from_json")
+    // == is the struct's own: every fact about what was computed, and no wall-clock time, which
+    // differs between two runs of one computation
+    .def(boost::python::self == boost::python::self)
+    .setattr("_equality_is_its_own", true)
     ;
 }
 
@@ -162,6 +166,10 @@ inline void ExposeMidpathMetaData(std::string const& class_name){
         +[](std::string const& text){ return records::StageMetaDataFromJson(text, "midpath", records::DecodeMidpathMetaData); },
         (arg("text")), kStageFromJsonDoc)
     .staticmethod("from_json")
+    // == is the struct's own: every fact about what was computed, and no wall-clock time, which
+    // differs between two runs of one computation
+    .def(boost::python::self == boost::python::self)
+    .setattr("_equality_is_its_own", true)
     ;
 }
 
@@ -296,6 +304,10 @@ void ExposeEndgameMetaData(std::string const& class_name){
         +[](std::string const& text){ return records::StageMetaDataFromJson(text, "endgame", records::DecodeEndgameMetaData<NumT>); },
         (arg("text")), kStageFromJsonDoc)
     .staticmethod("from_json")
+    // == is the struct's own: every fact about what was computed, and no wall-clock time, which
+    // differs between two runs of one computation
+    .def(boost::python::self == boost::python::self)
+    .setattr("_equality_is_its_own", true)
     ;
 }
 
@@ -337,6 +349,10 @@ inline void ExposeSolutionMetaData(std::string const& class_name){
         +[](std::string const& text){ return records::StageMetaDataFromJson(text, "solution", records::DecodeSolutionMetaData); },
         (arg("text")), kStageFromJsonDoc)
     .staticmethod("from_json")
+    // == is the struct's own: every fact about what was computed, and no wall-clock time, which
+    // differs between two runs of one computation
+    .def(boost::python::self == boost::python::self)
+    .setattr("_equality_is_its_own", true)
     ;
 }
 
@@ -478,6 +494,10 @@ void ExposeZeroDimMetaData(std::string const& class_name){
         "The metadata a to_json text describes.  Raises ValueError if the text is not b2meta/2 "
         "metadata of this numeric type.")
     .staticmethod("from_json")
+    // == is the struct's own: every fact about what was computed, and no wall-clock time, which
+    // differs between two runs of one computation
+    .def(boost::python::self == boost::python::self)
+    .setattr("_equality_is_its_own", true)
     // pickling and copying go through to_json / from_json: bertini/config.py's enhancement of the
     // metadata classes uses them, since they hold every field (the writable ones do not)
     ;
