@@ -1775,7 +1775,7 @@ BOOST_AUTO_TEST_CASE(a_per_path_wall_clock_budget_abandons_paths_that_exceed_it)
     auto zd = algorithm::ZeroDimSolver<TrackerT, decltype(sys)>(sys);
     zd.DefaultSetup();
 
-    auto cfg = zd.Get<algorithm::ZeroDimConfig>();
+    auto cfg = zd.Get<tracking::TrackerConfig>();
     cfg.max_path_wall_clock_duration = 1e-9;   // a nanosecond: gone before the first step
     zd.Set(cfg);
     auto const abandoned_result = zd.Solve();

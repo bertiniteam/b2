@@ -1130,6 +1130,7 @@ endif()
         test/nag_algorithms/endgame_none.cpp
         test/nag_algorithms/postprocess_endgame.cpp
         test/nag_algorithms/result_views.cpp
+        test/nag_algorithms/settings_per_path.cpp
     )
 
     # Solves on process groups, the whole world and each half of a split one (#620).  Only with

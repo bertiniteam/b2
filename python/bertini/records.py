@@ -1619,6 +1619,36 @@ _CONFIG_FIELDS = {'epsilon': 'linear_solve_error_bound',
                   'Psi': 'function_eval_error_bound'}
 
 
+# the lines of a settings text that together say what replaces the tracker's settings at the
+# endgame boundary: the first says which members are given, and a given config follows under its name
+_DURING_ENDGAME_NAMES = ('SettingsDuringEndgame', 'SteppingDuringEndgame', 'NewtonDuringEndgame')
+
+
+def _with_recorded_fields(config, fields):
+    """``config`` with the fields of one recorded config: every field it has, so none of the
+    config's own values is left."""
+    values = {_CONFIG_FIELDS.get(field, field): value for field, value in fields.items()}
+    for field, value in values.items():
+        if isinstance(getattr(config, field), bool):
+            values[field] = bool(value)          # recorded as 0 or 1
+    return config.update(**values)               # exact values are strings, and stay exact
+
+
+def _recorded_during_endgame(solver, configs):
+    """The SettingsDuringEndgame a set of recorded configs says."""
+    from bertini.tracking import Predictor
+
+    said = configs['SettingsDuringEndgame']
+    during_endgame = type(solver.get_config('during_endgame'))()
+    if said['stepping'] == 'given':
+        during_endgame.stepping = _with_recorded_fields(solver.get_config('stepping'), configs['SteppingDuringEndgame'])
+    if said['newton'] == 'given':
+        during_endgame.newton = _with_recorded_fields(solver.get_config('newton'), configs['NewtonDuringEndgame'])
+    if said['predictor'] != 'as_before':
+        during_endgame.predictor = getattr(Predictor, said['predictor'])
+    return during_endgame
+
+
 def _apply_recorded_settings(solver, configs):
     """Give ``solver`` the settings of a ``configs/`` definition (its ``configs`` object)."""
     from bertini.tracking import Predictor
@@ -1632,17 +1662,48 @@ def _apply_recorded_settings(solver, configs):
         if name == 'PathTruncation':
             solver.set_config(solver.get_config('tracker').update(**fields))
             continue
+        if name in _DURING_ENDGAME_NAMES:
+            continue                                 # read together, below
         cls = classes[_CONFIG_CLASSES.get(name, name + 'Config')]
-        config = solver.get_config(cls)
-        values = {_CONFIG_FIELDS.get(field, field): value for field, value in fields.items()}
-        for field, value in values.items():
-            if isinstance(getattr(config, field), bool):
-                values[field] = bool(value)          # recorded as 0 or 1
-        solver.set_config(config.update(**values))   # exact values are strings, and stay exact
+        solver.set_config(_with_recorded_fields(solver.get_config(cls), fields))
+    if 'SettingsDuringEndgame' in configs:
+        solver.set_config(_recorded_during_endgame(solver, configs))
+
+
+def _recorded_settings_for_some_paths(solver, entries):
+    """The entries a solve takes for the settings some of its paths were recorded with: the
+    ``settings_per_path`` list of that definition.  Read after the solver has its recorded settings,
+    since a tracker config is recorded without its wall-clock budget, which is then the solver's."""
+    from bertini._pybertini import nag_algorithms as _native
+    from bertini.tracking import Predictor
+
+    classes = {cls.__name__: cls for cls in solver.config_types() if cls is not None}
+    attribute = {'Stepping': 'stepping', 'Newton': 'newton', 'Tolerances': 'tolerances',
+                 'Endgame': 'endgame_config', 'Security': 'security', 'PowerSeries': 'power_series',
+                 'Cauchy': 'cauchy'}
+    made = []
+    for recorded in entries:
+        configs = recorded['configs']
+        entry = _native._SettingsForSomePaths()
+        entry.paths = [int(index) for index in recorded['paths']]
+        for name, fields in configs.items():
+            if name in attribute:
+                cls = classes[_CONFIG_CLASSES.get(name, name + 'Config')]
+                setattr(entry, attribute[name], _with_recorded_fields(solver.get_config(cls), fields))
+            elif name == 'EndgameChoice':
+                entry.endgame = fields['choice']
+        if 'Predictor' in configs:                   # with PathTruncation, a tracker config
+            entry.tracker = solver.get_config('tracker').update(
+                predictor=getattr(Predictor, configs['Predictor']['choice']), **configs['PathTruncation'])
+        if 'SettingsDuringEndgame' in configs:
+            entry.during_endgame = _recorded_during_endgame(solver, configs)
+        made.append(entry)
+    return made
 
 
 def _solver_for_run(run, directory):
-    """The solver that tracks a recorded run again, and the seed to do it under."""
+    """The solver that tracks a recorded run again, the seed to do it under, and the settings some
+    of its paths ran with, as the entries a solve takes."""
     from bertini._pybertini import nag_algorithms as _native
     from bertini._pybertini.records import load_system as _load_system, load_start_points
     from bertini import nag_algorithm as _nag
@@ -1675,7 +1736,11 @@ def _solver_for_run(run, directory):
     if solver.settings_digest() != ask['config']:
         raise RuntimeError("run %s cannot be tracked again by this version of bertini: its recorded "
                            "settings do not mean here what they meant when it was recorded" % run)
-    return solver, int(ask['seed'])
+    for_some_paths = []
+    if 'settings_per_path' in ask:
+        for_some_paths = _recorded_settings_for_some_paths(
+            solver, _json.loads(writer.get_definition(ask['settings_per_path']))['settings_per_path'])
+    return solver, int(ask['seed']), for_some_paths
 
 
 def retrack(run, paths=None, directory=None, observers=(), show_progress=False):
@@ -1732,13 +1797,14 @@ def retrack(run, paths=None, directory=None, observers=(), show_progress=False):
     ambient = _os.environ.get('BERTINI_RECORDS_DIR')
     _os.environ['BERTINI_RECORDS_DIR'] = 'none'      # the solver would attach the ambient directory
     try:
-        solver, seed = _solver_for_run(str(getattr(run, 'run_id', run)), directory)
+        solver, seed, for_some_paths = _solver_for_run(str(getattr(run, 'run_id', run)), directory)
         if paths is not None:
             solver.set_paths_to_track(paths)
         for observer in observers:
             solver.add_observer(observer)
         _random.set_random_seed(seed)
-        return solver._solve_as_recorded(show_progress=show_progress)   # under the recorded seed
+        # under the recorded seed, and with the settings some of its paths ran with
+        return solver._solve_as_recorded(show_progress=show_progress, for_some_paths=for_some_paths)
     finally:
         _random.set_random_state(state)
         if ambient is None:

@@ -50,7 +50,9 @@ System encoding (ADR-0042):
 Deliberately excluded from encoding: `algorithm::RandomConfig` (the seed is its own slot
 in the ask identity, beside the config digest -- never inside it) and the transient
 `ZeroDimConfig::num_threads` / `ZeroDimConfig::recall` (thread count and recall-vs-retrack
-change only whether/how the work runs, not what is computed).
+change only whether/how the work runs, not what is computed), and the two wall-clock budgets,
+`TrackerConfig::max_path_wall_clock_duration` and `ZeroDimConfig::max_solve_wall_clock_duration`
+(how long to wait for an answer is not what the answer is).
 */
 
 #pragma once
@@ -131,6 +133,46 @@ std::string CanonicalEncoding(algorithm::PostProcessingConfig const& c);
 std::string CanonicalEncoding(algorithm::ZeroDimConfig const& c);
 /// \brief Canonical encoding of the algorithm (track-type) selection.
 std::string CanonicalEncoding(algorithm::MetaConfig const& c);
+
+/**
+\brief Canonical encoding of what replaces the tracker's settings at the endgame boundary.
+
+Its first line names the config and says, for each member, whether it is given: `stepping` and
+`newton` read `given` or `as_before`, and `predictor` reads the predictor's name or `as_before`.
+A stepping config that is given follows on a line of its own as `(cfg SteppingDuringEndgame ...)`,
+and a Newton config as `(cfg NewtonDuringEndgame ...)`, with the fields of `Stepping` and `Newton`.
+
+\param c The config to encode.
+\return The canonical text: one line, or up to three with a newline between them and none at the end.
+*/
+std::string CanonicalEncoding(algorithm::SettingsDuringEndgame const& c);
+
+/**
+\brief The canonical text of a solve's settings for some of its paths: the digest preimage of the
+`settings_per_path` slot of an ask.
+
+The version line; then, for each entry that names a path, a line `(paths i j ...)` with its
+indices in increasing order, and one line for each config it gives, in the order of
+SettingsForSomePaths.  Of a tracker config it carries what a solver's settings text carries, the
+predictor and the truncation threshold.  The choice of endgame is `(cfg EndgameChoice choice=...)`.
+
+Entries are encoded in the order given, so two lists that mean the same and are ordered
+differently are two asks.
+
+\param settings_per_path The settings, as given to a solve.
+\return The versioned canonical text, with a newline after every line.
+*/
+std::string CanonicalSettingsPerPathText(algorithm::SettingsPerPath const& settings_per_path);
+
+/**
+\brief Render a solve's canonical per-path settings text as pretty JSON, for archiving in a
+structured output directory.
+
+\param canonical_text What CanonicalSettingsPerPathText gave.
+\param digest_hex The SHA-256 of that text, recorded alongside.
+\return A JSON document: {"schema", "digest", "settings_per_path": [{"paths": [...], "configs": {Name: {k: v}}}]}.
+*/
+std::string SettingsPerPathTextAsJson(std::string const& canonical_text, std::string const& digest_hex);
 
 /**
 \brief The persistent digest of one configuration: SHA-256 over its versioned canonical

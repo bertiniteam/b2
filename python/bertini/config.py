@@ -84,7 +84,13 @@ def config_key(cls):
 
     e.g. SteppingConfig -> 'stepping', AMPConfig -> 'amp',
          PostProcessingConfig -> 'post_processing'.
+
+    A class that states its key (``_config_key``) has that one: SettingsDuringEndgame is
+    ``'during_endgame'``.
     """
+    stated = getattr(cls, '_config_key', None)
+    if stated is not None:
+        return stated
     name = cls.__name__
     if name.endswith("Config"):
         name = name[: -len("Config")]
@@ -437,6 +443,34 @@ def _resolve_config_class(owner, key):
     return found
 
 
+def _has_flat_fields(cls):
+    """Whether a config's fields are among those an owner sets by field name alone.
+
+    The members of SettingsDuringEndgame are not: its ``predictor`` is not the tracker's, and
+    ``solver.set(predictor=...)`` keeps meaning the tracker's.  They are set under the config's
+    name, ``solver.set_settings({'during_endgame': {...}})``.
+    """
+    return not getattr(cls, '_fields_are_set_under_its_name_only', False)
+
+
+def _updated_config(holder, cls, fields):
+    """A copy of ``holder``'s config of class ``cls`` with ``fields`` changed.
+
+    A field that holds a config of its own (``stepping`` and ``newton`` of ``during_endgame``) may
+    be given as a dict of that config's fields.  They are changed in a copy of the config the field
+    holds, or, when it holds none, of the holder's own config of the field's name: so
+    ``{'newton': {'max_num_newton_iterations': 3}}`` means the solver's Newton settings as they
+    are now, with that one changed.
+    """
+    config = holder.get_config(cls)
+    fields = dict(fields)
+    for name, value in fields.items():
+        if isinstance(value, dict) and name in writable_fields(cls):
+            held = getattr(config, name)
+            fields[name] = (held if held is not None else holder.get_config(name)).update(**value)
+    return config.update(**fields)
+
+
 def configure(self, **kwargs):
     """Change settings on this owner's configs in one call.
 
@@ -453,7 +487,7 @@ def configure(self, **kwargs):
         if isinstance(value, cls):
             cfg = value
         elif isinstance(value, dict):
-            cfg = holder.get_config(cls).update(**value)
+            cfg = _updated_config(holder, cls, value)
         else:
             raise TypeError(
                 "value for {0!r} must be a dict of fields or a {1}, got {2}".format(
@@ -505,7 +539,7 @@ def _field_table(config_types_per_holder):
     for index, config_types in enumerate(config_types_per_holder):
         local = {}
         for cls in config_types:
-            if cls is None:
+            if cls is None or not _has_flat_fields(cls):
                 continue
             for f in writable_fields(cls):
                 if f in local and local[f] is not cls:
@@ -584,6 +618,8 @@ def get_settings(self, as_dict=False):
     # nearest holder first, and the flat view must agree with update() about who owns a
     # shadowed name, so an earlier config is not overwritten by a later one
     for cfg in configs.values():
+        if not _has_flat_fields(type(cfg)):
+            continue
         for field, value in cfg.to_dict().items():
             flat.setdefault(field, value)
     return flat
@@ -610,7 +646,7 @@ def set_settings(self, settings, strict=False):
         if isinstance(value, cls):
             holder.set_config(value)
         elif isinstance(value, dict):
-            holder.set_config(holder.get_config(cls).update(**value))
+            holder.set_config(_updated_config(holder, cls, value))
         else:
             raise TypeError(
                 "value for {0!r} must be a {1} or a dict of fields, got {2}".format(

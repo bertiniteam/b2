@@ -60,7 +60,7 @@ def test_a_generous_budget_changes_nothing():
     for m in result.paths.metadata:
         assert m.endgame.success_code == pb.SuccessCode.Success
         assert m.pre_endgame.wall_clock_limit_seconds == 3600
-    assert solver.get_config(ZeroDimConfig).max_path_wall_clock_duration == 3600
+    assert solver.get_config('tracker').max_path_wall_clock_duration == 3600
 
 
 def test_a_whole_solve_budget_reads_as_an_interrupt():

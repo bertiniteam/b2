@@ -195,6 +195,57 @@ BOOST_AUTO_TEST_CASE(a_solve_on_the_world_matches_its_serial_solve)
 }
 
 /**
+A solve on the whole world in which some paths have settings of their own (another endgame for
+two of them, smaller steps for a third) is bit-identical to that solve on one process.  Every rank
+is given the same settings.
+*/
+BOOST_AUTO_TEST_CASE(a_solve_with_settings_per_path_on_the_world_matches_its_serial_solve)
+{
+    auto& world = bertini::parallel::World();
+    bertini::algorithm::SettingsForSomePaths with_cauchy, with_small_steps;
+    with_cauchy.paths = {1, 6};
+    with_cauchy.endgame = bertini::algorithm::Endgame::Cauchy;
+    with_small_steps.paths = {4};
+    with_small_steps.stepping = bertini::tracking::SteppingConfig{};
+    with_small_steps.stepping->initial_step_size = bertini::mpq_rational(1, 200);
+    with_small_steps.stepping->max_step_size = bertini::mpq_rational(1, 200);
+    bertini::algorithm::SettingsPerPath const settings_per_path{with_cauchy, with_small_steps};
+
+    auto const solve = [&settings_per_path](bertini::parallel::ProcessGroup* group)
+    {
+        bertini::SetGlobalSeed(20261231);
+        auto sys = TwoCubics();
+        Solver zd(sys);
+        zd.DefaultSetup();
+        return ReadPathByPath(group ? zd.RunParallel(*group, settings_per_path) : zd.Solve(settings_per_path));
+    };
+    auto const serial = solve(nullptr);
+    auto const parallel = solve(&world);
+    if (world.IsManager())
+    {
+        CheckBitIdentical(serial, parallel);
+        BOOST_CHECK(parallel.metadata.size() == 9
+                    && parallel.metadata[4].pre_endgame.num_successful_steps >= 180u);
+    }
+}
+
+/// Settings per path that differ between the ranks end the solve on every rank.
+BOOST_AUTO_TEST_CASE(settings_per_path_that_differ_between_ranks_end_the_solve_on_every_rank)
+{
+    auto& world = bertini::parallel::World();
+    bertini::algorithm::SettingsForSomePaths for_one_path;
+    for_one_path.paths = {world.IsManager() ? std::size_t(1) : std::size_t(2)};
+    for_one_path.newton = bertini::tracking::NewtonConfig{3, 1};
+
+    bertini::SetGlobalSeed(20261231);
+    auto sys = TwoCubics();
+    Solver zd(sys);
+    zd.DefaultSetup();
+    BOOST_CHECK_THROW(zd.RunParallel(world, {for_one_path}), bertini::InvalidArgument);
+    BOOST_CHECK(world.AllTrue(true));   // every rank got here
+}
+
+/**
 Each half of a split world solves a different system at the same time, and each matches its solve
 on one process.  The half {2, 3} has no world rank 0 in it: it has a manager anyway, its own rank 0.
 */

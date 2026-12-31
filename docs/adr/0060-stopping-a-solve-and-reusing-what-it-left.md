@@ -53,7 +53,9 @@ silently missing."
 ### 3. Budgets are out of the ask; what to reuse is the user's policy
 
 The wall-clock budgets (`max_path_wall_clock_duration`, `max_solve_wall_clock_duration`)
-are excluded from the configuration digest, beside `num_threads`.  A budget says how long to
+are excluded from the configuration digest, beside `num_threads`.  (Since 5.0.0 the first is a
+field of `TrackerConfig`, and a path may be given a budget of its own; it is still in no
+identity.  ADR-0125.)  A budget says how long to
 wait for an answer, not what the answer is: a 60 s and a 61 s run are the same ask.  Encoding
 them would have forced a config-encoding version bump, regenerated every fixture digest, and
 invalidated every existing record, for nothing.

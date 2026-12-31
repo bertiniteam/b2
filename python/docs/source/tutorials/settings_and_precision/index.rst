@@ -9,4 +9,5 @@ Solver settings & multiprecision
    crossed_paths/index
    precision_matters/index
    precision_models/index
+   settings_for_the_endgame_and_for_some_paths/index
    stopping_and_budgets/index

@@ -116,6 +116,11 @@ scoped by their run.
   endpoints.  With the ask's `homotopy`, `config` and `seed` these are everything needed to
   track the run again (`bertini.records.retrack`), and all of it is on disk before the first
   path is tracked.
+  A solve that gave some of its paths settings of their own has one more slot in its ask,
+  `settings_per_path`: the digest of those settings' canonical text, which is stored in
+  `definitions/configs/` under that digest as
+  `{"schema", "digest", "settings_per_path": [{"paths": [...], "configs": {Name: {field: value}}}]}`.
+  A solve that gave none has no such slot.
 - **`recall`** — a re-ask answered from the store (the narrative stays complete: a
   recalled ask WAS asked):
   `{"kind":"recall", "run":<run id>, "when":..., "num_recalled":k, "num_computed":m,

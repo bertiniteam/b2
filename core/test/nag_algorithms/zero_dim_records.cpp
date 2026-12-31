@@ -624,7 +624,7 @@ BOOST_AUTO_TEST_CASE(recall_policy_decides_whether_an_abandonment_stands_in_for_
         auto zd = std::make_unique<ZD>(sys);
         testing::SelectTheEndgame(*zd, algorithm::Endgame::Cauchy);
         zd->DefaultSetup();
-        auto cfg = zd->Get<algorithm::ZeroDimConfig>();
+        auto cfg = zd->Get<tracking::TrackerConfig>();
         cfg.max_path_wall_clock_duration = limit;
         zd->Set(cfg);
         auto rc = zd->Get<algorithm::RecordsConfig>();
@@ -736,6 +736,7 @@ BOOST_AUTO_TEST_CASE(the_settings_text_lists_every_config_the_solve_reads)
         "cfg Security",
         "cfg MidPath",
         "cfg PathTruncation",
+        "cfg SettingsDuringEndgame",
     };
 
     for (auto const& n : names)

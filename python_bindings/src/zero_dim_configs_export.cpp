@@ -10,6 +10,64 @@
 namespace bertini{
     namespace python{
 
+        namespace {
+
+            /// The endgame a name says: 'powerseries', 'cauchy' or 'none', in any case, so that the
+            /// records' spelling (PowerSeries, Cauchy) reads back.
+            algorithm::Endgame EndgameNamed(std::string const& which)
+            {
+                std::string lower(which);
+                std::transform(lower.begin(), lower.end(), lower.begin(),
+                               [](unsigned char ch){ return static_cast<char>(std::tolower(ch)); });
+                if (lower == "powerseries")
+                    return algorithm::Endgame::PowerSeries;
+                if (lower == "cauchy")
+                    return algorithm::Endgame::Cauchy;
+                if (lower == "none")
+                    return algorithm::Endgame::None;
+                throw InvalidArgument("the endgame is 'powerseries', 'cauchy' or 'none', not '" + which + "'");
+            }
+
+            /// The name Python reads an endgame by.
+            std::string NameOfEndgame(algorithm::Endgame which)
+            {
+                switch (which)
+                {
+                    case algorithm::Endgame::PowerSeries: return "powerseries";
+                    case algorithm::Endgame::Cauchy:      return "cauchy";
+                    case algorithm::Endgame::None:        return "none";
+                }
+                throw InternalError("an endgame with no name");
+            }
+
+            /// A member that may be left empty, for Python: its value, or None.
+            template<typename T>
+            boost::python::object OptionalAsPython(std::optional<T> const& value)
+            {
+                return value ? boost::python::object(*value) : boost::python::object();
+            }
+
+            /// A member that may be left empty, from Python: None empties it.
+            /// \param value What Python gave.
+            /// \param member The member's name, for the refusal.
+            /// \param wanted What the member takes, in words, for the refusal.
+            template<typename T>
+            std::optional<T> OptionalFromPython(boost::python::object const& value, char const* member, char const* wanted)
+            {
+                if (value.is_none())
+                    return std::nullopt;
+                boost::python::extract<T> as_wanted(value);
+                if (!as_wanted.check())
+                {
+                    std::string const message = std::string(member) + " takes " + wanted + ", or None for none";
+                    PyErr_SetString(PyExc_TypeError, message.c_str());
+                    boost::python::throw_error_already_set();
+                }
+                return T(as_wanted());
+            }
+
+        } // unnamed namespace
+
         void ExportZDConfigs()
         {
             using namespace bertini::algorithm;
@@ -102,31 +160,8 @@ namespace bertini{
             // SteppingConfig's step sizes are.
             class_<ZeroDimConfig>("ZeroDimConfig", init<>())
             .add_property("endgame",
-                +[](ZeroDimConfig const& c) -> std::string
-                {
-                    switch (c.endgame)
-                    {
-                        case algorithm::Endgame::PowerSeries: return "powerseries";
-                        case algorithm::Endgame::Cauchy:      return "cauchy";
-                        case algorithm::Endgame::None:        return "none";
-                    }
-                    throw InternalError("ZeroDimConfig holds an endgame with no name");
-                },
-                +[](ZeroDimConfig& c, std::string const& which)
-                {
-                    // any case, so that the records' spelling (PowerSeries, Cauchy) reads back
-                    std::string lower(which);
-                    std::transform(lower.begin(), lower.end(), lower.begin(),
-                                   [](unsigned char ch){ return static_cast<char>(std::tolower(ch)); });
-                    if (lower == "powerseries")
-                        c.endgame = algorithm::Endgame::PowerSeries;
-                    else if (lower == "cauchy")
-                        c.endgame = algorithm::Endgame::Cauchy;
-                    else if (lower == "none")
-                        c.endgame = algorithm::Endgame::None;
-                    else
-                        throw InvalidArgument("the endgame is 'powerseries', 'cauchy' or 'none', not '" + which + "'");
-                },
+                +[](ZeroDimConfig const& c) -> std::string { return NameOfEndgame(c.endgame); },
+                +[](ZeroDimConfig& c, std::string const& which) { c.endgame = EndgameNamed(which); },
                 "Which endgame finishes each path, from the endgame boundary to the target time: "
                 "'powerseries' (the default, as in Bertini 1), 'cauchy', or 'none', which tracks to the "
                 "target time and sharpens the point there with Newton's method.  Use 'none' only when you "
@@ -165,19 +200,6 @@ namespace bertini{
                 "may run on. 1 = serial (no thread pool), N = N threads; a value set here wins over "
                 "BERTINI_NUM_THREADS. Threading needs no MPI and no free-threaded Python: the heavy tracking "
                 "runs in C++ with the GIL released.")
-            .def_readwrite("max_path_wall_clock_duration", &ZeroDimConfig::max_path_wall_clock_duration,
-                "Wall-clock budget for EACH path, in seconds; 0 (the default) means none.  A path that "
-                "has not finished when its budget runs out is abandoned between steps with "
-                // double backticks, not bare names: a metadata field resolves to the classes of
-                // both number types (TrackMetaDataDoublePrec and TrackMetaDataMultiPrec, ...), and
-                // an ambiguous cross-reference is a warning, which the docs build treats as an error.
-                "SuccessCode.WallClockLimitReached, stamped with where it got to "
-                "(``latest_path_point``, ``latest_time_used``, the step counts), and recorded with "
-                "this limit.  Not part of the "
-                "run's identity: a budget says how long to wait for an answer, not what the answer "
-                "is.  How a later run treats a path abandoned under a budget is RecallPolicy's "
-                "business.  Wall-clock time is machine-dependent; the recorded stamp is the "
-                "machine-independent account.")
             .def_readwrite("max_solve_wall_clock_duration", &ZeroDimConfig::max_solve_wall_clock_duration,
                 "Wall-clock budget for the WHOLE solve() call, in seconds; 0 (the default) means none.  "
                 "Once it runs out no further path is started and any path in flight is abandoned "
@@ -210,6 +232,115 @@ namespace bertini{
                 "when the paths are recorded, e.g. to run path observers, benchmark the solve, or "
                 "re-verify a run; the fresh track is still recorded.  No effect when nothing is "
                 "recorded.")
+            ;
+
+            class_<SettingsDuringEndgame>("SettingsDuringEndgame",
+                "What replaces the tracker's settings when a path reaches the endgame boundary, for the "
+                "rest of that path.  A solver's stepping, Newton and tracker settings are for the whole "
+                "path; a member given here replaces the same setting from the boundary on, and a member "
+                "left None means \"as before the endgame\".  Each is a whole config.  In a settings dict "
+                "its name is ``during_endgame``, and a member may be given as a dict of fields, which "
+                "are then changed in a copy of the solver's own config of that name: "
+                "``{'during_endgame': {'newton': {'max_num_newton_iterations': 3}}}``.  Its members are "
+                "set under its name only: ``solver.set(predictor=...)`` is the tracker's predictor.  "
+                "Part of the run's identity.",
+                init<>())
+            .add_property("stepping",
+                +[](SettingsDuringEndgame const& c) { return OptionalAsPython(c.stepping); },
+                +[](SettingsDuringEndgame& c, boost::python::object const& v)
+                    { c.stepping = OptionalFromPython<tracking::SteppingConfig>(v, "stepping", "a SteppingConfig"); },
+                "The stepping settings during the endgame: a SteppingConfig, or None (the default) for "
+                "the ones the path tracked to the boundary with.")
+            .add_property("newton",
+                +[](SettingsDuringEndgame const& c) { return OptionalAsPython(c.newton); },
+                +[](SettingsDuringEndgame& c, boost::python::object const& v)
+                    { c.newton = OptionalFromPython<tracking::NewtonConfig>(v, "newton", "a NewtonConfig"); },
+                "The Newton corrector's settings during the endgame: a NewtonConfig, or None (the "
+                "default) for the ones the path tracked to the boundary with.")
+            .add_property("predictor",
+                +[](SettingsDuringEndgame const& c) { return OptionalAsPython(c.predictor); },
+                +[](SettingsDuringEndgame& c, boost::python::object const& v)
+                    { c.predictor = OptionalFromPython<tracking::Predictor>(v, "predictor", "a Predictor"); },
+                "The predictor during the endgame: a Predictor, or None (the default) for the one the "
+                "path reached the boundary with.")
+            // its name in a settings dict, and its members are not among the fields set by name alone
+            .setattr("_config_key", "during_endgame")
+            .setattr("_fields_are_set_under_its_name_only", true)
+            ;
+
+            class_<SettingsForSomePaths>("_SettingsForSomePaths",
+                "What ``solve(settings_per_path=...)`` is built on: the indices of some paths, and the "
+                "configs they run with in place of the solver's.  A member left None is the solver's.",
+                init<>())
+            .add_property("paths",
+                +[](SettingsForSomePaths const& some)
+                {
+                    boost::python::list paths;
+                    for (auto const path : some.paths)
+                        paths.append(path);
+                    return paths;
+                },
+                +[](SettingsForSomePaths& some, boost::python::object const& paths)
+                {
+                    some.paths.clear();
+                    for (boost::python::stl_input_iterator<std::size_t> path(paths), end; path != end; ++path)
+                        some.paths.push_back(*path);
+                },
+                "The indices of the paths these settings are for.")
+            .add_property("stepping",
+                +[](SettingsForSomePaths const& some) { return OptionalAsPython(some.stepping); },
+                +[](SettingsForSomePaths& some, boost::python::object const& v)
+                    { some.stepping = OptionalFromPython<tracking::SteppingConfig>(v, "stepping", "a SteppingConfig"); },
+                "The stepping settings.")
+            .add_property("newton",
+                +[](SettingsForSomePaths const& some) { return OptionalAsPython(some.newton); },
+                +[](SettingsForSomePaths& some, boost::python::object const& v)
+                    { some.newton = OptionalFromPython<tracking::NewtonConfig>(v, "newton", "a NewtonConfig"); },
+                "The Newton corrector's settings.")
+            .add_property("tracker",
+                +[](SettingsForSomePaths const& some) { return OptionalAsPython(some.tracker); },
+                +[](SettingsForSomePaths& some, boost::python::object const& v)
+                    { some.tracker = OptionalFromPython<tracking::TrackerConfig>(v, "tracker", "a TrackerConfig"); },
+                "The tracker's own settings.")
+            .add_property("tolerances",
+                +[](SettingsForSomePaths const& some) { return OptionalAsPython(some.tolerances); },
+                +[](SettingsForSomePaths& some, boost::python::object const& v)
+                    { some.tolerances = OptionalFromPython<TolerancesConfig>(v, "tolerances", "a TolerancesConfig"); },
+                "The tracking tolerances before and during the endgame.")
+            .add_property("during_endgame",
+                +[](SettingsForSomePaths const& some) { return OptionalAsPython(some.during_endgame); },
+                +[](SettingsForSomePaths& some, boost::python::object const& v)
+                    { some.during_endgame = OptionalFromPython<SettingsDuringEndgame>(v, "during_endgame", "a SettingsDuringEndgame"); },
+                "What replaces the tracker's settings at the endgame boundary.")
+            .add_property("endgame",
+                +[](SettingsForSomePaths const& some)
+                    { return some.endgame ? boost::python::object(NameOfEndgame(*some.endgame)) : boost::python::object(); },
+                +[](SettingsForSomePaths& some, boost::python::object const& v)
+                {
+                    auto const name = OptionalFromPython<std::string>(v, "endgame", "'powerseries', 'cauchy' or 'none'");
+                    some.endgame = name ? std::optional<algorithm::Endgame>(EndgameNamed(*name)) : std::nullopt;
+                },
+                "Which endgame finishes these paths: 'powerseries', 'cauchy' or 'none'.")
+            .add_property("endgame_config",
+                +[](SettingsForSomePaths const& some) { return OptionalAsPython(some.endgame_config); },
+                +[](SettingsForSomePaths& some, boost::python::object const& v)
+                    { some.endgame_config = OptionalFromPython<endgame::EndgameConfig>(v, "endgame_config", "an EndgameConfig"); },
+                "The settings every endgame reads.")
+            .add_property("security",
+                +[](SettingsForSomePaths const& some) { return OptionalAsPython(some.security); },
+                +[](SettingsForSomePaths& some, boost::python::object const& v)
+                    { some.security = OptionalFromPython<endgame::SecurityConfig>(v, "security", "a SecurityConfig"); },
+                "The endgames' divergence bailout.")
+            .add_property("power_series",
+                +[](SettingsForSomePaths const& some) { return OptionalAsPython(some.power_series); },
+                +[](SettingsForSomePaths& some, boost::python::object const& v)
+                    { some.power_series = OptionalFromPython<endgame::PowerSeriesConfig>(v, "power_series", "a PowerSeriesConfig"); },
+                "The power-series endgame's settings.")
+            .add_property("cauchy",
+                +[](SettingsForSomePaths const& some) { return OptionalAsPython(some.cauchy); },
+                +[](SettingsForSomePaths& some, boost::python::object const& v)
+                    { some.cauchy = OptionalFromPython<endgame::CauchyConfig>(v, "cauchy", "a CauchyConfig"); },
+                "The Cauchy endgame's settings.")
             ;
 
             // metadata types

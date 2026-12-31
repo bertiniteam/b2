@@ -176,13 +176,13 @@ def _eigen_system(A):
     return sys
 
 
-def _cyclic5_path_by_path(comm=None):
+def _cyclic5_path_by_path(comm=None, settings_per_path=None):
     pb.random.set_random_seed(20261005)
     solver = ZeroDimSolver(_cyclic_system(5))
     if comm is not None:
-        result = solver.solve(communicator=comm)
+        result = solver.solve(communicator=comm, settings_per_path=settings_per_path)
     else:
-        result = solver.solve()
+        result = solver.solve(settings_per_path=settings_per_path)
     if not pb.parallel.is_manager():
         return None
     return [([] if point is None else [repr(c) for c in point],
@@ -203,6 +203,37 @@ def test_distributed_solve_is_bit_identical_to_serial():
         assert len(serial) == len(distributed) == 120
         for index, (a, b) in enumerate(zip(serial, distributed)):
             assert a == b, 'path {} differs between the serial and the distributed solve'.format(index)
+
+
+def test_a_distributed_solve_with_settings_for_some_paths_is_bit_identical_to_serial():
+    """Every rank is given the same settings for some paths, and a path given settings comes back
+    as a serial solve computes it, whichever rank ran it: every third path with the Cauchy endgame,
+    and ten paths with smaller steps."""
+    comm = MPI.COMM_WORLD
+    settings_per_path = [
+        ({'zero_dim': {'endgame': 'cauchy'}}, lambda index: index % 3 == 0),
+        ({'stepping': {'initial_step_size': '1/50', 'max_step_size': '1/50'}}, range(40, 50))]
+    plain = _cyclic5_path_by_path()
+    serial = _cyclic5_path_by_path(settings_per_path=settings_per_path)
+    distributed = _cyclic5_path_by_path(comm if comm.Get_size() > 1 else None, settings_per_path)
+    if pb.parallel.is_manager():
+        assert len(serial) == len(distributed) == 120
+        for index, (a, b) in enumerate(zip(serial, distributed)):
+            assert a == b, 'path {} differs between the serial and the distributed solve'.format(index)
+        # a path given nothing is the path of the solve without the settings
+        assert all(serial[index] == plain[index] for index in range(120) if index % 3 and not 40 <= index < 50)
+        assert any(serial[index] != plain[index] for index in range(40, 50))
+
+
+def test_settings_for_some_paths_that_differ_between_ranks_are_refused_on_every_rank():
+    comm = MPI.COMM_WORLD
+    if comm.Get_size() == 1:
+        pytest.skip('one rank has nobody to differ from')
+    pb.random.set_random_seed(20261005)
+    solver = ZeroDimSolver(_cyclic_system(5))
+    which = [1] if pb.parallel.is_manager() else [2]
+    with pytest.raises(ValueError, match='given other settings_per_path than rank 0'):
+        solver.solve(communicator=comm, settings_per_path=[({'newton': {'max_num_newton_iterations': 3}}, which)])
 
 
 def _parameter_homotopy_solve_path_by_path(endgame, comm=None):

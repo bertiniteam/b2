@@ -240,6 +240,12 @@ template<> struct ClassicNames<algorithm::RecordsConfig>
     static constexpr std::array<char const*, 0> all{};  ///< None.
 };
 
+/// \brief What replaces the tracker's settings at the endgame boundary has no classic settings.
+template<> struct ClassicNames<algorithm::SettingsDuringEndgame>
+{
+    static constexpr std::array<char const*, 0> all{};  ///< None.
+};
+
 /// \brief Tracking a crossed path again.
 template<> struct ClassicNames<algorithm::AutoRetrackConfig>
 {
@@ -310,7 +316,8 @@ using ClassicSettingTypes = detail::TypeList<
     endgame::SecurityConfig, endgame::EndgameConfig, endgame::PowerSeriesConfig,
     endgame::CauchyConfig, endgame::TrackBackConfig,
     algorithm::TolerancesConfig, algorithm::ZeroDimConfig, algorithm::MidpathConfig,
-    algorithm::RecordsConfig, algorithm::AutoRetrackConfig, algorithm::SharpeningConfig,
+    algorithm::RecordsConfig, algorithm::SettingsDuringEndgame,
+    algorithm::AutoRetrackConfig, algorithm::SharpeningConfig,
     algorithm::RegenerationConfig, algorithm::PostProcessingConfig,
     algorithm::classic::AlgoChoice, algorithm::RandomConfig>;
 
@@ -927,6 +934,12 @@ inline void WriteClassic(ClassicSettingsWriter& w, algorithm::MidpathConfig cons
 
 /// \brief Recording has nothing to write.  \param w The writer.  \param c The config.
 inline void WriteClassic(ClassicSettingsWriter& w, algorithm::RecordsConfig const& c)
+{
+    (void)w; (void)c;
+}
+
+/// \brief What replaces the tracker's settings at the endgame boundary has nothing to write.  \param w The writer.  \param c The config.
+inline void WriteClassic(ClassicSettingsWriter& w, algorithm::SettingsDuringEndgame const& c)
 {
     (void)w; (void)c;
 }

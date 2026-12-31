@@ -166,6 +166,22 @@ namespace tracking{
         Predictor predictor = Predictor::RKF45; ///< The ODE method used to predict the next point along the path.  RKF45 -- order 4 with an embedded error estimate -- is the default; a lower-order choice is how a path crossing is usually provoked.
         NumErrorT tracking_tolerance = NumErrorT(1e-5); ///< How tightly Newton must correct onto the path for a step to be accepted.
         NumErrorT path_truncation_threshold = NumErrorT(1e5); ///< The tracker abandons a path once the largest coordinate of its dehomogenized point exceeds this.  Bertini 1's `PathTruncationThreshold`; B1 default 1e5.
+
+        /// The wall-clock budget of one path, in seconds; 0 (the default) means none.  A solver gives
+        /// it to each path it tracks: a zero-dimensional solve counts it from the path's start
+        /// through its endgame.  A path that has not finished when it runs out is abandoned between
+        /// steps with SuccessCode::WallClockLimitReached, stamped with where it got to, and recorded
+        /// with this limit.
+        ///
+        /// A tracker made alone does not read it.  One path is many calls of TrackPath, and only the
+        /// caller knows where a path begins and ends, so the caller arms the tracker with a deadline
+        /// (Tracker::SetMaxWallClockDuration) and clears it.
+        ///
+        /// Not part of a solve's identity: a budget says how long to wait for an answer and not what
+        /// the answer is, so a 60 s and a 61 s run are the same ask.  How a later run treats a path
+        /// abandoned under a budget is RecallPolicy's business.  Wall-clock time depends on the
+        /// machine; the recorded stamp (steps, precision, time reached) does not.
+        double max_path_wall_clock_duration = 0;
     };
 
 

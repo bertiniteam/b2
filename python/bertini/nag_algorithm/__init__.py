@@ -422,13 +422,76 @@ def _solver_partial_result(self):
     return getattr(self, '_partial_result_of_last_solve', None)
 
 
-def _solve_and_return_the_result(solver, run_native, settings, show_progress, communicator):
+# what a solve's settings_per_path may give, by its name in a settings dict: the attribute of the
+# bound entry that takes it
+_SETTINGS_A_PATH_MAY_HAVE = {
+    'stepping': 'stepping', 'newton': 'newton', 'tracker': 'tracker', 'tolerances': 'tolerances',
+    'during_endgame': 'during_endgame', 'endgame': 'endgame_config', 'security': 'security',
+    'power_series': 'power_series', 'cauchy': 'cauchy'}
+
+
+def _settings_for_some_paths(solver, settings_per_path, num_paths):
+    """The entries the bound solve takes, made from a solve's ``settings_per_path``.
+
+    Each pair is ``(settings, which)``.  ``settings`` is a dict as :meth:`set_settings` takes; a
+    config given as a dict of fields is the solver's own, as it is for this solve, with those
+    fields changed.  ``which`` is an iterable of path indices, or a function of a path's index.
+    """
+    import operator
+    from bertini.config import _resolve_config_class, _updated_config, _did_you_mean
+
+    if settings_per_path is None:
+        return []
+    example = "settings_per_path=[({'stepping': {'max_step_size': '1/100'}}, [3, 5])]"
+    entries = []
+    for pair in settings_per_path:
+        if not isinstance(pair, (tuple, list)) or len(pair) != 2 or not isinstance(pair[0], dict):
+            raise TypeError("settings_per_path is a list of pairs (settings, which paths), the settings a dict "
+                            "of configs keyed by their names: " + example)
+        settings, which = pair
+        entry = _pybnalag._SettingsForSomePaths()
+        if callable(which):
+            entry.paths = [index for index in range(num_paths) if which(index)]
+        else:
+            try:
+                entry.paths = [operator.index(index) for index in which]
+            except TypeError:
+                raise TypeError("settings_per_path: which paths is a list of path indices, or a function of a "
+                                "path's index that says whether the path is one of them: " + example) from None
+        for key, value in settings.items():
+            if key == 'zero_dim':
+                # of the solve's own config, only which endgame finishes a path can differ by path
+                if not isinstance(value, dict) or set(value) != {'endgame'}:
+                    raise ValueError("settings_per_path: of 'zero_dim', only the endgame can be given to some "
+                                     "paths: {'zero_dim': {'endgame': 'cauchy'}}")
+                entry.endgame = value['endgame']
+                continue
+            if key not in _SETTINGS_A_PATH_MAY_HAVE:
+                names = sorted(_SETTINGS_A_PATH_MAY_HAVE) + ['zero_dim']
+                raise KeyError("settings_per_path: {0!r} is not a config some paths can be given.{1}  These are: "
+                               "{2}".format(key, _did_you_mean(key, names), names))
+            holder, cls = _resolve_config_class(solver, key)
+            if isinstance(value, cls):
+                config = value
+            elif isinstance(value, dict):
+                config = _updated_config(holder, cls, value)
+            else:
+                raise TypeError("settings_per_path: the value for {0!r} is a {1} or a dict of its fields, "
+                                "not a {2}".format(key, cls.__name__, type(value).__name__))
+            setattr(entry, _SETTINGS_A_PATH_MAY_HAVE[key], config)
+        entries.append(entry)
+    return entries
+
+
+def _solve_and_return_the_result(solver, run_native, settings, show_progress, communicator,
+                                 settings_per_path=None, num_paths=0):
     """Run one solve and return its :class:`~bertini.records.ZeroDimResult`: the part every solve of
     every solver shares.
 
     ``settings`` are given to the solver for this solve and taken back afterwards, whatever
-    happens; an unknown config name raises before anything runs.  An error, or Ctrl-C, keeps what
-    the paths had computed in ``solver.partial_result``.
+    happens, a config name the solver does not have included.  ``settings_per_path`` are read with
+    the solve's settings in force, and ``run_native`` is called with the entries made from them.
+    An error, or Ctrl-C, keeps what the paths had computed in ``solver.partial_result``.
     """
     from bertini.records import ZeroDimResult
     from bertini._progress import watching
@@ -444,11 +507,14 @@ def _solve_and_return_the_result(solver, run_native, settings, show_progress, co
             raise TypeError("settings is a dict of configs, keyed by their names, as get_settings() gives: "
                             "settings={'endgame': {'final_tolerance': '1e-13'}}")
         settings_before = solver.get_settings()
-        solver.set_settings(settings, strict=True)
     try:
+        if settings:
+            solver.set_settings(settings, strict=True)
+        for_some_paths = settings_per_path if _are_bound_entries(settings_per_path) \
+            else _settings_for_some_paths(solver, settings_per_path, num_paths)
         with watching(solver, show_progress, communicator=communicator):
             try:
-                bound_result, was_interrupted = run_native()
+                bound_result, was_interrupted = run_native(for_some_paths)
             except BaseException:
                 if solver._has_partial_result():
                     solver._partial_result_of_last_solve = result_of(solver._partial_result())
@@ -481,12 +547,34 @@ _SOLVE_ERRORS = """
     the result comes back with ``was_stopped_early`` true.
     """
 
+def _are_bound_entries(settings_per_path):
+    """Whether these are entries the bound solve takes as they are, as a solve made from the records gives."""
+    return isinstance(settings_per_path, list) and bool(settings_per_path) and all(
+        isinstance(entry, _pybnalag._SettingsForSomePaths) for entry in settings_per_path)
+
+
 _SOLVE_SHARED_PARAMETERS = """
     settings : dict, optional
         Configs for this solve only, in the form :meth:`get_settings` gives and :meth:`set_settings`
         takes: ``{'endgame': {'final_tolerance': '1e-13'}}``, or a config object for a name.  The
         solver's own settings are as they were afterwards; to change them for every solve, use
         ``set`` or ``set_settings``.  An unknown config name raises.
+    settings_per_path : list of (dict, which paths), optional
+        Settings that some paths of this solve run with in place of the solver's.  Each pair gives
+        settings, in the form ``settings`` has, and the paths they are for: a list of path indices,
+        or a function of a path's index that says whether the path is one of them::
+
+            solver.solve(settings_per_path=[({'stepping': {'max_step_size': '1/100'}}, [3, 5]),
+                                            ({'zero_dim': {'endgame': 'cauchy'}}, lambda i: i % 2 == 1)])
+
+        A config given as a dict of fields is the solver's own, as it is for this solve, with those
+        fields changed.  What a path can be given: ``stepping``, ``newton``, ``tracker``,
+        ``tolerances``, ``during_endgame``, the endgames' ``endgame``, ``security``,
+        ``power_series`` and ``cauchy``, and which endgame finishes it, ``{'zero_dim': {'endgame':
+        ...}}``.  What the solve does to its paths together, the midpath check and the grouping of
+        endpoints into solutions, reads the solver's settings.  Two pairs may not give one path the
+        same config, and an index no path has is refused.  They are part of what the solve is
+        asked: its run id is not that of the solve without them.
     communicator : mpi4py communicator, optional
         Solve across the processes of this communicator.  On a rank other than the manager's the
         result is empty.
@@ -496,8 +584,10 @@ _SOLVE_SHARED_PARAMETERS = """
 """
 
 
-def _zero_dim_solve(self, communicator=None, settings=None, show_progress=True):
-    return _solve_and_return_the_result(self, lambda: self._solve(communicator), settings, show_progress, communicator)
+def _zero_dim_solve(self, communicator=None, settings=None, show_progress=True, settings_per_path=None):
+    return _solve_and_return_the_result(
+        self, lambda for_some_paths: self._solve(communicator, for_some_paths), settings, show_progress,
+        communicator, settings_per_path, self._num_start_points())
 
 
 _zero_dim_solve.__name__ = 'solve'
@@ -508,7 +598,7 @@ _zero_dim_solve.__doc__ = """Solve the system: a path from each point of the sta
 
 
 def _homotopy_solve(self, start_points, *, start_parameters=None, target_parameters=None,
-                    settings=None, communicator=None, show_progress=True):
+                    settings=None, settings_per_path=None, communicator=None, show_progress=True):
     from bertini.random import set_random_seed as _set_seed, advance_solve_seed as _advance_seed
     entries, indices, run_id, values_of_the_result = _the_start(start_points)
     points = _coerce_start_points(entries)
@@ -528,21 +618,23 @@ def _homotopy_solve(self, start_points, *, start_parameters=None, target_paramet
         start_lists = _values_as_lists(family, start, "start")
         target_lists = _values_as_lists(family, target_parameters, "target")
 
-        def run_native():
-            return self._solve_parameter_homotopy(points, indices, run_id, *start_lists, *target_lists, communicator)
+        def run_native(for_some_paths):
+            return self._solve_parameter_homotopy(points, indices, run_id, *start_lists, *target_lists,
+                                                  communicator, for_some_paths)
     else:
         if start_parameters is not None or target_parameters is not None:
             raise TypeError("this solver's homotopy has no parameters, so its solves take no values: solve(start)")
 
-        def run_native():
-            return self._solve_from(points, indices, run_id, communicator)
+        def run_native(for_some_paths):
+            return self._solve_from(points, indices, run_id, communicator, for_some_paths)
 
     # each solve takes the next seed of the session's chain, so that a random gamma is drawn anew
     # for each, and a script that sets its seed repeats them all
     _set_seed(_advance_seed())
     from bertini.records import _record_where_the_paths_start
     _record_where_the_paths_start(self, entries, points)
-    return _solve_and_return_the_result(self, run_native, settings, show_progress, communicator)
+    return _solve_and_return_the_result(self, run_native, settings, show_progress, communicator,
+                                        settings_per_path, len(points))
 
 
 _homotopy_solve.__name__ = 'solve'
@@ -576,12 +668,13 @@ _homotopy_solve.__doc__ = """Track a path from each start point, and classify wh
     + _SOLVE_SHARED_PARAMETERS + _SOLVE_RETURNS
 
 
-def _solve_as_recorded(self, show_progress=False):
-    """A solve from the start system made from the records, under the seed as it is now: what
-    :func:`bertini.records.retrack` runs.  Not for other use."""
+def _solve_as_recorded(self, show_progress=False, for_some_paths=()):
+    """A solve from the start system made from the records, under the seed as it is now, with the
+    settings some of its paths were recorded with: what :func:`bertini.records.retrack` runs.  Not
+    for other use."""
     return _solve_and_return_the_result(
-        self, lambda: self._solve_from_start_system(self._start_system_of_the_record, None),
-        None, show_progress, None)
+        self, lambda entries: self._solve_from_start_system(self._start_system_of_the_record, None, entries),
+        None, show_progress, None, list(for_some_paths))
 
 
 def _the_start(start_points):

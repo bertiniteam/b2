@@ -114,6 +114,21 @@ namespace bertini{
                     "The tracker abandons a path once the largest coordinate of its dehomogenized point "
                     "exceeds this.  Distinct from the endgame's Security.max_norm and from "
                     "PostProcessingConfig.endpoint_finite_threshold, which ask the same question later.")
+                .def_readwrite("max_path_wall_clock_duration", &TrackerConfig::max_path_wall_clock_duration,
+                    "The wall-clock budget of one path, in seconds; 0 (the default) means none.  A solver "
+                    "gives it to each path it tracks: a zero-dimensional solve counts it from the path's "
+                    "start through its endgame.  A path that has not finished when it runs out is "
+                    "abandoned between steps with "
+                    // double backticks, not bare names: a metadata field resolves to the classes of
+                    // both number types (TrackMetaDataDoublePrec and TrackMetaDataMultiPrec, ...), and
+                    // an ambiguous cross-reference is a warning, which the docs build treats as an error.
+                    "SuccessCode.WallClockLimitReached, stamped with where it got to "
+                    "(``latest_path_point``, ``latest_time_used``, the step counts), and recorded with "
+                    "this limit.  A tracker made alone does not read it: one path is many calls of "
+                    "``track_path``, so its caller arms it with ``set_max_wall_clock_duration``.  Not part "
+                    "of a run's identity: a budget says how long to wait for an answer and not what the "
+                    "answer is.  How a later run treats a path abandoned under a budget is RecallPolicy's "
+                    "business.  Wall-clock time depends on the machine; the recorded stamp does not.")
                 ;
 
             class_<FixedPrecisionConfig, std::shared_ptr<FixedPrecisionConfig> >("FixedPrecisionConfig", init<>())

@@ -30,6 +30,7 @@ version bump plus a golden-fixture update in the same commit.
 #include "bertini2/records/config_encoding.hpp"
 #include "bertini2/common/error.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstdint>
@@ -133,10 +134,32 @@ std::string CanonicalName(algorithm::Endgame e)
 }
 
 
+namespace {
+
+    // The stepping settings under a name: `Stepping` for a path's own, `SteppingDuringEndgame` for
+    // what replaces them at the endgame boundary.  One list of fields for both.
+    std::string EncodeStepping(tracking::SteppingConfig const& c, char const* name);
+    // The Newton settings under a name, likewise.
+    std::string EncodeNewton(tracking::NewtonConfig const& c, char const* name);
+
+} // unnamed namespace
+
 std::string CanonicalEncoding(tracking::SteppingConfig const& c)
 {
+    return EncodeStepping(c, "Stepping");
+}
+
+std::string CanonicalEncoding(tracking::NewtonConfig const& c)
+{
+    return EncodeNewton(c, "Newton");
+}
+
+namespace {
+
+std::string EncodeStepping(tracking::SteppingConfig const& c, char const* name)
+{
     std::ostringstream out;
-    out << "(cfg Stepping"
+    out << "(cfg " << name
         << " initial_step_size=" << ExactRational(c.initial_step_size)
         << " max_step_size=" << ExactRational(c.max_step_size)
         << " min_step_size=" << ExactDouble(c.min_step_size)
@@ -151,15 +174,17 @@ std::string CanonicalEncoding(tracking::SteppingConfig const& c)
     return out.str();
 }
 
-std::string CanonicalEncoding(tracking::NewtonConfig const& c)
+std::string EncodeNewton(tracking::NewtonConfig const& c, char const* name)
 {
     std::ostringstream out;
-    out << "(cfg Newton"
+    out << "(cfg " << name
         << " max_num_newton_iterations=" << c.max_num_newton_iterations
         << " min_num_newton_iterations=" << c.min_num_newton_iterations
         << ")";
     return out.str();
 }
+
+} // unnamed namespace
 
 std::string CanonicalEncoding(tracking::FixedPrecisionConfig const& c)
 {
@@ -201,6 +226,8 @@ std::string CanonicalEncoding(tracking::Predictor p)
 
 std::string CanonicalEncoding(tracking::TrackerConfig const& c)
 {
+    // max_path_wall_clock_duration deliberately excluded: a budget says how long to wait for an
+    // answer and not what the answer is, so it must not affect any identity (ADR-0060).
     std::ostringstream out;
     out << "(cfg Tracker"
         << " predictor=" << CanonicalName(c.predictor)
@@ -349,11 +376,11 @@ std::string CanonicalEncoding(algorithm::PostProcessingConfig const& c)
 
 std::string CanonicalEncoding(algorithm::ZeroDimConfig const& c)
 {
-    // num_threads and the two wall-clock budgets (max_path_wall_clock_duration,
-    // max_solve_wall_clock_duration) deliberately excluded: transient (they change only whether/how
-    // long the work runs, not what is computed), so they must not affect the config's identity.
-    // See the field comments in ZeroDimConfig and ADR-0060.  (RecordsConfig, which holds the recall
-    // policy, has no encoding at all for the same reason.)
+    // num_threads and the whole-solve wall-clock budget (max_solve_wall_clock_duration)
+    // deliberately excluded: transient (they change only whether/how long the work runs, not what
+    // is computed), so they must not affect the config's identity.  See the field comments in
+    // ZeroDimConfig and ADR-0060.  (RecordsConfig, which holds the recall policy, has no encoding
+    // at all for the same reason.)
     std::ostringstream out;
     out << "(cfg ZeroDim"
         << " initial_precision=" << c.initial_precision
@@ -421,6 +448,37 @@ namespace {
         return boost::json::serialize(boost::json::value(v));   // exact string (e.g. "1/10")
     }
 
+    // One line "(cfg Name k=v k=v ...)" as the JSON member `"Name": {"k": v, ...}`, each of its
+    // own lines beginning with `indent`.
+    void AppendConfigLineAsJsonMember(std::ostream& out, std::string const& line, bool is_first,
+                                      std::string const& indent)
+    {
+        std::string const body = line.substr(5, line.size() - 6);   // drop "(cfg " and ")"
+        auto const name_end = body.find(' ');
+        std::string const name = body.substr(0, name_end);
+        out << (is_first ? "" : ",") << "\n" << indent << "\"" << name << "\": {";
+        bool first_field = true;
+        if (name_end != std::string::npos)
+        {
+            std::istringstream fields(body.substr(name_end + 1));
+            for (std::string field; std::getline(fields, field, ' '); )
+            {
+                auto const eq = field.find('=');
+                if (eq == std::string::npos)
+                    continue;
+                out << (first_field ? "" : ",") << "\n" << indent << " \"" << field.substr(0, eq)
+                    << "\": " << ValueAsJsonToken(field.substr(eq + 1));
+                first_field = false;
+            }
+        }
+        out << "\n" << indent << "}";
+    }
+
+    bool IsConfigLine(std::string const& line)
+    {
+        return line.rfind("(cfg ", 0) == 0;
+    }
+
 } // unnamed namespace
 
 std::string ConfigTextAsJson(std::string const& canonical_text, std::string const& digest_hex)
@@ -433,31 +491,112 @@ std::string ConfigTextAsJson(std::string const& canonical_text, std::string cons
     std::istringstream lines(canonical_text);
     for (std::string line; std::getline(lines, line); )
     {
-        if (line.rfind("(cfg ", 0) != 0)
+        if (!IsConfigLine(line))
             continue;
-        // "(cfg Name k=v k=v ...)": split the name, then the k=v fields
-        std::string const body = line.substr(5, line.size() - 6);   // drop "(cfg " and ")"
-        auto const name_end = body.find(' ');
-        std::string const name = body.substr(0, name_end);
-        out << (first_config ? "" : ",") << "\n  \"" << name << "\": {";
+        AppendConfigLineAsJsonMember(out, line, first_config, "  ");
         first_config = false;
-        bool first_field = true;
-        if (name_end != std::string::npos)
-        {
-            std::istringstream fields(body.substr(name_end + 1));
-            for (std::string field; std::getline(fields, field, ' '); )
-            {
-                auto const eq = field.find('=');
-                if (eq == std::string::npos)
-                    continue;
-                out << (first_field ? "" : ",") << "\n   \"" << field.substr(0, eq)
-                    << "\": " << ValueAsJsonToken(field.substr(eq + 1));
-                first_field = false;
-            }
-        }
-        out << "\n  }";
     }
     out << "\n }\n}\n";
+    return out.str();
+}
+
+
+std::string CanonicalEncoding(algorithm::SettingsDuringEndgame const& c)
+{
+    // The first line says which members are given.  A stepping or Newton config that is given
+    // follows on a line of its own, under a name of its own, so that every line of a settings
+    // text is one config with plain fields, which is what the JSON view reads.
+    std::ostringstream out;
+    out << "(cfg SettingsDuringEndgame"
+        << " stepping=" << (c.stepping ? "given" : "as_before")
+        << " newton=" << (c.newton ? "given" : "as_before")
+        << " predictor=" << (c.predictor ? CanonicalName(*c.predictor) : std::string("as_before"))
+        << ")";
+    if (c.stepping)
+        out << "\n" << EncodeStepping(*c.stepping, "SteppingDuringEndgame");
+    if (c.newton)
+        out << "\n" << EncodeNewton(*c.newton, "NewtonDuringEndgame");
+    return out.str();
+}
+
+std::string CanonicalSettingsPerPathText(algorithm::SettingsPerPath const& settings_per_path)
+{
+    std::ostringstream text;
+    text << ConfigEncodingVersion << "\n";
+    for (auto const& some : settings_per_path)
+    {
+        if (some.paths.empty())
+            continue;   // settings for no path decide nothing
+        auto paths = some.paths;
+        std::sort(paths.begin(), paths.end());
+        paths.erase(std::unique(paths.begin(), paths.end()), paths.end());
+        text << "(paths";
+        for (auto const path : paths)
+            text << ' ' << path;
+        text << ")\n";
+
+        if (some.stepping)
+            text << CanonicalEncoding(*some.stepping) << "\n";
+        if (some.newton)
+            text << CanonicalEncoding(*some.newton) << "\n";
+        // of the tracker's config, what a solver's settings text carries: the tracking tolerance
+        // is working state, and the wall-clock budget is in no identity
+        if (some.tracker)
+            text << CanonicalEncoding(some.tracker->predictor) << "\n"
+                 << CanonicalPathTruncation(some.tracker->path_truncation_threshold) << "\n";
+        if (some.tolerances)
+            text << CanonicalEncoding(*some.tolerances) << "\n";
+        if (some.during_endgame)
+            text << CanonicalEncoding(*some.during_endgame) << "\n";
+        if (some.endgame)
+            text << "(cfg EndgameChoice choice=" << CanonicalName(*some.endgame) << ")\n";
+        if (some.endgame_config)
+            text << CanonicalEncoding(*some.endgame_config) << "\n";
+        if (some.security)
+            text << CanonicalEncoding(*some.security) << "\n";
+        if (some.power_series)
+            text << CanonicalEncoding(*some.power_series) << "\n";
+        if (some.cauchy)
+            text << CanonicalEncoding(*some.cauchy) << "\n";
+    }
+    return text.str();
+}
+
+std::string SettingsPerPathTextAsJson(std::string const& canonical_text, std::string const& digest_hex)
+{
+    std::ostringstream out;
+    out << "{\n \"schema\": \"" << ConfigEncodingVersion << "\",\n"
+        << " \"digest\": \"" << digest_hex << "\",\n"
+        << " \"settings_per_path\": [";
+    bool first_entry = true, first_config = true, in_an_entry = false;
+    std::istringstream lines(canonical_text);
+    for (std::string line; std::getline(lines, line); )
+    {
+        if (line.rfind("(paths", 0) == 0)
+        {
+            if (in_an_entry)
+                out << "\n   }\n  }";
+            // "(paths 0 5 17)": the indices, as JSON numbers
+            std::string indices = line.substr(6, line.size() - 7);   // drop "(paths" and ")"
+            if (!indices.empty() && indices.front() == ' ')
+                indices.erase(0, 1);
+            for (auto& character : indices)
+                if (character == ' ')
+                    character = ',';
+            out << (first_entry ? "" : ",") << "\n  {\n   \"paths\": [" << indices << "],\n   \"configs\": {";
+            first_entry = false;
+            first_config = true;
+            in_an_entry = true;
+        }
+        else if (in_an_entry && IsConfigLine(line))
+        {
+            AppendConfigLineAsJsonMember(out, line, first_config, "    ");
+            first_config = false;
+        }
+    }
+    if (in_an_entry)
+        out << "\n   }\n  }";
+    out << "\n ]\n}\n";
     return out.str();
 }
 

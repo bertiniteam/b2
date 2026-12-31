@@ -509,6 +509,20 @@ inline algorithm::StartSet<complex_mp> StartSetFromPython(boost::python::list co
 
 
 /**
+The settings some paths of a solve run with, from Python.
+\param entries A list of the bound `_SettingsForSomePaths`, which bertini's `solve` makes from its
+`settings_per_path`.
+\return The settings.
+*/
+inline algorithm::SettingsPerPath SettingsPerPathFromPython(boost::python::list const& entries)
+{
+    return algorithm::SettingsPerPath{
+        boost::python::stl_input_iterator<algorithm::SettingsForSomePaths>(entries),
+        boost::python::stl_input_iterator<algorithm::SettingsForSomePaths>() };
+}
+
+
+/**
 The solve as Python calls it, for every solver: what happens around the C++ solve.
 
 `solve_alone()` solves in this process and `solve_on_group(group)` on a group of processes; each
@@ -1079,15 +1093,19 @@ void ExportZeroDimSpecific(std::string const& class_name){
             [with_custodian_and_ward<1, 2>()])
     .def(ZDVisitor<ZeroDimT>())
     .def("_solve",
-        +[](ZeroDimT& self, boost::python::object comm) -> boost::python::tuple {
+        +[](ZeroDimT& self, boost::python::object comm, boost::python::list const& settings_per_path) -> boost::python::tuple {
             using ResultT = algorithm::ZeroDimResult<typename ZeroDimT::BaseComplexT>;
+            auto const per_path = SettingsPerPathFromPython(settings_per_path);
             return SolveFromPython<ResultT>(comm,
-                [&self]{ return self.Solve(); },
-                [&self](bertini::parallel::ProcessGroup& group){ return self.RunParallel(group); });
+                [&self, &per_path]{ return self.Solve(per_path); },
+                [&self, &per_path](bertini::parallel::ProcessGroup& group){ return self.RunParallel(group, per_path); });
         },
-        (boost::python::arg("self"), boost::python::arg("communicator")),
+        (boost::python::arg("self"), boost::python::arg("communicator"), boost::python::arg("settings_per_path")),
         "What solve is built on, which returns a ZeroDimResult; use that.  Returns the pair (result, "
         "was_interrupted).")
+    .def("_num_start_points",
+        +[](ZeroDimT const& self) { return self.StartSystem().NumStartPoints(); },
+        "The number of start points of the start system this solver built: the number of paths of its solves.")
     // ZeroDimSolver-specific (the engine HomotopySolver has no system to square up):
     .def("was_randomized", &ZeroDimT::WasRandomized,
         "True if the supplied system was over-determined and was squared up by randomization "
@@ -1161,52 +1179,59 @@ void ExportZeroDimUserHomotopy(std::string const& class_name){
     .def(init<ParameterHomotopy const&>((boost::python::arg("homotopy")))[with_custodian_and_ward<1, 2>()])
     .def(ZDVisitor<ZeroDimT>())
     .def("_solve_from_start_system",
-        +[](ZeroDimT& self, start_system::UserStartSystem const& start, boost::python::object comm) -> boost::python::tuple {
+        +[](ZeroDimT& self, start_system::UserStartSystem const& start, boost::python::object comm,
+            boost::python::list const& settings_per_path) -> boost::python::tuple {
             using ResultT = algorithm::ZeroDimResult<typename ZeroDimT::BaseComplexT>;
+            auto const per_path = SettingsPerPathFromPython(settings_per_path);
             return SolveFromPython<ResultT>(comm,
-                [&self, &start]{ return self.Solve(start); },
-                [&self, &start](bertini::parallel::ProcessGroup& group){ return self.RunParallel(group, start); });
+                [&self, &start, &per_path]{ return self.Solve(start, per_path); },
+                [&self, &start, &per_path](bertini::parallel::ProcessGroup& group){ return self.RunParallel(group, start, per_path); });
         },
-        (boost::python::arg("self"), boost::python::arg("start"), boost::python::arg("communicator")),
+        (boost::python::arg("self"), boost::python::arg("start"), boost::python::arg("communicator"),
+         boost::python::arg("settings_per_path")),
         "A solve from the points of a start system, as retrack makes one from the records.  Returns the pair "
         "(result, was_interrupted).")
     .def("_solve_from",
         +[](ZeroDimT& self, boost::python::list const& points, boost::python::list const& indices,
-            std::string const& run_id, boost::python::object comm) -> boost::python::tuple {
+            std::string const& run_id, boost::python::object comm,
+            boost::python::list const& settings_per_path) -> boost::python::tuple {
             using ResultT = algorithm::ZeroDimResult<typename ZeroDimT::BaseComplexT>;
             auto const start = StartSetFromPython(points, indices, run_id);
+            auto const per_path = SettingsPerPathFromPython(settings_per_path);
             return SolveFromPython<ResultT>(comm,
-                [&self, &start]{ return self.Solve(start); },
-                [&self, &start](bertini::parallel::ProcessGroup& group){ return self.RunParallel(group, start); });
+                [&self, &start, &per_path]{ return self.Solve(start, per_path); },
+                [&self, &start, &per_path](bertini::parallel::ProcessGroup& group){ return self.RunParallel(group, start, per_path); });
         },
         (boost::python::arg("self"), boost::python::arg("points"), boost::python::arg("indices"),
-         boost::python::arg("run_id"), boost::python::arg("communicator")),
+         boost::python::arg("run_id"), boost::python::arg("communicator"), boost::python::arg("settings_per_path")),
         "What solve is built on for a homotopy given as a system: the points, each one's index in the set it "
-        "came from (or an empty list), and that set's run id (or the empty string).  Returns the pair "
-        "(result, was_interrupted).")
+        "came from (or an empty list), that set's run id (or the empty string), and the settings some paths "
+        "run with.  Returns the pair (result, was_interrupted).")
     .def("_solve_parameter_homotopy",
         +[](ZeroDimT& self, boost::python::list const& points, boost::python::list const& indices, std::string const& run_id,
             boost::python::list const& start_parameters, boost::python::list const& start_values,
             boost::python::list const& start_slices_of_the_system, boost::python::list const& start_slices,
             boost::python::list const& target_parameters, boost::python::list const& target_values,
             boost::python::list const& target_slices_of_the_system, boost::python::list const& target_slices,
-            boost::python::object comm) -> boost::python::tuple {
+            boost::python::object comm, boost::python::list const& settings_per_path) -> boost::python::tuple {
             using ResultT = algorithm::ZeroDimResult<typename ZeroDimT::BaseComplexT>;
             auto start = StartSetFromPython(points, indices, run_id);
             start.parameters = ParameterValuesFromLists(start_parameters, start_values, start_slices_of_the_system, start_slices);
             auto const target = ParameterValuesFromLists(target_parameters, target_values, target_slices_of_the_system, target_slices);
+            auto const per_path = SettingsPerPathFromPython(settings_per_path);
             return SolveFromPython<ResultT>(comm,
-                [&self, &start, &target]{ return self.Solve(start, target); },
-                [&self, &start, &target](bertini::parallel::ProcessGroup& group){ return self.RunParallel(group, start, target); });
+                [&self, &start, &target, &per_path]{ return self.Solve(start, target, per_path); },
+                [&self, &start, &target, &per_path](bertini::parallel::ProcessGroup& group){ return self.RunParallel(group, start, target, per_path); });
         },
         (boost::python::arg("self"), boost::python::arg("points"), boost::python::arg("indices"), boost::python::arg("run_id"),
          boost::python::arg("start_parameters"), boost::python::arg("start_values"),
          boost::python::arg("start_slices_of_the_system"), boost::python::arg("start_slices"),
          boost::python::arg("target_parameters"), boost::python::arg("target_values"),
          boost::python::arg("target_slices_of_the_system"), boost::python::arg("target_slices"),
-         boost::python::arg("communicator")),
+         boost::python::arg("communicator"), boost::python::arg("settings_per_path")),
         "What solve is built on for a family's parameter homotopy: the points, each one's index and its set's run "
-        "id, and the start and the target, each as four lists.  Returns the pair (result, was_interrupted).")
+        "id, the start and the target, each as four lists, and the settings some paths run with.  Returns the "
+        "pair (result, was_interrupted).")
     .def("_is_for_a_parameter_homotopy",
         +[](ZeroDimT const& self) { return self.IsForAParameterHomotopy(); },
         (boost::python::arg("self")),

@@ -133,7 +133,8 @@ struct AlgoTraits <HomotopySolver<TrackerType, SystemType>>
                                 endgame::EndgameConfig,
                                 endgame::SecurityConfig,
                                 endgame::PowerSeriesConfig,
-                                endgame::CauchyConfig
+                                endgame::CauchyConfig,
+                                SettingsDuringEndgame
                                 >;
 };
 
@@ -1854,6 +1855,67 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 StartsFromForOneSolve& operator=(StartsFromForOneSolve const&) = delete;
             };
 
+            /**
+            \brief Gives a solve the settings some of its paths run with, and takes them back when
+            the solve ends, when it also puts the solver's own settings back on its tracker and
+            its endgame.
+            */
+            struct SettingsPerPathForOneSolve
+            {
+                HomotopySolver& solver_;   ///< The solver that is solving.
+
+                /// \brief Give \p solver the settings of the solve that is beginning.
+                /// \param solver The solver.
+                /// \param settings_per_path The settings, as the solve was given them.
+                SettingsPerPathForOneSolve(HomotopySolver& solver, SettingsPerPath const& settings_per_path) : solver_(solver)
+                {
+                    solver_.settings_per_path_.clear();
+                    solver_.settings_entries_by_path_.clear();
+                    for (auto const& some : settings_per_path)
+                    {
+                        if (some.paths.empty())
+                            continue;   // settings for no path decide nothing
+                        for (auto const path : some.paths)
+                        {
+                            auto& entries = solver_.settings_entries_by_path_[static_cast<SolnIndT>(path)];
+                            if (entries.empty() || entries.back() != solver_.settings_per_path_.size())
+                                entries.push_back(solver_.settings_per_path_.size());
+                        }
+                        solver_.settings_per_path_.push_back(some);
+                    }
+                }
+                /// \brief The solve is over: no path has settings of its own, and the solver's
+                /// tracker and endgame have the solver's again.
+                ~SettingsPerPathForOneSolve()
+                {
+                    solver_.settings_per_path_.clear();
+                    solver_.settings_entries_by_path_.clear();
+                    try { solver_.GiveThePartsTheSolversSettings(); } catch (...) {}
+                }
+
+                SettingsPerPathForOneSolve(SettingsPerPathForOneSolve const&) = delete;
+                SettingsPerPathForOneSolve& operator=(SettingsPerPathForOneSolve const&) = delete;
+            };
+
+            /**
+            \brief Everything one path runs with: the solver's settings, with what
+            `settings_per_path` gives this path in their place, and with what a re-track after a
+            crossing tightens.
+            */
+            struct SettingsOfOnePath
+            {
+                tracking::SteppingConfig stepping;      ///< The stepping settings, to the endgame boundary.
+                tracking::NewtonConfig newton;          ///< The Newton corrector's settings, to the endgame boundary.
+                tracking::TrackerConfig tracker;        ///< The predictor, the truncation threshold and the wall-clock budget.
+                NumErrorT tolerance_before_endgame;     ///< The tracking tolerance to the endgame boundary.
+                NumErrorT tolerance_during_endgame;     ///< The tracking tolerance from the boundary on.
+                SettingsDuringEndgame during_endgame;   ///< What replaces the tracker's settings at the endgame boundary.
+                Endgame endgame;                        ///< Which endgame finishes the path.
+                /// The endgames' settings, each read by the endgames that list it in their NeededConfigs.
+                std::tuple<endgame::EndgameConfig, endgame::SecurityConfig,
+                           endgame::PowerSeriesConfig, endgame::CauchyConfig> endgame_configs;
+            };
+
             /// \brief The gamma of the homotopy the paths are tracked along, for the result to report.
             /// \return The gamma the solver was told the homotopy was built with; empty when the
             /// homotopy is a system the caller built and no gamma was given with it.  A solver
@@ -2170,10 +2232,13 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \param group The processes that run this solve.
             \param start On the manager, the points and where each came from; every rank's must have the
             manager's number of points (the manager sends each worker its points).
+            \param settings_per_path Settings that some paths of this solve run with in place of the solver's;
+            none by default.  On a group of processes every rank gives the same.
             \return The result on the manager; an empty one on a worker.
             */
             template<typename C>
-            ZeroDimResult<BaseComplexT> RunParallel(parallel::ProcessGroup& group, StartSet<C> const& start)
+            ZeroDimResult<BaseComplexT> RunParallel(parallel::ProcessGroup& group, StartSet<C> const& start,
+                                                    SettingsPerPath const& settings_per_path = {})
             {
                 RequireAHomotopyGivenAsASystem("RunParallel(group, start)");
                 RequireAnIndexForEachPoint(start);
@@ -2182,7 +2247,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 start_of_this_solve_.indices = start.indices;
                 start_system::UserStartSystem const from_the_points(TargetSystem(), OnTheHomotopysPatch(start.points));
                 StartsFromForOneSolve const starting{*this, from_the_points};
-                return SolveOnGroupFromTheStartSystem(group);
+                return SolveOnGroupFromTheStartSystem(group, settings_per_path);
             }
 
             /**
@@ -2193,14 +2258,17 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             \param group The processes that run this solve.
             \param start Where the paths start; it must outlive this call.
+            \param settings_per_path Settings that some paths of this solve run with in place of the solver's;
+            none by default.  On a group of processes every rank gives the same.
             \return The result on the manager; an empty one on a worker.
             */
-            ZeroDimResult<BaseComplexT> RunParallel(parallel::ProcessGroup& group, StartSystemBaseT const& start)
+            ZeroDimResult<BaseComplexT> RunParallel(parallel::ProcessGroup& group, StartSystemBaseT const& start,
+                                                    SettingsPerPath const& settings_per_path = {})
             {
                 RequireAHomotopyGivenAsASystem("RunParallel(group, start)");
                 start_of_this_solve_ = start_told_;
                 StartsFromForOneSolve const starting{*this, start};
-                return SolveOnGroupFromTheStartSystem(group);
+                return SolveOnGroupFromTheStartSystem(group, settings_per_path);
             }
 
         protected:
@@ -2223,20 +2291,26 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             Manager runs PostEGAction (multiplicities, same-point detection).
 
             \param group The processes that run this solve.
+            \param settings_per_path Settings that some paths run with in place of the solver's.  Every
+            rank gives the same, as every rank has the same solver's settings: none of them is sent.
             \return The result on the manager; an empty one on a worker, which has none to give.
             If an error ends the solve, the manager's result so far is HasPartialResult().
             */
-            ZeroDimResult<BaseComplexT> SolveOnGroupFromTheStartSystem(parallel::ProcessGroup& group)
+            ZeroDimResult<BaseComplexT> SolveOnGroupFromTheStartSystem(parallel::ProcessGroup& group,
+                                                                       SettingsPerPath const& settings_per_path = {})
             {
                 if (group.Size() == 1)
-                    return SolveFromTheStartSystem();    // no workers to send paths to
+                    return SolveFromTheStartSystem(settings_per_path);    // no workers to send paths to
 
                 using Result = SentPathResult;
                 using Task   = parallel::StartPointTask<BaseComplexT>;
 
+                SettingsPerPathForOneSolve const with_settings{*this, settings_per_path};
+
                 // before anything is sent: an observer that is stored with its path has to be able
                 // to travel from the rank that runs the path, and every rank must ask for the same
                 CheckPathObserversCanCrossRanks(group);
+                CheckEveryRankHasTheSameSettingsPerPath(group);
 
                 ScopedSessionState const session_state_guard{};   // a solve leaves the session as it found it
 
@@ -2492,9 +2566,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                             break;
 
                         // Match the escalation the serial RunMidpathResolution applies between
-                        // re-track passes: tighten midpath_retrack_tolerance_ (read by ExecuteOnePath)
-                        // and bump a low-order predictor on this rank's member tracker, so the next
-                        // round's thread clones inherit it.
+                        // re-track passes: each path of the next round starts with a tighter
+                        // tolerance and at least the default predictor (SettingsThePathRunsWith).
                         EscalateRetrackSettings();
                     }
                     return ZeroDimResult<BaseComplexT>{};
@@ -2553,18 +2626,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 zdc.endgame = this->template Get<ZeroDimConf>().endgame;
                 this->template Set<ZeroDimConf>(zdc);
                 this->template Set<AutoRetrack>(AutoRetrack());
-            }
-
-            /// \brief Set the tolerance used when re-tracking paths flagged by the midpath check.
-            void SetMidpathRetrackTol(NumErrorT const& rt)
-            {
-                midpath_retrack_tolerance_ = rt;
-            }
-
-            /// \return The tolerance used when re-tracking paths flagged by the midpath check.
-            const auto& MidpathRetrackTol() const
-            {
-                return midpath_retrack_tolerance_;
             }
 
             /**
@@ -2694,17 +2755,19 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             The solver is left as it was, ready for another solve from other start points.
 
             \param start Where the paths start: its point `i` starts path `i`.  It must outlive this call.
+            \param settings_per_path Settings that some paths of this solve run with in place of the
+            solver's (SettingsForSomePaths); none by default.  They are this solve's only.
             \return What the solve computed.  The solver keeps none of it.  A solve that was stopped
             (a stop request, the wall-clock budget) returns normally, with WasStoppedEarly() true.
             \throws Whatever ended the solve, when an error does; the paths that had finished are then
             kept in PartialResult(), until the next solve.
             */
-            ZeroDimResult<BaseComplexT> Solve(StartSystemBaseT const& start)
+            ZeroDimResult<BaseComplexT> Solve(StartSystemBaseT const& start, SettingsPerPath const& settings_per_path = {})
             {
                 RequireAHomotopyGivenAsASystem("Solve(start)");
                 start_of_this_solve_ = start_told_;
                 StartsFromForOneSolve const starting{*this, start};
-                return SolveFromTheStartSystem();
+                return SolveFromTheStartSystem(settings_per_path);
             }
 
             /**
@@ -2713,10 +2776,12 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \param start The points, where each came from, and no parameter values: this solver's
             homotopy was given as a system.  A point in the target's own coordinates is brought
             onto the homotopy's patch.
+            \param settings_per_path Settings that some paths of this solve run with in place of the solver's;
+            none by default.
             \return What the solve computed; see Solve(start system).
             */
             template<typename C>
-            ZeroDimResult<BaseComplexT> Solve(StartSet<C> const& start)
+            ZeroDimResult<BaseComplexT> Solve(StartSet<C> const& start, SettingsPerPath const& settings_per_path = {})
             {
                 RequireAHomotopyGivenAsASystem("Solve(start)");
                 RequireAnIndexForEachPoint(start);
@@ -2728,7 +2793,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 start_of_this_solve_.indices = start.indices;
                 start_system::UserStartSystem const from_the_points(TargetSystem(), OnTheHomotopysPatch(start.points));
                 StartsFromForOneSolve const starting{*this, from_the_points};
-                return SolveFromTheStartSystem();
+                return SolveFromTheStartSystem(settings_per_path);
             }
 
             /**
@@ -2744,17 +2809,20 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             \param start The points, where each came from, and the values they solve.
             \param target The values at the end of the paths.
+            \param settings_per_path Settings that some paths of this solve run with in place of the solver's;
+            none by default.
             \return What the solve computed; its result says the values, what moved, the gamma and
             where each path started.
             \throws InvalidOperation if this solver's homotopy was given as a system.
             */
             template<typename C>
-            ZeroDimResult<BaseComplexT> Solve(StartSet<C> const& start, ParameterValues const& target)
+            ZeroDimResult<BaseComplexT> Solve(StartSet<C> const& start, ParameterValues const& target,
+                                              SettingsPerPath const& settings_per_path = {})
             {
                 auto const points = PutTheStartAndTargetInPlace(start, target, "Solve(start, target)");
                 start_system::UserStartSystem const from_the_points(TargetSystem(), points);
                 StartsFromForOneSolve const starting{*this, from_the_points};
-                return SolveFromTheStartSystem();
+                return SolveFromTheStartSystem(settings_per_path);
             }
 
             /**
@@ -2770,11 +2838,14 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \param group The processes that run this solve.
             \param start On the manager, where the paths start; elsewhere, not read.
             \param target On the manager, the values at the end of the paths; elsewhere, not read.
+            \param settings_per_path Settings that some paths of this solve run with in place of the solver's;
+            none by default.  On a group of processes every rank gives the same.
             \return The result on the manager; an empty one on a worker.
             */
             template<typename C>
             ZeroDimResult<BaseComplexT> RunParallel(parallel::ProcessGroup& group, StartSet<C> const& start,
-                                                    ParameterValues const& target)
+                                                    ParameterValues const& target,
+                                                    SettingsPerPath const& settings_per_path = {})
             {
                 RequireAParameterHomotopy("RunParallel(group, start, target)");
 
@@ -2815,7 +2886,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 }
                 start_system::UserStartSystem const from_the_points(TargetSystem(), points);
                 StartsFromForOneSolve const starting{*this, from_the_points};
-                return SolveOnGroupFromTheStartSystem(group);
+                return SolveOnGroupFromTheStartSystem(group, settings_per_path);
             }
 
             /**
@@ -2823,13 +2894,16 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \param start_points The points, in the family's own coordinates.
             \param start The values of every parameter, which the points solve.
             \param target The values at the end of the paths.
+            \param settings_per_path Settings that some paths of this solve run with in place of the solver's;
+            none by default.
             \return What the solve computed; see Solve(start set, target).
             */
             template<typename C>
             ZeroDimResult<BaseComplexT> Solve(SampCont<C> const& start_points, ParameterValues const& start,
-                                              ParameterValues const& target)
+                                              ParameterValues const& target,
+                                              SettingsPerPath const& settings_per_path = {})
             {
-                return Solve(StartSet<C>{start_points, {}, {}, start}, target);
+                return Solve(StartSet<C>{start_points, {}, {}, start}, target, settings_per_path);
             }
 
             /**
@@ -2837,24 +2911,29 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             distinct finite solutions, at the values it was solved for.
             \param start The earlier result.
             \param target The values at the end of the paths.
+            \param settings_per_path Settings that some paths of this solve run with in place of the solver's;
+            none by default.
             \return What the solve computed; each path's Start() names a solution of \p start.
             */
             template<typename C>
-            ZeroDimResult<BaseComplexT> Solve(ZeroDimResult<C> const& start, ParameterValues const& target)
+            ZeroDimResult<BaseComplexT> Solve(ZeroDimResult<C> const& start, ParameterValues const& target,
+                                              SettingsPerPath const& settings_per_path = {})
             {
-                return Solve(MakeStartSet(start), target);
+                return Solve(MakeStartSet(start), target, settings_per_path);
             }
 
             /**
             \brief Track a path from each of \p start_points to the target, and classify the endpoints.
 
             \param start_points The start points, in the homotopy's coordinates: point `i` starts path `i`.
+            \param settings_per_path Settings that some paths of this solve run with in place of the solver's;
+            none by default.
             \return What the solve computed; see Solve(start).
             */
             template<typename C>
-            ZeroDimResult<BaseComplexT> Solve(SampCont<C> const& start_points)
+            ZeroDimResult<BaseComplexT> Solve(SampCont<C> const& start_points, SettingsPerPath const& settings_per_path = {})
             {
-                return Solve(StartSet<C>{start_points, {}, {}, {}});
+                return Solve(StartSet<C>{start_points, {}, {}, {}}, settings_per_path);
             }
 
         protected:
@@ -2870,11 +2949,14 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             Finally, results are post-processed.
 
+            \param settings_per_path Settings that some paths run with in place of the solver's.
             \return What the solve computed.
             \throws Whatever ended the solve, when an error does.
             */
-            ZeroDimResult<BaseComplexT> SolveFromTheStartSystem()
+            ZeroDimResult<BaseComplexT> SolveFromTheStartSystem(SettingsPerPath const& settings_per_path = {})
             {
+                SettingsPerPathForOneSolve const with_settings{*this, settings_per_path};
+
                 // Reproducibility: clear this thread's mpfr constant cache (pi, etc.) at the solve
                 // boundary.  mpfr caches transcendental constants at the precision last requested; the
                 // Cauchy endgame needs pi (roots of unity), so a high-precision solve leaves pi cached
@@ -3115,6 +3197,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 if (num_start_points_ > result_.points_at_endgame_boundary_.max_size())
                     throw NotSupported("start system has more solutions than container for results.  I refuse to continue until this has been addressed.");
 
+                RequireSettingsPerPathThatFit();
                 RequireAStepBudgetThatCanReach();
             }
 
@@ -3130,16 +3213,40 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             void RequireAStepBudgetThatCanReach() const
             {
-                auto const& zero_dim = this->template Get<ZeroDimConf>();
-                auto const& stepping = this->template Get<tracking::SteppingConfig>();
+                RequireAStepBudgetThatCanReach(this->template Get<tracking::SteppingConfig>(),
+                                               this->template Get<SettingsDuringEndgame>(),
+                                               this->template Get<ZeroDimConf>().endgame, "");
+                for (auto const& path_and_entries : settings_entries_by_path_)
+                {
+                    auto const settings = SettingsThePathRunsWith(path_and_entries.first);
+                    RequireAStepBudgetThatCanReach(settings.stepping, settings.during_endgame, settings.endgame,
+                                                   "for path " + std::to_string(path_and_entries.first) + ", ");
+                }
+            }
 
-                auto const require_reach = [&stepping](mpq_rational const& from, mpq_rational const& to, std::string const& leg)
+            /**
+            \brief RequireAStepBudgetThatCanReach for one set of settings: the solver's, or one path's.
+
+            \param stepping The stepping settings to the endgame boundary.
+            \param during_endgame What replaces them at the boundary; its stepping, when given, is what the endgame that is off tracks with.
+            \param which_endgame The endgame that finishes the path.
+            \param whose How the message begins: empty for the solver's settings, "for path N, " for a path's own.
+            \throws InvalidArgument naming the leg, the distance, and the steps it needs.
+            */
+            void RequireAStepBudgetThatCanReach(tracking::SteppingConfig const& stepping,
+                                                SettingsDuringEndgame const& during_endgame,
+                                                Endgame which_endgame, std::string const& whose) const
+            {
+                auto const& zero_dim = this->template Get<ZeroDimConf>();
+
+                auto const require_reach = [&whose](tracking::SteppingConfig const& stepping, mpq_rational const& from,
+                                                    mpq_rational const& to, std::string const& leg)
                 {
                     mpq_rational const distance = from > to ? mpq_rational(from - to) : mpq_rational(to - from);
                     if (!tracking::IsStepBudgetInsufficient(stepping, distance))
                         return;
                     std::ostringstream message;
-                    message << "the step settings cannot reach " << leg << ", a distance of " << distance
+                    message << whose << "the step settings cannot reach " << leg << ", a distance of " << distance
                             << ": at most max_num_steps = " << stepping.max_num_steps << " steps of at most max_step_size = "
                             << stepping.max_step_size << " cover " << mpq_rational(stepping.max_num_steps) * stepping.max_step_size;
                     if (stepping.max_step_size > 0)
@@ -3151,11 +3258,56 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     throw InvalidArgument(message.str());
                 };
 
-                require_reach(zero_dim.start_time, zero_dim.endgame_boundary,
+                require_reach(stepping, zero_dim.start_time, zero_dim.endgame_boundary,
                               "the endgame boundary from the start time");
-                if (zero_dim.endgame == Endgame::None)
-                    require_reach(zero_dim.endgame_boundary, zero_dim.target_time,
+                if (which_endgame == Endgame::None)
+                    require_reach(during_endgame.stepping ? *during_endgame.stepping : stepping,
+                                  zero_dim.endgame_boundary, zero_dim.target_time,
                                   "the target time from the endgame boundary, which the endgame that is off tracks in one call");
+            }
+
+            /**
+            \brief Refuse settings for a path the solve does not have, and two entries of
+            `settings_per_path` that give one path the same member.
+
+            \throws std::out_of_range for an index no path has.
+            \throws InvalidArgument for a member given twice, naming the path and the member.
+            */
+            void RequireSettingsPerPathThatFit() const
+            {
+                for (auto const& [path, entries] : settings_entries_by_path_)
+                {
+                    if (static_cast<unsigned long long>(path) >= num_start_points_)
+                        throw std::out_of_range("settings_per_path: there is no path "
+                            + std::to_string(static_cast<unsigned long long>(path)) + "; this solve has "
+                            + std::to_string(num_start_points_));
+                    std::set<std::string> given_so_far;
+                    for (auto const which : entries)
+                        for (auto const* member : MembersGiven(settings_per_path_[which]))
+                            if (!given_so_far.insert(member).second)
+                                throw InvalidArgument("settings_per_path: two entries give path "
+                                    + std::to_string(static_cast<unsigned long long>(path)) + " its `" + member
+                                    + "`; a path takes each of its settings from at most one entry");
+                }
+            }
+
+            /// \brief The names of the members an entry of `settings_per_path` gives.
+            /// \param some The entry.
+            /// \return The names, in the order of SettingsForSomePaths.
+            static std::vector<char const*> MembersGiven(SettingsForSomePaths const& some)
+            {
+                std::vector<char const*> given;
+                if (some.stepping)       given.push_back("stepping");
+                if (some.newton)         given.push_back("newton");
+                if (some.tracker)        given.push_back("tracker");
+                if (some.tolerances)     given.push_back("tolerances");
+                if (some.during_endgame) given.push_back("during_endgame");
+                if (some.endgame)        given.push_back("endgame");
+                if (some.endgame_config) given.push_back("endgame_config");
+                if (some.security)       given.push_back("security");
+                if (some.power_series)   given.push_back("power_series");
+                if (some.cauchy)         given.push_back("cauchy");
+                return given;
             }
 
 
@@ -3228,7 +3380,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 result_.start_indices_ = start_of_this_solve_.indices;
                 WorkOutAutoBoundsForThisSolve();
 
-                SetMidpathRetrackTol(this->template Get<Tolerances>().newton_before_endgame);
+                num_retrack_escalations_ = 0;
 
                 // Default the start-point precision to the initial ambient precision.  A caller can
                 // override it via SetStartPointPrecision (e.g. to carry a higher precision forward
@@ -3372,8 +3524,14 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             Uses ThreadPrecision (thread-local) throughout, so it is correct on the main thread
             and concurrently on worker threads alike.  Writes the boundary point and the path's
             `pre_endgame` metadata.
+
+            \param ctx The tracker the path runs on, and its precision record.
+            \param soln_ind The path's index.
+            \param start_point Where the path starts.
+            \param wall_clock_limit The path's wall-clock budget in seconds, for both its stages; 0 means none.
             */
-            void ExecuteBeforeEG(BeforeEGContext ctx, SolnIndT soln_ind, Vec<BaseComplexT> const& start_point)
+            void ExecuteBeforeEG(BeforeEGContext ctx, SolnIndT soln_ind, Vec<BaseComplexT> const& start_point,
+                                 double wall_clock_limit)
             {
                 ReseedThisThread(static_cast<uint64_t>(soln_ind));
 
@@ -3387,7 +3545,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // The wall-clock budget, likewise per path and spanning both stages: armed here as
                 // a deadline (so the endgame's many sub-tracks share it), cleared when the path is
                 // over.  Recorded with the path whether or not it bites.
-                auto const wall_clock_limit = this->template Get<ZeroDimConf>().max_path_wall_clock_duration;
                 pre_endgame.wall_clock_limit_seconds = wall_clock_limit;
                 ctx.tracker.ClearMaxWallClockTime();
                 if (wall_clock_limit > 0)
@@ -3603,6 +3760,28 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         : fault);
             }
 
+            /**
+            \brief Before an MPI solve: every rank must have been given the same `settings_per_path`.
+
+            A path runs on whichever rank takes it, with that rank's settings, and none of them is
+            sent.  Collective: every rank calls it, and either all return or all throw.
+
+            \param group The processes that run the solve.
+            \throws InvalidArgument on every rank, if any rank's differ from the manager's.
+            */
+            void CheckEveryRankHasTheSameSettingsPerPath(parallel::ProcessGroup& group) const
+            {
+                std::string const mine = records::CanonicalSettingsPerPathText(settings_per_path_);
+                std::string managers = mine;
+                group.Broadcast(managers);
+                bool const same = managers == mine;
+                if (!group.AllTrue(same))
+                    throw InvalidArgument(same
+                        ? "another rank was given other settings_per_path than rank 0; see its error"
+                        : "this rank was given other settings_per_path than rank 0: every rank of an MPI solve "
+                          "must be given the same");
+            }
+
             struct PathThreadState
             {
                 System          sys;         // homotopy, tracked by `tracker`
@@ -3735,13 +3914,154 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             void EscalateRetrackSettings()
             {
-                midpath_retrack_tolerance_ *= this->template Get<AutoRetrack>().midpath_decrease_tolerance_factor;
-                tracker_.SetTrackingTolerance(midpath_retrack_tolerance_);
+                // Counted here and applied to each path when it starts (SettingsThePathRunsWith),
+                // on top of the path's own settings, so that nothing is left on a tracker.
+                ++num_retrack_escalations_;
+            }
 
-                const auto default_predictor = tracking::predict::DefaultPredictor();
-                if (tracking::predict::Order(tracker_.GetPredictor())
-                    < tracking::predict::Order(default_predictor))
-                    tracker_.SetPredictor(default_predictor);
+            /**
+            \brief What path \p soln_ind runs with now: the solver's settings, then what
+            `settings_per_path` gives the path in their place, then what the re-tracks of this
+            solve so far tighten (EscalateRetrackSettings).
+
+            A re-track multiplies the tracking tolerance to the endgame boundary by
+            `midpath_decrease_tolerance_factor` once for each escalation, and raises a predictor
+            of lower order than the default to the default.  The predictor it raises is the one
+            the path tracks to the boundary with, and the path keeps it through the endgame
+            unless `during_endgame` names one.
+
+            \param soln_ind The path's index.
+            \return Its settings.
+            */
+            SettingsOfOnePath SettingsThePathRunsWith(SolnIndT soln_ind) const
+            {
+                auto const& tolerances = this->template Get<Tolerances>();
+                SettingsOfOnePath settings{
+                    this->template Get<tracking::SteppingConfig>(),
+                    this->template Get<tracking::NewtonConfig>(),
+                    this->template Get<tracking::TrackerConfig>(),
+                    tolerances.newton_before_endgame,
+                    tolerances.newton_during_endgame,
+                    this->template Get<SettingsDuringEndgame>(),
+                    this->template Get<ZeroDimConf>().endgame,
+                    { this->template Get<endgame::EndgameConfig>(), this->template Get<endgame::SecurityConfig>(),
+                      this->template Get<endgame::PowerSeriesConfig>(), this->template Get<endgame::CauchyConfig>() } };
+
+                if (auto const found = settings_entries_by_path_.find(soln_ind); found != settings_entries_by_path_.end())
+                    for (auto const which : found->second)
+                    {
+                        auto const& given = settings_per_path_[which];
+                        if (given.stepping)
+                            settings.stepping = *given.stepping;
+                        if (given.newton)
+                            settings.newton = *given.newton;
+                        if (given.tracker)
+                            settings.tracker = *given.tracker;
+                        if (given.tolerances)
+                        {
+                            settings.tolerance_before_endgame = given.tolerances->newton_before_endgame;
+                            settings.tolerance_during_endgame = given.tolerances->newton_during_endgame;
+                        }
+                        if (given.during_endgame)
+                            settings.during_endgame = *given.during_endgame;
+                        if (given.endgame)
+                            settings.endgame = *given.endgame;
+                        if (given.endgame_config)
+                            std::get<endgame::EndgameConfig>(settings.endgame_configs) = *given.endgame_config;
+                        if (given.security)
+                            std::get<endgame::SecurityConfig>(settings.endgame_configs) = *given.security;
+                        if (given.power_series)
+                            std::get<endgame::PowerSeriesConfig>(settings.endgame_configs) = *given.power_series;
+                        if (given.cauchy)
+                            std::get<endgame::CauchyConfig>(settings.endgame_configs) = *given.cauchy;
+                    }
+
+                if (num_retrack_escalations_ > 0)
+                {
+                    auto const factor = this->template Get<AutoRetrack>().midpath_decrease_tolerance_factor;
+                    for (unsigned escalation = 0; escalation < num_retrack_escalations_; ++escalation)
+                        settings.tolerance_before_endgame *= factor;
+                    auto const default_predictor = tracking::predict::DefaultPredictor();
+                    if (tracking::predict::Order(settings.tracker.predictor) < tracking::predict::Order(default_predictor))
+                        settings.tracker.predictor = default_predictor;
+                }
+                return settings;
+            }
+
+            /**
+            \brief Give a path's tracker and endgame what the path runs with, before it starts.
+
+            Every path sets all of it, whatever the path before it ran with, so that a path's
+            result does not depend on which paths its tracker ran earlier (ADR-0071).  The
+            endgame in \p ctx becomes the one the path's settings select.
+
+            \param ctx The tracker and the endgame the path runs on.
+            \param settings What the path runs with.
+            */
+            void GiveThePathItsSettings(DuringEGContext ctx, SettingsOfOnePath const& settings) const
+            {
+                ctx.tracker.template Set<tracking::SteppingConfig>(settings.stepping);
+                ctx.tracker.template Set<tracking::NewtonConfig>(settings.newton);
+                auto tracker_config = settings.tracker;
+                tracker_config.tracking_tolerance = settings.tolerance_before_endgame;
+                ctx.tracker.template Set<tracking::TrackerConfig>(tracker_config);
+
+                switch (settings.endgame)
+                {
+                    case Endgame::PowerSeries:
+                        PutInPlace<typename endgame::EndgameSelector<TrackerType>::PSEG>(ctx.endgame, ctx.tracker);
+                        break;
+                    case Endgame::Cauchy:
+                        PutInPlace<typename endgame::EndgameSelector<TrackerType>::Cauchy>(ctx.endgame, ctx.tracker);
+                        break;
+                    case Endgame::None:
+                        PutInPlace<typename endgame::EndgameSelector<TrackerType>::NoEndgame>(ctx.endgame, ctx.tracker);
+                        break;
+                }
+                std::visit([&settings](auto& selected)
+                {
+                    GiveTheEndgameSettings(selected, settings.endgame_configs,
+                                           typename endgame::AlgoTraits<std::decay_t<decltype(selected)>>::NeededConfigs{});
+                }, ctx.endgame);
+            }
+
+            /// \brief Make \p selection hold an \p EndgameT paired with \p tracker, if it does not hold one already.
+            /// \param selection The endgame a path runs on.
+            /// \param tracker The tracker the path runs on.
+            template<typename EndgameT>
+            static void PutInPlace(EndgameSelectionT& selection, TrackerType& tracker)
+            {
+                if (!std::holds_alternative<EndgameT>(selection))
+                    selection.template emplace<EndgameT>(tracker);
+            }
+
+            /// \brief Give \p selected each of the configs it reads, from \p configs.
+            /// \param selected An endgame.
+            /// \param configs The endgames' settings for one path.
+            /// \tparam ConfigTs The configs \p selected reads, its AlgoTraits::NeededConfigs.
+            template<typename EndgameT, typename ConfigsT, typename... ConfigTs>
+            static void GiveTheEndgameSettings(EndgameT& selected, ConfigsT const& configs, detail::TypeList<ConfigTs...>)
+            {
+                (selected.Set(std::get<ConfigTs>(configs)), ...);
+            }
+
+            /**
+            \brief Put the solver's own settings on its tracker and its endgame, and make the
+            endgame the one ZeroDimConfig::endgame selects.
+
+            A path of a serial solve runs on these two, with its own settings; when the solve
+            ends they are the solver's again, as they are between solves.
+            */
+            void GiveThePartsTheSolversSettings()
+            {
+                tracker_.template Set<tracking::SteppingConfig>(this->template Get<tracking::SteppingConfig>());
+                tracker_.template Set<tracking::NewtonConfig>(this->template Get<tracking::NewtonConfig>());
+                tracker_.template Set<tracking::TrackerConfig>(this->template Get<tracking::TrackerConfig>());
+                PutTheSelectedEndgameInPlace();
+                std::visit([this](auto& selected)
+                {
+                    GiveTheEndgameItsSettings(selected, typename endgame::AlgoTraits<std::decay_t<decltype(selected)>>::NeededConfigs{});
+                }, endgame_);
             }
 
 
@@ -3752,9 +4072,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             The unit of work in the speculative-full-path model: a single worker/thread carries a
             path through both the pre-endgame tracking and the endgame, so the boundary state never
             leaves the executing context (no serialize-the-handoff, hence no precision-transfer gap).
-            The pre-endgame tracking tolerance is `midpath_retrack_tolerance_` (== newton_before_endgame
-            on the first pass, tightened on re-track passes by EscalateRetrackSettings); the endgame
-            uses newton_during_endgame.
+            The path runs with SettingsThePathRunsWith(soln_ind), which GiveThePathItsSettings puts
+            on the tracker and the endgame of `ctx` before the path starts.
 
             \return The observers made for this attempt at the path that are to be stored (see
             ObservePaths), for the caller to hand to StorePathObservers on the main thread; nothing if
@@ -3799,10 +4118,14 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     // the worker thread; written to this path's own metadata slot, so no cross-path race.
                     auto const path_start_clock = std::chrono::steady_clock::now();
 
+                    // before anything observes the path: its endgame is the one its settings select
+                    auto const settings = SettingsThePathRunsWith(soln_ind);
+                    GiveThePathItsSettings(ctx, settings);
+
                     this->NotifyObservers(PathStarted<AnyZeroDim>(*this, static_cast<std::size_t>(soln_ind), exec_tracker));
 
                     AttachPathObservers(ctx, soln_ind, watching, to_store);
-                    auto const code = TrackOnePath(ctx, soln_ind, start_point, path_start_clock);
+                    auto const code = TrackOnePath(ctx, soln_ind, start_point, path_start_clock, settings);
                     LeaveTrackerAsFound(ctx);
                     DetachPathObservers(ctx, watching);
                     smd.time_seconds = SecondsSince(path_start_clock);
@@ -3882,10 +4205,16 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             SuccessCode::NumericalError with the error's message.  Any other error passes through and
             ends the solve (ADR-0092).
 
+            \param ctx The tracker, the endgame and the systems the path runs on, with the path's settings already on them.
+            \param soln_ind The path's index.
+            \param start_point Where the path starts.
+            \param path_start_clock When the path began.
+            \param settings What the path runs with (SettingsThePathRunsWith).
             \return The code the path ended with: the endgame's, or the pre-endgame track's if that failed.
             */
             SuccessCode TrackOnePath(DuringEGContext ctx, SolnIndT soln_ind, Vec<BaseComplexT> const& start_point,
-                                     std::chrono::steady_clock::time_point path_start_clock)
+                                     std::chrono::steady_clock::time_point path_start_clock,
+                                     SettingsOfOnePath const& settings)
             {
                 auto& smd = result_.path_metadata_[soln_ind];
                 constexpr bool adaptive = tracking::TrackerTraits<TrackerType>::IsAdaptivePrec;
@@ -3902,10 +4231,12 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         ctx.tracker.AddObserver(ctx.path_prec);
                     }
 
-                    ctx.tracker.SetTrackingTolerance(midpath_retrack_tolerance_);
-                    ExecuteBeforeEG(BeforeEGContext{ ctx.tracker, ctx.path_prec }, soln_ind, start_point);
+                    ctx.tracker.SetTrackingTolerance(settings.tolerance_before_endgame);
+                    ExecuteBeforeEG(BeforeEGContext{ ctx.tracker, ctx.path_prec }, soln_ind, start_point,
+                                    settings.tracker.max_path_wall_clock_duration);
                     smd.pre_endgame.time_seconds = SecondsSince(stage_start_clock);
-                    ReadSolveTimeoutAsAnInterrupt(smd.pre_endgame.success_code, path_start_clock);
+                    ReadSolveTimeoutAsAnInterrupt(smd.pre_endgame.success_code, path_start_clock,
+                                                  settings.tracker.max_path_wall_clock_duration);
                     if (smd.pre_endgame.success_code != SuccessCode::Success)
                         return smd.pre_endgame.success_code;
 
@@ -3918,10 +4249,19 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     smd.endgame.latest_time_used = smd.pre_endgame.latest_time_used;
                     stage_start_clock = std::chrono::steady_clock::now();
 
-                    ctx.tracker.SetTrackingTolerance(this->template Get<Tolerances>().newton_during_endgame);
+                    // The endgame boundary: what SettingsDuringEndgame gives replaces the tracker's
+                    // settings for the rest of the path, and the tolerance is the endgame's.
+                    if (settings.during_endgame.stepping)
+                        ctx.tracker.template Set<tracking::SteppingConfig>(*settings.during_endgame.stepping);
+                    if (settings.during_endgame.newton)
+                        ctx.tracker.template Set<tracking::NewtonConfig>(*settings.during_endgame.newton);
+                    if (settings.during_endgame.predictor)
+                        ctx.tracker.SetPredictor(*settings.during_endgame.predictor);
+                    ctx.tracker.SetTrackingTolerance(settings.tolerance_during_endgame);
                     ExecuteDuringEG(ctx, soln_ind);
                     smd.endgame.time_seconds = SecondsSince(stage_start_clock);
-                    ReadSolveTimeoutAsAnInterrupt(smd.endgame.success_code, path_start_clock);
+                    ReadSolveTimeoutAsAnInterrupt(smd.endgame.success_code, path_start_clock,
+                                                  settings.tracker.max_path_wall_clock_duration);
                     return smd.endgame.success_code;
                 }
                 catch (std::exception const& e)
@@ -4183,6 +4523,12 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // is unreliable for paths that tracked in double.
                 auto start_prec = pre_endgame.final_precision;
                 ThreadPrecision(start_prec);
+
+                // The stepping settings may have been replaced at the boundary
+                // (SettingsDuringEndgame), and no step is larger than they allow now.
+                if (BaseRealT const largest(ctx.tracker.template Get<tracking::SteppingConfig>().max_step_size);
+                    largest < pre_endgame.last_used_stepsize)
+                    ctx.tracker.SetStepSize(largest);
 
                 endgame.SetBoundaryTime(BaseComplexT(BaseRealT(this->template Get<ZeroDimConf>().endgame_boundary)));
                 endgame.SetTargetTime  (BaseComplexT(BaseRealT(this->template Get<ZeroDimConf>().target_time)));
@@ -4972,7 +5318,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             Tolerances, AutoRetrack, PostProcessing; the tracker's Stepping, Newton,
             Predictor, and precision config (fixed or adaptive); then the endgame's configs
             in its AlgoTraits::NeededConfigs declaration order; then Midpath; then the
-            tracker's path truncation threshold (missing until b2cfgenc/5).  One encoding
+            tracker's path truncation threshold (missing until b2cfgenc/5); then what replaces
+            the tracker's settings at the endgame boundary (SettingsDuringEndgame, one line and
+            one more for each of its stepping and Newton configs that is given).  One encoding
             per line, trailing newline.  The settings digest is SHA-256 over exactly this text.
 
             Midpath sits last because the order is extended by APPENDING, never by inserting
@@ -5004,7 +5352,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     AppendEndgameConfigEncodings(text, typename endgame::AlgoTraits<SelectedT>::NeededConfigs{});
                 }, endgame_);
                 text << records::CanonicalEncoding(this->template Get<MidpathConfig>()) << "\n"
-                     << records::CanonicalPathTruncation(this->template Get<tracking::TrackerConfig>().path_truncation_threshold) << "\n";
+                     << records::CanonicalPathTruncation(this->template Get<tracking::TrackerConfig>().path_truncation_threshold) << "\n"
+                     << records::CanonicalEncoding(this->template Get<SettingsDuringEndgame>()) << "\n";
                 return text.str();
             }
 
@@ -5016,6 +5365,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             The settings digest is SHA-256 over CanonicalSettingsText() -- ALL the
             configs the solve reads, algorithm + tracker + endgame, in that method's
             fixed documented order (ADR-0043; extend by appending, never reordering).
+
+            During a solve that was given `settings_per_path`, the ask also carries their digest,
+            in a slot of that name (records::CanonicalSettingsPerPathText).  They are an argument
+            of one solve, so the ask read between solves has no such slot.
 
             \return The ask as a json object (hashed for the run id).
             */
@@ -5044,6 +5397,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 if (!start_identity.empty())
                     ask["start"] = start_identity;
                 ask["config"] = SettingsDigestHex();
+                // settings some paths run with in place of the solver's are an argument of this
+                // solve, in a slot of their own; a solve given none has no such slot
+                if (!settings_per_path_.empty())
+                    ask["settings_per_path"] =
+                        detail::Sha256(records::CanonicalSettingsPerPathText(settings_per_path_)).Hex();
                 ask["seed"] = static_cast<std::int64_t>(GetGlobalSeed());
                 return ask;
             }
@@ -5145,6 +5503,16 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     records_->PutDefinition(
                         records::ConfigTextAsJson(CanonicalSettingsText(), config_digest_hex),
                         "configs", config_digest_hex);
+                // and the settings some paths ran with, likewise
+                if (auto const* per_path = ask.if_contains("settings_per_path"))
+                {
+                    std::string const per_path_digest_hex(per_path->as_string());
+                    if (!records_->HasDefinition(per_path_digest_hex, "configs"))
+                        records_->PutDefinition(
+                            records::SettingsPerPathTextAsJson(
+                                records::CanonicalSettingsPerPathText(settings_per_path_), per_path_digest_hex),
+                            "configs", per_path_digest_hex);
+                }
                 boost::json::object header;
                 header["kind"] = "run";
                 header["schema"] = records::RecordSchemaVersion;
@@ -5294,8 +5662,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 }
 
                 auto const policy = this->template Get<RecordsConfig>().recall;
-                auto const current_limit = this->template Get<ZeroDimConf>().max_path_wall_clock_duration;
-
                 result_.num_recalled_ = 0;
                 recalling_ = true;
                 std::vector<SolnIndT> missing;
@@ -5324,7 +5690,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     // exactly when paying again is the point.  Either way its record stays, so
                     // the store still says what happened; it is simply not mistaken for a
                     // conclusion.
-                    if (policy == RecallPolicy::Completed && !AbandonmentIsReusable(decoded, current_limit))
+                    if (policy == RecallPolicy::Completed
+                        && !AbandonmentIsReusable(decoded, SettingsThePathRunsWith(idx).tracker.max_path_wall_clock_duration))
                     {
                         missing.push_back(idx);
                         continue;
@@ -5480,12 +5847,13 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             \param code The stage's outcome, rewritten in place when the solve budget was what bound.
             \param path_start When this path began, to work out whether its own budget had run out.
+            \param path_limit The path's own wall-clock budget in seconds; 0 means none.
             */
-            void ReadSolveTimeoutAsAnInterrupt(SuccessCode& code, std::chrono::steady_clock::time_point path_start) const
+            void ReadSolveTimeoutAsAnInterrupt(SuccessCode& code, std::chrono::steady_clock::time_point path_start,
+                                               double path_limit) const
             {
                 if (code != SuccessCode::WallClockLimitReached || !SolveDeadlinePassed())
                     return;
-                auto const path_limit = this->template Get<ZeroDimConf>().max_path_wall_clock_duration;
                 if (path_limit > 0)
                 {
                     auto const path_deadline = path_start
@@ -5497,7 +5865,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             }
 
             unsigned long long num_start_points_ = 0;  ///< The number of paths: the start points of the solve in progress or last begun (ZeroDimSolver: of its own start system).
-            NumErrorT midpath_retrack_tolerance_;  ///< Tolerance used when re-tracking paths flagged by the midpath check.
+            unsigned num_retrack_escalations_ = 0;  ///< How many times this solve has tightened its settings to track crossed paths again (EscalateRetrackSettings).
+            SettingsPerPath settings_per_path_;     ///< The settings some paths of the solve in progress run with, without the entries that name no path; empty between solves.
+            std::map<SolnIndT, std::vector<std::size_t>> settings_entries_by_path_;  ///< For a path with settings of its own, the entries of settings_per_path_ that name it, in order.
             unsigned start_point_precision_ = DoublePrecision(); ///< precision at which start points are computed; defaults to initial ambient precision (see PreSolveSetup)
             bool start_point_precision_set_by_user_ = false;  ///< Whether the start-point precision was set explicitly by the user.
 
@@ -5717,10 +6087,12 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             (a stop request, the wall-clock budget) returns normally, with WasStoppedEarly() true.
             \throws Whatever ended the solve, when an error does; the paths that had finished are then
             kept in PartialResult(), until the next solve.
+            \param settings_per_path Settings that some paths of this solve run with in place of the
+            solver's (SettingsForSomePaths); none by default.  They are this solve's only.
             */
-            ZeroDimResult<typename EngineT::BaseComplexT> Solve()
+            ZeroDimResult<typename EngineT::BaseComplexT> Solve(SettingsPerPath const& settings_per_path = {})
             {
-                return this->SolveFromTheStartSystem();
+                return this->SolveFromTheStartSystem(settings_per_path);
             }
 
             /**
@@ -5728,11 +6100,14 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             this solver from the same input; rank 0's systems are the ones tracked.
 
             \param group The processes that run this solve.
+            \param settings_per_path Settings that some paths of this solve run with in place of the solver's;
+            none by default.  On a group of processes every rank gives the same.
             \return The result on the manager; an empty one on a worker, which has none to give.
             */
-            ZeroDimResult<typename EngineT::BaseComplexT> RunParallel(parallel::ProcessGroup& group)
+            ZeroDimResult<typename EngineT::BaseComplexT> RunParallel(parallel::ProcessGroup& group,
+                                                                      SettingsPerPath const& settings_per_path = {})
             {
-                return this->SolveOnGroupFromTheStartSystem(group);
+                return this->SolveOnGroupFromTheStartSystem(group, settings_per_path);
             }
 
             /**

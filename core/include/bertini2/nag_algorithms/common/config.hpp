@@ -22,8 +22,13 @@
 #pragma once
 
 #include "bertini2/system/start_systems.hpp"
+#include "bertini2/trackers/config.hpp"
+#include "bertini2/endgames/config.hpp"
 
+#include <cstddef>
+#include <optional>
 #include <type_traits>
+#include <vector>
 
 namespace bertini{
     namespace algorithm{
@@ -223,23 +228,14 @@ struct ZeroDimConfig
     /// See parallel::EffectiveThreadCount.
     unsigned num_threads = 0;
 
-    /// Wall-clock budget for each path, in seconds; 0 (the default) means none.  A path that has not
-    /// finished when its budget runs out is abandoned between steps with
-    /// SuccessCode::WallClockLimitReached, stamped with where it got to, and recorded with this limit.
-    /// Deliberately NOT part of the configuration's identity: a budget says how long to wait for an
-    /// answer, not what the answer is, so a 60 s and a 61 s run are the same ask; how an abandonment
-    /// under one budget is treated by a later run is RecallPolicy's business.  Wall-clock time is
-    /// machine-dependent, so the same limit is the same amount of patience only on the same machine
-    /// -- the recorded stamp (steps, precision, time reached) is the machine-independent account.
-    double max_path_wall_clock_duration = 0;
-
     /// Wall-clock budget for the whole solve, in seconds; 0 (the default) means none.  Counted from
     /// the start of Solve().  Once it runs out, no further path is started (those stay NeverStarted)
     /// and any path in flight is abandoned between steps -- and the solve reads exactly as if it had
     /// been interrupted: WasStoppedEarly(), abandoned paths ExternallyTerminated, always re-tracked on
-    /// recall.  The per-path budget above is the finer tool (it guarantees progress path by path);
-    /// this one is for a caller who thinks in terms of the whole call.  Not part of the identity, for
-    /// the same reason.  Not applied to the MPI solve.
+    /// recall.  The budget of each path (tracking::TrackerConfig::max_path_wall_clock_duration) is the
+    /// finer tool: it guarantees progress path by path.  This one is for a caller who thinks in terms
+    /// of the whole call.  Not part of the configuration's identity: a budget says how long to wait
+    /// for an answer and not what the answer is.  Not applied to the MPI solve.
     double max_solve_wall_clock_duration = 0;
 
     Endgame endgame = Endgame::PowerSeries;  ///< Which endgame finishes each path, from the endgame boundary on.  Power series is Bertini 1's default (ADR-0058).
@@ -250,6 +246,55 @@ struct ZeroDimConfig
 
     std::string path_variable_name = "ZERO_DIM_PATH_VARIABLE";  ///< Name given to the homotopy's path variable.
 };
+
+/**
+\brief The tracker's settings from the endgame boundary on, in a zero-dimensional solve.
+
+A solver's stepping, Newton and tracker settings are for the whole path.  A member given here
+replaces the same setting when a path reaches the endgame boundary, for the rest of that path; a
+member left empty means "as before the endgame".  Each is a whole config: one given here does not
+inherit the fields of the one it replaces.
+
+A config of the solver, set and read like any other, and part of its identity.
+*/
+struct SettingsDuringEndgame
+{
+    std::optional<tracking::SteppingConfig> stepping;  ///< The stepping settings during the endgame; empty means the path's own.
+    std::optional<tracking::NewtonConfig> newton;      ///< The Newton corrector's settings during the endgame; empty means the path's own.
+    std::optional<tracking::Predictor> predictor;      ///< The predictor during the endgame; empty means the one the path reached the boundary with.
+};
+
+/**
+\brief Settings that some paths of one solve run with, in place of the solver's.
+
+A member given replaces the solver's config of the same type for the paths named, whole; a member
+left empty means "the solver's".  What a solve does to its paths together (the midpath check, the
+grouping of endpoints into solutions) reads the solver's settings.
+
+Of `tracker`, a path reads the predictor, the truncation threshold and the wall-clock budget; the
+tracking tolerance is working state, which a solve sets from the path's `tolerances` at each stage.
+*/
+struct SettingsForSomePaths
+{
+    std::vector<std::size_t> paths;                          ///< The indices of the paths these settings are for.
+    std::optional<tracking::SteppingConfig> stepping;         ///< The stepping settings.
+    std::optional<tracking::NewtonConfig> newton;             ///< The Newton corrector's settings.
+    std::optional<tracking::TrackerConfig> tracker;           ///< The tracker's own settings.
+    std::optional<TolerancesConfig> tolerances;               ///< The tracking tolerances before and during the endgame.
+    std::optional<SettingsDuringEndgame> during_endgame;      ///< What replaces the tracker's settings at the endgame boundary.
+    std::optional<Endgame> endgame;                           ///< Which endgame finishes these paths.
+    std::optional<endgame::EndgameConfig> endgame_config;     ///< The settings every endgame reads.
+    std::optional<endgame::SecurityConfig> security;          ///< The endgames' divergence bailout.
+    std::optional<endgame::PowerSeriesConfig> power_series;   ///< The power-series endgame's settings.
+    std::optional<endgame::CauchyConfig> cauchy;              ///< The Cauchy endgame's settings.
+};
+
+/**
+\brief The settings of a solve that are not the same for every path: an argument of a solve.
+
+Each entry names paths and gives them settings.  No two entries may give one path the same member.
+*/
+using SettingsPerPath = std::vector<SettingsForSomePaths>;
 
 /// \brief Top-level meta configuration: which algorithm to run.
 struct MetaConfig
