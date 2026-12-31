@@ -1620,8 +1620,10 @@ namespace bertini {
         path variable.  This system is not changed.  The result is H(x, t(w)), so it is tracked in
         w by any tracker, and its dH/dw is H_t * t'(w), by differentiation of the substituted
         expressions.  Every kind of block is substituted: the functions of a polynomial block, the
-        coefficients of a blend (its operands are autonomous in t); linear-forms,
-        products-of-linears and randomization blocks have no path variable of their own.
+        coefficients of a blend (its operands are autonomous in t), the weights of a parameter
+        homotopy's moving slice; linear-forms, products-of-linears and randomization blocks have no
+        path variable of their own.  A block that depends on t holds that dependence as nodes so
+        that it can be substituted (ADR-0127).
 
         The substitution changes only how time is measured, never the functions of the space
         variables: at a time w the result is the same polynomial in x as this system at t(w).  So

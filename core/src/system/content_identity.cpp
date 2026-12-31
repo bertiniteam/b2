@@ -322,7 +322,24 @@ void System::EncodeCanonical(std::ostream& out, node::EncodingContext& ctx, bool
                 emit_block_name(b.Name());
                 out << " gamma " << (b.HasGamma() ? 1 : 0)
                     << ' ' << b.NumVariables()
-                    << ' ' << (b.IsHomogenized() ? 1 : 0) << ' ';
+                    << ' ' << (b.IsHomogenized() ? 1 : 0);
+                // the weights are expressions in the path variable, part of what the system is
+                // in both forms: a substituted homotopy is another system (#694)
+                out << " pathvar ";
+                if (b.PathVariable())
+                    EmitName(out, b.PathVariable()->name());
+                else
+                    out << '-';
+                out << " weights ";
+                if (b.StartWeight())
+                {
+                    node::EncodeCanonical(b.StartWeight(), out, ctx);
+                    out << ' ';
+                    node::EncodeCanonical(b.TargetWeight(), out, ctx);
+                }
+                else
+                    out << '-';
+                out << ' ';
                 if (!with_parameter_values)
                     out << "shape " << b.NumFunctions() << ' ' << b.NumColumns();
                 else
@@ -526,7 +543,8 @@ void System::ReinternNodes(node::ReinternMemo& memo)
             using BlockT = std::decay_t<decltype(b)>;
             if constexpr (std::is_same_v<BlockT, blocks::PolynomialBlock>
                        || std::is_same_v<BlockT, blocks::RandomizationBlock<System>>
-                       || std::is_same_v<BlockT, blocks::BlendBlock<System>>)
+                       || std::is_same_v<BlockT, blocks::BlendBlock<System>>
+                       || std::is_same_v<BlockT, blocks::MovingLinearFormsBlock>)
                 b.Reintern(memo);
             // LinearFormsBlock / ProductsOfLinearsBlock hold no nodes
         }, blk);

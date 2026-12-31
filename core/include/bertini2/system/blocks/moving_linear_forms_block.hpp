@@ -36,9 +36,11 @@
 #include "bertini2/num_traits.hpp"
 #include "bertini2/eigen_extensions.hpp"
 #include "bertini2/function_tree.hpp"
+#include "bertini2/function_tree/reintern.hpp"
 #include "bertini2/system/blocks/describe.hpp"
 #include "bertini2/system/blocks/linear_forms_block.hpp"
 #include "bertini2/system/blocks/optionally_named.hpp"
+#include "bertini2/system/blocks/polynomial_block.hpp"
 
 namespace bertini {
 namespace blocks {
@@ -51,11 +53,20 @@ It holds a start and a target, each a block of linear forms of the same shape.  
 that is the same at both ends is held: it is evaluated as the row itself, with no gamma and no
 dependence on t.  A row that differs is the blend
 
-    gamma * t * (row at the start)  +  (1 - t) * (row at the target)
+    gamma * p(t) * (row at the start)  +  q(t) * (row at the target)
 
-with `gamma` left out when the homotopy has none.  So at t = 1 a moving row is gamma times the
-start's, which has the start's zeros, and at t = 0 it is the target's.  The blend is bounded by
-the two rows and divides by nothing.
+with `gamma` left out when the homotopy has none.  The weights are p(t) = t and q(t) = 1 - t, so at
+t = 1 a moving row is gamma times the start's, which has the start's zeros, and at t = 0 it is the
+target's.  The blend is bounded by the two rows and divides by nothing.
+
+**The weights are expressions in the path variable**, held as nodes and compiled into a small
+program of t alone, which gives them and their derivatives; the rows' coefficients are numbers.
+So the path variable can be substituted (System::SubstitutePathVariable): a substitution replaces
+t in the weights, and the time derivative, p'(w) * gamma * start + q'(w) * target, comes from the
+program of the new weights, the chain rule included.  The Cauchy endgame goes around its circles
+this way, t = c + e^w (#694).  Every block whose functions depend on the path variable holds that
+dependence as nodes, as this one and BlendBlock do: never as arithmetic on the path variable's
+value, which no substitution can reach.
 
 The start and target, and gamma when there is one, are values: a ParameterHomotopy sets them on its own copy
 before a path is tracked, and until then the block refuses to be evaluated.  Which rows are held
@@ -70,17 +81,42 @@ public:
     /// \brief What kind of block this is, for messages and printing.
     static constexpr std::string_view kind = "moving-linear-forms";
 
+    using Nd = std::shared_ptr<node::Node>;       ///< Shorthand for a shared pointer to a generic node.
+    using Var = std::shared_ptr<node::Variable>;  ///< Shorthand for a shared pointer to a variable node.
+
     /// \brief Construct an empty block.
     MovingLinearFormsBlock() : precision_(DefaultPrecision()) {}
 
     /**
-    \brief Construct the moving counterpart of a slice of a family, with no start and target yet.
+    \brief Construct the moving counterpart of a slice of a family, with no start and target yet,
+    and the weights t and 1 - t.
 
     \param slice_of_the_family The slice's block in the family: its shape, its homogenization
            state and its name are taken; its coefficients are not.
     \param has_gamma Whether the homotopy this block is in has a gamma.
+    \param path_variable The homotopy's path variable t.
+    \throws InvalidArgument if the path variable is not given.
     */
-    MovingLinearFormsBlock(LinearFormsBlock const& slice_of_the_family, bool has_gamma)
+    MovingLinearFormsBlock(LinearFormsBlock const& slice_of_the_family, bool has_gamma, Var const& path_variable)
+        : MovingLinearFormsBlock(slice_of_the_family, has_gamma, path_variable,
+                                 Nd(path_variable), path_variable ? 1 - Nd(path_variable) : Nd())
+    {}
+
+    /**
+    \brief Construct the moving counterpart of a slice of a family, with no start and target yet,
+    and the weights given.
+
+    \param slice_of_the_family The slice's block in the family: its shape, its homogenization
+           state and its name are taken; its coefficients are not.
+    \param has_gamma Whether the homotopy this block is in has a gamma.
+    \param path_variable The path variable the weights are expressions in.
+    \param start_weight p, the weight of the start's row: 1 where the path starts, 0 where it ends.
+    \param target_weight q, the weight of the target's row: 0 where the path starts, 1 where it ends.
+    \throws InvalidArgument if something is not given, or a weight uses a variable other than the
+            path variable.
+    */
+    MovingLinearFormsBlock(LinearFormsBlock const& slice_of_the_family, bool has_gamma, Var const& path_variable,
+                           Nd const& start_weight, Nd const& target_weight)
         : start_(LinearFormsBlock::WithNoCoefficients(slice_of_the_family.NumVariables(),
                                                       slice_of_the_family.NumFunctions(),
                                                       slice_of_the_family.IsHomogenized())),
@@ -90,6 +126,7 @@ public:
           precision_(DefaultPrecision())
     {
         Name(slice_of_the_family.Name());
+        SetWeights(path_variable, start_weight, target_weight);
     }
 
     /// \brief The number of functions (rows the block contributes to the system).
@@ -196,6 +233,36 @@ public:
         return rows;
     }
 
+    /// \brief The path variable the weights are expressions in.
+    /// \return The variable; null for a block made with no arguments.
+    Var const& PathVariable() const { return path_variable_; }
+
+    /// \brief The weight of a moving row's start, before gamma: p, an expression in the path variable.
+    /// \return The node; null for a block made with no arguments.
+    Nd StartWeight() const { return weights_.NumFunctions() == 2 ? weights_.Functions()[0] : Nd(); }
+
+    /// \brief The weight of a moving row's target: q, an expression in the path variable.
+    /// \return The node; null for a block made with no arguments.
+    Nd TargetWeight() const { return weights_.NumFunctions() == 2 ? weights_.Functions()[1] : Nd(); }
+
+    /**
+    \brief A copy of this block whose weights have the path variable substituted.
+
+    p(t) and q(t) become p(t(w)) and q(t(w)); their derivatives are taken again, in w.  The rows,
+    the gamma and which rows are held are copied unchanged.
+    \param new_path_variable The path variable of the result.
+    \param substitution The old path variable's name, mapped to its expression in the new one.
+    \return The substituted block.
+    */
+    MovingLinearFormsBlock WithPathVariableSubstituted(Var const& new_path_variable,
+                                                       SubstitutionMap const& substitution) const
+    {
+        RequireWeights();
+        MovingLinearFormsBlock result(*this);
+        result.SetWeights(new_path_variable, StartWeight()->Subs(substitution), TargetWeight()->Subs(substitution));
+        return result;
+    }
+
     /// \brief Linear forms are degree 1.
     /// \return A 1 for each function.
     std::vector<int> Degrees() const { return std::vector<int>(NumFunctions(), 1); }
@@ -208,13 +275,27 @@ public:
     /// \return True.
     bool IsPolynomial(VariableGroup const&) const { return true; }
 
-    /// \brief Linear forms have no branch cut.
-    /// \return False.
-    bool HasBranchCutOperation() const { return false; }
+    /// \brief Whether the weights apply an operation with a branch cut to the path variable;
+    /// the linear forms have none.
+    /// \return False for the weights t and 1 - t.
+    bool HasBranchCutOperation() const
+    {
+        if (weights_.NumFunctions() == 0)
+            return false;
+        weights_.Differentiate();
+        return weights_.HasBranchCutOperation();
+    }
 
-    /// \brief A linear form is sums and products.
-    /// \return False.
-    bool HasTranscendentalOperation() const { return false; }
+    /// \brief Whether the weights have an operation outside the field operations, as the
+    /// exponential of a log-polar substitution does; the linear forms are sums and products.
+    /// \return False for the weights t and 1 - t.
+    bool HasTranscendentalOperation() const
+    {
+        if (weights_.NumFunctions() == 0)
+            return false;
+        weights_.Differentiate();
+        return weights_.HasTranscendentalOperation();
+    }
 
     /// \brief A linear form has no branch cut to meet.
     /// \return False.
@@ -242,8 +323,22 @@ public:
     /// \return False.
     bool HasConstantJacobian() const { return false; }
 
-    /// \brief Nothing symbolic to differentiate.
-    void Differentiate() const {}
+    /// \brief Compile the weights' program, if it is not compiled; the rows are numbers.
+    void Differentiate() const
+    {
+        if (weights_.NumFunctions() != 0)
+            weights_.Differentiate();
+    }
+
+    /// \brief Re-intern the path variable and the weights after a load (ADR-0042); their
+    /// program is compiled again when it is next used.
+    /// \param memo The memo the whole system's re-interning shares.
+    void Reintern(node::ReinternMemo& memo)
+    {
+        if (path_variable_)
+            path_variable_ = std::static_pointer_cast<node::Variable>(node::Reintern(path_variable_, memo));
+        weights_.Reintern(memo);
+    }
 
     /// \brief The block's current working precision.
     /// \return The precision, in digits.
@@ -257,6 +352,8 @@ public:
             return;
         start_.Precision(new_precision);
         target_.Precision(new_precision);
+        if (weights_.NumFunctions() != 0)
+            weights_.Precision(new_precision);
         precision_ = new_precision;
         if (has_gamma_ && has_gamma_value_ && new_precision > DoublePrecision())
         {
@@ -297,8 +394,9 @@ public:
         Vec<T> at_start(n), at_target(n);
         start_.template EvalInPlace<T>(at_start, vars, path_value);
         target_.template EvalInPlace<T>(at_target, vars, path_value);
-        const T start_weight = StartWeight<T>(path_value);
-        const T target_weight = TargetWeight<T>(path_value);
+        const Vec<T> weights = WeightsAt(path_value);
+        const T start_weight = WithGamma(weights(0));
+        const T& target_weight = weights(1);
         for (Eigen::Index r = 0; r < n; ++r)
             result(r) = held_[static_cast<size_t>(r)] ? at_start(r)
                                                       : start_weight * at_start(r) + target_weight * at_target(r);
@@ -321,8 +419,9 @@ public:
         Mat<T> at_start(n, num_vars), at_target(n, num_vars);
         start_.template JacobianInPlace<T>(at_start, vars, path_value);
         target_.template JacobianInPlace<T>(at_target, vars, path_value);
-        const T start_weight = StartWeight<T>(path_value);
-        const T target_weight = TargetWeight<T>(path_value);
+        const Vec<T> weights = WeightsAt(path_value);
+        const T start_weight = WithGamma(weights(0));
+        const T& target_weight = weights(1);
         for (Eigen::Index r = 0; r < n; ++r)
             for (Eigen::Index c = 0; c < num_vars; ++c)
                 J(r, c) = held_[static_cast<size_t>(r)] ? at_start(r, c)
@@ -331,7 +430,8 @@ public:
 
     /**
     \brief The derivative with respect to the path variable into a caller-provided segment: zero
-    for a held row, and gamma * (row at the start) - (row at the target) for a moving one.
+    for a held row, and gamma * p' * (row at the start) + q' * (row at the target) for a moving one,
+    which is gamma * (row at the start) - (row at the target) for the weights t and 1 - t.
 
     \param result Length-NumFunctions() segment to write into.
     \param vars Length-NumVariables() current variable values.
@@ -346,6 +446,9 @@ public:
         Vec<T> at_start(n), at_target(n);
         start_.template EvalInPlace<T>(at_start, vars, path_value);
         target_.template EvalInPlace<T>(at_target, vars, path_value);
+        const Vec<T> derivatives = WeightDerivativesAt(path_value);
+        const T start_derivative = WithGamma(derivatives(0));
+        const T& target_derivative = derivatives(1);
         for (Eigen::Index r = 0; r < n; ++r)
         {
             if (held_[static_cast<size_t>(r)])
@@ -353,10 +456,8 @@ public:
                 result(r) = at_start(r);
                 result(r) -= at_start(r);     // a zero at the precision of the row
             }
-            else if (has_gamma_)
-                result(r) = WorkingGamma<T>() * at_start(r) - at_target(r);
             else
-                result(r) = at_start(r) - at_target(r);
+                result(r) = start_derivative * at_start(r) + target_derivative * at_target(r);
         }
     }
 
@@ -381,9 +482,12 @@ public:
             }
             else
             {
-                out << "(1-t)*c_target.";
+                PrintWeight(out, TargetWeight());
+                out << "*c_target.";
                 describe_detail::PrintAugmentedVars(out, vars, NumVariables(), homogenized);
-                out << " + " << (has_gamma_ ? "gamma*" : "") << "t*c_start.";
+                out << " + " << (has_gamma_ ? "gamma*" : "");
+                PrintWeight(out, StartWeight());
+                out << "*c_start.";
                 describe_detail::PrintAugmentedVars(out, vars, NumVariables(), homogenized);
                 out << "\n";
             }
@@ -422,15 +526,83 @@ public:
     }
 
 private:
+    /// A weight as a factor: bracketed, unless it is a variable alone.
+    static void PrintWeight(std::ostream& out, Nd const& weight)
+    {
+        if (std::dynamic_pointer_cast<node::Variable>(weight))
+            out << weight;
+        else
+            out << "(" << weight << ")";
+    }
+
     /// A block without its start and target, or without the gamma it needs, has nothing to evaluate.
     void RequireEveryValue() const
     {
+        RequireWeights();
         if (!HasStartAndTarget())
             throw InvalidOperation(std::string("the moving slice") + (HasName() ? " '" + Name() + "'" : "")
                 + " has no start and target yet.  A parameter homotopy is given them with SetStartAndTarget");
         if (!HasGammaValue())
             throw InvalidOperation(std::string("the moving slice") + (HasName() ? " '" + Name() + "'" : "")
                 + " has no gamma yet.  A parameter homotopy with a random gamma is given it with SetGamma");
+    }
+
+    /// A block made with no arguments has no weights, and nothing to evaluate them in.
+    void RequireWeights() const
+    {
+        if (weights_.NumFunctions() != 2)
+            throw InvalidOperation(std::string("the moving slice") + (HasName() ? " '" + Name() + "'" : "")
+                + " has no weights.  It is made from a slice of a family, with the homotopy's path variable");
+    }
+
+    /// Give the block its path variable and its weights, and the program that evaluates them: the
+    /// path variable is that program's one variable, so its Jacobian is the weights' derivatives.
+    void SetWeights(Var const& path_variable, Nd const& start_weight, Nd const& target_weight)
+    {
+        if (!path_variable || !start_weight || !target_weight)
+            throw InvalidArgument("a moving slice needs its path variable and the two weights");
+        for (auto const& weight : {start_weight, target_weight})
+            for (auto const& v : node::GatherVariables(std::static_pointer_cast<const node::Node>(weight)))
+                if (v->name() != path_variable->name())
+                    throw InvalidArgument("a weight of a moving slice is an expression in the path variable \""
+                                          + path_variable->name() + "\" alone, and it uses \"" + v->name() + "\"");
+        path_variable_ = path_variable;
+        PolynomialBlock weights;
+        weights.AddFunction(start_weight);
+        weights.AddFunction(target_weight);
+        weights.SetVariableOrdering(VariableGroup{path_variable});
+        weights_ = std::move(weights);
+    }
+
+    /// The weights p and q at the given time.
+    template <typename T>
+    Vec<T> WeightsAt(T const& path_value) const
+    {
+        Vec<T> time(1);
+        time(0) = path_value;
+        Vec<T> weights(2);
+        weights_.template EvalInPlace<T>(weights, time, path_value);
+        return weights;
+    }
+
+    /// The derivatives p' and q' at the given time: the weights' Jacobian, whose one column is the path variable's.
+    template <typename T>
+    Vec<T> WeightDerivativesAt(T const& path_value) const
+    {
+        Vec<T> time(1);
+        time(0) = path_value;
+        Mat<T> jacobian(2, 1);
+        weights_.template JacobianInPlace<T>(jacobian, time, path_value);
+        return jacobian.col(0);
+    }
+
+    /// A weight of the start times gamma, when the homotopy has one.
+    template <typename T>
+    T WithGamma(T const& weight) const
+    {
+        if (has_gamma_)
+            return WorkingGamma<T>() * weight;
+        return weight;
     }
 
     /// The gamma at the working precision of type T.
@@ -441,25 +613,6 @@ private:
             return gamma_working_mp_;
         else
             return gamma_working_dbl_;
-    }
-
-    /// The weight of the start's row in a moving row: gamma * t, or t.
-    template <typename T>
-    T StartWeight(T const& path_value) const
-    {
-        if (has_gamma_)
-            return WorkingGamma<T>() * path_value;
-        return path_value;
-    }
-
-    /// The weight of the target's row in a moving row: 1 - t.
-    template <typename T>
-    T TargetWeight(T const& path_value) const
-    {
-        T one(1);
-        if constexpr (IsVariablePrecision<T>::value)
-            one.precision(bertini::Precision(path_value));
-        return one - path_value;
     }
 
     void BuildWorkingGamma() const
@@ -478,6 +631,8 @@ private:
     mutable complex_dbl gamma_working_dbl_;   ///< the gamma in double
     mutable complex_mp gamma_working_mp_;     ///< the gamma at the working precision
     std::vector<char> held_;          ///< per row: whether it is the same at both ends
+    Var path_variable_;               ///< the variable the weights are expressions in
+    PolynomialBlock weights_;         ///< the weights p and q, as functions of the path variable alone, and their program
     mutable unsigned precision_;      ///< the working precision
 
     friend class boost::serialization::access;
@@ -492,6 +647,8 @@ private:
         ar & has_gamma_value_;
         ar & gamma_highest_precision_;
         ar & held_;
+        ar & path_variable_;
+        ar & weights_;
         ar & precision_;
         if (Archive::is_loading::value && has_gamma_ && has_gamma_value_)
             BuildWorkingGamma();

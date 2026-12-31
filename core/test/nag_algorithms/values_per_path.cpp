@@ -29,6 +29,7 @@ which each path has its own start and target values.
 #include "bertini2/system/parameter_homotopy.hpp"
 #include <boost/test/unit_test.hpp>
 #include <cmath>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -444,27 +445,39 @@ BOOST_AUTO_TEST_CASE(each_path_moves_its_own_slice)
     ParameterValuesPerPath const start{ ParameterValues{{L, line(0, 1, 0)}}, ParameterValues{{L, line(1, 0, 0)}} };
     ParameterValuesPerPath const target{ ParameterValues{{L, line(1, 0, 0)}}, ParameterValues{{L, line(0, 1, 0)}} };
 
+    // the Cauchy endgame goes around its circles with the path variable substituted, which a
+    // moving slice takes like the rest of the homotopy (#694); both endgames reach the same points
+    std::map<Endgame, std::vector<Vec<complex_mp>>> endpoints;
+    for (Endgame const which_endgame : {Endgame::PowerSeries, Endgame::Cauchy})
     for (unsigned const num_threads : {1u, 2u})
     {
-        algorithm::HomotopySolver<TrackerT, System> solver(MakeParameterHomotopyAsGiven(circle, Gamma::Value(ExactNumber(complex_mp("0.6", "0.8")))));
-        // the power series endgame: the Cauchy endgame does not yet track a slice that moves
-        testing::SelectTheEndgame(solver, Endgame::PowerSeries);
-        auto zero_dim = solver.Get<algorithm::ZeroDimConfig>();
-        zero_dim.num_threads = num_threads;
-        solver.Set(zero_dim);
-        auto const result_zd = solver.Solve(points, start, target);
+        BOOST_TEST_CONTEXT((which_endgame == Endgame::Cauchy ? "Cauchy" : "power series") << ", " << num_threads << " threads")
+        {
+            algorithm::HomotopySolver<TrackerT, System> solver(MakeParameterHomotopyAsGiven(circle, Gamma::Value(ExactNumber(complex_mp("0.6", "0.8")))));
+            testing::SelectTheEndgame(solver, which_endgame);
+            auto zero_dim = solver.Get<algorithm::ZeroDimConfig>();
+            zero_dim.num_threads = num_threads;
+            solver.Set(zero_dim);
+            auto const result_zd = solver.Solve(points, start, target);
 
-        BOOST_REQUIRE(result_zd.Paths()[0].EndedAtASolution());
-        BOOST_REQUIRE(result_zd.Paths()[1].EndedAtASolution());
-        auto const first = result_zd.Paths()[0].Endpoint();
-        auto const second = result_zd.Paths()[1].Endpoint();
-        BOOST_CHECK_SMALL(static_cast<double>(abs(first(0))), 1e-9);
-        BOOST_CHECK_SMALL(static_cast<double>(abs(first(1)*first(1) - complex_mp(1))), 1e-9);
-        BOOST_CHECK_SMALL(static_cast<double>(abs(second(1))), 1e-9);
-        BOOST_CHECK_SMALL(static_cast<double>(abs(second(0)*second(0) - complex_mp(1))), 1e-9);
-        BOOST_CHECK(HaveTheSameValues(result_zd.Paths()[1].Parameters(), ParameterValues{{L, line(0, 1, 0)}}));
-        BOOST_CHECK_EQUAL(result_zd.Solutions().size(), 2u);
+            BOOST_REQUIRE(result_zd.Paths()[0].EndedAtASolution());
+            BOOST_REQUIRE(result_zd.Paths()[1].EndedAtASolution());
+            auto const first = result_zd.Paths()[0].Endpoint();
+            auto const second = result_zd.Paths()[1].Endpoint();
+            BOOST_CHECK_SMALL(static_cast<double>(abs(first(0))), 1e-9);
+            BOOST_CHECK_SMALL(static_cast<double>(abs(first(1)*first(1) - complex_mp(1))), 1e-9);
+            BOOST_CHECK_SMALL(static_cast<double>(abs(second(1))), 1e-9);
+            BOOST_CHECK_SMALL(static_cast<double>(abs(second(0)*second(0) - complex_mp(1))), 1e-9);
+            BOOST_CHECK(HaveTheSameValues(result_zd.Paths()[1].Parameters(), ParameterValues{{L, line(0, 1, 0)}}));
+            BOOST_CHECK_EQUAL(result_zd.Solutions().size(), 2u);
+            if (num_threads == 1)
+                endpoints[which_endgame] = {first, second};
+        }
     }
+    BOOST_REQUIRE_EQUAL(endpoints.size(), 2u);
+    for (std::size_t path = 0; path < 2; ++path)
+        for (Eigen::Index k = 0; k < 2; ++k)
+            BOOST_CHECK_SMALL(static_cast<double>(abs(endpoints[Endgame::Cauchy][path](k) - endpoints[Endgame::PowerSeries][path](k))), 1e-9);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

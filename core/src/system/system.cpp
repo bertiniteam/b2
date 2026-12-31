@@ -1935,7 +1935,8 @@ namespace bertini
                     if (!have_path_variable_)
                         throw InternalError("ExpandToFunctionTree: a moving slice in a system with no path variable");
                     const bool augmented = !b.IsHomogenized();
-                    Nd const t = path_variable_;
+                    Nd const start_weight = b.HasGamma() ? Nd(Complex::Make(b.Gamma())) * b.StartWeight() : b.StartWeight();
+                    Nd const target_weight = b.TargetWeight();
                     for (Eigen::Index r = 0; r < at_start.rows(); ++r)
                     {
                         Nd const start_form = LinearFormNode(at_start, r, vars, n, augmented);
@@ -1945,8 +1946,7 @@ namespace bertini
                             continue;
                         }
                         Nd const target_form = LinearFormNode(at_target, r, vars, n, augmented);
-                        Nd const start_weight = b.HasGamma() ? Nd(Complex::Make(b.Gamma())) * t : t;
-                        out.push_back(start_weight * start_form + (1 - t) * target_form);
+                        out.push_back(start_weight * start_form + target_weight * target_form);
                     }
                 }
                 else // any future block
@@ -3054,9 +3054,7 @@ namespace bertini
                                                "it randomizes.  Randomize the target before making the homotopy.");
                 }
                 else if constexpr (std::is_same_v<B, blocks::MovingLinearFormsBlock>)
-                    throw NotSupported("SubstitutePathVariable: this system is a parameter homotopy with a slice "
-                                       "that moves, whose block reads the path variable itself.  Substituting "
-                                       "the path variable of one is not yet supported");
+                    b = b.WithPathVariableSubstituted(new_path_variable, substitution);
                 // linear-forms and products-of-linears blocks have no path variable
             }, block);
 

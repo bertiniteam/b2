@@ -26,9 +26,14 @@ substitution used is the log-polar one the Cauchy endgame needs, t = c + e^w, wi
 that the shift is exercised too.
 */
 
+#include <sstream>
+
 #include <boost/test/unit_test.hpp>
+#include <boost/archive/text_oarchive.hpp>
+#include <boost/archive/text_iarchive.hpp>
 
 #include "bertini2/system/system.hpp"
+#include "bertini2/system/parameter_homotopy.hpp"
 #include "bertini2/system/blocks/block.hpp"
 #include "bertini2/system/blocks/linear_forms_block.hpp"
 
@@ -166,6 +171,76 @@ BOOST_AUTO_TEST_CASE(a_moving_homotopy)
     complex_mp const c("0", "0");
     System Hw = H.SubstitutePathVariable(w, LogPolar(w, c));
     AgreesAtTheMappedTime(H, Hw, c);
+}
+
+// A parameter homotopy of a family with a symbol and a slice: the symbol's curve is in a
+// polynomial block, and the slice is a moving block whose weights are expressions in t (#694).
+// One form of the slice moves and the other is held.
+System AParameterHomotopy(bertini::Gamma const& gamma)
+{
+    auto x = Variable::Make("x"), y = Variable::Make("y"), z = Variable::Make("z"), s = Variable::Make("s");
+    VariableGroup const variables{x, y, z};
+    System family;
+    family.AddVariableGroup(variables);
+    family.AddParameter(s);
+    family.AddFunction(pow(x, 2) + y*z - s*x + 3);
+    Mat<complex_mp> witness(2, 4), another(1, 4);
+    witness << complex_mp("0.31", "-0.74"), complex_mp("1.22", "0.18"), complex_mp("-0.67", "0.49"), complex_mp("0.53", "0.88"),
+               complex_mp("-1.05", "0.27"), complex_mp("0.39", "-1.16"), complex_mp("0.81", "0.62"), complex_mp("-0.44", "-0.35");
+    another << complex_mp("-0.29", "1.41"), complex_mp("0.76", "0.33"), complex_mp("1.19", "0.57"), complex_mp("0.94", "-0.46");
+    family.AddSlice(Slice::FromCoefficients(variables, witness), "L");
+    auto const L = family.SliceNamed("L");
+
+    ParameterValues start{{s, ExactNumber(mpq_rational(2, 3))}};
+    start.Set(L, Slice::FromCoefficients(variables, witness));
+    ParameterValues target{{s, ExactNumber(mpq_rational(-5, 4), mpq_rational(1, 2))}};
+    target.Set(L.Rows({1}), Slice::FromCoefficients(variables, another));
+    return MakeParameterHomotopyAsGiven(family, gamma).Specialize(start, target).AsSystem();
+}
+
+BOOST_AUTO_TEST_CASE(a_parameter_homotopy_whose_slice_moves)
+{
+    for (auto const& gamma : {bertini::Gamma::None(), FixedGamma()})
+    {
+        DefaultPrecision(30);
+        System H = AParameterHomotopy(gamma);
+        auto w = Variable::Make("w");
+        complex_mp const c("0.25", "-0.5");
+        System Hw = H.SubstitutePathVariable(w, LogPolar(w, c));
+        BOOST_CHECK_EQUAL(Hw.GetPathVariable()->name(), "w");
+        AgreesAtTheMappedTime(H, Hw, c);
+
+        // the moving row prints its weights as they are now, in w
+        std::ostringstream printed;
+        printed << Hw;
+        BOOST_CHECK(printed.str().find("exp(w)") != std::string::npos);
+        BOOST_CHECK(printed.str().find("*c_target.") != std::string::npos);
+    }
+}
+
+// The substituted homotopy is a system like any other: its canonical encoding decodes to the same
+// system, an archive brings it back, and it differs from the homotopy it was made from.
+BOOST_AUTO_TEST_CASE(a_substituted_moving_slice_is_written_and_read_back)
+{
+    DefaultPrecision(30);
+    System H = AParameterHomotopy(FixedGamma());
+    auto w = Variable::Make("w");
+    complex_mp const c("0.25", "-0.5");
+    System Hw = H.SubstitutePathVariable(w, LogPolar(w, c));
+
+    BOOST_CHECK(Hw.ContentDigest() != H.ContentDigest());
+    System const decoded = System::FromCanonicalEncoding(Hw.CanonicalEncodingText());
+    BOOST_CHECK(decoded.ContentDigest() == Hw.ContentDigest());
+    AgreesAtTheMappedTime(H, decoded, c);
+
+    std::stringstream archive_stream;
+    {
+        boost::archive::text_oarchive oa(archive_stream);
+        oa << Hw;
+    }
+    auto const loaded = bertini::LoadSystemUnified(archive_stream);
+    BOOST_CHECK(loaded->ContentDigest() == Hw.ContentDigest());
+    AgreesAtTheMappedTime(H, *loaded, c);
 }
 
 // A randomization whose operand is itself a homotopy cannot be evaluated (the block passes its

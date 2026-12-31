@@ -499,6 +499,16 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
             auto const num_vars = cur.ReadUnsigned();
             cur.Expect(' ');
             auto const homogenized = cur.ReadUnsigned();
+            cur.Expect(" pathvar ");
+            auto path_variable = ReadOptionalVariable(cur);
+            if (!path_variable)
+                cur.Fail("a moving slice is written without the path variable its weights are expressions in");
+            cur.Expect(" weights ");
+            if (cur.Peek() == '-')
+                cur.Fail("a moving slice is written without its weights, which every moving slice of a homotopy has");
+            auto start_weight = node::DecodeCanonical(cur, ctx);
+            cur.Expect(' ');
+            auto target_weight = node::DecodeCanonical(cur, ctx);
             cur.Expect(' ');
             auto const payload = cur.ReadWord();
             if (payload == "shape")
@@ -524,7 +534,7 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
             }
             auto const shape = blocks::LinearFormsBlock::WithNoCoefficients(
                 static_cast<size_t>(num_vars), static_cast<size_t>(num_forms), homogenized == 1);
-            blocks::MovingLinearFormsBlock block(shape, has_gamma == 1);
+            blocks::MovingLinearFormsBlock block(shape, has_gamma == 1, path_variable, start_weight, target_weight);
             block.Name(std::move(name));
             if (payload == "ends")
                 block.SetStartAndTarget(at_start, at_target);
