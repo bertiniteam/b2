@@ -17,8 +17,8 @@ ARG MANYLINUX_IMAGE=quay.io/pypa/manylinux_2_34_x86_64
 FROM ${MANYLINUX_IMAGE}
 
 ARG BOOST_VERSION=1.90.0
-ARG EIGEN_VERSION=3.4.0
-ARG EIGENPY_VERSION=3.13.0
+ARG EIGEN_VERSION=5.0.1
+ARG EIGENPY_VERSION=4.0.0
 ARG GMP_VERSION=6.3.0
 ARG MPFR_VERSION=4.2.2
 ARG MPC_VERSION=1.3.1
@@ -104,15 +104,18 @@ RUN cd /tmp \
  && rm -rf /tmp/flint-* \
  && ls -l /usr/local/lib/libgmp.so* /usr/local/lib/libmpfr.so* /usr/local/lib/libmpc.so* /usr/local/lib/libflint.so*
 
-# Eigen headers (CPython-independent) -> /usr/local, for the bertini compile in main CI.
+# Eigen headers (CPython-independent) -> /usr/local, for the bertini compile in main CI.  Headers
+# only: Eigen 5 would otherwise install its BLAS and LAPACK libraries, which nothing here builds.
 RUN cd /tmp \
  && wget -q "https://gitlab.com/libeigen/eigen/-/archive/${EIGEN_VERSION}/eigen-${EIGEN_VERSION}.tar.gz" \
  && tar xzf "eigen-${EIGEN_VERSION}.tar.gz" \
  && cmake -S "eigen-${EIGEN_VERSION}" -B /tmp/eigen-bld -DCMAKE_INSTALL_PREFIX=/usr/local -DCMAKE_BUILD_TYPE=Release \
+      -DBUILD_TESTING=OFF -DEIGEN_BUILD_TESTING=OFF -DEIGEN_BUILD_DOC=OFF -DEIGEN_BUILD_BLAS=OFF -DEIGEN_BUILD_LAPACK=OFF \
  && cmake --install /tmp/eigen-bld \
  && rm -rf /tmp/eigen*
 
-# Prebuilt per-CPython Boost + eigenpy bundles from the parallel build-deps matrix jobs.  Each
+# Prebuilt per-CPython Boost + eigenpy bundles from the build-deps matrix jobs, which build only the
+# ones the ci-deps release does not hold yet; the assemble job fetches every one from there.  Each
 # tarball is rooted at opt/deps/<tag>, so `tar -C /` recreates /opt/deps/<tag>.
 COPY deps/ /tmp/deps-tars/
 RUN set -eux; for f in /tmp/deps-tars/*.tar.gz; do echo "unpacking $f"; tar xzf "$f" -C /; done \

@@ -64,10 +64,10 @@ Installing the wheel also puts the classic blackbox command-line solver on your 
 `bertini2` (threads-only -- run `bertini2 --help`).  For MPI / multi-rank cluster
 parallelism, build the CLI from source.
 
-* Linux: Python 3.10-3.14
-* MacOS (Apple Silicon): Python 3.10-3.14
+* Linux: Python 3.11-3.15
+* MacOS (Apple Silicon): Python 3.11-3.15
 * MacOS (Intel): not currently supported
-* Windows: Python 3.10-3.14
+* Windows: Python 3.11-3.15
 
 
 ## Building from source

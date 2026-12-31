@@ -1,6 +1,6 @@
 # ADR-0097: CI asks for few macOS runners, and tests a tree once
 
-**Status:** Accepted
+**Status:** Accepted; amended by ADR-0121 (the macOS C++ tests run in the newest Python's wheel job, 3.15; the Linux C++ jobs use Ubuntu's Boost and cache none)
 **Date:** 2026-12-24
 
 ## Context

@@ -56,9 +56,15 @@ else()
   else()
     message(STATUS "JRL cmakemodules not found. Let's fetch it.")
     include(FetchContent)
+    # A tag, never the default branch: without one, every build that fetches (every wheel, and a
+    # source build without jrl-cmakemodules installed) compiled against whatever `master` held that
+    # day.  The version the CI recipes build eigenpy with (JRL_CMAKEMODULES_VERSION in
+    # .github/ci-deps-versions.env, ADR-0121); move the two together.
     FetchContent_Declare(
       "jrl-cmakemodules"
-      GIT_REPOSITORY "https://github.com/jrl-umi3218/jrl-cmakemodules.git")
+      GIT_REPOSITORY "https://github.com/jrl-umi3218/jrl-cmakemodules.git"
+      GIT_TAG "v2.4.0"
+      GIT_SHALLOW TRUE)
     FetchContent_MakeAvailable("jrl-cmakemodules")
     FetchContent_GetProperties("jrl-cmakemodules" SOURCE_DIR JRL_CMAKE_MODULES)
   endif()
