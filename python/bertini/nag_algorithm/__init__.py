@@ -498,7 +498,7 @@ def _solve_and_return_the_result(solver, run_native, settings, show_progress, co
 
     solver._partial_result_of_last_solve = None
 
-    def result_of(bound_result):
+    def as_zero_dim_result(bound_result):
         return ZeroDimResult(bound_result, directory=solver.records_path())
 
     settings_before = None
@@ -517,9 +517,9 @@ def _solve_and_return_the_result(solver, run_native, settings, show_progress, co
                 bound_result, was_interrupted = run_native(for_some_paths)
             except BaseException:
                 if solver._has_partial_result():
-                    solver._partial_result_of_last_solve = result_of(solver._partial_result())
+                    solver._partial_result_of_last_solve = as_zero_dim_result(solver._partial_result())
                 raise
-            result = result_of(bound_result)
+            result = as_zero_dim_result(bound_result)
             if was_interrupted:
                 # the solve stopped and returned, and its result is kept before the interrupt is raised
                 solver._partial_result_of_last_solve = result

@@ -347,7 +347,7 @@ void ParameterHomotopy::SetStartAndTarget(ParameterValues const& start, Paramete
     {
         return std::find(symbols_.begin(), symbols_.end(), v) != symbols_.end();
     };
-    auto whole_slice_of = [&slices](SliceValuedParameter const& handle) -> SliceValuedParameter const*
+    auto whole_slice = [&slices](SliceValuedParameter const& handle) -> SliceValuedParameter const*
     {
         auto const whole = handle.Whole();
         for (auto const& s : slices)
@@ -363,7 +363,7 @@ void ParameterHomotopy::SetStartAndTarget(ParameterValues const& start, Paramete
             if (!is_a_symbol(entry.first))
                 throw InvalidArgument("SetStartAndTarget: '" + entry.first->name() + "' is not a parameter of this family");
         for (auto const& entry : values->SliceEntries())
-            if (!whole_slice_of(entry.first))
+            if (!whole_slice(entry.first))
                 throw InvalidArgument("SetStartAndTarget: " + InWords(entry.first) + " is not a slice of this family");
     }
     for (auto const& symbol : symbols_)

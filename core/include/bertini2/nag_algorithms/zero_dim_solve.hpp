@@ -450,7 +450,7 @@ std::vector<std::size_t> GroupSamePoints(std::vector<Vec<ComplexT>> const& point
         if (eligible[ii])
             scale[ii] = std::max(NumErrorT(1), static_cast<NumErrorT>(points[ii].template lpNorm<Eigen::Infinity>()));
 
-    auto root_of = [&parent](std::size_t ii)
+    auto find_root = [&parent](std::size_t ii)
     {
         while (parent[ii] != ii)
             ii = parent[ii] = parent[parent[ii]];
@@ -473,8 +473,8 @@ std::vector<std::size_t> GroupSamePoints(std::vector<Vec<ComplexT>> const& point
             if (static_cast<NumErrorT>((points[ii] - points[jj]).template lpNorm<Eigen::Infinity>())
                     < tol * std::max(scale[ii], scale[jj]))
             {
-                auto const a = root_of(ii);
-                auto const b = root_of(jj);
+                auto const a = find_root(ii);
+                auto const b = find_root(jj);
                 // the lower index stays the root, so a root is always its group's lowest index
                 parent[std::max(a,b)] = std::min(a,b);
             }
@@ -482,7 +482,7 @@ std::vector<std::size_t> GroupSamePoints(std::vector<Vec<ComplexT>> const& point
     }
 
     for (std::size_t ii = 0; ii < parent.size(); ++ii)
-        parent[ii] = root_of(ii);
+        parent[ii] = find_root(ii);
     return parent;
 }
 

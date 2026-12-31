@@ -83,7 +83,7 @@ def _exact_parameter_value(value):
     return to_symbolic(value)
 
 
-def _slices_of(system):
+def _slice_handles(system):
     """The slices of ``system`` as handles, in the order they were added.  Each remembers the
     system it was taken from, so that its ``value`` can be read."""
     handles = list(_native['slices'](system))
@@ -95,7 +95,7 @@ def _slices_of(system):
 def _all_parameters(system):
     """Everything of ``system`` that takes a value: its parameter symbols in the order they were
     added, then its slices in the order they were added."""
-    return list(_native['parameters'](system)) + _slices_of(system)
+    return list(_native['parameters'](system)) + _slice_handles(system)
 
 
 def _named_parameter(system, name):
@@ -133,7 +133,7 @@ def _parameters_and_values(system, values, named, may_be_empty=False):
     keyword arguments named after parameters."""
     pairs = {}
 
-    def key_of(parameter):
+    def as_key(parameter):
         # a named one is its name; a slice with no name is its place among the system's slices;
         # a handle to some rows of a slice is another key than the slice
         which = parameter.name if parameter.name else ('place', parameter.place)
@@ -153,7 +153,7 @@ def _parameters_and_values(system, values, named, may_be_empty=False):
                                 "Key the value by the system's slice: {system.slices[0]: another_slice}, "
                                 "or {system.slices.L: another_slice} for one named L")
             parameter = key if isinstance(key, (_Variable, _SliceValuedParameter)) else _named_parameter(system, key)
-            pairs[key_of(parameter)] = (parameter, value)
+            pairs[as_key(parameter)] = (parameter, value)
     for name, value in named.items():
         if name in pairs:
             raise TypeError(f"the parameter {name!r} is given a value twice")
@@ -294,7 +294,7 @@ class Slices(_ByNameOrPlace):
                    "given another value with System.specialize")
 
     def _list(self):
-        return _slices_of(self._system)
+        return _slice_handles(self._system)
 
     def __repr__(self):
         names = ', '.join(s.name if s.name else 'a slice with no name' for s in self._list())
@@ -390,7 +390,7 @@ def parameter_values(self):
     One that has no value yet maps to ``None``."""
     values = {p: (_native['parameter_value'](self, p) if _native['has_parameter_value'](self, p) else None)
               for p in _native['parameters'](self)}
-    for s in _slices_of(self):
+    for s in _slice_handles(self):
         values[s] = _native['slice_value'](self, s) if _native['has_slice_value'](self, s) else None
     return values
 

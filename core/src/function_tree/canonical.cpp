@@ -269,7 +269,7 @@ void CanonicalizeNaryOperands(std::vector<std::shared_ptr<Node>>& operands,
     // multidegree.  Most comparisons are decided by the multidegree and never ask, so it is
     // computed on demand -- and kept by the operand, so once per node however many
     // constructions it is an operand of.
-    auto key_of = [&](std::size_t i) -> std::string const&
+    auto key_at = [&](std::size_t i) -> std::string const&
     {
         return ContentKey(operands[i]);
     };
@@ -295,7 +295,7 @@ void CanonicalizeNaryOperands(std::vector<std::shared_ptr<Node>>& operands,
             }
             if (MonomialGreater(keys[i], keys[j], order)) return true;
             if (MonomialGreater(keys[j], keys[i], order)) return false;
-            return key_of(i) < key_of(j);   // deterministic, content-based tie-break (the canonical encoding)
+            return key_at(i) < key_at(j);   // deterministic, content-based tie-break (the canonical encoding)
         });
 
     std::vector<std::shared_ptr<Node>> new_operands(N);

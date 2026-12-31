@@ -665,7 +665,7 @@ def _accept_config_names(cls):
     native_get = cls.get_config
     native_set = cls.set_config
 
-    def _holder_of(self, config_class):
+    def _holder_that_keeps(self, config_class):
         """Which of this object's config holders keeps the given config class, if any."""
         for holder in _config_holders(self):
             if any(c is config_class for c in holder.config_types()):
@@ -682,7 +682,7 @@ def _accept_config_names(cls):
         if isinstance(config, str):
             holder, config = _resolve_config_class(self, config)
         else:
-            holder = _holder_of(self, config)
+            holder = _holder_that_keeps(self, config)
         if holder is not None and holder is not self:
             return holder.get_config(config)
         return native_get(self, config)
@@ -690,7 +690,7 @@ def _accept_config_names(cls):
     def set_config(self, config):
         """Store a configuration struct, on this object or on whichever of its tracker and
         endgame owns that config's type."""
-        holder = _holder_of(self, type(config))
+        holder = _holder_that_keeps(self, type(config))
         if holder is not None and holder is not self:
             return holder.set_config(config)
         return native_set(self, config)

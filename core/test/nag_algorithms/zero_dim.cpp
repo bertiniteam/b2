@@ -1214,17 +1214,17 @@ BOOST_AUTO_TEST_CASE(grouping_same_points_is_unchanged_by_the_double_screen)
     for (std::size_t ii = 0; ii < points.size(); ++ii)
         if (eligible[ii])
             scale[ii] = std::max(NumErrorT(1), static_cast<NumErrorT>(points[ii].template lpNorm<Eigen::Infinity>()));
-    auto root_of = [&parent](std::size_t ii) { while (parent[ii] != ii) ii = parent[ii] = parent[parent[ii]]; return ii; };
+    auto find_root = [&parent](std::size_t ii) { while (parent[ii] != ii) ii = parent[ii] = parent[parent[ii]]; return ii; };
     for (std::size_t ii = 0; ii < points.size(); ++ii)
         for (std::size_t jj = ii + 1; jj < points.size(); ++jj)
             if (eligible[ii] && eligible[jj]
                 && static_cast<NumErrorT>((points[ii] - points[jj]).template lpNorm<Eigen::Infinity>()) < tol * std::max(scale[ii], scale[jj]))
             {
-                auto const r1 = root_of(ii), r2 = root_of(jj);
+                auto const r1 = find_root(ii), r2 = find_root(jj);
                 parent[std::max(r1, r2)] = std::min(r1, r2);
             }
     for (std::size_t ii = 0; ii < parent.size(); ++ii)
-        parent[ii] = root_of(ii);
+        parent[ii] = find_root(ii);
 
     auto const found = algorithm::GroupSamePoints(points, eligible, tol);
     BOOST_CHECK_EQUAL_COLLECTIONS(found.begin(), found.end(), parent.begin(), parent.end());
@@ -2519,7 +2519,7 @@ BOOST_AUTO_TEST_CASE(given_start_identity_is_exact)
     target.AddVariableGroup(VariableGroup{x});
     target.AddFunction(x*x - 9);
 
-    auto identity_of = [&](complex_mp const& v) {
+    auto identity_from = [&](complex_mp const& v) {
         SampCont<complex_mp> pts;
         Vec<complex_mp> p(1); p(0) = v;
         pts.push_back(p);
@@ -2528,9 +2528,9 @@ BOOST_AUTO_TEST_CASE(given_start_identity_is_exact)
     // 2 and 2 + 2^-40: a small difference, exactly representable at any working precision
     complex_mp a(2), b(complex_dbl(2.0 + std::ldexp(1.0, -40), 0.0));
 
-    BOOST_CHECK(!identity_of(a).empty());
-    BOOST_CHECK_EQUAL(identity_of(a), identity_of(complex_mp(2)));
-    BOOST_CHECK_NE(identity_of(a), identity_of(b));
+    BOOST_CHECK(!identity_from(a).empty());
+    BOOST_CHECK_EQUAL(identity_from(a), identity_from(complex_mp(2)));
+    BOOST_CHECK_NE(identity_from(a), identity_from(b));
 }
 
 

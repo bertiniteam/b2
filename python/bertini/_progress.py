@@ -199,7 +199,7 @@ class ProgressReport(_observers.CustomObserver):
             self._size_to_the_work()
 
         self.finished += 1
-        outcome = _outcome_name(self._outcome_of(event))
+        outcome = _outcome_name(self._outcome(event))
         self.tallies[outcome] = self.tallies.get(outcome, 0) + 1
 
         self._since_redraw += 1
@@ -259,7 +259,7 @@ class ProgressReport(_observers.CustomObserver):
             return default
 
     @staticmethod
-    def _outcome_of(event):
+    def _outcome(event):
         try:
             return event.outcome()
         except Exception:
