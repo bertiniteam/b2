@@ -72,33 +72,9 @@ Where the boundary shows as an error, that is it doing its job:
 Component access on complex arrays
 ===================================
 
-The one place numpy itself cannot be taught about a user-defined dtype: the ndarray
-attributes ``.real`` and ``.imag``.  numpy hardwires them to its own built-in complex
-types -- on any other dtype ``.real`` returns the array itself and ``.imag`` returns
-zeros, with no hook for the bindings to fix or even detect it.
-
-Bertini defends every spelling it can reach:
-
-* **Solution points are simply correct.**  The arrays returned by ``bertini.solve``
-  override ``.real`` / ``.imag`` at the subclass level, so ``sol.real`` / ``sol.imag``
-  give the true components at full precision.
-* **The numpy functions fail loudly.**  Importing bertini wraps :func:`numpy.real` /
-  :func:`numpy.imag` / :func:`numpy.angle`: on a plain mp-complex array they raise a
-  ``TypeError`` naming the right tool, instead of silently returning wrong values.
-  All other inputs pass straight through to numpy.
-* **Drawing the wrong values is refused.**  Complex data handed to a matplotlib axis
-  raises rather than plotting, which catches the ``scatter(z.real, z.imag)`` spelling
-  at the point where its zeros would have become a picture.  See
-  :ref:`the plotting tutorial <plotting-solutions-and-paths>`.
-
-.. warning::
-
-   The raw ``.real`` / ``.imag`` **attributes on a plain ndarray** are the one
-   spelling nothing can reach: on a ``complex_mp`` array you built yourself (not a
-   Solution), they return wrong values silently.  Complex *scalars* are fine --
-   ``w[0].imag`` is exact.
-
-The component accessors -- same results, full precision, array-capable:
+A complex array's ``.real`` and ``.imag`` are its parts, as arrays of the real type, at every
+digit, and :func:`numpy.real` / :func:`numpy.imag` agree.  The same holds for the complex
+interval type, whose parts are real intervals:
 
 .. doctest::
 
@@ -107,12 +83,29 @@ The component accessors -- same results, full precision, array-capable:
     >>> from bertini.multiprec import complex_mp
     >>> w = np.array([complex_mp(1, 2), complex_mp(3, 4)])
 
-    >>> [float(x) for x in mp.real(w)]
+    >>> w.real.dtype
+    dtype(real_mp)
+    >>> [float(x) for x in w.real]
     [1.0, 3.0]
-    >>> [float(x) for x in mp.imag(w)]
+    >>> [float(x) for x in np.imag(w)]
     [2.0, 4.0]
 
-    >>> # the np.angle equivalent
+The parts are copies, not views into ``w``: each complex entry owns the memory of its digits,
+and a view would share it.  So numpy hands them back read-only, and ``w.imag = ...`` raises
+``TypeError``.  To change a part, assign whole entries (``w[0] = complex_mp(w[0].real, 5)``), or
+build the array again from its parts.
+
+(Before numpy 2.5 there was no way for a type outside numpy to say what its parts were: ``.real``
+gave the complex values back and ``.imag`` gave zeros, without a word.  numpy 2.5 added that way,
+and Bertini 2 requires it.)
+
+:func:`numpy.angle` is the one numpy function that still cannot work here: it decides whether its
+input is complex by asking whether the dtype is one of numpy's own complex types.  Importing
+bertini makes it raise a ``TypeError`` naming :func:`bertini.multiprec.arg`, which takes a number
+or an array:
+
+.. doctest::
+
     >>> [round(float(x), 4) for x in mp.arg(w)]
     [1.1071, 0.9273]
 

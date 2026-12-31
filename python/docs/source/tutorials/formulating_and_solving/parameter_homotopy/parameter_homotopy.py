@@ -54,7 +54,7 @@ def sweep(generic, start_points):
 
     # some converting to facilitate plotting
     results['param_vals'] = np.array(results['param_vals'], dtype=np.float64)
-    results['solns'] = np.array(bertini.real(results['solns']), dtype=np.float64)
+    results['solns'] = np.array(results['solns']).real.astype(np.float64)
     return results
 
 

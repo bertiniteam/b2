@@ -51,9 +51,8 @@ _elementary = _types.SimpleNamespace(**{_n: globals().pop(_n) for _n in _ELEMENT
 # (no Vector helper: eigenpy makes the mp number types work as numpy dtypes directly, so a plain
 # numpy array -- e.g. np.zeros(n, dtype=bertini.complex_mp) -- is the vector.  numpy ufuncs
 # (np.abs, np.exp, np.sum, ...) work on such arrays; see the "Multiprecision numbers and NumPy"
-# docs page.  For the real/imaginary parts or argument of a COMPLEX ARRAY use this module's
-# real()/imag()/arg() -- the ndarray .real/.imag attributes and np.angle return silently wrong
-# values for user-defined dtypes, a numpy limitation.)
+# docs page.  A complex array's .real and .imag are its parts (#307, ADR-0122); for its
+# arguments use this module's arg(), since np.angle knows only numpy's own complex types.)
 
 __all__ = dir(_pybmp)
 

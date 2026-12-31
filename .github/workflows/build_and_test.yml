@@ -41,7 +41,7 @@ on:
   workflow_call:
     inputs:
       minimal:
-        description: 'Build only the ubuntu-26.04 / python-3.11 wheel; skip C++ tests, Windows, macOS, and wheel tests.'
+        description: 'Build only the ubuntu-26.04 / python-3.12 wheel; skip C++ tests, Windows, macOS, and wheel tests.'
         required: false
         type: boolean
         default: false
@@ -70,7 +70,7 @@ on:
         type: boolean
         default: false
       minimal:
-        description: 'Build only the ubuntu-26.04 / python-3.11 wheel; skip C++ tests, Windows, macOS, and wheel tests.'
+        description: 'Build only the ubuntu-26.04 / python-3.12 wheel; skip C++ tests, Windows, macOS, and wheel tests.'
         required: false
         type: boolean
         default: false
@@ -184,8 +184,8 @@ jobs:
           # manual run with full_matrix builds every wheel: each OS at every Python
           # (PYTHON_VERSIONS in .github/ci-deps-versions.env).  A pull request runs the C++ tests on
           # every OS but builds ONE wheel per OS, the Python versions spread so a PR still covers
-          # the oldest and the newest: x86_64 Linux at 3.11 (the oldest, and the wheel docs_gate
-          # installs), aarch64 Linux at 3.13, macOS at 3.15 (the newest), Windows at 3.12.  A
+          # every Python: x86_64 Linux at 3.12 (the oldest, and the wheel docs_gate installs),
+          # aarch64 Linux at 3.13, Windows at 3.14, macOS at 3.15 (the newest).  A
           # version-specific break surfaces in the merge's run instead of the PR's.
           #
           # macOS runners are the scarce ones: GitHub often fails to acquire one at all ("not
@@ -201,8 +201,8 @@ jobs:
           FULL_OS='["ubuntu-26.04","ubuntu-26.04-arm","macos-15"]'
           ALL_PY=$(set -a; . .github/ci-deps-versions.env; set +a; jq -cn --arg v "$PYTHON_VERSIONS" '$v | split(" ") | map(select(. != ""))')
           NEWEST_PY=$(jq -r '.[-1]' <<<"$ALL_PY")
-          PR_WHEEL_PY=$(jq -cn --arg new "$NEWEST_PY" '{"ubuntu-26.04":"3.11","ubuntu-26.04-arm":"3.13","macos-15":$new}')
-          PR_WINDOWS_PY='3.12'
+          PR_WHEEL_PY=$(jq -cn --arg new "$NEWEST_PY" '{"ubuntu-26.04":"3.12","ubuntu-26.04-arm":"3.13","macos-15":$new}')
+          PR_WINDOWS_PY='3.14'
           # A pick the list no longer holds would build a wheel no full run builds: fail instead.
           for p in $(jq -r '.[]' <<<"$PR_WHEEL_PY") "$PR_WINDOWS_PY"; do
             jq -e --arg p "$p" 'index($p) != null' <<<"$ALL_PY" >/dev/null \
@@ -290,9 +290,9 @@ jobs:
           fi
           PYMPI=false
           if [[ "${{ inputs.minimal }}" != "true" ]] && jq -e 'index("ubuntu-26.04") != null' <<<"$OS" >/dev/null; then PYMPI=true; fi
-          # docs_gate installs the x86_64 Linux 3.11 wheel of this run.
+          # docs_gate installs the x86_64 Linux 3.12 wheel of this run.
           DOCS=false
-          if [[ "${{ inputs.minimal }}" != "true" ]] && jq -e 'any(.[]; .os == "ubuntu-26.04" and ."python-version" == "3.11")' <<<"$WHEELS" >/dev/null; then
+          if [[ "${{ inputs.minimal }}" != "true" ]] && jq -e 'any(.[]; .os == "ubuntu-26.04" and ."python-version" == "3.12")' <<<"$WHEELS" >/dev/null; then
             DOCS=true
           fi
 
@@ -330,8 +330,8 @@ jobs:
               o=$(jq -r .os <<<"$w"); l=$(jq -r .label <<<"$w"); c=$(jq -r .cpp <<<"$w")
               need_wheel=true; passed "wheel-$o-$l" && need_wheel=false
               need_cpp=false;  if [[ "$c" == "true" ]] && ! passed "cpp-$o"; then need_cpp=true; fi
-              # the docs need this run's x86_64 3.11 wheel
-              if [[ "$DOCS" == "true" && "$o" == "ubuntu-26.04" && "$l" == "3.11" ]]; then need_wheel=true; fi
+              # the docs need this run's x86_64 3.12 wheel
+              if [[ "$DOCS" == "true" && "$o" == "ubuntu-26.04" && "$l" == "3.12" ]]; then need_wheel=true; fi
               if [[ "$need_wheel" == "true" || "$need_cpp" == "true" ]]; then
                 KEEP_WHEELS=$(jq -c --argjson w "$w" --argjson cpp "$need_cpp" '. + [$w | .cpp = $cpp]' <<<"$KEEP_WHEELS")
               fi
@@ -817,7 +817,7 @@ jobs:
       fail-fast: false
       matrix:
         # Entries from set_matrix: every Python on a full run, one per OS on a PR.  A macOS entry may
-        # build two Pythons in turn (python-version "3.11 3.12"; `label` names its artifact), and the
+        # build two Pythons in turn (python-version "3.12 3.13"; `label` names its artifact), and the
         # one with `cpp` also runs the macOS C++ tests after its wheel (ADR-0097).
         include: ${{ fromJson(needs.set_matrix.outputs.wheels) }}
 
@@ -963,7 +963,7 @@ jobs:
             fi
             echo "== using prebuilt macOS deps: $ASSET =="
             tar xzf /tmp/deps.tgz -C /tmp
-          CIBW_BEFORE_BUILD: "pip install scikit-build-core numpy"
+          CIBW_BEFORE_BUILD: "pip install scikit-build-core 'numpy>=2.5'"
           # -DENABLE_MPI=OFF in both CMAKE_ARGS below: the wheels carry no MPI (#620).  The Linux image
           # has OpenMPI, which CMake would otherwise find; a private copy bundled into a wheel is not the
           # MPI that mpi4py starts under mpirun.  Python MPI comes from a source build (bertini2_mpi).
@@ -1331,7 +1331,7 @@ jobs:
   # C++ reference is assembled separately only at deploy).  Skipped for the minimal reusable call
   # (build_docs.yml builds the docs itself at deploy time).
   #
-  # It runs whatever the other wheel jobs did: it uses the x86_64 Linux 3.11 wheel alone, and with
+  # It runs whatever the other wheel jobs did: it uses the x86_64 Linux 3.12 wheel alone, and with
   # the default success() a cancelled or failed macOS wheel job skipped it without a word, which is
   # how docstrings that broke the build went unseen through #683, its merge and #686 (#687).  It
   # still waits for the whole matrix (needs cannot name one of its jobs); if the wheel it uses was
@@ -1349,7 +1349,7 @@ jobs:
 
       - uses: actions/setup-python@v6
         with:
-          python-version: '3.11'
+          python-version: '3.12'
 
       - name: Install Python deps for Sphinx
         run: |
@@ -1360,7 +1360,7 @@ jobs:
       - name: Download built wheel
         uses: actions/download-artifact@v7
         with:
-          name: wheels-ubuntu-26.04-3.11
+          name: wheels-ubuntu-26.04-3.12
           path: dist/
 
       - name: Install bertini from built wheel

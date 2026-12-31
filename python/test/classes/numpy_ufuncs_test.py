@@ -36,14 +36,15 @@ Also pins:
   nan propagation in minimum/maximum vs fmin/fmax,
 - precision preservation through every loop shape,
 - unwritten-slot safety (np.empty) per the ADR-0006 guard doctrine,
-- the mp.imag copy-paste regression (returned the real part), and the array
-  overloads of multiprec real/imag/arg that replace the silently-wrong
-  ndarray .real/.imag attributes and np.angle.
+- the mp.imag copy-paste regression (returned the real part), the array
+  overloads of multiprec real/imag/arg, and numpy's own ndarray .real/.imag
+  (and np.real/np.imag) on the complex dtypes (#307, ADR-0122).
 """
 
 import numpy as np
 import pytest
 
+import bertini
 import bertini.multiprec as mp
 from bertini.multiprec import complex_mp, real_mp
 
@@ -489,71 +490,102 @@ class TestComponentAccessors:
         assert a[0] == mp.arg(w[0])
         assert a[1] == mp.arg(w[1])
 
-    def test_ndarray_real_imag_attributes_are_untrustworthy(self):
-        # documenting-by-test: numpy cannot know a legacy user dtype is
-        # complex-like, so ndarray .real returns the complex values themselves
-        # and .imag returns zeros.  If numpy ever fixes this, the accessors
-        # above become optional and the numpy docs page should be updated.
-        w = np.array([complex_mp(1, 2)])
-        assert w.real.dtype == np.dtype(complex_mp)   # not real_mp!
-        assert w.imag[0] == complex_mp(0)             # wrong value, by numpy
 
+class TestNdarrayRealImag:
+    """numpy's ndarray .real / .imag, and np.real / np.imag, on arrays of the complex dtypes: the
+    parts, as arrays of the real dtype (#307, ADR-0122).  Before numpy 2.5 no dtype outside numpy
+    could say what its parts were, and .real gave the complex values back, .imag zeros."""
 
-class TestGuardedNumpyComponentFunctions:
-    """np.real/np.imag/np.angle raise on plain mp-complex arrays instead of
-    silently returning wrong values (bertini._numpy_guard) -- a crash is better
-    than incorrect values.  Solution points override .real/.imag at the subclass
-    level and pass through correct."""
-
-    def test_np_real_imag_raise_on_plain_complex_mp_array(self):
+    def test_parts_of_a_complex_mp_array(self):
         w = np.array([complex_mp(1, 2), complex_mp(3, 4)])
-        with pytest.raises(TypeError, match="bertini.real"):
-            np.real(w)
-        with pytest.raises(TypeError, match="bertini.real"):
-            np.imag(w)
-        with pytest.raises(TypeError, match="bertini.real"):
-            np.angle(w)
+        assert w.real.dtype == np.dtype(real_mp) and w.imag.dtype == np.dtype(real_mp)
+        assert [str(x) for x in w.real] == ['1', '3']
+        assert [str(x) for x in w.imag] == ['2', '4']
 
-    def test_np_real_imag_raise_on_lists_of_complex_mp(self):
-        # a list converts to a plain mp array inside numpy, same wrong path
-        with pytest.raises(TypeError):
-            np.imag([complex_mp(1, 2)])
+    def test_np_real_and_np_imag_agree(self):
+        w = np.array([complex_mp(1, 2), complex_mp(3, 4)])
+        assert [str(x) for x in np.real(w)] == ['1', '3']
+        assert [str(x) for x in np.imag(w)] == ['2', '4']
+        assert [str(x) for x in np.imag([complex_mp(5, 6)])] == ['6']   # a list becomes an array
 
-    def test_guard_passes_everything_else_through(self):
-        # ordinary numpy is untouched
-        z = np.array([1 + 2j, 3 + 4j])
-        assert list(np.real(z)) == [1.0, 3.0]
-        assert list(np.imag(z)) == [2.0, 4.0]
-        assert np.angle(np.array([1j]))[0] == pytest.approx(np.pi / 2)
-        # real_mp arrays are not complex: base semantics are already correct
+    @pytest.mark.parametrize("precision", [30, 60, 100], indirect=True)
+    def test_every_digit_is_kept(self, precision):
+        x = complex_mp(real_mp(1) / 3, real_mp(2) / 7)
+        w = np.array([x, -x, x * x])
+        for k in range(3):
+            assert w.real[k] == w[k].real and w.imag[k] == w[k].imag
+            assert bertini.precision(w.imag[k]) == precision
+
+    def test_parts_keep_the_entries_precision_not_the_ambient_one(self):
+        mp.default_precision(80)
+        w = np.array([complex_mp(real_mp(1) / 3, real_mp(2) / 3)])
+        mp.default_precision(30)
+        assert w.real[0].precision == 80 and w.imag[0].precision == 80
+
+    def test_any_shape_and_stride(self):
+        w = np.array([[complex_mp(k, 10 + k) for k in range(3)] for _ in range(2)])
+        assert w.imag.shape == (2, 3)
+        assert [str(x) for x in w.imag[1]] == ['10', '11', '12']
+        assert [str(x) for x in w[0, ::-2].real] == ['2', '0']
+        assert [str(x) for x in w.T.imag[:, 0]] == ['10', '11', '12']
+        assert np.empty(0, dtype=complex_mp).real.shape == (0,)
+
+    def test_unwritten_slots_read_as_zero(self):
+        # ADR-0006: a never-written slot is zero, also to the parts
+        for w in (np.zeros(3, dtype=complex_mp), np.empty(3, dtype=complex_mp)):
+            assert list(w.real) == [real_mp(0)] * 3
+            assert list(w.imag) == [real_mp(0)] * 3
+
+    def test_parts_are_read_only_copies(self):
+        # a view would alias the mpfr limbs inside each complex entry (ADR-0031): numpy marks a
+        # part that is not a view read-only, and refuses to assign through it
+        w = np.array([complex_mp(1, 2)])
+        r = w.real
+        assert not r.flags.writeable
+        with pytest.raises(ValueError):
+            r[0] = real_mp(7)
+        with pytest.raises(TypeError, match="view"):
+            w.imag = np.array([real_mp(9)])
+        assert w[0] == complex_mp(1, 2)
+
+    def test_a_real_mp_array_is_its_own_real_part(self):
         v = np.array([real_mp(1), real_mp(2)])
-        assert list(np.real(v)) == [real_mp(1), real_mp(2)]
-        assert list(np.imag(v)) == [real_mp(0), real_mp(0)]
-        # mp-complex SCALARS go through the (correct) scalar properties
-        assert np.real(complex_mp(1, 2)) == real_mp(1)
-        assert np.imag(complex_mp(1, 2)) == real_mp(2)
+        assert v.real.dtype == np.dtype(real_mp) and list(v.real) == [real_mp(1), real_mp(2)]
+        assert list(v.imag) == [real_mp(0), real_mp(0)]
 
-    def test_guard_is_idempotent(self):
-        import bertini._numpy_guard as guard
-        before = np.real
-        guard.install()
-        assert np.real is before
+    def test_parts_of_a_complex_interval_array(self):
+        from bertini.interval import complex_iv_mp, real_iv_mp
+        z = complex_iv_mp(real_iv_mp(1), real_iv_mp(2))
+        w = np.array([z, z * 2])
+        assert w.real.dtype == np.dtype(real_iv_mp) and w.imag.dtype == np.dtype(real_iv_mp)
+        assert w.real[1] == z.real * 2 and w.imag[0] == z.imag
 
-    def test_solution_real_imag_are_correct(self):
+    def test_solution_parts_are_correct(self):
         from bertini.records import Solution
         s = Solution(np.array([complex_mp(1, 2), complex_mp(3, 4)]))
         assert [str(x) for x in s.real] == ['1', '3']
-        assert [str(x) for x in s.imag] == ['2', '4']
-        assert s.real.dtype == np.dtype(real_mp)
-        # np.real/np.imag on a Solution route through the subclass property
-        assert [str(x) for x in np.real(s)] == ['1', '3']
         assert [str(x) for x in np.imag(s)] == ['2', '4']
+        assert s.real.dtype == np.dtype(real_mp)
+        d = Solution(np.array([1 + 2j, 3 + 4j]))
+        assert list(d.real) == [1.0, 3.0] and list(d.imag) == [2.0, 4.0]
 
-    def test_solution_real_imag_correct_for_double_solves_too(self):
-        from bertini.records import Solution
-        s = Solution(np.array([1 + 2j, 3 + 4j]))
-        assert list(s.real) == [1.0, 3.0]
-        assert list(s.imag) == [2.0, 4.0]
+
+class TestGuardedNpAngle:
+    """np.angle raises on the multiprecision complex dtype (bertini._numpy_guard): it decides by
+    whether the dtype is one of numpy's own complex types, which ours cannot be, and would die
+    inside arctan2.  Everything else passes through."""
+
+    def test_guard_passes_everything_else_through(self):
+        assert np.angle(np.array([1j]))[0] == pytest.approx(np.pi / 2)
+        assert float(np.angle(real_mp(-1))) == pytest.approx(np.pi)
+
+    def test_guard_is_idempotent_and_leaves_real_and_imag_alone(self):
+        import bertini._numpy_guard as guard
+        before = np.angle
+        guard.install()
+        assert np.angle is before
+        assert not getattr(np.real, "_bertini_guarded", False)
+        assert not getattr(np.imag, "_bertini_guarded", False)
 
     def test_np_angle_raises_helpfully_for_all_mp_complex(self):
         # np.angle branches on the DTYPE (never the .real/.imag attributes), so
