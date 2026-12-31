@@ -98,7 +98,7 @@ namespace {
     // (ADR-0059).  Printing is for people; identity is the encoding.  Each node computes its
     // own once and keeps it (Node::ContentKey), so an operand compared in many constructions
     // is encoded once, not once per construction (#505).
-    std::string const& ContentKeyOf(std::shared_ptr<Node> const& n)
+    std::string const& ContentKey(std::shared_ptr<Node> const& n)
     {
         return n->ContentKey();
     }
@@ -181,7 +181,7 @@ namespace {
             if (IsFoldableBase(be.first))
             {
                 const int signed_exp = flags[i] ? be.second : -be.second;
-                std::string k = ContentKeyOf(be.first);
+                std::string k = ContentKey(be.first);
                 bool merged = false;
                 for (auto& g : groups)
                     if (g.foldable && g.key == k) { g.exp += signed_exp; merged = true; break; }
@@ -271,7 +271,7 @@ void CanonicalizeNaryOperands(std::vector<std::shared_ptr<Node>>& operands,
     // constructions it is an operand of.
     auto key_of = [&](std::size_t i) -> std::string const&
     {
-        return ContentKeyOf(operands[i]);
+        return ContentKey(operands[i]);
     };
 
     const MonomialOrder order = CurrentMonomialOrder();

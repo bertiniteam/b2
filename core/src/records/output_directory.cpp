@@ -847,7 +847,7 @@ void OutputDirectory::ReleaseFiles()
     results_streams_.clear();
 }
 
-std::vector<json::object> OutputDirectory::ResultsOf(std::string const& run_id) const
+std::vector<json::object> OutputDirectory::Results(std::string const& run_id) const
 {
     std::vector<json::object> records;
     if (!ValidRunId(run_id))

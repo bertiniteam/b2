@@ -367,7 +367,7 @@ void ParameterHomotopy::SetStartAndTarget(ParameterValues const& start, Paramete
                 throw InvalidArgument("SetStartAndTarget: " + InWords(entry.first) + " is not a slice of this family");
     }
     for (auto const& symbol : symbols_)
-        if (!start.HasValueOf(symbol))
+        if (!start.HasValue(symbol))
             throw InvalidArgument("SetStartAndTarget: the start gives every parameter a value, and it has none for '"
                                   + symbol->name() + "'");
     for (auto const& entry : start.SliceEntries())
@@ -375,7 +375,7 @@ void ParameterHomotopy::SetStartAndTarget(ParameterValues const& start, Paramete
             throw InvalidArgument("SetStartAndTarget: the start gives each slice whole, and it gives only some rows of "
                                   + InWords(entry.first));
     for (auto const& slice : slices)
-        if (!start.HasValueOf(slice))
+        if (!start.HasValue(slice))
             throw InvalidArgument("SetStartAndTarget: the start gives every slice a value, and it has none for " + InWords(slice));
 
     // ---- each slice at the start and target: over the user's variables, and as the homotopy's block holds it
@@ -384,7 +384,7 @@ void ParameterHomotopy::SetStartAndTarget(ParameterValues const& start, Paramete
     std::vector<Mat<complex_mp>> start_blocks, target_blocks;
     for (auto const& slice : slices)
     {
-        Slice const& at_start = start.ValueOf(slice);
+        Slice const& at_start = start.Value(slice);
         if (at_start.Dimension() != slice.Dimension())
             throw InvalidArgument("SetStartAndTarget: " + InWords(slice) + " takes a slice of " + std::to_string(slice.Dimension())
                                   + " linear forms, and the start gives one of " + std::to_string(at_start.Dimension()));
@@ -440,8 +440,8 @@ void ParameterHomotopy::SetStartAndTarget(ParameterValues const& start, Paramete
     ParameterValues values_of_the_symbols;
     for (size_t ii = 0; ii < symbols_.size(); ++ii)
     {
-        ExactNumber const& at_start = start.ValueOf(symbols_[ii]);
-        ExactNumber const& at_target = target.HasValueOf(symbols_[ii]) ? target.ValueOf(symbols_[ii]) : at_start;
+        ExactNumber const& at_start = start.Value(symbols_[ii]);
+        ExactNumber const& at_target = target.HasValue(symbols_[ii]) ? target.Value(symbols_[ii]) : at_start;
         if (!SameValue(at_start, at_target))
             moving.symbols.push_back(symbols_[ii]);
         values_of_the_symbols.Set(starts_[ii], at_start).Set(targets_[ii], at_target);

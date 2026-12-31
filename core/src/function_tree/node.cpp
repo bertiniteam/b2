@@ -265,7 +265,7 @@ namespace node{
         int unmentioned_multidegree = 0;       ///< the MultiDegree entry for any v not mentioned
 
         // the index of v among the mentioned variables, or -1
-        long IndexOf(Variable const* v) const
+        long Index(Variable const* v) const
         {
             auto it = std::lower_bound(mentioned.begin(), mentioned.end(), v,
                                        [](std::shared_ptr<Variable> const& a, Variable const* b) { return a.get() < b; });
@@ -371,7 +371,7 @@ namespace node{
         auto const& record = Record();
         if (!v)
             return record.total_degree;
-        auto index = record.IndexOf(v.get());
+        auto index = record.Index(v.get());
         return index < 0 ? record.unmentioned_degree : record.degree[index];
     }
 
@@ -382,7 +382,7 @@ namespace node{
         degrees.reserve(vars.size());
         for (auto const& v : vars)
         {
-            auto index = record.IndexOf(v.get());
+            auto index = record.Index(v.get());
             degrees.push_back(index < 0 ? record.unmentioned_multidegree : record.multidegree[index]);
         }
         return degrees;

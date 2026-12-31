@@ -29,7 +29,7 @@ A zero-dimensional solve does four things to a path, in this order, and each wri
 its own:
 
 1. it tracks the path from its start to the endgame boundary (TrackMetaData);
-2. it compares the tracks with each other at the boundary (MidPathMetaData);
+2. it compares the tracks with each other at the boundary (MidpathMetaData);
 3. it runs an endgame from the boundary to the target (EndgameMetaData);
 4. it finds the solutions among the endgames' endpoints (SolutionMetaData).
 
@@ -147,7 +147,7 @@ This is what that came to for one track.
 
 \see MidpathCheckReport, which says the same for the whole solve.
 */
-struct MidPathMetaData
+struct MidpathMetaData
 {
     bool crossing_detected = false;        ///< Whether some check found this track at the same point as another.
     unsigned num_times_tracked_again = 0;  ///< How many times the path was tracked again because of it.
@@ -157,7 +157,7 @@ struct MidPathMetaData
     bool crossing_unresolved = false;
 
     /// \brief Equality comparison (compares all fields).
-    bool operator==(MidPathMetaData const& other) const
+    bool operator==(MidpathMetaData const& other) const
     {
         return crossing_detected == other.crossing_detected
             && num_times_tracked_again == other.num_times_tracked_again
@@ -167,7 +167,7 @@ struct MidPathMetaData
 
 /// \brief Stream insertion: write the fields one per line.
 inline
-std::ostream& operator<<(std::ostream& out, MidPathMetaData const& meta)
+std::ostream& operator<<(std::ostream& out, MidpathMetaData const& meta)
 {
     out << "crossing_detected = " << meta.crossing_detected << std::endl;
     out << "num_times_tracked_again = " << meta.num_times_tracked_again << std::endl;
@@ -400,7 +400,7 @@ struct ZeroDimMetaData
     SolnIndT path_index;
 
     TrackMetaData<ComplexT>   pre_endgame;  ///< The track from the start to the endgame boundary.
-    MidPathMetaData           midpath;      ///< What the midpath check found about that track.
+    MidpathMetaData           midpath;      ///< What the midpath check found about that track.
     EndgameMetaData<ComplexT> endgame;      ///< The endgame, from the boundary to the target.
     SolutionMetaData          solution;     ///< What was found about the solution the path ended at.
 

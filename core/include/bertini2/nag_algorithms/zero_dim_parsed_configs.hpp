@@ -97,7 +97,7 @@ HomotopySolver<TrackerType,SystemType>
     this->template Set<tracking::TrackerConfig>(tracker_config);
 
     // 3. Midpath config
-    SetMidpath(ConfigParser<MidPathConfig>::Parse(config_str));
+    SetMidpath(ConfigParser<MidpathConfig>::Parse(config_str));
 }
 
 } // ns algorithm

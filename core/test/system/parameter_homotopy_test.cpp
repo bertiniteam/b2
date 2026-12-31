@@ -234,14 +234,14 @@ BOOST_AUTO_TEST_CASE(the_target_parameters_are_what_the_target_names_and_the_sta
 {
     WithSymbols with;
     ParameterValues only_b;
-    only_b.Set(with.b, with.Target().ValueOf(with.b));
+    only_b.Set(with.b, with.Target().Value(with.b));
     auto const homotopy = MakeParameterHomotopyAsGiven(with.family, Gamma::None()).Specialize(with.Start(), only_b);
 
-    BOOST_CHECK(SameNumber(homotopy.StartParameters().ValueOf(with.a), with.Start().ValueOf(with.a)));
-    BOOST_CHECK(SameNumber(homotopy.StartParameters().ValueOf(with.b), with.Start().ValueOf(with.b)));
-    BOOST_CHECK(SameNumber(homotopy.TargetParameters().ValueOf(with.a), with.Start().ValueOf(with.a)));   // held
-    BOOST_CHECK(SameNumber(homotopy.TargetParameters().ValueOf(with.b), with.Target().ValueOf(with.b)));
-    BOOST_CHECK(SameNumber(homotopy.TargetSystem().ParameterValue(with.a), with.Start().ValueOf(with.a)));
+    BOOST_CHECK(SameNumber(homotopy.StartParameters().Value(with.a), with.Start().Value(with.a)));
+    BOOST_CHECK(SameNumber(homotopy.StartParameters().Value(with.b), with.Start().Value(with.b)));
+    BOOST_CHECK(SameNumber(homotopy.TargetParameters().Value(with.a), with.Start().Value(with.a)));   // held
+    BOOST_CHECK(SameNumber(homotopy.TargetParameters().Value(with.b), with.Target().Value(with.b)));
+    BOOST_CHECK(SameNumber(homotopy.TargetSystem().ParameterValue(with.a), with.Start().Value(with.a)));
 }
 
 
@@ -254,10 +254,10 @@ BOOST_AUTO_TEST_CASE(a_slice_named_by_a_row_is_whole_among_the_target_parameters
     target.Set(L.Rows({1}), sliced.AnotherLinear());
     auto const homotopy = MakeParameterHomotopyAsGiven(sliced.family, Gamma::None()).Specialize(start, target);
 
-    auto const& at_the_target = homotopy.TargetParameters().ValueOf(L);
+    auto const& at_the_target = homotopy.TargetParameters().Value(L);
     BOOST_CHECK_EQUAL(at_the_target.Dimension(), 2u);
     BOOST_CHECK(LargestDifference(at_the_target.Coefficients(), sliced.AnotherSlice().Coefficients()) == 0);
-    BOOST_CHECK(LargestDifference(homotopy.StartParameters().ValueOf(L).Coefficients(), sliced.WitnessSlice().Coefficients()) == 0);
+    BOOST_CHECK(LargestDifference(homotopy.StartParameters().Value(L).Coefficients(), sliced.WitnessSlice().Coefficients()) == 0);
 }
 
 
@@ -289,8 +289,8 @@ BOOST_AUTO_TEST_CASE(a_parameter_that_enters_nonlinearly_stays_in_the_family_alo
         {
             ParameterValues here;
             for (auto const& symbol : {with.a, with.b})
-                here.Set(symbol, ExactNumber(OnTheCurve(with.Start().ValueOf(symbol).AtPrecision(40),
-                                                        with.Target().ValueOf(symbol).AtPrecision(40),
+                here.Set(symbol, ExactNumber(OnTheCurve(with.Start().Value(symbol).AtPrecision(40),
+                                                        with.Target().Value(symbol).AtPrecision(40),
                                                         t, with_gamma ? &gamma : nullptr)));
             auto const member = with.family.Specialize(here);
             BOOST_CHECK(LargestDifference(homotopy.AsSystem().Eval(point, t), member.Eval(point)) < 1e-36);
@@ -420,7 +420,7 @@ BOOST_AUTO_TEST_CASE(what_the_target_does_not_name_is_held_and_so_is_what_it_nam
     const bertini::ScopedDefaultPrecision precision_for_this_test(40);
     WithSymbols with;
     auto const built = MakeParameterHomotopyAsGiven(with.family, Gamma::None());
-    auto const b_at_target = with.Target().ValueOf(with.b);
+    auto const b_at_target = with.Target().Value(with.b);
 
     // only b is named: a is held at its start value
     auto const one_named = built.Specialize(with.Start(), ParameterValues{{with.b, b_at_target}});
@@ -429,28 +429,28 @@ BOOST_AUTO_TEST_CASE(what_the_target_does_not_name_is_held_and_so_is_what_it_nam
 
     // a is named with the value it has at the start: the same homotopy
     ParameterValues both;
-    both.Set(with.a, with.Start().ValueOf(with.a)).Set(with.b, b_at_target);
+    both.Set(with.a, with.Start().Value(with.a)).Set(with.b, b_at_target);
     auto const both_named = built.Specialize(with.Start(), both);
     BOOST_REQUIRE_EQUAL(both_named.MovingParameters().symbols.size(), 1u);
 
     // "the same value" is the same number, however it is held: a rational and the multiprecision
     // number equal to it are one value
     ParameterValues dyadic_start, held_as_a_literal;
-    dyadic_start.Set(with.a, ExactNumber(mpq_rational(3, 8), mpq_rational(-5, 16))).Set(with.b, with.Start().ValueOf(with.b));
+    dyadic_start.Set(with.a, ExactNumber(mpq_rational(3, 8), mpq_rational(-5, 16))).Set(with.b, with.Start().Value(with.b));
     held_as_a_literal.Set(with.a, ExactNumber(complex_mp("0.375", "-0.3125"))).Set(with.b, b_at_target);
     BOOST_CHECK_EQUAL(built.Specialize(dyadic_start, held_as_a_literal).MovingParameters().symbols.size(), 1u);
 
     // and a value rounded to sixty digits is another number than the rational it was rounded from,
     // so it moves: nothing is decided by a tolerance
     ParameterValues rounded;
-    rounded.Set(with.a, ExactNumber(with.Start().ValueOf(with.a).AtPrecision(60))).Set(with.b, b_at_target);
+    rounded.Set(with.a, ExactNumber(with.Start().Value(with.a).AtPrecision(60))).Set(with.b, b_at_target);
     BOOST_CHECK_EQUAL(built.Specialize(with.Start(), rounded).MovingParameters().symbols.size(), 2u);
 
     auto const point = WithSymbols::APoint();
     complex_mp const t("0.37", "0.11");
     ParameterValues here;
-    here.Set(with.a, with.Start().ValueOf(with.a))
-        .Set(with.b, ExactNumber(OnTheCurve(with.Start().ValueOf(with.b).AtPrecision(40), b_at_target.AtPrecision(40), t, nullptr)));
+    here.Set(with.a, with.Start().Value(with.a))
+        .Set(with.b, ExactNumber(OnTheCurve(with.Start().Value(with.b).AtPrecision(40), b_at_target.AtPrecision(40), t, nullptr)));
     auto const member = with.family.Specialize(here);
     BOOST_CHECK(LargestDifference(one_named.AsSystem().Eval(point, t), member.Eval(point)) < 1e-36);
     BOOST_CHECK(LargestDifference(both_named.AsSystem().Eval(point, t), member.Eval(point)) < 1e-36);
@@ -727,7 +727,7 @@ BOOST_AUTO_TEST_CASE(symbols_and_a_slice_move_together)
 
     auto const point = Sliced::APoint();
     ParameterValues whole_target;
-    whole_target.Set(s, target.ValueOf(s)).Set(L, sliced.AnotherLinear() & sliced.WitnessSlice().Tail(1));
+    whole_target.Set(s, target.Value(s)).Set(L, sliced.AnotherLinear() & sliced.WitnessSlice().Tail(1));
     BOOST_CHECK(LargestDifference(homotopy.AsSystem().Eval(point, complex_mp(1)), family.Specialize(start).Eval(point)) < 1e-37);
     BOOST_CHECK(LargestDifference(homotopy.AsSystem().Eval(point, complex_mp(0)), family.Specialize(whole_target).Eval(point)) < 1e-37);
 }

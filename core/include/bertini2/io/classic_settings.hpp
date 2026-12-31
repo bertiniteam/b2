@@ -228,9 +228,9 @@ inline constexpr std::array<ClassicEndgameNumber, 3> ClassicEndgameNumbers{{
     {algorithm::Endgame::None, 0}}};
 
 /// \brief The midpath check.
-template<> struct ClassicNames<algorithm::MidPathConfig>
+template<> struct ClassicNames<algorithm::MidpathConfig>
 {
-    static constexpr char const* same_point_tolerance = "midpathtol";  ///< MidPathConfig::same_point_tolerance.
+    static constexpr char const* same_point_tolerance = "midpathtol";  ///< MidpathConfig::same_point_tolerance.
     static constexpr std::array<char const*, 1> all{{same_point_tolerance}};  ///< Every name above.
 };
 
@@ -309,7 +309,7 @@ using ClassicSettingTypes = detail::TypeList<
     tracking::AdaptiveMultiplePrecisionConfig,
     endgame::SecurityConfig, endgame::EndgameConfig, endgame::PowerSeriesConfig,
     endgame::CauchyConfig, endgame::TrackBackConfig,
-    algorithm::TolerancesConfig, algorithm::ZeroDimConfig, algorithm::MidPathConfig,
+    algorithm::TolerancesConfig, algorithm::ZeroDimConfig, algorithm::MidpathConfig,
     algorithm::RecordsConfig, algorithm::AutoRetrackConfig, algorithm::SharpeningConfig,
     algorithm::RegenerationConfig, algorithm::PostProcessingConfig,
     algorithm::classic::AlgoChoice, algorithm::RandomConfig>;
@@ -317,7 +317,7 @@ using ClassicSettingTypes = detail::TypeList<
 /// \cond
 namespace detail_names {
     template<typename... Ts>
-    std::set<std::string> NamesOf(bertini::detail::TypeList<Ts...>)
+    std::set<std::string> Names(bertini::detail::TypeList<Ts...>)
     {
         std::set<std::string> names;
         (names.insert(ClassicNames<Ts>::all.begin(), ClassicNames<Ts>::all.end()), ...);
@@ -329,7 +329,7 @@ namespace detail_names {
 /// \brief Every name a classic `CONFIG` section may use, lowercase.
 inline std::set<std::string> const& KnownClassicSettingNames()
 {
-    static std::set<std::string> const names = detail_names::NamesOf(ClassicSettingTypes{});
+    static std::set<std::string> const names = detail_names::Names(ClassicSettingTypes{});
     return names;
 }
 
@@ -920,9 +920,9 @@ inline void WriteClassic(ClassicSettingsWriter& w, algorithm::ZeroDimConfig cons
 }
 
 /// \brief Write the midpath check's settings.  \param w The writer.  \param c The config.
-inline void WriteClassic(ClassicSettingsWriter& w, algorithm::MidPathConfig const& c)
+inline void WriteClassic(ClassicSettingsWriter& w, algorithm::MidpathConfig const& c)
 {
-    w(ClassicNames<algorithm::MidPathConfig>::same_point_tolerance, c.same_point_tolerance);
+    w(ClassicNames<algorithm::MidpathConfig>::same_point_tolerance, c.same_point_tolerance);
 }
 
 /// \brief Recording has nothing to write.  \param w The writer.  \param c The config.

@@ -338,19 +338,19 @@ def test_the_last_unreachable_settings_are_reachable(solver):
     # b2#364, the stragglers.  Three settings the solver's surface could not name: the midpath
     # checker's tolerance (it lived only on the checker, in no config list), and two fields that
     # were never exported to Python at all.
-    from bertini.nag_algorithm import MidPathConfig, ZeroDimConfig
+    from bertini.nag_algorithm import MidpathConfig, ZeroDimConfig
     from bertini.endgame import EndgameConfig
 
     solver.update(same_point_tolerance=1e-4,
                   refine_when_increasing_precision=True,
                   initial_precision=40)
-    assert solver.get_config(MidPathConfig).same_point_tolerance == 1e-4
+    assert solver.get_config(MidpathConfig).same_point_tolerance == 1e-4
     assert solver.get_config(EndgameConfig).refine_when_increasing_precision is True
     assert solver.get_config(ZeroDimConfig).initial_precision == 40
 
     # and by config name, the explicit form
-    solver.configure(mid_path={'same_point_tolerance': 1e-6})
-    assert solver.get_config('mid_path').same_point_tolerance == 1e-6
+    solver.configure(midpath={'same_point_tolerance': 1e-6})
+    assert solver.get_config('midpath').same_point_tolerance == 1e-6
 
     # the path variable's name is a construction-time choice, but it is settable on a config
     cfg = ZeroDimConfig()

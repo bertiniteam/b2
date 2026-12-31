@@ -461,9 +461,9 @@ namespace bertini {
                 void EmitDeclaredFunctions(System& s) const
                 {
                     for (auto const& n : declared_function_names_)
-                        s.AddFunction(DefinitionOf(n, "function")->EntryNode());
+                        s.AddFunction(Definition(n, "function")->EntryNode());
                     for (auto const& n : declared_constant_names_)
-                        s.AddConstant(DefinitionOf(n, "constant"));
+                        s.AddConstant(Definition(n, "constant"));
                     for (auto const& n : declared_parameter_names_)
                         if (!definitions_.count(n))
                             s.AddParameter(parameter_variables_.at(n));
@@ -474,7 +474,7 @@ namespace bertini {
                 /// \param name The declared name.
                 /// \param kind What it was declared as, for the message ("function", "constant", "parameter").
                 /// \return The name's definition.
-                std::shared_ptr<node::NamedExpression> const& DefinitionOf(std::string const& name,
+                std::shared_ptr<node::NamedExpression> const& Definition(std::string const& name,
                                                                            std::string const& kind) const
                 {
                     auto const found = definitions_.find(name);

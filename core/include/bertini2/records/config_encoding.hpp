@@ -33,7 +33,7 @@ System encoding (ADR-0042):
 - versioned header (`b2cfgenc/5`) baked into every digest -- a spec change is a new
   keyspace, never silent drift.  A spec change is not only an encoder's output: WHICH
   configs a solver folds into its settings text is equally part of the identity, and
-  changing that set bumps the version too (b2cfgenc/4 added MidPathConfig, which governs
+  changing that set bumps the version too (b2cfgenc/4 added MidpathConfig, which governs
   path-crossing detection and had been left out).  The version registry hashes the
   encoders, so it does not see a composition change; the solver's own test does
   (`the_settings_text_lists_every_config_the_solve_reads`);
@@ -117,7 +117,7 @@ std::string CanonicalEncoding(endgame::TrackBackConfig const& c);
 /// \brief Canonical encoding of Newton/path tolerances.
 std::string CanonicalEncoding(algorithm::TolerancesConfig const& c);
 /// \brief Canonical encoding of midpath (path-crossing check) settings.
-std::string CanonicalEncoding(algorithm::MidPathConfig const& c);
+std::string CanonicalEncoding(algorithm::MidpathConfig const& c);
 /// \brief Canonical encoding of crossed-path auto-retrack settings.
 std::string CanonicalEncoding(algorithm::AutoRetrackConfig const& c);
 /// \brief Canonical encoding of solution-sharpening settings.

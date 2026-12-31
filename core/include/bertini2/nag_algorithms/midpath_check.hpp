@@ -43,7 +43,7 @@ namespace bertini{
 
         /**
          \brief A track to the endgame boundary that a midpath check found at the same point as
-         another: its index, every track it was found with, and whether it is to be tracked again.
+         another: its index, and whether it is to be tracked again.
 
          Two tracks that began at the same start point and end at the same boundary point are no
          crossing to track again; two that began at different start points are.
@@ -55,52 +55,39 @@ namespace bertini{
             /**
             \brief Record a path crossing.
             \param index The index of this path.
-            \param crossed_with The index of a path it crosses with.
             \param same_start Whether the two paths share the same starting point.
             */
-            CrossedPath(PathIndT index, PathIndT crossed_with, bool same_start)
-            {
-                index_ = index;
-                crossed_with_.push_back( std::make_pair(crossed_with, same_start) );
-                rerun_ = !same_start;
-            }
+            CrossedPath(PathIndT index, bool same_start)
+                : index_(index), is_to_be_tracked_again_(!same_start)
+            {}
 
 
             /// \return The index of this path.
-            PathIndT index() const
+            PathIndT Index() const
             {
                 return index_;
             }
 
             /**
-            \brief Record an additional path that this one crosses with.
-            \param crossed The (path index, same-start) pair to add.
-            */
-            void crossed_with(std::pair<PathIndT, bool> crossed)
-            {
-                crossed_with_.push_back(crossed);
-            }
-
-            /**
-            \brief Update whether this path needs rerunning, given another crossing.
+            \brief Take another crossing into account: it makes this path to be tracked again
+            unless the two paths began at the same start point.
             \param same_start Whether the crossing path shares the same starting point.
             */
-            void rerun(bool same_start)
+            void NoteCrossing(bool same_start)
             {
-                rerun_ = rerun_ || !same_start;
+                is_to_be_tracked_again_ = is_to_be_tracked_again_ || !same_start;
             }
 
-            /// \return Whether this path needs to be rerun.
-            bool rerun() const
+            /// \return Whether this path is to be tracked again.
+            bool IsToBeTrackedAgain() const
             {
-                return rerun_;
+                return is_to_be_tracked_again_;
             }
 
 
         private:
             PathIndT index_;
-            std::vector< std::pair<PathIndT, bool> > crossed_with_; // first is index of path crossed with, second is bool = true if had same starting point as crossed path
-            bool rerun_;
+            bool is_to_be_tracked_again_;
 
 
         }; //re: struct CrossedPath
@@ -114,7 +101,7 @@ namespace bertini{
         the pair, against `settings.same_point_tolerance`, which should be relaxed compared to the
         tracking tolerance the points were computed to.  The check holds nothing between calls: the
         solve tracks the crossed paths again, calls it again on what that gave, and writes each
-        path's MidPathMetaData from what the calls returned.
+        path's MidpathMetaData from what the calls returned.
 
         \param boundary_points Each path's point at the endgame boundary, in the solver's internal coordinates.
         \param metadata Each path's metadata; a track takes part when its `pre_endgame.success_code` is Success.
@@ -126,7 +113,7 @@ namespace bertini{
         std::vector<CrossedPath> PostProcessMidpath(SolnCont<Vec<ComplexT>> const& boundary_points,
                                                     SolnCont<ZeroDimMetaData<ComplexT>> const& metadata,
                                                     StartSystemT const& start_system,
-                                                    MidPathConfig const& settings)
+                                                    MidpathConfig const& settings)
         {
             using PathIndT = CrossedPath::PathIndT;
             auto const& same_point_tolerance = settings.same_point_tolerance;
@@ -174,10 +161,10 @@ namespace bertini{
                         // same_start is true when the two paths *began at the same start point*
                         // (their start points differ by less than the tolerance).  That governs
                         // whether this coincidence is a genuine path crossing worth re-tracking:
-                        // CrossedPath sets rerun_ = !same_start, so two *distinct* starts that
+                        // CrossedPath is to be tracked again when !same_start, so two *distinct* starts that
                         // have collided (same_start == false) get re-tracked, while two paths
                         // that legitimately share a start point do not.  NOTE: this comparison
-                        // was historically inverted (>), which flipped rerun and meant genuine
+                        // was historically inverted (>), which flipped that and meant genuine
                         // crossings were never re-tracked.
                         //
                         // Relative to the start point's size, as the endpoints above are compared
@@ -190,25 +177,23 @@ namespace bertini{
                         // Check if path has already been stored in crossed_paths
                         for(auto& v : crossed_paths)
                         {
-                            if(v.index() == ii)
+                            if(v.Index() == ii)
                             {
-                                v.crossed_with(std::make_pair(jj,same_start));
                                 i_already_stored = true;
-                                v.rerun(same_start);
+                                v.NoteCrossing(same_start);
                             }
-                            if(v.index() == jj)
+                            if(v.Index() == jj)
                             {
-                                v.crossed_with(std::make_pair(ii,same_start));
                                 j_already_stored = true;
-                                v.rerun(same_start);
+                                v.NoteCrossing(same_start);
                             }
                         }
 
                         // If not already stored, create CrossedPath object and add to crossed_paths
                         if(!i_already_stored)
-                            crossed_paths.push_back(CrossedPath(ii, jj, same_start));
+                            crossed_paths.push_back(CrossedPath(ii, same_start));
                         if(!j_already_stored)
-                            crossed_paths.push_back(CrossedPath(jj, ii, same_start));
+                            crossed_paths.push_back(CrossedPath(jj, same_start));
                     }
                 }
             }

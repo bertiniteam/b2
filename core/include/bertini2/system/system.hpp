@@ -1178,7 +1178,7 @@ namespace bertini {
          \throws InvalidArgument if a parameter of the other system has another role in this one,
                  or if the two systems give one parameter two different values.
          */
-        void AdoptParametersOf(System const& other, std::string const& operation);
+        void AdoptParametersFrom(System const& other, std::string const& operation);
 
 
 
@@ -2926,7 +2926,7 @@ namespace bertini {
         }
 
         /// The role a variable has in this system, in words for an error message; empty if it has none.
-        std::string RoleOf(Var const& v) const;
+        std::string Role(Var const& v) const;
 
         /// Where a variable is among the parameters, or NumParameters() if it is not one.
         size_t ParameterIndex(Var const& v) const;

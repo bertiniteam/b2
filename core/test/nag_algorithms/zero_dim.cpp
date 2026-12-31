@@ -1880,7 +1880,7 @@ BOOST_AUTO_TEST_CASE(a_path_the_whole_solve_budget_cuts_reads_as_interrupted_in_
 
             // the record of path 0 says what its metadata says
             bool found_the_record = false;
-            for (auto const& record : zd.Records()->ResultsOf(result.RunId()))
+            for (auto const& record : zd.Records()->Results(result.RunId()))
             {
                 if (std::string(record.at("kind").as_string()) != "path" || record.at("index").as_int64() != 0)
                     continue;
@@ -1981,7 +1981,7 @@ BOOST_AUTO_TEST_SUITE(crossed_paths, * boost::unit_test::label("ambient_threads"
 using bertini::complex_dbl;
 using bertini::Vec;
 using bertini::SuccessCode;
-using MidPathConfig = bertini::algorithm::MidPathConfig;
+using MidpathConfig = bertini::algorithm::MidpathConfig;
 using MetadataT = bertini::algorithm::ZeroDimMetaData<complex_dbl>;
 
     // Minimal stand-in providing just the StartPoint<ComplexT>(index) interface the check needs, so
@@ -2027,13 +2027,13 @@ BOOST_AUTO_TEST_CASE(distinct_starts_coincident_endpoints_are_rerun)
 
     MockStartSystem starts{{Pt(1.0, 0.0), Pt(2.0, 0.0), Pt(3.0, 0.0)}}; // all distinct
 
-    auto const crossed = bertini::algorithm::PostProcessMidpath(boundary, TracksThatSucceeded(3), starts, MidPathConfig());
+    auto const crossed = bertini::algorithm::PostProcessMidpath(boundary, TracksThatSucceeded(3), starts, MidpathConfig());
 
     BOOST_REQUIRE_EQUAL(crossed.size(), 2u); // paths 0 and 1
     for (auto const& c : crossed)
     {
-        BOOST_CHECK(c.index() == 0 || c.index() == 1);
-        BOOST_CHECK(c.rerun()); // distinct starts -> genuine crossing -> must re-track
+        BOOST_CHECK(c.Index() == 0 || c.Index() == 1);
+        BOOST_CHECK(c.IsToBeTrackedAgain()); // distinct starts -> genuine crossing -> must re-track
     }
 }
 
@@ -2050,11 +2050,11 @@ BOOST_AUTO_TEST_CASE(same_start_coincident_endpoints_are_not_rerun)
     // paths 0 and 1 share a start point.
     MockStartSystem starts{{Pt(1.0, 0.0), Pt(1.0, 0.0), Pt(3.0, 0.0)}};
 
-    auto const crossed = bertini::algorithm::PostProcessMidpath(boundary, TracksThatSucceeded(3), starts, MidPathConfig());
+    auto const crossed = bertini::algorithm::PostProcessMidpath(boundary, TracksThatSucceeded(3), starts, MidpathConfig());
 
     BOOST_REQUIRE_EQUAL(crossed.size(), 2u);
     for (auto const& c : crossed)
-        BOOST_CHECK(!c.rerun()); // same start -> not a re-trackable crossing
+        BOOST_CHECK(!c.IsToBeTrackedAgain()); // same start -> not a re-trackable crossing
 }
 
 
@@ -2068,11 +2068,11 @@ BOOST_AUTO_TEST_CASE(a_check_holds_nothing_from_the_check_before_it)
     MockStartSystem starts{{Pt(1.0, 0.0), Pt(2.0, 0.0), Pt(3.0, 0.0)}};
 
     bertini::algorithm::SolnCont<Vec<complex_dbl>> crossing{p, p_nudged, p_far};
-    BOOST_CHECK(!bertini::algorithm::PostProcessMidpath(crossing, TracksThatSucceeded(3), starts, MidPathConfig()).empty());
+    BOOST_CHECK(!bertini::algorithm::PostProcessMidpath(crossing, TracksThatSucceeded(3), starts, MidpathConfig()).empty());
 
     // now clean (all-distinct) data: no crossings
     bertini::algorithm::SolnCont<Vec<complex_dbl>> clean{Pt(1.0, 1.0), Pt(5.0, 5.0), Pt(9.0, 9.0)};
-    BOOST_CHECK(bertini::algorithm::PostProcessMidpath(clean, TracksThatSucceeded(3), starts, MidPathConfig()).empty());
+    BOOST_CHECK(bertini::algorithm::PostProcessMidpath(clean, TracksThatSucceeded(3), starts, MidpathConfig()).empty());
 }
 
 
@@ -2087,7 +2087,7 @@ BOOST_AUTO_TEST_CASE(a_track_that_did_not_succeed_takes_no_part_in_the_check)
 
     auto metadata = TracksThatSucceeded(3);
     metadata[1].pre_endgame.success_code = SuccessCode::MinStepSizeReached;
-    BOOST_CHECK(bertini::algorithm::PostProcessMidpath(boundary, metadata, starts, MidPathConfig()).empty());
+    BOOST_CHECK(bertini::algorithm::PostProcessMidpath(boundary, metadata, starts, MidpathConfig()).empty());
 }
 
 
@@ -2109,7 +2109,7 @@ BOOST_AUTO_TEST_CASE(clean_solve_reports_no_crossings)
     BOOST_CHECK_EQUAL(report.num_resolve_attempts, 0u);
     BOOST_CHECK(result.EndgameBoundaryPoints().size() > 0u);
     for (auto const& m : result.PathMetadata())
-        BOOST_CHECK(m.midpath == bertini::algorithm::MidPathMetaData{});   // nothing found, nothing tracked again
+        BOOST_CHECK(m.midpath == bertini::algorithm::MidpathMetaData{});   // nothing found, nothing tracked again
 }
 
 
@@ -2338,7 +2338,7 @@ BOOST_AUTO_TEST_CASE(an_unresolved_crossing_is_written_into_the_path_record)
     BOOST_REQUIRE(report.num_crossings_detected > 0u);
     std::set<std::size_t> crossed(report.crossed_path_indices.begin(), report.crossed_path_indices.end());
 
-    auto const results = detect_only.solver->Records()->ResultsOf(detect_only.result.RunId());
+    auto const results = detect_only.solver->Records()->Results(detect_only.result.RunId());
     auto const newest  = NewestPathRecords(results);
     BOOST_REQUIRE_EQUAL(newest.size(), detect_only.result.PathMetadata().size());
     for (auto const& [index, rec] : newest)
@@ -2360,7 +2360,7 @@ BOOST_AUTO_TEST_CASE(the_crossing_check_itself_is_recorded_once_per_run)
 
     auto const& report = detect_only.result.EndgameBoundaryMetadata();
     std::vector<boost::json::object> midpath;
-    for (auto const& rec : detect_only.solver->Records()->ResultsOf(detect_only.result.RunId()))
+    for (auto const& rec : detect_only.solver->Records()->Results(detect_only.result.RunId()))
         if (std::string(rec.at("kind").as_string()) == "midpath")
             midpath.push_back(rec);
 
@@ -2512,7 +2512,7 @@ BOOST_AUTO_TEST_CASE(a_clean_solve_records_a_crossing_check_that_passed)
 
     BOOST_REQUIRE(result.EndgameBoundaryMetadata().passed);
 
-    auto const results = zd.Records()->ResultsOf(result.RunId());
+    auto const results = zd.Records()->Results(result.RunId());
     unsigned num_midpath = 0;
     for (auto const& rec : results)
         if (std::string(rec.at("kind").as_string()) == "midpath")
@@ -2681,7 +2681,7 @@ BOOST_AUTO_TEST_CASE(the_trackers_own_settings_survive_the_solvers_setup)
 }
 
 /**
-The midpath checker reads the SOLVER's MidPathConfig, not a copy of its own (b2#364).
+The midpath checker reads the SOLVER's MidpathConfig, not a copy of its own (b2#364).
 
 The checker used to be the only holder of same_point_tolerance, which put the one setting
 governing crossing detection outside every config list the solver publishes: no caller could
@@ -2711,9 +2711,9 @@ BOOST_AUTO_TEST_CASE(the_midpath_checker_reads_the_solvers_config)
 
     {   // the same solve, with a tolerance so wide that every pair coincides
         auto zd = make_solver();
-        auto mp = zd.Get<algorithm::MidPathConfig>();
+        auto mp = zd.Get<algorithm::MidpathConfig>();
         mp.same_point_tolerance = 1e3;
-        zd.Set<algorithm::MidPathConfig>(mp);   // on the SOLVER, never touching the checker
+        zd.Set<algorithm::MidpathConfig>(mp);   // on the SOLVER, never touching the checker
         // no re-track attempts, so the report is what the check SAW rather than what it fixed
         auto cfg = zd.Get<algorithm::ZeroDimConfig>();
         cfg.max_num_crossed_path_resolve_attempts = 0;
@@ -4172,7 +4172,7 @@ BOOST_AUTO_TEST_CASE(one_solver_moves_the_same_start_points_to_each_target_of_a_
         BOOST_REQUIRE_EQUAL(parts.size(), 2u);
         BOOST_CHECK_SMALL(parts[0] + root, 1e-10);
         BOOST_CHECK_SMALL(parts[1] - root, 1e-10);
-        BOOST_CHECK(SameNumber(result.Parameters().ValueOf(roots.s), ExactNumber(target)));
+        BOOST_CHECK(SameNumber(result.Parameters().Value(roots.s), ExactNumber(target)));
     }
 }
 
@@ -4185,8 +4185,8 @@ BOOST_AUTO_TEST_CASE(a_result_says_its_values_what_moved_its_gamma_and_its_start
     auto const result = solver.Solve(SquareRoots::Points({2, -2}), roots.At(4), roots.At(9));
 
     BOOST_REQUIRE(result.KnowsItsStart());
-    BOOST_CHECK(SameNumber(result.StartParameters().ValueOf(roots.s), ExactNumber(4)));
-    BOOST_CHECK(SameNumber(result.Parameters().ValueOf(roots.s), ExactNumber(9)));
+    BOOST_CHECK(SameNumber(result.StartParameters().Value(roots.s), ExactNumber(4)));
+    BOOST_CHECK(SameNumber(result.Parameters().Value(roots.s), ExactNumber(9)));
     BOOST_REQUIRE_EQUAL(result.MovedParameters().symbols.size(), 1u);
     BOOST_CHECK(result.MovedParameters().symbols[0] == roots.s);
     BOOST_CHECK(result.GammaUsed().IsNone());
@@ -4205,7 +4205,7 @@ BOOST_AUTO_TEST_CASE(a_solve_from_an_earlier_result_starts_at_its_solutions_and_
     auto const at_nine = solver.Solve(SquareRoots::Points({2, -2}), roots.At(4), roots.At(9));
     auto const at_sixteen = solver.Solve(at_nine, roots.At(16));
 
-    BOOST_CHECK(SameNumber(at_sixteen.StartParameters().ValueOf(roots.s), ExactNumber(9)));
+    BOOST_CHECK(SameNumber(at_sixteen.StartParameters().Value(roots.s), ExactNumber(9)));
     auto const parts = SortedRealParts(at_sixteen);
     BOOST_REQUIRE_EQUAL(parts.size(), 2u);
     BOOST_CHECK_SMALL(parts[0] + 4.0, 1e-10);
@@ -4279,7 +4279,7 @@ BOOST_AUTO_TEST_CASE(a_zero_dim_solve_of_a_member_says_the_member_s_values_and_t
     bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     auto const result = zd.Solve();
 
-    BOOST_CHECK(SameNumber(result.Parameters().ValueOf(roots.s), ExactNumber(9)));
+    BOOST_CHECK(SameNumber(result.Parameters().Value(roots.s), ExactNumber(9)));
     BOOST_REQUIRE(result.KnowsItsStart());
     BOOST_CHECK_EQUAL(result.StartParameters().NumValues(), 0u);   // the start system it built has no parameters
     BOOST_CHECK(result.MovedParameters().IsEmpty());

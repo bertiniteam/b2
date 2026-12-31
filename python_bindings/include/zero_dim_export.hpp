@@ -138,10 +138,10 @@ void ExposeTrackMetaData(std::string const& class_name){
     ;
 }
 
-/// \brief Bind MidPathMetaData: what the midpath check found about one track to the endgame boundary.
-inline void ExposeMidPathMetaData(std::string const& class_name){
+/// \brief Bind MidpathMetaData: what the midpath check found about one track to the endgame boundary.
+inline void ExposeMidpathMetaData(std::string const& class_name){
     using namespace bertini::algorithm;
-    using MDT = MidPathMetaData;
+    using MDT = MidpathMetaData;
     class_<MDT>(class_name.c_str(),
         "What the midpath check found about one track to the endgame boundary.  Two distinct paths at "
         "the same point at the boundary means a path crossed onto another; the solve tracks such paths "
@@ -156,10 +156,10 @@ inline void ExposeMidPathMetaData(std::string const& class_name){
         "was NOT resolved by tracking again.  The path's success codes may still read Success, but the "
         "solver has warned that its endpoint may be wrong; check this before building on the endpoint.  "
         "See midpath_check() for the whole solve's report.")
-    .def("to_json", +[](MDT const& m){ return boost::json::serialize(records::EncodeMidPathMetaData(m)); },
+    .def("to_json", +[](MDT const& m){ return boost::json::serialize(records::EncodeMidpathMetaData(m)); },
         kStageToJsonDoc)
     .def("from_json",
-        +[](std::string const& text){ return records::StageMetaDataFromJson(text, "midpath", records::DecodeMidPathMetaData); },
+        +[](std::string const& text){ return records::StageMetaDataFromJson(text, "midpath", records::DecodeMidpathMetaData); },
         (arg("text")), kStageFromJsonDoc)
     .staticmethod("from_json")
     ;

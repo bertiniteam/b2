@@ -85,7 +85,7 @@ System Parse(std::string const& text)
 }
 
 template <typename Call>
-std::string RefusalOf(Call&& call)
+std::string Refusal(Call&& call)
 {
     try { call(); }
     catch (std::runtime_error const& e) { return e.what(); }
@@ -486,7 +486,7 @@ BOOST_AUTO_TEST_CASE(a_system_squared_by_a_randomization_block_certifies)
     BOOST_CHECK(Holds(result.image(1), 2));
 
     // the overdetermined system itself is refused
-    BOOST_CHECK(Mentions(RefusalOf([&]{ Krawczyk(over, box); }), "SQUARE"));
+    BOOST_CHECK(Mentions(Refusal([&]{ Krawczyk(over, box); }), "SQUARE"));
 }
 
 
@@ -1022,7 +1022,7 @@ BOOST_AUTO_TEST_CASE(the_precision_is_as_it_was_after_a_test_at_another_precisio
     BOOST_CHECK_EQUAL(bertini::DefaultPrecision(), working_digits);
 
     // after a refusal by the test
-    BOOST_CHECK(!RefusalOf([&]{ Krawczyk(sys, box, Point({C(5)}), Matrix1(C(0.2890625))); }).empty());
+    BOOST_CHECK(!Refusal([&]{ Krawczyk(sys, box, Point({C(5)}), Matrix1(C(0.2890625))); }).empty());
     BOOST_CHECK_EQUAL(bertini::ThreadPrecision(), working_digits);
     BOOST_CHECK_EQUAL(bertini::DefaultPrecision(), working_digits);
 
@@ -1072,8 +1072,8 @@ BOOST_AUTO_TEST_CASE(a_system_first_compiled_by_the_test_leaves_the_default_prec
     };
     check("customary", [&](System const& s){ BOOST_CHECK(Krawczyk(s, box).verdict == KrawczykVerdict::UniqueRoot); });
     check("supplied", [&](System const& s){ Krawczyk(s, box, Point({C(1.734375)}), Matrix1(C(0.2890625))); });
-    check("refused center", [&](System const& s){ BOOST_CHECK(!RefusalOf([&]{ Krawczyk(s, box, Point({C(5)}), Matrix1(C(0.25))); }).empty()); });
-    check("wrong size", [&](System const& s){ BOOST_CHECK(!RefusalOf([&]{ Krawczyk(s, Box({box(0), box(0)})); }).empty()); });
+    check("refused center", [&](System const& s){ BOOST_CHECK(!Refusal([&]{ Krawczyk(s, box, Point({C(5)}), Matrix1(C(0.25))); }).empty()); });
+    check("wrong size", [&](System const& s){ BOOST_CHECK(!Refusal([&]{ Krawczyk(s, Box({box(0), box(0)})); }).empty()); });
     bertini::DefaultPrecision(working_digits);
 }
 
@@ -1518,7 +1518,7 @@ BOOST_AUTO_TEST_CASE(a_randomized_system_has_no_branch_cut_because_only_polynomi
     const System with_log = Parse("function f0, f1, f2; variable_group x, y; "
                                   "f0 = x^2 + y^2 - 5; f1 = log(x*y) - log(2); f2 = x + y - 3;");
     BOOST_CHECK(with_log.HasBranchCutOperation());
-    BOOST_CHECK(Mentions(RefusalOf([&]{ with_log.Randomize(); }), "not a polynomial"));
+    BOOST_CHECK(Mentions(Refusal([&]{ with_log.Randomize(); }), "not a polynomial"));
 }
 
 
@@ -1557,9 +1557,9 @@ BOOST_AUTO_TEST_CASE(a_system_that_is_not_square_is_refused)
     const auto one = Box({Rect(1.5, 2, -0.25, 0.25)});
     const auto two = Box({Rect(1.5, 2, -0.25, 0.25), Rect(-0.25, 0.25, -0.25, 0.25)});
 
-    BOOST_CHECK(Mentions(RefusalOf([&]{ Krawczyk(tall, one); }), "requires a SQUARE system"));
-    BOOST_CHECK(Mentions(RefusalOf([&]{ Krawczyk(wide, two); }), "requires a SQUARE system"));
-    BOOST_CHECK(Mentions(RefusalOf([&]{ Krawczyk(tall, one, Point({C(1.75)}), Matrix1(C(0.25))); }), "requires a SQUARE system"));
+    BOOST_CHECK(Mentions(Refusal([&]{ Krawczyk(tall, one); }), "requires a SQUARE system"));
+    BOOST_CHECK(Mentions(Refusal([&]{ Krawczyk(wide, two); }), "requires a SQUARE system"));
+    BOOST_CHECK(Mentions(Refusal([&]{ Krawczyk(tall, one, Point({C(1.75)}), Matrix1(C(0.25))); }), "requires a SQUARE system"));
 }
 
 
@@ -1570,14 +1570,14 @@ BOOST_AUTO_TEST_CASE(a_system_with_a_path_variable_is_refused)
     sys.AddVariableGroup(bertini::VariableGroup{x});
     sys.AddPathVariable(t);
     sys.AddFunction(pow(x,2) - 3*t);
-    BOOST_CHECK(Mentions(RefusalOf([&]{ Krawczyk(sys, Box({Rect(1.5, 2, -0.25, 0.25)})); }), "path variable"));
+    BOOST_CHECK(Mentions(Refusal([&]{ Krawczyk(sys, Box({Rect(1.5, 2, -0.25, 0.25)})); }), "path variable"));
 }
 
 
 BOOST_AUTO_TEST_CASE(a_system_without_variables_is_refused)
 {
     const System sys;
-    BOOST_CHECK(Mentions(RefusalOf([&]{ Krawczyk(sys, Vec<complex_iv_mp>()); }), "no variables"));
+    BOOST_CHECK(Mentions(Refusal([&]{ Krawczyk(sys, Vec<complex_iv_mp>()); }), "no variables"));
 }
 
 
@@ -1631,14 +1631,14 @@ BOOST_AUTO_TEST_CASE(sizes_that_do_not_match_are_refused)
     const auto Y = Matrix2(C(-0.25), C(0.5), C(0.5), C(-0.25));
 
     const auto short_box = Box({Rect(0.9375, 1.0625, -0.0625, 0.0625)});
-    BOOST_CHECK(Mentions(RefusalOf([&]{ Krawczyk(sys, short_box); }), "the box has 1 coordinates but the system has 2 variables"));
-    BOOST_CHECK(Mentions(RefusalOf([&]{ Krawczyk(sys, short_box, center, Y); }), "the box has 1 coordinates"));
-    BOOST_CHECK(Mentions(RefusalOf([&]{ Krawczyk(sys, box, Point({C(1)}), Y); }), "the center has 1 coordinates but the box has 2"));
-    BOOST_CHECK(Mentions(RefusalOf([&]{ Krawczyk(sys, box, center, Matrix1(C(1))); }), "the matrix Y is 1 by 1"));
+    BOOST_CHECK(Mentions(Refusal([&]{ Krawczyk(sys, short_box); }), "the box has 1 coordinates but the system has 2 variables"));
+    BOOST_CHECK(Mentions(Refusal([&]{ Krawczyk(sys, short_box, center, Y); }), "the box has 1 coordinates"));
+    BOOST_CHECK(Mentions(Refusal([&]{ Krawczyk(sys, box, Point({C(1)}), Y); }), "the center has 1 coordinates but the box has 2"));
+    BOOST_CHECK(Mentions(Refusal([&]{ Krawczyk(sys, box, center, Matrix1(C(1))); }), "the matrix Y is 1 by 1"));
 
     Mat<complex_mp> wide(2, 3);
     wide.setZero();
-    BOOST_CHECK(Mentions(RefusalOf([&]{ Krawczyk(sys, box, center, wide); }), "the matrix Y is 2 by 3"));
+    BOOST_CHECK(Mentions(Refusal([&]{ Krawczyk(sys, box, center, wide); }), "the matrix Y is 2 by 3"));
 }
 
 
@@ -1648,12 +1648,12 @@ BOOST_AUTO_TEST_CASE(a_center_outside_the_box_is_refused_and_one_on_its_edge_is_
     const auto box = Box({Rect(1.5, 2, -0.25, 0.25)});
     const auto Y = Matrix1(C(0.25));
 
-    BOOST_CHECK(Mentions(RefusalOf([&]{ Krawczyk(sys, box, Point({C(2.5)}), Y); }), "the center is not in the box"));
-    BOOST_CHECK(Mentions(RefusalOf([&]{ Krawczyk(sys, box, Point({C(1.75, 0.5)}), Y); }), "the center is not in the box"));
-    BOOST_CHECK(Mentions(RefusalOf([&]{ Krawczyk(sys, box, Point({C(1.25, -0.5)}), Y); }), "the center is not in the box"));
+    BOOST_CHECK(Mentions(Refusal([&]{ Krawczyk(sys, box, Point({C(2.5)}), Y); }), "the center is not in the box"));
+    BOOST_CHECK(Mentions(Refusal([&]{ Krawczyk(sys, box, Point({C(1.75, 0.5)}), Y); }), "the center is not in the box"));
+    BOOST_CHECK(Mentions(Refusal([&]{ Krawczyk(sys, box, Point({C(1.25, -0.5)}), Y); }), "the center is not in the box"));
 
-    BOOST_CHECK(RefusalOf([&]{ Krawczyk(sys, box, Point({C(2, 0.25)}), Y); }).empty());      // a corner
-    BOOST_CHECK(RefusalOf([&]{ Krawczyk(sys, box, Point({C(1.5, 0)}), Y); }).empty());       // an edge
+    BOOST_CHECK(Refusal([&]{ Krawczyk(sys, box, Point({C(2, 0.25)}), Y); }).empty());      // a corner
+    BOOST_CHECK(Refusal([&]{ Krawczyk(sys, box, Point({C(1.5, 0)}), Y); }).empty());       // an edge
 }
 
 

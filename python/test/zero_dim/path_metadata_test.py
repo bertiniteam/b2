@@ -41,12 +41,12 @@ def _readable_fields(cls):
 def test_the_metadata_holds_one_object_for_each_stage(cls):
     m = cls()
     assert type(m.pre_endgame).__name__.startswith('TrackMetaData')
-    assert type(m.midpath).__name__ == 'MidPathMetaData'
+    assert type(m.midpath).__name__ == 'MidpathMetaData'
     assert type(m.endgame).__name__.startswith('EndgameMetaData')
     assert type(m.solution).__name__ == 'SolutionMetaData'
 
 
-@pytest.mark.parametrize('stage', [pb.nag_algorithm.MidPathMetaData, pb.nag_algorithm.SolutionMetaData])
+@pytest.mark.parametrize('stage', [pb.nag_algorithm.MidpathMetaData, pb.nag_algorithm.SolutionMetaData])
 def test_every_field_of_the_whole_path_stages_is_a_column(stage):
     assert set(_readable_fields(stage)) <= set(DATAFRAME_COLUMNS)
 

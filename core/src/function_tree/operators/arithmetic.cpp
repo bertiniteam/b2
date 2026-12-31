@@ -995,7 +995,7 @@ void PowerOperator::print(std::ostream & target) const
     // '^' is right-associative and binds tightest, so wrap anything that is
     // not an atom -- including other powers, to keep x^y^z unambiguous
     PrintOperand(target, base_, base_->Precedence() <= PrecPower);
-    target << PowerSymbol(DialectOf(target));
+    target << PowerSymbol(Dialect(target));
     PrintOperand(target, exponent_, exponent_->Precedence() <= PrecPower);
 }
 
@@ -1328,7 +1328,7 @@ bool PowerOperator::IsHomogeneous(VariableGroup const& v) const
 void IntegerPowerOperator::print(std::ostream & target) const
 {
     PrintOperand(target, operand_, operand_->Precedence() <= PrecPower);
-    target << PowerSymbol(DialectOf(target));
+    target << PowerSymbol(Dialect(target));
     if (exponent() < 0)
         target << "(" << exponent() << ")";
     else

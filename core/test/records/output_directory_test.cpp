@@ -199,7 +199,7 @@ BOOST_AUTO_TEST_CASE(results_files_are_per_run_self_describing_and_torn_tolerant
     auto const path = dir / "results" / "ab" / "abc123.jsonl";
     BOOST_REQUIRE(fs::exists(path));
 
-    auto const records = out.ResultsOf("abc123");
+    auto const records = out.Results("abc123");
     BOOST_REQUIRE_EQUAL(records.size(), 3u);
     BOOST_CHECK_EQUAL(std::string(records[0].at("kind").as_string()), "results_header");
     BOOST_CHECK_EQUAL(std::string(records[0].at("run").as_string()), "abc123");  // first header won
@@ -211,15 +211,15 @@ BOOST_AUTO_TEST_CASE(results_files_are_per_run_self_describing_and_torn_tolerant
         std::ofstream torn(path, std::ios::app);
         torn << "{\"kind\": \"path\", \"ind";
     }
-    BOOST_CHECK_EQUAL(out.ResultsOf("abc123").size(), 3u);
+    BOOST_CHECK_EQUAL(out.Results("abc123").size(), 3u);
 
     // nothing recorded for a run reads as empty, not an error
-    BOOST_CHECK(out.ResultsOf("beef00").empty());
+    BOOST_CHECK(out.Results("beef00").empty());
 
     // hostile run ids are refused outright: they become filesystem paths
     BOOST_CHECK_THROW(out.AppendResult("../../evil", {{"kind", "path"}}), bertini::InvalidArgument);
     BOOST_CHECK_THROW(out.EnsureResultsFile("ABC123", {}), bertini::InvalidArgument);  // not lowercase hex
-    BOOST_CHECK(out.ResultsOf("../../../etc/passwd").empty());
+    BOOST_CHECK(out.Results("../../../etc/passwd").empty());
 }
 
 BOOST_AUTO_TEST_CASE(index_renders_from_history_and_results)
@@ -363,7 +363,7 @@ BOOST_AUTO_TEST_CASE(many_directories_hold_no_idle_file_handles)
     {
         auto const out = OutputDirectory::Shared(bertini::test::ScratchRoot() / "b2_outdir_test_many_dirs_7");
         BOOST_CHECK_EQUAL(out->Scan().size(), 1u);
-        BOOST_CHECK_EQUAL(out->ResultsOf(run).size(), 2u);
+        BOOST_CHECK_EQUAL(out->Results(run).size(), 2u);
     }
     for (int i = 0; i < dirs; ++i)
         fs::remove_all(bertini::test::ScratchRoot() / ("b2_outdir_test_many_dirs_" + std::to_string(i)));
@@ -458,9 +458,9 @@ BOOST_AUTO_TEST_CASE(results_files_stay_correct_past_the_open_file_cap)
     // back to the first run, long since closed by the cap
     out->AppendResult(run_id(0), {{"kind", "path"}, {"run", run_id(0)}, {"index", 1}});
 
-    BOOST_CHECK_EQUAL(out->ResultsOf(run_id(0)).size(), 3u);
+    BOOST_CHECK_EQUAL(out->Results(run_id(0)).size(), 3u);
     for (int i = 1; i < runs; ++i)
-        BOOST_CHECK_EQUAL(out->ResultsOf(run_id(i)).size(), 2u);
+        BOOST_CHECK_EQUAL(out->Results(run_id(i)).size(), 2u);
 
 #ifdef __linux__
     // and it really does not hold one handle per run
@@ -529,7 +529,7 @@ BOOST_AUTO_TEST_CASE(doubles_render_consistently_everywhere)
     for (auto const& rec : out.Scan())
         if (rec.if_contains("key") && rec.at("key").as_string() == "tolerance")
             BOOST_CHECK_EQUAL(rec.at("value").as_double(), 1e-05);
-    for (auto const& rec : out.ResultsOf("aa11"))
+    for (auto const& rec : out.Results("aa11"))
         if (rec.if_contains("residual"))
             BOOST_CHECK_EQUAL(rec.at("residual").as_double(), 1e-05);
 }

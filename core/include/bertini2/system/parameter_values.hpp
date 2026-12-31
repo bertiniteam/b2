@@ -111,7 +111,7 @@ public:
     /// \brief Whether a parameter has a value here.
     /// \param parameter The parameter.
     /// \return Whether Set was called for it.
-    bool HasValueOf(Var const& parameter) const
+    bool HasValue(Var const& parameter) const
     {
         for (auto const& entry : values_)
             if (entry.first == parameter)
@@ -123,12 +123,12 @@ public:
     /// \param parameter The parameter.
     /// \return Its value, held exactly.
     /// \throws InvalidArgument if the parameter has no value here.
-    ExactNumber const& ValueOf(Var const& parameter) const
+    ExactNumber const& Value(Var const& parameter) const
     {
         for (auto const& entry : values_)
             if (entry.first == parameter)
                 return entry.second;
-        throw InvalidArgument("ParameterValues::ValueOf: no value was given for the parameter '"
+        throw InvalidArgument("ParameterValues::Value: no value was given for the parameter '"
                               + (parameter ? parameter->name() : std::string("(null)")) + "'");
     }
 
@@ -155,7 +155,7 @@ public:
     /// \brief Whether a slice parameter has a value here.
     /// \param parameter The slice parameter.
     /// \return Whether Set was called for it.
-    bool HasValueOf(SliceValuedParameter const& parameter) const
+    bool HasValue(SliceValuedParameter const& parameter) const
     {
         for (auto const& entry : slices_)
             if (entry.first == parameter)
@@ -167,12 +167,12 @@ public:
     /// \param parameter The slice parameter.
     /// \return Its value.
     /// \throws InvalidArgument if the parameter has no value here.
-    Slice const& ValueOf(SliceValuedParameter const& parameter) const
+    Slice const& Value(SliceValuedParameter const& parameter) const
     {
         for (auto const& entry : slices_)
             if (entry.first == parameter)
                 return entry.second;
-        throw InvalidArgument("ParameterValues::ValueOf: no slice was given for the slice parameter"
+        throw InvalidArgument("ParameterValues::Value: no slice was given for the slice parameter"
                               + (parameter.HasName() ? " '" + parameter.Name() + "'"
                                                      : " at place " + std::to_string(parameter.Place())));
     }

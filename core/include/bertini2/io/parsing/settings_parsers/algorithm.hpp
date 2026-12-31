@@ -300,12 +300,12 @@ namespace bertini {
             }; //re: ZeroDim
 
             template<typename Iterator, typename Skipper>
-            /// \brief Parser for the MidPathConfig settings block of classic Bertini input.
-            struct ConfigSettingParser<Iterator, algorithm::MidPathConfig, Skipper> : qi::grammar<Iterator, algorithm::MidPathConfig(), Skipper>
+            /// \brief Parser for the MidpathConfig settings block of classic Bertini input.
+            struct ConfigSettingParser<Iterator, algorithm::MidpathConfig, Skipper> : qi::grammar<Iterator, algorithm::MidpathConfig(), Skipper>
             {
                 using T = double;  ///< The number type used by this parser.
 
-                ConfigSettingParser() : ConfigSettingParser::base_type(root_rule_, "config::MidPath")
+                ConfigSettingParser() : ConfigSettingParser::base_type(root_rule_, "config::Midpath")
                 {
                     namespace phx = boost::phoenix;
                     using qi::_1;
@@ -323,12 +323,12 @@ namespace bertini {
 
 
 
-                    std::string same_point_tol_name = ::bertini::classic::ClassicNames<algorithm::MidPathConfig>::same_point_tolerance;
+                    std::string same_point_tol_name = ::bertini::classic::ClassicNames<algorithm::MidpathConfig>::same_point_tolerance;
 
 
-                    root_rule_.name("config::MidPath");
+                    root_rule_.name("config::Midpath");
 
-                    root_rule_ = ((same_point_tol_[phx::bind( [](algorithm::MidPathConfig & S, T num)
+                    root_rule_ = ((same_point_tol_[phx::bind( [](algorithm::MidpathConfig & S, T num)
                                                            {
                                                                S.same_point_tolerance = num;
                                                            }, _val, _1 )]
@@ -359,7 +359,7 @@ namespace bertini {
 
                     qi::on_error<qi::fail>(
                         root_rule_,
-                        phx::bind(&ReportParseError, _1, _2, _3, _4, std::string("config::MidPath"))
+                        phx::bind(&ReportParseError, _1, _2, _3, _4, std::string("config::Midpath"))
                     );
 
 
@@ -368,12 +368,12 @@ namespace bertini {
 
 
             private:
-                qi::rule<Iterator, algorithm::MidPathConfig(), ascii::space_type > root_rule_;
+                qi::rule<Iterator, algorithm::MidpathConfig(), ascii::space_type > root_rule_;
                 qi::rule<Iterator, T(), ascii::space_type > same_point_tol_;
                 qi::rule<Iterator, ascii::space_type, std::string()> no_decl_, no_setting_, all_names_;
                 rules::LongNum<Iterator> mpfr_rules;
 
-            }; //re: MidPath
+            }; //re: Midpath
 
 
             template<typename Iterator, typename Skipper>

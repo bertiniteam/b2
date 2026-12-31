@@ -176,7 +176,7 @@ namespace interval_detail {
     }
 
     /// \brief A square: FLINT's, except that the square of the point zero is the point zero, exactly.
-    inline di_t SquareOf(di_t const& x)
+    inline di_t Square(di_t const& x)
     {
         if (IsPointZero(x)) return PointZero();
         return di_fast_sqr(x);
@@ -456,7 +456,7 @@ inline real_iv_dbl operator-(real_iv_dbl const& a) { return real_iv_dbl::FromDi(
 /// \brief The squares of the points of an interval (FLINT's `di_fast_sqr`): never below zero, and tighter than `x * x`.
 /// \param x the interval.
 /// \return an interval containing every square.
-inline real_iv_dbl sqr(real_iv_dbl const& x) { return real_iv_dbl::FromDi(interval_detail::SquareOf(x.di())); }
+inline real_iv_dbl sqr(real_iv_dbl const& x) { return real_iv_dbl::FromDi(interval_detail::Square(x.di())); }
 
 
 /// \brief Sum of two rectangles.
@@ -591,7 +591,7 @@ to zero where FLINT's outward step took it just below.
 */
 inline real_iv_dbl abs(complex_iv_dbl const& z)
 {
-    di_t sum_of_squares = interval_detail::Sum(interval_detail::SquareOf(z.real().di()), interval_detail::SquareOf(z.imag().di()));
+    di_t sum_of_squares = interval_detail::Sum(interval_detail::Square(z.real().di()), interval_detail::Square(z.imag().di()));
     if (sum_of_squares.a < 0.0)
         sum_of_squares.a = 0.0;
     return sqrt(real_iv_dbl::FromDi(sum_of_squares));

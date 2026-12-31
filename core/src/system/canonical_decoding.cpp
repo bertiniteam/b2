@@ -58,7 +58,7 @@ namespace {
         throw InternalError("unencodable MonomialOrder");
     }
 
-    VariableGroupType GroupTypeOf(std::string const& tag, DecodingCursor const& cur)
+    VariableGroupType GroupType(std::string const& tag, DecodingCursor const& cur)
     {
         if (tag == "A") return VariableGroupType::Affine;
         if (tag == "H") return VariableGroupType::Homogeneous;
@@ -252,7 +252,7 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
     // 2. variable structure
     cur.Expect("timeorder");
     while (cur.TryConsume(' '))
-        time_order_of_variable_groups_.push_back(GroupTypeOf(cur.ReadWord(), cur));
+        time_order_of_variable_groups_.push_back(GroupType(cur.ReadWord(), cur));
     cur.Expect('\n');
 
     cur.Expect("affine ");

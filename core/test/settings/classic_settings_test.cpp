@@ -203,7 +203,7 @@ BOOST_AUTO_TEST_CASE(every_config_reads_back_what_it_writes)
     zero_dim.endgame = algorithm::Endgame::Cauchy;
     CheckRoundTrip(zero_dim);
 
-    algorithm::MidPathConfig midpath;
+    algorithm::MidpathConfig midpath;
     midpath.same_point_tolerance = 1e-4;
     CheckRoundTrip(midpath);
 

@@ -77,7 +77,7 @@ struct TolerancesConfig
 
 
 /// \brief Configuration for the midpath (path-crossing) check.
-struct MidPathConfig
+struct MidpathConfig
 {
     using T = NumErrorT;  ///< The numeric (error) type.
 

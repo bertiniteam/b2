@@ -227,7 +227,7 @@ BOOST_AUTO_TEST_CASE(encoding_version_is_bumped_when_the_encoding_changes)
     { endgame::CauchyConfig c; all << CanonicalEncoding(c) << '\n'; }
     { endgame::TrackBackConfig c; all << CanonicalEncoding(c) << '\n'; }
     { algorithm::TolerancesConfig c; all << CanonicalEncoding(c) << '\n'; }
-    { algorithm::MidPathConfig c; all << CanonicalEncoding(c) << '\n'; }
+    { algorithm::MidpathConfig c; all << CanonicalEncoding(c) << '\n'; }
     { algorithm::AutoRetrackConfig c; all << CanonicalEncoding(c) << '\n'; }
     {
         algorithm::SharpeningConfig c;

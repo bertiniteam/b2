@@ -1008,7 +1008,7 @@ BOOST_AUTO_TEST_CASE(the_interval_randomization_matrix_is_the_stored_one_not_a_r
 
 // The message of the std::runtime_error that evaluating `sys` over a box throws, or "" if none.
 template <typename Evaluate>
-std::string RefusalOf(Evaluate&& evaluate)
+std::string Refusal(Evaluate&& evaluate)
 {
     try { evaluate(); }
     catch (std::runtime_error const& e) { return e.what(); }
@@ -1025,7 +1025,7 @@ namespace patch_and_blocks {
 const DyadicBox h_box{0.75, 0.78125, -0.5, -0.46875};
 
 // The points of a DyadicBox on a (steps+1)^2 grid, corners included.
-std::vector<Qi> GridOf(DyadicBox const& box, int steps)
+std::vector<Qi> Grid(DyadicBox const& box, int steps)
 {
     std::vector<Qi> points;
     for (int a = 0; a <= steps; ++a)
@@ -1098,9 +1098,9 @@ BOOST_AUTO_TEST_CASE(a_patched_system_encloses_its_patch_and_leaves_the_other_ro
     BOOST_CHECK(is_finite(F(2)));
     BOOST_CHECK(NarrowerThan(F(2), 1.0));
     size_t misses = 0;
-    for (auto const& h : GridOf(h_box, 2))
-        for (auto const& x : GridOf(x_box, 2))
-            for (auto const& y : GridOf(y_box, 2))
+    for (auto const& h : Grid(h_box, 2))
+        for (auto const& x : Grid(x_box, 2))
+            for (auto const& y : Grid(y_box, 2))
                 if (!Encloses(F(2), c[0] * h + c[1] * x + c[2] * y - Q(1)))
                     ++misses;
     BOOST_CHECK_EQUAL(misses, 0u);
@@ -1458,7 +1458,7 @@ BOOST_AUTO_TEST_CASE(a_blend_block_encloses_values_jacobian_and_time_derivative)
     BOOST_CHECK(is_finite(value(0)));
     BOOST_CHECK(NarrowerThan(value(0), 4.0));
     size_t misses = 0;
-    for (auto const& time : patch_and_blocks::GridOf(t_box, 2))
+    for (auto const& time : patch_and_blocks::Grid(t_box, 2))
         ForEachPointPair(2, [&](Qi const& px, Qi const& py)
         {
             const Qi one_minus_t = Q(1) - time;
@@ -1537,7 +1537,7 @@ bool EnclosesPolynomialValuesOver(Vec<complex_iv_mp> const& F, DyadicBox const& 
 }
 
 template <typename Callable>
-std::string MessageOf(Callable&& call)
+std::string Message(Callable&& call)
 {
     try { call(); }
     catch (std::exception const& e) { return e.what(); }
@@ -1620,18 +1620,18 @@ BOOST_AUTO_TEST_CASE(evaluating_with_no_point_staged_throws_for_every_number_typ
     // the end of an empty vector
     const System sys = PolynomialSystem();
 
-    BOOST_CHECK(MessageOf([&]{ sys.Eval<complex_iv_mp>(); }).find("no point has been set") != std::string::npos);
-    BOOST_CHECK(MessageOf([&]{ sys.Jacobian<complex_iv_mp>(); }).find("no point has been set") != std::string::npos);
-    BOOST_CHECK(MessageOf([&]{ sys.Eval<complex_mp>(); }).find("no point has been set") != std::string::npos);
-    BOOST_CHECK(MessageOf([&]{ sys.Eval<complex_dbl>(); }).find("no point has been set") != std::string::npos);
-    BOOST_CHECK(MessageOf([&]{ sys.Jacobian<complex_dbl>(); }).find("no point has been set") != std::string::npos);
+    BOOST_CHECK(Message([&]{ sys.Eval<complex_iv_mp>(); }).find("no point has been set") != std::string::npos);
+    BOOST_CHECK(Message([&]{ sys.Jacobian<complex_iv_mp>(); }).find("no point has been set") != std::string::npos);
+    BOOST_CHECK(Message([&]{ sys.Eval<complex_mp>(); }).find("no point has been set") != std::string::npos);
+    BOOST_CHECK(Message([&]{ sys.Eval<complex_dbl>(); }).find("no point has been set") != std::string::npos);
+    BOOST_CHECK(Message([&]{ sys.Jacobian<complex_dbl>(); }).find("no point has been set") != std::string::npos);
 
     // a point staged in one type is not a point staged in another
     Vec<complex_mp> point(2);
     point << complex_mp(real_mp(1.25), real_mp(0.375)), complex_mp(real_mp(-0.875), real_mp(2.25));
     sys.SetVariables(point);
     BOOST_CHECK_NO_THROW(sys.Eval<complex_mp>());
-    BOOST_CHECK(MessageOf([&]{ sys.Eval<complex_iv_mp>(); }).find("no point has been set") != std::string::npos);
+    BOOST_CHECK(Message([&]{ sys.Eval<complex_iv_mp>(); }).find("no point has been set") != std::string::npos);
 
     sys.SetVariables(TheBox());
     Mat<complex_iv_mp> J;

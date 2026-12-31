@@ -61,7 +61,7 @@ def test_every_config_class_is_found():
     expected = {
         'AMPConfig', 'FixedPrecisionConfig', 'NewtonConfig', 'SteppingConfig', 'TrackerConfig',
         'CauchyConfig', 'EndgameConfig', 'PowerSeriesConfig', 'SecurityConfig',
-        'AutoRetrackConfig', 'MidPathConfig', 'PostProcessingConfig', 'RecordsConfig',
+        'AutoRetrackConfig', 'MidpathConfig', 'PostProcessingConfig', 'RecordsConfig',
         'RegenerationConfig', 'SharpeningConfig', 'TolerancesConfig', 'ZeroDimConfig',
     }
     assert expected <= found, f'missing from the reference: {sorted(expected - found)}'

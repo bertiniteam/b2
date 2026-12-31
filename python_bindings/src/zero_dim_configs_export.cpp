@@ -38,8 +38,8 @@ namespace bertini{
                 "Tracking (Newton) tolerance used during the endgame.")
             ;
 
-            class_<MidPathConfig>("MidPathConfig", init<>())
-            .def_readwrite("same_point_tolerance", &MidPathConfig::same_point_tolerance,
+            class_<MidpathConfig>("MidpathConfig", init<>())
+            .def_readwrite("same_point_tolerance", &MidpathConfig::same_point_tolerance,
                 "Tolerance used by the midpath check to detect two paths that have crossed "
                 "(become the same point) partway through tracking, which signals a need to retrack.")
             ;
@@ -224,7 +224,7 @@ namespace bertini{
             // a path's metadata, one class for each stage, and the path's that holds them
             ExposeTrackMetaData<complex_mp>("TrackMetaDataMultiPrec");
             ExposeTrackMetaData<complex_dbl>("TrackMetaDataDoublePrec");
-            ExposeMidPathMetaData("MidPathMetaData");
+            ExposeMidpathMetaData("MidpathMetaData");
             ExposeEndgameMetaData<complex_mp>("EndgameMetaDataMultiPrec");
             ExposeEndgameMetaData<complex_dbl>("EndgameMetaDataDoublePrec");
             ExposeSolutionMetaData("SolutionMetaData");

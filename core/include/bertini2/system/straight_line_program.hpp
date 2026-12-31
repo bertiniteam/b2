@@ -1368,7 +1368,7 @@ namespace bertini {
             /**
              \brief Bake an exact constant into the program at the next available slot, and register
              the node pointer so repeated references (CSE) share that slot.  The number is read from
-             the concrete number node by the Visit methods (see ExactNumberOf in the cpp), reading the
+             the concrete number node by the Visit methods (see ToExactNumber in the cpp), reading the
              node's true value directly --- no function-tree evaluation (ADR-0027).
              */
             void RegisterConstant(Nd const& nd, ExactNumber number);

@@ -295,7 +295,7 @@ std::string CanonicalEncoding(algorithm::TolerancesConfig const& c)
     return out.str();
 }
 
-std::string CanonicalEncoding(algorithm::MidPathConfig const& c)
+std::string CanonicalEncoding(algorithm::MidpathConfig const& c)
 {
     std::ostringstream out;
     out << "(cfg MidPath same_point_tolerance=" << ExactDouble(c.same_point_tolerance) << ")";

@@ -163,7 +163,7 @@ namespace bertini{
         /// \cond
         namespace detail_writer {
             template<typename HolderT, typename... ConfigTs>
-            void WriteConfigsOf(ClassicSettingsWriter& w, HolderT const& holder, bertini::detail::TypeList<ConfigTs...>)
+            void WriteConfigs(ClassicSettingsWriter& w, HolderT const& holder, bertini::detail::TypeList<ConfigTs...>)
             {
                 // the fixed precision is written by the solver, which knows what it means for its kind
                 auto write = [&](auto const& config){
@@ -204,7 +204,7 @@ namespace bertini{
                                 : tracking::PrecisionType::FixedMultiple);
 
             w.Comment("the solve's");
-            detail_writer::WriteConfigsOf(w, solver, typename SolverT::Config::UsedConfigs{});
+            detail_writer::WriteConfigs(w, solver, typename SolverT::Config::UsedConfigs{});
             // A fixed-multiple solve's precision is the one in effect, which the solver always holds.
             // A double-precision solve has no precision to choose.
             if constexpr (!TrackerTraitsT::IsAdaptivePrec

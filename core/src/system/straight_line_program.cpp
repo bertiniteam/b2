@@ -1094,11 +1094,11 @@ namespace bertini{
     // The exact number a number node holds, read from the node --- no node evaluation (ADR-0027).
     // One overload per concrete constant kind.
     namespace {
-        ExactNumber ExactNumberOf(node::Integer const& n){ return ExactNumber(n.GetValue()); }
-        ExactNumber ExactNumberOf(node::Rational const& n){ return ExactNumber(n.GetValueReal(), n.GetValueImag()); }
-        ExactNumber ExactNumberOf(node::Complex const& n){ return ExactNumber(n.GetValue()); }
-        ExactNumber ExactNumberOf(node::special_number::Pi const&){ return ExactNumber::Pi(); }
-        ExactNumber ExactNumberOf(node::special_number::E const&){ return ExactNumber::E(); }
+        ExactNumber ToExactNumber(node::Integer const& n){ return ExactNumber(n.GetValue()); }
+        ExactNumber ToExactNumber(node::Rational const& n){ return ExactNumber(n.GetValueReal(), n.GetValueImag()); }
+        ExactNumber ToExactNumber(node::Complex const& n){ return ExactNumber(n.GetValue()); }
+        ExactNumber ToExactNumber(node::special_number::Pi const&){ return ExactNumber::Pi(); }
+        ExactNumber ToExactNumber(node::special_number::E const&){ return ExactNumber::E(); }
     }
 
 
@@ -1172,23 +1172,23 @@ namespace bertini{
 
 
     void SLPCompiler::Visit(node::Integer const& n){
-        this->RegisterConstant(n.shared_from_this(), ExactNumberOf(n));
+        this->RegisterConstant(n.shared_from_this(), ToExactNumber(n));
     }
 
     void SLPCompiler::Visit(node::Complex const& n){
-        this->RegisterConstant(n.shared_from_this(), ExactNumberOf(n));
+        this->RegisterConstant(n.shared_from_this(), ToExactNumber(n));
     }
 
     void SLPCompiler::Visit(node::Rational const& n){
-        this->RegisterConstant(n.shared_from_this(), ExactNumberOf(n));
+        this->RegisterConstant(n.shared_from_this(), ToExactNumber(n));
     }
 
     void SLPCompiler::Visit(node::special_number::Pi const& n){
-        this->RegisterConstant(n.shared_from_this(), ExactNumberOf(n));
+        this->RegisterConstant(n.shared_from_this(), ToExactNumber(n));
     }
 
     void SLPCompiler::Visit(node::special_number::E const& n){
-        this->RegisterConstant(n.shared_from_this(), ExactNumberOf(n));
+        this->RegisterConstant(n.shared_from_this(), ToExactNumber(n));
     }
 
 
@@ -1298,7 +1298,7 @@ namespace bertini{
 
             // this code sucks.  really, there should be a bank of integers that we pull from, instead of many copies of the same integer.
             auto one = Integer::Make(1);
-            this->RegisterConstant(one, ExactNumberOf(*one));
+            this->RegisterConstant(one, ToExactNumber(*one));
             auto location_one  = locations_encountered_nodes_[one];
 
             prev_result_loc = EmitBinary(Divide, location_one, operand_locations[0]);
@@ -1339,7 +1339,7 @@ namespace bertini{
         };
         auto one_loc = [&]() -> size_t {
             auto one = Integer::Make(1);
-            this->RegisterConstant(one, ExactNumberOf(*one));
+            this->RegisterConstant(one, ToExactNumber(*one));
             return locations_encountered_nodes_[one];
         };
 

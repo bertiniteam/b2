@@ -1610,7 +1610,8 @@ def load_system(digest, directory=None):
 
 
 # config names in the records -> config class names here, where adding "Config" is not enough
-_CONFIG_CLASSES = {'AdaptiveMultiplePrecision': 'AMPConfig'}
+_CONFIG_CLASSES = {'AdaptiveMultiplePrecision': 'AMPConfig',
+                   'MidPath': 'MidpathConfig'}
 
 # fields the records keep under an older spelling, because the spelling is part of a digest
 _CONFIG_FIELDS = {'epsilon': 'linear_solve_error_bound',

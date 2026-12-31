@@ -104,10 +104,10 @@ void ExportRecords()
             "Attach metadata to a recorded point: appends an annotation record for "
             "({run, index}) with the given key and JSON-encoded value.  Newest wins "
             "per (point, key); readers merge annotations beside the point they describe.")
-        .def("results_of",
+        .def("results",
             +[](records::OutputDirectory const& self, std::string const& run_id) {
                 boost::python::list out;
-                for (auto const& rec : self.ResultsOf(run_id))
+                for (auto const& rec : self.Results(run_id))
                     out.append(boost::json::serialize(rec));
                 return out;
             },

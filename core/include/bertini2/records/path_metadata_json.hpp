@@ -251,7 +251,7 @@ algorithm::TrackMetaData<ComplexT> DecodeTrackMetaData(boost::json::object const
 \param m The metadata.
 \return The object.
 */
-inline boost::json::object EncodeMidPathMetaData(algorithm::MidPathMetaData const& m)
+inline boost::json::object EncodeMidpathMetaData(algorithm::MidpathMetaData const& m)
 {
     boost::json::object out;
     out["crossing_detected"] = m.crossing_detected;
@@ -261,15 +261,15 @@ inline boost::json::object EncodeMidPathMetaData(algorithm::MidPathMetaData cons
 }
 
 /**
-\brief The midpath metadata an EncodeMidPathMetaData object describes.
+\brief The midpath metadata an EncodeMidpathMetaData object describes.
 \param encoded The object.
 \return The metadata.
 \throws ParseError if a field is missing.
 */
-inline algorithm::MidPathMetaData DecodeMidPathMetaData(boost::json::object const& encoded)
+inline algorithm::MidpathMetaData DecodeMidpathMetaData(boost::json::object const& encoded)
 {
     MetaDataFields const fields(encoded, "midpath");
-    algorithm::MidPathMetaData m;
+    algorithm::MidpathMetaData m;
     m.crossing_detected = fields.Flag("crossing_detected");
     m.num_times_tracked_again = static_cast<unsigned>(fields.Number("num_times_tracked_again"));
     m.crossing_unresolved = fields.Flag("crossing_unresolved");
@@ -403,7 +403,7 @@ boost::json::object EncodeZeroDimMetaData(algorithm::ZeroDimMetaData<ComplexT> c
     out["time_seconds"] = ExactDoubleText(m.time_seconds);
     out["error_message"] = m.error_message;
     out["pre_endgame"] = EncodeTrackMetaData(m.pre_endgame);
-    out["midpath"] = EncodeMidPathMetaData(m.midpath);
+    out["midpath"] = EncodeMidpathMetaData(m.midpath);
     out["endgame"] = EncodeEndgameMetaData(m.endgame);
     out["solution"] = EncodeSolutionMetaData(m.solution);
     return out;
@@ -436,7 +436,7 @@ algorithm::ZeroDimMetaData<ComplexT> DecodeZeroDimMetaData(boost::json::object c
         m.time_seconds = fields.Real("time_seconds");
         m.error_message = fields.Text("error_message");
         m.pre_endgame = DecodeTrackMetaData<ComplexT>(fields.Object("pre_endgame"));
-        m.midpath = DecodeMidPathMetaData(fields.Object("midpath"));
+        m.midpath = DecodeMidpathMetaData(fields.Object("midpath"));
         m.endgame = DecodeEndgameMetaData<ComplexT>(fields.Object("endgame"));
         m.solution = DecodeSolutionMetaData(fields.Object("solution"));
     }
@@ -484,7 +484,7 @@ algorithm::ZeroDimMetaData<ComplexT> ZeroDimMetaDataFromJson(std::string const& 
 
 /**
 \brief One stage of a path's metadata from JSON text: the object the stage has in the text of the
-whole path's metadata, as the stage's own encoder (EncodeTrackMetaData, EncodeMidPathMetaData,
+whole path's metadata, as the stage's own encoder (EncodeTrackMetaData, EncodeMidpathMetaData,
 EncodeEndgameMetaData, EncodeSolutionMetaData) writes it.
 
 A stage's text carries no format or numeric type of its own: it is read back by the reader of the
@@ -493,7 +493,7 @@ same stage and numeric type that wrote it, as when a stage held alone is copied 
 \param text The text.
 \param stage The stage's name in the whole path's metadata (`pre_endgame`, `midpath`, `endgame`,
 `solution`), for the message of an error.
-\param decode The stage's decoder: DecodeTrackMetaData<ComplexT>, DecodeMidPathMetaData,
+\param decode The stage's decoder: DecodeTrackMetaData<ComplexT>, DecodeMidpathMetaData,
 DecodeEndgameMetaData<ComplexT> or DecodeSolutionMetaData.
 \return The stage's metadata.
 \throws ParseError if the text is not a JSON object, or the object lacks a field or holds one of the

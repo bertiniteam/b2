@@ -240,7 +240,7 @@ public:
     \param run_id The run to read.
     \return The records, oldest first; entry 0 is normally the results_header.
     */
-    std::vector<boost::json::object> ResultsOf(std::string const& run_id) const;
+    std::vector<boost::json::object> Results(std::string const& run_id) const;
 
     // ---- derived views (rebuildable at will) ----
 

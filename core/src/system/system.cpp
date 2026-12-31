@@ -379,13 +379,13 @@ namespace bertini
     void System::RequireEveryVariableHasARole() const
     {
         for (auto const& v : node::GatherVariables(PolyFunctions()))
-            if (RoleOf(v).empty())
+            if (Role(v).empty())
                 throw InvalidOperation("the variable '" + v->name() + "' appears in a function of this system "
                     "and has no role in it.  Put it in a variable group (AddVariableGroup), make it a parameter "
                     "(AddParameter), or make it the path variable (AddPathVariable)");
     }
 
-    std::string System::RoleOf(Var const& v) const
+    std::string System::Role(Var const& v) const
     {
         auto in = [&v](VariableGroup const& g) {
             for (auto const& u : g)
@@ -803,7 +803,7 @@ namespace bertini
 
     namespace {
         /// The name a block has; empty for the polynomial block, which has none.
-        std::string NameOf(Block const& block)
+        std::string Name(Block const& block)
         {
             return std::visit([](auto const& b) -> std::string {
                 using B = std::decay_t<decltype(b)>;
@@ -945,7 +945,7 @@ namespace bertini
             auto const& p = parameters[ii];
             if (!p)
                 throw InvalidArgument("AddParameters: a parameter is null");
-            RefuseASecondRole(RoleOf(p), p, "AddParameters");
+            RefuseASecondRole(Role(p), p, "AddParameters");
             RefuseAVariableNamedAsABlock(p, "AddParameters");
             for (size_t jj = 0; jj < ii; ++jj)
                 if (parameters[jj] == p)
@@ -1066,7 +1066,7 @@ namespace bertini
         if (name.empty())
             return false;
         for (auto const& block : blocks_)
-            if (NameOf(block) == name)
+            if (Name(block) == name)
                 return true;
         return false;
     }
@@ -1110,7 +1110,7 @@ namespace bertini
     void System::AddBlock(Block b)
     {
         ThrowIfSealed("AddBlock");
-        RefuseABlockNameInUse(NameOf(b), "AddBlock");
+        RefuseABlockNameInUse(Name(b), "AddBlock");
         blocks_.push_back(std::move(b));
     }
 
@@ -1308,16 +1308,16 @@ namespace bertini
     }
 
 
-    void System::AdoptParametersOf(System const& other, std::string const& operation)
+    void System::AdoptParametersFrom(System const& other, std::string const& operation)
     {
-        ThrowIfSealed("AdoptParametersOf");
+        ThrowIfSealed("AdoptParametersFrom");
         // refuse the whole request before taking any of it
         for (size_t ii = 0; ii < other.parameters_.size(); ++ii)
         {
             auto const& p = other.parameters_[ii];
             auto const index = ParameterIndex(p);
             if (index == parameters_.size())
-                RefuseASecondRole(RoleOf(p), p, operation);
+                RefuseASecondRole(Role(p), p, operation);
             else if (parameter_has_value_[index] && other.parameter_has_value_[ii]
                      && !parameter_values_[index].IsIdenticalTo(other.parameter_values_[ii]))
                 throw InvalidArgument(operation + ": the two systems give the parameter '" + p->name()
@@ -2609,7 +2609,7 @@ namespace bertini
         }
 
         /// A copy of `s` over the variable structure of `from`.
-        System OverTheVariablesOf(System s, System const& from)
+        System OverTheVariables(System s, System const& from)
         {
             AdoptVariableStructure(s, from);
             return s;
@@ -2637,7 +2637,7 @@ namespace bertini
             CopyPatches(rhs);
 
         // the functions about to be added bring the parameters they mention
-        AdoptParametersOf(rhs, "System+=System");
+        AdoptParametersFrom(rhs, "System+=System");
 
         // the condition (this->IsPatched() && !rhs.IsPatched()) is ok.  nothing to do.
         // the condition (!this->IsPatched() && !rhs.IsPatched()) is ok.  nothing to do.
@@ -2737,7 +2737,7 @@ namespace bertini
             sys1.CopyPatches(sys2); // give the unpatched result sys2's patch
 
         // the functions about to be appended bring the parameters they mention
-        sys1.AdoptParametersOf(sys2, "Concatenate");
+        sys1.AdoptParametersFrom(sys2, "Concatenate");
         // the other cases are automatically covered.  sys1 already patched, or neither patched.
 
         // Append sys2's functions to sys1, block by block.  We cannot just iterate
@@ -2810,8 +2810,8 @@ namespace bertini
         // an end that declares no variables is over the other end's
         if (DeclaresNoVariables(target) != DeclaresNoVariables(start))
             return DeclaresNoVariables(target)
-                ? MakeStraightLineHomotopy(OverTheVariablesOf(target, start), start, gamma, path_variable_name)
-                : MakeStraightLineHomotopy(target, OverTheVariablesOf(start, target), gamma, path_variable_name);
+                ? MakeStraightLineHomotopy(OverTheVariables(target, start), start, gamma, path_variable_name)
+                : MakeStraightLineHomotopy(target, OverTheVariables(start, target), gamma, path_variable_name);
 
         // The a start and a target of a homotopy must describe points the same way, or the deformation runs
         // between things that do not correspond -- and nothing downstream notices, because the
@@ -2887,7 +2887,7 @@ namespace bertini
             {
                 auto over = [declared](System const& s)
                 {
-                    return DeclaresNoVariables(s) ? OverTheVariablesOf(s, *declared) : System(s);
+                    return DeclaresNoVariables(s) ? OverTheVariables(s, *declared) : System(s);
                 };
                 return MakeStraightLineHomotopy(over(end_moving), over(start_moving), over(fixed),
                                                 gamma, path_variable_name);

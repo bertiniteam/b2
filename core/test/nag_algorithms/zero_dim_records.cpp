@@ -165,7 +165,7 @@ BOOST_AUTO_TEST_CASE(recording_solve_then_full_recall)
     // the payload store: line 1 self-describes the run (a wandering file says what it
     // is), then one path record per completed path, metadata and endpoint together
     unsigned tracks = 0;
-    auto const payloads = a.Records()->ResultsOf(fresh_result.RunId());
+    auto const payloads = a.Records()->Results(fresh_result.RunId());
     BOOST_REQUIRE(!payloads.empty());
     BOOST_CHECK_EQUAL(std::string(payloads.front().at("kind").as_string()), "results_header");
     BOOST_CHECK_EQUAL(std::string(payloads.front().at("run").as_string()), fresh_result.RunId());
@@ -278,7 +278,7 @@ BOOST_AUTO_TEST_CASE(partial_directory_resumes_computing_only_the_missing)
         for (auto const& rec : full.Records()->Scan())
             if (std::string(rec.at("kind").as_string()) == "run")
                 partial.Append(rec);
-        for (auto const& rec : full.Records()->ResultsOf(run_id))
+        for (auto const& rec : full.Records()->Results(run_id))
         {
             auto const kind = std::string(rec.at("kind").as_string());
             if (kind == "results_header")
@@ -359,7 +359,7 @@ BOOST_AUTO_TEST_CASE(a_path_that_was_not_selected_is_not_recorded_and_is_tracked
     BOOST_CHECK(restricted_result.PathMetadata()[0].pre_endgame.success_code == SuccessCode::NotSelected);
 
     unsigned num_recorded_paths = 0;
-    for (auto const& rec : restricted.Records()->ResultsOf(restricted_result.RunId()))
+    for (auto const& rec : restricted.Records()->Results(restricted_result.RunId()))
         if (std::string(rec.at("kind").as_string()) == "path")
             ++num_recorded_paths;
     BOOST_CHECK_EQUAL(num_recorded_paths, 1u);
@@ -504,7 +504,7 @@ BOOST_AUTO_TEST_CASE(at_infinity_paths_are_success_or_diverged_never_failed)
     auto const fresh_result = zd.Solve();
 
     unsigned paths = 0, successes = 0, diverged = 0, failed = 0;
-    for (auto const& rec : zd.Records()->ResultsOf(fresh_result.RunId()))
+    for (auto const& rec : zd.Records()->Results(fresh_result.RunId()))
     {
         if (std::string(rec.at("kind").as_string()) != "path")
             continue;
@@ -564,7 +564,7 @@ BOOST_AUTO_TEST_CASE(an_abandoned_path_is_recorded_with_where_it_got_to_and_reca
 
     auto const num_vars = static_cast<std::size_t>(a.Homotopy().NumVariables());
     unsigned paths = 0;
-    for (auto const& rec : a.Records()->ResultsOf(fresh_result.RunId()))
+    for (auto const& rec : a.Records()->Results(fresh_result.RunId()))
     {
         if (std::string(rec.at("kind").as_string()) != "path")
             continue;
@@ -642,7 +642,7 @@ BOOST_AUTO_TEST_CASE(recall_policy_decides_whether_an_abandonment_stands_in_for_
     auto a = solve(1e-9, algorithm::RecallPolicy::Completed);
     BOOST_CHECK_EQUAL(a.result.NumPathsRecalled(), 0u);
     BOOST_CHECK_EQUAL(abandoned(a.result), 4u);
-    for (auto const& rec : a.solver->Records()->ResultsOf(a.result.RunId()))
+    for (auto const& rec : a.solver->Records()->Results(a.result.RunId()))
         if (std::string(rec.at("kind").as_string()) == "path")
         {
             BOOST_CHECK_EQUAL(std::string(rec.at("pre_endgame_success_code_name").as_string()), "WallClockLimitReached");
@@ -684,7 +684,7 @@ Every config the solve reads is in the settings text, and the order is the contr
 
 The golden digest fixture and the version registry both watch the ENCODERS -- what one config
 struct turns into.  Neither watches the COMPOSITION: which configs a solver folds into its
-settings text.  That gap is how MidPathConfig stayed out of the ask for so long, letting two
+settings text.  That gap is how MidpathConfig stayed out of the ask for so long, letting two
 solves that disagreed about path-crossing detection recall each other's results.  This closes
 it: add, remove or reorder a config in CanonicalSettingsText and this test names the change.
 
@@ -874,7 +874,7 @@ BOOST_AUTO_TEST_CASE(ambient_records_attach_from_the_environment)
     // the paths live in the payload store: header + 4 path records + the crossing check's verdict.
     // Counted by kind rather than in total, so a new payload kind does not read as a broken solve.
     std::map<std::string, unsigned> by_kind;
-    for (auto const& rec : zd.Records()->ResultsOf(result.RunId()))
+    for (auto const& rec : zd.Records()->Results(result.RunId()))
         ++by_kind[std::string(rec.at("kind").as_string())];
     BOOST_CHECK_EQUAL(by_kind["results_header"], 1u);
     BOOST_CHECK_EQUAL(by_kind["path"], 4u);
@@ -1021,7 +1021,7 @@ BOOST_AUTO_TEST_CASE(a_run_killed_before_its_header_gets_one_on_rerun)
 }
 
 // finds the run header in a directory's records
-boost::json::object RunHeaderOf(records::OutputDirectory const& out)
+boost::json::object RunHeader(records::OutputDirectory const& out)
 {
     for (auto const& rec : out.Scan())
         if (std::string(rec.at("kind").as_string()) == "run")
@@ -1058,7 +1058,7 @@ BOOST_AUTO_TEST_CASE(randomized_system_records_and_recalls)
 
     // the archived definition: id == content digest, encoding hashes to it, and the
     // parts view SAYS the system is randomized
-    auto const header = RunHeaderOf(*a.Records());
+    auto const header = RunHeader(*a.Records());
     BOOST_REQUIRE(header.contains("target_digest"));
     auto const target_id = std::string(header.at("target_digest").as_string());
     auto const stored = boost::json::parse(a.Records()->GetDefinition(target_id)).as_object();
@@ -1124,7 +1124,7 @@ BOOST_AUTO_TEST_CASE(sliced_system_records_and_recalls)
     auto const fresh_result = a.Solve();
     BOOST_CHECK_EQUAL(fresh_result.NumPathsRecalled(), 0u);
 
-    auto const header = RunHeaderOf(*a.Records());
+    auto const header = RunHeader(*a.Records());
     BOOST_REQUIRE(header.contains("target_digest"));
     auto const target_id = std::string(header.at("target_digest").as_string());
     auto const stored = boost::json::parse(a.Records()->GetDefinition(target_id)).as_object();

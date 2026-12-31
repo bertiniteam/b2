@@ -94,12 +94,12 @@ A path's ``index`` is the index of the start point it began at.  What is known a
     assert path.solution.multiplicity == 2
     assert path.solution.index == 1
 
-A path, stage by stage
-======================
+The stages of a path
+====================
 
-A solve does four things to a path, in order: it tracks the path to the endgame boundary, compares the tracks there, runs the endgame, and finds the solutions among the endpoints.  ``path.metadata`` holds what each stage found, under ``pre_endgame``, ``midpath``, ``endgame`` and ``solution``, and the path's totals beside them.
+A solve does four things to a path.  It tracks the path to the endgame boundary.  It compares the tracks there.  It runs the endgame.  It finds the solutions among the endpoints.  ``path.metadata`` holds what each stage found under ``pre_endgame``, ``midpath``, ``endgame`` and ``solution``.  The path's totals are beside them.
 
-The two tracking stages are also ``path.tracks.pre_endgame`` and ``path.tracks.endgame``.  Each has an ``endpoint`` in your coordinates, an ``endpoint_in_internal_coordinates``, and its ``metadata``.  The endgame track's endpoint is the path's.
+The two tracking stages are also ``path.tracks.pre_endgame`` and ``path.tracks.endgame``.  Each has an ``endpoint`` in your coordinates, an ``endpoint_in_internal_coordinates`` and its ``metadata``.  The endgame track's endpoint is the path's.
 
 .. testcode::
 
@@ -116,12 +116,12 @@ The two tracking stages are also ``path.tracks.pre_endgame`` and ``path.tracks.e
     Success Success
     cycle number 2
 
-A solution's facts are read from the solution, as in ``solution.multiplicity``, ``solution.is_real`` and ``solution.is_singular``, because a path is not a solution.
+A path is not a solution.  Read a solution's facts from the solution: ``solution.multiplicity``, ``solution.is_real`` and ``solution.is_singular``.
 
-The solutions again, under other thresholds
-===========================================
+Finding the solutions under other thresholds
+============================================
 
-Which endpoints are the same solution, and which are finite, real or singular, are verdicts against thresholds (the ``post_processing`` settings).  ``result.post_processing`` says the ones a result's solutions were found with.  ``bertini.postprocess_endgame`` finds the solutions again under other thresholds without tracking anything again, and returns a new result; the one given is unchanged.  A dict of fields changes the result's own thresholds and keeps the rest.
+A solve compares the endpoints against the thresholds in its ``post_processing`` settings.  That comparison decides which endpoints are the same solution and which are finite, real or singular.  ``result.post_processing`` gives the thresholds a result's solutions were found with.  ``bertini.postprocess_endgame`` finds the solutions again under other thresholds.  It tracks nothing again and it returns a new result.  The result you gave it is unchanged.  A dict of fields changes those thresholds and keeps the others.
 
 .. testcode::
 

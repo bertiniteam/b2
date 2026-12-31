@@ -124,7 +124,7 @@ struct AlgoTraits <HomotopySolver<TrackerType, SystemType>>
                                 ZeroDimConfig,
                                 AutoRetrackConfig,
                                 RecordsConfig,
-                                MidPathConfig,
+                                MidpathConfig,
                                 tracking::SteppingConfig,
                                 tracking::NewtonConfig,
                                 tracking::TrackerConfig,
@@ -524,7 +524,7 @@ struct AnyZeroDimResult : public AnyResult
 \param system The system.
 \return The values; empty for a system with no parameters.
 */
-inline ParameterValues ValuesOfTheParametersOf(System const& system)
+inline ParameterValues ValuesOfTheParameters(System const& system)
 {
     ParameterValues values;
     for (auto const& symbol : system.Parameters())
@@ -987,7 +987,7 @@ public:
     ended on, read off it.  Empty for a system with no parameters.
     \return A value for each parameter symbol and each slice that has one.
     */
-    ParameterValues Parameters() const { return ValuesOfTheParametersOf(target_system_); }
+    ParameterValues Parameters() const { return ValuesOfTheParameters(target_system_); }
 
     /**
     \brief Whether this result can say what its homotopy started from: its start system, the
@@ -1183,7 +1183,7 @@ public:
         if (!EndsAtFiniteSolution(path_index))
             return std::nullopt;
 
-        auto const representative = ClusterRepresentativeOf(path_index);
+        auto const representative = ClusterRepresentative(path_index);
         if (!representative || !EndsAtFiniteSolution(*representative))
             return std::nullopt;
 
@@ -1229,7 +1229,7 @@ public:
 
             std::vector<std::size_t> paths{ii};
             for (std::size_t jj = 0; jj < path_metadata_.size(); ++jj)
-                if (jj != ii && EndsAtFiniteSolution(jj) && ClusterRepresentativeOf(jj) == std::optional<std::size_t>(ii))
+                if (jj != ii && EndsAtFiniteSolution(jj) && ClusterRepresentative(jj) == std::optional<std::size_t>(ii))
                     paths.push_back(jj);
             return paths;
         }
@@ -1268,7 +1268,7 @@ private:
     }
 
     /// \brief The representative of the cluster the path belongs to; empty if the clusters were not formed.
-    std::optional<std::size_t> ClusterRepresentativeOf(std::size_t path_index) const
+    std::optional<std::size_t> ClusterRepresentative(std::size_t path_index) const
     {
         if (path_metadata_[path_index].solution.is_solution_representative)
             return path_index;
@@ -1463,7 +1463,7 @@ coordinates, each solution's index, the result's run id, and the values of the p
 \return The start set.
 */
 template<typename ComplexT>
-StartSet<ComplexT> StartSetOf(ZeroDimResult<ComplexT> const& result)
+StartSet<ComplexT> MakeStartSet(ZeroDimResult<ComplexT> const& result)
 {
     StartSet<ComplexT> start;
     auto const solutions = result.FiniteSolutions(/*user_coords=*/true, /*merge_multiplicities=*/true);
@@ -1863,7 +1863,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                                           "drawn, not as Gamma::Random()");
                 gamma_of_the_homotopy_ = gamma;
                 start_told_.is_known = true;
-                start_told_.parameters = ValuesOfTheParametersOf(start);
+                start_told_.parameters = ValuesOfTheParameters(start);
                 start_told_.system_digest = start.ContentDigest().Hex();
             }
 
@@ -2131,7 +2131,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                             findings.NoteCrossings(crossed);
                             result_.midpath_report_.passed = passed;
                             for (auto const& v : crossed)
-                                result_.midpath_report_.crossed_path_indices.push_back(v.index());
+                                result_.midpath_report_.crossed_path_indices.push_back(v.Index());
                             result_.midpath_report_.num_crossings_detected =
                                 static_cast<unsigned>(result_.midpath_report_.crossed_path_indices.size());
                         }
@@ -2153,9 +2153,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                         std::queue<Task> redo;
                         for (auto const& v : crossed)
-                            if (v.rerun())
+                            if (v.IsToBeTrackedAgain())
                             {
-                                auto idx = static_cast<SolnIndT>(v.index());
+                                auto idx = static_cast<SolnIndT>(v.Index());
                                 redo.push(Task{ idx, start_points[idx] });
                                 findings.NoteTrackedAgain(idx);
                             }
@@ -2193,7 +2193,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     result_.midpath_report_.passed = passed;
                     if (paths_to_track_.empty())
                     {
-                        GiveEachPathItsMidPathMetaData(findings, crossed, passed);
+                        GiveEachPathItsMidpathMetaData(findings, crossed, passed);
                         RecordMidpathOutcome();
                     }
                     if (!passed)
@@ -2364,9 +2364,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             /// the setting out of reach of the solver's settings surface -- the one computational
             /// setting a caller could not name (b2#364).
             /// \param mp The midpath configuration to apply.
-            void SetMidpath(MidPathConfig const& mp)
+            void SetMidpath(MidpathConfig const& mp)
             {
-                this->template Set<MidPathConfig>(mp);
+                this->template Set<MidpathConfig>(mp);
             }
 
             /**
@@ -2613,7 +2613,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             template<typename C>
             ZeroDimResult<BaseComplexT> Solve(ZeroDimResult<C> const& start, ParameterValues const& target)
             {
-                return Solve(StartSetOf(start), target);
+                return Solve(MakeStartSet(start), target);
             }
 
             /**
@@ -3008,13 +3008,13 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     start_point_precision_ = this->template Get<ZeroDimConf>().initial_precision;
 
                 // what the solve is asked, settled now: its id is the result's, recorded or not
-                result_.run_id_ = RunIdOf(RecordsAsk());
+                result_.run_id_ = RunId(RecordsAsk());
             }
 
             /// \brief The id of an ask: the first 16 hex digits of the SHA-256 of its JSON text.
             /// \param ask The ask.
             /// \return The id.
-            static std::string RunIdOf(boost::json::object const& ask)
+            static std::string RunId(boost::json::object const& ask)
             {
                 return detail::Sha256(boost::json::serialize(ask)).Hex().substr(0, 16);
             }
@@ -3759,7 +3759,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             path, re-run it via `redo_one` (a full-path redo) with escalated settings.
 
             The serial flow's; the distributed manager runs the same rounds in its own loop.
-            Populates result_.midpath_report_ and each path's MidPathMetaData.
+            Populates result_.midpath_report_ and each path's MidpathMetaData.
             Bounded by max_num_crossed_path_resolve_attempts (0 = detect-and-report only), so it always
             terminates.  Unresolved crossings stay tracked but observable (report.passed == false +
             warning).
@@ -3775,7 +3775,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 result_.midpath_report_ = MidpathCheckReport{};
                 result_.midpath_report_.passed = passed;
                 for (auto const& v : crossed)
-                    result_.midpath_report_.crossed_path_indices.push_back(v.index());
+                    result_.midpath_report_.crossed_path_indices.push_back(v.Index());
                 result_.midpath_report_.num_crossings_detected =
                     static_cast<unsigned>(result_.midpath_report_.crossed_path_indices.size());
 
@@ -3785,10 +3785,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 {
                     EscalateRetrackSettings();
                     for (auto const& v : crossed)
-                        if (v.rerun())
+                        if (v.IsToBeTrackedAgain())
                         {
-                            redo_one(static_cast<SolnIndT>(v.index()));
-                            findings.NoteTrackedAgain(static_cast<SolnIndT>(v.index()));
+                            redo_one(static_cast<SolnIndT>(v.Index()));
+                            findings.NoteTrackedAgain(static_cast<SolnIndT>(v.Index()));
                         }
                     crossed = CheckForPathCrossings();
                     findings.NoteCrossings(crossed);
@@ -3798,7 +3798,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 result_.midpath_report_.num_resolve_attempts = num_resolve_attempts;
                 result_.midpath_report_.passed = passed;
-                GiveEachPathItsMidPathMetaData(findings, crossed, passed);
+                GiveEachPathItsMidpathMetaData(findings, crossed, passed);
                 RecordMidpathOutcome();
 
                 if (!passed)
@@ -3815,18 +3815,18 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             std::vector<CrossedPath> CheckForPathCrossings() const
             {
                 return PostProcessMidpath(result_.points_at_endgame_boundary_, result_.path_metadata_,
-                                          StartSystem(), this->template Get<MidPathConfig>());
+                                          StartSystem(), this->template Get<MidpathConfig>());
             }
 
             /**
             \brief What the midpath checks of one solve found about each path.
 
             Kept apart from the paths' metadata while the resolve rounds go on, because tracking a
-            path again starts its metadata afresh; GiveEachPathItsMidPathMetaData puts it there at the end.
+            path again starts its metadata afresh; GiveEachPathItsMidpathMetaData puts it there at the end.
             */
             struct MidpathFindings
             {
-                std::vector<MidPathMetaData> each_path;   ///< What was found about each path, in path order.
+                std::vector<MidpathMetaData> each_path;   ///< What was found about each path, in path order.
 
                 /// \brief Nothing found yet about any of \p num_paths paths.
                 explicit MidpathFindings(std::size_t num_paths) : each_path(num_paths) {}
@@ -3835,7 +3835,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 void NoteCrossings(std::vector<CrossedPath> const& crossed)
                 {
                     for (auto const& v : crossed)
-                        each_path[static_cast<std::size_t>(v.index())].crossing_detected = true;
+                        each_path[static_cast<std::size_t>(v.Index())].crossing_detected = true;
                 }
 
                 /// \brief Note that a path is being tracked again.
@@ -3846,7 +3846,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             };
 
             /**
-            \brief Give each path its MidPathMetaData: what the checks found, and this solve's verdict.
+            \brief Give each path its MidpathMetaData: what the checks found, and this solve's verdict.
 
             Called once the resolve rounds are over, in both the serial flow and the distributed
             manager, so the per-path verdict matches the report and the warning: an endpoint the
@@ -3862,7 +3862,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \param last_crossed The paths the last check found at the same point as another.
             \param passed Whether the last check found no crossings.
             */
-            void GiveEachPathItsMidPathMetaData(MidpathFindings const& findings, std::vector<CrossedPath> const& last_crossed, bool passed)
+            void GiveEachPathItsMidpathMetaData(MidpathFindings const& findings, std::vector<CrossedPath> const& last_crossed, bool passed)
             {
                 for (std::size_t ii = 0; ii < result_.path_metadata_.size(); ++ii)
                 {
@@ -3872,7 +3872,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 if (passed)
                     return;
                 for (auto const& v : last_crossed)
-                    result_.path_metadata_[static_cast<SolnIndT>(v.index())].midpath.crossing_unresolved = true;
+                    result_.path_metadata_[static_cast<SolnIndT>(v.Index())].midpath.crossing_unresolved = true;
             }
 
             /**
@@ -3892,7 +3892,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             run's check pass, and how hard did it try" directly, and so silence means the check did
             not run (a solve cut short skips it) rather than a clean bill of health.
 
-            \see GiveEachPathItsMidPathMetaData, RecordCompletedPath
+            \see GiveEachPathItsMidpathMetaData, RecordCompletedPath
             */
             void RecordMidpathOutcome()
             {
@@ -4030,11 +4030,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 }
                 endgame_metadata.function_residual = static_cast<NumErrorT>(ctx.target_sys.Eval(result_.solutions_post_endgame_[soln_ind]).template lpNorm<Eigen::Infinity>());
                 endgame_metadata.singular_values_internal_coords  = EndpointSingularValues(ctx.target_sys, result_.solutions_post_endgame_[soln_ind]);
-                endgame_metadata.condition_number_internal_coords = SpectralConditionNumberOf(endgame_metadata.singular_values_internal_coords, ctx.target_sys.IsPatched());
+                endgame_metadata.condition_number_internal_coords = SpectralConditionNumber(endgame_metadata.singular_values_internal_coords, ctx.target_sys.IsPatched());
                 // computed for every successful endpoint; PostProcessEndgame withdraws them for one
                 // at infinity, where the user's coordinates do not exist
                 endgame_metadata.singular_values_user_coords  = EndpointSingularValuesUserCoords(ctx.target_sys, result_.solutions_post_endgame_[soln_ind]);
-                endgame_metadata.condition_number_user_coords = SpectralConditionNumberOf(endgame_metadata.singular_values_user_coords, false);
+                endgame_metadata.condition_number_user_coords = SpectralConditionNumber(endgame_metadata.singular_values_user_coords, false);
                 endgame_metadata.newton_residual = ctx.tracker.LatestNormOfStep();
 
                 endgame_metadata.accuracy_estimate_internal_coords = endgame.ApproximateError();
@@ -4114,7 +4114,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             static NumErrorT EndpointSpectralConditionNumber(SystemType const& sys, Vec<BaseComplexT> const& endpoint)
             {
-                return SpectralConditionNumberOf(EndpointSingularValues(sys, endpoint), sys.IsPatched());
+                return SpectralConditionNumber(EndpointSingularValues(sys, endpoint), sys.IsPatched());
             }
 
             /**
@@ -4236,7 +4236,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \param with_conjugate_patch Whether to complete the spectrum with the conjugate patch's 1s.
             \return The spectral condition number, as `NumErrorT`.
             */
-            static NumErrorT SpectralConditionNumberOf(Vec<NumErrorT> const& singular_values_internal_coords, bool with_conjugate_patch)
+            static NumErrorT SpectralConditionNumber(Vec<NumErrorT> const& singular_values_internal_coords, bool with_conjugate_patch)
             {
                 if (singular_values_internal_coords.size() == 0)
                     return std::numeric_limits<NumErrorT>::infinity();
@@ -4324,7 +4324,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 r.endgame_latest_path_point = endgame_metadata.latest_path_point;
                 r.endgame_time_seconds = endgame_metadata.time_seconds;
 
-                // Always false while paths are being tracked -- GiveEachPathItsMidPathMetaData runs after
+                // Always false while paths are being tracked -- GiveEachPathItsMidpathMetaData runs after
                 // the last resolve round -- so a re-track never carries an earlier round's verdict
                 // back out.  It is set here for the amending record that reports a flagged path
                 // once the check is finally over.
@@ -4368,7 +4368,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 // a recalled path brings its archived crossing verdict back with it; a freshly
                 // tracked one carries false, which is what a path mid-solve is
-                smd.midpath = MidPathMetaData{};
+                smd.midpath = MidpathMetaData{};
                 smd.midpath.crossing_unresolved = r.crossing_unresolved;
 
                 auto& endgame_metadata = smd.endgame;
@@ -4742,11 +4742,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             The order is the contract (fixed per solver kind): version line; ZeroDimConf,
             Tolerances, AutoRetrack, PostProcessing; the tracker's Stepping, Newton,
             Predictor, and precision config (fixed or adaptive); then the endgame's configs
-            in its AlgoTraits::NeededConfigs declaration order; then MidPath; then the
+            in its AlgoTraits::NeededConfigs declaration order; then Midpath; then the
             tracker's path truncation threshold (missing until b2cfgenc/5).  One encoding
             per line, trailing newline.  The settings digest is SHA-256 over exactly this text.
 
-            MidPath sits last because the order is extended by APPENDING, never by inserting
+            Midpath sits last because the order is extended by APPENDING, never by inserting
             or reordering (ADR-0043) -- it is an algorithm-level config and reads out of
             place there, which is the visible price of a rule worth keeping.  It was missing
             until b2cfgenc/4: it governs path-crossing detection, so two solves that disagree
@@ -4774,7 +4774,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     using SelectedT = std::decay_t<decltype(selected)>;
                     AppendEndgameConfigEncodings(text, typename endgame::AlgoTraits<SelectedT>::NeededConfigs{});
                 }, endgame_);
-                text << records::CanonicalEncoding(this->template Get<MidPathConfig>()) << "\n"
+                text << records::CanonicalEncoding(this->template Get<MidpathConfig>()) << "\n"
                      << records::CanonicalPathTruncation(this->template Get<tracking::TrackerConfig>().path_truncation_threshold) << "\n";
                 return text.str();
             }
@@ -4847,7 +4847,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             void EnsureRunRecorded(std::vector<Vec<BaseComplexT>> const& start_points)
             {
                 auto const ask = RecordsAsk();
-                records_run_id_ = result_.run_id_;   // RunIdOf(ask), worked out in PreSolveSetup
+                records_run_id_ = result_.run_id_;   // RunId(ask), worked out in PreSolveSetup
 
                 // the run's results file (the payload store) is created BEFORE anything
                 // refers to it: line 1 is its self-description, so a wandering results
@@ -5055,7 +5055,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             std::vector<SolnIndT> RecallRecordedPaths(std::vector<SolnIndT> const& all_indices)
             {
                 std::map<std::size_t, boost::json::object> recorded;   // last record per index wins
-                for (auto const& rec : records_->ResultsOf(records_run_id_))
+                for (auto const& rec : records_->Results(records_run_id_))
                 {
                     auto const* k = rec.if_contains("kind");
                     if (!k || !k->is_string() || k->get_string() != "path")
