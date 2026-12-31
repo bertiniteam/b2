@@ -44,5 +44,5 @@ Three parts of a solve assumed one homotopy for all of its paths.  The midpath c
 - **Do not record this solve, or recall for it, before each path's values are in its ask and its records.**  An ask without them would hand one solve another's endpoints.
 - **Do not work the auto bounds out once for the whole solve, or once for each path.**  The first gives a path the bounds of a homotopy it is not on, and the second pays for an estimate that paths along one homotopy share.
 - A path's random streams are keyed by its index and the number of paths.  A path of this solve equals the path of its own solve only at the same index among as many paths.
-- The Cauchy endgame does not yet track a slice that moves (`SubstitutePathVariable` refuses, #694), in this solve as in any other.
+- When this was decided the Cauchy endgame could not track a slice that moves (#694).  ADR-0129 fixed that, and a path of this solve that moves its own slice is finished by either endgame.
 - No numerical result of an existing solve changed, and `BehaviorNumber` did not move.
