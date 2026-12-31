@@ -1020,7 +1020,7 @@ void ExposeZeroDimResult(std::string const& class_name)
         {
             auto const path = self.Paths()[path_index];
             if (!user_coords)
-                return path.EndpointInInternalCoordinates();
+                return path.EndpointInternalCoordinates();
             if (!path.HasEndpoint())
                 return Vec<ComplexT>();   // a path with no endpoint in the user's coordinates gives an empty one
             return path.Endpoint();

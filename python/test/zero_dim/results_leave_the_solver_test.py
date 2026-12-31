@@ -598,7 +598,7 @@ def test_the_whole_columns_of_the_paths():
 def test_a_path_has_its_endpoint_in_both_coordinates_and_its_two_tracks():
     result = _a_double_root_and_paths_to_infinity().solve(show_progress=False)
     for path in result.paths:
-        internal = path.endpoint_in_internal_coordinates
+        internal = path.endpoint_internal_coordinates
         if path.endpoint is None:
             assert internal is None
             assert path.tracks.endgame.endpoint is None
@@ -609,12 +609,12 @@ def test_a_path_has_its_endpoint_in_both_coordinates_and_its_two_tracks():
         # endgame boundary ended there; the endgame's track ended where the path did.
         pre_endgame, endgame = path.tracks.pre_endgame, path.tracks.endgame
         boundary = result._result.endgame_boundary_points()[path.index]
-        assert np.array_equal(np.asarray(pre_endgame.endpoint_in_internal_coordinates), np.asarray(boundary))
+        assert np.array_equal(np.asarray(pre_endgame.endpoint_internal_coordinates), np.asarray(boundary))
         assert isinstance(pre_endgame.endpoint, pb.Point) and len(pre_endgame.endpoint) == 2
         assert np.allclose(np.asarray(pre_endgame.endpoint), result.target_system.dehomogenize_point(boundary))
         assert isinstance(endgame.endpoint, pb.Point)
         assert np.array_equal(np.asarray(endgame.endpoint), np.asarray(path.endpoint))
-        assert np.array_equal(np.asarray(endgame.endpoint_in_internal_coordinates), np.asarray(internal))
+        assert np.array_equal(np.asarray(endgame.endpoint_internal_coordinates), np.asarray(internal))
         assert path.tracks.pre_endgame.metadata.success_code == path.metadata.pre_endgame.success_code
         assert path.tracks.endgame.metadata.success_code == path.metadata.endgame.success_code
         assert path.tracks.pre_endgame.index == path.tracks.endgame.index == path.index
@@ -652,7 +652,7 @@ def test_metadata_for_and_to_dataframe_are_the_methods():
     assert result.metadata_for(double_root).solution.multiplicity == 2
     assert len(result.metadata_for(double_root, coincident=True)) == 2
     assert result.metadata_for(double_root, tol=0.0).path_index == double_root.paths[0].index
-    internal = double_root.paths[0].endpoint_in_internal_coordinates
+    internal = double_root.paths[0].endpoint_internal_coordinates
     assert result.metadata_for(internal, user_coords=False).path_index == double_root.paths[0].index
     with pytest.raises(Exception, match='no solution matches'):
         result.metadata_for(np.array([5.0 + 0j, 5.0 + 0j]))

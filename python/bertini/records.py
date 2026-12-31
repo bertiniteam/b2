@@ -883,7 +883,7 @@ class ZeroDimResult:
         ----------
         user_coords : bool
             Coordinates in YOUR variables (dehomogenized; default), or the solver's internal
-            homogenized on-patch coordinates when ``False`` -- as ``path.endpoint_in_internal_coordinates``.
+            homogenized on-patch coordinates when ``False`` -- as ``path.endpoint_internal_coordinates``.
         omit_infinite : bool
             Drop the endpoints not classified finite (``is_finite`` False) -- the at-infinity and
             failed paths.  ``True`` by default, so the frame holds just the genuine finite solutions;

@@ -178,7 +178,7 @@ def test_an_events_data_can_be_read(mptype, endgame):
         # the same point of projective space.  The endgame works on the conjugate patch at the path's
         # boundary point, and the endpoint is handed back on the system's own patch (ADR-0109), so the
         # two are multiples of each other.
-        internal = np.array([complex(v) for v in path.endpoint_in_internal_coordinates])
+        internal = np.array([complex(v) for v in path.endpoint_internal_coordinates])
         scale = np.vdot(eg.converged_to, internal) / np.vdot(eg.converged_to, eg.converged_to)
         assert np.allclose(scale * eg.converged_to, internal)
     if mptype != 'adaptive':

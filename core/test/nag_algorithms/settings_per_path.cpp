@@ -81,8 +81,8 @@ bool IsTheSamePath(ResultT const& one, ResultT const& other, std::size_t path_in
     auto const a = one.Paths()[path_index];
     auto const b = other.Paths()[path_index];
     return a.Metadata() == b.Metadata()
-        && a.EndpointInInternalCoordinates() == b.EndpointInInternalCoordinates()
-        && a.Tracks().PreEndgame().EndpointInInternalCoordinates() == b.Tracks().PreEndgame().EndpointInInternalCoordinates();
+        && a.EndpointInternalCoordinates() == b.EndpointInternalCoordinates()
+        && a.Tracks().PreEndgame().EndpointInternalCoordinates() == b.Tracks().PreEndgame().EndpointInternalCoordinates();
 }
 
 // The largest difference between the endpoints of one path in two results.

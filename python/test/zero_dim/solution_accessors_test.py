@@ -57,5 +57,5 @@ def test_subsets_partition_and_agree_with_report():
 def test_user_vs_internal_coordinates():
     result = _one_var_result(lambda x: x * x - 1)
     # same count in either representation (the coordinates themselves generally differ)
-    internal = [s.paths[0].endpoint_in_internal_coordinates for s in result.solutions]
+    internal = [s.paths[0].endpoint_internal_coordinates for s in result.solutions]
     assert len(internal) == len(result.solutions)

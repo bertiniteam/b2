@@ -168,7 +168,7 @@ def test_power_series_endgame_variant():
 
 # --- coordinate representations of solutions ---
 # a path's endpoint is in USER coordinates (the variables you wrote);
-# endpoint_in_internal_coordinates is the solver's internal representation:
+# endpoint_internal_coordinates is the solver's internal representation:
 # homogenized, lying on the target system's patch.
 # see ADR-0013.
 
@@ -213,7 +213,7 @@ def test_solutions_are_in_user_coordinates_by_default(solved):
 
 def test_solutions_internal_coords_are_explicit_optout(solved):
     _, result = solved
-    internal = [p.endpoint_in_internal_coordinates for p in result.paths]
+    internal = [p.endpoint_internal_coordinates for p in result.paths]
     assert len(internal) == 2
     ts = result.target_system
     user = result.paths.endpoints
@@ -233,7 +233,7 @@ def test_homogenize_point_reenters_internal_coordinates(solved):
     _, result = solved
     ts = result.target_system
     user = result.paths.endpoints
-    internal = [p.endpoint_in_internal_coordinates for p in result.paths]
+    internal = [p.endpoint_internal_coordinates for p in result.paths]
     for i in range(2):
         lifted = ts.homogenize_point(user[i])
         assert len(lifted) == 3

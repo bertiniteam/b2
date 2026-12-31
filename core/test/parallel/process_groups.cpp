@@ -111,7 +111,7 @@ PathByPath ReadPathByPath(Solver::ResultT const& result_zd)
     PathByPath read;
     for (auto const& path : result_zd.Paths())
     {
-        read.endpoints.push_back(path.EndpointInInternalCoordinates());
+        read.endpoints.push_back(path.EndpointInternalCoordinates());
         read.metadata.push_back(path.Metadata());
     }
     return read;

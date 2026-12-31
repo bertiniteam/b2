@@ -558,7 +558,7 @@ def test_a_solution_comes_back_at_the_precision_of_its_endpoint(default):
     s.add_function(x * x - 2); s.add_variable_group(b.VariableGroup([x]))
     solver = b.ZeroDimSolver(s, mptype='adaptive')
     result = solver.solve()
-    internal = [p.endpoint_in_internal_coordinates for p in result.paths]
+    internal = [p.endpoint_internal_coordinates for p in result.paths]
     user = result.paths.endpoints
     assert len(user) == 2
     for p_internal, p_user in zip(internal, user):

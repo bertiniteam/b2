@@ -628,7 +628,7 @@ public:
     user-coordinates point back to this representation with
     System::HomogenizePoint on the target system.
 
-    C++ reads one path's endpoint here as `Paths()[i].EndpointInInternalCoordinates()`.  This whole
+    C++ reads one path's endpoint here as `Paths()[i].EndpointInternalCoordinates()`.  This whole
     container is what the Python bindings hand out by reference.
 
     \see SolutionsUserCoords
@@ -802,7 +802,7 @@ public:
 
     How that track ended, its last step size and its precision there are in the path's metadata,
     under `pre_endgame`.  C++ reads one path's point here as
-    `Paths()[i].Tracks().PreEndgame().EndpointInInternalCoordinates()`.  This whole container is
+    `Paths()[i].Tracks().PreEndgame().EndpointInternalCoordinates()`.  This whole container is
     what the Python bindings hand out by reference.
     */
     const auto& EndgameBoundaryPoints() const
@@ -947,7 +947,7 @@ public:
         /// the point is not at infinity.  A point at infinity has no user coordinates.
         bool HasEndpoint() const
         {
-            return EndpointInInternalCoordinates().size() != 0 && HowItEnded() != PathEnding::Infinite;
+            return EndpointInternalCoordinates().size() != 0 && HowItEnded() != PathEnding::Infinite;
         }
 
         /// \brief The path's endpoint in the user's coordinates.
@@ -957,13 +957,13 @@ public:
             if (!HasEndpoint())
                 throw InvalidOperation("path " + std::to_string(index_) + " has no endpoint in the user's coordinates: "
                                        + result_->WhyThePathHasNoEndpoint(index_));
-            return result_->target_system_.DehomogenizePoint(EndpointInInternalCoordinates());
+            return result_->target_system_.DehomogenizePoint(EndpointInternalCoordinates());
         }
 
         /// \brief The path's endpoint in the solver's internal coordinates: homogenized, on the
         /// patch.  Empty if the path reached none.  A point at infinity is read here and nowhere else.
         /// \throws InvalidOperation for an earlier attempt.
-        Vec<ComplexT> const& EndpointInInternalCoordinates() const
+        Vec<ComplexT> const& EndpointInternalCoordinates() const
         {
             RequireLastAttempt("endpoint");
             return result_->solutions_post_endgame_[index_];
@@ -1122,7 +1122,7 @@ public:
 
         /// \brief The point the stage ended at, in the solver's internal coordinates: homogenized,
         /// on the patch.  Empty if the stage reached none.
-        Vec<ComplexT> const& EndpointInInternalCoordinates() const { return *internal_; }
+        Vec<ComplexT> const& EndpointInternalCoordinates() const { return *internal_; }
 
         /// \brief What the stage computed.
         StageMetaDataT const& Metadata() const { return *metadata_; }

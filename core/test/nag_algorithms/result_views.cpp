@@ -109,7 +109,7 @@ BOOST_AUTO_TEST_CASE(a_path_that_ended_at_a_solution_has_an_endpoint_and_names_i
         ++num_at_a_solution;
         BOOST_CHECK(path.HasEndpoint());
         BOOST_CHECK_EQUAL(path.Endpoint().size(), 2);
-        BOOST_CHECK_EQUAL(path.EndpointInInternalCoordinates().size(), 3);
+        BOOST_CHECK_EQUAL(path.EndpointInternalCoordinates().size(), 3);
 
         auto const solution = path.Solution();
         bool is_among_its_solutions_paths = false;
@@ -151,11 +151,11 @@ BOOST_AUTO_TEST_CASE(the_two_tracking_stages_of_a_path_each_have_an_endpoint_and
         // every path of this solve reached the boundary, at a finite point there
         BOOST_CHECK(to_the_boundary.HasEndpoint());
         BOOST_CHECK_EQUAL(to_the_boundary.Endpoint().size(), 2);
-        BOOST_CHECK_EQUAL(to_the_boundary.EndpointInInternalCoordinates().size(), 3);
+        BOOST_CHECK_EQUAL(to_the_boundary.EndpointInternalCoordinates().size(), 3);
 
         // the endgame's endpoint is the path's
         BOOST_CHECK_EQUAL(endgame.HasEndpoint(), path.HasEndpoint());
-        BOOST_CHECK(endgame.EndpointInInternalCoordinates() == path.EndpointInInternalCoordinates());
+        BOOST_CHECK(endgame.EndpointInternalCoordinates() == path.EndpointInternalCoordinates());
         if (path.HasEndpoint())
             BOOST_CHECK(endgame.Endpoint() == path.Endpoint());
         else

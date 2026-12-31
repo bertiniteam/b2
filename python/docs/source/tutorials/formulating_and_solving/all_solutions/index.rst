@@ -92,7 +92,7 @@ tracked exactly four paths, none diverged, so the finite set *is* the whole set 
 views of ``result.paths`` are ``.failed`` and ``.nonsolutions``.  The views of ``result.solutions``
 are ``.real``, ``.nonsingular``, and ``.singular``.  A view holds the same objects as the whole,
 fewer of them, and each keeps its own ``.index``.  If you're curious about some behind the scenes
-stuff, each path's ``endpoint_in_internal_coordinates`` is the point in the solver's internal
+stuff, each path's ``endpoint_internal_coordinates`` is the point in the solver's internal
 homogenized coordinates instead of your variables.
 
 Pandas dataframes

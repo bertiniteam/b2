@@ -814,7 +814,7 @@ pb.default_precision(47)                       # nothing may lean on this sessio
 r = pb.records.retrack(sys.argv[1], directory=sys.argv[2],
                        paths=json.loads(sys.argv[3]))
 print(json.dumps([None if p is None else [[repr(c.real), repr(c.imag)] for c in p.tolist()]
-                  for p in (path.endpoint_in_internal_coordinates for path in r.paths)]))
+                  for p in (path.endpoint_internal_coordinates for path in r.paths)]))
 '''
 
 
@@ -830,7 +830,7 @@ def _retrack_elsewhere(run, directory, paths=None):
 
 def _exact_endpoints(result):
     return [None if p is None else [[repr(c.real), repr(c.imag)] for c in p.tolist()]
-            for p in (path.endpoint_in_internal_coordinates for path in result.paths)]
+            for p in (path.endpoint_internal_coordinates for path in result.paths)]
 
 
 def _overdetermined():

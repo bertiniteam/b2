@@ -107,7 +107,7 @@ The stages of a path
 
 A solve does four things to a path.  It tracks the path to the endgame boundary.  It compares the tracks there.  It runs the endgame.  It finds the solutions among the endpoints.  ``path.metadata`` holds what each stage found under ``pre_endgame``, ``midpath``, ``endgame`` and ``solution``.  The path's totals are beside them.
 
-The two tracking stages are also ``path.tracks.pre_endgame`` and ``path.tracks.endgame``.  Each has an ``endpoint`` in your coordinates, an ``endpoint_in_internal_coordinates`` and its ``metadata``.  The endgame track's endpoint is the path's.
+The two tracking stages are also ``path.tracks.pre_endgame`` and ``path.tracks.endgame``.  Each has an ``endpoint`` in your coordinates, an ``endpoint_internal_coordinates`` and its ``metadata``.  The endgame track's endpoint is the path's.
 
 .. testcode::
 

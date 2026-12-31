@@ -724,7 +724,7 @@ BOOST_AUTO_TEST_CASE(filtered_solution_accessors)
         if (path.EndedAtASolution())
         {
             BOOST_CHECK(path.HasEndpoint());
-            BOOST_CHECK(path.EndpointInInternalCoordinates().size() != 0);
+            BOOST_CHECK(path.EndpointInternalCoordinates().size() != 0);
         }
 }
 
@@ -1571,7 +1571,7 @@ BOOST_AUTO_TEST_CASE(max_precision_used_is_recorded_on_failed_endgames)
         BOOST_CHECK_EQUAL(m.LatestPathPoint().size(), static_cast<Eigen::Index>(num_vars));
         BOOST_CHECK(abs(m.LatestTimeUsed()) <= 0.1);
         BOOST_CHECK_GT(m.NumSuccessfulSteps(), 0u);
-        BOOST_CHECK_EQUAL(path.EndpointInInternalCoordinates().size(), 0);
+        BOOST_CHECK_EQUAL(path.EndpointInternalCoordinates().size(), 0);
     }
     BOOST_CHECK_GE(failed_after_escalating, 1u);   // the scenario must actually occur
 }
@@ -1682,7 +1682,7 @@ BOOST_AUTO_TEST_CASE(a_path_abandoned_before_the_endgame_is_stamped_with_where_i
         if (md.NumSuccessfulSteps() > 0)
             BOOST_CHECK_LT(abs(md.LatestTimeUsed()), 1.0);
         BOOST_CHECK_EQUAL(md.MaxPrecisionUsed(), DoublePrecision());
-        BOOST_CHECK_EQUAL(path.EndpointInInternalCoordinates().size(), 0);
+        BOOST_CHECK_EQUAL(path.EndpointInternalCoordinates().size(), 0);
     }
     BOOST_CHECK(!result.WasStoppedEarly());   // running out of budget is not being stopped
 }
@@ -1745,7 +1745,7 @@ void EveryPointHandedBackIsOnTheHomotopysPatch(bertini::algorithm::Endgame which
         if (md.endgame.success_code != SuccessCode::Success)
             continue;
         ++successes;
-        auto const& endpoint = path.EndpointInInternalCoordinates();
+        auto const& endpoint = path.EndpointInternalCoordinates();
         BOOST_CHECK_SMALL(patch_before.Eval(endpoint).template lpNorm<Eigen::Infinity>(), 1e-12);
         for (auto const& sample : md.endgame.samples)
             BOOST_CHECK_SMALL(patch_before.Eval(sample).template lpNorm<Eigen::Infinity>(), 1e-12);
@@ -2146,7 +2146,7 @@ BOOST_AUTO_TEST_CASE(clean_solve_reports_no_crossings)
     for (auto const& path : result.Paths())
     {
         BOOST_CHECK(path.Metadata().midpath == bertini::algorithm::MidpathMetaData{});   // nothing found, nothing tracked again
-        if (path.Tracks().PreEndgame().EndpointInInternalCoordinates().size() != 0)
+        if (path.Tracks().PreEndgame().EndpointInternalCoordinates().size() != 0)
             ++num_at_the_boundary;
     }
     BOOST_CHECK_GT(num_at_the_boundary, 0u);
@@ -3587,7 +3587,7 @@ BOOST_AUTO_TEST_CASE(two_solves_on_one_solver_give_results_that_do_not_affect_ea
     BOOST_REQUIRE_GT(first.NumPaths(), 1u);
     std::vector<bertini::Vec<bertini::complex_dbl>> first_endpoints;   // copies, to compare with later
     for (auto const& path : first.Paths())
-        first_endpoints.push_back(path.EndpointInInternalCoordinates());
+        first_endpoints.push_back(path.EndpointInternalCoordinates());
     BOOST_CHECK(!first.WasStoppedEarly());
     BOOST_CHECK_EQUAL(first.NumPathsNeverStarted(), 0u);
 
@@ -3596,7 +3596,7 @@ BOOST_AUTO_TEST_CASE(two_solves_on_one_solver_give_results_that_do_not_affect_ea
 
     BOOST_CHECK(second.Paths()[0].Metadata().pre_endgame.success_code == bertini::SuccessCode::Success);
     BOOST_CHECK(second.Paths()[1].Metadata().pre_endgame.success_code == bertini::SuccessCode::NotSelected);
-    BOOST_CHECK_EQUAL(second.Paths()[1].EndpointInInternalCoordinates().size(), 0);
+    BOOST_CHECK_EQUAL(second.Paths()[1].EndpointInternalCoordinates().size(), 0);
 
     // the first, read after the second has run, is as it was returned
     BOOST_CHECK(!first.WasStoppedEarly());
@@ -3604,7 +3604,7 @@ BOOST_AUTO_TEST_CASE(two_solves_on_one_solver_give_results_that_do_not_affect_ea
     BOOST_CHECK(first.Paths()[1].Metadata().pre_endgame.success_code != bertini::SuccessCode::NotSelected);
     BOOST_REQUIRE_EQUAL(first.Paths().size(), first_endpoints.size());
     for (std::size_t i = 0; i < first_endpoints.size(); ++i)
-        BOOST_CHECK(first.Paths()[i].EndpointInInternalCoordinates() == first_endpoints[i]);
+        BOOST_CHECK(first.Paths()[i].EndpointInternalCoordinates() == first_endpoints[i]);
 }
 
 
@@ -3953,7 +3953,7 @@ BOOST_AUTO_TEST_CASE(a_second_solve_from_the_same_start_points_gives_the_same_en
     BOOST_REQUIRE_EQUAL(in_between.NumPaths(), 1u);
     BOOST_REQUIRE_EQUAL(first.NumPaths(), second.NumPaths());
     for (std::size_t path = 0; path < first.NumPaths(); ++path)
-        BOOST_CHECK(first.Paths()[path].EndpointInInternalCoordinates() == second.Paths()[path].EndpointInInternalCoordinates());
+        BOOST_CHECK(first.Paths()[path].EndpointInternalCoordinates() == second.Paths()[path].EndpointInternalCoordinates());
 }
 
 
@@ -3985,7 +3985,7 @@ BOOST_AUTO_TEST_CASE(a_start_system_gives_the_start_points_as_a_list_of_points_d
 
     BOOST_REQUIRE_EQUAL(from_points.NumPaths(), from_a_start_system.NumPaths());
     for (std::size_t path = 0; path < from_points.NumPaths(); ++path)
-        BOOST_CHECK(from_points.Paths()[path].EndpointInInternalCoordinates() == from_a_start_system.Paths()[path].EndpointInInternalCoordinates());
+        BOOST_CHECK(from_points.Paths()[path].EndpointInternalCoordinates() == from_a_start_system.Paths()[path].EndpointInternalCoordinates());
 }
 
 
@@ -4095,7 +4095,7 @@ BOOST_AUTO_TEST_CASE(the_bounds_a_solve_works_out_are_the_same_on_one_thread_and
     BOOST_CHECK_EQUAL(serial.AdaptivePrecisionBoundsUsed()->coefficient_bound.StatedValue(),
                       threaded.AdaptivePrecisionBoundsUsed()->coefficient_bound.StatedValue());
     for (std::size_t path = 0; path < serial.NumPaths(); ++path)
-        BOOST_CHECK(serial.Paths()[path].EndpointInInternalCoordinates() == threaded.Paths()[path].EndpointInInternalCoordinates());
+        BOOST_CHECK(serial.Paths()[path].EndpointInternalCoordinates() == threaded.Paths()[path].EndpointInternalCoordinates());
 }
 
 
@@ -4361,7 +4361,7 @@ BOOST_AUTO_TEST_CASE(a_parameter_homotopy_solve_is_the_same_on_one_thread_and_on
     auto const serial = solve_on(1);
     auto const threaded = solve_on(4);
     for (std::size_t path = 0; path < serial.NumPaths(); ++path)
-        BOOST_CHECK(serial.Paths()[path].EndpointInInternalCoordinates() == threaded.Paths()[path].EndpointInInternalCoordinates());
+        BOOST_CHECK(serial.Paths()[path].EndpointInternalCoordinates() == threaded.Paths()[path].EndpointInternalCoordinates());
 }
 
 BOOST_AUTO_TEST_SUITE_END()

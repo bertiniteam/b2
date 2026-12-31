@@ -423,7 +423,7 @@ struct PathByPath
         auto const result = zd.Solve();
         for (auto const& path : result.Paths())
         {
-            endpoints.push_back(path.EndpointInInternalCoordinates());
+            endpoints.push_back(path.EndpointInternalCoordinates());
             metadata.push_back(path.Metadata());
         }
     }
@@ -845,14 +845,14 @@ BOOST_AUTO_TEST_CASE(a_numerical_error_fails_its_path_alone)
             BOOST_CHECK(md.endgame.success_code == SuccessCode::Success);
             BOOST_CHECK(md.error_message.empty());
             BOOST_CHECK_EQUAL(md.NumSuccessfulSteps(), undisturbed[path.Index()].Metadata().NumSuccessfulSteps());
-            BOOST_CHECK(path.EndpointInInternalCoordinates() == undisturbed[path.Index()].EndpointInInternalCoordinates());
+            BOOST_CHECK(path.EndpointInternalCoordinates() == undisturbed[path.Index()].EndpointInternalCoordinates());
         }
         auto const& failed = paths[3].Metadata();
         BOOST_CHECK(failed.pre_endgame.success_code == SuccessCode::NumericalError);
         BOOST_CHECK(failed.endgame.success_code == SuccessCode::NeverStarted);
         BOOST_CHECK_EQUAL(failed.error_message, "too big");
         BOOST_CHECK_EQUAL(failed.LatestPathPoint().size(), 3);    // it says where it got to
-        BOOST_CHECK_EQUAL(paths[3].EndpointInInternalCoordinates().size(), 0);
+        BOOST_CHECK_EQUAL(paths[3].EndpointInternalCoordinates().size(), 0);
 
         auto const report = result.Report();
         BOOST_CHECK_EQUAL(report.num_failed, 1u);

@@ -213,7 +213,7 @@ BOOST_AUTO_TEST_CASE(recording_solve_then_full_recall)
     auto const again = recalled_result.Paths();
     BOOST_REQUIRE_EQUAL(first.size(), again.size());
     for (std::size_t ii = 0; ii < first.size(); ++ii)
-        BOOST_CHECK_SMALL((first[ii].EndpointInInternalCoordinates() - again[ii].EndpointInInternalCoordinates()).norm(), 1e-14);
+        BOOST_CHECK_SMALL((first[ii].EndpointInternalCoordinates() - again[ii].EndpointInternalCoordinates()).norm(), 1e-14);
 }
 
 // ZeroDimConfig::recall == false forces a fresh re-track of an identical ask that would otherwise be
@@ -328,7 +328,7 @@ BOOST_AUTO_TEST_CASE(partial_directory_resumes_computing_only_the_missing)
     auto const actual = resumed_result.Paths();
     BOOST_REQUIRE_EQUAL(expected.size(), actual.size());
     for (std::size_t ii = 0; ii < expected.size(); ++ii)
-        BOOST_CHECK_SMALL((expected[ii].EndpointInInternalCoordinates() - actual[ii].EndpointInInternalCoordinates()).norm(), 1e-14);
+        BOOST_CHECK_SMALL((expected[ii].EndpointInternalCoordinates() - actual[ii].EndpointInternalCoordinates()).norm(), 1e-14);
 
     // and the partial directory is now complete: a further rerun recalls everything
     SetGlobalSeed(42);

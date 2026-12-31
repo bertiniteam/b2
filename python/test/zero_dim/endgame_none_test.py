@@ -116,5 +116,5 @@ def test_an_endpoint_at_infinity_is_none_and_its_projective_point_is_kept():
     infinite = list(result.paths.infinite)
     assert len(infinite) == 1
     assert infinite[0].endpoint is None
-    assert infinite[0].endpoint_in_internal_coordinates is not None
+    assert infinite[0].endpoint_internal_coordinates is not None
     assert result.paths.infinite.endpoints == [None]

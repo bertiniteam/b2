@@ -59,8 +59,8 @@ def _same_track_to_the_boundary(one, other):
     """Whether two paths have the same track to the endgame boundary: equal metadata of that stage,
     and the same point there to the last bit."""
     return (one.metadata.pre_endgame == other.metadata.pre_endgame
-            and _same_point(one.tracks.pre_endgame.endpoint_in_internal_coordinates,
-                            other.tracks.pre_endgame.endpoint_in_internal_coordinates))
+            and _same_point(one.tracks.pre_endgame.endpoint_internal_coordinates,
+                            other.tracks.pre_endgame.endpoint_internal_coordinates))
 
 
 def _same_path(one, other):
@@ -68,7 +68,7 @@ def _same_path(one, other):
     the last bit."""
     return (one.metadata == other.metadata
             and _same_track_to_the_boundary(one, other)
-            and _same_point(one.endpoint_in_internal_coordinates, other.endpoint_in_internal_coordinates))
+            and _same_point(one.endpoint_internal_coordinates, other.endpoint_internal_coordinates))
 
 
 def _is(value, exact):

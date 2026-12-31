@@ -105,7 +105,7 @@ def test_unit_draws_also_honor_the_seed():
 
 
 # --- end-to-end: a whole solve is reproducible under a fixed seed ---
-# The solver's target system carries a random patch; a path's endpoint_in_internal_coordinates
+# The solver's target system carries a random patch; a path's endpoint_internal_coordinates
 # exposes those patched (internal) coordinates.  Same seed -> identical patch ->
 # identical internal coordinates.  Either seed -> the same user solutions, since
 # the patch is just a representation.
@@ -135,7 +135,7 @@ def _as_complex(pt):
 
 def _sorted_internal(result):
     """Internal (patched) coords, sorted to a canonical order for comparison."""
-    internal = [_as_complex(p.endpoint_in_internal_coordinates) for p in result.paths]
+    internal = [_as_complex(p.endpoint_internal_coordinates) for p in result.paths]
     return sorted(internal, key=lambda v: (round(v[1].real, 9), round(v[1].imag, 9)))
 
 

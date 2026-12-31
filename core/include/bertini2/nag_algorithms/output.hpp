@@ -289,7 +289,7 @@ struct Classic <HomotopySolver<TrackerT,SystemT>>
     static
     void EndPoint(PathT const& path, OutT & out, std::string const& additional = "")
     {
-        generators::Classic::generate(boost::spirit::ostream_iterator(out), path.EndpointInInternalCoordinates());
+        generators::Classic::generate(boost::spirit::ostream_iterator(out), path.EndpointInternalCoordinates());
         out << additional;
     }
 
@@ -325,7 +325,7 @@ struct Classic <HomotopySolver<TrackerT,SystemT>>
     static
     void EndPointMDRaw(PathT const& path, OutT & out, std::string const& additional = "\n")
     {
-        const auto& pt = path.EndpointInInternalCoordinates();
+        const auto& pt = path.EndpointInternalCoordinates();
         const auto& data = path.Metadata();
         out << data.path_index << '\n'
             << Precision(pt) << '\n';

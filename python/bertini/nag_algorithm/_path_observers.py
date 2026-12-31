@@ -282,7 +282,7 @@ class Track:
         return Point._from_result(coordinates, self._result)
 
     @property
-    def endpoint_in_internal_coordinates(self):
+    def endpoint_internal_coordinates(self):
         """The path's point at the endgame boundary in the solver's homogenized coordinates, on the
         patch of ``result.target_system``: where the endgame began.  ``None`` if the track did not
         reach the boundary."""
@@ -324,11 +324,11 @@ class EndgameTrack:
         return Path(self._result, self.index).endpoint
 
     @property
-    def endpoint_in_internal_coordinates(self):
+    def endpoint_internal_coordinates(self):
         """Where the endgame ended, in the solver's homogenized coordinates, on the patch of
-        ``result.target_system``: the same point as ``path.endpoint_in_internal_coordinates``.
+        ``result.target_system``: the same point as ``path.endpoint_internal_coordinates``.
         ``None`` if the path reached no endpoint."""
-        return Path(self._result, self.index).endpoint_in_internal_coordinates
+        return Path(self._result, self.index).endpoint_internal_coordinates
 
     @property
     def metadata(self):
@@ -417,7 +417,7 @@ class Path:
         return Point._from_result(coordinates, self._result, provenance=provenance)
 
     @property
-    def endpoint_in_internal_coordinates(self):
+    def endpoint_internal_coordinates(self):
         """The endpoint in the solver's homogenized coordinates, on the patch of ``result.target_system``.
         ``None`` if the path reached no endpoint. These are the coordinates to continue from, for
         example as start points of another solve that reuses the target system's patch."""

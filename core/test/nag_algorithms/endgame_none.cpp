@@ -228,7 +228,7 @@ BOOST_AUTO_TEST_CASE(the_projective_point_is_kept_and_the_user_coordinates_are_e
     for (auto const& path : infinite)
     {
         BOOST_CHECK(path.Metadata().endgame.success_code == SuccessCode::Success);
-        BOOST_CHECK_GT(path.EndpointInInternalCoordinates().size(), 0);
+        BOOST_CHECK_GT(path.EndpointInternalCoordinates().size(), 0);
         BOOST_CHECK(!path.HasEndpoint());
         BOOST_CHECK_THROW(path.Endpoint(), InvalidOperation);
     }

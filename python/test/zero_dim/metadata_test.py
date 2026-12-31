@@ -81,7 +81,7 @@ def test_the_points_at_the_endgame_boundary_can_be_read(mptype):
         assert track.index == path.index
         assert track.metadata.success_code == pb.SuccessCode.Success
         assert track.metadata.success_code == path.metadata.pre_endgame.success_code
-        point = track.endpoint_in_internal_coordinates
+        point = track.endpoint_internal_coordinates
         assert len(point) == 2                          # internal coordinates: x and the homogenizing one
         assert all(np.isfinite(complex(c)) for c in point)
         assert np.array_equal(np.asarray(point), np.asarray(result._result.endgame_boundary_points()[path.index]))
@@ -294,7 +294,7 @@ def test_every_path_carries_the_endgames_last_samples(endgame, mptype):
         return solver.solve(show_progress=False)
 
     serial_result, threaded_result = solve(1), solve(3)
-    ends = [p.endpoint_in_internal_coordinates for p in serial_result.paths]
+    ends = [p.endpoint_internal_coordinates for p in serial_result.paths]
     for m, other, end in zip(serial_result.paths.metadata, threaded_result.paths.metadata, ends):
         times = [abs(complex(t)) for t in m.endgame.sample_times]
         assert len(times) == len(m.endgame.samples) >= 2
