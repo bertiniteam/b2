@@ -21,7 +21,8 @@
 
 /**
 \file test/nag_algorithms/values_per_path.cpp  Tests the solve of a family's parameter homotopy in
-which each path has its own start and target values.
+which each path has its own start and target values, and that a path does not depend on how many
+paths its solve has.
 */
 
 #include "bertini2/nag_algorithms/zero_dim_solve.hpp"
@@ -78,19 +79,27 @@ struct ShiftedSquareRoots
     }
 };
 
-// A solver of the family's parameter homotopy over the coordinates as given, for an endgame, a
+// A solver of a family's parameter homotopy over the coordinates as given, for an endgame, a
 // gamma and a number of threads.
 template<typename TrackerT>
 std::unique_ptr<algorithm::HomotopySolver<TrackerT, System>>
-MakeSolver(ShiftedSquareRoots const& roots, Endgame endgame, Gamma const& gamma, unsigned num_threads)
+MakeSolver(System const& family, Endgame endgame, Gamma const& gamma, unsigned num_threads)
 {
     auto solver = std::make_unique<algorithm::HomotopySolver<TrackerT, System>>(
-        MakeParameterHomotopyAsGiven(roots.family, gamma));
+        MakeParameterHomotopyAsGiven(family, gamma));
     testing::SelectTheEndgame(*solver, endgame);
     auto zero_dim = solver->template Get<algorithm::ZeroDimConfig>();
     zero_dim.num_threads = num_threads;
     solver->Set(zero_dim);
     return solver;
+}
+
+// MakeSolver for the family of shifted square roots.
+template<typename TrackerT>
+std::unique_ptr<algorithm::HomotopySolver<TrackerT, System>>
+MakeSolver(ShiftedSquareRoots const& roots, Endgame endgame, Gamma const& gamma, unsigned num_threads)
+{
+    return MakeSolver<TrackerT>(roots.family, endgame, gamma, num_threads);
 }
 
 // Whether a path of one result is a path of another, to the last bit: the metadata of its two
@@ -256,8 +265,7 @@ BOOST_AUTO_TEST_CASE(two_paths_that_end_at_one_point_on_different_targets_are_tw
 
 // A path of a solve that gives each path its own values is, to the last bit, the path with its
 // index in a solve of that start and that target alone.  A path's random streams are keyed by its
-// index and the number of paths, so each solve here has two paths, and the path compared keeps
-// its index:
+// index, so the path compared keeps its index:
 //   path 0 from (2, 2) at s = 4, b = 0 to s = 9, whose own solve has (-2, -2) as path 1
 //   path 1 from (-3, -2) at s = 9, b = 1 to s = 16, whose own solve has (3, 4) as path 0
 template<typename TrackerType>
@@ -478,6 +486,101 @@ BOOST_AUTO_TEST_CASE(each_path_moves_its_own_slice)
     for (std::size_t path = 0; path < 2; ++path)
         for (Eigen::Index k = 0; k < 2; ++k)
             BOOST_CHECK_SMALL(static_cast<double>(abs(endpoints[Endgame::Cauchy][path](k) - endpoints[Endgame::PowerSeries][path](k))), 1e-9);
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+
+BOOST_AUTO_TEST_SUITE(a_path_does_not_depend_on_the_number_of_paths)
+
+// (x^2 - s)(x^2 - 4s), y - x^2: the solutions are (r, r^2) for r = +-sqrt(s) and +-2 sqrt(s).  At
+// s = 0 the four meet at the origin, each path with cycle number 2.  Near the origin y moves at
+// another rate than x, so an endgame's samples of a path do not lie on one line, and the random
+// direction it projects them along changes what it computes.
+struct TwoPairsOfSquareRoots
+{
+    std::shared_ptr<node::Variable> x = node::Variable::Make("x");
+    std::shared_ptr<node::Variable> y = node::Variable::Make("y");
+    std::shared_ptr<node::Variable> s = node::Variable::Make("s");
+    System family;
+
+    TwoPairsOfSquareRoots()
+    {
+        family.AddVariableGroup(VariableGroup{x, y});
+        family.AddParameter(s);
+        family.AddFunction((x*x - s)*(x*x - 4*s));
+        family.AddFunction(y - x*x);
+    }
+
+    // The member with this value of s.
+    ParameterValues At(long s_value) const { return ParameterValues{{s, ExactNumber(s_value)}}; }
+
+    // The solution (root, root^2).
+    static Vec<complex_mp> Point(long root)
+    {
+        Vec<complex_mp> point(2);
+        point << complex_mp(root), complex_mp(root*root);
+        return point;
+    }
+};
+
+// Each path of a solve from three of the solutions at s = 1 is, to the last bit, the path with its
+// index in a solve from all four, with the same seed.  The start points are far apart and the
+// paths stay apart until the endgame, so no path is tracked again after a crossing, and a
+// difference can come only from what the paths draw.
+template<typename TrackerType>
+void CheckAPathDoesNotDependOnTheNumberOfPaths(Endgame endgame, unsigned num_threads, long target_s)
+{
+    TwoPairsOfSquareRoots roots;
+    SampCont<complex_mp> const three_points{ TwoPairsOfSquareRoots::Point(1), TwoPairsOfSquareRoots::Point(-1), TwoPairsOfSquareRoots::Point(2) };
+    SampCont<complex_mp> four_points = three_points;
+    four_points.push_back(TwoPairsOfSquareRoots::Point(-2));
+
+    auto const solver = MakeSolver<TrackerType>(roots.family, endgame, Gamma::Value(ExactNumber(complex_mp("0.6", "0.8"))), num_threads);
+    SetGlobalSeed(20261231);
+    auto const of_three = solver->Solve(three_points, roots.At(1), roots.At(target_s));
+    SetGlobalSeed(20261231);
+    auto const of_four = solver->Solve(four_points, roots.At(1), roots.At(target_s));
+
+    BOOST_REQUIRE_EQUAL(of_three.MidpathReport().num_resolve_attempts, 0u);
+    BOOST_REQUIRE_EQUAL(of_four.MidpathReport().num_resolve_attempts, 0u);
+    for (std::size_t path = 0; path < three_points.size(); ++path)
+    {
+        BOOST_TEST_CONTEXT("path " << path)
+        {
+            BOOST_CHECK(of_three.Paths()[path].EndedAtASolution());
+            BOOST_CHECK(IsTheSamePath(of_three, path, of_four, path));
+        }
+    }
+}
+
+// The check for every endgame, on 1 thread and on 4.  The endgames finish the paths at the
+// singular endpoint of s = 0, where what they draw matters.  The endgame that is off is justified
+// only where every endpoint is nonsingular, so its paths end at s = 9.
+template<typename TrackerType>
+void CheckForEveryEndgameAndThreadCount()
+{
+    struct EndgameAndTarget { Endgame endgame; std::string name; long target_s; };
+    std::vector<EndgameAndTarget> const cases{
+        {Endgame::PowerSeries, "power series", 0}, {Endgame::Cauchy, "Cauchy", 0}, {Endgame::None, "no endgame", 9}};
+    for (auto const& each : cases)
+        for (unsigned const num_threads : {1u, 4u})
+        {
+            BOOST_TEST_CONTEXT(each.name << ", " << num_threads << " threads")
+            {
+                CheckAPathDoesNotDependOnTheNumberOfPaths<TrackerType>(each.endgame, num_threads, each.target_s);
+            }
+        }
+}
+
+BOOST_AUTO_TEST_CASE(a_path_does_not_depend_on_the_number_of_paths_at_adaptive_precision)
+{
+    CheckForEveryEndgameAndThreadCount<tracking::AMPTracker>();
+}
+
+BOOST_AUTO_TEST_CASE(a_path_does_not_depend_on_the_number_of_paths_in_double)
+{
+    CheckForEveryEndgameAndThreadCount<tracking::DoublePrecisionTracker>();
 }
 
 BOOST_AUTO_TEST_SUITE_END()

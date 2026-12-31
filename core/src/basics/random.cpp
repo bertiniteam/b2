@@ -64,10 +64,11 @@ unsigned long EntropySeed()
 // Domain tags for stream derivation.  Distinct domains (and distinct indices within a domain)
 // produce distinct engine states, so no two streams ever coincide and no path/worker stream can
 // reproduce the setup stream.  (Setup = the stream that generates gamma / start coefficients / patch.)
-constexpr uint64_t kDomainSetup  = 0x5e7400000000ULL; // "setup"  -- SetGlobalSeed
-constexpr uint64_t kDomainPath   = 0x9a7400000000ULL; // "path"   -- per-path tracking streams
-constexpr uint64_t kDomainWorker = 0x107ce000000ULL;  // "worker" -- per-rank child seeds (MPI)
-constexpr uint64_t kDomainSolve  = 0x501e000000000ULL; // "solve"  -- effective per-solve seeds
+constexpr uint64_t kDomainSetup   = 0x5e7400000000ULL;  // "setup"   -- SetGlobalSeed
+constexpr uint64_t kDomainPath    = 0x9a7400000000ULL;  // "path"    -- per-path tracking streams
+constexpr uint64_t kDomainEndgame = 0xe9d9a3e00000ULL;  // "endgame" -- per-path endgame streams
+constexpr uint64_t kDomainWorker  = 0x107ce000000ULL;   // "worker"  -- per-rank child seeds (MPI)
+constexpr uint64_t kDomainSolve   = 0x501e000000000ULL; // "solve"   -- effective per-solve seeds
 
 // Ordinal the next AdvanceSolveSeed call takes under the current master; reset by SetGlobalSeed
 // so (master, ordinal) is well-defined.  Since a solve rekeys to its own effective seed,
@@ -122,6 +123,13 @@ void ReseedThisThread(uint64_t stream_key)
     // per-path / per-thread stream: domain = path, index = stream_key.  Deterministic from the global
     // seed and distinct for every stream_key (and distinct from the setup stream).
     records::ThreadDrawStream().Reseed(static_cast<uint64_t>(GetGlobalSeed()), kDomainPath, stream_key);
+}
+
+void ReseedThisThreadForTheEndgame(uint64_t stream_key)
+{
+    // per-path endgame stream: domain = endgame, index = stream_key.  Its own domain keeps it apart
+    // from the path's tracking stream of the same key.
+    records::ThreadDrawStream().Reseed(static_cast<uint64_t>(GetGlobalSeed()), kDomainEndgame, stream_key);
 }
 
 // Derive a distinct, deterministic child seed for a worker rank, from the master seed.  The manager

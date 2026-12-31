@@ -137,3 +137,26 @@ unchanged.
   It now draws under `ScopedDefaultPrecision(MaxPrecisionAllowed())` like the others (pinned by
   `randomize_does_not_depend_on_the_precision_it_is_called_at`).  A new random master is drawn the
   same way.
+
+## Amendment (2026-12-31): a path does not depend on the number of paths
+
+A path's track and its endgame each draw from a stream of their own.  Both streams are keyed by
+the path's stream key, and a tag tells them apart: `ReseedThisThread(key)` gives the track's and
+`ReseedThisThreadForTheEndgame(key)` the endgame's.  The key is the path's index, and the solver
+says so in one place, `PathRandomStreamKey`.
+
+The endgame's key used to be the path's index plus the number of paths, which kept it apart from
+the keys of the tracks.  So the same start point at the same index drew other numbers in its
+endgame in a solve with more or fewer paths, and its endpoint could differ in the last bits.  The
+tag keeps the two streams apart without the count.
+
+The number of paths is in no key, because the same path in a solve of a different size must give
+the same bits.  A caller who appends start points to a solve keeps the paths it had.
+
+- **Do not put the number of paths, or anything else about the other paths, into a stream key.**
+- **Do not compute a stream key from an index anywhere but `PathRandomStreamKey`.**
+- Pinned by `a_path_does_not_depend_on_the_number_of_paths_at_adaptive_precision` and
+  `..._in_double` (`values_per_path.cpp`): a solve from three start points and one from the same
+  three and a fourth give the same three paths, to the last bit, for every endgame on 1 and on 4
+  threads.  The Cauchy endgame's paths differ against the old key.
+- Endpoints change in their last places: `BehaviorNumber` is 19.

@@ -2236,8 +2236,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 ~KeepsTheThreadStream() { records::ThreadDrawStream() = stream_at_entry_; }
             };
 
-            /// The key of the stream a random gamma is drawn from.  Paths use the keys below twice
-            /// the number of paths, and the bounds estimate the largest key, so nothing else draws here.
+            /// The key of the stream a random gamma is drawn from.  The tracks of paths use the keys
+            /// PathRandomStreamKey gives, which are far below this, and the bounds estimate the largest
+            /// key, so nothing else draws here.
             static constexpr uint64_t stream_key_of_the_gamma_ = std::numeric_limits<uint64_t>::max() - 1;
 
             /**
@@ -3820,9 +3821,26 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 }
             }
 
-            /// The key of the stream the bounds estimate draws its point from.  Paths use the keys
-            /// below twice the number of paths, so no path draws from this stream.
+            /// The key of the stream the bounds estimate draws its point from.  The tracks of paths
+            /// use the keys PathRandomStreamKey gives, which are far below this, so no path draws from
+            /// this stream.
             static constexpr uint64_t stream_key_of_the_bounds_estimate_ = std::numeric_limits<uint64_t>::max();
+
+            /**
+            \brief The key of a path's random streams, which is its index.
+
+            This is the one place that says a path's key is its index; nothing else may compute a
+            key from an index.  A path's track draws from the stream ReseedThisThread gives for this
+            key, and its endgame from the one ReseedThisThreadForTheEndgame gives.  So a path's draws
+            depend on its key and the seed, and not on how many paths the solve has (ADR-0071).
+
+            \param soln_ind The path's index.
+            \return The key of the path's streams.
+            */
+            static uint64_t PathRandomStreamKey(SolnIndT soln_ind)
+            {
+                return static_cast<uint64_t>(soln_ind);
+            }
 
             /**
             Reference-bundle over the tracker/endgame/systems/observers a single path needs.
@@ -3937,7 +3955,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             void ExecuteBeforeEG(BeforeEGContext ctx, SolnIndT soln_ind, Vec<BaseComplexT> const& start_point,
                                  double wall_clock_limit)
             {
-                ReseedThisThread(static_cast<uint64_t>(soln_ind));
+                ReseedThisThread(PathRandomStreamKey(soln_ind));
 
                 auto& pre_endgame = result_.path_metadata_[soln_ind].pre_endgame;
 
@@ -3963,7 +3981,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 // Draw the condition-number probe direction ONCE here, for the whole track of this
                 // point (pre-endgame AND endgame).  We have just reseeded this thread's RNG to a value
-                // determined solely by the path index, so the probe is deterministic per path and
+                // determined solely by the seed and the path's stream key, so the probe is deterministic per path and
                 // identical whether the path is tracked in a serial loop or on a distributed worker --
                 // regardless of how the paths were split across ranks.  It is NOT refreshed for the
                 // endgame (which would churn the RNG across its sample-circle sub-tracks), so the same
@@ -4957,7 +4975,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             template<typename EndgameT>
             void ExecuteDuringEG(EndgameT& endgame, DuringEGContext ctx, SolnIndT soln_ind)
             {
-                ReseedThisThread(static_cast<uint64_t>(soln_ind) + static_cast<uint64_t>(num_start_points_));
+                ReseedThisThreadForTheEndgame(PathRandomStreamKey(soln_ind));
 
                 auto const& pre_endgame = result_.path_metadata_[soln_ind].pre_endgame;
                 auto& endgame_metadata = result_.path_metadata_[soln_ind].endgame;

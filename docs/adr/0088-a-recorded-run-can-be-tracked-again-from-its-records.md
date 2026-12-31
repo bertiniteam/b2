@@ -23,9 +23,9 @@ threw left nothing to reproduce it with.
   (`HomotopySolver`) for every run, because the homotopy and start points are then given data.
   It compares the rebuilt solver's settings digest with the recorded one and refuses on a
   difference; the systems are checked by digest as they load.
-- `SetPathsToTrack` tracks chosen paths of the *same* solve, keeping each path's index and the
-  path count, because both choose its random stream (ADR-0071).  A new solver holding only those
-  start points would be a different computation.
+- `SetPathsToTrack` tracks chosen paths of the *same* solve, keeping each path's index, because
+  the index chooses its random streams (ADR-0071).  A new solver holding only those start points
+  would number them differently, and would be a different computation.
 
 ## Consequences
 

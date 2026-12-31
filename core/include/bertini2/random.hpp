@@ -78,12 +78,31 @@ namespace bertini
     unsigned long GetGlobalSeed();
 
     /**
-    Reseed this thread's draw stream deterministically from the global seed mixed with
-    stream_key.  Call at the top of each TrackSinglePath* with soln_ind as the key
-    so per-step random draws (condition-number probe, PSEG rand-vector) are
-    path-indexed and mode-independent.
+    Reseed this thread's draw stream for a path's track, from the global seed and stream_key.
+
+    This and ReseedThisThreadForTheEndgame are a pair.  A solve calls this before a path's track
+    to the endgame boundary, and ReseedThisThreadForTheEndgame before its endgame, both with the
+    path's stream key.  The two streams are told apart by a tag, so a path's track and its endgame
+    never draw the same numbers, and a path's draws depend on its key and the seed alone, not on
+    the thread that runs it or on what ran before it (ADR-0071).
+
+    The solver also draws from the streams of the two largest keys: the gamma and the bounds
+    estimate.
+
+    \param stream_key The key of the stream: the path's stream key, for a path.
     */
     void ReseedThisThread(uint64_t stream_key);
+
+    /**
+    Reseed this thread's draw stream for a path's endgame, from the global seed and stream_key.
+
+    This and ReseedThisThread are a pair: that one is for a path's track, this one for its endgame.
+    The streams this gives are distinct from every stream ReseedThisThread gives, for every key, so
+    a path's endgame takes the same stream key as its track.
+
+    \param stream_key The path's stream key, the one its track was given.
+    */
+    void ReseedThisThreadForTheEndgame(uint64_t stream_key);
 
     /**
     Derive a distinct, deterministic child seed for a worker rank from the global (master) seed.
@@ -134,7 +153,7 @@ namespace bertini
     drawn (bertiniteam/b2#518).
 
     Per-path and per-worker streams are not part of it: each is reseeded from the global seed
-    and its index when it is used (ReseedThisThread, DerivedWorkerSeed).
+    and its key when it is used (ReseedThisThread, ReseedThisThreadForTheEndgame, DerivedWorkerSeed).
     */
     struct RandomState
     {
