@@ -465,8 +465,8 @@ class Path:
     def metadata(self):
         """What is known of the path, stage by stage: ``metadata.pre_endgame`` (the track to the endgame
         boundary), ``metadata.midpath`` (what the check for crossed paths found), ``metadata.endgame``
-        (its condition number, cycle number, precision and the rest) and ``metadata.solution``
-        (finite, real, multiplicity, singular)."""
+        (its condition number, cycle number, precision and the rest), ``metadata.endpoint`` (finite,
+        real, nonsolution) and ``metadata.solution`` (multiplicity, representative, singular)."""
         return self._result.path_metadata()[self.index]
 
     @property

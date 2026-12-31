@@ -157,15 +157,15 @@ def test_group_projection_of_endpoints_is_none_for_paths_without_an_endpoint():
     full = result.paths.endpoints
     md = result.paths.metadata
     assert len(full) == 4
-    assert sum(1 for m in md if m.solution.is_finite) == 2
+    assert sum(1 for m in md if m.endpoint.is_finite) == 2
     g0 = [None if e is None else e.group(0) for e in full]
     assert len(g0) == 4                                                # still one per path
     for p, q, m in zip(full, g0, md):
-        if m.solution.is_finite:
+        if m.endpoint.is_finite:
             assert len(p) == 2 and len(q) == 2                         # the one group is everything
         else:
             assert p is None and q is None                             # no endpoint, nothing to project
-    xs = sorted({round(float(q[0].real)) for q, m in zip(g0, md) if m.solution.is_finite})
+    xs = sorted({round(float(q[0].real)) for q, m in zip(g0, md) if m.endpoint.is_finite})
     assert xs == [-1, 1]
 
 

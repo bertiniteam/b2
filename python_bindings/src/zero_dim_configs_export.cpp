@@ -358,6 +358,7 @@ namespace bertini{
             ExposeMidpathMetaData("MidpathMetaData");
             ExposeEndgameMetaData<complex_mp>("EndgameMetaDataMultiPrec");
             ExposeEndgameMetaData<complex_dbl>("EndgameMetaDataDoublePrec");
+            ExposeEndpointMetaData("EndpointMetaData");
             ExposeSolutionMetaData("SolutionMetaData");
             ExposeZeroDimMetaData<complex_mp>("ZeroDimMetaDataMultiPrec");
             ExposeZeroDimMetaData<complex_dbl>("ZeroDimMetaDataDoublePrec");
@@ -410,8 +411,10 @@ namespace bertini{
                 "Highest working precision (digits) any path needed.")
             .def_readonly("midpath", &SolveReport::midpath,
                 "The MidpathCheckReport from the path-crossing check.")
-            .def_readonly("all_paths_resolved", &SolveReport::all_paths_resolved,
-                "True iff no path failed and no crossing was left unresolved -- the solve is trustworthy.")
+            .def_readonly("is_complete", &SolveReport::is_complete,
+                "Whether every path was run and none failed, and no crossing was left unresolved: what "
+                "result.is_complete says.  A path at infinity and a nonsolution do not count against it; "
+                "a failed path, a path never started, a path not selected and an unresolved crossing do.")
             .add_property("failures_by_reason",
                 +[](SolveReport const& r){
                     boost::python::dict out;

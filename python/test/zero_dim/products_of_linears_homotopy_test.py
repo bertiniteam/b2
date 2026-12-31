@@ -89,10 +89,10 @@ def test_metadata_splits_real_and_complex():
 
     md = result.paths.metadata
     assert len(md) == 4
-    assert all(m.solution.is_finite for m in md)
+    assert all(m.endpoint.is_finite for m in md)
     assert not any(m.solution.is_singular for m in md)
-    assert sum(1 for m in md if m.solution.is_real) == 2             # the (+/- sqrt y1, y1) real pair
-    assert sum(1 for m in md if not m.solution.is_real) == 2         # the purely-imaginary-x pair
+    assert sum(1 for m in md if m.endpoint.is_real) == 2             # the (+/- sqrt y1, y1) real pair
+    assert sum(1 for m in md if not m.endpoint.is_real) == 2         # the purely-imaginary-x pair
 
 
 def test_gamma_one_homotopy_does_not_drop_a_structured_start():

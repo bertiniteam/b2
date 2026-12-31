@@ -324,7 +324,7 @@ def solve_griewank_osborn():
     # let the solver classify which paths ended at the finite singular solution; paths that
     # diverge to infinity are singular too, and would draw no loop around the origin
     singular = [path.observers.steps for path in result.paths
-                if path.metadata.solution.is_singular and path.metadata.solution.is_finite]
+                if path.metadata.solution.is_singular and path.metadata.endpoint.is_finite]
     return singular
 
 

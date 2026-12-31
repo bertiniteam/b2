@@ -127,7 +127,7 @@ cutoff: ``report.num_finite_solutions`` is the number of *distinct* finite solut
 sums :math:`1/\text{multiplicity}` over the finite endpoints, so a genuine **multiple root** (several
 paths converging to one true solution of higher multiplicity) is counted once -- and we confirm it
 equals the mathematically known cyclic-:math:`n` value.  Just as important, we assert
-``report.all_paths_resolved``: had any path failed to track, a genuine root would be silently missing
+``report.is_complete``: had any path failed to track, a genuine root would be silently missing
 and the count would come up short, so the report catches the loss rather than letting a quiet 69 pass
 for 70.  (A coincident pair of *distinct* paths is the one other way two endpoints meet -- see the
 note below.)

@@ -57,13 +57,13 @@ using Variable = bertini::node::Variable;
 // Shared by the zero_dim_* suites below.
 using TrackerT = bertini::tracking::DoublePrecisionTracker;
 
-// How many paths ended at a solution whose SolutionMetaData `keeps` keeps: a solution of multiplicity m counts m times.
+// How many paths ended at a solution and have metadata that `keeps` keeps: a solution of multiplicity m counts m times.
 template<typename ResultT, typename KeepT>
 std::size_t NumPathsThatEndedAtASolution(ResultT const& result_zd, KeepT keeps)
 {
     std::size_t count = 0;
     for (auto const& path : result_zd.Paths())
-        if (path.EndedAtASolution() && keeps(path.Metadata().solution))
+        if (path.EndedAtASolution() && keeps(path.Metadata()))
             ++count;
     return count;
 }
@@ -72,7 +72,7 @@ std::size_t NumPathsThatEndedAtASolution(ResultT const& result_zd, KeepT keeps)
 template<typename ResultT>
 std::size_t NumPathsThatEndedAtASolution(ResultT const& result_zd)
 {
-    return NumPathsThatEndedAtASolution(result_zd, [](bertini::algorithm::SolutionMetaData const&){ return true; });
+    return NumPathsThatEndedAtASolution(result_zd, [](auto const&){ return true; });
 }
 
 // The cyclic-5 roots system: 120 total-degree paths, 70 of them to finite solutions.
@@ -521,8 +521,8 @@ BOOST_AUTO_TEST_CASE(solve_report_buckets_metadata_and_flags_failures)
 
     auto set = [](ZeroDimMetaData<CT>& m, SC code, bool finite, int mult,
                   bool real, bool sing, double cond){
-        m.endgame.success_code = code; m.solution.is_finite = finite; m.solution.multiplicity = mult;
-        m.solution.is_real = real; m.solution.is_singular = sing; m.endgame.condition_number_internal_coords = cond; m.endgame.max_precision_used = 16;
+        m.endgame.success_code = code; m.endpoint.is_finite = finite; m.solution.multiplicity = mult;
+        m.endpoint.is_real = real; m.solution.is_singular = sing; m.endgame.condition_number_internal_coords = cond; m.endgame.max_precision_used = 16;
     };
 
     std::vector<ZeroDimMetaData<CT>> md(8);
@@ -547,19 +547,61 @@ BOOST_AUTO_TEST_CASE(solve_report_buckets_metadata_and_flags_failures)
     BOOST_CHECK_EQUAL(r.failures_by_reason[SC::MinStepSizeReached], 1u);
     BOOST_CHECK_EQUAL(r.failures_by_reason[SC::FailedToConverge],   1u);
     BOOST_CHECK(r.max_condition_number >= 1e9);
-    BOOST_CHECK(!r.all_paths_resolved);              // failures present -> not trustworthy
+    BOOST_CHECK(!r.is_complete);                     // failures present -> not complete
 
-    // drop the two failures: now every path resolved (and the midpath check passed by default)
+    // drop the two failures: now the solve is complete (and the midpath check passed by default)
     std::vector<ZeroDimMetaData<CT>> clean(md.begin(), md.begin() + 6);
     auto rc = SummarizeSolve(clean, MidpathCheckReport{});
     BOOST_CHECK_EQUAL(rc.num_failed, 0u);
-    BOOST_CHECK(rc.all_paths_resolved);
+    BOOST_CHECK(rc.is_complete);
+}
+
+// One definition of complete: no path failed, none was not selected, and no crossing was left
+// unresolved.  A path at infinity and a nonsolution do not count against it.  The report's field and
+// the free function the result's IsComplete calls agree in every case.
+BOOST_AUTO_TEST_CASE(is_complete_counts_failed_and_not_selected_paths_and_unresolved_crossings)
+{
+    using bertini::algorithm::ZeroDimMetaData;
+    using bertini::algorithm::SummarizeSolve;
+    using bertini::algorithm::MidpathCheckReport;
+    using SC = bertini::SuccessCode;
+    using CT = bertini::complex_dbl;
+
+    auto path_that_ended = [](SC code, bool is_finite, bool is_nonsolution){
+        ZeroDimMetaData<CT> m;
+        m.endgame.success_code = code;
+        m.endpoint.is_finite = is_finite;
+        m.endpoint.is_nonsolution = is_nonsolution;
+        return m;
+    };
+    auto const solution    = path_that_ended(SC::Success,            true,  false);
+    auto const nonsolution = path_that_ended(SC::Success,            true,  true);
+    auto const at_infinity = path_that_ended(SC::GoingToInfinity,    false, false);
+    auto const failed      = path_that_ended(SC::MinStepSizeReached, false, false);
+    auto const not_started = path_that_ended(SC::NeverStarted,       false, false);
+    auto const not_selected = path_that_ended(SC::NotSelected,       false, false);
+
+    MidpathCheckReport const crossings_resolved;
+    MidpathCheckReport crossing_unresolved;
+    crossing_unresolved.passed = false;
+
+    auto complete = [](std::vector<ZeroDimMetaData<CT>> const& md, MidpathCheckReport const& midpath){
+        bool const by_the_definition = bertini::algorithm::IsComplete(md, midpath);
+        BOOST_CHECK_EQUAL(SummarizeSolve(md, midpath).is_complete, by_the_definition);
+        return by_the_definition;
+    };
+
+    BOOST_CHECK( complete({solution, nonsolution, at_infinity}, crossings_resolved));
+    BOOST_CHECK(!complete({solution, nonsolution, at_infinity}, crossing_unresolved));
+    BOOST_CHECK(!complete({solution, failed, at_infinity}, crossings_resolved));
+    BOOST_CHECK(!complete({solution, not_started, at_infinity}, crossings_resolved));
+    BOOST_CHECK(!complete({solution, not_selected, at_infinity}, crossings_resolved));
 }
 
 // Regression: a path the security check truncated near infinity (SecurityMaxNormReached) is a
 // divergence, not a failure.  With infinite-path truncation on by default, cyclic-n's infinite
 // paths come back as SecurityMaxNormReached; before this fix they were bucketed as num_failed,
-// which (wrongly) cleared all_paths_resolved and broke the cyclic-5 example's `num_failed == 0` gate.
+// which (wrongly) cleared the report's health flag and broke the cyclic-5 example's `num_failed == 0` gate.
 BOOST_AUTO_TEST_CASE(solve_report_security_truncation_counts_as_diverged)
 {
     using bertini::algorithm::ZeroDimMetaData;
@@ -569,8 +611,8 @@ BOOST_AUTO_TEST_CASE(solve_report_security_truncation_counts_as_diverged)
     using CT = bertini::complex_dbl;
 
     auto set = [](ZeroDimMetaData<CT>& m, SC code, bool finite){
-        m.endgame.success_code = code; m.solution.is_finite = finite; m.solution.multiplicity = 1;
-        m.solution.is_real = false; m.solution.is_singular = false; m.endgame.condition_number_internal_coords = 1e3; m.endgame.max_precision_used = 16;
+        m.endgame.success_code = code; m.endpoint.is_finite = finite; m.solution.multiplicity = 1;
+        m.endpoint.is_real = false; m.solution.is_singular = false; m.endgame.condition_number_internal_coords = 1e3; m.endgame.max_precision_used = 16;
     };
 
     std::vector<ZeroDimMetaData<CT>> md(4);
@@ -584,7 +626,7 @@ BOOST_AUTO_TEST_CASE(solve_report_security_truncation_counts_as_diverged)
     BOOST_CHECK_EQUAL(r.num_infinite,         3u);   // 1 GoingToInfinity + 2 SecurityMaxNormReached
     BOOST_CHECK_EQUAL(r.num_failed,           0u);   // truncations are NOT failures
     BOOST_CHECK(r.failures_by_reason.find(SC::SecurityMaxNormReached) == r.failures_by_reason.end());
-    BOOST_CHECK(r.all_paths_resolved);
+    BOOST_CHECK(r.is_complete);
 }
 
 // A real solve: x^2-1, y^2-1 -> exactly 4 finite roots, no losses.
@@ -611,10 +653,11 @@ BOOST_AUTO_TEST_CASE(solve_report_from_a_real_solve)
                       r.num_paths_tracked);
     BOOST_CHECK_EQUAL(r.num_finite_solutions, 4u);
     BOOST_CHECK_EQUAL(r.num_failed, 0u);
-    BOOST_CHECK(r.all_paths_resolved);
+    BOOST_CHECK(r.is_complete);
+    BOOST_CHECK(result.IsComplete());
 
     std::ostringstream oss; oss << r;                                          // it prints
-    BOOST_CHECK(!oss.str().empty());
+    BOOST_CHECK(oss.str().find("complete?           yes") != std::string::npos);
 }
 
 
@@ -699,10 +742,9 @@ BOOST_AUTO_TEST_CASE(filtered_solution_accessors)
     zd.DefaultSetup();
     auto const result = zd.Solve();
 
-    using bertini::algorithm::SolutionMetaData;
-    auto const is_real = [](SolutionMetaData const& found){ return found.is_real; };
-    auto const is_singular = [](SolutionMetaData const& found){ return found.is_singular; };
-    auto const is_nonsingular = [](SolutionMetaData const& found){ return !found.is_singular; };
+    auto const is_real = [](auto const& metadata){ return metadata.endpoint.is_real; };
+    auto const is_singular = [](auto const& metadata){ return metadata.solution.is_singular; };
+    auto const is_nonsingular = [](auto const& metadata){ return !metadata.solution.is_singular; };
 
     auto r = result.Report();
     BOOST_CHECK_EQUAL(NumPathsThatEndedAtASolution(result),                 4u);
@@ -773,7 +815,7 @@ BOOST_AUTO_TEST_CASE(classic_solution_file_output)
     // the count in the file agrees with how many paths ended at such a solution
     BOOST_CHECK_EQUAL(first_count(fin.str()),  static_cast<long>(NumPathsThatEndedAtASolution(result)));
     BOOST_CHECK_EQUAL(first_count(sing.str()), static_cast<long>(NumPathsThatEndedAtASolution(result,
-                          [](bertini::algorithm::SolutionMetaData const& found){ return found.is_singular; })));
+                          [](auto const& metadata){ return metadata.solution.is_singular; })));
 
     // exactly one coordinate block (NumVariables lines) per finite solution
     BOOST_CHECK_EQUAL(coord_lines(fin.str()), sys.NumVariables() * 4u);
@@ -865,11 +907,11 @@ CeilingOutcome SolveLargeFiniteRoots(bertini::algorithm::Endgame which_endgame, 
         auto const& m = path.Metadata();
         if (m.endgame.success_code == SuccessCode::SecurityMaxNormReached)
             ++out.truncated;
-        else if (m.endgame.success_code == SuccessCode::Success && m.solution.is_finite)
+        else if (m.endgame.success_code == SuccessCode::Success && m.endpoint.is_finite)
             ++out.succeeded;
         out.codes += " (" + std::to_string(static_cast<int>(m.pre_endgame.success_code)) + ", "
                    + std::to_string(static_cast<int>(m.endgame.success_code))
-                   + (m.solution.is_finite ? ", finite)" : ", not finite)");
+                   + (m.endpoint.is_finite ? ", finite)" : ", not finite)");
     }
     return out;
 }
@@ -928,7 +970,7 @@ BOOST_AUTO_TEST_CASE(multiplicity_representative_marks_one_per_cluster)
     for (auto const& path : repeated_root_result.Paths())
     {
         auto const& m = path.Metadata();
-        if (!m.solution.is_finite) continue;
+        if (!m.endpoint.is_finite) continue;
         if (m.solution.is_solution_representative) { ++representatives; BOOST_CHECK_EQUAL(m.solution.multiplicity, 4); }
         else                                 ++duplicates;
     }
@@ -950,7 +992,7 @@ BOOST_AUTO_TEST_CASE(multiplicity_representative_marks_one_per_cluster)
     auto const simple_roots_result = zd2.Solve();
     unsigned reps2 = 0;
     for (auto const& path : simple_roots_result.Paths())
-        if (path.Metadata().solution.is_finite && path.Metadata().solution.is_solution_representative) ++reps2;
+        if (path.Metadata().endpoint.is_finite && path.Metadata().solution.is_solution_representative) ++reps2;
     BOOST_CHECK_EQUAL(reps2, 4u);
 }
 
@@ -1298,7 +1340,7 @@ void CheckFinalToleranceHoldsInUserCoordinates(int S, bertini::algorithm::Endgam
     for (auto const& path : result.Paths())
     {
         auto const& m = path.Metadata();
-        if (m.endgame.success_code != SuccessCode::Success || !m.solution.is_finite)
+        if (m.endgame.success_code != SuccessCode::Success || !m.endpoint.is_finite)
             continue;
         ++finite;
         auto const point = path.Endpoint();
@@ -2787,8 +2829,8 @@ Counts Tally(PathsT const& paths)
         auto const& m = path.Metadata();
         if (m.endgame.success_code != bertini::SuccessCode::Success) continue;
         ++c.success;
-        if (m.solution.is_finite)   ++c.finite;
-        if (m.solution.is_real)     ++c.real;
+        if (m.endpoint.is_finite)   ++c.finite;
+        if (m.endpoint.is_real)     ++c.real;
         if (m.solution.is_singular) ++c.singular;
     }
     return c;
@@ -2994,7 +3036,7 @@ BOOST_AUTO_TEST_CASE(endpoint_on_positive_dimensional_component_is_singular)
     for (auto const& path : result.Paths())
     {
         auto const& m = path.Metadata();
-        if (m.endgame.success_code != SuccessCode::Success || !m.solution.is_finite)
+        if (m.endgame.success_code != SuccessCode::Success || !m.endpoint.is_finite)
             continue;
         const auto p = path.Endpoint();
         const double sphere_residual =
@@ -3263,7 +3305,7 @@ BOOST_AUTO_TEST_CASE(overdetermined_system_is_squared_and_filtered)
     // finite vs. diverge is RNG-dependent, so assert the ROBUST invariants, not an exact count:
     unsigned num_nonsol = 0;
     for (auto const& path : result.Paths())
-        if (path.Metadata().solution.is_nonsolution) { ++num_nonsol; BOOST_CHECK(path.Metadata().solution.is_finite); }   // a nonsolution is finite
+        if (path.Metadata().endpoint.is_nonsolution) { ++num_nonsol; BOOST_CHECK(path.Metadata().endpoint.is_finite); }   // a nonsolution is finite
     BOOST_CHECK_EQUAL(num_nonsol, result.Paths().Nonsolutions().size());
     BOOST_CHECK_EQUAL(result.Report().num_nonsolutions, num_nonsol);
     // every path ended at a genuine finite solution or at a finite nonsolution, or it did not end
@@ -3690,7 +3732,7 @@ BOOST_AUTO_TEST_CASE(a_path_and_the_solution_it_ended_at_name_each_other)
     {
         auto const& m = path.Metadata();
         bool const finite_solution = m.endgame.success_code == SuccessCode::Success
-                                     && m.solution.is_finite && !m.solution.is_nonsolution;
+                                     && m.endpoint.is_finite && !m.endpoint.is_nonsolution;
         BOOST_CHECK_EQUAL(path.EndedAtASolution(), finite_solution);
         if (!path.EndedAtASolution())
         {
@@ -3759,8 +3801,8 @@ BOOST_AUTO_TEST_CASE(how_a_path_ended_is_read_from_its_endgame_code_and_its_endp
     {
         MetadataT m;
         m.endgame.success_code = code;
-        m.solution.is_finite = is_finite;
-        m.solution.is_nonsolution = is_nonsolution;
+        m.endpoint.is_finite = is_finite;
+        m.endpoint.is_nonsolution = is_nonsolution;
         return bertini::algorithm::HowPathEnded(m);
     };
 
@@ -4504,6 +4546,104 @@ BOOST_AUTO_TEST_CASE(a_path_to_a_tangent_line_gets_its_cycle_number_from_either_
             }
         }
     }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+
+
+// A result is complete when every path was run and none failed, and no crossing was left
+// unresolved.  The synthetic cases, crossings among them, are in zero_dim_solve_report; these are
+// real solves.
+BOOST_AUTO_TEST_SUITE(a_result_says_whether_it_is_complete, * boost::unit_test::label("ambient_threads"))
+
+// {(x - 1)(x + 2), x y - 1}: four paths, two to the nonsingular solutions (1, 1) and (-2, -1/2)
+// and two to infinity.
+bertini::System TwoSolutionsAndTwoPathsToInfinity()
+{
+    using namespace bertini;
+    auto x = Variable::Make("x");
+    auto y = Variable::Make("y");
+    bertini::System sys;
+    sys.AddFunction((x - 1) * (x + 2));
+    sys.AddFunction(x * y - 1);
+    sys.AddVariableGroup(VariableGroup{x, y});
+    return sys;
+}
+
+// The result and its report say the same, through the typed result and through the base every
+// result of a zero-dimensional solve shares.
+template<typename ResultT>
+bool IsCompleteAsEveryReaderSaysIt(ResultT const& result_zd)
+{
+    bertini::algorithm::AnyZeroDimResult const& any = result_zd;
+    BOOST_CHECK_EQUAL(any.IsComplete(), result_zd.IsComplete());
+    BOOST_CHECK_EQUAL(result_zd.Report().is_complete, result_zd.IsComplete());
+    return result_zd.IsComplete();
+}
+
+BOOST_AUTO_TEST_CASE(a_solve_whose_paths_went_to_infinity_or_to_solutions_is_complete)
+{
+    bertini::SetGlobalSeed(20261231);
+    auto sys = TwoSolutionsAndTwoPathsToInfinity();
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, bertini::System>(sys);
+    zd.DefaultSetup();
+    auto const result = zd.Solve();
+
+    BOOST_REQUIRE_EQUAL(result.Report().num_finite_solutions, 2u);
+    BOOST_REQUIRE_EQUAL(result.Report().num_infinite, 2u);
+    BOOST_CHECK(IsCompleteAsEveryReaderSaysIt(result));
+}
+
+// With the endgame off, a path to a singular endpoint fails (ADR-0125).
+BOOST_AUTO_TEST_CASE(a_solve_with_a_failed_path_is_not_complete)
+{
+    using namespace bertini;
+    auto x = Variable::Make("x");
+    auto y = Variable::Make("y");
+    bertini::System double_root;
+    double_root.AddFunction(pow(x - 1, 2));
+    double_root.AddFunction(y - 3);
+    double_root.AddVariableGroup(VariableGroup{x, y});
+
+    bertini::SetGlobalSeed(20261231);
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, bertini::System>(double_root);
+    bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::None);
+    zd.DefaultSetup();
+    auto const result = zd.Solve();
+
+    BOOST_REQUIRE_GT(result.Report().num_failed, 0u);
+    BOOST_CHECK(!IsCompleteAsEveryReaderSaysIt(result));
+}
+
+BOOST_AUTO_TEST_CASE(a_solve_told_to_track_only_some_paths_is_not_complete)
+{
+    bertini::SetGlobalSeed(20261231);
+    auto sys = TwoSolutionsAndTwoPathsToInfinity();
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, bertini::System>(sys);
+    zd.DefaultSetup();
+    zd.SetPathsToTrack({2});
+    auto const result = zd.Solve();
+
+    // nothing failed: the paths it was not told to track are what make it incomplete
+    BOOST_REQUIRE_EQUAL(result.Report().num_failed, 0u);
+    BOOST_REQUIRE_EQUAL(result.Report().num_paths_not_selected, 3u);
+    BOOST_CHECK(!IsCompleteAsEveryReaderSaysIt(result));
+}
+
+BOOST_AUTO_TEST_CASE(a_stopped_solve_is_not_complete)
+{
+    bertini::SetGlobalSeed(20261231);
+    auto sys = TwoSolutionsAndTwoPathsToInfinity();
+    auto zd = bertini::algorithm::ZeroDimSolver<TrackerT, bertini::System>(sys);
+    zd.DefaultSetup();
+
+    bertini::ScopedStopRequest guard;    // clears any stale request, and again on the way out
+    bertini::RequestStop();
+    auto const result = zd.Solve();
+
+    BOOST_REQUIRE(result.WasStoppedEarly());
+    BOOST_CHECK(!IsCompleteAsEveryReaderSaysIt(result));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

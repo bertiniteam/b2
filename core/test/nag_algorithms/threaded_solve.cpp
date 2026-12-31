@@ -886,7 +886,7 @@ BOOST_AUTO_TEST_CASE(any_other_error_reaches_the_caller_and_finished_paths_are_k
         for (std::size_t i = 0; i < 3; ++i)
         {
             BOOST_CHECK(paths[i].Metadata().endgame.success_code == SuccessCode::Success);
-            BOOST_CHECK(paths[i].Metadata().solution.is_finite);       // classified, so the solution accessors give it
+            BOOST_CHECK(paths[i].Metadata().endpoint.is_finite);       // classified, so the solution accessors give it
         }
         BOOST_CHECK(paths[3].Metadata().pre_endgame.success_code == SuccessCode::ExternallyTerminated);
         BOOST_CHECK_GE(NumPathsThatEndedAtASolution(partial), 3u);

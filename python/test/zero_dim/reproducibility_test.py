@@ -47,7 +47,7 @@ _FIELDS = ('endgame.success_code', 'pre_endgame.success_code', 'num_successful_s
            'endgame.condition_number_internal_coords',
            'endgame.accuracy_estimate_internal_coords', 'endgame.accuracy_estimate_user_coords',
            'endgame.cycle_number', 'endgame.function_residual', 'endgame.newton_residual',
-           'solution.multiplicity', 'solution.is_finite', 'solution.is_real', 'solution.is_singular')
+           'solution.multiplicity', 'endpoint.is_finite', 'endpoint.is_real', 'solution.is_singular')
 
 
 def _field(metadata, where):

@@ -27,7 +27,7 @@ def test_report_on_a_clean_solve():
     assert r.num_finite_solutions == 4
     assert r.num_infinite == 0
     assert r.num_failed == 0
-    assert r.all_paths_resolved
+    assert r.is_complete
     assert r.failures_by_reason == {}
     assert r.midpath.passed
 
@@ -40,7 +40,7 @@ def test_report_str_is_human_readable():
     assert text
     assert 'finite solutions' in text
     assert 'FAILED' in text
-    assert 'all paths resolved' in text
+    assert 'complete?' in text
 
 
 def test_failures_keyed_by_named_success_code():

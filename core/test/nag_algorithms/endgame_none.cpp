@@ -73,7 +73,7 @@ void CheckFourNonsingularRootsAreFound(std::string const& which)
             {
                 auto const& metadata = path.Metadata();
                 BOOST_CHECK(metadata.endgame.success_code == SuccessCode::Success);
-                BOOST_CHECK(metadata.solution.is_finite);
+                BOOST_CHECK(metadata.endpoint.is_finite);
                 // nothing estimates a cycle number with the endgame off
                 BOOST_CHECK(!metadata.endgame.cycle_number.has_value());
                 // the last Newton step passed the endgames' own test of convergence

@@ -72,7 +72,7 @@ Three equations in two variables, whose only common solutions are :math:`(1, 1)`
 The squared system has more paths than there are genuine solutions (the extras end at points that
 satisfy the random combinations but not the original equations).  ``result.paths`` holds them all;
 ``result.solutions`` holds only the genuine roots, and the paths that ended at extraneous points --
-flagged ``is_nonsolution`` in the metadata's ``solution`` stage -- are surfaced separately by ``result.paths.nonsolutions``:
+flagged ``is_nonsolution`` in the metadata's ``endpoint`` stage -- are surfaced separately by ``result.paths.nonsolutions``:
 
 .. note::
 

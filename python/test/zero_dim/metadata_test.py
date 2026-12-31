@@ -31,8 +31,8 @@ def _tally(result):
     succ = [m for m in result.paths.metadata if int(m.endgame.success_code) == OK]
     return {
         'success': len(succ),
-        'finite': sum(1 for m in succ if m.solution.is_finite),
-        'real': sum(1 for m in succ if m.solution.is_real),
+        'finite': sum(1 for m in succ if m.endpoint.is_finite),
+        'real': sum(1 for m in succ if m.endpoint.is_real),
         'singular': sum(1 for m in succ if m.solution.is_singular),
     }
 
@@ -144,7 +144,7 @@ def test_singular_double_root():
     result = solver.solve()
     succ = [m for m in result.paths.metadata if int(m.endgame.success_code) == OK]
     assert len(succ) >= 1
-    assert all(m.solution.is_finite for m in succ)
+    assert all(m.endpoint.is_finite for m in succ)
     assert all(m.solution.is_singular for m in succ)             # multiple and/or ill-conditioned
 
 

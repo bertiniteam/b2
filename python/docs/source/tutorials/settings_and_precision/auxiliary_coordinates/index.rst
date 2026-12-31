@@ -85,7 +85,7 @@ I know this example is contrived, but it's the simplest possible to illustrate w
        solver.update(endpoint_finite_threshold=10)
        result = solver.solve()
        md = result.paths.metadata
-       return sum(1 for m in md if m.solution.is_finite), sum(1 for m in md if m.solution.is_real)
+       return sum(1 for m in md if m.endpoint.is_finite), sum(1 for m in md if m.endpoint.is_real)
 
    print(solve_it(auxiliary=False))
    print(solve_it(auxiliary=True))

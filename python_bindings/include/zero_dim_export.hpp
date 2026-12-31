@@ -311,13 +311,14 @@ void ExposeEndgameMetaData(std::string const& class_name){
     ;
 }
 
-/// \brief Bind SolutionMetaData: what postprocessing found about the solution a path ended at.
-inline void ExposeSolutionMetaData(std::string const& class_name){
+/// \brief Bind EndpointMetaData: what one path's endpoint says about itself.
+inline void ExposeEndpointMetaData(std::string const& class_name){
     using namespace bertini::algorithm;
-    using MDT = SolutionMetaData;
+    using MDT = EndpointMetaData;
     class_<MDT>(class_name.c_str(),
-        "What postprocessing the endgames' endpoints found about the solution a path ended at.  A "
-        "solution is a distinct point, which one or more paths end at.",
+        "What one path's endpoint says about itself, judged against PostProcessingConfig's "
+        "thresholds: whether it is finite, whether it is real, and whether it is a nonsolution.  "
+        "Each is decided from this path's endpoint alone and needs no other path.",
         init<>())
     .def_readwrite("is_finite",&MDT::is_finite,
         "Whether the endpoint is finite (not at infinity): the infinity norm of its dehomogenized "
@@ -332,6 +333,28 @@ inline void ExposeSolutionMetaData(std::string const& class_name){
         "the target system -- the extraneous nonsolutions introduced when ZeroDimSolver squares up an "
         "over-determined system.  Orthogonal to is_finite; excluded from the finite/real/singular "
         "solution accessors and surfaced by nonsolutions().  Load-bearing for regeneration cascades.")
+    .def("to_json", +[](MDT const& m){ return boost::json::serialize(records::EncodeEndpointMetaData(m)); },
+        kStageToJsonDoc)
+    .def("from_json",
+        +[](std::string const& text){ return records::StageMetaDataFromJson(text, "endpoint", records::DecodeEndpointMetaData); },
+        (arg("text")), kStageFromJsonDoc)
+    .staticmethod("from_json")
+    // == is the struct's own: every fact about what was computed, and no wall-clock time, which
+    // differs between two runs of one computation
+    .def(boost::python::self == boost::python::self)
+    .setattr("_equality_is_its_own", true)
+    ;
+}
+
+/// \brief Bind SolutionMetaData: what grouping the endpoints found about the solution a path ended at.
+inline void ExposeSolutionMetaData(std::string const& class_name){
+    using namespace bertini::algorithm;
+    using MDT = SolutionMetaData;
+    class_<MDT>(class_name.c_str(),
+        "What grouping the endpoints of every path found about the solution a path ended at: its "
+        "multiplicity, whether this path stands for it, and whether it is singular.  A solution is a "
+        "distinct point, which one or more paths end at.",
+        init<>())
     .def_readwrite("multiplicity",&MDT::multiplicity,
         "How many paths ended at this same point (1 for a simple solution). Computed by comparing "
         "dehomogenized endpoints with the infinity norm against final_tolerance * "
@@ -364,7 +387,8 @@ void ExposeZeroDimMetaData(std::string const& class_name){
     class_<MDT>(class_name.c_str(),
         "One path of a zero-dimensional solve, stage by stage in the order the stages happen: "
         "pre_endgame (the track to the endgame boundary), midpath (what the crossing check found), "
-        "endgame, and solution (what postprocessing found about the solution the path ended at).",
+        "endgame, endpoint (what the endpoint says about itself) and solution (what grouping the "
+        "endpoints found about the solution the path ended at).",
         init<>())
     .def_readwrite("path_index",&MDT::path_index,
         "The path's index: the position of its start point, and of its endpoint in "
@@ -377,9 +401,11 @@ void ExposeZeroDimMetaData(std::string const& class_name){
         "What the midpath check found about the track to the endgame boundary.")
     .def_readwrite("endgame",&MDT::endgame,
         "The endgame, from the boundary to the target time, and what was measured at its endpoint.")
+    .def_readwrite("endpoint",&MDT::endpoint,
+        "What the path's endpoint says about itself: finite, real, nonsolution.")
     .def_readwrite("solution",&MDT::solution,
-        "What postprocessing found about the solution the path ended at: finite, real, its "
-        "multiplicity, singular.")
+        "What grouping the endpoints found about the solution the path ended at: its multiplicity, "
+        "whether this path is its representative, singular.")
     .def_readwrite("time_seconds",&MDT::time_seconds,
         "Wall-clock time (seconds) to execute this whole path: the track to the endgame boundary "
         "and the endgame.")

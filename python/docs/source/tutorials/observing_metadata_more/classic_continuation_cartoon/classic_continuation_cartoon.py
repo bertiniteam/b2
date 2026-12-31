@@ -51,7 +51,7 @@ def target_system():
 
 
 def classify(meta):
-    if not meta.solution.is_finite:
+    if not meta.endpoint.is_finite:
         return "infinite"
     return "singular" if meta.solution.is_singular else "nonsingular"
 

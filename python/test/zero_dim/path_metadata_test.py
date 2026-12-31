@@ -43,10 +43,12 @@ def test_the_metadata_holds_one_object_for_each_stage(cls):
     assert type(m.pre_endgame).__name__.startswith('TrackMetaData')
     assert type(m.midpath).__name__ == 'MidpathMetaData'
     assert type(m.endgame).__name__.startswith('EndgameMetaData')
+    assert type(m.endpoint).__name__ == 'EndpointMetaData'
     assert type(m.solution).__name__ == 'SolutionMetaData'
 
 
-@pytest.mark.parametrize('stage', [pb.nag_algorithm.MidpathMetaData, pb.nag_algorithm.SolutionMetaData])
+@pytest.mark.parametrize('stage', [pb.nag_algorithm.MidpathMetaData, pb.nag_algorithm.EndpointMetaData,
+                                   pb.nag_algorithm.SolutionMetaData])
 def test_every_field_of_the_whole_path_stages_is_a_column(stage):
     assert set(_readable_fields(stage)) <= set(DATAFRAME_COLUMNS)
 
@@ -204,10 +206,10 @@ def test_each_column_holds_what_its_name_says():
         ended_it = m.endgame if m.pre_endgame.success_code == pb.SuccessCode.Success else m.pre_endgame
         expected = {
             'path_index': m.path_index,
-            'is_finite': m.solution.is_finite,
-            'is_real': m.solution.is_real,
+            'is_finite': m.endpoint.is_finite,
+            'is_real': m.endpoint.is_real,
             'is_singular': m.solution.is_singular,
-            'is_nonsolution': m.solution.is_nonsolution,
+            'is_nonsolution': m.endpoint.is_nonsolution,
             'crossing_detected': m.midpath.crossing_detected,
             'crossing_unresolved': m.midpath.crossing_unresolved,
             'num_times_tracked_again': m.midpath.num_times_tracked_again,

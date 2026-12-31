@@ -69,7 +69,7 @@ def solve(seed, resolve_attempts, tol=1e-4):
 
     report = result.midpath_check
     finite = [m for m in result.paths.metadata
-              if int(m.endgame.success_code) == OK and m.solution.is_finite]
+              if int(m.endgame.success_code) == OK and m.endpoint.is_finite]
     distinct = round(sum(1.0 / m.solution.multiplicity for m in finite))
     return report, distinct
 

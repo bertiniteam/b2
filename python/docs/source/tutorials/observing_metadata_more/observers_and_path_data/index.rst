@@ -750,7 +750,7 @@ whose only solution is a triple point at the origin:
     # let the solver classify which paths ended at the finite singular solution; paths that
     # diverge to infinity are singular too, and would draw no loop around the origin
     singular = [path.observers.steps for path in result.paths
-                if path.metadata.solution.is_singular and path.metadata.solution.is_finite]
+                if path.metadata.solution.is_singular and path.metadata.endpoint.is_finite]
 
 The catch the plot has to deal with: each Cauchy loop is **geometrically smaller** than the last
 (its radius :math:`\sim |t|^{1/c}`), so on a linear zoom they collapse onto the solution and you

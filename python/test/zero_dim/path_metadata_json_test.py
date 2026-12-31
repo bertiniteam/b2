@@ -10,7 +10,7 @@ import pytest
 import bertini as pb
 from bertini import ZeroDimSolver
 
-STAGES = ('pre_endgame', 'midpath', 'endgame', 'solution')
+STAGES = ('pre_endgame', 'midpath', 'endgame', 'endpoint', 'solution')
 WHOLE_PATH_FIELDS = ('path_index', 'time_seconds', 'error_message')
 
 
@@ -113,6 +113,20 @@ def test_a_stages_text_is_its_part_of_the_whole_paths_text(mptype, stage):
         stage_loaded = type(held).from_json(text)
         _same_stage(stage_loaded, held, stage)
         assert stage_loaded.to_json() == text
+
+
+@pytest.mark.parametrize('mptype', ['double', 'adaptive'])
+def test_what_an_endpoint_says_about_itself_is_in_the_endpoint_object_and_only_there(mptype):
+    metadata = _metadata(mptype)
+    assert any(m.endpoint.is_finite and m.endpoint.is_real for m in metadata)   # something to lose
+    for m in metadata:
+        whole = json.loads(m.to_json())
+        assert whole['endpoint'] == {'is_finite': m.endpoint.is_finite,
+                                     'is_real': m.endpoint.is_real,
+                                     'is_nonsolution': m.endpoint.is_nonsolution}
+        for fact in ('is_finite', 'is_real', 'is_nonsolution'):
+            assert fact not in whole['solution']
+        assert type(m).from_json(m.to_json()).endpoint == m.endpoint
 
 
 @pytest.mark.parametrize('stage', STAGES)

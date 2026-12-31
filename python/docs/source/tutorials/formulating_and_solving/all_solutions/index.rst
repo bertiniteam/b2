@@ -117,7 +117,7 @@ if it is not installed, and ``result.solutions`` and ``result.paths`` are the no
 Keeping what the solver knew about a solution
 =============================================
 
-Each solution comes with its metadata -- its accuracy, condition number, cycle number, multiplicity, whether it is real, finite or singular. A path's metadata is grouped by the stage that computed it: ``pre_endgame``, ``midpath``, ``endgame`` and ``solution``. A program that keeps solutions between runs can keep their metadata too: ``to_json()`` writes it as exact JSON, every field, and ``from_json`` reads it back equal.
+Each solution comes with its metadata -- its accuracy, condition number, cycle number, multiplicity, whether it is real, finite or singular. A path's metadata is grouped by the stage that computed it: ``pre_endgame``, ``midpath``, ``endgame``, ``endpoint`` and ``solution``. A program that keeps solutions between runs can keep their metadata too: ``to_json()`` writes it as exact JSON, every field, and ``from_json`` reads it back equal.
 
 .. testcode::
 

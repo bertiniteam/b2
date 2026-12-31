@@ -497,7 +497,7 @@ def test_the_path_views_agree_with_the_report_on_nonsolutions():
     result = _an_overdetermined_system().solve(show_progress=False)
     assert len(result.solutions) == 2
     assert len(result.paths.nonsolutions) > 0
-    assert all(path.metadata.solution.is_nonsolution and path.solution is None for path in result.paths.nonsolutions)
+    assert all(path.metadata.endpoint.is_nonsolution and path.solution is None for path in result.paths.nonsolutions)
     _check_the_path_views_agree_with_the_report(result)
 
 

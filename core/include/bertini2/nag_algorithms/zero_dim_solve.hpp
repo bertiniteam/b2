@@ -254,7 +254,7 @@ std::ostream& operator<<(std::ostream & out, const MidpathCheckReport & r){
 A raw solution count can lie: if a near-singular path fails to track, a genuine root is silently
 missing and the count comes back short.  This report buckets every endpoint into a finite solution,
 a path ending at infinity, or a genuine FAILURE (the tracker gave up), records the failures by their named
-SuccessCode, and exposes all_paths_resolved as the one-line health check.
+SuccessCode, and exposes is_complete as the one-line health check.
 
 \see ZeroDim::Report, SummarizeSolve
 */
@@ -274,7 +274,7 @@ struct SolveReport
     double max_condition_number = 0;             ///< largest condition number among finite solutions
     unsigned max_precision_used = 0;             ///< highest working precision any path needed (digits)
     MidpathCheckReport midpath;                  ///< the path-crossing check outcome
-    bool all_paths_resolved = false;             ///< num_failed==0 AND no unresolved crossings: the solve is trustworthy
+    bool is_complete = false;                    ///< whether every path was run, none failed and no crossing was left unresolved (IsComplete)
 };
 
 /**
@@ -311,15 +311,45 @@ PathEnding HowPathEnded(ZeroDimMetaData<ComplexT> const& metadata)
         case SuccessCode::NotSelected:
             return PathEnding::NotSelected;
         case SuccessCode::Success:
-            if (metadata.solution.is_nonsolution)
+            if (metadata.endpoint.is_nonsolution)
                 return PathEnding::Nonsolution;
-            return metadata.solution.is_finite ? PathEnding::Solution : PathEnding::Infinite;
+            return metadata.endpoint.is_finite ? PathEnding::Solution : PathEnding::Infinite;
         case SuccessCode::GoingToInfinity:
         case SuccessCode::SecurityMaxNormReached:
             return PathEnding::Infinite;
         default:
             return PathEnding::Failed;
     }
+}
+
+/**
+\brief Whether a solve is complete: every path was run and none failed, and no crossing of two paths
+was left unresolved.
+
+This is the one definition of complete.  ZeroDimResult::IsComplete and SolveReport::is_complete
+both read it.
+
+A path that ended at infinity and one that ended at a nonsolution do not count against it: each
+ended cleanly, and what it ended at is known.  A path that failed does, and so does one never
+started because the solve was stopped, since HowPathEnded calls both Failed.  A path the solve was
+told not to track counts against it too: the solve did not look for what that path would have found.
+So does a crossing the midpath check could not resolve: nobody can vouch for the endpoints of the
+crossed paths, even where their success codes say success.
+
+\param metadata What is known of each path at the end of the solve.
+\param midpath What the midpath check at the endgame boundary found.
+\return Whether the solve is complete.
+*/
+template<typename ComplexT>
+bool IsComplete(std::vector<ZeroDimMetaData<ComplexT>> const& metadata, MidpathCheckReport const& midpath)
+{
+    for (auto const& path : metadata)
+    {
+        auto const ending = HowPathEnded(path);
+        if (ending == PathEnding::Failed || ending == PathEnding::NotSelected)
+            return false;
+    }
+    return midpath.passed;
 }
 
 /**
@@ -356,7 +386,7 @@ SolveReport SummarizeSolve(std::vector<ZeroDimMetaData<ComplexT>> const& metadat
                 if (m.solution.is_solution_representative)
                 {
                     if (m.solution.is_singular) ++r.num_singular;
-                    if (m.solution.is_real)     ++r.num_real;
+                    if (m.endpoint.is_real)     ++r.num_real;
                 }
                 if (static_cast<double>(m.endgame.condition_number_internal_coords) > r.max_condition_number)
                     r.max_condition_number = static_cast<double>(m.endgame.condition_number_internal_coords);
@@ -379,7 +409,7 @@ SolveReport SummarizeSolve(std::vector<ZeroDimMetaData<ComplexT>> const& metadat
         }
     }
     r.num_finite_solutions = static_cast<unsigned long long>(finite_distinct + 0.5);
-    r.all_paths_resolved = (r.num_failed == 0) && midpath.passed;
+    r.is_complete = IsComplete(metadata, midpath);
     return r;
 }
 
@@ -415,7 +445,7 @@ std::ostream& operator<<(std::ostream & out, const SolveReport & r)
         << (r.midpath.passed ? " (resolved)" : " (UNRESOLVED)") << "\n";
     out << "  max condition num   " << r.max_condition_number << "\n";
     out << "  max precision used  " << r.max_precision_used << " digits\n";
-    out << "  all paths resolved? " << (r.all_paths_resolved ? "yes" : "NO") << "\n";
+    out << "  complete?           " << (r.is_complete ? "yes" : "NO") << "\n";
     return out;
 }
 
@@ -509,6 +539,10 @@ struct AnyZeroDimResult : public AnyResult
 
     /// \brief How many paths were never begun, because the solve was stopped.
     virtual unsigned long long NumPathsNeverStarted() const = 0;
+
+    /// \brief Whether every path of the solve was run and none failed, and no crossing was left
+    /// unresolved.  A path at infinity and a nonsolution do not count against it.  \see algorithm::IsComplete
+    virtual bool IsComplete() const = 0;
 
     /// \brief A concise summary of the solve: how every path ended, by category, and whether any path was lost.
     virtual SolveReport Report() const = 0;
@@ -675,7 +709,7 @@ public:
     /**
     \brief The same-point (clustering) tolerance: ``final_tolerance * same_point_tolerance_multiplier``.
 
-    The tolerance PostProcessEndgame uses to decide two endpoints are the SAME solution and cluster
+    The tolerance PostProcessEndpointsIntoSolutions uses to decide two endpoints are the SAME solution and cluster
     them into one multiplicity.  Looser than \ref DefaultPointMatchTolerance on purpose: distinct
     paths to a single (especially singular) solution land farther apart than one endpoint's own
     accuracy.
@@ -748,6 +782,22 @@ public:
 
     /// \brief How many paths were never begun, because the solve was stopped.
     unsigned long long NumPathsNeverStarted() const override { return num_never_started_; }
+
+    /**
+    \brief Whether every path of the solve was run and none failed, and no crossing was left
+    unresolved.
+
+    A path that ended at infinity and one that ended at a nonsolution do not count against it.  A
+    path that failed, one never started because the solve was stopped, one the solve was told not to
+    track, and a crossing the midpath check could not resolve each make it false.  The report says
+    the same in SolveReport::is_complete.
+
+    \see algorithm::IsComplete, which is the definition.
+    */
+    bool IsComplete() const override
+    {
+        return algorithm::IsComplete(path_metadata_, midpath_report_);
+    }
 
     /**
     \brief The id of what the solve was asked: the first 16 hex digits of the SHA-256 of its ask
@@ -1214,8 +1264,8 @@ public:
         /// \return A value for each parameter symbol and each slice that has one.
         ParameterValues Parameters() const { return RepresentativePath().Parameters(); }
 
-        /// \brief Whether the solution is real.
-        bool IsReal() const { return Found().is_real; }
+        /// \brief Whether the solution is real: whether its representative path's endpoint is.
+        bool IsReal() const { return result_->path_metadata_[representative_].endpoint.is_real; }
 
         /// \brief Whether the solution is singular: multiple, or ill-conditioned.
         bool IsSingular() const { return Found().is_singular; }
@@ -1538,7 +1588,7 @@ private:
     bool EndsAtFiniteSolution(std::size_t path_index) const
     {
         auto const& m = path_metadata_[path_index];
-        return m.endgame.success_code == SuccessCode::Success && m.solution.is_finite && !m.solution.is_nonsolution;
+        return m.endgame.success_code == SuccessCode::Success && m.endpoint.is_finite && !m.endpoint.is_nonsolution;
     }
 
     /// \brief Whether the path is the representative of the cluster of a finite solution: one path for each of Solutions().
@@ -1559,8 +1609,9 @@ private:
 
     template<typename, typename> friend struct HomotopySolver;   // the machine that fills it
     template<typename, typename> friend struct ZeroDimSolver;
-    // the postprocessor that finds the solutions among the endpoints, and sets what it found
+    // the postprocessors that judge the endpoints and find the solutions among them, and set what they found
     template<typename C> friend void PostProcessEndgame(ZeroDimResult<C>& result_zd, PostProcessingConfig const& thresholds);
+    template<typename C> friend void PostProcessEndpointsIntoSolutions(ZeroDimResult<C>& result_zd, PostProcessingConfig const& thresholds);
 
     /// \brief The request for observers with this name, as it was when the solve began.
     /// \throws InvalidArgument if there is none.
@@ -1643,10 +1694,8 @@ private:
 
 
 /**
-\brief Find the solutions among the endpoints of a solve's paths: judge each endpoint finite or not,
-and real or not; group the finite ones into solutions; decide each solution's multiplicity and
-whether it is singular.  Sets each path's SolutionMetaData.  To keep the result as it was, copy it
-first and postprocess the copy.
+\brief Judge one path's endpoint against thresholds: whether it is finite, and whether it is real.
+Sets the path's EndpointMetaData, and needs no other path.
 
 An endpoint is finite when the infinity norm of its dehomogenized coordinates is at most
 `endpoint_finite_threshold`: the measurement the endgames' `Security::max_norm` divergence test
@@ -1654,8 +1703,57 @@ makes (System::InfinityNormOfDehomogenized), so the verdict can never contradict
 A path the endgame already saw diverge (`GoingToInfinity`, `SecurityMaxNormReached`) is taken as
 infinite without measuring.  A finite endpoint is real when the infinity norm of the imaginary parts
 of its dehomogenized coordinates is at most `real_threshold` times max(1, its size) (System::IsReal,
-ADR-0107).  At infinity the user's coordinates do not exist, so the endgame's measures in them are
-withdrawn (b2#653).
+ADR-0107).  A path whose endgame failed in any other way is neither finite nor real.  At infinity
+the user's coordinates do not exist, so the endgame's measures in them are withdrawn (b2#653).
+
+What this finds replaces what an earlier judgment found, except whether the endpoint is a
+nonsolution, which is kept as it was: only the solver that squared up an over-determined system can
+decide it.
+
+\param path What is known of the path.  Its endgame's success code says whether there is an
+endpoint to judge.  Its `endpoint` is set here, and for an endpoint at infinity its endgame's
+measures in the user's coordinates are withdrawn.
+\param endpoint The path's endpoint, in the solver's internal coordinates.  It is read only when the
+endgame succeeded.
+\param target The system the path ended on.  It renders both verdicts, since it is what knows which
+of its coordinates the questions are about (b2#403).
+\param thresholds The thresholds to judge with: `endpoint_finite_threshold` and `real_threshold`.
+*/
+template<typename ComplexT>
+void PostProcessEndpoint(ZeroDimMetaData<ComplexT>& path, Vec<ComplexT> const& endpoint,
+                         System const& target, PostProcessingConfig const& thresholds)
+{
+    bool const is_nonsolution = path.endpoint.is_nonsolution;
+    path.endpoint = EndpointMetaData{};
+    path.endpoint.is_nonsolution = is_nonsolution;
+
+    if (path.endgame.success_code == SuccessCode::GoingToInfinity ||
+        path.endgame.success_code == SuccessCode::SecurityMaxNormReached)
+    {
+        path.endpoint.is_finite = false; // the endgame already decided this path diverges
+        return;
+    }
+    if (path.endgame.success_code != SuccessCode::Success)
+        return;              // failed otherwise: not finite or real
+
+    path.endpoint.is_finite = target.IsFinite(endpoint, thresholds.endpoint_finite_threshold);
+    if (path.endpoint.is_finite)
+        path.endpoint.is_real = target.IsReal(endpoint, thresholds.real_threshold);
+    else    // at infinity the user's coordinates, and so what is measured in them, do not exist (b2#653)
+    {
+        path.endgame.condition_number_user_coords = std::numeric_limits<NumErrorT>::quiet_NaN();
+        path.endgame.singular_values_user_coords.resize(0);
+    }
+}
+
+
+/**
+\brief Group the finite endpoints of a solve's paths into solutions, and set every path's
+SolutionMetaData: the multiplicity of the solution it ended at, whether it is that solution's
+representative, and whether the solution is singular.
+
+It reads which endpoints are finite from each path's EndpointMetaData, which PostProcessEndpoint
+sets, and leaves that struct as it found it.  What this finds replaces what an earlier grouping found.
 
 Two finite endpoints are one solution when the infinity norm of the difference of their
 *dehomogenized* coordinates is below `final_tolerance * same_point_tolerance_multiplier`, relative to
@@ -1670,63 +1768,21 @@ than one path, or when the condition number at the endpoint, in the solver's int
 exceeds `condition_number_threshold` (the tracker's running estimate is never used: see
 HomotopySolver::EndpointSpectralConditionNumber).
 
-Whether an endpoint is a nonsolution is kept as it was: only the solver that squared up an
-over-determined system can decide it.
-
-\param result_zd The result whose endpoints to postprocess; its `final_tolerance` is the one the
-endpoints were computed to.  It keeps \p thresholds (ZeroDimResult::PostProcessingThresholds), and
-its same-point tolerance is set here from them.
-\param thresholds The thresholds to judge and group with.
+\param result_zd The result whose endpoints to group; its `final_tolerance` is the one the endpoints
+were computed to.  Its same-point tolerance is set here from \p thresholds.
+\param thresholds The thresholds to group with: `same_point_tolerance_multiplier` and
+`condition_number_threshold`.
 */
 template<typename ComplexT>
-void PostProcessEndgame(ZeroDimResult<ComplexT>& result_zd, PostProcessingConfig const& thresholds)
+void PostProcessEndpointsIntoSolutions(ZeroDimResult<ComplexT>& result_zd, PostProcessingConfig const& thresholds)
 {
     auto& metadata = result_zd.path_metadata_;
     auto const& endpoints = result_zd.solutions_post_endgame_;
     System const& target = result_zd.target_system_;
     auto const num_paths = metadata.size();
 
-    result_zd.post_processing_thresholds_ = thresholds;
-
-    // The endpoints in the user's coordinates are made once and kept, and a path has one there only
-    // while its endpoint is finite (PathView::HasEndpoint).  The verdicts below may change which
-    // endpoints are finite, so what was kept is made again at the next request.
-    result_zd.solutions_user_coords_fresh_ = false;
-
-    // What this finds replaces what an earlier postprocessing found, except the one verdict it
-    // cannot make.
     for (auto& path : metadata)
-    {
-        bool const is_nonsolution = path.solution.is_nonsolution;
         path.solution = SolutionMetaData{};
-        path.solution.is_nonsolution = is_nonsolution;
-    }
-
-    // finite, and real
-    for (std::size_t ii = 0; ii < num_paths; ++ii)
-    {
-        auto& path = metadata[ii];
-
-        if (path.endgame.success_code == SuccessCode::GoingToInfinity ||
-            path.endgame.success_code == SuccessCode::SecurityMaxNormReached)
-        {
-            path.solution.is_finite = false; // the endgame already decided this path diverges
-            continue;
-        }
-        if (path.endgame.success_code != SuccessCode::Success)
-            continue;              // failed otherwise: not finite, real or singular
-
-        // the system renders both verdicts: it is what knows which of its coordinates the
-        // questions are about (b2#403)
-        path.solution.is_finite = target.IsFinite(endpoints[ii], thresholds.endpoint_finite_threshold);
-        if (path.solution.is_finite)
-            path.solution.is_real = target.IsReal(endpoints[ii], thresholds.real_threshold);
-        else    // at infinity the user's coordinates, and so what is measured in them, do not exist (b2#653)
-        {
-            path.endgame.condition_number_user_coords = std::numeric_limits<NumErrorT>::quiet_NaN();
-            path.endgame.singular_values_user_coords.resize(0);
-        }
-    }
 
     // the solutions, and their multiplicities
     result_zd.same_point_tolerance_ = result_zd.final_tolerance_ * thresholds.same_point_tolerance_multiplier;
@@ -1734,7 +1790,7 @@ void PostProcessEndgame(ZeroDimResult<ComplexT>& result_zd, PostProcessingConfig
     std::vector<Vec<ComplexT>> user_points(num_paths);
     std::vector<char> eligible(num_paths, 0);
     for (std::size_t ii = 0; ii < num_paths; ++ii)
-        if (metadata[ii].endgame.success_code == SuccessCode::Success && metadata[ii].solution.is_finite)
+        if (metadata[ii].endgame.success_code == SuccessCode::Success && metadata[ii].endpoint.is_finite)
         {
             user_points[ii] = target.DehomogenizePoint(endpoints[ii]);
             eligible[ii] = 1;
@@ -1759,6 +1815,42 @@ void PostProcessEndgame(ZeroDimResult<ComplexT>& result_zd, PostProcessingConfig
         if (path.endgame.success_code == SuccessCode::Success)
             path.solution.is_singular = (path.solution.multiplicity > 1)
                                      || (path.endgame.condition_number_internal_coords > thresholds.condition_number_threshold);
+}
+
+
+/**
+\brief Find the solutions among the endpoints of a solve's paths: judge each endpoint finite or not,
+and real or not, with PostProcessEndpoint on every path; then group the finite ones into solutions
+and decide each solution's multiplicity and whether it is singular, with
+PostProcessEndpointsIntoSolutions.  Sets each path's EndpointMetaData and SolutionMetaData.
+
+Every solve runs it.  It works in place, so to keep a result as it was, copy it first and
+postprocess the copy.  That is how the solutions are found again under other thresholds without
+tracking again.
+
+Whether an endpoint is a nonsolution is kept as it was: only the solver that squared up an
+over-determined system can decide it.
+
+\param result_zd The result whose endpoints to postprocess; its `final_tolerance` is the one the
+endpoints were computed to.  It keeps \p thresholds (ZeroDimResult::PostProcessingThresholds), and
+its same-point tolerance is set from them.
+\param thresholds The thresholds to judge and group with.
+*/
+template<typename ComplexT>
+void PostProcessEndgame(ZeroDimResult<ComplexT>& result_zd, PostProcessingConfig const& thresholds)
+{
+    result_zd.post_processing_thresholds_ = thresholds;
+
+    // The endpoints in the user's coordinates are made once and kept, and a path has one there only
+    // while its endpoint is finite (PathView::HasEndpoint).  The verdicts below may change which
+    // endpoints are finite, so what was kept is made again at the next request.
+    result_zd.solutions_user_coords_fresh_ = false;
+
+    for (std::size_t ii = 0; ii < result_zd.path_metadata_.size(); ++ii)
+        PostProcessEndpoint(result_zd.path_metadata_[ii], result_zd.solutions_post_endgame_[ii],
+                            result_zd.target_system_, thresholds);
+
+    PostProcessEndpointsIntoSolutions(result_zd, thresholds);
 }
 
 
@@ -3426,7 +3518,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             /**
             \brief The tolerance within which two endpoints are one solution:
-            `final_tolerance * same_point_tolerance_multiplier`.  PostProcessEndgame groups the endpoints with it.
+            `final_tolerance * same_point_tolerance_multiplier`.  PostProcessEndpointsIntoSolutions groups the endpoints with it.
             \see DefaultPointMatchTolerance, ZeroDimResult::SamePointTolerance
             */
             NumErrorT SamePointTolerance() const
@@ -4963,7 +5055,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 endgame_metadata.function_residual = static_cast<NumErrorT>(ctx.target_sys.Eval(result_.solutions_post_endgame_[soln_ind]).template lpNorm<Eigen::Infinity>());
                 endgame_metadata.singular_values_internal_coords  = EndpointSingularValues(ctx.target_sys, result_.solutions_post_endgame_[soln_ind]);
                 endgame_metadata.condition_number_internal_coords = SpectralConditionNumber(endgame_metadata.singular_values_internal_coords, ctx.target_sys.IsPatched());
-                // computed for every successful endpoint; PostProcessEndgame withdraws them for one
+                // computed for every successful endpoint; PostProcessEndpoint withdraws them for one
                 // at infinity, where the user's coordinates do not exist
                 endgame_metadata.singular_values_user_coords  = EndpointSingularValuesUserCoords(ctx.target_sys, result_.solutions_post_endgame_[soln_ind]);
                 endgame_metadata.condition_number_user_coords = SpectralConditionNumber(endgame_metadata.singular_values_user_coords, false);
@@ -5094,7 +5186,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             at 1, as the internal measure is by the conjugate patch, would make the number depend on
             the units of the user's variables and equations; and the smallest alone bounds the error
             in the user's units.  The solver computes them for every successful endpoint and withdraws
-            them for one at infinity, where the user's coordinates do not exist (PostProcessEndgame).
+            them for one at infinity, where the user's coordinates do not exist (PostProcessEndpoint).
 
             \param sys The system; its precision must already match the endpoint's.
             \param endpoint The solution point, in the system's internal coordinates.
@@ -5398,7 +5490,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     return;
                 boost::json::array points;
                 for (auto const& smd : result_.path_metadata_)
-                    if (smd.solution.is_finite)
+                    if (smd.endpoint.is_finite)
                         points.push_back(boost::json::object{
                             {"run", records_run_id_},
                             {"index", static_cast<std::int64_t>(smd.path_index)}});
@@ -6528,7 +6620,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 for (decltype(this->num_start_points_) ii{0}; ii < this->num_start_points_; ++ii)
                 {
                     auto& smd = this->result_.path_metadata_[ii];
-                    if (smd.endgame.success_code != SuccessCode::Success || !smd.solution.is_finite)
+                    if (smd.endgame.success_code != SuccessCode::Success || !smd.endpoint.is_finite)
                         continue;
 
                     auto user_pt = this->TargetSystem().DehomogenizePoint(this->result_.solutions_post_endgame_[ii]);
@@ -6543,7 +6635,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         this->original_natural_target_.template Eval<complex_dbl>(pt_d).template lpNorm<Eigen::Infinity>());
                     smd.endgame.function_residual = residual;    // report residual against the ORIGINAL system
                     if (static_cast<double>(residual) > threshold)
-                        smd.solution.is_nonsolution = true;      // extraneous: finite, but not a solution of the original system
+                        smd.endpoint.is_nonsolution = true;      // extraneous: finite, but not a solution of the original system
                 }
             }
 

@@ -302,32 +302,32 @@ class Solution(Point):
         return Paths(self._result, self._result.paths_ending_at_solution(self._index),
                      where='ending at solution {}'.format(self._index))
 
-    def _found_about_the_solution(self):
-        """What postprocessing found about this solution, kept in its representative path's metadata;
-        ``None`` if it is not an entry of a result."""
+    def _representative_path_metadata(self):
+        """The metadata of this solution's representative path, which keeps what postprocessing
+        found about its endpoint and about the solution; ``None`` if it is not an entry of a result."""
         if self._representative_path is None or self._result is None:
             return None
-        return self._result.path_metadata()[self._representative_path].solution
+        return self._result.path_metadata()[self._representative_path]
 
     @property
     def multiplicity(self):
         """How many paths ended at this solution; ``None`` if it is not an entry of a result."""
-        found = self._found_about_the_solution()
-        return None if found is None else int(found.multiplicity)
+        metadata = self._representative_path_metadata()
+        return None if metadata is None else int(metadata.solution.multiplicity)
 
     @property
     def is_real(self):
         """Whether the solution is real, to the solve's tolerance; ``None`` if it is not an entry of a
         result."""
-        found = self._found_about_the_solution()
-        return None if found is None else bool(found.is_real)
+        metadata = self._representative_path_metadata()
+        return None if metadata is None else bool(metadata.endpoint.is_real)
 
     @property
     def is_singular(self):
         """Whether the solution is singular: a multiple root, or one whose Jacobian is too badly
         conditioned to be trusted as simple."""
-        found = self._found_about_the_solution()
-        return None if found is None else bool(found.is_singular)
+        metadata = self._representative_path_metadata()
+        return None if metadata is None else bool(metadata.solution.is_singular)
 
     @property
     def parameters(self):
@@ -704,6 +704,18 @@ class ZeroDimResult:
         return self._result._has_one_target()
 
     @property
+    def is_complete(self):
+        """Whether every path of the solve was run and none failed, and no crossing of two paths
+        was left unresolved.
+
+        A path that ended at infinity and one that ended at a nonsolution do not count against it.
+        A path in ``result.paths.failed`` does, and so does a path never started because the solve
+        was stopped, a path in ``result.paths.not_selected``, and a crossing the midpath check could
+        not resolve, since the endpoints of the crossed paths are ones nobody can vouch for.  The
+        report says the same in ``result.report.is_complete``."""
+        return bool(self._result._is_complete())
+
+    @property
     def has_one_start(self):
         """Whether every path had the same start values.  When not, :attr:`start_parameters`
         raises, and each path says its own: ``result.paths[k].start_parameters``."""
@@ -946,7 +958,7 @@ class ZeroDimResult:
         rows = []
         for i in range(min(len(points), len(metadata))):
             m = metadata[i]
-            if omit_infinite and not m.solution.is_finite:
+            if omit_infinite and not m.endpoint.is_finite:
                 continue
             if merge_multiplicities and not m.solution.is_solution_representative:
                 continue                    # another path to a solution whose representative is kept

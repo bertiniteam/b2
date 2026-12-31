@@ -65,7 +65,7 @@ def _cyclic_system(n):
 
 def _distinct_finite(result):
     finite = [m for m in result.paths.metadata
-              if int(m.endgame.success_code) == OK and m.solution.is_finite]
+              if int(m.endgame.success_code) == OK and m.endpoint.is_finite]
     return round(sum(1.0 / m.solution.multiplicity for m in finite))
 
 

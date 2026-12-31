@@ -93,7 +93,7 @@ The paths
     <path 4: ended at solution 1>
     <path 5: ended at infinity>
 
-A path's ``index`` is the index of the start point it began at.  What is known about how the path went, such as its condition number and the precision it needed, is its ``metadata``.  Metadata belongs to a path, not to a solution, because it describes one track; it is grouped by the stage that computed it (``pre_endgame``, ``midpath``, ``endgame``, ``solution``).
+A path's ``index`` is the index of the start point it began at.  What is known about how the path went, such as its condition number and the precision it needed, is its ``metadata``.  Metadata belongs to a path, not to a solution, because it describes one track; it is grouped by the stage that computed it (``pre_endgame``, ``midpath``, ``endgame``, ``endpoint``, ``solution``).
 
 .. testcode::
 
@@ -105,7 +105,7 @@ A path's ``index`` is the index of the start point it began at.  What is known a
 The stages of a path
 ====================
 
-A solve does four things to a path.  It tracks the path to the endgame boundary.  It compares the tracks there.  It runs the endgame.  It finds the solutions among the endpoints.  ``path.metadata`` holds what each stage found under ``pre_endgame``, ``midpath``, ``endgame`` and ``solution``.  The path's totals are beside them.
+A solve does five things to a path.  It tracks the path to the endgame boundary.  It compares the tracks there.  It runs the endgame.  It judges the endpoint finite or not, and real or not.  It finds the solutions among the endpoints of all the paths.  ``path.metadata`` holds what each stage found under ``pre_endgame``, ``midpath``, ``endgame``, ``endpoint`` and ``solution``.  The path's totals are beside them.
 
 The two tracking stages are also ``path.tracks.pre_endgame`` and ``path.tracks.endgame``.  Each has an ``endpoint`` in your coordinates, an ``endpoint_internal_coordinates`` and its ``metadata``.  The endgame track's endpoint is the path's.
 
@@ -211,8 +211,9 @@ Counts
     assert report.num_infinite == len(result.paths.infinite) == 3
     assert report.num_failed == len(result.paths.failed) == 0
     assert result.num_paths == len(result.paths) == 6
+    assert result.is_complete and report.is_complete
 
-``print(result.report)`` writes the same counts as a table.  Other facts about the solve are attributes of the result too: ``result.was_stopped_early``, ``result.num_paths_recalled``, and ``result.run_id`` when the solve was recorded.
+``print(result.report)`` writes the same counts as a table.  Other facts about the solve are attributes of the result too: ``result.is_complete``, ``result.was_stopped_early``, ``result.num_paths_recalled``, and ``result.run_id`` when the solve was recorded.  A solve is complete when every path was tracked, none failed and no crossing of two paths was left unresolved; the three paths at infinity do not count against it.
 
 Arrays
 ======

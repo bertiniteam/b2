@@ -64,14 +64,14 @@ The report is a one-call summary of how every path ended up.  ``print(report)`` 
      FAILED              0
      ----
      ...
-     all paths resolved? yes
+     complete?           yes
 
 ``num_finite_solutions`` counts *distinct* points (it sums ``1/multiplicity``, so a genuine multiple
 root is counted once).  ``num_failed`` is the **precision** headline: it counts paths the tracker had
 to *give up* on -- the ``MinStepSizeReached`` failures that adaptive precision exists to prevent.
-Zero of them here.  (The report also exposes ``all_paths_resolved``, a stricter all-in-one flag that
-*additionally* requires the midpath check to have cleared every path crossing -- a separate,
-predictor-driven concern covered in :doc:`/tutorials/settings_and_precision/crossed_paths/index`, not a precision one.)
+Zero of them here.  (The report also exposes ``is_complete``, a stricter all-in-one flag that
+*additionally* requires every path to have been tracked and the midpath check to have cleared every
+path crossing -- a separate, predictor-driven concern covered in :doc:`/tutorials/settings_and_precision/crossed_paths/index`, not a precision one.)
 
 Double precision is risky
 ==========================
@@ -89,7 +89,7 @@ size and abandons it -- and the finite count quietly comes back **69**:
    assert report_d.num_finite_solutions <= 70       # never too many -- but sometimes too few
 
 The crucial point is that the solver *knows*; a short count is never silent.  When a path is lost,
-``report_d.all_paths_resolved`` is ``False`` and the reason is named in ``report_d.failures_by_reason``.
+``report_d.is_complete`` is ``False`` and the reason is named in ``report_d.failures_by_reason``.
 On a run that drops a root, ``print(report_d)`` shows it plainly:
 
 .. code-block:: text
@@ -100,11 +100,11 @@ On a run that drops a root, ``print(report_d)`` shows it plainly:
      FAILED              1   1 x MinStepSizeReached
      ----
      ...
-     all paths resolved? NO
+     complete?           NO
 
 ``MinStepSizeReached`` is the tracker telling you, in plain language, that it could not follow that
 path far enough in double precision.  A program that trusts only the count never sees it -- it
-reports 69 and moves on, silently wrong.  ``report.all_paths_resolved`` does.
+reports 69 and moves on, silently wrong.  ``report.is_complete`` does.
 
 The lesson
 ==========

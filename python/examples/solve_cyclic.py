@@ -83,7 +83,7 @@ def main():
         args.n, comm.Get_size(), os.environ.get('BERTINI_NUM_THREADS', 'auto'),
         report.num_paths_tracked, report.num_finite_solutions, elapsed))
 
-    if not report.all_paths_resolved:        # a failed path OR an unresolved crossing -- show what and why
+    if not report.is_complete:               # a failed path OR an unresolved crossing -- show what and why
         print(report)
 
     assert report.num_paths_tracked == math.factorial(args.n), \

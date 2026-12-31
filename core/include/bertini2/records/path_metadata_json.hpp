@@ -25,7 +25,7 @@
 \brief A path's metadata as exact JSON, and back (bertiniteam/b2#521).
 
 Every field of algorithm::ZeroDimMetaData is written, stage by stage: the path's own fields at the
-top, and each stage's under its name, `pre_endgame`, `midpath`, `endgame` and `solution`.  The
+top, and each stage's under its name, `pre_endgame`, `midpath`, `endgame`, `endpoint` and `solution`.  The
 scalar encodings are those of the track records (solver_recording.hpp): a double as its exact
 decimal, a multiprecision value as full-precision decimal with its precision, a success code by its
 fixed name.  Reading the text back gives metadata equal to the written one in every field, the
@@ -353,16 +353,43 @@ algorithm::EndgameMetaData<ComplexT> DecodeEndgameMetaData(boost::json::object c
 }
 
 /**
-\brief What postprocessing found about the solution a path ended at, as a JSON object.
+\brief What a path's endpoint says about itself, as a JSON object.
+\param m The metadata.
+\return The object.
+*/
+inline boost::json::object EncodeEndpointMetaData(algorithm::EndpointMetaData const& m)
+{
+    boost::json::object out;
+    out["is_finite"] = m.is_finite;
+    out["is_real"] = m.is_real;
+    out["is_nonsolution"] = m.is_nonsolution;
+    return out;
+}
+
+/**
+\brief The endpoint metadata an EncodeEndpointMetaData object describes.
+\param encoded The object.
+\return The metadata.
+\throws ParseError if a field is missing.
+*/
+inline algorithm::EndpointMetaData DecodeEndpointMetaData(boost::json::object const& encoded)
+{
+    MetaDataFields const fields(encoded, "endpoint");
+    algorithm::EndpointMetaData m;
+    m.is_finite = fields.Flag("is_finite");
+    m.is_real = fields.Flag("is_real");
+    m.is_nonsolution = fields.Flag("is_nonsolution");
+    return m;
+}
+
+/**
+\brief What grouping the endpoints found about the solution a path ended at, as a JSON object.
 \param m The metadata.
 \return The object.
 */
 inline boost::json::object EncodeSolutionMetaData(algorithm::SolutionMetaData const& m)
 {
     boost::json::object out;
-    out["is_finite"] = m.is_finite;
-    out["is_real"] = m.is_real;
-    out["is_nonsolution"] = m.is_nonsolution;
     out["multiplicity"] = static_cast<std::int64_t>(m.multiplicity);
     out["is_solution_representative"] = m.is_solution_representative;
     out["is_singular"] = m.is_singular;
@@ -379,9 +406,6 @@ inline algorithm::SolutionMetaData DecodeSolutionMetaData(boost::json::object co
 {
     MetaDataFields const fields(encoded, "solution");
     algorithm::SolutionMetaData m;
-    m.is_finite = fields.Flag("is_finite");
-    m.is_real = fields.Flag("is_real");
-    m.is_nonsolution = fields.Flag("is_nonsolution");
     m.multiplicity = static_cast<int>(fields.Field("multiplicity").template to_number<std::int64_t>());
     m.is_solution_representative = fields.Flag("is_solution_representative");
     m.is_singular = fields.Flag("is_singular");
@@ -405,6 +429,7 @@ boost::json::object EncodeZeroDimMetaData(algorithm::ZeroDimMetaData<ComplexT> c
     out["pre_endgame"] = EncodeTrackMetaData(m.pre_endgame);
     out["midpath"] = EncodeMidpathMetaData(m.midpath);
     out["endgame"] = EncodeEndgameMetaData(m.endgame);
+    out["endpoint"] = EncodeEndpointMetaData(m.endpoint);
     out["solution"] = EncodeSolutionMetaData(m.solution);
     return out;
 }
@@ -438,6 +463,7 @@ algorithm::ZeroDimMetaData<ComplexT> DecodeZeroDimMetaData(boost::json::object c
         m.pre_endgame = DecodeTrackMetaData<ComplexT>(fields.Object("pre_endgame"));
         m.midpath = DecodeMidpathMetaData(fields.Object("midpath"));
         m.endgame = DecodeEndgameMetaData<ComplexT>(fields.Object("endgame"));
+        m.endpoint = DecodeEndpointMetaData(fields.Object("endpoint"));
         m.solution = DecodeSolutionMetaData(fields.Object("solution"));
     }
     catch (ParseError const&)
@@ -485,16 +511,16 @@ algorithm::ZeroDimMetaData<ComplexT> ZeroDimMetaDataFromJson(std::string const& 
 /**
 \brief One stage of a path's metadata from JSON text: the object the stage has in the text of the
 whole path's metadata, as the stage's own encoder (EncodeTrackMetaData, EncodeMidpathMetaData,
-EncodeEndgameMetaData, EncodeSolutionMetaData) writes it.
+EncodeEndgameMetaData, EncodeEndpointMetaData, EncodeSolutionMetaData) writes it.
 
 A stage's text carries no format or numeric type of its own: it is read back by the reader of the
 same stage and numeric type that wrote it, as when a stage held alone is copied or pickled.
 
 \param text The text.
 \param stage The stage's name in the whole path's metadata (`pre_endgame`, `midpath`, `endgame`,
-`solution`), for the message of an error.
+`endpoint`, `solution`), for the message of an error.
 \param decode The stage's decoder: DecodeTrackMetaData<ComplexT>, DecodeMidpathMetaData,
-DecodeEndgameMetaData<ComplexT> or DecodeSolutionMetaData.
+DecodeEndgameMetaData<ComplexT>, DecodeEndpointMetaData or DecodeSolutionMetaData.
 \return The stage's metadata.
 \throws ParseError if the text is not a JSON object, or the object lacks a field or holds one of the
 wrong kind.

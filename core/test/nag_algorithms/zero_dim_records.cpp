@@ -1346,15 +1346,22 @@ BOOST_AUTO_TEST_CASE(the_metadata_text_holds_each_stage_under_its_name)
     m.path_index = 5;
     m.pre_endgame.success_code = SuccessCode::Success;
     m.endgame.success_code = SuccessCode::Success;
+    m.endpoint.is_real = true;
     m.solution.multiplicity = 2;
     auto const object = records::EncodeZeroDimMetaData(m);
 
     BOOST_CHECK_EQUAL(object.at("format").as_string(), "b2meta/2");
-    for (auto const* stage : {"pre_endgame", "midpath", "endgame", "solution"})
+    for (auto const* stage : {"pre_endgame", "midpath", "endgame", "endpoint", "solution"})
         BOOST_CHECK_MESSAGE(object.at(stage).is_object(), stage << " is not an object");
     BOOST_CHECK_EQUAL(object.at("pre_endgame").at("success_code").as_string(), "Success");
+    BOOST_CHECK(object.at("endpoint").at("is_real").as_bool());
+    BOOST_CHECK(!object.at("endpoint").at("is_finite").as_bool());
     BOOST_CHECK_EQUAL(object.at("solution").at("multiplicity").as_int64(), 2);
     BOOST_CHECK(!object.at("solution").at("is_singular").as_bool());
+
+    // what an endpoint says about itself is in the endpoint's object, and only there
+    for (auto const* fact : {"is_finite", "is_real", "is_nonsolution"})
+        BOOST_CHECK_MESSAGE(!object.at("solution").as_object().if_contains(fact), fact << " is in the solution's object");
 }
 
 BOOST_AUTO_TEST_CASE(multiprecision_metadata_reads_back_at_its_own_precision)
@@ -1413,12 +1420,13 @@ BOOST_AUTO_TEST_CASE(multiprecision_metadata_reads_back_at_its_own_precision)
     m.endgame.max_precision_used = 60;
     m.endgame.time_seconds = 0.005859375;
 
+    m.endpoint.is_finite = true;
+    m.endpoint.is_real = true;
+    m.endpoint.is_nonsolution = true;
+
     m.solution.multiplicity = 3;
     m.solution.is_solution_representative = false;
-    m.solution.is_real = true;
-    m.solution.is_finite = true;
     m.solution.is_singular = true;
-    m.solution.is_nonsolution = true;
 
     auto metadata_loaded =
         records::ZeroDimMetaDataFromJson<complex_mp>(records::ZeroDimMetaDataToJson(m));
@@ -1502,7 +1510,11 @@ BOOST_AUTO_TEST_CASE(text_that_is_not_such_metadata_is_refused)
                       bertini::ParseError);
     BOOST_CHECK_THROW(records::ZeroDimMetaDataFromJson<complex_dbl>(with_in("endgame", "cycle_number", "two")),
                       bertini::ParseError);
-    BOOST_CHECK_THROW(records::ZeroDimMetaDataFromJson<complex_dbl>(with_in("solution", "is_real", "yes")),
+    BOOST_CHECK_THROW(records::ZeroDimMetaDataFromJson<complex_dbl>(with_in("endpoint", "is_real", "yes")),
+                      bertini::ParseError);
+    BOOST_CHECK_THROW(records::ZeroDimMetaDataFromJson<complex_dbl>(without("endpoint")),
+                      bertini::ParseError);
+    BOOST_CHECK_THROW(records::ZeroDimMetaDataFromJson<complex_dbl>(without_in("endpoint", "is_finite")),
                       bertini::ParseError);
     BOOST_CHECK_THROW(records::ZeroDimMetaDataFromJson<complex_dbl>(
                           with_in("endgame", "success_code", "Succeeded")),

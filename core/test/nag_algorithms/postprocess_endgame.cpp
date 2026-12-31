@@ -22,7 +22,8 @@
 /**
 \file test/nag_algorithms/postprocess_endgame.cpp  Tests the postprocessor that finds the solutions
 among the endgames' endpoints (PostProcessEndgame), run on a copy of a result under other
-thresholds.
+thresholds, and its two parts: the judgment of one path's endpoint (PostProcessEndpoint) and the
+grouping of the endpoints into solutions (PostProcessEndpointsIntoSolutions).
 */
 
 #include "bertini2/nag_algorithms/zero_dim_solve.hpp"
@@ -81,6 +82,19 @@ System AnOverdeterminedSystem()
     return sys;
 }
 
+// {(x^2 + 1)(x - 2), x y - 1}: a real solution (2, 1/2), two that are not real, (i, -i) and
+// (-i, i), and three paths to infinity.
+System RealAndNonrealSolutionsAndPathsToInfinity()
+{
+    auto x = node::Variable::Make("x");
+    auto y = node::Variable::Make("y");
+    System sys;
+    sys.AddFunction((pow(x, 2) + 1) * (x - 2));
+    sys.AddFunction(x * y - 1);
+    sys.AddVariableGroup(VariableGroup{x, y});
+    return sys;
+}
+
 // A solve of the system, with the Cauchy endgame and a fixed seed, and the thresholds it was
 // postprocessed with.
 struct Solved
@@ -103,11 +117,21 @@ struct Solved
     algorithm::PostProcessingConfig Thresholds() const { return solver.Get<algorithm::PostProcessingConfig>(); }
 };
 
+// Copies of every path's SolutionMetaData, in path order.
 std::vector<algorithm::SolutionMetaData> SolutionMetaDataOfEachPath(ResultT const& result)
 {
     std::vector<algorithm::SolutionMetaData> out;
     for (auto const& path : result.Paths())
         out.push_back(path.Metadata().solution);
+    return out;
+}
+
+// Copies of every path's EndpointMetaData, in path order.
+std::vector<algorithm::EndpointMetaData> EndpointMetaDataOfEachPath(ResultT const& result)
+{
+    std::vector<algorithm::EndpointMetaData> out;
+    for (auto const& path : result.Paths())
+        out.push_back(path.Metadata().endpoint);
     return out;
 }
 
@@ -279,6 +303,129 @@ BOOST_AUTO_TEST_CASE(an_endpoint_judged_infinite_on_postprocessing_has_no_point_
     algorithm::PostProcessEndgame(at_infinity, solved.Thresholds());
     for (std::size_t ii = 0; ii < before.size(); ++ii)
         BOOST_CHECK(at_infinity.Paths()[ii].Endpoint() == before[ii]);
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+
+
+BOOST_AUTO_TEST_SUITE(the_parts_of_postprocess_endgame, * boost::unit_test::label("ambient_threads"))
+
+// Whether an endpoint is finite, real or a nonsolution is read from the path's EndpointMetaData,
+// and says the same as how the path ended and as the solutions' views.
+BOOST_AUTO_TEST_CASE(the_endpoint_facts_of_a_solve_are_read_from_the_endpoint_struct)
+{
+    Solved const mixed(RealAndNonrealSolutionsAndPathsToInfinity());
+    std::size_t num_real = 0;
+    std::size_t num_nonreal = 0;
+    std::size_t num_infinite = 0;
+    for (auto const& path : mixed.result.Paths())
+    {
+        BOOST_TEST_CONTEXT("path " << path.Index())
+        {
+            auto const& endpoint = path.Metadata().endpoint;
+            BOOST_CHECK(!endpoint.is_nonsolution);
+            if (path.HowItEnded() == algorithm::PathEnding::Solution)
+            {
+                BOOST_CHECK(endpoint.is_finite);
+                if (endpoint.is_real)
+                    ++num_real;
+                else
+                    ++num_nonreal;
+            }
+            else
+            {
+                BOOST_REQUIRE(path.HowItEnded() == algorithm::PathEnding::Infinite);
+                BOOST_CHECK(!endpoint.is_finite);
+                BOOST_CHECK(!endpoint.is_real);
+                ++num_infinite;
+            }
+        }
+    }
+    BOOST_CHECK_EQUAL(num_real, 1u);
+    BOOST_CHECK_EQUAL(num_nonreal, 2u);
+    BOOST_CHECK_EQUAL(num_infinite, 3u);
+    BOOST_CHECK_EQUAL(mixed.result.Solutions().Real().size(), 1u);
+    BOOST_CHECK_EQUAL(mixed.result.Solutions().Nonreal().size(), 2u);
+    BOOST_CHECK_EQUAL(mixed.result.Report().num_real, 1u);
+
+    Solved const overdetermined(AnOverdeterminedSystem());
+    std::size_t num_nonsolutions = 0;
+    for (auto const& path : overdetermined.result.Paths())
+    {
+        BOOST_TEST_CONTEXT("path " << path.Index())
+        {
+            auto const& endpoint = path.Metadata().endpoint;
+            BOOST_CHECK_EQUAL(endpoint.is_nonsolution, path.HowItEnded() == algorithm::PathEnding::Nonsolution);
+            if (endpoint.is_nonsolution)
+            {
+                BOOST_CHECK(endpoint.is_finite);    // a nonsolution is finite
+                ++num_nonsolutions;
+            }
+        }
+    }
+    BOOST_CHECK_GT(num_nonsolutions, 0u);
+    BOOST_CHECK_EQUAL(num_nonsolutions, overdetermined.result.Report().num_nonsolutions);
+}
+
+// The judgment of one path's endpoint needs no other path: run on the path alone, from facts an
+// earlier judgment got wrong, it sets what PostProcessEndgame set for that path in the solve, the
+// nonsolution kept as it was.
+BOOST_AUTO_TEST_CASE(postprocess_endpoint_on_one_path_sets_what_postprocess_endgame_set_for_it)
+{
+    for (auto const& [name, system] : {std::make_pair(std::string("real and nonreal solutions and paths to infinity"),
+                                                      RealAndNonrealSolutionsAndPathsToInfinity()),
+                                        std::make_pair(std::string("an over-determined system"), AnOverdeterminedSystem())})
+    {
+        BOOST_TEST_CONTEXT(name)
+        {
+            Solved const solved(system);
+            for (auto const& path : solved.result.Paths())
+            {
+                BOOST_TEST_CONTEXT("path " << path.Index())
+                {
+                    auto alone = path.Metadata();
+                    alone.endpoint.is_finite = !alone.endpoint.is_finite;
+                    alone.endpoint.is_real = !alone.endpoint.is_real;
+
+                    algorithm::PostProcessEndpoint(alone, path.EndpointInternalCoordinates(),
+                                                   solved.result.CorrespondingSystem(), solved.Thresholds());
+
+                    BOOST_CHECK(alone.endpoint == path.Metadata().endpoint);
+                    BOOST_CHECK(alone == path.Metadata());
+                }
+            }
+        }
+    }
+}
+
+// Grouping the endpoints into solutions reads the endpoint facts and never sets them.
+BOOST_AUTO_TEST_CASE(postprocess_endpoints_into_solutions_alone_leaves_the_endpoint_facts_as_it_found_them)
+{
+    Solved const solved(OnlySimpleRoots());
+    auto const endpoints_as_the_solve_judged_them = EndpointMetaDataOfEachPath(solved.result);
+
+    // the four roots are about 3 apart, so a same-point tolerance of about 10 makes them one solution
+    auto thresholds = solved.Thresholds();
+    thresholds.same_point_tolerance_multiplier = 10 / solved.result.DefaultPointMatchTolerance();
+    auto merged = solved.result;
+    algorithm::PostProcessEndpointsIntoSolutions(merged, thresholds);
+
+    BOOST_CHECK_EQUAL(merged.Solutions().size(), 1u);
+    BOOST_CHECK(EndpointMetaDataOfEachPath(merged) == endpoints_as_the_solve_judged_them);
+
+    // the roots are of size sqrt(2) and sqrt(3), so a finite threshold of 1.25 puts every one at
+    // infinity; grouping again with the solve's own thresholds does not bring them back
+    auto judged_at_infinity = solved.Thresholds();
+    judged_at_infinity.endpoint_finite_threshold = 1.25;
+    auto at_infinity = solved.result;
+    algorithm::PostProcessEndgame(at_infinity, judged_at_infinity);
+    auto const endpoints_judged_at_infinity = EndpointMetaDataOfEachPath(at_infinity);
+    BOOST_REQUIRE(endpoints_judged_at_infinity != endpoints_as_the_solve_judged_them);
+
+    algorithm::PostProcessEndpointsIntoSolutions(at_infinity, solved.Thresholds());
+    BOOST_CHECK(EndpointMetaDataOfEachPath(at_infinity) == endpoints_judged_at_infinity);
+    BOOST_CHECK_EQUAL(at_infinity.Solutions().size(), 0u);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

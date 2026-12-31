@@ -25,18 +25,19 @@
 \brief What is known of one path of a zero-dimensional solve, one struct for each stage that
 computes it.
 
-A zero-dimensional solve does four things to a path, in this order, and each writes a struct of
+A zero-dimensional solve does five things to a path, in this order, and each writes a struct of
 its own:
 
 1. it tracks the path from its start to the endgame boundary (TrackMetaData);
 2. it compares the tracks with each other at the boundary (MidpathMetaData);
 3. it runs an endgame from the boundary to the target (EndgameMetaData);
-4. it finds the solutions among the endgames' endpoints (SolutionMetaData).
+4. it judges the endgame's endpoint against thresholds (EndpointMetaData);
+5. it finds the solutions among the endpoints of every path (SolutionMetaData).
 
-ZeroDimMetaData is those four for one path.  A plain track, which is a tracker run and nothing
-more, has a TrackMetaData alone.  A path is not a solution: what a path computed by itself is in
-the first and third structs, and what could only be said by looking at the other paths is in the
-second and fourth.
+ZeroDimMetaData is those five for one path.  A plain track, which is a tracker run and nothing
+more, has a TrackMetaData alone.  A path is not a solution: what a path computed by itself, and
+what its endpoint says about itself, is in the first, third and fourth structs, and what could
+only be said by looking at the other paths is in the second and fifth.
 */
 
 #pragma once
@@ -334,15 +335,16 @@ std::ostream& operator<<(std::ostream& out, EndgameMetaData<NumT> const& meta)
 
 
 /**
-\brief What postprocessing the endgames' endpoints found about the solution a path ended at.
+\brief What one path's endpoint says about itself, judged against thresholds.
 
-A solution is a distinct point; one or more paths end at it.  None of this is a fact about one
-path: whether an endpoint is finite and real is a verdict against thresholds, and its multiplicity
-is the number of paths of its segment whose endpoints are the same point.
+Every fact here is decided from this path's endpoint alone and needs no other path, so a path run
+by itself can carry them.  PostProcessEndpoint judges whether the endpoint is finite and real; only
+ZeroDimSolver can say whether it is a nonsolution, since only it has the system as it was before it
+was squared up, and it says so after the postprocessing.
 
-\see PostProcessEndgame
+\see PostProcessEndpoint
 */
-struct SolutionMetaData
+struct EndpointMetaData
 {
     bool is_finite = false;  ///< Whether the endpoint is finite (not at infinity).
     bool is_real = false;    ///< Whether the (dehomogenized) endpoint is real.
@@ -353,6 +355,38 @@ struct SolutionMetaData
     /// cascade, which must find and discard nonsolutions.
     bool is_nonsolution = false;
 
+    /// \brief Equality comparison (compares all fields).
+    bool operator==(EndpointMetaData const& other) const
+    {
+        return is_finite == other.is_finite
+            && is_real == other.is_real
+            && is_nonsolution == other.is_nonsolution;
+    }
+};
+
+/// \brief Stream insertion: write the fields one per line.
+inline
+std::ostream& operator<<(std::ostream& out, EndpointMetaData const& meta)
+{
+    out << "is_finite = " << meta.is_finite << std::endl;
+    out << "is_real = " << meta.is_real << std::endl;
+    out << "is_nonsolution = " << meta.is_nonsolution << std::endl;
+    return out;
+}
+
+
+/**
+\brief What grouping the endpoints of every path found about the solution a path ended at.
+
+A solution is a distinct point; one or more paths end at it.  None of this is a fact about one
+path: the multiplicity is the number of paths with the same target whose endpoints are the same
+point, and which of them stands for the solution, and whether the solution is singular, can be said
+only once they have been grouped.
+
+\see PostProcessEndpointsIntoSolutions
+*/
+struct SolutionMetaData
+{
     int multiplicity = 1;  ///< How many paths of this path's segment ended at this solution.
     /// Whether this path is the one that stands for its solution: of the paths that ended there,
     /// the one whose endpoint is given as the solution's point.  Exactly one of them is.
@@ -362,10 +396,7 @@ struct SolutionMetaData
     /// \brief Equality comparison (compares all fields).
     bool operator==(SolutionMetaData const& other) const
     {
-        return is_finite == other.is_finite
-            && is_real == other.is_real
-            && is_nonsolution == other.is_nonsolution
-            && multiplicity == other.multiplicity
+        return multiplicity == other.multiplicity
             && is_solution_representative == other.is_solution_representative
             && is_singular == other.is_singular;
     }
@@ -375,9 +406,6 @@ struct SolutionMetaData
 inline
 std::ostream& operator<<(std::ostream& out, SolutionMetaData const& meta)
 {
-    out << "is_finite = " << meta.is_finite << std::endl;
-    out << "is_real = " << meta.is_real << std::endl;
-    out << "is_nonsolution = " << meta.is_nonsolution << std::endl;
     out << "multiplicity = " << meta.multiplicity << std::endl;
     out << "is_solution_representative = " << meta.is_solution_representative << std::endl;
     out << "is_singular = " << meta.is_singular << std::endl;
@@ -402,6 +430,7 @@ struct ZeroDimMetaData
     TrackMetaData<ComplexT>   pre_endgame;  ///< The track from the start to the endgame boundary.
     MidpathMetaData           midpath;      ///< What the midpath check found about that track.
     EndgameMetaData<ComplexT> endgame;      ///< The endgame, from the boundary to the target.
+    EndpointMetaData          endpoint;     ///< What the endgame's endpoint says about itself.
     SolutionMetaData          solution;     ///< What was found about the solution the path ended at.
 
     double time_seconds = 0.0;  ///< Wall-clock time for the whole path, seconds.  Not an identity field (excluded from operator==).
@@ -450,6 +479,7 @@ struct ZeroDimMetaData
             && pre_endgame == other.pre_endgame
             && midpath == other.midpath
             && endgame == other.endgame
+            && endpoint == other.endpoint
             && solution == other.solution
             && error_message == other.error_message;
     }
@@ -466,6 +496,7 @@ std::ostream& operator<<(std::ostream& out, ZeroDimMetaData<NumT> const& meta)
     out << "pre_endgame:" << std::endl << meta.pre_endgame;
     out << "midpath:" << std::endl << meta.midpath;
     out << "endgame:" << std::endl << meta.endgame;
+    out << "endpoint:" << std::endl << meta.endpoint;
     out << "solution:" << std::endl << meta.solution;
     return out;
 }

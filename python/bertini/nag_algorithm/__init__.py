@@ -273,10 +273,10 @@ for _ws_name in dir(_pybnalag):
 # one flat object.  The classification flags come first, since they are what you filter on.
 _DATAFRAME_COLUMNS_FROM_METADATA = (
     ('path_index', 'path_index'),
-    ('is_finite', 'solution.is_finite'),
-    ('is_real', 'solution.is_real'),
+    ('is_finite', 'endpoint.is_finite'),
+    ('is_real', 'endpoint.is_real'),
     ('is_singular', 'solution.is_singular'),
-    ('is_nonsolution', 'solution.is_nonsolution'),
+    ('is_nonsolution', 'endpoint.is_nonsolution'),
     ('crossing_detected', 'midpath.crossing_detected'),
     ('crossing_unresolved', 'midpath.crossing_unresolved'),
     ('num_times_tracked_again', 'midpath.num_times_tracked_again'),

@@ -66,6 +66,7 @@ struct Classic <HomotopySolver<TrackerT,SystemT>>
     using ZDT = HomotopySolver<TrackerT,SystemT>;  ///< The solver type whose results are formatted.
     using ResultT = ZeroDimResult<typename ZDT::BaseComplexT>;  ///< The type of result that solver returns.
     using PathT = typename ResultT::PathView;                   ///< One path of such a result.
+    using MetaDataT = ZeroDimMetaData<typename ZDT::BaseComplexT>;  ///< What is known of one path of such a result.
 
     /// \brief Write both the main-data and raw-data sections.
     template <typename OutT>
@@ -150,7 +151,7 @@ struct Classic <HomotopySolver<TrackerT,SystemT>>
 
     /**
     \brief The endpoints, in the user's coordinates and in path order, of the paths that ended at a
-    solution whose SolutionMetaData \p keeps keeps.
+    solution and whose metadata \p keeps keeps.
 
     The list has one point for each path, as Bertini 1's solution files do, so a solution of
     multiplicity m is in it m times.
@@ -160,7 +161,7 @@ struct Classic <HomotopySolver<TrackerT,SystemT>>
     {
         SolnCont<Vec<typename ZDT::BaseComplexT>> endpoints;
         for (auto const& path : result.Paths())
-            if (path.EndedAtASolution() && keeps(path.Metadata().solution))
+            if (path.EndedAtASolution() && keeps(path.Metadata()))
                 endpoints.push_back(path.Endpoint());
         return endpoints;
     }
@@ -169,28 +170,28 @@ struct Classic <HomotopySolver<TrackerT,SystemT>>
     template <typename OutT>
     static void FiniteSolutions(OutT & out, ZDT const&, ResultT const& result)
     {
-        SolutionList(out, EndpointsAtSolutions(result, [](SolutionMetaData const&){ return true; }));
+        SolutionList(out, EndpointsAtSolutions(result, [](MetaDataT const&){ return true; }));
     }
 
     /// \brief Write the real finite solutions as a classic solution list.
     template <typename OutT>
     static void RealFiniteSolutions(OutT & out, ZDT const&, ResultT const& result)
     {
-        SolutionList(out, EndpointsAtSolutions(result, [](SolutionMetaData const& found){ return found.is_real; }));
+        SolutionList(out, EndpointsAtSolutions(result, [](MetaDataT const& metadata){ return metadata.endpoint.is_real; }));
     }
 
     /// \brief Write the nonsingular solutions as a classic solution list.
     template <typename OutT>
     static void NonsingularSolutions(OutT & out, ZDT const&, ResultT const& result)
     {
-        SolutionList(out, EndpointsAtSolutions(result, [](SolutionMetaData const& found){ return !found.is_singular; }));
+        SolutionList(out, EndpointsAtSolutions(result, [](MetaDataT const& metadata){ return !metadata.solution.is_singular; }));
     }
 
     /// \brief Write the singular solutions as a classic solution list.
     template <typename OutT>
     static void SingularSolutions(OutT & out, ZDT const&, ResultT const& result)
     {
-        SolutionList(out, EndpointsAtSolutions(result, [](SolutionMetaData const& found){ return found.is_singular; }));
+        SolutionList(out, EndpointsAtSolutions(result, [](MetaDataT const& metadata){ return metadata.solution.is_singular; }));
     }
 
     // raw_solutions: every successful endpoint, each preceded by its path number (Bertini 1 lists
