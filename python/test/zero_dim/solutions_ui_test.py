@@ -48,41 +48,44 @@ def test_simple_roots_unaffected_by_merge(four_simple_roots):
     assert len([p.endpoint for p in result.paths if p.solution is not None]) == 4
 
 
-# --- #302: metadata_for(point) ---------------------------------------------------------------
+# --- #302: solution_at_point(point) ----------------------------------------------------------
 
-def test_metadata_for_point_returns_representative(double_root):
+def test_solution_at_point_gives_the_solution_with_its_multiplicity(double_root):
     _, result = double_root
     pt = result.solutions[0]                                            # (0,0)
-    md = result.metadata_for(pt, tol=1e-5)
-    assert md.solution.multiplicity == 4                                         # a single record, learns m
-    assert md.solution.is_solution_representative
+    solution = result.solution_at_point(pt, tolerance=1e-5)
+    assert solution is result.solutions[0]
+    assert solution.multiplicity == 4
+    assert solution.paths[0].metadata.solution.is_solution_representative
 
 
-def test_metadata_for_point_coincident_is_a_list(double_root):
+def test_the_solution_at_a_point_has_every_path_that_ended_there(double_root):
     _, result = double_root
     pt = result.solutions[0]
-    all_md = result.metadata_for(pt, tol=1e-5, coincident=True)
-    assert isinstance(all_md, list)
-    assert len(all_md) == 4                                             # all coincident copies
+    solution = result.solution_at_point(pt, tolerance=1e-5)
+    assert len(solution.paths) == 4                                     # all coincident copies
+    assert all(path.metadata.solution.multiplicity == 4 for path in solution.paths)
 
 
-def test_metadata_for_missing_point_raises(double_root):
+def test_solution_at_point_raises_when_no_solution_is_there(double_root):
     _, result = double_root
     far = np.array(result.solutions[0])
     for i in range(len(far)):
         far[i] = far[i] + 1000
-    with pytest.raises(RuntimeError):
-        result.metadata_for(far, tol=1e-5)
+    with pytest.raises(pb.InvalidArgument, match="no solution matches"):
+        result.solution_at_point(far, tolerance=1e-5)
+    with pytest.raises(pb.InvalidArgument, match="coordinates"):
+        result.solution_at_point(np.array(list(far) + [far[0]]))
 
 
-def test_metadata_for_defaults_tol_to_the_results_same_point_tolerance(four_simple_roots):
-    # omitting tol uses the result's own same-point tolerance, so metadata_for(pt) Just Works
-    # on a point taken straight from the result's solutions (the motivating loop).
+def test_solution_at_point_needs_no_tolerance_for_a_point_of_the_result(four_simple_roots):
+    # with no tolerance given the solve's final tolerance is used, so solution_at_point(pt) finds
+    # a point taken straight from the result's solutions (the motivating loop).
     _, result = four_simple_roots
     got = 0
     for r in result.solutions.real:
-        md = result.metadata_for(r)                                    # no tol -> default
-        assert md.solution.multiplicity == 1
+        assert result.solution_at_point(r) is r
+        assert result.solution_at_point(r).multiplicity == 1
         got += 1
     assert got == 4
 
@@ -92,29 +95,23 @@ def test_default_point_match_tolerance_is_exposed_and_positive(four_simple_roots
     tol = result.default_point_match_tolerance
     assert isinstance(tol, float)                                      # NumErrorT -> Python float
     assert tol > 0
-    # omitting tol matches passing exactly this value
+    # leaving the tolerance out is giving exactly this value
     r = result.solutions.real[0]
-    a = result.metadata_for(r)
-    b = result.metadata_for(r, tol=tol)
-    assert a.solution.multiplicity == b.solution.multiplicity
+    assert result.solution_at_point(r) is result.solution_at_point(r, tolerance=tol)
 
 
-def test_metadata_for_nonpositive_tol_is_treated_as_default(four_simple_roots):
-    # the sentinel contract: tol <= 0 means "use the default", not "match nothing"
+def test_solution_at_point_refuses_a_tolerance_that_is_not_positive(four_simple_roots):
     _, result = four_simple_roots
     r = result.solutions.real[0]
-    md = result.metadata_for(r, tol=0.0)
-    assert md.solution.multiplicity == 1
-    md = result.metadata_for(r, tol=-1.0)
-    assert md.solution.multiplicity == 1
+    for not_positive in (0.0, -1.0):
+        with pytest.raises(ValueError, match="positive"):
+            result.solution_at_point(r, tolerance=not_positive)
 
 
-def test_metadata_for_default_tol_coincident_list(double_root):
-    # default tol works for the coincident (list) form too -- (0,0) has multiplicity 4
+def test_solution_at_point_with_no_tolerance_finds_a_multiple_solution(double_root):
+    # (0,0) has multiplicity 4
     _, result = double_root
-    all_md = result.metadata_for(result.solutions[0], coincident=True)
-    assert isinstance(all_md, list)
-    assert len(all_md) == 4
+    assert len(result.solution_at_point(result.solutions[0]).paths) == 4
 
 
 # --- #304: is_distinct_up_to on solution points ----------------------------------------------

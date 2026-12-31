@@ -42,7 +42,7 @@ those points carry provenance, so the new run's records link back to them with
 ``point_ref`` references.  Raw arrays work too: they are archived as a **given**, and
 provenance bottoms out at the data you supplied.  To chain from a run recorded in
 *another session* — or by the command-line ``bertini2`` — read its endpoints with
-:func:`bertini.solutions_of`; they come back as points with provenance, ready to chain.
+:func:`bertini.recorded_endpoints`; they come back as points with provenance, ready to chain.
 
 Reading a chain back
 ======================

@@ -3,6 +3,8 @@
 **Status:** Accepted
 **Date:** 2026-07-13
 
+**Amended 2026-12-31:** in 5.0.0 `metadata_for` is `result.solution_at_point(point, tolerance=None)` (C++ `SolutionAtPoint`), which returns the solution and not a metadata record.  The decision stands: the point is matched against the solutions at `final_tolerance`.  The `coincident`, `user_coords` and `representatives_only` arguments are gone; a solution's `paths` give what `coincident=True` gave.
+
 ## Context
 
 `metadata_for(point)` (issue #302) looks a solution's metadata up by its point, so a user can take a

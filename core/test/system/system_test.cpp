@@ -2211,7 +2211,7 @@ BOOST_AUTO_TEST_CASE(copy_functions_appends_another_systems_functions)
 }
 
 
-// Cluster G: CoordinatesOfGroup / FIFOIndexOfGroup -- project a user-coordinate point onto one
+// Cluster G: CoordinatesRestrictedToGroup / FIFOIndexOfGroup -- project a user-coordinate point onto one
 // variable group.  A system with an affine group [x,y] (FIFO 0) and a projective group [u,v] (FIFO 1).
 BOOST_AUTO_TEST_CASE(coordinates_of_group_projection)
 {
@@ -2231,12 +2231,12 @@ BOOST_AUTO_TEST_CASE(coordinates_of_group_projection)
     pt << complex_mp(1), complex_mp(2), complex_mp(3), complex_mp(4);
 
     // by FIFO index: group 0 -> the affine coords (1,2); group 1 -> the projective coords (3,4)
-    auto g0 = sys.CoordinatesOfGroup(pt, 0);
+    auto g0 = sys.CoordinatesRestrictedToGroup(pt, 0);
     BOOST_CHECK_EQUAL(g0.size(), 2);
     BOOST_CHECK_EQUAL(g0(0), complex_mp(1));
     BOOST_CHECK_EQUAL(g0(1), complex_mp(2));
 
-    auto g1 = sys.CoordinatesOfGroup(pt, 1);
+    auto g1 = sys.CoordinatesRestrictedToGroup(pt, 1);
     BOOST_CHECK_EQUAL(g1.size(), 2);
     BOOST_CHECK_EQUAL(g1(0), complex_mp(3));
     BOOST_CHECK_EQUAL(g1(1), complex_mp(4));
@@ -2246,7 +2246,7 @@ BOOST_AUTO_TEST_CASE(coordinates_of_group_projection)
     BOOST_CHECK_EQUAL(sys.FIFOIndexOfGroup(VariableGroup{u, v}), 1u);
 
     // out-of-range index / unknown group throw
-    BOOST_CHECK_THROW(sys.CoordinatesOfGroup(pt, 2), std::out_of_range);
+    BOOST_CHECK_THROW(sys.CoordinatesRestrictedToGroup(pt, 2), std::out_of_range);
     BOOST_CHECK_THROW(sys.FIFOIndexOfGroup(VariableGroup{x, u}), std::runtime_error);
 }
 

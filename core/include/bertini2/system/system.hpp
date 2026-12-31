@@ -2278,11 +2278,11 @@ namespace bertini {
          \param group_fifo_index The FIFO position of the group to extract (see FIFOIndexOfGroup).
         */
         template<typename T>
-        Vec<T> CoordinatesOfGroup(Vec<T> const& user_point, unsigned group_fifo_index) const
+        Vec<T> CoordinatesRestrictedToGroup(Vec<T> const& user_point, unsigned group_fifo_index) const
         {
             auto const span = SpanOfGroup(group_fifo_index);
             if (span.first + span.second > static_cast<unsigned>(user_point.size()))
-                throw InvalidArgument("CoordinatesOfGroup: point is shorter than the system's variable structure implies");
+                throw InvalidArgument("CoordinatesRestrictedToGroup: point is shorter than the system's variable structure implies");
             return user_point.segment(span.first, span.second);
         }
 
@@ -2291,7 +2291,7 @@ namespace bertini {
          \brief Where one variable group sits in a user-coordinate point: (offset, size).
 
          The FIFO layout of a point in user coordinates -- each group a contiguous slice, in time
-         order.  Shared by CoordinatesOfGroup and by the auxiliary coordinates, so both agree
+         order.  Shared by CoordinatesRestrictedToGroup and by the auxiliary coordinates, so both agree
          about where a group begins without either one re-deriving the layout.
 
          \param group_fifo_index The FIFO position of the group (see FIFOIndexOfGroup).

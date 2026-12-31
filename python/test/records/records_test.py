@@ -677,8 +677,8 @@ def test_depth_4_provenance_walk(tmp_path):
     assert runs_walked == [r.run_id for r in reversed(results)]   # depth 4
     assert trail[-1]['kind'] == 'start_label'                     # the beginning
 
-    # solutions_of reads the records cold (no solver object): chains from ANY run
-    cold = pb.solutions_of(results[1].run_id, directory=d)
+    # recorded_endpoints reads the records cold (no solver object): chains from ANY run
+    cold = pb.recorded_endpoints(results[1].run_id, directory=d)
     assert len(cold) == 2
     assert {c.provenance['index'] for c in cold} == {0, 1}
     resumed = solved_from(straight_line_homotopy(systems[2], systems[1], gamma='random'),
@@ -964,7 +964,7 @@ def test_a_refinement_is_recorded_and_belongs_to_the_chain(ambient_records):
     hops = pb.provenance(r.point)
     assert [h.get('run') for h in hops[:2]] == [r.run_id, solved.run_id]
     assert hops[-1]['kind'] == 'start_label'
-    (cold,) = pb.solutions_of(r.run_id)
+    (cold,) = pb.recorded_endpoints(r.run_id)
     assert (np.asarray(cold) == np.asarray(r.point)).all()
 
     # the same question is one run, and says nothing twice

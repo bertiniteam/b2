@@ -239,8 +239,8 @@ class Point(_np.ndarray):
         if self._result is None:
             raise ValueError(
                 "this point did not come from a solve, so it does not know which of its coordinates belong "
-                "to which variable group; ask the system it is a point of: system.coordinates_of(point, group)")
-        return self._result._corresponding_system().coordinates_of(_np.asarray(self), group)
+                "to which variable group; ask the system it is a point of: system.coordinates_restricted_to_group(point, group)")
+        return self._result._corresponding_system().coordinates_restricted_to_group(_np.asarray(self), group)
 
     # numpy's ndarray .real/.imag are hardwired to its built-in complex types: on a
     # multiprecision-complex array the base attributes return silently WRONG values
@@ -826,7 +826,7 @@ class ZeroDimResult:
 
     @property
     def default_point_match_tolerance(self):
-        """The tolerance :meth:`metadata_for` uses when it is given none: the solve's final tolerance."""
+        """The tolerance :meth:`solution_at_point` uses when it is given none: the solve's final tolerance."""
         return self._result.default_point_match_tolerance()
 
     @property
@@ -859,43 +859,48 @@ class ZeroDimResult:
             parts.append('records at {}'.format(self.directory))
         return 'ZeroDimResult({})'.format(', '.join(parts))
 
-    def metadata_for(self, point, tol=None, *, coincident=False, user_coords=True, representatives_only=True):
-        """The metadata of the solution at a point.
+    def solution_at_point(self, point, tolerance=None):
+        """The solution at a point: the entry of :attr:`solutions` that ``point`` is, within a tolerance.
 
-        The point is matched to the solutions, one candidate for each distinct solution, within the
-        infinity-norm tolerance ``tol``.  A point taken from this result's own solutions matches
-        itself with the default tolerance, and never more than one solution.
+        What comes back is the solution, which says everything about it::
+
+            solution = result.solution_at_point(point)
+            solution.multiplicity
+            solution.paths                              # every path that ended there
+            [path.metadata for path in solution.paths]
+
+        A point taken from this result's own solutions matches itself with the default tolerance,
+        and never more than one solution.
 
         Parameters
         ----------
         point : array-like
-            The point, in the user's coordinates unless ``user_coords`` is false.
-        tol : float, optional
-            The match tolerance.  Omitted, or not positive: :attr:`default_point_match_tolerance`.
-        coincident : bool
-            Give a list of the metadata of every path that ended at the matched solution (its
-            length is the multiplicity) in place of the representative's alone.
-        user_coords : bool
-            Whether ``point`` is in the user's coordinates, or else in the solver's internal ones.
-        representatives_only : bool
-            Match the point only against the solutions (the default).  ``False`` matches it against
-            every path's endpoint, including the paths of a multiple solution that are not its
-            representative.
+            The point, in the user's coordinates.
+        tolerance : float, optional
+            The distance within which the point is a solution's point, relative to the points'
+            size.  Omitted: :attr:`default_point_match_tolerance`, the solve's final tolerance.
 
         Returns
         -------
-        ZeroDimMetaData or list of ZeroDimMetaData
-            The metadata of the matched solution's representative path, or with ``coincident`` the
-            metadata of every path that ended there.
+        Solution
+            The entry of ``result.solutions``.
 
         Raises
         ------
+        ValueError
+            When ``tolerance`` is given and is not positive.
         bertini.InvalidArgument
-            When no solution matches within ``tol``, or when more than one does (a ``tol`` too
-            coarse to tell them apart).
+            When no solution matches within the tolerance; when more than one does, which a
+            tolerance too coarse to tell them apart causes, and so does a point that is a solution
+            of two targets of a solve that gave each path its own; or when the point has another
+            number of coordinates than a solution.
         """
-        return self._result.metadata_for(point, -1.0 if tol is None else tol, coincident, user_coords,
-                                         representatives_only)
+        if tolerance is None:
+            tolerance = self._result.default_point_match_tolerance()
+        elif not tolerance > 0:
+            raise ValueError("solution_at_point: the tolerance is a positive number, and {!r} was given; leave it "
+                             "out for the solve's final tolerance".format(tolerance))
+        return self.solutions[self._result._solution_at_point(point, float(tolerance))]
 
     def to_dataframe(self, *, user_coords=True, omit_infinite=True, merge_multiplicities=True,
                      group=None):
@@ -978,7 +983,7 @@ class ZeroDimResult:
             # a multiprecision solve loses no precision.
             sol = points[i].copy()
             if group is not None:
-                sol = system.coordinates_of(sol, group)   # keep one variable group's coordinates
+                sol = system.coordinates_restricted_to_group(sol, group)   # keep one variable group's coordinates
             row = {'solution': sol}
             for column, where in _DATAFRAME_COLUMNS_FROM_METADATA:
                 value = _read_dataframe_column(m, where)
@@ -1248,14 +1253,15 @@ def _scan_results(directory=None, run=None):
     return records
 
 
-def solutions_of(run, directory=None, status='success'):
-    """The recorded endpoints of a run, as :class:`Solution` points with provenance.
+def recorded_endpoints(run, directory=None, status='success'):
+    """The recorded endpoints of a run, as points with provenance.
 
     Works on ANY run in the directory -- including runs written by the command-line
     ``bertini2`` or on another machine: this reads the plain records, no solver object
     needed.  The points are in USER coordinates, exact to the recorded precision, and
     carry ``{'run', 'index'}`` provenance, so they chain directly: a recording solver given them,
-    ``solver.solve(solutions_of(run_id), ...)``, refers each new path back to the run.
+    ``solver.solve(recorded_endpoints(run_id), ...)``, refers each new path back to the run.  They are
+    endpoints, one for each recorded path: nothing here groups them into solutions.
 
     ``status`` filters by recorded verdict (``'success'`` default; pass ``None`` for
     every tracked path -- audits want all three populations).

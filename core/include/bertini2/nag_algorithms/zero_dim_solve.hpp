@@ -654,12 +654,12 @@ public:
     }
 
     /**
-    \brief The default point-match tolerance for MetadataForPoint / CoincidentMetadataForPoint.
+    \brief The default point-match tolerance for SolutionAtPoint.
 
     The solver's ``final_tolerance`` -- the accuracy each endpoint is computed to.  This is the right
     scale for "does this point equal that solution", and it is deliberately NOT the (looser)
-    same-point clustering tolerance (\ref SamePointTolerance).  MetadataForPoint matches against the
-    multiplicity REPRESENTATIVES, which are at least SamePointTolerance apart by construction; since
+    same-point clustering tolerance (\ref SamePointTolerance).  SolutionAtPoint matches against the
+    solutions, which are at least SamePointTolerance apart by construction; since
     ``final_tolerance`` is that divided by ``same_point_tolerance_multiplier`` (>= 1), a match window
     this size holds at most one representative -- so a point taken straight from this solver's own
     solution lists (solutions(), real_solutions(), ..., which return representatives by default)
@@ -678,7 +678,7 @@ public:
     The tolerance PostProcessEndgame uses to decide two endpoints are the SAME solution and cluster
     them into one multiplicity.  Looser than \ref DefaultPointMatchTolerance on purpose: distinct
     paths to a single (especially singular) solution land farther apart than one endpoint's own
-    accuracy.  CoincidentMetadataForPoint uses it to gather all copies of a matched cluster.
+    accuracy.
     \see DefaultPointMatchTolerance
     */
     NumErrorT SamePointTolerance() const
@@ -698,106 +698,6 @@ public:
     PostProcessingConfig const& PostProcessingThresholds() const
     {
         return post_processing_thresholds_;
-    }
-
-    /**
-    \brief The metadata of the path whose endpoint matches \p point -- the cluster REPRESENTATIVE (issue #302).
-
-    Matches \p point against the solutions (user coordinates by default) with the tolerance \p tol,
-    relative to the points' size as the clustering measures it (see IsDistinct), and returns the representative's metadata.  The return type
-    never depends on the point's multiplicity: this ALWAYS returns exactly one record (it carries
-    ``multiplicity``, so you still learn m).  Throws if no solution matches, or if \p point matches
-    more than one distinct cluster (reduce \p tol).
-
-    \param point The point to look up, in user (dehomogenized) coordinates unless \p user_coords is false.
-    \param tol The relative match tolerance.  Defaults (via the binding sentinel) to
-               \ref DefaultPointMatchTolerance.
-    \param user_coords Whether \p point is in user coordinates (else the solver's internal coordinates).
-    \param representatives_only Match \p point only against the multiplicity representatives (the
-               default -- one candidate per distinct solution, so a point fed back from the solver's
-               own solution lists resolves to its representative and never reports ambiguity).  Pass
-               false to match against EVERY endpoint including non-representative multiplicity copies
-               -- a debugging view, not the usual case.
-    \see CoincidentMetadataForPoint
-    */
-    ZeroDimMetaDataT MetadataForPoint(Vec<ComplexT> const& point, NumErrorT tol,
-                                      bool user_coords = true, bool representatives_only = true) const
-    {
-        auto const& sols = user_coords ? SolutionsUserCoords() : SolutionsInternalCoords();
-        auto const& md   = PathMetadata();
-
-        std::vector<size_t> matches;
-        for (size_t i = 0; i < md.size() && i < sols.size(); ++i)
-        {
-            if (representatives_only && !md[i].solution.is_solution_representative)
-                continue;
-            if (!bertini::IsDistinct(sols[i], point, tol))
-                matches.push_back(i);
-        }
-
-        if (matches.empty())
-            throw InvalidArgument("metadata_for: no solution matches the given point within tol");
-
-        // More than one representative among the matches => tol grouped two distinct clusters.
-        // With representatives_only (the default) and the default tol this cannot happen -- distinct
-        // representatives are at least SamePointTolerance apart and the window is smaller -- so it
-        // only fires for a deliberately coarse user-supplied tol, where it is the honest answer.
-        std::vector<size_t> reps;
-        for (auto i : matches)
-            if (md[i].solution.is_solution_representative)
-                reps.push_back(i);
-        if (reps.size() > 1)
-            throw InvalidArgument("metadata_for: the point matches more than one distinct solution cluster; reduce tol");
-        if (reps.size() == 1)
-            return md[reps.front()];
-        // No representative matched (only reachable with representatives_only=false, when the point
-        // is a non-representative copy whose representative fell outside tol); return the matched
-        // copy's own record (it still carries the cluster's multiplicity).
-        return md[matches.front()];
-    }
-
-    /**
-    \brief All metadata records for the paths coincident with \p point (issue #302).
-
-    Like MetadataForPoint, but returns EVERY coincident copy's record -- their individual per-path
-    diagnostics (condition number, residual, precision) -- ALWAYS as a list (length 1 for a simple
-    root).  The point is matched to its cluster REPRESENTATIVE (nearest representative within \p tol,
-    like MetadataForPoint), then the whole cluster is gathered: exactly the paths
-    PostProcessEndgame grouped together, which may lie farther than \ref SamePointTolerance
-    from the representative when a chain of endpoints joins them.  So the returned count is the multiplicity, independent of \p tol.  Throws if no
-    representative matches within \p tol.
-
-    \param point The point to look up.
-    \param tol The relative match tolerance for finding the cluster's representative.
-    \param user_coords Whether \p point is in user coordinates.
-    \see MetadataForPoint
-    */
-    std::vector<ZeroDimMetaDataT> CoincidentMetadataForPoint(Vec<ComplexT> const& point, NumErrorT tol, bool user_coords = true) const
-    {
-        auto const& sols = user_coords ? SolutionsUserCoords() : SolutionsInternalCoords();
-        auto const& md   = PathMetadata();
-
-        // Find the representative NEAREST the point (within tol).  Nearest, not "all within tol", so
-        // the cluster is identified unambiguously even for a coarse tol.
-        size_t rep = md.size();
-        NumErrorT best = std::numeric_limits<NumErrorT>::infinity();
-        for (size_t i = 0; i < md.size() && i < sols.size(); ++i)
-        {
-            // a path that did not succeed has no endpoint to compare with (#535)
-            if (!md[i].solution.is_solution_representative || sols[i].size() != point.size())
-                continue;
-            NumErrorT d = static_cast<NumErrorT>((sols[i] - point).template lpNorm<Eigen::Infinity>());
-            if (d <= tol && d < best) { best = d; rep = i; }
-        }
-        if (rep == md.size())
-            throw InvalidArgument("metadata_for: no solution matches the given point within tol");
-
-        // Gather the whole cluster, as PostProcessEndgame formed it.
-        std::vector<ZeroDimMetaDataT> out;
-        for (size_t i = 0; i < md.size(); ++i)
-            if (i == rep || (i < cluster_representative_.size() && cluster_representative_[i] == rep))
-                out.push_back(md[i]);
-        return out;
     }
 
     /**
@@ -1512,6 +1412,60 @@ public:
             if (IsDistinctFiniteSolution(ii))
                 solutions.push_back(SolutionView(*this, solutions.size(), ii));
         return SolutionsView(std::move(solutions));
+    }
+
+    /**
+    \brief The solution at a point: the one of this result's distinct finite solutions that \p point
+    is, within a tolerance.
+
+    The point is compared with each solution's point, relative to the points' size, as the grouping
+    of endpoints into solutions compares (IsDistinct, ADR-0119).  What comes back is the solution,
+    which says its multiplicity, its paths and their metadata.
+
+    With DefaultPointMatchTolerance(), the solve's `final_tolerance`, a point taken from this
+    result's own solutions matches itself and nothing else: two solutions of one target are at
+    least SamePointTolerance() apart, which is larger (ADR-0056).  When the paths ended on
+    different targets, one point may be a solution of two of them, and is then refused as any
+    point that matches two solutions is.
+
+    \param point The point, in the user's coordinates.
+    \param tolerance The relative distance within which the point is a solution's point.
+    \return The solution.
+    \throws InvalidArgument if the point has another number of coordinates than a solution, if no
+    solution matches, or if more than one does.
+    */
+    SolutionView SolutionAtPoint(Vec<ComplexT> const& point, NumErrorT tolerance) const
+    {
+        std::optional<SolutionView> found;
+        for (auto const& solution : Solutions())
+        {
+            auto const of_the_solution = solution.Point();
+            if (of_the_solution.size() != point.size())
+                throw InvalidArgument("SolutionAtPoint: the point has " + std::to_string(point.size())
+                                      + " coordinates, and a solution of this result has "
+                                      + std::to_string(of_the_solution.size())
+                                      + ".  Give the point in the user's coordinates");
+            if (bertini::IsDistinct(of_the_solution, point, tolerance))
+                continue;
+            if (found)
+                throw InvalidArgument("SolutionAtPoint: the point matches more than one solution within the tolerance, "
+                                      "solutions " + std::to_string(found->Index()) + " and "
+                                      + std::to_string(solution.Index()) + ".  Give a smaller tolerance"
+                                      + (HasOneTarget() ? "" : "; the paths of this result ended on different "
+                                         "targets, and one point may be a solution of two of them"));
+            found = solution;
+        }
+        if (!found)
+            throw InvalidArgument("SolutionAtPoint: no solution matches the point within the tolerance");
+        return *found;
+    }
+
+    /// \brief The solution at a point, within DefaultPointMatchTolerance().  \see SolutionAtPoint(point, tolerance)
+    /// \param point The point, in the user's coordinates.
+    /// \return The solution.
+    SolutionView SolutionAtPoint(Vec<ComplexT> const& point) const
+    {
+        return SolutionAtPoint(point, DefaultPointMatchTolerance());
     }
 
 private:

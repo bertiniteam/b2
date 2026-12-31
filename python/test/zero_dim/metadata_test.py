@@ -224,7 +224,7 @@ def test_postprocessing_config_defaults_match_bertini1():
     assert pp.real_threshold == pytest.approx(1e-8)
 
 
-# ---- metadata_for round-trip: a solver result fed straight back must resolve -----------------
+# ---- solution_at_point round-trip: a solution fed straight back must be found ------------------
 
 def test_point_match_tolerance_is_tighter_than_same_point_tolerance():
     """The default match tolerance is final_tolerance; same_point_tolerance is that times the
@@ -238,43 +238,30 @@ def test_point_match_tolerance_is_tighter_than_same_point_tolerance():
     assert result.default_point_match_tolerance < result.same_point_tolerance
 
 
-def test_metadata_for_roundtrip_resolves_every_solution_to_its_representative():
-    """Feed every solution the solver returns back into metadata_for: each must resolve (never
-    'ambiguous') to a multiplicity representative -- at the default tolerance AND at one far tighter
-    than the clustering tolerance.  This is the contract that a result taken from the solver and
-    fed straight back Just Works."""
+def test_solution_at_point_roundtrip_finds_every_solution():
+    """Feed every solution of a result back into solution_at_point: each is found (never
+    'more than one') at the default tolerance AND at one far tighter than the clustering
+    tolerance.  This is the contract that a solution taken from a result and fed straight back is
+    found."""
     solver = _one_var_solver(lambda x: x * x - 1)        # simple roots +/- 1
     result = solver.solve()
-    for r in result.solutions.real:                      # representatives
-        m = result.metadata_for(r)                       # default tol
-        assert m.solution.is_solution_representative
-        m_tight = result.metadata_for(r, tol=1e-13)     # far tighter than same_point_tolerance
-        assert m_tight.solution.is_solution_representative
+    for r in result.solutions.real:
+        assert result.solution_at_point(r) is r                       # default tolerance
+        assert result.solution_at_point(r, tolerance=1e-13) is r      # far tighter than same_point_tolerance
 
 
-def test_metadata_for_multiple_root_no_spurious_ambiguity():
-    """A multiple (singular) root fed back must NOT raise 'more than one distinct solution cluster'
-    -- the regression.  It resolves to the representative (carrying the multiplicity), and
-    coincident=True returns every copy in the cluster."""
+def test_solution_at_point_of_a_multiple_root_is_not_ambiguous():
+    """A multiple (singular) root fed back must NOT raise 'more than one solution' -- the
+    regression.  It is found, with its multiplicity and every path that ended there."""
     solver = _one_var_solver(lambda x: x * x)            # double root at 0, multiplicity 2
     result = solver.solve()
     reps = result.solutions.real
     assert len(reps) >= 1
     r0 = reps[0]
-    m = result.metadata_for(r0, tol=1e-13)               # tight tol, the notebook's mistake
-    assert m.solution.is_solution_representative
-    assert m.solution.multiplicity == 2
-    assert len(result.metadata_for(r0, coincident=True)) == 2  # the whole cluster
-
-
-def test_metadata_for_representatives_only_false_escape_hatch():
-    """representatives_only=False matches against every endpoint (incl. non-representative copies) --
-    a debugging view; it still resolves and carries the cluster's multiplicity."""
-    solver = _one_var_solver(lambda x: x * x)            # double root at 0
-    result = solver.solve()
-    r0 = result.solutions.real[0]
-    m = result.metadata_for(r0, tol=1e-13, representatives_only=False)
-    assert m.solution.multiplicity == 2
+    found = result.solution_at_point(r0, tolerance=1e-13)             # tight tolerance, the notebook's mistake
+    assert found.multiplicity == 2
+    assert len(found.paths) == 2                                      # the whole cluster
+    assert found.paths[0].metadata.solution.is_solution_representative
 
 
 @pytest.mark.parametrize('endgame', ['powerseries', 'cauchy'])

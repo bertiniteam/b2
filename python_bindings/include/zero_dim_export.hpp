@@ -369,7 +369,7 @@ void ExposeZeroDimMetaData(std::string const& class_name){
     .def_readwrite("path_index",&MDT::path_index,
         "The path's index: the position of its start point, and of its endpoint in "
         "all_solutions().  The filtered lists (solutions(), finite_solutions(), ...) hold fewer "
-        "points, so the index means nothing in them; find a point's metadata with metadata_for.")
+        "points, so the index means nothing in them; find a point's solution with result.solution_at_point.")
     .def_readwrite("pre_endgame",&MDT::pre_endgame,
         "The track from the path's start to the endgame boundary: how it ended, its steps, its "
         "precision, its time.")
@@ -773,14 +773,14 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
         return_internal_reference<>(),
         "get the prepared target system: the homogenized, auto-patched clone of the system you supplied.  its patch is the one internal-coordinate solutions lie on; use its dehomogenize_point/homogenize_point/variable_ordering to move between representations.")
     .def("default_point_match_tolerance", &AlgoT::DefaultPointMatchTolerance,
-        "the default relative tolerance metadata_for() uses when you omit `tol`: the solver's "
-        "final_tolerance (the accuracy each endpoint is computed to).  Since metadata_for matches against "
-        "representatives -- which are at least the same-point clustering tolerance apart -- this tight default "
+        "the default relative tolerance a result's solution_at_point uses when it is given none: the solver's "
+        "final_tolerance (the accuracy each endpoint is computed to).  Since it matches against the "
+        "solutions -- which are at least the same-point clustering tolerance apart -- this tight default "
         "still resolves a fed-back solution to itself while making an ambiguous match structurally impossible.")
     .def("same_point_tolerance", &AlgoT::SamePointTolerance,
         "the same-point (clustering) tolerance, final_tolerance * same_point_tolerance_multiplier: the looser "
         "tolerance the solver uses to decide two endpoints are the SAME solution and cluster them into one "
-        "multiplicity (and that metadata_for(coincident=True) uses to gather a cluster's copies).")
+        "multiplicity.")
     .def("to_classic_config",
         +[](AlgoT const& self) -> std::string { return classic::SolverToClassicConfig(self); },
         (boost::python::arg("self")),
@@ -934,33 +934,17 @@ void ExposeZeroDimResult(std::string const& class_name)
         "path got to, how its endgame ended, and what is known about its endpoint.  Entry i is "
         "result.paths[i].metadata, and its endpoint is endpoints()[i].  Each entry is kept stage by "
         "stage: pre_endgame, midpath, endgame and solution.")
-    .def("metadata_for",
-        // point taken BY VALUE (a copy from numpy) -- no writable Eigen::Ref, so the ADR-0001
-        // adjacent-scalar hazard does not apply.  tol defaults to a sentinel (<= 0): when the caller
-        // omits it, use the result's own point-match tolerance (final_tolerance) so metadata_for(pt)
-        // Just Works on a point taken from the result's own solutions (the common case, issue's
-        // motivation).  Matching is against the multiplicity REPRESENTATIVES by default, so a fed-back
-        // solution point resolves to its representative and can never be reported ambiguous.
-        +[](ResultT const& self,
-            Vec<ComplexT> point,
-            NumErrorT tol, bool coincident, bool user_coords, bool representatives_only) -> boost::python::object {
-            if (tol <= 0.0)
-                tol = self.DefaultPointMatchTolerance();
-            if (coincident) {
-                boost::python::list out;
-                for (auto const& m : self.CoincidentMetadataForPoint(point, tol, user_coords)) out.append(m);
-                return out;
-            }
-            return boost::python::object(self.MetadataForPoint(point, tol, user_coords, representatives_only));
+    .def("_solution_at_point",
+        // point taken BY VALUE (a copy from numpy): no writable Eigen::Ref, so the ADR-0001
+        // adjacent-scalar hazard does not apply
+        +[](ResultT const& self, Vec<ComplexT> point, NumErrorT tolerance) -> std::size_t {
+            return self.SolutionAtPoint(point, tolerance).Index();
         },
-        (boost::python::arg("self"), boost::python::arg("point"), boost::python::arg("tol") = -1.0,
-         boost::python::arg("coincident") = false, boost::python::arg("user_coords") = true,
-         boost::python::arg("representatives_only") = true),
-        "What ZeroDimResult.metadata_for is built on; use that.  The metadata of the solution matching "
-        "`point`, or with coincident=True a list of the metadata of every path that ended there.  A "
-        "non-positive tol means default_point_match_tolerance().")
+        (boost::python::arg("self"), boost::python::arg("point"), boost::python::arg("tolerance")),
+        "What ZeroDimResult.solution_at_point is built on; use that.  The index, among the distinct finite "
+        "solutions, of the one the point is within the relative tolerance.")
     .def("default_point_match_tolerance", &ResultT::DefaultPointMatchTolerance,
-        "The tolerance metadata_for uses when it is given none: the solver's final_tolerance when the solve "
+        "The tolerance solution_at_point uses when it is given none: the solver's final_tolerance when the solve "
         "began.")
     .def("same_point_tolerance", &ResultT::SamePointTolerance,
         "The tolerance within which two endpoints were taken to be the same solution: final_tolerance * the "

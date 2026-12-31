@@ -104,7 +104,7 @@ def test_points_of_different_lengths():
     assert bertini.is_distinct_up_to([1, 2], [1], 1e-6)
 
 
-def test_metadata_for_finds_a_large_solution_by_the_relative_measure():
+def test_solution_at_point_finds_a_large_solution_by_the_relative_measure():
     """A solution of size 300, looked up 1e-13 away relatively (3e-11 absolutely) with tolerance 1e-12:
     found, since the lookup measures as the solve clusters, relative to the size of the point; the
     absolute measure it had before #670 found nothing."""
@@ -116,7 +116,7 @@ def test_metadata_for_finds_a_large_solution_by_the_relative_measure():
     big = [p for p in result.solutions if abs(complex(p[0])) > 10][0]
     nudged = np.array([big[0] * complex_mp("1.0000000000001")])        # 1e-13 relative, 3e-11 absolute
     assert bertini.relative_distance(nudged, big) == pytest.approx(1e-13, rel=1e-3)
-    assert result.metadata_for(nudged, tol=1e-12) == result.metadata_for(big)
+    assert result.solution_at_point(nudged, tolerance=1e-12).index == result.solution_at_point(big).index == big.index
 
 
 def test_the_core_call_costs_less_than_the_python_it_replaces():

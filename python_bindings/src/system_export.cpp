@@ -314,24 +314,24 @@ namespace bertini{
                 return_internal_reference<>(),
                 (arg("self"), arg("other")),
                 "Append another system's functions to this one and return self (issue #297; sugar for add_functions(other.functions())).")
-            .def("coordinates_of",
+            .def("coordinates_restricted_to_group",
                 +[](SystemBaseT const& self, Vec<mpfr> point, boost::python::object group) -> boost::python::object {
                     boost::python::extract<unsigned> as_idx(group);
                     unsigned idx = as_idx.check() ? as_idx()
                         : self.FIFOIndexOfGroup(boost::python::extract<VariableGroup const&>(group)());
-                    return boost::python::object(self.CoordinatesOfGroup(point, idx));
+                    return boost::python::object(self.CoordinatesRestrictedToGroup(point, idx));
                 },
                 (arg("self"), arg("point"), arg("group")),
                 "Project a user-coordinate point onto one variable group: return just that group's coordinates.  "
                 "`group` is either the VariableGroup object or its 0-based FIFO index.  Affine groups return their "
                 "affine coordinates; projective groups are returned as-is (not dehomogenized).  Handy for an "
                 "augmented system (e.g. a critical-point system) where you only care about one group.")
-            .def("coordinates_of",
+            .def("coordinates_restricted_to_group",
                 +[](SystemBaseT const& self, Vec<complex_dbl> point, boost::python::object group) -> boost::python::object {
                     boost::python::extract<unsigned> as_idx(group);
                     unsigned idx = as_idx.check() ? as_idx()
                         : self.FIFOIndexOfGroup(boost::python::extract<VariableGroup const&>(group)());
-                    return boost::python::object(self.CoordinatesOfGroup(point, idx));
+                    return boost::python::object(self.CoordinatesRestrictedToGroup(point, idx));
                 },
                 (arg("self"), arg("point"), arg("group")))
             .def("symbolic_jacobian",

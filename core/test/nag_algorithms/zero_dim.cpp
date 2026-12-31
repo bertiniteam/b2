@@ -954,10 +954,10 @@ BOOST_AUTO_TEST_CASE(multiplicity_representative_marks_one_per_cluster)
     BOOST_CHECK_EQUAL(reps2, 4u);
 }
 
-// issue #299 / #302: merge_multiplicities collapses a multiplicity-m cluster to one point, and
-// metadata_for(point) looks a path's metadata up by point.  {x^2, y^2} has one solution (0,0)
+// issue #299 / #302: the four paths to a solution of multiplicity 4 are one solution, and
+// SolutionAtPoint(point) finds a solution by its point.  {x^2, y^2} has one solution (0,0)
 // of multiplicity 4 (Bezout 4 = four coincident endpoints).
-BOOST_AUTO_TEST_CASE(merge_multiplicities_and_metadata_for_point)
+BOOST_AUTO_TEST_CASE(the_solution_at_a_point_is_found_with_its_multiplicity_and_its_paths)
 {
     using namespace bertini;
 
@@ -977,18 +977,17 @@ BOOST_AUTO_TEST_CASE(merge_multiplicities_and_metadata_for_point)
     BOOST_CHECK_EQUAL(result.Solutions().size(), 1u);
     BOOST_CHECK_EQUAL(NumPathsThatEndedAtASolution(result), 4u);
 
-    // #302: look the (0,0) solution up by point -> the representative, carrying multiplicity 4.
+    // #302: the solution at (0,0), which says its multiplicity and its four paths.
     auto const pt  = result.Solutions()[0].Point();   // (0,0)
-    auto const rep = result.MetadataForPoint(pt, 1e-5);
-    BOOST_CHECK(rep.solution.is_solution_representative);
-    BOOST_CHECK_EQUAL(rep.solution.multiplicity, 4);
-
-    // coincident=true: every copy in the cluster (all four coincident endpoints).
-    BOOST_CHECK_EQUAL(result.CoincidentMetadataForPoint(pt, 1e-5).size(), 4u);
+    auto const found = result.SolutionAtPoint(pt, 1e-5);
+    BOOST_CHECK(found == result.Solutions()[0]);
+    BOOST_CHECK_EQUAL(found.Multiplicity(), 4);
+    BOOST_CHECK_EQUAL(found.Paths().size(), 4u);
+    BOOST_CHECK(found.RepresentativePath().Metadata().solution.is_solution_representative);
 
     // The default point-match tolerance is the solver's final_tolerance (the accuracy each endpoint is
-    // computed to) -- NOT the looser same-point clustering tolerance.  metadata_for matches against
-    // representatives, which are at least SamePointTolerance apart, so this tight default still resolves
+    // computed to) -- NOT the looser same-point clustering tolerance.  SolutionAtPoint matches against
+    // the solutions, which are at least SamePointTolerance apart, so this tight default still resolves
     // a fed-back solution to itself while making an ambiguous match structurally impossible.
     BOOST_CHECK_EQUAL(zd.DefaultPointMatchTolerance(),
                       zd.Get<endgame::EndgameConfig>().final_tolerance);
@@ -999,29 +998,23 @@ BOOST_AUTO_TEST_CASE(merge_multiplicities_and_metadata_for_point)
     // the round-trip: a solution fed straight back resolves to its representative, at the default AND at
     // a tolerance far TIGHTER than the same-point clustering tolerance (regression: a tight tol used to
     // be able to split a scattered singular cluster and report a spurious ambiguity).
-    auto const rep_default = result.MetadataForPoint(pt, zd.DefaultPointMatchTolerance());
-    BOOST_CHECK(rep_default.solution.is_solution_representative);
-    BOOST_CHECK_EQUAL(rep_default.solution.multiplicity, 4);
-    auto const rep_tight = result.MetadataForPoint(pt, 1e-13);
-    BOOST_CHECK(rep_tight.solution.is_solution_representative);
-    BOOST_CHECK_EQUAL(rep_tight.solution.multiplicity, 4);
+    BOOST_CHECK_EQUAL(result.SolutionAtPoint(pt).Multiplicity(), 4);          // the default tolerance
+    BOOST_CHECK_EQUAL(result.SolutionAtPoint(pt, 1e-13).Multiplicity(), 4);
 
-    // representatives_only=false: matching against every endpoint (incl. non-representative copies)
-    // still resolves -- the debugging view.
-    auto const rep_all = result.MetadataForPoint(pt, zd.DefaultPointMatchTolerance(), /*user_coords=*/true,
-                                             /*representatives_only=*/false);
-    BOOST_CHECK_EQUAL(rep_all.solution.multiplicity, 4);
-
-    // a point matching nothing throws.
+    // a point matching nothing throws, and so does a point with another number of coordinates
     auto far = pt;
     for (int i = 0; i < far.size(); ++i)
         far(i) = far(i) + 1000.0;
-    BOOST_CHECK_THROW(result.MetadataForPoint(far, 1e-5), std::runtime_error);
+    BOOST_CHECK_THROW(result.SolutionAtPoint(far, 1e-5), bertini::InvalidArgument);
+    auto with_another_coordinate = pt;
+    with_another_coordinate.conservativeResize(pt.size() + 1);
+    with_another_coordinate(pt.size()) = pt(0);
+    BOOST_CHECK_THROW(result.SolutionAtPoint(with_another_coordinate, 1e-5), bertini::InvalidArgument);
 }
 
 // #535: a path that goes to infinity leaves no endpoint, and looking a solution up among the endpoints
 // must pass over it.  {x*y - 1, x - 1} has two paths and one solution, (1,1).
-BOOST_AUTO_TEST_CASE(metadata_lookup_passes_over_paths_without_an_endpoint)
+BOOST_AUTO_TEST_CASE(the_solution_at_a_point_passes_over_paths_without_an_endpoint)
 {
     using namespace bertini;
     using AMPTracker = tracking::AMPTracker;
@@ -1044,8 +1037,8 @@ BOOST_AUTO_TEST_CASE(metadata_lookup_passes_over_paths_without_an_endpoint)
         some_path_has_no_endpoint = some_path_has_no_endpoint || !path.HasEndpoint();
     BOOST_REQUIRE(some_path_has_no_endpoint);   // otherwise this test exercises nothing
 
-    BOOST_CHECK_EQUAL(result.CoincidentMetadataForPoint(finite[0], 1e-5).size(), 1u);
-    BOOST_CHECK_EQUAL(result.MetadataForPoint(finite[0], 1e-5).solution.multiplicity, 1);
+    BOOST_CHECK_EQUAL(result.SolutionAtPoint(finite[0], 1e-5).Paths().size(), 1u);
+    BOOST_CHECK_EQUAL(result.SolutionAtPoint(finite[0], 1e-5).Multiplicity(), 1);
 }
 
 // #541: being the same point is transitive.  Points 10, 12 and 14 are a chain (10 and 14 are farther apart
@@ -1240,8 +1233,8 @@ BOOST_AUTO_TEST_CASE(grouping_same_points_is_unchanged_by_the_double_screen)
 }
 
 // #541, through the solver: with a same-point tolerance of 0.2 the roots 10, 12 and 14 are one
-// cluster by a chain, and 100 is another.  Every member must report the cluster's size, and the coincident
-// lookup must return the whole cluster.
+// cluster by a chain, and 100 is another.  Every member must report the cluster's size, and the
+// solution at a point must have the whole cluster as its paths.
 BOOST_AUTO_TEST_CASE(every_member_of_a_cluster_reports_its_multiplicity)
 {
     using namespace bertini;
@@ -1267,16 +1260,16 @@ BOOST_AUTO_TEST_CASE(every_member_of_a_cluster_reports_its_multiplicity)
             continue;
         auto const pt = path.Endpoint();
         int const expected = abs(pt(0) - 100.0) < 0.5 ? 1 : 3;
-        auto const md = result.MetadataForPoint(pt, 1e-5, /*user_coords=*/true, /*representatives_only=*/false);
-        BOOST_CHECK_EQUAL(md.solution.multiplicity, expected);
+        BOOST_CHECK_EQUAL(path.Metadata().solution.multiplicity, expected);
+        BOOST_CHECK_EQUAL(path.Solution().Multiplicity(), expected);
     }
 
     auto const distinct = result.Solutions().Points();
     BOOST_REQUIRE_EQUAL(distinct.size(), 2u);
     for (auto const& pt : distinct)
     {
-        auto const cluster = result.CoincidentMetadataForPoint(pt, 1e-5);
-        BOOST_CHECK_EQUAL(cluster.size(), static_cast<std::size_t>(cluster.front().solution.multiplicity));
+        auto const found = result.SolutionAtPoint(pt, 1e-5);
+        BOOST_CHECK_EQUAL(found.Paths().size(), static_cast<std::size_t>(found.Multiplicity()));
     }
 }
 

@@ -178,12 +178,12 @@ written by the command-line ``bertini2``:
    True
    start_label
 
-``solutions_of`` reads any run's endpoints straight from the records — no solver
+``recorded_endpoints`` reads any run's endpoints straight from the records — no solver
 object, any session, any machine — as points that chain directly:
 
 .. testcode::
 
-   cold = pb.solutions_of(circle.run_id, directory=where)
+   cold = pb.recorded_endpoints(circle.run_id, directory=where)
    print(len(cold), cold[0].provenance['run'] == circle.run_id)
 
 .. testoutput::

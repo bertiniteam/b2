@@ -243,6 +243,8 @@ BOOST_AUTO_TEST_CASE(two_paths_that_end_at_one_point_on_different_targets_are_tw
     BOOST_CHECK_EQUAL(result_zd.Solutions().size(), 2u);
     BOOST_CHECK_EQUAL(result_zd.Paths()[0].Solution().Multiplicity(), 1);
     BOOST_CHECK(SameNumber(result_zd.Solutions()[1].Parameters().Value(b), ExactNumber(5)));
+    // the point is a solution of two targets, so it does not say which solution is meant
+    BOOST_CHECK_THROW(result_zd.SolutionAtPoint(result_zd.Solutions()[0].Point()), InvalidArgument);
     // the two paths have one start, so the result says it, and no one target
     BOOST_CHECK(result_zd.HasOneStart());
     BOOST_CHECK(SameNumber(result_zd.StartParameters().Value(s), ExactNumber(4)));

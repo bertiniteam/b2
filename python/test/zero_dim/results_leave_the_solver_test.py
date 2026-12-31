@@ -565,15 +565,15 @@ def test_a_points_group_is_what_the_system_gives_as_that_groups_coordinates():
 
     for solution in result.solutions:
         point = np.asarray(solution)
-        assert np.array_equal(solution.group(0), result.target_system.coordinates_of(point, 0))
-        assert np.array_equal(solution.group(group_of_y), result.target_system.coordinates_of(point, 1))
+        assert np.array_equal(solution.group(0), result.target_system.coordinates_restricted_to_group(point, 0))
+        assert np.array_equal(solution.group(group_of_y), result.target_system.coordinates_restricted_to_group(point, 1))
         assert np.array_equal(solution.group(0), point[:1]) and np.array_equal(solution.group(1), point[1:])
     for path in result.paths:
         assert np.array_equal(path.endpoint.group(group_of_x), np.asarray(path.endpoint)[:1])
 
-    with pytest.raises(ValueError, match='coordinates_of'):
+    with pytest.raises(ValueError, match='coordinates_restricted_to_group'):
         pb.Point(np.array([1.0, 2.0])).group(0)
-    with pytest.raises(ValueError, match='coordinates_of'):
+    with pytest.raises(ValueError, match='coordinates_restricted_to_group'):
         (2 * result.solutions[0]).group(0)
 
 
@@ -646,16 +646,15 @@ def test_the_facts_about_the_solve_are_attributes():
     assert 0 < result.default_point_match_tolerance <= result.same_point_tolerance
 
 
-def test_metadata_for_and_to_dataframe_are_the_methods():
+def test_solution_at_point_and_to_dataframe_are_the_methods():
     result = _a_double_root_and_paths_to_infinity().solve(show_progress=False)
     double_root = result.solutions.singular[0]
-    assert result.metadata_for(double_root).solution.multiplicity == 2
-    assert len(result.metadata_for(double_root, coincident=True)) == 2
-    assert result.metadata_for(double_root, tol=0.0).path_index == double_root.paths[0].index
-    internal = double_root.paths[0].endpoint_internal_coordinates
-    assert result.metadata_for(internal, user_coords=False).path_index == double_root.paths[0].index
+    assert result.solution_at_point(double_root) is double_root
+    assert result.solution_at_point(double_root).multiplicity == 2
+    assert len(result.solution_at_point(double_root).paths) == 2
+    assert not hasattr(result, 'metadata_for')
     with pytest.raises(Exception, match='no solution matches'):
-        result.metadata_for(np.array([5.0 + 0j, 5.0 + 0j]))
+        result.solution_at_point(np.array([5.0 + 0j, 5.0 + 0j]))
 
     pandas = pytest.importorskip('pandas')
     frame = result.to_dataframe()
