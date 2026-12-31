@@ -232,3 +232,21 @@ def test_each_solve_draws_a_random_gamma_from_the_next_seed_of_the_chain(roots):
     assert first != second                                  # a new gamma for each solve
     assert (first, second) == (again_first, again_second)   # and the same ones from the same seed
     assert np.allclose(real_parts(result), [-3, 3], rtol=0, atol=1e-10)
+
+
+@pytest.mark.parametrize("endgame", ['cauchy', 'powerseries'])
+def test_a_slice_that_moves_is_finished_by_either_endgame(endgame):
+    """The Cauchy endgame goes around its circles with the path variable substituted, and a slice
+    that moves takes the substitution like the rest of the homotopy (#694)."""
+    x, y = bertini.variables(['x', 'y'])
+    y_is_zero = bertini.Slice.from_coefficients([[0, 1, 0]], [x, y])
+    x_is_zero = bertini.Slice.from_coefficients([[1, 0, 0]], [x, y])
+    family = bertini.System().add_variable_group([x, y]).add_function(x**2 + y**2 - 1).add(y_is_zero, name='L')
+    L = family.slices.L
+    solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='random'), endgame=endgame)
+    on_the_line_y_is_zero = [np.array([1 + 0j, 0j]), np.array([-1 + 0j, 0j])]
+    here = solver.solve(on_the_line_y_is_zero, start_parameters={L: y_is_zero}, target_parameters={L: x_is_zero})
+    assert here.num_paths == 2
+    points = sorted((np.asarray(s, dtype=complex) for s in here.solutions), key=lambda p: p[1].real)
+    assert len(points) == 2
+    assert np.allclose(np.array(points), [[0, -1], [0, 1]], rtol=0, atol=1e-10)

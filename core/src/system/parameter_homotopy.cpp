@@ -307,7 +307,7 @@ ParameterHomotopy::ParameterHomotopy(System const& family, System prepared, Gamm
         {
             if (linear->IsParameter())
             {
-                blocks::MovingLinearFormsBlock moving(*linear, has_gamma);
+                blocks::MovingLinearFormsBlock moving(*linear, has_gamma, t);
                 block = std::move(moving);
                 moving_blocks_.push_back(index);
             }

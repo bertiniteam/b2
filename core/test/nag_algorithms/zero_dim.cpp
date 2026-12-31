@@ -4359,4 +4359,153 @@ BOOST_AUTO_TEST_CASE(a_parameter_homotopy_solve_is_the_same_on_one_thread_and_on
 
 BOOST_AUTO_TEST_SUITE_END()
 
+
+// A parameter homotopy whose slice moves is finished by either endgame (#694).  The Cauchy endgame
+// goes around its circles on the homotopy with its path variable substituted, t = c + e^w, which
+// a moving slice takes like any other block.
+BOOST_AUTO_TEST_SUITE(a_moving_slice_is_finished_by_either_endgame, * boost::unit_test::label("ambient_threads"))
+
+using bertini::ParameterValues;
+
+// The unit circle x^2 + y^2 - 1, with a slice L of one linear form.
+struct CircleWithASlice
+{
+    std::shared_ptr<bertini::node::Variable> x = bertini::node::Variable::Make("x");
+    std::shared_ptr<bertini::node::Variable> y = bertini::node::Variable::Make("y");
+    bertini::VariableGroup variables{x, y};
+    bertini::System family;
+
+    CircleWithASlice()
+    {
+        family.AddVariableGroup(variables);
+        family.AddFunction(x*x + y*y - 1);
+        family.AddSlice(Line(0, 1, 0), "L");
+    }
+
+    /// The line a*x + b*y + c = 0.
+    bertini::Slice Line(int a, int b, int c) const
+    {
+        bertini::Mat<bertini::complex_mp> coefficients(1, 3);
+        coefficients << bertini::complex_mp(a), bertini::complex_mp(b), bertini::complex_mp(c);
+        return bertini::Slice::FromCoefficients(variables, coefficients);
+    }
+
+    ParameterValues On(bertini::Slice const& line) const { return ParameterValues{{family.SliceNamed("L"), line}}; }
+
+    /// The two points where the line y = 0 meets the circle.
+    static bertini::SampCont<bertini::complex_mp> OnTheLineYIsZero()
+    {
+        bertini::SampCont<bertini::complex_mp> points;
+        for (int x : {1, -1})
+        {
+            bertini::Vec<bertini::complex_mp> p(2);
+            p << bertini::complex_mp(x), bertini::complex_mp(0);
+            points.push_back(p);
+        }
+        return points;
+    }
+};
+
+template <typename TrackerT>
+auto SolveToALine(bertini::algorithm::Endgame which_endgame, bertini::Gamma const& gamma, bertini::Slice const& target_line)
+{
+    CircleWithASlice circle;
+    bertini::algorithm::HomotopySolver<TrackerT, bertini::System> solver(bertini::MakeParameterHomotopyAsGiven(circle.family, gamma));
+    bertini::testing::SelectTheEndgame(solver, which_endgame);
+    bertini::SetGlobalSeed(694);
+    return solver.Solve(CircleWithASlice::OnTheLineYIsZero(), circle.On(circle.Line(0, 1, 0)), circle.On(target_line));
+}
+
+// The endpoints of a result, in the user's coordinates as doubles, sorted by real part and then imaginary.
+template <typename ResultT>
+std::vector<std::vector<bertini::complex_dbl>> SortedEndpoints(ResultT const& result)
+{
+    std::vector<std::vector<bertini::complex_dbl>> points;
+    for (auto const& path : result.Paths())
+    {
+        if (!path.HasEndpoint())
+            continue;
+        auto const endpoint = path.Endpoint();
+        std::vector<bertini::complex_dbl> p;
+        for (Eigen::Index k = 0; k < endpoint.size(); ++k)
+            p.push_back(bertini::complex_dbl(endpoint(k)));
+        points.push_back(p);
+    }
+    auto by_parts = [](auto const& u, auto const& v) {
+        for (std::size_t k = 0; k < u.size(); ++k)
+        {
+            if (std::abs(u[k].real() - v[k].real()) > 1e-6) return u[k].real() < v[k].real();
+            if (std::abs(u[k].imag() - v[k].imag()) > 1e-6) return u[k].imag() < v[k].imag();
+        }
+        return false;
+    };
+    std::sort(points.begin(), points.end(), by_parts);
+    return points;
+}
+
+template <typename TrackerT>
+void CheckTheEndgamesAgreeOnTheLineXIsZero(bertini::Gamma const& gamma)
+{
+    CircleWithASlice circle;
+    auto const x_is_zero = circle.Line(1, 0, 0);
+    auto const cauchy = SolveToALine<TrackerT>(bertini::algorithm::Endgame::Cauchy, gamma, x_is_zero);
+    auto const power_series = SolveToALine<TrackerT>(bertini::algorithm::Endgame::PowerSeries, gamma, x_is_zero);
+
+    for (auto const* result : {&cauchy, &power_series})
+        for (auto const& path : result->Paths())
+            BOOST_CHECK_EQUAL(path.Metadata().endgame.success_code, bertini::SuccessCode::Success);
+
+    auto const from_cauchy = SortedEndpoints(cauchy);
+    auto const from_power_series = SortedEndpoints(power_series);
+    BOOST_REQUIRE_EQUAL(from_cauchy.size(), 2u);
+    BOOST_REQUIRE_EQUAL(from_power_series.size(), 2u);
+    for (std::size_t ii = 0; ii < 2; ++ii)
+        for (std::size_t k = 0; k < 2; ++k)
+            BOOST_CHECK_SMALL(std::abs(from_cauchy[ii][k] - from_power_series[ii][k]), 1e-10);
+    // the line x = 0 meets the circle at (0, -1) and (0, 1)
+    BOOST_CHECK_SMALL(std::abs(from_cauchy[0][0]), 1e-10);
+    BOOST_CHECK_SMALL(std::abs(from_cauchy[0][1] + 1.0), 1e-10);
+    BOOST_CHECK_SMALL(std::abs(from_cauchy[1][0]), 1e-10);
+    BOOST_CHECK_SMALL(std::abs(from_cauchy[1][1] - 1.0), 1e-10);
+}
+
+
+BOOST_AUTO_TEST_CASE(the_endgames_agree_in_double_precision)
+{
+    CheckTheEndgamesAgreeOnTheLineXIsZero<bertini::tracking::DoublePrecisionTracker>(bertini::Gamma::None());
+    CheckTheEndgamesAgreeOnTheLineXIsZero<bertini::tracking::DoublePrecisionTracker>(bertini::Gamma::Random());
+}
+
+BOOST_AUTO_TEST_CASE(the_endgames_agree_at_adaptive_precision)
+{
+    CheckTheEndgamesAgreeOnTheLineXIsZero<bertini::tracking::AMPTracker>(bertini::Gamma::None());
+    CheckTheEndgamesAgreeOnTheLineXIsZero<bertini::tracking::AMPTracker>(bertini::Gamma::Random());
+}
+
+// The line y = 1 is tangent to the circle at (0, 1): both paths end there, and x is about the
+// square root of t near the end, so each path has cycle number 2.
+BOOST_AUTO_TEST_CASE(a_path_to_a_tangent_line_gets_its_cycle_number_from_either_endgame)
+{
+    CircleWithASlice circle;
+    for (auto which_endgame : {bertini::algorithm::Endgame::Cauchy, bertini::algorithm::Endgame::PowerSeries})
+    {
+        BOOST_TEST_CONTEXT((which_endgame == bertini::algorithm::Endgame::Cauchy ? "Cauchy" : "power series"))
+        {
+            auto const result = SolveToALine<bertini::tracking::AMPTracker>(which_endgame, bertini::Gamma::None(), circle.Line(0, 1, -1));
+            BOOST_REQUIRE_EQUAL(result.Paths().size(), 2u);
+            for (auto const& path : result.Paths())
+            {
+                BOOST_CHECK_EQUAL(path.Metadata().endgame.success_code, bertini::SuccessCode::Success);
+                BOOST_CHECK(path.Metadata().endgame.cycle_number == 2u);
+                BOOST_REQUIRE(path.HasEndpoint());
+                auto const endpoint = path.Endpoint();
+                BOOST_CHECK_SMALL(std::abs(bertini::complex_dbl(endpoint(0))), 1e-8);
+                BOOST_CHECK_SMALL(std::abs(bertini::complex_dbl(endpoint(1)) - 1.0), 1e-8);
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
 } // namespace zero_dim_tests
