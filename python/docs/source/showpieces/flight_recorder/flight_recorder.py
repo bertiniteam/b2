@@ -154,7 +154,7 @@ def record_hard_path(m=7, n=5, final_tolerance=1e-24, seed=2):
     best = None
     for index, path in telemetry:
         md = meta.get(index)
-        if not (md and md.is_singular):
+        if not (md and md.solution.is_singular):
             continue
         dgn = path.diagnostics()
         key = (int(dgn[:, P].max()), len(dgn))       # most precision, then most steps
@@ -180,8 +180,9 @@ def record_hard_path(m=7, n=5, final_tolerance=1e-24, seed=2):
                 affine=dense[:, 1:] / dense[:, 0:1], dense_abs_t=np.abs(dense_t),
                 abs_t=dgn[:, 0], condition=dgn[:, 1], precision=dgn[:, 2],
                 relative_step=relative_step, on_circle=on_circle,
-                cycle=md.cycle_number, multiplicity=int(md.multiplicity),
-                precision_digits=int(md.precision_digits), accuracy_digits=int(md.accuracy_digits))
+                cycle=md.endgame.cycle_number, multiplicity=int(md.solution.multiplicity),
+                precision_digits=int(md.endgame.precision_digits),
+                accuracy_digits=int(md.endgame.accuracy_digits))
 
 def record_convergence(m=7, n=5, seed=2):
     """The system-level companion: a POWER-SERIES solve, whose endgame tracks radially toward t=0
@@ -191,10 +192,10 @@ def record_convergence(m=7, n=5, seed=2):
     trajectories, multiplicity = [], 1
     for index, path in telemetry:
         md = meta.get(index)
-        if md and md.is_singular:
+        if md and md.solution.is_singular:
             dense, dense_t = dense_output(path)
             trajectories.append((np.abs(dense_t), dense[:, 1:] / dense[:, 0:1]))
-            multiplicity = int(md.multiplicity)
+            multiplicity = int(md.solution.multiplicity)
     return dict(m=m, n=n, rotation=rotation, multiplicity=multiplicity, trajectories=trajectories)
 
 

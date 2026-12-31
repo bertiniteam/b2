@@ -137,6 +137,6 @@ def test_the_endgame_finds_the_cycle_number_at_a_transcendental_branch_point():
     solver = bertini.HomotopySolver(H, target=target, mptype='multiple')
     result = solver.solve(points)
 
-    assert all(m.cycle_number == 2 for m in result.paths.metadata)
+    assert all(m.endgame.cycle_number == 2 for m in result.paths.metadata)
     for s in result.paths.endpoints:
         assert abs(complex(s[0]) - np.pi / 2) < 1e-9

@@ -24,18 +24,21 @@
 
 \brief A path's metadata as exact JSON, and back (bertiniteam/b2#521).
 
-Every field of algorithm::PathMetaData is written, with the scalar encodings of the track
-records (solver_recording.hpp): a double as its exact decimal, a multiprecision value as
-full-precision decimal with its precision, a success code by its fixed name.  Reading the text
-back gives metadata equal to the written one in every field, path_time_seconds included, so a
-program that keeps solutions between runs keeps what b2 knew about them.  The text names its
-format, `b2meta/1`, and its numeric type, and a reader refuses any other.
+Every field of algorithm::ZeroDimMetaData is written, stage by stage: the path's own fields at the
+top, and each stage's under its name, `pre_endgame`, `midpath`, `endgame` and `solution`.  The
+scalar encodings are those of the track records (solver_recording.hpp): a double as its exact
+decimal, a multiprecision value as full-precision decimal with its precision, a success code by its
+fixed name.  Reading the text back gives metadata equal to the written one in every field, the
+times in seconds included, so a program that keeps solutions between runs keeps what b2 knew about
+them.  The text names its format, `b2meta/2`, and its numeric type, and a reader refuses any other;
+`b2meta/1`, the format of the metadata before it was split by stage, is not read.
 */
 
 #pragma once
 
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 #include <boost/json.hpp>
 
@@ -47,7 +50,7 @@ namespace bertini {
 namespace records {
 
 /// \brief The format a path's metadata is written in; a new encoding is a new version.
-constexpr char PathMetaDataFormat[] = "b2meta/1";
+constexpr char ZeroDimMetaDataFormat[] = "b2meta/2";
 
 /**
 \brief The success code a CanonicalName names.
@@ -87,45 +90,208 @@ inline std::string NumericTypeName<complex_dbl>() { return "double"; }
 template <>
 inline std::string NumericTypeName<complex_mp>() { return "multiprecision"; }
 
+/// \brief A real number with its precision, as ["value", precision], the way EncodeComplexScalar writes a complex one.
+/// \param v The number.
+/// \return The pair.
+inline boost::json::array EncodeRealWithPrecision(double v)
+{
+    return {ExactDoubleText(v), static_cast<std::int64_t>(DoublePrecision())};
+}
+
+/// \brief A multiprecision real number with its precision, as ["value", precision].
+/// \param v The number.
+/// \return The pair.
+inline boost::json::array EncodeRealWithPrecision(real_mp const& v)
+{
+    return {v.str(0, std::ios::scientific), static_cast<std::int64_t>(v.precision())};
+}
+
+/// \brief The real number an EncodeRealWithPrecision pair holds, at its recorded precision.
+/// \param pair The pair.
+/// \return The number.
+template <typename RealT>
+RealT DecodeRealWithPrecision(boost::json::array const& pair)
+{
+    if constexpr (std::is_same<RealT, double>::value)
+        return DoubleFromText(std::string(pair.at(0).as_string()));
+    else
+    {
+        auto const digits = static_cast<unsigned>(pair.at(1).as_int64());
+        RealT v(std::string(pair.at(0).as_string()), digits);
+        v.precision(digits);
+        return v;
+    }
+}
+
+/// \brief Doubles as an array of their exact decimals.
+/// \param values The doubles.
+/// \return The array.
+inline boost::json::array EncodeDoubles(Vec<double> const& values)
+{
+    boost::json::array out;
+    for (Eigen::Index ii = 0; ii < values.size(); ++ii)
+        out.push_back(boost::json::value(ExactDoubleText(values(ii))));
+    return out;
+}
+
+/// \brief The doubles an EncodeDoubles array holds.
+/// \param encoded The array.
+/// \return The doubles.
+inline Vec<double> DecodeDoubles(boost::json::array const& encoded)
+{
+    Vec<double> out(static_cast<Eigen::Index>(encoded.size()));
+    for (std::size_t ii = 0; ii < encoded.size(); ++ii)
+        out(static_cast<Eigen::Index>(ii)) = DoubleFromText(std::string(encoded[ii].as_string()));
+    return out;
+}
+
 /**
-\brief A path's metadata as a JSON object: every field, exactly.
+\brief The fields of one object of a b2meta text, read by name, each refused with a message that
+names the object when it is missing.
+*/
+class MetaDataFields
+{
+public:
+    /**
+    \brief Read the fields of \p object.
+    \param object The object.
+    \param where What the object is, for a message: "path metadata", or the stage's name.
+    */
+    MetaDataFields(boost::json::object const& object, std::string where) : object_(object), where_(std::move(where)) {}
+
+    /// \brief The field with this name, of any kind.
+    /// \throws ParseError if there is none.
+    boost::json::value const& Field(char const* name) const
+    {
+        auto const* v = object_.if_contains(name);
+        if (!v)
+            throw ParseError(std::string(ZeroDimMetaDataFormat) + " " + where_ + " lacks the field " + name);
+        return *v;
+    }
+
+    /// \brief The field with this name, a whole number.
+    std::uint64_t Number(char const* name) const { return Field(name).template to_number<std::uint64_t>(); }
+
+    /// \brief The field with this name, text.
+    std::string Text(char const* name) const { return std::string(Field(name).as_string()); }
+
+    /// \brief The field with this name, a double written as its exact decimal.
+    double Real(char const* name) const { return DoubleFromText(Text(name)); }
+
+    /// \brief The field with this name, true or false.
+    bool Flag(char const* name) const { return Field(name).as_bool(); }
+
+    /// \brief The field with this name, a success code by its name.
+    SuccessCode Code(char const* name) const { return SuccessCodeFromName(Text(name)); }
+
+    /// \brief The field with this name, an object.
+    boost::json::object const& Object(char const* name) const { return Field(name).as_object(); }
+
+    /// \brief The field with this name, an array.
+    boost::json::array const& Array(char const* name) const { return Field(name).as_array(); }
+
+private:
+    boost::json::object const& object_;  ///< The object read.
+    std::string where_;                  ///< What the object is, for a message.
+};
+
+/**
+\brief A track's metadata as a JSON object: every field, exactly.
 \param m The metadata.
-\return The object, beginning with its format and numeric type.
+\return The object.
 */
 template <typename ComplexT>
-boost::json::object EncodePathMetaData(algorithm::PathMetaData<ComplexT> const& m)
+boost::json::object EncodeTrackMetaData(algorithm::TrackMetaData<ComplexT> const& m)
 {
     boost::json::object out;
-    out["format"] = PathMetaDataFormat;
-    out["numeric_type"] = NumericTypeName<ComplexT>();
-    out["path_index"] = static_cast<std::uint64_t>(m.path_index);
+    out["success_code"] = CanonicalName(m.success_code);
+    out["num_successful_steps"] = static_cast<std::uint64_t>(m.num_successful_steps);
+    out["num_failed_steps"] = static_cast<std::uint64_t>(m.num_failed_steps);
     out["precision_changed"] = m.precision_changed;
     out["time_of_first_prec_increase"] = EncodeComplexScalar(m.time_of_first_prec_increase);
     out["max_precision_used"] = static_cast<std::uint64_t>(m.max_precision_used);
-    out["path_time_seconds"] = ExactDoubleText(m.path_time_seconds);
-    out["num_successful_steps"] = static_cast<std::uint64_t>(m.num_successful_steps);
-    out["num_failed_steps"] = static_cast<std::uint64_t>(m.num_failed_steps);
-    out["wall_clock_limit_seconds"] = ExactDoubleText(m.wall_clock_limit_seconds);
+    out["final_precision"] = static_cast<std::uint64_t>(m.final_precision);
+    out["last_used_stepsize"] = EncodeRealWithPrecision(m.last_used_stepsize);
+    out["latest_time_used"] = EncodeComplexScalar(m.latest_time_used);
     out["latest_path_point"] = EncodePoint(m.latest_path_point);
-    out["endgame_samples"] = EncodePoints(m.endgame_samples);
-    out["endgame_sample_times"] = EncodeTimes(m.endgame_sample_times);
-    out["pre_endgame_success_code"] = CanonicalName(m.pre_endgame_success_code);
+    out["time_seconds"] = ExactDoubleText(m.time_seconds);
+    out["wall_clock_limit_seconds"] = ExactDoubleText(m.wall_clock_limit_seconds);
+    return out;
+}
+
+/**
+\brief The track's metadata an EncodeTrackMetaData object describes.
+\param encoded The object.
+\return The metadata.
+\throws ParseError if a field is missing.
+*/
+template <typename ComplexT>
+algorithm::TrackMetaData<ComplexT> DecodeTrackMetaData(boost::json::object const& encoded)
+{
+    using RealT = typename algorithm::TrackMetaData<ComplexT>::RealT;
+    MetaDataFields const fields(encoded, "pre_endgame");
+    algorithm::TrackMetaData<ComplexT> m;
+    m.success_code = fields.Code("success_code");
+    m.num_successful_steps = static_cast<unsigned>(fields.Number("num_successful_steps"));
+    m.num_failed_steps = static_cast<unsigned>(fields.Number("num_failed_steps"));
+    m.precision_changed = fields.Flag("precision_changed");
+    m.time_of_first_prec_increase = DecodeComplexScalar<ComplexT>(fields.Array("time_of_first_prec_increase"));
+    m.max_precision_used = static_cast<decltype(m.max_precision_used)>(fields.Number("max_precision_used"));
+    m.final_precision = static_cast<unsigned>(fields.Number("final_precision"));
+    m.last_used_stepsize = DecodeRealWithPrecision<RealT>(fields.Array("last_used_stepsize"));
+    m.latest_time_used = DecodeComplexScalar<ComplexT>(fields.Array("latest_time_used"));
+    m.latest_path_point = DecodePoint<ComplexT>(fields.Array("latest_path_point"));
+    m.time_seconds = fields.Real("time_seconds");
+    m.wall_clock_limit_seconds = fields.Real("wall_clock_limit_seconds");
+    return m;
+}
+
+/**
+\brief What the midpath check found about a track, as a JSON object.
+\param m The metadata.
+\return The object.
+*/
+inline boost::json::object EncodeMidPathMetaData(algorithm::MidPathMetaData const& m)
+{
+    boost::json::object out;
+    out["crossing_detected"] = m.crossing_detected;
+    out["num_times_tracked_again"] = static_cast<std::uint64_t>(m.num_times_tracked_again);
+    out["crossing_unresolved"] = m.crossing_unresolved;
+    return out;
+}
+
+/**
+\brief The midpath metadata an EncodeMidPathMetaData object describes.
+\param encoded The object.
+\return The metadata.
+\throws ParseError if a field is missing.
+*/
+inline algorithm::MidPathMetaData DecodeMidPathMetaData(boost::json::object const& encoded)
+{
+    MetaDataFields const fields(encoded, "midpath");
+    algorithm::MidPathMetaData m;
+    m.crossing_detected = fields.Flag("crossing_detected");
+    m.num_times_tracked_again = static_cast<unsigned>(fields.Number("num_times_tracked_again"));
+    m.crossing_unresolved = fields.Flag("crossing_unresolved");
+    return m;
+}
+
+/**
+\brief An endgame's metadata as a JSON object: every field, exactly.
+\param m The metadata.
+\return The object.
+*/
+template <typename ComplexT>
+boost::json::object EncodeEndgameMetaData(algorithm::EndgameMetaData<ComplexT> const& m)
+{
+    boost::json::object out;
+    out["success_code"] = CanonicalName(m.success_code);
     out["condition_number_internal_coords"] = ExactDoubleText(m.condition_number_internal_coords);
     out["condition_number_user_coords"] = ExactDoubleText(m.condition_number_user_coords);
-    {
-        boost::json::array values;
-        for (Eigen::Index ii = 0; ii < m.singular_values_user_coords.size(); ++ii)
-            values.push_back(boost::json::value(ExactDoubleText(m.singular_values_user_coords(ii))));
-        out["singular_values_user_coords"] = std::move(values);
-    }
-    {
-        boost::json::array values;
-        for (Eigen::Index ii = 0; ii < m.singular_values_internal_coords.size(); ++ii)
-            values.push_back(boost::json::value(ExactDoubleText(m.singular_values_internal_coords(ii))));
-        out["singular_values_internal_coords"] = std::move(values);
-    }
+    out["singular_values_user_coords"] = EncodeDoubles(m.singular_values_user_coords);
+    out["singular_values_internal_coords"] = EncodeDoubles(m.singular_values_internal_coords);
     out["newton_residual"] = ExactDoubleText(m.newton_residual);
-    out["final_time_used"] = EncodeComplexScalar(m.final_time_used);
+    out["function_residual"] = ExactDoubleText(m.function_residual);
     out["accuracy_estimate_internal_coords"] = ExactDoubleText(m.accuracy_estimate_internal_coords);
     out["accuracy_estimate_user_coords"] = ExactDoubleText(m.accuracy_estimate_user_coords);
     if (m.cycle_number)
@@ -134,107 +300,145 @@ boost::json::object EncodePathMetaData(algorithm::PathMetaData<ComplexT> const& 
         out["cycle_number"] = nullptr;
     out["precision_digits"] = static_cast<std::uint64_t>(m.precision_digits);
     out["accuracy_digits"] = static_cast<std::uint64_t>(m.accuracy_digits);
-    out["endgame_success_code"] = CanonicalName(m.endgame_success_code);
-    out["function_residual"] = ExactDoubleText(m.function_residual);
-    out["multiplicity"] = static_cast<std::int64_t>(m.multiplicity);
-    out["multiplicity_representative"] = m.multiplicity_representative;
-    out["is_real"] = m.is_real;
-    out["is_finite"] = m.is_finite;
-    out["is_singular"] = m.is_singular;
-    out["crossing_unresolved"] = m.crossing_unresolved;
-    out["is_nonsolution"] = m.is_nonsolution;
-    out["error_message"] = m.error_message;
+    out["samples"] = EncodePoints(m.samples);
+    out["sample_times"] = EncodeTimes(m.sample_times);
+    out["latest_time_used"] = EncodeComplexScalar(m.latest_time_used);
+    out["latest_path_point"] = EncodePoint(m.latest_path_point);
+    out["num_successful_steps"] = static_cast<std::uint64_t>(m.num_successful_steps);
+    out["num_failed_steps"] = static_cast<std::uint64_t>(m.num_failed_steps);
+    out["precision_changed"] = m.precision_changed;
+    out["time_of_first_prec_increase"] = EncodeComplexScalar(m.time_of_first_prec_increase);
+    out["max_precision_used"] = static_cast<std::uint64_t>(m.max_precision_used);
+    out["time_seconds"] = ExactDoubleText(m.time_seconds);
     return out;
 }
 
 /**
-\brief The metadata an EncodePathMetaData object describes.
-\param encoded The object, as EncodePathMetaData wrote it.
+\brief The endgame's metadata an EncodeEndgameMetaData object describes.
+\param encoded The object.
+\return The metadata.
+\throws ParseError if a field is missing.
+*/
+template <typename ComplexT>
+algorithm::EndgameMetaData<ComplexT> DecodeEndgameMetaData(boost::json::object const& encoded)
+{
+    MetaDataFields const fields(encoded, "endgame");
+    algorithm::EndgameMetaData<ComplexT> m;
+    m.success_code = fields.Code("success_code");
+    m.condition_number_internal_coords = fields.Real("condition_number_internal_coords");
+    m.condition_number_user_coords = fields.Real("condition_number_user_coords");
+    m.singular_values_user_coords = DecodeDoubles(fields.Array("singular_values_user_coords"));
+    m.singular_values_internal_coords = DecodeDoubles(fields.Array("singular_values_internal_coords"));
+    m.newton_residual = fields.Real("newton_residual");
+    m.function_residual = fields.Real("function_residual");
+    m.accuracy_estimate_internal_coords = fields.Real("accuracy_estimate_internal_coords");
+    m.accuracy_estimate_user_coords = fields.Real("accuracy_estimate_user_coords");
+    if (fields.Field("cycle_number").is_null())
+        m.cycle_number = std::nullopt;
+    else
+        m.cycle_number = static_cast<unsigned>(fields.Number("cycle_number"));
+    m.precision_digits = static_cast<unsigned>(fields.Number("precision_digits"));
+    m.accuracy_digits = static_cast<unsigned>(fields.Number("accuracy_digits"));
+    m.samples = DecodePoints<ComplexT>(fields.Array("samples"));
+    m.sample_times = DecodeTimes<ComplexT>(fields.Array("sample_times"));
+    m.latest_time_used = DecodeComplexScalar<ComplexT>(fields.Array("latest_time_used"));
+    m.latest_path_point = DecodePoint<ComplexT>(fields.Array("latest_path_point"));
+    m.num_successful_steps = static_cast<unsigned>(fields.Number("num_successful_steps"));
+    m.num_failed_steps = static_cast<unsigned>(fields.Number("num_failed_steps"));
+    m.precision_changed = fields.Flag("precision_changed");
+    m.time_of_first_prec_increase = DecodeComplexScalar<ComplexT>(fields.Array("time_of_first_prec_increase"));
+    m.max_precision_used = static_cast<decltype(m.max_precision_used)>(fields.Number("max_precision_used"));
+    m.time_seconds = fields.Real("time_seconds");
+    return m;
+}
+
+/**
+\brief What postprocessing found about the solution a path ended at, as a JSON object.
+\param m The metadata.
+\return The object.
+*/
+inline boost::json::object EncodeSolutionMetaData(algorithm::SolutionMetaData const& m)
+{
+    boost::json::object out;
+    out["is_finite"] = m.is_finite;
+    out["is_real"] = m.is_real;
+    out["is_nonsolution"] = m.is_nonsolution;
+    out["multiplicity"] = static_cast<std::int64_t>(m.multiplicity);
+    out["is_solution_representative"] = m.is_solution_representative;
+    out["is_singular"] = m.is_singular;
+    return out;
+}
+
+/**
+\brief The solution metadata an EncodeSolutionMetaData object describes.
+\param encoded The object.
+\return The metadata.
+\throws ParseError if a field is missing.
+*/
+inline algorithm::SolutionMetaData DecodeSolutionMetaData(boost::json::object const& encoded)
+{
+    MetaDataFields const fields(encoded, "solution");
+    algorithm::SolutionMetaData m;
+    m.is_finite = fields.Flag("is_finite");
+    m.is_real = fields.Flag("is_real");
+    m.is_nonsolution = fields.Flag("is_nonsolution");
+    m.multiplicity = static_cast<int>(fields.Field("multiplicity").template to_number<std::int64_t>());
+    m.is_solution_representative = fields.Flag("is_solution_representative");
+    m.is_singular = fields.Flag("is_singular");
+    return m;
+}
+
+/**
+\brief A path's metadata as a JSON object: every field, exactly, stage by stage.
+\param m The metadata.
+\return The object, beginning with its format and numeric type.
+*/
+template <typename ComplexT>
+boost::json::object EncodeZeroDimMetaData(algorithm::ZeroDimMetaData<ComplexT> const& m)
+{
+    boost::json::object out;
+    out["format"] = ZeroDimMetaDataFormat;
+    out["numeric_type"] = NumericTypeName<ComplexT>();
+    out["path_index"] = static_cast<std::uint64_t>(m.path_index);
+    out["time_seconds"] = ExactDoubleText(m.time_seconds);
+    out["error_message"] = m.error_message;
+    out["pre_endgame"] = EncodeTrackMetaData(m.pre_endgame);
+    out["midpath"] = EncodeMidPathMetaData(m.midpath);
+    out["endgame"] = EncodeEndgameMetaData(m.endgame);
+    out["solution"] = EncodeSolutionMetaData(m.solution);
+    return out;
+}
+
+/**
+\brief The metadata an EncodeZeroDimMetaData object describes.
+\param encoded The object, as EncodeZeroDimMetaData wrote it.
 \return The metadata, equal to the encoded one in every field.
 \throws std::invalid_argument if the object is of another format or numeric type, or lacks a
 field or holds one of the wrong kind.
 */
 template <typename ComplexT>
-algorithm::PathMetaData<ComplexT> DecodePathMetaData(boost::json::object const& encoded)
+algorithm::ZeroDimMetaData<ComplexT> DecodeZeroDimMetaData(boost::json::object const& encoded)
 {
     auto const* format = encoded.if_contains("format");
-    if (!format || !format->is_string() || format->as_string() != PathMetaDataFormat)
-        throw ParseError(std::string("not a ") + PathMetaDataFormat
+    if (!format || !format->is_string() || format->as_string() != ZeroDimMetaDataFormat)
+        throw ParseError(std::string("not a ") + ZeroDimMetaDataFormat
                                     + " path metadata object");
     auto const* numeric = encoded.if_contains("numeric_type");
     if (!numeric || !numeric->is_string() || numeric->as_string() != NumericTypeName<ComplexT>())
         throw ParseError(std::string("path metadata of another numeric type; this "
                                                 "reader reads ") + NumericTypeName<ComplexT>());
 
-    auto field = [&encoded](char const* name) -> boost::json::value const& {
-        auto const* v = encoded.if_contains(name);
-        if (!v)
-            throw ParseError(std::string(PathMetaDataFormat)
-                                        + " path metadata lacks the field " + name);
-        return *v;
-    };
-    auto number = [&field](char const* name) {
-        return field(name).template to_number<std::uint64_t>();
-    };
-    auto text = [&field](char const* name) { return std::string(field(name).as_string()); };
-    auto real = [&text](char const* name) { return DoubleFromText(text(name)); };
-
-    algorithm::PathMetaData<ComplexT> m;
+    MetaDataFields const fields(encoded, "path metadata");
+    algorithm::ZeroDimMetaData<ComplexT> m;
     try
     {
-        m.path_index = number("path_index");
-        m.precision_changed = field("precision_changed").as_bool();
-        m.time_of_first_prec_increase =
-            DecodeComplexScalar<ComplexT>(field("time_of_first_prec_increase").as_array());
-        m.max_precision_used = static_cast<decltype(m.max_precision_used)>(number("max_precision_used"));
-        m.path_time_seconds = real("path_time_seconds");
-        m.num_successful_steps = static_cast<unsigned>(number("num_successful_steps"));
-        m.num_failed_steps = static_cast<unsigned>(number("num_failed_steps"));
-        m.wall_clock_limit_seconds = real("wall_clock_limit_seconds");
-        m.latest_path_point = DecodePoint<ComplexT>(field("latest_path_point").as_array());
-        m.endgame_samples = DecodePoints<ComplexT>(field("endgame_samples").as_array());
-        m.endgame_sample_times = DecodeTimes<ComplexT>(field("endgame_sample_times").as_array());
-        m.pre_endgame_success_code = SuccessCodeFromName(text("pre_endgame_success_code"));
-        // named for their coordinates since ADR-0110; metadata written before reads under the bare
-        // keys it was written with
-        bool const bare_keys = !encoded.if_contains("condition_number_internal_coords");
-        m.condition_number_internal_coords = real(bare_keys ? "condition_number" : "condition_number_internal_coords");
-        // metadata written before it was measured lacks it: not computed
-        if (auto const* c = encoded.if_contains("condition_number_user_coords"))
-            m.condition_number_user_coords = DoubleFromText(std::string(c->as_string()));
-        if (auto const* c = encoded.if_contains("singular_values_user_coords"))
-        {
-            auto const& user_values = c->as_array();
-            m.singular_values_user_coords.resize(static_cast<Eigen::Index>(user_values.size()));
-            for (std::size_t ii = 0; ii < user_values.size(); ++ii)
-                m.singular_values_user_coords(static_cast<Eigen::Index>(ii)) =
-                    DoubleFromText(std::string(user_values[ii].as_string()));
-        }
-        auto const& values = field(bare_keys ? "singular_values" : "singular_values_internal_coords").as_array();
-        m.singular_values_internal_coords.resize(static_cast<Eigen::Index>(values.size()));
-        for (std::size_t ii = 0; ii < values.size(); ++ii)
-            m.singular_values_internal_coords(static_cast<Eigen::Index>(ii)) =
-                DoubleFromText(std::string(values[ii].as_string()));
-        m.newton_residual = real("newton_residual");
-        m.final_time_used = DecodeComplexScalar<ComplexT>(field("final_time_used").as_array());
-        m.accuracy_estimate_internal_coords = real("accuracy_estimate_internal_coords");
-        m.accuracy_estimate_user_coords = real("accuracy_estimate_user_coords");
-        if (field("cycle_number").is_null())
-            m.cycle_number = std::nullopt;
-        else
-            m.cycle_number = static_cast<unsigned>(number("cycle_number"));
-        m.precision_digits = static_cast<unsigned>(number("precision_digits"));
-        m.accuracy_digits = static_cast<unsigned>(number("accuracy_digits"));
-        m.endgame_success_code = SuccessCodeFromName(text("endgame_success_code"));
-        m.function_residual = real("function_residual");
-        m.multiplicity = static_cast<int>(field("multiplicity").template to_number<std::int64_t>());
-        m.multiplicity_representative = field("multiplicity_representative").as_bool();
-        m.is_real = field("is_real").as_bool();
-        m.is_finite = field("is_finite").as_bool();
-        m.is_singular = field("is_singular").as_bool();
-        m.crossing_unresolved = field("crossing_unresolved").as_bool();
-        m.is_nonsolution = field("is_nonsolution").as_bool();
-        m.error_message = text("error_message");
+        m.path_index = fields.Number("path_index");
+        m.time_seconds = fields.Real("time_seconds");
+        m.error_message = fields.Text("error_message");
+        m.pre_endgame = DecodeTrackMetaData<ComplexT>(fields.Object("pre_endgame"));
+        m.midpath = DecodeMidPathMetaData(fields.Object("midpath"));
+        m.endgame = DecodeEndgameMetaData<ComplexT>(fields.Object("endgame"));
+        m.solution = DecodeSolutionMetaData(fields.Object("solution"));
     }
     catch (ParseError const&)
     {
@@ -243,7 +447,7 @@ algorithm::PathMetaData<ComplexT> DecodePathMetaData(boost::json::object const& 
     catch (std::exception const& e)
     {
         // boost::json's accessors throw system_error for a value of the wrong kind
-        throw ParseError(std::string(PathMetaDataFormat)
+        throw ParseError(std::string(ZeroDimMetaDataFormat)
                                     + " path metadata has a field of the wrong kind: " + e.what());
     }
     return m;
@@ -252,30 +456,71 @@ algorithm::PathMetaData<ComplexT> DecodePathMetaData(boost::json::object const& 
 /**
 \brief A path's metadata as JSON text.
 \param m The metadata.
-\return The text of EncodePathMetaData's object.
+\return The text of EncodeZeroDimMetaData's object.
 */
 template <typename ComplexT>
-std::string PathMetaDataToJson(algorithm::PathMetaData<ComplexT> const& m)
+std::string ZeroDimMetaDataToJson(algorithm::ZeroDimMetaData<ComplexT> const& m)
 {
-    return boost::json::serialize(EncodePathMetaData(m));
+    return boost::json::serialize(EncodeZeroDimMetaData(m));
 }
 
 /**
-\brief The metadata a PathMetaDataToJson text describes.
+\brief The metadata a ZeroDimMetaDataToJson text describes.
 \param text The text.
 \return The metadata.
 \throws std::invalid_argument if the text is not JSON, or is not such metadata (see
-DecodePathMetaData).
+DecodeZeroDimMetaData).
 */
 template <typename ComplexT>
-algorithm::PathMetaData<ComplexT> PathMetaDataFromJson(std::string const& text)
+algorithm::ZeroDimMetaData<ComplexT> ZeroDimMetaDataFromJson(std::string const& text)
 {
     boost::system::error_code error;
     auto const value = boost::json::parse(text, error);
     if (error || !value.is_object())
-        throw ParseError(std::string("not a ") + PathMetaDataFormat
+        throw ParseError(std::string("not a ") + ZeroDimMetaDataFormat
                                     + " path metadata text: not a JSON object");
-    return DecodePathMetaData<ComplexT>(value.as_object());
+    return DecodeZeroDimMetaData<ComplexT>(value.as_object());
+}
+
+/**
+\brief One stage of a path's metadata from JSON text: the object the stage has in the text of the
+whole path's metadata, as the stage's own encoder (EncodeTrackMetaData, EncodeMidPathMetaData,
+EncodeEndgameMetaData, EncodeSolutionMetaData) writes it.
+
+A stage's text carries no format or numeric type of its own: it is read back by the reader of the
+same stage and numeric type that wrote it, as when a stage held alone is copied or pickled.
+
+\param text The text.
+\param stage The stage's name in the whole path's metadata (`pre_endgame`, `midpath`, `endgame`,
+`solution`), for the message of an error.
+\param decode The stage's decoder: DecodeTrackMetaData<ComplexT>, DecodeMidPathMetaData,
+DecodeEndgameMetaData<ComplexT> or DecodeSolutionMetaData.
+\return The stage's metadata.
+\throws ParseError if the text is not a JSON object, or the object lacks a field or holds one of the
+wrong kind.
+*/
+template <typename DecodeT>
+auto StageMetaDataFromJson(std::string const& text, std::string const& stage, DecodeT decode)
+{
+    boost::system::error_code error;
+    auto const value = boost::json::parse(text, error);
+    if (error || !value.is_object())
+        throw ParseError("not the " + stage + " stage of " + ZeroDimMetaDataFormat
+                         + " path metadata: not a JSON object");
+    try
+    {
+        return decode(value.as_object());
+    }
+    catch (ParseError const&)
+    {
+        throw;
+    }
+    catch (std::exception const& e)
+    {
+        // boost::json's accessors throw system_error for a value of the wrong kind
+        throw ParseError("the " + stage + " stage of " + ZeroDimMetaDataFormat
+                         + " path metadata has a field of the wrong kind: " + e.what());
+    }
 }
 
 } // namespace records

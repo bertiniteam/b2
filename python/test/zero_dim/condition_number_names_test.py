@@ -30,10 +30,10 @@ def _metadata():
 
 def test_both_measures_are_there_under_their_names():
     for m in _metadata():
-        assert len(m.singular_values_internal_coords) == 2    # one per function
-        assert len(m.singular_values_user_coords) == 2
-        assert float(m.condition_number_internal_coords) >= 1
-        assert float(m.condition_number_user_coords) >= 1
+        assert len(m.endgame.singular_values_internal_coords) == 2    # one per function
+        assert len(m.endgame.singular_values_user_coords) == 2
+        assert float(m.endgame.condition_number_internal_coords) >= 1
+        assert float(m.endgame.condition_number_user_coords) >= 1
 
 
 @pytest.mark.parametrize('bare, successors', [
@@ -52,8 +52,9 @@ def test_the_bare_names_are_retired_and_say_what_to_read(bare, successors):
 
 
 def test_the_retired_names_are_not_fields():
-    fields = writable_fields(type(_metadata()[0]))
-    assert 'condition_number_internal_coords' in fields
-    assert 'condition_number_user_coords' in fields
-    assert 'condition_number' not in fields
-    assert 'singular_values' not in pb.nag_algorithm.PATH_METADATA_FIELDS
+    endgame_fields = writable_fields(type(_metadata()[0].endgame))
+    assert 'condition_number_internal_coords' in endgame_fields
+    assert 'condition_number_user_coords' in endgame_fields
+    assert 'condition_number' not in endgame_fields
+    assert 'condition_number' not in writable_fields(type(_metadata()[0]))
+    assert 'singular_values' not in pb.nag_algorithm.DATAFRAME_COLUMNS

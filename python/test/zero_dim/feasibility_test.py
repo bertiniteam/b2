@@ -48,15 +48,15 @@ def test_overdetermined_system_is_squared_and_filtered():
     # how many of the squaring's extra roots stay finite (nonsolutions) vs. diverge is RNG-dependent,
     # so assert the ROBUST partition rather than an exact nonsolution count: every endpoint is a genuine
     # finite solution, a finite nonsolution, or not finite (at infinity, or a failed path).
-    not_finite = sum(1 for m in result.paths.metadata if not m.is_finite)
+    not_finite = sum(1 for m in result.paths.metadata if not m.solution.is_finite)
     assert len(result.solutions) + len(result.paths.nonsolutions) + not_finite == n_all
     # the nonsolutions' endpoints together with the solutions are everything except the not-finite endpoints
     with_nonsolutions = list(result.solutions) + result.paths.nonsolutions.endpoints
     assert len(with_nonsolutions) == len(result.solutions) + len(result.paths.nonsolutions)
     # nonsolution endpoints are flagged is_nonsolution but remain geometrically finite
     md = result.paths.metadata
-    assert all(m.is_finite for m in md if m.is_nonsolution)
-    assert sum(1 for m in md if m.is_nonsolution) == len(result.paths.nonsolutions)
+    assert all(m.solution.is_finite for m in md if m.solution.is_nonsolution)
+    assert sum(1 for m in md if m.solution.is_nonsolution) == len(result.paths.nonsolutions)
 
 
 def test_solutions_filter_by_realness():

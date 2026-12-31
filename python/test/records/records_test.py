@@ -779,7 +779,7 @@ def test_chained_deficient_target_paths_never_junk_success(tmp_path):
     r2 = solved_from(straight_line_homotopy(B, A, gamma='random'), r1, seed=42, directory=d)
     for m in r2.paths.metadata:
         # a path recorded successful must actually sit on a root
-        assert float(m.function_residual) < 1e-6
+        assert float(m.endgame.function_residual) < 1e-6
 
 
 def test_archived_system_reloads_by_digest(tmp_path):
@@ -920,10 +920,10 @@ def test_the_endgames_samples_are_recorded_and_recalled(ambient_records):
     again = pb.solve(circle_line(), seed=42)
     assert again.num_paths_recalled == 2
     for a, b in zip(first, again.paths.metadata):
-        assert len(a.endgame_samples) >= 2
-        assert a.endgame_sample_times == b.endgame_sample_times
+        assert len(a.endgame.samples) >= 2
+        assert a.endgame.sample_times == b.endgame.sample_times
         assert all((np.asarray(p) == np.asarray(q)).all()
-                   for p, q in zip(a.endgame_samples, b.endgame_samples))
+                   for p, q in zip(a.endgame.samples, b.endgame.samples))
 
 
 def test_retrack_says_what_is_missing(tmp_path):

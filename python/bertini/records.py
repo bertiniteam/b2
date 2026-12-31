@@ -328,30 +328,32 @@ class Solution(Point):
         return Paths(self._result, self._result.paths_ending_at_solution(self._index),
                      where='ending at solution {}'.format(self._index))
 
-    def _representative_metadata(self):
+    def _found_about_the_solution(self):
+        """What postprocessing found about this solution, kept in its representative path's metadata;
+        ``None`` if it is not an entry of a result."""
         if self._representative_path is None or self._result is None:
             return None
-        return self._result.path_metadata()[self._representative_path]
+        return self._result.path_metadata()[self._representative_path].solution
 
     @property
     def multiplicity(self):
         """How many paths ended at this solution; ``None`` if it is not an entry of a result."""
-        metadata = self._representative_metadata()
-        return None if metadata is None else int(metadata.multiplicity)
+        found = self._found_about_the_solution()
+        return None if found is None else int(found.multiplicity)
 
     @property
     def is_real(self):
         """Whether the solution is real, to the solve's tolerance; ``None`` if it is not an entry of a
         result."""
-        metadata = self._representative_metadata()
-        return None if metadata is None else bool(metadata.is_real)
+        found = self._found_about_the_solution()
+        return None if found is None else bool(found.is_real)
 
     @property
     def is_singular(self):
         """Whether the solution is singular: a multiple root, or one whose Jacobian is too badly
         conditioned to be trusted as simple."""
-        metadata = self._representative_metadata()
-        return None if metadata is None else bool(metadata.is_singular)
+        found = self._found_about_the_solution()
+        return None if found is None else bool(found.is_singular)
 
 
 def _solution_entries(result):
@@ -791,8 +793,21 @@ class ZeroDimResult:
 
     @property
     def same_point_tolerance(self):
-        """The tolerance within which the solve took two endpoints to be the same solution."""
+        """The tolerance within which two endpoints were taken to be the same solution: the solve's final
+        tolerance times the ``same_point_tolerance_multiplier`` of :attr:`post_processing`."""
         return self._result.same_point_tolerance()
+
+    @property
+    def post_processing(self):
+        """The thresholds this result's solutions were found with, a
+        :class:`~bertini.nag_algorithm.PostProcessingConfig`: the solver's ``post_processing`` config
+        when the solve began, or, for a result :func:`bertini.postprocess_endgame` made, the
+        thresholds it was given.  Whether each endpoint is finite and real, which endpoints are one
+        solution, and which solutions are singular were decided against them.
+
+        Each read gives a new copy, so changing it changes nothing here: to find the solutions again
+        under other thresholds, give them to :func:`bertini.postprocess_endgame`."""
+        return self._result.post_processing_thresholds()
 
     def __repr__(self):
         # every result has a run id, and only a recorded one has a run to look up, so the
@@ -830,7 +845,7 @@ class ZeroDimResult:
 
         Returns
         -------
-        PathMetaData or list of PathMetaData
+        ZeroDimMetaData or list of ZeroDimMetaData
             The metadata of the matched solution's representative path, or with ``coincident`` the
             metadata of every path that ended there.
 
@@ -847,12 +862,15 @@ class ZeroDimResult:
                      group=None):
         """The solve as a pandas DataFrame -- one row per solution, the "database of solutions".
 
-        Columns are ``solution`` -- the whole solution point, kept in a single cell -- then every
-        per-path metadata field (``is_finite``, ``is_real``, ``is_singular``, ``multiplicity``,
-        ``condition_number_internal_coords``, ``endgame_success_code``, ``max_precision_used``, ...), and finally ``system``,
-        a reference to the (target) system these solutions satisfy (so rows accumulated from several
-        solves stay identifiable).  Each category is then a one-line filter, e.g.
-        ``df[df.is_real & ~df.is_singular]`` (nonsingular real) or ``df[~df.is_finite]`` (at infinity).
+        Columns are ``solution`` -- the whole solution point, kept in a single cell -- then one column
+        for each fact about the path, read from its metadata (``is_finite``, ``is_real``,
+        ``is_singular``, ``multiplicity``, ``condition_number_internal_coords``,
+        ``endgame_success_code``, ``max_precision_used``, ...), and finally ``system``, a reference to
+        the (target) system these solutions satisfy (so rows accumulated from several solves stay
+        identifiable); ``bertini.nag_algorithm.DATAFRAME_COLUMNS`` lists them all, in order.  A fact
+        the metadata keeps for each stage of the path, such as the step counts, is the whole path's
+        here.  Each category is then a one-line filter, e.g. ``df[df.is_real & ~df.is_singular]``
+        (nonsingular real) or ``df[~df.is_finite]`` (at infinity).
 
         The ``solution`` cell is an independent copy of the solution vector (a numpy array of Python
         ``complex`` for a double solve, of :class:`bertini.complex_mp` for a multiprecision one,
@@ -874,7 +892,7 @@ class ZeroDimResult:
             endpoints -- to its single representative row (``multiplicity`` still records ``m``).
             ``True`` by default.  Pass ``False`` to keep every endpoint, including the ``m-1``
             duplicate copies.  The grouping is the solver's own (the C++ clustering that computes
-            multiplicity), read off ``multiplicity_representative``; this does not re-cluster.
+            multiplicity), read off ``is_solution_representative``; this does not re-cluster.
         group : VariableGroup or int, optional
             Keep only one variable group's coordinates in the ``solution`` cell, as :meth:`Point.group`
             gives them.  Pass the ``VariableGroup`` object or its 0-based place in the order the groups
@@ -900,7 +918,7 @@ class ZeroDimResult:
                 "`pip install pandas`).  Without pandas, read result.solutions, result.paths.endpoints and "
                 "result.paths.metadata instead."
             ) from e
-        from .nag_algorithm import PATH_METADATA_FIELDS
+        from .nag_algorithm import _DATAFRAME_COLUMNS_FROM_METADATA, _read_dataframe_column
 
         points = self._result.endpoints(user_coords)
         metadata = self._result.path_metadata()
@@ -908,10 +926,10 @@ class ZeroDimResult:
         rows = []
         for i in range(min(len(points), len(metadata))):
             m = metadata[i]
-            if omit_infinite and not m.is_finite:
+            if omit_infinite and not m.solution.is_finite:
                 continue
-            if merge_multiplicities and not m.multiplicity_representative:
-                continue                    # a duplicate copy of an already-kept multiple solution
+            if merge_multiplicities and not m.solution.is_solution_representative:
+                continue                    # another path to a solution whose representative is kept
             # The whole solution lives in one cell.  .copy() snapshots the eigenpy vector's buffer --
             # essential, because indexing that vector lazily returns scalars that alias a reused
             # internal buffer, so storing the live vector (or its elements) and letting pandas read it
@@ -921,11 +939,11 @@ class ZeroDimResult:
             if group is not None:
                 sol = system.coordinates_of(sol, group)   # keep one variable group's coordinates
             row = {'solution': sol}
-            for field in PATH_METADATA_FIELDS:
-                value = getattr(m, field)
+            for column, where in _DATAFRAME_COLUMNS_FROM_METADATA:
+                value = _read_dataframe_column(m, where)
                 if isinstance(value, (_np.ndarray, list)):
                     value = value.copy()    # a vector field, snapshotted for the same reason as sol
-                row[field] = value
+                row[column] = value
             row['system'] = system          # a reference, so rows from different solves stay identifiable
             rows.append(row)
 

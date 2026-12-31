@@ -105,7 +105,7 @@ have completed:
    solver.add_observer(trigger)
    result = solver.solve()
 
-   codes = [m.pre_endgame_success_code for m in result.paths.metadata]
+   codes = [m.pre_endgame.success_code for m in result.paths.metadata]
    print('stopped early:', result.was_stopped_early)
    print('never started:', result.num_paths_never_started == codes.count(pb.SuccessCode.NeverStarted))
    print('every path accounted for:',
@@ -150,11 +150,12 @@ An interrupted or truncated path leaves a useful record
 =========================================================
 
 A path that did not succeed -- whatever the reason -- says where it got to.  Its metadata
-carries ``final_time_used``, the time it reached; ``latest_path_point``, the point it was at, in the
-solver's internal coordinates; ``num_successful_steps`` and ``num_failed_steps``, the
-predictor-corrector steps over the whole path; and ``max_precision_used``.  A successful
-path carries the same fields except ``latest_path_point``, which is empty: its endpoint is the
-solution itself.
+carries ``latest_time_used``, the time it reached; ``latest_path_point``, the point it was at, in the
+solver's internal coordinates (both are kept for the stage that gave up, so
+``metadata.pre_endgame`` or ``metadata.endgame``); ``num_successful_steps`` and
+``num_failed_steps``, the predictor-corrector steps over the whole path; and
+``max_precision_used``.  A successful path carries the same fields except ``latest_path_point``,
+which is empty: its endpoint is the solution itself.
 
 To see the stamp on a path that got partway, give the solver a budget of five steps.  The
 system from here on is two quadrics with four well-separated roots, so four paths.
@@ -193,10 +194,10 @@ tenth and lengthens it only after five successful steps in a row, so none gets t
    result = solver.solve()
 
    m = result.paths[0].metadata
-   print(m.pre_endgame_success_code)
+   print(m.pre_endgame.success_code)
    print('steps taken:', m.num_successful_steps + m.num_failed_steps)
-   print('stopped short of the start at t=1:', 0 < abs(m.final_time_used) < 1)
-   print('coordinates in the last point:', len(m.latest_path_point))
+   print('stopped short of the start at t=1:', 0 < abs(m.pre_endgame.latest_time_used) < 1)
+   print('coordinates in the last point:', len(m.pre_endgame.latest_path_point))
 
 .. testoutput::
 
@@ -230,9 +231,9 @@ use you would pick something like "ten times your median path time".
    solver.update(max_path_wall_clock_duration=1e-9)
    result = solver.solve()
 
-   print({m.pre_endgame_success_code.name for m in result.paths.metadata})
+   print({m.pre_endgame.success_code.name for m in result.paths.metadata})
    print('budget recorded with each path:',
-         all(m.wall_clock_limit_seconds == 1e-9 for m in result.paths.metadata))
+         all(m.pre_endgame.wall_clock_limit_seconds == 1e-9 for m in result.paths.metadata))
    print('stopped early:', result.was_stopped_early)
 
 .. testoutput::
@@ -249,7 +250,7 @@ budget the same paths finish:
 
    solver.update(max_path_wall_clock_duration=3600)
    result = solver.solve()
-   print({m.endgame_success_code.name for m in result.paths.metadata})
+   print({m.endgame.success_code.name for m in result.paths.metadata})
 
 .. testoutput::
 
@@ -330,7 +331,7 @@ The default, with the seed fixed so that every solve below is the same ask:
 
    more = solve_with(3600)                   # more patience: re-tracked, and they finish
    print('recalled', more.num_paths_recalled,
-         ' finished', sum(m.endgame_success_code == pb.SuccessCode.Success
+         ' finished', sum(m.endgame.success_code == pb.SuccessCode.Success
                           for m in more.paths.metadata))
 
    again = solve_with(3600)                  # now they are completed paths: reused

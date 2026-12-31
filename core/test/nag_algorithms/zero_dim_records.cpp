@@ -356,7 +356,7 @@ BOOST_AUTO_TEST_CASE(a_path_that_was_not_selected_is_not_recorded_and_is_tracked
     restricted.SetPathsToTrack({1});
     auto const restricted_result = restricted.Solve();
     BOOST_CHECK_EQUAL(restricted_result.NumPathsRecalled(), 0u);
-    BOOST_CHECK(restricted_result.PathMetadata()[0].pre_endgame_success_code == SuccessCode::NotSelected);
+    BOOST_CHECK(restricted_result.PathMetadata()[0].pre_endgame.success_code == SuccessCode::NotSelected);
 
     unsigned num_recorded_paths = 0;
     for (auto const& rec : restricted.Records()->ResultsOf(restricted_result.RunId()))
@@ -373,7 +373,7 @@ BOOST_AUTO_TEST_CASE(a_path_that_was_not_selected_is_not_recorded_and_is_tracked
     auto const full_result = full.Solve();
     BOOST_CHECK_EQUAL(full_result.NumPathsRecalled(), 1u);
     for (auto const& md : full_result.PathMetadata())
-        BOOST_CHECK(md.pre_endgame_success_code == SuccessCode::Success);
+        BOOST_CHECK(md.pre_endgame.success_code == SuccessCode::Success);
 }
 
 /// Hears the recall announcement and the paths that complete, in the order they come.
@@ -592,12 +592,12 @@ BOOST_AUTO_TEST_CASE(an_abandoned_path_is_recorded_with_where_it_got_to_and_reca
     BOOST_REQUIRE_EQUAL(first.size(), again.size());
     for (std::size_t ii = 0; ii < first.size(); ++ii)
     {
-        BOOST_CHECK(again[ii].pre_endgame_success_code == SuccessCode::MaxNumStepsTaken);
-        BOOST_CHECK_EQUAL(first[ii].num_successful_steps, again[ii].num_successful_steps);
-        BOOST_CHECK_EQUAL(first[ii].num_failed_steps, again[ii].num_failed_steps);
-        BOOST_REQUIRE_EQUAL(first[ii].latest_path_point.size(), again[ii].latest_path_point.size());
-        BOOST_CHECK_SMALL((first[ii].latest_path_point - again[ii].latest_path_point).norm(), 1e-15);
-        BOOST_CHECK_SMALL(abs(first[ii].final_time_used - again[ii].final_time_used), 1e-15);
+        BOOST_CHECK(again[ii].pre_endgame.success_code == SuccessCode::MaxNumStepsTaken);
+        BOOST_CHECK_EQUAL(first[ii].NumSuccessfulSteps(), again[ii].NumSuccessfulSteps());
+        BOOST_CHECK_EQUAL(first[ii].NumFailedSteps(), again[ii].NumFailedSteps());
+        BOOST_REQUIRE_EQUAL(first[ii].LatestPathPoint().size(), again[ii].LatestPathPoint().size());
+        BOOST_CHECK_SMALL((first[ii].LatestPathPoint() - again[ii].LatestPathPoint()).norm(), 1e-15);
+        BOOST_CHECK_SMALL(abs(first[ii].LatestTimeUsed() - again[ii].LatestTimeUsed()), 1e-15);
     }
 }
 
@@ -635,7 +635,7 @@ BOOST_AUTO_TEST_CASE(recall_policy_decides_whether_an_abandonment_stands_in_for_
     auto abandoned = [](ZD::ResultT const& result) {
         unsigned n = 0;
         for (auto const& m : result.PathMetadata())
-            if (m.pre_endgame_success_code == SuccessCode::WallClockLimitReached) ++n;
+            if (m.pre_endgame.success_code == SuccessCode::WallClockLimitReached) ++n;
         return n;
     };
 
@@ -777,9 +777,9 @@ void DescribeBehavior(std::ostream& out, std::string const& name, System const& 
     auto const result = zd.Solve();
     out << name;
     for (auto const& m : result.PathMetadata())
-        out << " | " << m.num_successful_steps << ' ' << m.num_failed_steps << ' '
-            << m.cycle_number.value_or(0) << ' '    // 0: the endgame estimated none
-            << records::CanonicalName(m.endgame_success_code);
+        out << " | " << m.NumSuccessfulSteps() << ' ' << m.NumFailedSteps() << ' '
+            << m.endgame.cycle_number.value_or(0) << ' '    // 0: the endgame estimated none
+            << records::CanonicalName(m.endgame.success_code);
     out << '\n';
 }
 
@@ -1323,101 +1323,141 @@ BOOST_AUTO_TEST_CASE(a_solves_metadata_reads_back_equal_in_every_field)
     BOOST_REQUIRE_EQUAL(metadata.size(), 4u);
     for (auto m : metadata)
     {
-        auto const text = records::PathMetaDataToJson(m);
-        auto metadata_loaded = records::PathMetaDataFromJson<complex_dbl>(text);
+        auto const text = records::ZeroDimMetaDataToJson(m);
+        auto metadata_loaded = records::ZeroDimMetaDataFromJson<complex_dbl>(text);
         BOOST_CHECK(metadata_loaded == m);
-        BOOST_CHECK_EQUAL(metadata_loaded.path_time_seconds, m.path_time_seconds);   // not part of ==
-        BOOST_CHECK_EQUAL(records::PathMetaDataToJson(metadata_loaded), text);
+        // the times in seconds are not part of ==
+        BOOST_CHECK_EQUAL(metadata_loaded.time_seconds, m.time_seconds);
+        BOOST_CHECK_EQUAL(metadata_loaded.pre_endgame.time_seconds, m.pre_endgame.time_seconds);
+        BOOST_CHECK_EQUAL(metadata_loaded.endgame.time_seconds, m.endgame.time_seconds);
+        BOOST_CHECK_EQUAL(records::ZeroDimMetaDataToJson(metadata_loaded), text);
     }
+}
+
+BOOST_AUTO_TEST_CASE(the_metadata_text_holds_each_stage_under_its_name)
+{
+    algorithm::ZeroDimMetaData<complex_dbl> m{};
+    m.path_index = 5;
+    m.pre_endgame.success_code = SuccessCode::Success;
+    m.endgame.success_code = SuccessCode::Success;
+    m.solution.multiplicity = 2;
+    auto const object = records::EncodeZeroDimMetaData(m);
+
+    BOOST_CHECK_EQUAL(object.at("format").as_string(), "b2meta/2");
+    for (auto const* stage : {"pre_endgame", "midpath", "endgame", "solution"})
+        BOOST_CHECK_MESSAGE(object.at(stage).is_object(), stage << " is not an object");
+    BOOST_CHECK_EQUAL(object.at("pre_endgame").at("success_code").as_string(), "Success");
+    BOOST_CHECK_EQUAL(object.at("solution").at("multiplicity").as_int64(), 2);
+    BOOST_CHECK(!object.at("solution").at("is_singular").as_bool());
 }
 
 BOOST_AUTO_TEST_CASE(multiprecision_metadata_reads_back_at_its_own_precision)
 {
     DefaultPrecision(30);
-    algorithm::PathMetaData<complex_mp> m;
+    auto at_60 = [](char const* re, char const* im)
+    {
+        complex_mp z(real_mp(re, 60), real_mp(im, 60));
+        z.precision(60);
+        return z;
+    };
+
+    algorithm::ZeroDimMetaData<complex_mp> m;
     m.path_index = 7;
-    m.precision_changed = true;
-    m.time_of_first_prec_increase = complex_mp(
-        real_mp("0.123456789012345678901234567890123456789012345678901234567", 60),
-        real_mp("-0.25", 60));
-    m.time_of_first_prec_increase.precision(60);
-    m.max_precision_used = 60;
-    m.path_time_seconds = 0.013671875;
-    m.num_successful_steps = 21;
-    m.num_failed_steps = 3;
-    m.wall_clock_limit_seconds = 2.5;
-    m.latest_path_point = Vec<complex_mp>(2);
-    m.latest_path_point(0) = m.time_of_first_prec_increase;
-    m.latest_path_point(1) = complex_mp(real_mp("1.75", 60), real_mp("3.0e-41", 60));
-    m.latest_path_point(1).precision(60);
-    m.pre_endgame_success_code = SuccessCode::MaxPrecisionReached;
-    m.condition_number_internal_coords = 144181.98972868928;
-    m.condition_number_user_coords = 37518.546875;
-    m.singular_values_user_coords = Vec<double>(2);
-    m.singular_values_user_coords << 600.25, 0.015998840332031250;
-    m.singular_values_internal_coords = Vec<double>(2);
-    m.singular_values_internal_coords << 3.25, 1.5e-9;
-    m.newton_residual = 2.5e-31;
-    m.final_time_used = complex_mp(real_mp("0.0625", 60), real_mp("0", 60));
-    m.final_time_used.precision(60);
-    m.accuracy_estimate_internal_coords = 1.990268618987469e-12;
-    m.accuracy_estimate_user_coords = 7.25e-8;
-    m.cycle_number = 2;
-    m.precision_digits = 60;
-    m.accuracy_digits = 11;
-    m.endgame_success_code = SuccessCode::CycleNumTooHigh;
-    m.function_residual = 6.5e-29;
-    m.multiplicity = 3;
-    m.multiplicity_representative = false;
-    m.is_real = true;
-    m.is_finite = true;
-    m.is_singular = true;
-    m.crossing_unresolved = true;
-    m.is_nonsolution = true;
+    m.time_seconds = 0.013671875;
+
+    m.pre_endgame.success_code = SuccessCode::Success;
+    m.pre_endgame.num_successful_steps = 17;
+    m.pre_endgame.num_failed_steps = 2;
+    m.pre_endgame.precision_changed = true;
+    m.pre_endgame.time_of_first_prec_increase = at_60("0.123456789012345678901234567890123456789012345678901234567", "-0.25");
+    m.pre_endgame.max_precision_used = 40;
+    m.pre_endgame.final_precision = 40;
+    m.pre_endgame.last_used_stepsize = real_mp("0.0123456789012345678901234567890123456789012345678901", 60);
+    m.pre_endgame.last_used_stepsize.precision(60);
+    m.pre_endgame.latest_time_used = at_60("0.1", "0");
+    m.pre_endgame.time_seconds = 0.0078125;
+    m.pre_endgame.wall_clock_limit_seconds = 2.5;
+
+    m.midpath.crossing_detected = true;
+    m.midpath.num_times_tracked_again = 2;
+    m.midpath.crossing_unresolved = true;
+
+    m.endgame.success_code = SuccessCode::CycleNumTooHigh;
+    m.endgame.condition_number_internal_coords = 144181.98972868928;
+    m.endgame.condition_number_user_coords = 37518.546875;
+    m.endgame.singular_values_user_coords = Vec<double>(2);
+    m.endgame.singular_values_user_coords << 600.25, 0.015998840332031250;
+    m.endgame.singular_values_internal_coords = Vec<double>(2);
+    m.endgame.singular_values_internal_coords << 3.25, 1.5e-9;
+    m.endgame.newton_residual = 2.5e-31;
+    m.endgame.function_residual = 6.5e-29;
+    m.endgame.accuracy_estimate_internal_coords = 1.990268618987469e-12;
+    m.endgame.accuracy_estimate_user_coords = 7.25e-8;
+    m.endgame.cycle_number = 2;
+    m.endgame.precision_digits = 60;
+    m.endgame.accuracy_digits = 11;
+    m.endgame.latest_time_used = at_60("0.0625", "0");
+    m.endgame.latest_path_point = Vec<complex_mp>(2);
+    m.endgame.latest_path_point(0) = m.pre_endgame.time_of_first_prec_increase;
+    m.endgame.latest_path_point(1) = at_60("1.75", "3.0e-41");
+    m.endgame.num_successful_steps = 4;
+    m.endgame.num_failed_steps = 1;
+    m.endgame.precision_changed = true;
+    m.endgame.time_of_first_prec_increase = at_60("0.05", "0.0125");
+    m.endgame.max_precision_used = 60;
+    m.endgame.time_seconds = 0.005859375;
+
+    m.solution.multiplicity = 3;
+    m.solution.is_solution_representative = false;
+    m.solution.is_real = true;
+    m.solution.is_finite = true;
+    m.solution.is_singular = true;
+    m.solution.is_nonsolution = true;
 
     auto metadata_loaded =
-        records::PathMetaDataFromJson<complex_mp>(records::PathMetaDataToJson(m));
+        records::ZeroDimMetaDataFromJson<complex_mp>(records::ZeroDimMetaDataToJson(m));
     BOOST_CHECK(metadata_loaded == m);
-    BOOST_CHECK_EQUAL(metadata_loaded.path_time_seconds, m.path_time_seconds);
-    BOOST_CHECK_EQUAL(metadata_loaded.time_of_first_prec_increase.precision(), 60u);
-    BOOST_CHECK_EQUAL(metadata_loaded.latest_path_point(0).real().str(0, std::ios::scientific),
-                      m.latest_path_point(0).real().str(0, std::ios::scientific));
-    BOOST_CHECK_EQUAL(metadata_loaded.latest_path_point(1).precision(), 60u);
+    BOOST_CHECK_EQUAL(metadata_loaded.time_seconds, m.time_seconds);
+    BOOST_CHECK_EQUAL(metadata_loaded.pre_endgame.time_seconds, m.pre_endgame.time_seconds);
+    BOOST_CHECK_EQUAL(metadata_loaded.endgame.time_seconds, m.endgame.time_seconds);
+    BOOST_CHECK_EQUAL(metadata_loaded.pre_endgame.time_of_first_prec_increase.precision(), 60u);
+    BOOST_CHECK_EQUAL(metadata_loaded.pre_endgame.last_used_stepsize.precision(), 60u);
+    BOOST_CHECK_EQUAL(metadata_loaded.pre_endgame.last_used_stepsize.str(0, std::ios::scientific),
+                      m.pre_endgame.last_used_stepsize.str(0, std::ios::scientific));
+    BOOST_CHECK_EQUAL(metadata_loaded.endgame.latest_path_point(0).real().str(0, std::ios::scientific),
+                      m.endgame.latest_path_point(0).real().str(0, std::ios::scientific));
+    BOOST_CHECK_EQUAL(metadata_loaded.endgame.latest_path_point(1).precision(), 60u);
 }
 
 BOOST_AUTO_TEST_CASE(metadata_without_a_cycle_number_reads_back_without_one)
 {
-    algorithm::PathMetaData<complex_dbl> m{};
+    algorithm::ZeroDimMetaData<complex_dbl> m{};
     m.path_index = 2;
-    m.endgame_success_code = SuccessCode::SecurityMaxNormReached;
-    auto const object = records::EncodePathMetaData(m);
-    BOOST_REQUIRE(object.if_contains("cycle_number"));
-    BOOST_CHECK(object.at("cycle_number").is_null());
+    m.endgame.success_code = SuccessCode::SecurityMaxNormReached;
+    auto const object = records::EncodeZeroDimMetaData(m);
+    BOOST_REQUIRE(object.at("endgame").as_object().if_contains("cycle_number"));
+    BOOST_CHECK(object.at("endgame").at("cycle_number").is_null());
     BOOST_CHECK(!object.if_contains("solution_index"));
-    auto const loaded = records::PathMetaDataFromJson<complex_dbl>(records::PathMetaDataToJson(m));
-    BOOST_CHECK(!loaded.cycle_number);
-    // nor a condition number in the user's coordinates (b2#653): NaN, written and read back as NaN,
-    // and what metadata written before the field existed reads as
-    BOOST_CHECK(std::isnan(loaded.condition_number_user_coords));
+    auto const loaded = records::ZeroDimMetaDataFromJson<complex_dbl>(records::ZeroDimMetaDataToJson(m));
+    BOOST_CHECK(!loaded.endgame.cycle_number);
+    // nor a condition number in the user's coordinates (b2#653): NaN, written and read back as NaN
+    BOOST_CHECK(std::isnan(loaded.endgame.condition_number_user_coords));
     BOOST_CHECK(m == loaded);
-    auto older = object;
-    older.erase("condition_number_user_coords");
-    BOOST_CHECK(std::isnan(records::DecodePathMetaData<complex_dbl>(older).condition_number_user_coords));
 }
 
 BOOST_AUTO_TEST_CASE(text_that_is_not_such_metadata_is_refused)
 {
-    algorithm::PathMetaData<complex_dbl> m;
+    algorithm::ZeroDimMetaData<complex_dbl> m{};
     m.path_index = 1;
-    m.time_of_first_prec_increase = complex_dbl(0.5, 0);
-    m.condition_number_internal_coords = 4.5;
-    m.newton_residual = 1.5e-15;
-    m.final_time_used = complex_dbl(0, 0);
-    m.accuracy_estimate_internal_coords = 2.5e-13;
-    m.accuracy_estimate_user_coords = 2.5e-13;
-    m.cycle_number = 1;
-    m.function_residual = 3.5e-16;
-    auto const object = records::EncodePathMetaData(m);
+    m.endgame.time_of_first_prec_increase = complex_dbl(0.5, 0);
+    m.endgame.condition_number_internal_coords = 4.5;
+    m.endgame.newton_residual = 1.5e-15;
+    m.endgame.latest_time_used = complex_dbl(0, 0);
+    m.endgame.accuracy_estimate_internal_coords = 2.5e-13;
+    m.endgame.accuracy_estimate_user_coords = 2.5e-13;
+    m.endgame.cycle_number = 1;
+    m.endgame.function_residual = 3.5e-16;
+    auto const object = records::EncodeZeroDimMetaData(m);
 
     auto with = [&object](char const* key, boost::json::value value) {
         auto changed = object;
@@ -1429,20 +1469,37 @@ BOOST_AUTO_TEST_CASE(text_that_is_not_such_metadata_is_refused)
         changed.erase(key);
         return boost::json::serialize(changed);
     };
+    auto with_in = [&object](char const* stage, char const* key, boost::json::value value) {
+        auto changed = object;
+        changed[stage].as_object()[key] = std::move(value);
+        return boost::json::serialize(changed);
+    };
+    auto without_in = [&object](char const* stage, char const* key) {
+        auto changed = object;
+        changed[stage].as_object().erase(key);
+        return boost::json::serialize(changed);
+    };
 
-    BOOST_CHECK_THROW(records::PathMetaDataFromJson<complex_dbl>("not json"), bertini::ParseError);
-    BOOST_CHECK_THROW(records::PathMetaDataFromJson<complex_dbl>(with("format", "b2meta/2")),
+    BOOST_CHECK_THROW(records::ZeroDimMetaDataFromJson<complex_dbl>("not json"), bertini::ParseError);
+    // the format of the metadata before it was split by stage is not read, nor one not yet written
+    BOOST_CHECK_THROW(records::ZeroDimMetaDataFromJson<complex_dbl>(with("format", "b2meta/1")),
                       bertini::ParseError);
-    BOOST_CHECK_THROW(records::PathMetaDataFromJson<complex_mp>(boost::json::serialize(object)),
+    BOOST_CHECK_THROW(records::ZeroDimMetaDataFromJson<complex_dbl>(with("format", "b2meta/3")),
                       bertini::ParseError);
-    BOOST_CHECK_THROW(records::PathMetaDataFromJson<complex_dbl>(without("cycle_number")),
+    BOOST_CHECK_THROW(records::ZeroDimMetaDataFromJson<complex_mp>(boost::json::serialize(object)),
                       bertini::ParseError);
-    BOOST_CHECK_THROW(records::PathMetaDataFromJson<complex_dbl>(with("cycle_number", "two")),
+    BOOST_CHECK_THROW(records::ZeroDimMetaDataFromJson<complex_dbl>(without("endgame")),
                       bertini::ParseError);
-    BOOST_CHECK_THROW(records::PathMetaDataFromJson<complex_dbl>(with("is_real", "yes")),
+    BOOST_CHECK_THROW(records::ZeroDimMetaDataFromJson<complex_dbl>(with("midpath", "none")),
                       bertini::ParseError);
-    BOOST_CHECK_THROW(records::PathMetaDataFromJson<complex_dbl>(
-                          with("endgame_success_code", "Succeeded")),
+    BOOST_CHECK_THROW(records::ZeroDimMetaDataFromJson<complex_dbl>(without_in("endgame", "cycle_number")),
+                      bertini::ParseError);
+    BOOST_CHECK_THROW(records::ZeroDimMetaDataFromJson<complex_dbl>(with_in("endgame", "cycle_number", "two")),
+                      bertini::ParseError);
+    BOOST_CHECK_THROW(records::ZeroDimMetaDataFromJson<complex_dbl>(with_in("solution", "is_real", "yes")),
+                      bertini::ParseError);
+    BOOST_CHECK_THROW(records::ZeroDimMetaDataFromJson<complex_dbl>(
+                          with_in("endgame", "success_code", "Succeeded")),
                       bertini::ParseError);
 }
 

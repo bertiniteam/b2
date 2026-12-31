@@ -136,17 +136,25 @@ def test_clean_solve_reports_no_crossings():
 
 def test_unresolved_crossing_is_flagged_on_the_affected_paths():
     """The per-path form of the warning: with re-tracking off, exactly the crossed paths carry
-    crossing_unresolved; once the crossing is resolved, nobody does."""
+    crossing_unresolved, and were tracked no second time; once the crossing is resolved, nobody
+    does, and the crossed paths say they were found crossed and tracked again."""
     report, _, md = _solve(resolve_attempts=0)
     assert not report.passed
     crossed = set(report.crossed_path_indices)
     assert crossed
     for i, m in enumerate(md):
-        assert m.crossing_unresolved == (i in crossed)
+        assert m.midpath.crossing_unresolved == (i in crossed)
+        assert m.midpath.crossing_detected == (i in crossed)
+        assert m.midpath.num_times_tracked_again == 0
 
     resolved, _, md_resolved = _solve(resolve_attempts=2)
     assert resolved.passed
-    assert not any(m.crossing_unresolved for m in md_resolved)
+    assert not any(m.midpath.crossing_unresolved for m in md_resolved)
+    crossed_first = set(resolved.crossed_path_indices)
+    assert crossed_first
+    for i, m in enumerate(md_resolved):
+        assert m.midpath.crossing_detected == (i in crossed_first)
+        assert (m.midpath.num_times_tracked_again > 0) == (i in crossed_first)
 
 
 def test_the_crossing_verdict_is_readable_from_the_records(tmp_path):
@@ -163,7 +171,7 @@ def test_the_crossing_verdict_is_readable_from_the_records(tmp_path):
     assert not checks['passed'].iloc[0]
     assert checks['num_crossings_detected'].iloc[0] == report.num_crossings_detected
 
-    flagged = {i for i, m in enumerate(md) if m.crossing_unresolved}
+    flagged = {i for i, m in enumerate(md) if m.midpath.crossing_unresolved}
     assert flagged
     t = pb.tracks(directory=d)
     assert set(t.loc[t['crossing_unresolved'], 'index']) == flagged

@@ -131,7 +131,7 @@ have to know the report exists:
 .. code-block:: python
 
     for path in result.paths:
-        if path.metadata.crossing_unresolved:
+        if path.metadata.midpath.crossing_unresolved:
             ...   # this endpoint is one the solver could not vouch for
 
 Its success codes still read ``Success``: the path tracked without incident, and what the solver

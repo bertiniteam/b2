@@ -47,9 +47,9 @@ def test_a_budget_no_path_can_meet_abandons_every_path_with_its_stamp():
     metas = result.paths.metadata
     assert len(metas) == 4
     for m in metas:
-        assert m.pre_endgame_success_code == pb.SuccessCode.WallClockLimitReached
-        assert len(m.latest_path_point) > 0
-        assert m.wall_clock_limit_seconds == 1e-9
+        assert m.pre_endgame.success_code == pb.SuccessCode.WallClockLimitReached
+        assert len(m.pre_endgame.latest_path_point) > 0
+        assert m.pre_endgame.wall_clock_limit_seconds == 1e-9
     assert not result.was_stopped_early            # ran out of patience, not interrupted
 
 
@@ -58,8 +58,8 @@ def test_a_generous_budget_changes_nothing():
     solver.update(max_path_wall_clock_duration=3600)
     result = solver.solve()
     for m in result.paths.metadata:
-        assert m.endgame_success_code == pb.SuccessCode.Success
-        assert m.wall_clock_limit_seconds == 3600
+        assert m.endgame.success_code == pb.SuccessCode.Success
+        assert m.pre_endgame.wall_clock_limit_seconds == 3600
     assert solver.get_config(ZeroDimConfig).max_path_wall_clock_duration == 3600
 
 
@@ -69,13 +69,13 @@ def test_a_whole_solve_budget_reads_as_an_interrupt():
     stopped_result = solver.solve()                 # returns: a budget is not an error
     assert stopped_result.was_stopped_early
     assert stopped_result.num_paths_never_started == 4
-    assert all(m.pre_endgame_success_code == pb.SuccessCode.NeverStarted
+    assert all(m.pre_endgame.success_code == pb.SuccessCode.NeverStarted
                for m in stopped_result.paths.metadata)
 
     solver.update(max_solve_wall_clock_duration=3600)
     finished_result = solver.solve()
     assert not finished_result.was_stopped_early
-    assert all(m.endgame_success_code == pb.SuccessCode.Success for m in finished_result.paths.metadata)
+    assert all(m.endgame.success_code == pb.SuccessCode.Success for m in finished_result.paths.metadata)
 
 
 def test_a_bare_tracker_carries_a_deadline():
@@ -101,10 +101,10 @@ def test_recall_policy_reads_an_abandonment_under_a_budget(tmp_path):
     assert abandoned_result.num_paths_recalled == 0
     standing_result = solve(1e-9, RecallPolicy.Completed)    # same patience: the abandonments stand in
     assert standing_result.num_paths_recalled == 4
-    assert all(m.pre_endgame_success_code == pb.SuccessCode.WallClockLimitReached
+    assert all(m.pre_endgame.success_code == pb.SuccessCode.WallClockLimitReached
                for m in standing_result.paths.metadata)
     reused_result = solve(3600, RecallPolicy.Everything)     # told to reuse regardless
     assert reused_result.num_paths_recalled == 4
     retracked_result = solve(3600, RecallPolicy.Completed)   # more patience: re-tracked, and they finish
     assert retracked_result.num_paths_recalled == 0
-    assert all(m.endgame_success_code == pb.SuccessCode.Success for m in retracked_result.paths.metadata)
+    assert all(m.endgame.success_code == pb.SuccessCode.Success for m in retracked_result.paths.metadata)

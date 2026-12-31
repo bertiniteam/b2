@@ -397,7 +397,7 @@ struct PathByPath
 {
     using ZD = bertini::algorithm::ZeroDimSolver<bertini::tracking::AMPTracker, bertini::System>;
     std::vector<bertini::Vec<bertini::complex_mp>> endpoints;
-    std::vector<bertini::algorithm::PathMetaData<bertini::complex_mp>> metadata;
+    std::vector<bertini::algorithm::ZeroDimMetaData<bertini::complex_mp>> metadata;
 
     PathByPath(unsigned num_threads, bertini::algorithm::Endgame which_endgame)
     {
@@ -487,8 +487,8 @@ void CheckMaxPrecisionUsedCoversEveryTrack(bertini::algorithm::Endgame which_end
         {
             BOOST_TEST_CONTEXT(num_threads << " thread(s), path " << i)
             {
-                BOOST_CHECK_EQUAL(md[i].max_precision_used, result.Path(i).Get(watch).highest);
-                some_path_raised_precision = some_path_raised_precision || md[i].max_precision_used > 16;
+                BOOST_CHECK_EQUAL(md[i].MaxPrecisionUsed(), result.Path(i).Get(watch).highest);
+                some_path_raised_precision = some_path_raised_precision || md[i].MaxPrecisionUsed() > 16;
             }
         }
         BOOST_CHECK(some_path_raised_precision);   // the premise: the check is not about doubles alone
@@ -828,15 +828,15 @@ BOOST_AUTO_TEST_CASE(a_numerical_error_fails_its_path_alone)
         {
             if (i == 3)
                 continue;
-            BOOST_CHECK(md[i].endgame_success_code == SuccessCode::Success);
+            BOOST_CHECK(md[i].endgame.success_code == SuccessCode::Success);
             BOOST_CHECK(md[i].error_message.empty());
-            BOOST_CHECK_EQUAL(md[i].num_successful_steps, undisturbed[i].num_successful_steps);
+            BOOST_CHECK_EQUAL(md[i].NumSuccessfulSteps(), undisturbed[i].NumSuccessfulSteps());
             BOOST_CHECK(result.SolutionsInternalCoords()[i] == undisturbed_points[i]);
         }
-        BOOST_CHECK(md[3].pre_endgame_success_code == SuccessCode::NumericalError);
-        BOOST_CHECK(md[3].endgame_success_code == SuccessCode::NeverStarted);
+        BOOST_CHECK(md[3].pre_endgame.success_code == SuccessCode::NumericalError);
+        BOOST_CHECK(md[3].endgame.success_code == SuccessCode::NeverStarted);
         BOOST_CHECK_EQUAL(md[3].error_message, "too big");
-        BOOST_CHECK_EQUAL(md[3].latest_path_point.size(), 3);    // it says where it got to
+        BOOST_CHECK_EQUAL(md[3].LatestPathPoint().size(), 3);    // it says where it got to
         BOOST_CHECK_EQUAL(result.SolutionsInternalCoords()[3].size(), 0);
 
         auto const report = result.Report();
@@ -870,10 +870,10 @@ BOOST_AUTO_TEST_CASE(any_other_error_reaches_the_caller_and_finished_paths_are_k
         auto const& md = partial.PathMetadata();
         for (std::size_t i = 0; i < 3; ++i)
         {
-            BOOST_CHECK(md[i].endgame_success_code == SuccessCode::Success);
-            BOOST_CHECK(md[i].is_finite);       // classified, so the solution accessors give it
+            BOOST_CHECK(md[i].endgame.success_code == SuccessCode::Success);
+            BOOST_CHECK(md[i].solution.is_finite);       // classified, so the solution accessors give it
         }
-        BOOST_CHECK(md[3].pre_endgame_success_code == SuccessCode::ExternallyTerminated);
+        BOOST_CHECK(md[3].pre_endgame.success_code == SuccessCode::ExternallyTerminated);
         BOOST_CHECK_GE(partial.FiniteSolutions().size(), 3u);
 
         // the solver works again, observers and all

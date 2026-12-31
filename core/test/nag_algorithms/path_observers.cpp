@@ -207,11 +207,11 @@ Seen SolveAndSee(unsigned num_threads)
         BOOST_CHECK_GE(path.NumAttempts(), 1u);
         seen.steps.push_back(path.Get(steps).record);
         seen.highest_precision.push_back(path.Get(steps).highest_precision);
-        seen.max_precision_used.push_back(md[i].max_precision_used);
+        seen.max_precision_used.push_back(md[i].MaxPrecisionUsed());
         seen.endgame_runs.push_back(path.Get(runs).runs);
         seen.endgame_events.push_back(path.Get(runs).events);
         seen.order.push_back(path.Get(both).order);
-        seen.pre_endgame_code.push_back(md[i].pre_endgame_success_code);
+        seen.pre_endgame_code.push_back(md[i].pre_endgame.success_code);
     }
     return seen;
 }

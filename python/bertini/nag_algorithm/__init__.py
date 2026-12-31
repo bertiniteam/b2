@@ -258,37 +258,77 @@ for _ws_name in dir(_pybnalag):
 
 # --- to_dataframe: a ZeroDim solve as a pandas DataFrame -- the "database of solutions" ---
 #
-# One ROW per solution (per tracked path), columns = the solution followed by every field of the
-# per-path metadata.  Once it is a DataFrame, every category and its metadata is a one-line
+# One ROW per solution (per tracked path): the solution, then one column for each fact about the
+# path, then the system.  Once it is a DataFrame, every category and its metadata is a one-line
 # filter -- df[df.is_finite], df[df.is_real & ~df.is_singular], df[~df.is_finite] (at infinity).
 #
 # pandas is an OPTIONAL dependency (mirrors meta_observer's collector-as-DataFrame): the result's
 # collections (result.solutions, result.paths.endpoints, result.paths.metadata) are the no-pandas
 # path; to_dataframe raises a helpful ImportError if pandas is missing.
 
-#: Every field of a path's metadata, in a fixed order: the columns of ``to_dataframe``, and the
-#: list to read when capturing all of a path's metadata.  The classification flags come first,
-#: since they are what you filter on.  A test holds it equal to the fields the metadata class has.
-PATH_METADATA_FIELDS = (
-    'path_index',
-    'is_finite', 'is_real', 'is_singular', 'is_nonsolution', 'crossing_unresolved',
-    'multiplicity', 'multiplicity_representative',
-    'condition_number_internal_coords', 'singular_values_internal_coords', 'condition_number_user_coords', 'singular_values_user_coords',
-    'function_residual', 'newton_residual',
-    'accuracy_estimate_internal_coords', 'accuracy_estimate_user_coords',
-    'precision_digits', 'accuracy_digits',
-    'cycle_number', 'endgame_success_code', 'pre_endgame_success_code', 'final_time_used',
-    'precision_changed', 'max_precision_used', 'time_of_first_prec_increase',
-    'path_time_seconds',
-    'num_successful_steps', 'num_failed_steps', 'latest_path_point', 'wall_clock_limit_seconds',
-    'endgame_samples', 'endgame_sample_times',
-    'error_message',
+# A path's metadata is one object for each stage of the solve, and a table of solutions is flat,
+# so each column says where in the metadata it is read, as a dotted name of an attribute.  A
+# column whose fact is kept for each stage holds the whole path's, which the metadata itself works
+# out (``max_precision_used``, ``latest_time_used`` and the rest), as it did when the metadata was
+# one flat object.  The classification flags come first, since they are what you filter on.
+_DATAFRAME_COLUMNS_FROM_METADATA = (
+    ('path_index', 'path_index'),
+    ('is_finite', 'solution.is_finite'),
+    ('is_real', 'solution.is_real'),
+    ('is_singular', 'solution.is_singular'),
+    ('is_nonsolution', 'solution.is_nonsolution'),
+    ('crossing_detected', 'midpath.crossing_detected'),
+    ('crossing_unresolved', 'midpath.crossing_unresolved'),
+    ('num_times_tracked_again', 'midpath.num_times_tracked_again'),
+    ('multiplicity', 'solution.multiplicity'),
+    ('is_solution_representative', 'solution.is_solution_representative'),
+    ('condition_number_internal_coords', 'endgame.condition_number_internal_coords'),
+    ('singular_values_internal_coords', 'endgame.singular_values_internal_coords'),
+    ('condition_number_user_coords', 'endgame.condition_number_user_coords'),
+    ('singular_values_user_coords', 'endgame.singular_values_user_coords'),
+    ('function_residual', 'endgame.function_residual'),
+    ('newton_residual', 'endgame.newton_residual'),
+    ('accuracy_estimate_internal_coords', 'endgame.accuracy_estimate_internal_coords'),
+    ('accuracy_estimate_user_coords', 'endgame.accuracy_estimate_user_coords'),
+    ('precision_digits', 'endgame.precision_digits'),
+    ('accuracy_digits', 'endgame.accuracy_digits'),
+    ('cycle_number', 'endgame.cycle_number'),
+    ('endgame_success_code', 'endgame.success_code'),
+    ('pre_endgame_success_code', 'pre_endgame.success_code'),
+    ('latest_time_used', 'latest_time_used'),
+    ('precision_changed', 'precision_changed'),
+    ('max_precision_used', 'max_precision_used'),
+    ('time_of_first_prec_increase', 'time_of_first_prec_increase'),
+    ('path_time_seconds', 'time_seconds'),
+    ('num_successful_steps', 'num_successful_steps'),
+    ('num_failed_steps', 'num_failed_steps'),
+    ('latest_path_point', 'latest_path_point'),
+    ('wall_clock_limit_seconds', 'pre_endgame.wall_clock_limit_seconds'),
+    ('endgame_samples', 'endgame.samples'),
+    ('endgame_sample_times', 'endgame.sample_times'),
+    ('error_message', 'error_message'),
 )
+
+
+def _read_dataframe_column(metadata, where):
+    """The value of one column for one path: ``where`` is the dotted name of an attribute of its metadata."""
+    value = metadata
+    for name in where.split('.'):
+        value = getattr(value, name)
+    return value
+
+
+#: The columns of ``ZeroDimResult.to_dataframe``, in order: ``solution``, the whole point in one
+#: cell; one column for each fact about the path, read from its metadata; and ``system``, the
+#: system the solution is a solution of.
+DATAFRAME_COLUMNS = (('solution',)
+                     + tuple(column for column, _ in _DATAFRAME_COLUMNS_FROM_METADATA)
+                     + ('system',))
 
 
 # --- observers on each path: observe_paths, observer_types, paths ----------------------------
 from . import _path_observers
-from ._path_observers import Path, Paths, Attempt, ObserverTypes, EventTypes
+from ._path_observers import Path, Paths, PathTracks, Track, EndgameTrack, Attempt, ObserverTypes, EventTypes
 
 
 def _precision_type_of_solver(solver):
@@ -1517,11 +1557,11 @@ _HIDDEN = tuple(n for n in dir(_pybnalag)
 __all__ = [n for n in dir(_pybnalag) if n not in _HIDDEN and not n.startswith('_')]
 __all__.append('ZeroDimSolver')
 __all__.append('HomotopySolver')
-__all__.append('PATH_METADATA_FIELDS')
+__all__.append('DATAFRAME_COLUMNS')
 __all__.append('straight_line_homotopy')
 __all__.append('moving_homotopy')
 __all__.append('SolutionPathCollector')
-__all__ += ['Path', 'Paths', 'Attempt', 'ObserverTypes', 'EventTypes']
+__all__ += ['Path', 'Paths', 'PathTracks', 'Track', 'EndgameTrack', 'Attempt', 'ObserverTypes', 'EventTypes']
 
 
 # DoublePrecisionTotalDegree = bertini._pybertini.nag_algorithms.ZeroDimCauchyDoublePrecisionTotalDegree

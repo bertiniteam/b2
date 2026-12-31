@@ -453,7 +453,7 @@ apart with ``solver.event_types.endgame``, and reach the endgame itself through
     result = solver.solve()
 
     approach = result.paths[4].observers.approach
-    print(approach.converged, approach.cycle_numbers[-1] == result.paths[4].metadata.cycle_number)
+    print(approach.converged, approach.cycle_numbers[-1] == result.paths[4].metadata.endgame.cycle_number)
     print(approach.sample_times == sorted(approach.sample_times, reverse=True))   # toward t = 0
 
 .. testoutput::
@@ -750,7 +750,7 @@ whose only solution is a triple point at the origin:
     # let the solver classify which paths ended at the finite singular solution; paths that
     # diverge to infinity are singular too, and would draw no loop around the origin
     singular = [path.observers.steps for path in result.paths
-                if path.metadata.is_singular and path.metadata.is_finite]
+                if path.metadata.solution.is_singular and path.metadata.solution.is_finite]
 
 The catch the plot has to deal with: each Cauchy loop is **geometrically smaller** than the last
 (its radius :math:`\sim |t|^{1/c}`), so on a linear zoom they collapse onto the solution and you

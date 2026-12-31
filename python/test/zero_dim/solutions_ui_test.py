@@ -54,8 +54,8 @@ def test_metadata_for_point_returns_representative(double_root):
     _, result = double_root
     pt = result.solutions[0]                                            # (0,0)
     md = result.metadata_for(pt, tol=1e-5)
-    assert md.multiplicity == 4                                         # a single record, learns m
-    assert md.multiplicity_representative
+    assert md.solution.multiplicity == 4                                         # a single record, learns m
+    assert md.solution.is_solution_representative
 
 
 def test_metadata_for_point_coincident_is_a_list(double_root):
@@ -82,7 +82,7 @@ def test_metadata_for_defaults_tol_to_the_results_same_point_tolerance(four_simp
     got = 0
     for r in result.solutions.real:
         md = result.metadata_for(r)                                    # no tol -> default
-        assert md.multiplicity == 1
+        assert md.solution.multiplicity == 1
         got += 1
     assert got == 4
 
@@ -96,7 +96,7 @@ def test_default_point_match_tolerance_is_exposed_and_positive(four_simple_roots
     r = result.solutions.real[0]
     a = result.metadata_for(r)
     b = result.metadata_for(r, tol=tol)
-    assert a.multiplicity == b.multiplicity
+    assert a.solution.multiplicity == b.solution.multiplicity
 
 
 def test_metadata_for_nonpositive_tol_is_treated_as_default(four_simple_roots):
@@ -104,9 +104,9 @@ def test_metadata_for_nonpositive_tol_is_treated_as_default(four_simple_roots):
     _, result = four_simple_roots
     r = result.solutions.real[0]
     md = result.metadata_for(r, tol=0.0)
-    assert md.multiplicity == 1
+    assert md.solution.multiplicity == 1
     md = result.metadata_for(r, tol=-1.0)
-    assert md.multiplicity == 1
+    assert md.solution.multiplicity == 1
 
 
 def test_metadata_for_default_tol_coincident_list(double_root):
@@ -160,15 +160,15 @@ def test_group_projection_of_endpoints_is_none_for_paths_without_an_endpoint():
     full = result.paths.endpoints
     md = result.paths.metadata
     assert len(full) == 4
-    assert sum(1 for m in md if m.is_finite) == 2
+    assert sum(1 for m in md if m.solution.is_finite) == 2
     g0 = [None if e is None else e.group(0) for e in full]
     assert len(g0) == 4                                                # still one per path
     for p, q, m in zip(full, g0, md):
-        if m.is_finite:
+        if m.solution.is_finite:
             assert len(p) == 2 and len(q) == 2                         # the one group is everything
         else:
             assert p is None and q is None                             # no endpoint, nothing to project
-    xs = sorted({round(float(q[0].real)) for q, m in zip(g0, md) if m.is_finite})
+    xs = sorted({round(float(q[0].real)) for q, m in zip(g0, md) if m.solution.is_finite})
     assert xs == [-1, 1]
 
 

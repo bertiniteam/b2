@@ -185,13 +185,13 @@ def test_two_solves_on_one_solver_give_two_independent_results():
     second = solver.solve(show_progress=False)
 
     assert second is not first
-    assert second.paths[4].metadata.endgame_success_code == Code.Success
-    assert all(path.metadata.pre_endgame_success_code == Code.NotSelected for path in second.paths if path.index != 4)
+    assert second.paths[4].metadata.endgame.success_code == Code.Success
+    assert all(path.metadata.pre_endgame.success_code == Code.NotSelected for path in second.paths if path.index != 4)
     assert len(second) == 1
     # the first is what it was
     assert len(first) == 9
     assert all(np.array_equal(np.array(p), q) for p, q in zip(first.paths.endpoints, first_endpoints))
-    assert all(m.endgame_success_code == Code.Success for m in first.paths.metadata)
+    assert all(m.endgame.success_code == Code.Success for m in first.paths.metadata)
 
 
 def test_the_solver_has_no_result_accessors():
@@ -224,7 +224,7 @@ def test_paths_a_solve_was_told_not_to_track_are_not_selected_rather_than_never_
     solver.set_paths_to_track([4])
     result = solver.solve(show_progress=False)
 
-    codes = [m.pre_endgame_success_code for m in result.paths.metadata]
+    codes = [m.pre_endgame.success_code for m in result.paths.metadata]
     assert codes[4] == Code.Success
     assert all(code == Code.NotSelected for place, code in enumerate(codes) if place != 4)
     assert result.num_paths_never_started == 0
@@ -238,7 +238,7 @@ def test_paths_a_solve_was_told_not_to_track_are_not_selected_rather_than_never_
 
     solver.set_paths_to_track([])                       # no restriction: every path is tracked
     everything = solver.solve(show_progress=False)
-    assert all(m.pre_endgame_success_code == Code.Success for m in everything.paths.metadata)
+    assert all(m.pre_endgame.success_code == Code.Success for m in everything.paths.metadata)
     assert everything.report.num_paths_not_selected == 0
 
 
@@ -272,7 +272,7 @@ def test_an_error_during_a_solve_leaves_what_finished_as_the_partial_result():
     partial = solver.partial_result
     assert isinstance(partial, pb.ZeroDimResult)
     assert partial.was_stopped_early
-    assert all(path.metadata.endgame_success_code == Code.Success for path in partial.paths[:4])
+    assert all(path.metadata.endgame.success_code == Code.Success for path in partial.paths[:4])
     assert len(partial.solutions) >= 4
 
     # the next solve begins by dropping it; the partial result is its own
@@ -413,7 +413,7 @@ def test_a_path_and_the_solution_it_ended_at_agree_with_each_other_and_with_the_
     for solution in result.solutions:
         paths = solution.paths
         assert len(paths) == solution.multiplicity
-        assert paths[0].metadata.multiplicity_representative          # the representative first
+        assert paths[0].metadata.solution.is_solution_representative  # the representative first
         assert [p.index for p in paths[1:]] == sorted(p.index for p in paths[1:])
         assert all(p.solution.index == solution.index for p in paths)
         assert all(p == result.paths[p.index] for p in paths)
@@ -472,7 +472,7 @@ def _check_the_path_views_agree_with_the_report(result):
 
     # every path is in exactly one of: ended at a solution, nonsolution, infinite, failed, not selected
     ended_at_a_solution = [p.index for p in result.paths if p.solution is not None]
-    not_selected = [p.index for p in result.paths if p.metadata.endgame_success_code == Code.NotSelected]
+    not_selected = [p.index for p in result.paths if p.metadata.endgame.success_code == Code.NotSelected]
     kinds = [ended_at_a_solution, [p.index for p in result.paths.nonsolutions],
              [p.index for p in result.paths.infinite], [p.index for p in result.paths.failed], not_selected]
     everything = [i for kind in kinds for i in kind]
@@ -491,7 +491,7 @@ def test_the_path_views_agree_with_the_report_on_nonsolutions():
     result = _an_overdetermined_system().solve(show_progress=False)
     assert len(result) == 2
     assert len(result.paths.nonsolutions) > 0
-    assert all(path.metadata.is_nonsolution and path.solution is None for path in result.paths.nonsolutions)
+    assert all(path.metadata.solution.is_nonsolution and path.solution is None for path in result.paths.nonsolutions)
     _check_the_path_views_agree_with_the_report(result)
 
 
@@ -589,17 +589,31 @@ def test_the_whole_columns_of_the_paths():
     assert len(double_root.paths.endpoints) == 2
 
 
-def test_a_path_has_its_endpoint_in_both_coordinates_and_its_state_at_the_endgame_boundary():
+def test_a_path_has_its_endpoint_in_both_coordinates_and_its_two_tracks():
     result = _a_double_root_and_paths_to_infinity().solve(show_progress=False)
     for path in result.paths:
         internal = path.endpoint_in_internal_coordinates
         if path.endpoint is None:
             assert internal is None
+            assert path.tracks.endgame.endpoint is None
             continue
         assert len(internal) == 3                       # two variables and the homogenizing one
         assert np.allclose(result.target_system.dehomogenize_point(internal), np.asarray(path.endpoint))
-        assert len(path.endgame_boundary.path_point) == 3
+        # Both tracks give their endpoint in both coordinates, as the path does.  The track to the
+        # endgame boundary ended there; the endgame's track ended where the path did.
+        pre_endgame, endgame = path.tracks.pre_endgame, path.tracks.endgame
+        boundary = result._result.endgame_boundary_points()[path.index]
+        assert np.array_equal(np.asarray(pre_endgame.endpoint_in_internal_coordinates), np.asarray(boundary))
+        assert isinstance(pre_endgame.endpoint, pb.Point) and len(pre_endgame.endpoint) == 2
+        assert np.allclose(np.asarray(pre_endgame.endpoint), result.target_system.dehomogenize_point(boundary))
+        assert isinstance(endgame.endpoint, pb.Point)
+        assert np.array_equal(np.asarray(endgame.endpoint), np.asarray(path.endpoint))
+        assert np.array_equal(np.asarray(endgame.endpoint_in_internal_coordinates), np.asarray(internal))
+        assert path.tracks.pre_endgame.metadata.success_code == path.metadata.pre_endgame.success_code
+        assert path.tracks.endgame.metadata.success_code == path.metadata.endgame.success_code
+        assert path.tracks.pre_endgame.index == path.tracks.endgame.index == path.index
     assert all(path.was_tracked for path in result.paths)
+    assert not hasattr(result.paths[0], 'endgame_boundary')    # the point is the pre-endgame track's endpoint
 
 
 def test_paths_are_equal_when_they_are_the_same_path_of_the_same_result():
@@ -629,7 +643,7 @@ def test_the_facts_about_the_solve_are_attributes():
 def test_metadata_for_and_to_dataframe_are_the_methods():
     result = _a_double_root_and_paths_to_infinity().solve(show_progress=False)
     double_root = result.solutions.singular[0]
-    assert result.metadata_for(double_root).multiplicity == 2
+    assert result.metadata_for(double_root).solution.multiplicity == 2
     assert len(result.metadata_for(double_root, coincident=True)) == 2
     assert result.metadata_for(double_root, tol=0.0).path_index == double_root.paths[0].index
     internal = double_root.paths[0].endpoint_in_internal_coordinates

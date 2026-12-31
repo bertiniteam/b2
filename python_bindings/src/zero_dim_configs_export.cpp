@@ -168,11 +168,11 @@ namespace bertini{
             .def_readwrite("max_path_wall_clock_duration", &ZeroDimConfig::max_path_wall_clock_duration,
                 "Wall-clock budget for EACH path, in seconds; 0 (the default) means none.  A path that "
                 "has not finished when its budget runs out is abandoned between steps with "
-                // double backticks, not bare names: a metadata field resolves to BOTH
-                // PathMetaDataDoublePrec and PathMetaDataMultiPrec, and an ambiguous
-                // cross-reference is a warning, which the docs build treats as an error.
+                // double backticks, not bare names: a metadata field resolves to the classes of
+                // both number types (TrackMetaDataDoublePrec and TrackMetaDataMultiPrec, ...), and
+                // an ambiguous cross-reference is a warning, which the docs build treats as an error.
                 "SuccessCode.WallClockLimitReached, stamped with where it got to "
-                "(``latest_path_point``, ``final_time_used``, the step counts), and recorded with "
+                "(``latest_path_point``, ``latest_time_used``, the step counts), and recorded with "
                 "this limit.  Not part of the "
                 "run's identity: a budget says how long to wait for an answer, not what the answer "
                 "is.  How a later run treats a path abandoned under a budget is RecallPolicy's "
@@ -221,11 +221,15 @@ namespace bertini{
             .def_readwrite("elapsed_time",&AlgorithmMetaData::elapsed_time)
             ;
 
-            ExposePathMetaData<complex_mp>("PathMetaDataMultiPrec");
-            ExposePathMetaData<complex_dbl>("PathMetaDataDoublePrec");
-
-            ExposeEndgameBoundaryMetaData<complex_mp>("EndgameBoundaryMetaDataMultiPrec");
-            ExposeEndgameBoundaryMetaData<complex_dbl>("EndgameBoundaryMetaDataDoublePrec");
+            // a path's metadata, one class for each stage, and the path's that holds them
+            ExposeTrackMetaData<complex_mp>("TrackMetaDataMultiPrec");
+            ExposeTrackMetaData<complex_dbl>("TrackMetaDataDoublePrec");
+            ExposeMidPathMetaData("MidPathMetaData");
+            ExposeEndgameMetaData<complex_mp>("EndgameMetaDataMultiPrec");
+            ExposeEndgameMetaData<complex_dbl>("EndgameMetaDataDoublePrec");
+            ExposeSolutionMetaData("SolutionMetaData");
+            ExposeZeroDimMetaData<complex_mp>("ZeroDimMetaDataMultiPrec");
+            ExposeZeroDimMetaData<complex_dbl>("ZeroDimMetaDataDoublePrec");
 
             // Report from the path-crossing (midpath) check at the endgame boundary.
             class_<MidpathCheckReport>("MidpathCheckReport", init<>())

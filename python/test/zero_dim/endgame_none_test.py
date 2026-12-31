@@ -54,7 +54,7 @@ def test_a_sweep_with_the_endgame_off_finds_every_root(roots):
         found = sorted(complex(np.asarray(point, dtype=complex)[0]).real for point in here.solutions)
         assert np.allclose(found, [-value ** 0.5, value ** 0.5], rtol=0, atol=1e-10)
         for path in here.paths:
-            assert path.metadata.cycle_number is None      # nothing estimates one with the endgame off
+            assert path.metadata.endgame.cycle_number is None      # nothing estimates one with the endgame off
 
 
 @pytest.mark.parametrize('mptype', ['double', 'adaptive', 'multiple'])
@@ -68,7 +68,7 @@ def test_the_endgame_can_be_turned_off_for_one_solve(roots):
     family, s, generic = roots
     solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='none'))
     here = solver.solve(generic, target_parameters={s: 9}, settings={'zero_dim': {'endgame': 'none'}})
-    assert all(path.metadata.cycle_number is None for path in here.paths)
+    assert all(path.metadata.endgame.cycle_number is None for path in here.paths)
     assert solver.get_config('zero_dim').endgame == 'powerseries'     # for that solve only
 
 

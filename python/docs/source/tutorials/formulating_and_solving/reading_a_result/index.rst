@@ -85,14 +85,62 @@ The paths
     <path 4: ended at solution 1>
     <path 5: ended at infinity>
 
-A path's ``index`` is the index of the start point it began at.  What is known about how the path went, such as its condition number and the precision it needed, is its ``metadata``.  Metadata belongs to a path, not to a solution, because it describes one track.
+A path's ``index`` is the index of the start point it began at.  What is known about how the path went, such as its condition number and the precision it needed, is its ``metadata``.  Metadata belongs to a path, not to a solution, because it describes one track; it is grouped by the stage that computed it (``pre_endgame``, ``midpath``, ``endgame``, ``solution``).
 
 .. testcode::
 
     path = result.paths[3]
     assert path.index == 3
-    assert path.metadata.multiplicity == 2
+    assert path.solution.multiplicity == 2
     assert path.solution.index == 1
+
+A path, stage by stage
+======================
+
+A solve does four things to a path, in order: it tracks the path to the endgame boundary, compares the tracks there, runs the endgame, and finds the solutions among the endpoints.  ``path.metadata`` holds what each stage found, under ``pre_endgame``, ``midpath``, ``endgame`` and ``solution``, and the path's totals beside them.
+
+The two tracking stages are also ``path.tracks.pre_endgame`` and ``path.tracks.endgame``.  Each has an ``endpoint`` in your coordinates, an ``endpoint_in_internal_coordinates``, and its ``metadata``.  The endgame track's endpoint is the path's.
+
+.. testcode::
+
+    pre, endgame = path.tracks.pre_endgame, path.tracks.endgame
+    print(pre.metadata.success_code.name, endgame.metadata.success_code.name)
+    print('cycle number', endgame.metadata.cycle_number)
+
+    steps = pre.metadata.num_successful_steps + endgame.metadata.num_successful_steps
+    assert path.metadata.num_successful_steps == steps
+    assert np.array_equal(endgame.endpoint, path.endpoint)
+
+.. testoutput::
+
+    Success Success
+    cycle number 2
+
+A solution's facts are read from the solution, as in ``solution.multiplicity``, ``solution.is_real`` and ``solution.is_singular``, because a path is not a solution.
+
+The solutions again, under other thresholds
+===========================================
+
+Which endpoints are the same solution, and which are finite, real or singular, are verdicts against thresholds (the ``post_processing`` settings).  ``result.post_processing`` says the ones a result's solutions were found with.  ``bertini.postprocess_endgame`` finds the solutions again under other thresholds without tracking anything again, and returns a new result; the one given is unchanged.  A dict of fields changes the result's own thresholds and keeps the rest.
+
+.. testcode::
+
+    print(len(result.solutions), len(result.solutions.singular))
+    print('multiplicity of the double root', result.solutions[1].multiplicity)
+
+    stricter = bertini.postprocess_endgame(
+        result, settings={'post_processing': {'condition_number_threshold': 3}})
+    print(len(stricter.solutions), len(stricter.solutions.singular))
+    print(len(result.solutions.singular), result.post_processing.condition_number_threshold)
+
+.. testoutput::
+
+    2 1
+    multiplicity of the double root 2
+    2 2
+    1 100000000.0
+
+Under the threshold of 3, the solution at :math:`(-2, -\tfrac12)` is also called singular, because its condition number is above 3, and ``result`` still says what it said.
 
 An endpoint is not a solution
 =============================

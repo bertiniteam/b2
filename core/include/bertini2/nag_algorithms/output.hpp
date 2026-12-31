@@ -92,7 +92,7 @@ struct Classic <HomotopySolver<TrackerT,SystemT>>
         for (decltype(s.size()) ii{0}; ii<n; ++ii)
         {
             // only successful endgames have a final approximation to report
-            if (result.PathMetadata()[ii].endgame_success_code != SuccessCode::Success)
+            if (result.PathMetadata()[ii].endgame.success_code != SuccessCode::Success)
                 continue;
 
             EndPointMDFull(ii, out, result);
@@ -117,7 +117,7 @@ struct Classic <HomotopySolver<TrackerT,SystemT>>
         for (decltype(result.SolutionsInternalCoords().size()) ii{0}; ii<n; ++ii)
         {
             // only successful endgames have a final approximation to report
-            if (result.PathMetadata()[ii].endgame_success_code != SuccessCode::Success)
+            if (result.PathMetadata()[ii].endgame.success_code != SuccessCode::Success)
                 continue;
             EndPointMDRaw(ii, out, result, "\n\n");
         }
@@ -178,7 +178,7 @@ struct Classic <HomotopySolver<TrackerT,SystemT>>
         const auto m = std::min(md.size(), sols.size());
         auto const is_written = [&](std::size_t ii)
         {
-            return md[ii].endgame_success_code == SuccessCode::Success && sols[ii].size() != 0;
+            return md[ii].endgame.success_code == SuccessCode::Success && sols[ii].size() != 0;
         };
 
         std::size_t count{0};
@@ -256,7 +256,7 @@ struct Classic <HomotopySolver<TrackerT,SystemT>>
     static
     unsigned CycleNumberField(MetaDataT const& data)
     {
-        return data.cycle_number.value_or(0);
+        return data.endgame.cycle_number.value_or(0);
     }
 
     /// \brief Write one endpoint in internal (homogeneous) coordinates.
@@ -278,18 +278,18 @@ struct Classic <HomotopySolver<TrackerT,SystemT>>
         // result at its path's index, so the two are the same, and the path index is written twice.
         out << data.path_index << '\n'
             << data.path_index << '\n'
-            << data.condition_number_internal_coords << '\n'
-            << data.function_residual << '\n'
-            << data.newton_residual << '\n';
-        generators::Classic::generate(boost::spirit::ostream_iterator(out), data.final_time_used);
-        out << '\n' << data.max_precision_used << '\n';
+            << data.endgame.condition_number_internal_coords << '\n'
+            << data.endgame.function_residual << '\n'
+            << data.endgame.newton_residual << '\n';
+        generators::Classic::generate(boost::spirit::ostream_iterator(out), data.LatestTimeUsed());
+        out << '\n' << data.MaxPrecisionUsed() << '\n';
 
-        generators::Classic::generate(boost::spirit::ostream_iterator(out), data.time_of_first_prec_increase);
-        out << '\n' << data.accuracy_estimate_internal_coords << '\n'
-            << data.accuracy_estimate_user_coords << '\n'
+        generators::Classic::generate(boost::spirit::ostream_iterator(out), data.TimeOfFirstPrecIncrease());
+        out << '\n' << data.endgame.accuracy_estimate_internal_coords << '\n'
+            << data.endgame.accuracy_estimate_user_coords << '\n'
             << CycleNumberField(data) << '\n'
-            << data.multiplicity << '\n'
-            << data.pre_endgame_success_code << ' ' << data.endgame_success_code << '\n';
+            << data.solution.multiplicity << '\n'
+            << data.pre_endgame.success_code << ' ' << data.endgame.success_code << '\n';
         out << additional;
     }
 
@@ -305,14 +305,14 @@ struct Classic <HomotopySolver<TrackerT,SystemT>>
         out << data.path_index << '\n'
             << Precision(pt) << '\n';
         EndPoint(ind, out, result);
-        out << data.function_residual << '\n'
-            << data.condition_number_internal_coords << '\n'
-            << data.newton_residual << '\n';
-        generators::Classic::generate(boost::spirit::ostream_iterator(out), data.final_time_used);
-        out << '\n' << data.accuracy_estimate_internal_coords << '\n';
-        generators::Classic::generate(boost::spirit::ostream_iterator(out), data.time_of_first_prec_increase);
+        out << data.endgame.function_residual << '\n'
+            << data.endgame.condition_number_internal_coords << '\n'
+            << data.endgame.newton_residual << '\n';
+        generators::Classic::generate(boost::spirit::ostream_iterator(out), data.LatestTimeUsed());
+        out << '\n' << data.endgame.accuracy_estimate_internal_coords << '\n';
+        generators::Classic::generate(boost::spirit::ostream_iterator(out), data.TimeOfFirstPrecIncrease());
         out << '\n' << CycleNumberField(data) << '\n'
-            << data.endgame_success_code << '\n'
+            << data.endgame.success_code << '\n'
             << additional;
     }
 
@@ -344,8 +344,8 @@ struct NonsingularSolutions
         for (decltype(s.size()) ii{0}; ii<n; ++ii)
         {
             const auto& d = m[ii];
-            if (d.endgame_success_code == SuccessCode::Success &&
-                d.multiplicity==1 &&
+            if (d.endgame.success_code == SuccessCode::Success &&
+                d.solution.multiplicity==1 &&
                 s[ii].size() != 0)   // an endpoint at infinity has no user coordinates
             {
                 solns.push_back(s[ii]);

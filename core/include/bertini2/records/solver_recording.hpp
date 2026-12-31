@@ -283,7 +283,7 @@ boost::json::object EncodeFullPathResult(parallel::FullPathResult<ComplexT> cons
         out["singular_values_internal_coords"] = std::move(sv);
     }
     out["newton_residual"] = ExactDoubleText(r.newton_residual);
-    out["final_time_used"] = EncodeComplexScalar(r.final_time_used);
+    out["final_time_used"] = EncodeComplexScalar(r.latest_time_used);
     out["accuracy_estimate_internal_coords"] = ExactDoubleText(r.accuracy_estimate_internal_coords);
     out["accuracy_estimate_user_coords"] = ExactDoubleText(r.accuracy_estimate_user_coords);
     if (r.cycle_number)
@@ -372,7 +372,7 @@ parallel::FullPathResult<ComplexT> DecodeFullPathResult(boost::json::object cons
             r.singular_values_internal_coords(static_cast<Eigen::Index>(i)) = DoubleFromText(std::string(arr[i].as_string()));
     }
     r.newton_residual = DoubleFromText(std::string(rec.at("newton_residual").as_string()));
-    r.final_time_used = DecodeComplexScalar<ComplexT>(rec.at("final_time_used").as_array());
+    r.latest_time_used = DecodeComplexScalar<ComplexT>(rec.at("final_time_used").as_array());
     // the internal estimate was recorded under the bare key `accuracy_estimate` until the
     // field was named for its coordinates (ADR-0069); a record written before that reads the
     // same, under the key it was written with
@@ -417,6 +417,36 @@ parallel::FullPathResult<ComplexT> DecodeFullPathResult(boost::json::object cons
         r.crossing_unresolved = v->as_bool();
     if (auto const* v = rec.if_contains("error_message"))
         r.error_message = std::string(v->as_string());
+
+    // A record keeps the whole path's step counts, precision facts, latest time and latest point,
+    // not each stage's.  A recalled path's are given to the stage the path ended in: the track to
+    // the endgame boundary, for a path whose track did not succeed, and the endgame otherwise.  So
+    // the whole path's numbers read back as they were recorded, and a recalled path's stages say
+    // no more than the record does.
+    if (r.pre_endgame_success_code == SuccessCode::Success)
+    {
+        r.endgame_num_successful_steps = r.num_successful_steps;
+        r.endgame_num_failed_steps = r.num_failed_steps;
+        r.endgame_precision_changed = r.precision_changed;
+        r.endgame_time_of_first_prec_increase = r.time_of_first_prec_increase;
+        r.endgame_max_precision_used = r.max_precision_used;
+        r.endgame_latest_time_used = r.latest_time_used;
+        r.endgame_latest_path_point = r.latest_path_point;
+    }
+    else
+    {
+        r.pre_endgame_num_successful_steps = r.num_successful_steps;
+        r.pre_endgame_num_failed_steps = r.num_failed_steps;
+        r.pre_endgame_precision_changed = r.precision_changed;
+        r.pre_endgame_time_of_first_prec_increase = r.time_of_first_prec_increase;
+        r.pre_endgame_max_precision_used = r.max_precision_used;
+        r.pre_endgame_latest_time_used = r.latest_time_used;
+        r.pre_endgame_latest_path_point = r.latest_path_point;
+        // The whole path's time of the first increase is the endgame's when the track's precision
+        // did not change; the endgame did not run, but a time is read only beside a change of
+        // precision, and with the recorded one here it reads back exactly as it was written.
+        r.endgame_time_of_first_prec_increase = r.time_of_first_prec_increase;
+    }
     return r;
 }
 

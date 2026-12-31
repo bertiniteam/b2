@@ -71,7 +71,7 @@ def test_a_numerical_error_fails_its_path_and_the_solve_goes_on(num_threads):
     solver, starts = _one_target_value_overflows(num_threads)
     result = solver.solve(starts, show_progress=False)
 
-    assert [m.endgame_success_code for m in result.paths.metadata] \
+    assert [m.endgame.success_code for m in result.paths.metadata] \
         == [Code.Success, Code.NumericalError, Code.Success]
     messages = [m.error_message for m in result.paths.metadata]
     assert messages[0] == messages[2] == ''
@@ -126,8 +126,8 @@ def test_finished_paths_are_kept_when_an_observer_raises(num_threads):
 
     partial = solver.partial_result
     metadata = list(partial.paths.metadata)
-    assert all(m.endgame_success_code == Code.Success for m in metadata[:4])
-    assert metadata[4].pre_endgame_success_code == Code.ExternallyTerminated
+    assert all(m.endgame.success_code == Code.Success for m in metadata[:4])
+    assert metadata[4].pre_endgame.success_code == Code.ExternallyTerminated
     assert len(partial.solutions) >= 4
     assert partial.was_stopped_early
 

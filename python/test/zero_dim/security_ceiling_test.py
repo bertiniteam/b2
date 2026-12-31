@@ -30,7 +30,7 @@ def _solve(endgame, mptype, scale=100, **settings):
     if settings:
         solver.update(**settings)
     result = solver.solve(show_progress=False)
-    codes = [str(m.endgame_success_code) for m in result.paths.metadata]
+    codes = [str(m.endgame.success_code) for m in result.paths.metadata]
     return codes, result.solutions
 
 

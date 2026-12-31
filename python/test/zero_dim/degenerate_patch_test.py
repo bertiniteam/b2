@@ -41,7 +41,7 @@ def test_both_roots_of_x_squared_plus_one_in_double(endgame):
         solver = ZeroDimSolver(system, endgame=endgame, mptype='double', num_threads=1)
         result = solver.solve()
 
-        codes = [str(m.endgame_success_code) for m in result.paths.metadata]
+        codes = [str(m.endgame.success_code) for m in result.paths.metadata]
         assert codes == ['Success', 'Success'], (seed, codes)
 
         roots = sorted((complex(np.asarray(p, dtype=complex).ravel()[0]) for p in result.solutions),

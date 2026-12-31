@@ -46,7 +46,7 @@ def _successful_roots(result):
     sols = result.paths.endpoints
     md = result.paths.metadata
     return [sols[i] for i in range(len(sols))
-            if int(md[i].endgame_success_code) == OK and sols[i] is not None and len(sols[i]) == 2]
+            if int(md[i].endgame.success_code) == OK and sols[i] is not None and len(sols[i]) == 2]
 
 
 def test_mhom_solves_adaptive_precision():

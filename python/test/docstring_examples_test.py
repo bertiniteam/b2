@@ -14,7 +14,8 @@ import bertini
 from bertini.nag_algorithm import ZeroDimSolver
 
 
-@pytest.mark.parametrize("documented", [bertini.to_symbolic, ZeroDimSolver, bertini.ZeroDimResult],
+@pytest.mark.parametrize("documented", [bertini.to_symbolic, ZeroDimSolver, bertini.ZeroDimResult,
+                                        bertini.postprocess_endgame],
                          ids=lambda f: f.__name__)
 def test_the_docstring_examples_run(documented):
     tests = doctest.DocTestFinder().find(documented)

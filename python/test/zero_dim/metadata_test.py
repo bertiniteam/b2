@@ -28,12 +28,12 @@ def _one_var_solver(build_function):
 
 
 def _tally(result):
-    succ = [m for m in result.paths.metadata if int(m.endgame_success_code) == OK]
+    succ = [m for m in result.paths.metadata if int(m.endgame.success_code) == OK]
     return {
         'success': len(succ),
-        'finite': sum(1 for m in succ if m.is_finite),
-        'real': sum(1 for m in succ if m.is_real),
-        'singular': sum(1 for m in succ if m.is_singular),
+        'finite': sum(1 for m in succ if m.solution.is_finite),
+        'real': sum(1 for m in succ if m.solution.is_real),
+        'singular': sum(1 for m in succ if m.solution.is_singular),
     }
 
 
@@ -41,8 +41,8 @@ def test_finite_real_nonsingular():
     solver = _one_var_solver(lambda x: x * x - 1)        # roots +/- 1
     result = solver.solve()
     assert _tally(result) == {'success': 2, 'finite': 2, 'real': 2, 'singular': 0}
-    assert all(m.multiplicity == 1 for m in result.paths.metadata
-               if int(m.endgame_success_code) == OK)
+    assert all(m.solution.multiplicity == 1 for m in result.paths.metadata
+               if int(m.endgame.success_code) == OK)
 
 
 @pytest.mark.parametrize("R", ['1', '1e4', '1e6', '1e7'])
@@ -66,20 +66,32 @@ def test_a_large_real_root_is_real(R):
 
 @pytest.mark.parametrize("mptype", ['double', 'adaptive'])
 def test_the_points_at_the_endgame_boundary_can_be_read(mptype):
-    """path_point was bound by reference, which nothing converts: reading it raised TypeError."""
+    """The point at the boundary was bound by reference, which nothing converts: reading it raised
+    TypeError.  It is where each path's track to the boundary ended, and that track's metadata is
+    the path's."""
     x = pb.Variable('x')
     sys = pb.System()
     sys.add_variable_group(pb.VariableGroup([x]))
     sys.add_function(x * x - 1)
     solver = ZeroDimSolver(sys, mptype=mptype)
     result = solver.solve()
-    boundary = [p.endgame_boundary for p in result.paths]
-    assert len(boundary) == 2
-    for i in range(len(boundary)):
-        assert boundary[i].success_code == pb.SuccessCode.Success
-        point = boundary[i].path_point
+    tracks = [p.tracks.pre_endgame for p in result.paths]
+    assert len(tracks) == 2
+    for path, track in zip(result.paths, tracks):
+        assert track.index == path.index
+        assert track.metadata.success_code == pb.SuccessCode.Success
+        assert track.metadata.success_code == path.metadata.pre_endgame.success_code
+        point = track.endpoint_in_internal_coordinates
         assert len(point) == 2                          # internal coordinates: x and the homogenizing one
         assert all(np.isfinite(complex(c)) for c in point)
+        assert np.array_equal(np.asarray(point), np.asarray(result._result.endgame_boundary_points()[path.index]))
+        assert isinstance(track.endpoint, pb.Point)
+        assert len(track.endpoint) == 1                 # the user's coordinates: x alone
+        in_doubles = np.array([complex(c) for c in point])
+        assert np.allclose([complex(c) for c in track.endpoint], result.target_system.dehomogenize_point(in_doubles))
+        # the endgame's track ends where the path does
+        assert path.tracks.endgame.metadata.success_code == path.metadata.endgame.success_code
+        assert np.array_equal(np.asarray(path.tracks.endgame.endpoint), np.asarray(path.endpoint))
 
 
 def test_an_abandoned_path_says_where_it_got_to():
@@ -94,21 +106,30 @@ def test_an_abandoned_path_says_where_it_got_to():
     metas = result.paths.metadata
     assert len(metas) == 2
     for m in metas:
-        assert m.pre_endgame_success_code == pb.SuccessCode.MaxNumStepsTaken
+        assert m.pre_endgame.success_code == pb.SuccessCode.MaxNumStepsTaken
         assert m.num_successful_steps + m.num_failed_steps == 3
-        assert len(m.latest_path_point) > 0                    # a point, in the solver's internal coordinates
-        assert 0.1 < abs(m.final_time_used) <= 1.0      # short of the boundary, off the start
+        assert m.pre_endgame.num_successful_steps + m.pre_endgame.num_failed_steps == 3
+        assert len(m.pre_endgame.latest_path_point) > 0        # a point, in the solver's internal coordinates
+        assert 0.1 < abs(m.pre_endgame.latest_time_used) <= 1.0  # short of the boundary, off the start
+        # the path's latest time and point are those of the track that gave it up
+        assert m.latest_time_used == m.pre_endgame.latest_time_used
+        assert np.array_equal(np.asarray(m.latest_path_point), np.asarray(m.pre_endgame.latest_path_point))
         assert m.max_precision_used == 16               # a double solve: its one precision, not 0
+        assert m.pre_endgame.max_precision_used == 16
 
 
 def test_a_successful_path_has_no_latest_path_point_but_a_step_tally():
     solver = _one_var_solver(lambda x: x * x - 1)
     result = solver.solve()
     for m in result.paths.metadata:
-        assert int(m.endgame_success_code) == OK
-        assert len(m.latest_path_point) == 0                  # its endpoint is the solution itself
+        assert int(m.endgame.success_code) == OK
+        assert len(m.pre_endgame.latest_path_point) == 0      # its endpoint is the solution itself
+        assert len(m.endgame.latest_path_point) == 0
         assert m.num_successful_steps > 0
-        assert abs(m.final_time_used) < 0.1             # the endgame's latest time, near the target
+        assert abs(m.endgame.latest_time_used) < 0.1    # the endgame's latest time, near the target
+        # once the track to the endgame boundary succeeded, the path's latest time and point are the endgame's
+        assert m.latest_time_used == m.endgame.latest_time_used
+        assert len(m.latest_path_point) == 0
 
 
 def test_finite_complex_not_real():
@@ -121,10 +142,10 @@ def test_finite_complex_not_real():
 def test_singular_double_root():
     solver = _one_var_solver(lambda x: x * x)            # double root at 0
     result = solver.solve()
-    succ = [m for m in result.paths.metadata if int(m.endgame_success_code) == OK]
+    succ = [m for m in result.paths.metadata if int(m.endgame.success_code) == OK]
     assert len(succ) >= 1
-    assert all(m.is_finite for m in succ)
-    assert all(m.is_singular for m in succ)             # multiple and/or ill-conditioned
+    assert all(m.solution.is_finite for m in succ)
+    assert all(m.solution.is_singular for m in succ)             # multiple and/or ill-conditioned
 
 
 def test_singular_values_are_the_spectrum_behind_condition_number():
@@ -136,24 +157,24 @@ def test_singular_values_are_the_spectrum_behind_condition_number():
     result = solver.solve()
     seen = 0
     for m in result.paths.metadata:
-        if int(m.endgame_success_code) != OK:
+        if int(m.endgame.success_code) != OK:
             continue
         seen += 1
-        sv = np.asarray(m.singular_values_internal_coords, dtype=float)
+        sv = np.asarray(m.endgame.singular_values_internal_coords, dtype=float)
         assert sv.shape == (1,)                          # one function
         assert sv[0] > 0
-        assert m.condition_number_internal_coords == pytest.approx(max(sv[0], 1) / min(sv[0], 1), rel=1e-9)
+        assert m.endgame.condition_number_internal_coords == pytest.approx(max(sv[0], 1) / min(sv[0], 1), rel=1e-9)
         # in your coordinates the Jacobian is 2x, one by one: its singular value is |2x| = 2, and
         # the ratio of one singular value to itself is 1 (it cannot see collapse; the values can)
-        assert np.asarray(m.singular_values_user_coords, dtype=float) == pytest.approx([2.0], rel=1e-9)
-        assert m.condition_number_user_coords == pytest.approx(1.0, rel=1e-9)
-        assert not m.crossing_unresolved
+        assert np.asarray(m.endgame.singular_values_user_coords, dtype=float) == pytest.approx([2.0], rel=1e-9)
+        assert m.endgame.condition_number_user_coords == pytest.approx(1.0, rel=1e-9)
+        assert not m.midpath.crossing_unresolved
     assert seen == 2
 
     double = _one_var_solver(lambda x: (x - 1) * (x - 1))   # a double root: the singular value collapses
     double_result = double.solve()
     collapsed = [m for m in double_result.paths.metadata
-                 if int(m.endgame_success_code) == OK and m.singular_values_internal_coords[0] < 1e-3]
+                 if int(m.endgame.success_code) == OK and m.endgame.singular_values_internal_coords[0] < 1e-3]
     assert collapsed
 
 
@@ -166,8 +187,8 @@ def test_endpoint_finite_threshold_is_applied():
     c = _tally(result)
     assert c['success'] == 2 and c['finite'] == 0        # reclassified infinite by the lowered cutoff
     # at infinity the user's coordinates, and so their condition number, do not exist (b2#653)
-    assert all(np.isnan(m.condition_number_user_coords) for m in result.paths.metadata)
-    assert all(len(m.singular_values_user_coords) == 0 for m in result.paths.metadata)
+    assert all(np.isnan(m.endgame.condition_number_user_coords) for m in result.paths.metadata)
+    assert all(len(m.endgame.singular_values_user_coords) == 0 for m in result.paths.metadata)
 
 
 def test_condition_number_threshold_is_applied():
@@ -226,9 +247,9 @@ def test_metadata_for_roundtrip_resolves_every_solution_to_its_representative():
     result = solver.solve()
     for r in result.solutions.real:                      # representatives
         m = result.metadata_for(r)                       # default tol
-        assert m.multiplicity_representative
+        assert m.solution.is_solution_representative
         m_tight = result.metadata_for(r, tol=1e-13)     # far tighter than same_point_tolerance
-        assert m_tight.multiplicity_representative
+        assert m_tight.solution.is_solution_representative
 
 
 def test_metadata_for_multiple_root_no_spurious_ambiguity():
@@ -241,8 +262,8 @@ def test_metadata_for_multiple_root_no_spurious_ambiguity():
     assert len(reps) >= 1
     r0 = reps[0]
     m = result.metadata_for(r0, tol=1e-13)               # tight tol, the notebook's mistake
-    assert m.multiplicity_representative
-    assert m.multiplicity == 2
+    assert m.solution.is_solution_representative
+    assert m.solution.multiplicity == 2
     assert len(result.metadata_for(r0, coincident=True)) == 2  # the whole cluster
 
 
@@ -253,7 +274,7 @@ def test_metadata_for_representatives_only_false_escape_hatch():
     result = solver.solve()
     r0 = result.solutions.real[0]
     m = result.metadata_for(r0, tol=1e-13, representatives_only=False)
-    assert m.multiplicity == 2
+    assert m.solution.multiplicity == 2
 
 
 @pytest.mark.parametrize('endgame', ['powerseries', 'cauchy'])
@@ -275,12 +296,12 @@ def test_every_path_carries_the_endgames_last_samples(endgame, mptype):
     serial_result, threaded_result = solve(1), solve(3)
     ends = [p.endpoint_in_internal_coordinates for p in serial_result.paths]
     for m, other, end in zip(serial_result.paths.metadata, threaded_result.paths.metadata, ends):
-        times = [abs(complex(t)) for t in m.endgame_sample_times]
-        assert len(times) == len(m.endgame_samples) >= 2
+        times = [abs(complex(t)) for t in m.endgame.sample_times]
+        assert len(times) == len(m.endgame.samples) >= 2
         assert times == sorted(times, reverse=True) and times[-1] > 0
-        away = [max(abs(complex(a) - complex(b)) for a, b in zip(p, end)) for p in m.endgame_samples]
+        away = [max(abs(complex(a) - complex(b)) for a, b in zip(p, end)) for p in m.endgame.samples]
         assert away[-1] < away[0]
         assert all((np.asarray(a) == np.asarray(b)).all()
-                   for a, b in zip(m.endgame_samples, other.endgame_samples))
-        assert m.endgame_sample_times == other.endgame_sample_times
-        assert type(m).from_json(m.to_json()).endgame_sample_times == m.endgame_sample_times
+                   for a, b in zip(m.endgame.samples, other.endgame.samples))
+        assert m.endgame.sample_times == other.endgame.sample_times
+        assert type(m).from_json(m.to_json()).endgame.sample_times == m.endgame.sample_times

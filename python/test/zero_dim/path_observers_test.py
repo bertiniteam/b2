@@ -91,7 +91,7 @@ def _seen(num_threads, monkeypatch, endgame):
     result = solver.solve(show_progress=False)
     return [(path.index, path.observers.steps.times, path.observers.endgame_events.heard,
              path.observers.samples.num_runs(), [repr(t) for t in path.observers.samples.path_times()],
-             path.metadata.pre_endgame_success_code == pb.SuccessCode.Success)
+             path.metadata.pre_endgame.success_code == pb.SuccessCode.Success)
             for path in result.paths]
 
 
@@ -414,7 +414,7 @@ def test_the_event_log_of_one_path_run_alone(endgame, monkeypatch):
     result = _log_of_path_17(1, monkeypatch, endgame)
     path = result.paths[17]
     log = path.observers.log
-    assert path.metadata.endgame_success_code == pb.SuccessCode.Success
+    assert path.metadata.endgame.success_code == pb.SuccessCode.Success
 
     # it heard the tracker and the endgame, in the order things happened, and every event by name
     assert {entry.source for entry in log.entries} == {'tracker', 'endgame'}
@@ -431,7 +431,7 @@ def test_the_event_log_of_one_path_run_alone(endgame, monkeypatch):
 
     assert log.count('Converged') == 1
     converged = log.where('Converged')[0][1]
-    assert converged.note.startswith('cycle number {}, approximate error'.format(path.metadata.cycle_number))
+    assert converged.note.startswith('cycle number {}, approximate error'.format(path.metadata.endgame.cycle_number))
     assert log.count('SuccessfulStep') == path.metadata.num_successful_steps
     assert log.count('FailedStep') == path.metadata.num_failed_steps
     if endgame == 'cauchy':

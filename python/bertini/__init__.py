@@ -115,6 +115,7 @@ tracking._newton_refine.__doc__ = _tr.__doc__
 tracking._newton_refine.__name__ = "newton_refine"
 del _tr
 from ._certify import certify, certify_same_root, distinct_certified_roots, Certificate, SameRootCertificate
+from ._postprocess import postprocess_endgame
 # dense linear algebra for the mp types (solve / LU), backed by eigenpy's decompositions
 from . import linalg
 from .random import random_matrix

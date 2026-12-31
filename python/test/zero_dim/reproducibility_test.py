@@ -39,13 +39,22 @@ def _cyclic(n):
     return sys
 
 
-# every metadata field a path's computation determines; path_time_seconds is a wall-clock time
-_FIELDS = ('endgame_success_code', 'pre_endgame_success_code', 'num_successful_steps',
+# every metadata field a path's computation determines, by where it is in the metadata; the
+# times in seconds are wall-clock times
+_FIELDS = ('endgame.success_code', 'pre_endgame.success_code', 'num_successful_steps',
            'num_failed_steps', 'max_precision_used', 'precision_changed',
-           'time_of_first_prec_increase', 'final_time_used', 'condition_number_internal_coords',
-           'accuracy_estimate_internal_coords', 'accuracy_estimate_user_coords', 'cycle_number',
-           'function_residual', 'newton_residual', 'multiplicity', 'is_finite', 'is_real',
-           'is_singular')
+           'time_of_first_prec_increase', 'pre_endgame.latest_time_used', 'endgame.latest_time_used',
+           'endgame.condition_number_internal_coords',
+           'endgame.accuracy_estimate_internal_coords', 'endgame.accuracy_estimate_user_coords',
+           'endgame.cycle_number', 'endgame.function_residual', 'endgame.newton_residual',
+           'solution.multiplicity', 'solution.is_finite', 'solution.is_real', 'solution.is_singular')
+
+
+def _field(metadata, where):
+    """The value of the field at a dotted place in a path's metadata."""
+    for name in where.split('.'):
+        metadata = getattr(metadata, name)
+    return metadata
 
 
 def _path_by_path(endgame, num_threads):
@@ -58,7 +67,7 @@ def _path_by_path(endgame, num_threads):
     out = []
     for point, md in zip(result.paths.endpoints, result.paths.metadata):
         out.append(([] if point is None else [repr(c) for c in point],
-                    {f: repr(getattr(md, f)) for f in _FIELDS}))
+                    {f: repr(_field(md, f)) for f in _FIELDS}))
     return out
 
 

@@ -101,6 +101,11 @@ The single result type for the speculative-full-path model.  A worker carries a 
 the pre-endgame tracking and the endgame, so this bundles the boundary data (needed for the manager's
 midpath/crossing check) together with the final solution and all endgame metadata.  The work item
 that produces it is a StartPointTask (path index + rank 0's start point).
+
+Its fields are those of a path record (records/solver_recording.hpp): where a path has a number for
+each stage and the record keeps one for the whole path, the field holds the whole path's.  The
+stages' own numbers, which the manager needs for its metadata to equal the worker's, follow them;
+a record does not keep them.
 */
 template<typename ComplexT>
 struct FullPathResult
@@ -125,7 +130,7 @@ struct FullPathResult
     Vec<double>   singular_values_user_coords;  ///< Singular values of the Jacobian in the user's coordinates at the final solution, largest first; empty when not computed.
     Vec<double>   singular_values_internal_coords;  ///< Singular values of the target functions' Jacobian at the final solution's unit representative, largest first (the spectrum behind condition_number_internal_coords).
     double        newton_residual                = 0;  ///< Final Newton residual.
-    ComplexT      final_time_used;  ///< The time value the endgame finished at.
+    ComplexT      latest_time_used;  ///< The latest time the path reached: the endgame's once the track to the boundary succeeded, that track's otherwise.
     double        accuracy_estimate_internal_coords = 0;  ///< Estimated accuracy in the solver's internal coordinates (homogenized, on the patch).
     double        accuracy_estimate_user_coords  = 0;  ///< Estimated accuracy in the user's coordinates.
     std::optional<unsigned> cycle_number;  ///< The cycle number the endgame estimated at the endpoint; empty when the endgame did not succeed.
@@ -155,6 +160,24 @@ struct FullPathResult
 
     std::string   error_message;  ///< The message of the numerical error that ended this path; empty unless a success code is NumericalError.
 
+    // The stages' own numbers, beside the whole path's above, which a record keeps in their place.
+    unsigned      pre_endgame_num_successful_steps    = 0;  ///< Successful predictor-corrector steps of the track to the endgame boundary.
+    unsigned      pre_endgame_num_failed_steps        = 0;  ///< Failed predictor-corrector steps of the track to the endgame boundary.
+    bool          pre_endgame_precision_changed       = false;  ///< Whether precision increased during the track to the endgame boundary.
+    ComplexT      pre_endgame_time_of_first_prec_increase;  ///< The time of the first precision increase of the track to the endgame boundary.
+    unsigned      pre_endgame_max_precision_used      = 0;  ///< The highest precision used by the track to the endgame boundary.
+    ComplexT      pre_endgame_latest_time_used;  ///< The latest time the track to the endgame boundary reached.
+    Vec<ComplexT> pre_endgame_latest_path_point;  ///< Where the track to the endgame boundary stopped, when it did not succeed; empty otherwise.
+    double        pre_endgame_time_seconds            = 0;  ///< Wall-clock seconds of the track to the endgame boundary.
+    unsigned      endgame_num_successful_steps        = 0;  ///< Successful predictor-corrector steps over every tracker call the endgame made.
+    unsigned      endgame_num_failed_steps            = 0;  ///< Failed predictor-corrector steps over every tracker call the endgame made.
+    bool          endgame_precision_changed           = false;  ///< Whether precision increased during the endgame.
+    ComplexT      endgame_time_of_first_prec_increase;  ///< The time of the first precision increase of the endgame.
+    unsigned      endgame_max_precision_used          = 0;  ///< The highest precision used during the endgame.
+    ComplexT      endgame_latest_time_used;  ///< The latest time the endgame reached.
+    Vec<ComplexT> endgame_latest_path_point;  ///< Where the endgame stopped, when it did not succeed; empty otherwise.
+    double        endgame_time_seconds                = 0;  ///< Wall-clock seconds of the endgame.
+
     /// \cond PATH_RESULT_SERIALIZATION
     template<class Archive>
     void serialize(Archive& ar, unsigned const)
@@ -179,7 +202,7 @@ struct FullPathResult
         ar & singular_values_internal_coords;
         ar & singular_values_user_coords;
         ar & newton_residual;
-        ar & final_time_used;
+        ar & latest_time_used;
         ar & accuracy_estimate_internal_coords;
         ar & accuracy_estimate_user_coords;
         {
@@ -206,6 +229,22 @@ struct FullPathResult
         ar & wall_clock_limit_seconds;
         ar & crossing_unresolved;
         ar & error_message;
+        ar & pre_endgame_num_successful_steps;
+        ar & pre_endgame_num_failed_steps;
+        ar & pre_endgame_precision_changed;
+        ar & pre_endgame_time_of_first_prec_increase;
+        ar & pre_endgame_max_precision_used;
+        ar & pre_endgame_latest_time_used;
+        ar & pre_endgame_latest_path_point;
+        ar & pre_endgame_time_seconds;
+        ar & endgame_num_successful_steps;
+        ar & endgame_num_failed_steps;
+        ar & endgame_precision_changed;
+        ar & endgame_time_of_first_prec_increase;
+        ar & endgame_max_precision_used;
+        ar & endgame_latest_time_used;
+        ar & endgame_latest_path_point;
+        ar & endgame_time_seconds;
     }
     /// \endcond
 };

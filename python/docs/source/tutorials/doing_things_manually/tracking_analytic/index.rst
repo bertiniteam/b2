@@ -223,7 +223,7 @@ theory is usually stated for polynomials.  But check this out:
     solver = bertini.HomotopySolver(H, target=target, mptype='multiple')
     result = solver.solve(start_pts)
 
-    print([m.cycle_number for m in result.paths.metadata])
+    print([m.endgame.cycle_number for m in result.paths.metadata])
     print([round(complex(s[0]).real, 6) for s in result.paths.endpoints])
 
 .. testoutput::

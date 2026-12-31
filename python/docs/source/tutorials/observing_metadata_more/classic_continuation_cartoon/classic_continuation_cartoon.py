@@ -51,9 +51,9 @@ def target_system():
 
 
 def classify(meta):
-    if not meta.is_finite:
+    if not meta.solution.is_finite:
         return "infinite"
-    return "singular" if meta.is_singular else "nonsingular"
+    return "singular" if meta.solution.is_singular else "nonsingular"
 
 
 def height(df):

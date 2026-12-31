@@ -57,7 +57,7 @@ def _recovered_eigenvalues(result):
     return sorted(
         complex(sols[i][len(sols[i]) - 1]).real
         for i in range(len(sols))
-        if int(md[i].endgame_success_code) == OK and sols[i] is not None
+        if int(md[i].endgame.success_code) == OK and sols[i] is not None
     )
 
 

@@ -252,6 +252,115 @@ class Attempt:
         return '<attempt {} at path {}>'.format(self.attempt, self.index)
 
 
+class Track:
+    """The track of one path from its start to the endgame boundary: ``path.tracks.pre_endgame``.
+
+    A zero-dimensional solve tracks each path in two parts.  This is the first: one run of the
+    tracker, which stops at the endgame boundary and hands the path to the endgame there.
+
+    Attributes
+    ----------
+    index : int
+        The index of the path this is the track of.
+    """
+
+    def __init__(self, result, path_index):
+        """The track to the endgame boundary of the path with index ``path_index`` of the bound ``result``."""
+        self._result = result
+        self.index = path_index
+
+    @property
+    def endpoint(self):
+        """Where the track ended, in the user's coordinates: the path's point at the endgame boundary,
+        dehomogenized through ``result.target_system`` as the path's endpoint is, a
+        :class:`~bertini.records.Point`.  ``None`` if the track did not reach the boundary."""
+        coordinates = self._result._endgame_boundary_point(self.index, True)
+        if len(coordinates) == 0:
+            return None
+        from bertini.records import Point
+        # no provenance: the records refer to a path's endpoint, and this point is not one
+        return Point._from_result(coordinates, self._result)
+
+    @property
+    def endpoint_in_internal_coordinates(self):
+        """The path's point at the endgame boundary in the solver's homogenized coordinates, on the
+        patch of ``result.target_system``: where the endgame began.  ``None`` if the track did not
+        reach the boundary."""
+        coordinates = self._result._endgame_boundary_point(self.index, False)
+        return None if len(coordinates) == 0 else coordinates
+
+    @property
+    def metadata(self):
+        """What the run of the tracker did: how it ended, its steps, its precision and its time, a
+        ``TrackMetaData``.  The same object as ``path.metadata.pre_endgame``."""
+        return self._result.path_metadata()[self.index].pre_endgame
+
+    def __repr__(self):
+        return '<track of path {} to the endgame boundary>'.format(self.index)
+
+
+class EndgameTrack:
+    """The endgame of one path, from the endgame boundary to the target: ``path.tracks.endgame``.
+
+    It is one track however the endgame went: a Cauchy endgame's circles and its whole approach to
+    the target are all in it, and its step counts are totals over them.
+
+    Attributes
+    ----------
+    index : int
+        The index of the path this is the endgame of.
+    """
+
+    def __init__(self, result, path_index):
+        """The endgame of the path with index ``path_index`` of the bound ``result``."""
+        self._result = result
+        self.index = path_index
+
+    @property
+    def endpoint(self):
+        """Where the endgame ended, in the user's coordinates: the path's endpoint, the same point as
+        ``path.endpoint``, a :class:`~bertini.records.Point`.  ``None`` if the path reached no endpoint
+        there, as at infinity."""
+        return Path(self._result, self.index).endpoint
+
+    @property
+    def endpoint_in_internal_coordinates(self):
+        """Where the endgame ended, in the solver's homogenized coordinates, on the patch of
+        ``result.target_system``: the same point as ``path.endpoint_in_internal_coordinates``.
+        ``None`` if the path reached no endpoint."""
+        return Path(self._result, self.index).endpoint_in_internal_coordinates
+
+    @property
+    def metadata(self):
+        """What the endgame computed and what was measured at its endpoint: how it ended, the condition
+        numbers, the cycle number, the accuracy, the samples and the rest, an ``EndgameMetaData``.
+        The same object as ``path.metadata.endgame``."""
+        return self._result.path_metadata()[self.index].endgame
+
+    def __repr__(self):
+        return '<endgame of path {}>'.format(self.index)
+
+
+class PathTracks:
+    """The two tracks of one path of a zero-dimensional solve: ``path.tracks``.
+
+    Attributes
+    ----------
+    pre_endgame : Track
+        The track from the path's start to the endgame boundary.
+    endgame : EndgameTrack
+        The endgame, from the endgame boundary to the target.
+    """
+
+    def __init__(self, result, path_index):
+        """The tracks of the path with index ``path_index`` of the bound ``result``."""
+        self.pre_endgame = Track(result, path_index)
+        self.endgame = EndgameTrack(result, path_index)
+
+    def __repr__(self):
+        return '<tracks of path {}: pre_endgame, endgame>'.format(self.pre_endgame.index)
+
+
 class Path:
     """One path of a solve: ``result.paths[i]``, the path that began at start point ``i``.
 
@@ -339,14 +448,19 @@ class Path:
 
     @property
     def metadata(self):
-        """What is known of the path at its end: how its endgame ended, its condition number, precision,
-        cycle number and the rest (``bertini.nag_algorithm.PATH_METADATA_FIELDS``)."""
+        """What is known of the path, stage by stage: ``metadata.pre_endgame`` (the track to the endgame
+        boundary), ``metadata.midpath`` (what the check for crossed paths found), ``metadata.endgame``
+        (its condition number, cycle number, precision and the rest) and ``metadata.solution``
+        (finite, real, multiplicity, singular)."""
         return self._result.path_metadata()[self.index]
 
     @property
-    def endgame_boundary(self):
-        """What was known of the path at the endgame boundary, where tracking handed it to the endgame."""
-        return self._result.endgame_boundary_solutions()[self.index]
+    def tracks(self):
+        """The path's two tracks, a :class:`~bertini.nag_algorithm.PathTracks`: ``tracks.pre_endgame``,
+        from the start to the endgame boundary, and ``tracks.endgame``, from there to the target.  Each
+        has its endpoint, in the user's coordinates and in the solver's internal ones, as the path
+        has, and its metadata."""
+        return PathTracks(self._result, self.index)
 
     @property
     def was_tracked(self):
@@ -472,7 +586,7 @@ class Paths:
 
     @property
     def metadata(self):
-        """Every path's metadata, in the order of the collection: a list of ``PathMetaData``."""
+        """Every path's metadata, in the order of the collection: a list of ``ZeroDimMetaData``."""
         all_metadata = self._result.path_metadata()
         return [all_metadata[i] for i in self._indices]
 

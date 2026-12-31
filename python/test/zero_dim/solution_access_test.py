@@ -172,7 +172,7 @@ def test_to_dataframe_merges_multiplicities_by_default(multiplicity_result):
     df = multiplicity_result.to_dataframe()
     assert len(df) == 1                          # one representative for the (0,0) cluster
     assert int(df['multiplicity'].iloc[0]) == 4  # but it still records the multiplicity
-    assert bool(df['multiplicity_representative'].all())
+    assert bool(df['is_solution_representative'].all())
 
 
 def test_to_dataframe_can_keep_every_copy(multiplicity_result):
@@ -180,7 +180,7 @@ def test_to_dataframe_can_keep_every_copy(multiplicity_result):
     pytest.importorskip("pandas")
     df = multiplicity_result.to_dataframe(merge_multiplicities=False)
     assert len(df) == 4                                       # every coincident endpoint
-    assert int(df['multiplicity_representative'].sum()) == 1  # still exactly one representative
+    assert int(df['is_solution_representative'].sum()) == 1  # still exactly one representative
 
 
 def test_merge_is_a_noop_for_simple_roots(four_root_result):

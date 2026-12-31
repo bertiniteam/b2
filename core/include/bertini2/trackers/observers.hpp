@@ -240,8 +240,10 @@ namespace bertini {
         TrackPath that tracks it: the track to the endgame boundary and every endgame sub-track.
 
         Unlike the per-track recorders, it never starts afresh on its own: its owner calls Reset
-        when a path begins, and reads it when the path ends.  The zero-dim solver uses it for each
-        path's precision_changed, time_of_first_prec_increase and max_precision_used.
+        when a path begins, BeginNextStage when the path moves from one stage to the next, and reads
+        it at the end of each stage.  The zero-dim solver uses it for the precision_changed,
+        time_of_first_prec_increase and max_precision_used of each stage of a path: the track to
+        the endgame boundary, and the endgame.
         */
         // A per-track recorder starts afresh at every endgame sub-track, so a precision raised in
         // an earlier sub-track and lowered before the last would go unreported (#378).
@@ -286,6 +288,22 @@ namespace bertini {
                 last_precision_ = 0;
             }
 
+            /**
+            \brief Start the record of the path's next stage: forget what was seen, but keep the
+            precision the path was last at.
+
+            So a stage whose first track starts higher than the last stage ended counts that as an
+            increase of its own, exactly as Reset followed by one record for the whole path would
+            have: the increases seen, stage by stage, are the increases of the whole path.
+            */
+            void BeginNextStage()
+            {
+                precision_increased_ = false;
+                time_of_first_increase_ = typename TrackerTraits<TrackerT>::BaseComplexT{};
+                min_precision_ = std::numeric_limits<unsigned>::max();
+                max_precision_ = 0;
+            }
+
             /// \brief A track of the path starts: include the precision it starts at, which is an
             /// increase if it is higher than the precision the path was last at.
             ObserveResult OnEvent(TrackingStarted<EmitterT> const& e)
@@ -302,24 +320,24 @@ namespace bertini {
                 return ObserveResult::KeepObserving;
             }
 
-            /// \brief Whether precision increased anywhere on the path.
+            /// \brief Whether precision increased in the stage being recorded (the whole path, if it has one stage).
             bool DidPrecisionIncrease() const { return precision_increased_; }
 
-            /// \brief The time of the path's first precision increase.
+            /// \brief The time of the stage's first precision increase.
             typename TrackerTraits<TrackerT>::BaseComplexT TimeOfIncrease() const { return time_of_first_increase_; }
 
-            /// \brief The lowest precision the path used; the maximum unsigned value if it saw none.
+            /// \brief The lowest precision the stage used; the maximum unsigned value if it saw none.
             unsigned MinPrecision() const { return min_precision_; }
 
-            /// \brief The highest precision the path used; 0 if it saw none.
+            /// \brief The highest precision the stage used; 0 if it saw none.
             unsigned MaxPrecision() const { return max_precision_; }
 
             virtual ~PathPrecisionRecorder() = default;
 
         private:
 
-            bool precision_increased_ = false;  ///< Whether precision increased anywhere on the path.
-            typename TrackerTraits<TrackerT>::BaseComplexT time_of_first_increase_{};  ///< The time of the path's first increase.
+            bool precision_increased_ = false;  ///< Whether precision increased in the stage being recorded.
+            typename TrackerTraits<TrackerT>::BaseComplexT time_of_first_increase_{};  ///< The time of the stage's first increase.
             unsigned min_precision_ = std::numeric_limits<unsigned>::max();  ///< The lowest precision seen.
             unsigned max_precision_ = 0;  ///< The highest precision seen.
             unsigned last_precision_ = 0;  ///< The precision seen most recently; 0 if none yet.

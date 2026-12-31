@@ -1,21 +1,25 @@
-"""What a path's metadata says, and its list of fields.
+"""What a path's metadata says, and the columns a table of solutions has.
 
-- The public ``PATH_METADATA_FIELDS`` names every field the metadata has, so a program that captures
-  all of a path's metadata, and ``to_dataframe``, miss none of them (b2#497).
+- A path's metadata is one object for each stage of the solve; the two stages that are about the
+  path as a whole, ``midpath`` and ``solution``, are columns of ``to_dataframe`` field for field, so
+  a program that reads the table misses none of them (b2#497).
+- ``to_dataframe`` has the columns ``DATAFRAME_COLUMNS`` names, in that order, and each holds what its
+  name says.
 - A path has a cycle number exactly when its endgame succeeded; otherwise it is None, not 0
   (b2#536).
 - ``solution_index`` and ``cycle_num`` are retired, and reading either says what to read instead
   (b2#543, b2#536).
 """
 
+import numpy as np
 import pytest
 
 import bertini as pb
 from bertini import ZeroDimSolver
-from bertini.nag_algorithm import PATH_METADATA_FIELDS
+from bertini.nag_algorithm import DATAFRAME_COLUMNS
 
-METADATA_CLASSES = (pb.nag_algorithm.PathMetaDataDoublePrec,
-                    pb.nag_algorithm.PathMetaDataMultiPrec)
+METADATA_CLASSES = (pb.nag_algorithm.ZeroDimMetaDataDoublePrec,
+                    pb.nag_algorithm.ZeroDimMetaDataMultiPrec)
 
 
 def _readable_fields(cls):
@@ -34,14 +38,24 @@ def _readable_fields(cls):
 
 
 @pytest.mark.parametrize('cls', METADATA_CLASSES)
-def test_the_field_list_names_every_field_the_metadata_has(cls):
-    assert sorted(PATH_METADATA_FIELDS) == sorted(_readable_fields(cls))
-    assert len(set(PATH_METADATA_FIELDS)) == len(PATH_METADATA_FIELDS)
+def test_the_metadata_holds_one_object_for_each_stage(cls):
+    m = cls()
+    assert type(m.pre_endgame).__name__.startswith('TrackMetaData')
+    assert type(m.midpath).__name__ == 'MidPathMetaData'
+    assert type(m.endgame).__name__.startswith('EndgameMetaData')
+    assert type(m.solution).__name__ == 'SolutionMetaData'
 
 
-def test_the_field_list_is_public():
-    assert 'PATH_METADATA_FIELDS' in pb.nag_algorithm.__all__
-    assert 'singular_values_internal_coords' in PATH_METADATA_FIELDS
+@pytest.mark.parametrize('stage', [pb.nag_algorithm.MidPathMetaData, pb.nag_algorithm.SolutionMetaData])
+def test_every_field_of_the_whole_path_stages_is_a_column(stage):
+    assert set(_readable_fields(stage)) <= set(DATAFRAME_COLUMNS)
+
+
+def test_the_column_list_is_public():
+    assert 'DATAFRAME_COLUMNS' in pb.nag_algorithm.__all__
+    assert len(set(DATAFRAME_COLUMNS)) == len(DATAFRAME_COLUMNS)
+    assert DATAFRAME_COLUMNS[0] == 'solution' and DATAFRAME_COLUMNS[-1] == 'system'
+    assert 'singular_values_internal_coords' in DATAFRAME_COLUMNS
 
 
 @pytest.mark.parametrize('cls', METADATA_CLASSES)
@@ -68,11 +82,11 @@ def test_a_path_has_a_cycle_number_exactly_when_its_endgame_succeeded(endgame):
     result = _solve_with_paths_to_infinity(endgame)
     with_one = without = 0
     for m in result.paths.metadata:
-        if m.endgame_success_code == pb.SuccessCode.Success:
-            assert isinstance(m.cycle_number, int) and m.cycle_number >= 1, m.path_index
+        if m.endgame.success_code == pb.SuccessCode.Success:
+            assert isinstance(m.endgame.cycle_number, int) and m.endgame.cycle_number >= 1, m.path_index
             with_one += 1
         else:
-            assert m.cycle_number is None, m.path_index
+            assert m.endgame.cycle_number is None, m.path_index
             without += 1
     assert with_one > 0 and without > 0
 
@@ -80,13 +94,13 @@ def test_a_path_has_a_cycle_number_exactly_when_its_endgame_succeeded(endgame):
 def test_no_cycle_number_survives_json_and_pickling():
     import pickle
     result = _solve_with_paths_to_infinity('cauchy')
-    m = next(m for m in result.paths.metadata if m.cycle_number is None)
-    assert type(m).from_json(m.to_json()).cycle_number is None
-    assert pickle.loads(pickle.dumps(m)).cycle_number is None
+    m = next(m for m in result.paths.metadata if m.endgame.cycle_number is None)
+    assert type(m).from_json(m.to_json()).endgame.cycle_number is None
+    assert pickle.loads(pickle.dumps(m)).endgame.cycle_number is None
 
 
 def test_the_cycle_number_can_be_set_and_cleared():
-    m = pb.nag_algorithm.PathMetaDataDoublePrec()
+    m = pb.nag_algorithm.EndgameMetaDataDoublePrec()
     assert m.cycle_number is None
     m.cycle_number = 3
     assert m.cycle_number == 3
@@ -100,7 +114,7 @@ def test_the_metadata_is_named_for_paths():
     assert not hasattr(result, 'solution_metadata')
     metadata = result.paths.metadata
     assert len(metadata) == len(result.paths) == len(result.paths.endpoints)
-    assert type(metadata[0]).__name__ == 'PathMetaDataDoublePrec'
+    assert type(metadata[0]).__name__ == 'ZeroDimMetaDataDoublePrec'
 
 
 def test_a_paths_index_is_its_endpoints_position_among_the_endpoints():
@@ -111,6 +125,15 @@ def test_a_paths_index_is_its_endpoints_position_among_the_endpoints():
         assert result.paths[k].index == k
 
 
+def test_the_totals_of_a_path_are_those_of_its_two_tracks():
+    result = _solve_with_paths_to_infinity('cauchy')
+    for m in result.paths.metadata:
+        assert m.num_successful_steps == m.pre_endgame.num_successful_steps + m.endgame.num_successful_steps
+        assert m.num_failed_steps == m.pre_endgame.num_failed_steps + m.endgame.num_failed_steps
+        assert m.max_precision_used == max(m.pre_endgame.max_precision_used, m.endgame.max_precision_used)
+        assert m.precision_changed == (m.pre_endgame.precision_changed or m.endgame.precision_changed)
+
+
 def test_a_path_record_from_before_5_0_reads_its_cycle_number_the_same_way():
     from bertini.records import _recorded_cycle_number
     assert _recorded_cycle_number({'cycle_number': 3}) == 3
@@ -119,15 +142,83 @@ def test_a_path_record_from_before_5_0_reads_its_cycle_number_the_same_way():
     assert _recorded_cycle_number({'cycle_num': 0}) is None    # its 0 meant none
 
 
-def test_the_dataframe_has_a_column_for_every_field():
+def test_the_dataframe_has_the_columns_the_list_names():
     pd = pytest.importorskip('pandas')
     result = _solve_with_paths_to_infinity('cauchy')
     frame = result.to_dataframe(omit_infinite=False, merge_multiplicities=False)
     assert isinstance(frame, pd.DataFrame)
-    for name in PATH_METADATA_FIELDS:
-        assert name in frame.columns, name
+    assert tuple(frame.columns) == DATAFRAME_COLUMNS
     assert str(frame.cycle_number.dtype) == 'Int64'    # whole numbers, with none as <NA>
     succeeded = frame.endgame_success_code == pb.SuccessCode.Success
     assert (~succeeded).any() and succeeded.any()
     assert frame.cycle_number[~succeeded].isna().all()
     assert (frame.cycle_number[succeeded] >= 1).all()
+
+
+def _same(a, b):
+    """Whether two cells hold the same value: equal, both NaN, or equal arrays or lists of arrays."""
+    if isinstance(a, (list, tuple)):
+        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b))
+    if isinstance(a, np.ndarray) or isinstance(b, np.ndarray):
+        return np.array_equal(np.asarray(a), np.asarray(b))
+    if a is None or b is None:
+        return a is None and b is None
+    if a == b:
+        return True
+    try:
+        return bool(np.isnan(a) and np.isnan(b))
+    except TypeError:
+        return False
+
+
+def test_each_column_holds_what_its_name_says():
+    """Read each column against the place in the metadata it names, written out here and not
+    taken from the table the library uses, so that a column read from the wrong place is caught.
+    A fact the metadata keeps for each stage is the whole path's in the table."""
+    pd = pytest.importorskip('pandas')
+    result = _solve_with_paths_to_infinity('cauchy')
+    frame = result.to_dataframe(omit_infinite=False, merge_multiplicities=False)
+    assert len(frame) == len(result.paths)
+    for (_, row), m in zip(frame.iterrows(), result.paths.metadata):
+        ended_it = m.endgame if m.pre_endgame.success_code == pb.SuccessCode.Success else m.pre_endgame
+        expected = {
+            'path_index': m.path_index,
+            'is_finite': m.solution.is_finite,
+            'is_real': m.solution.is_real,
+            'is_singular': m.solution.is_singular,
+            'is_nonsolution': m.solution.is_nonsolution,
+            'crossing_detected': m.midpath.crossing_detected,
+            'crossing_unresolved': m.midpath.crossing_unresolved,
+            'num_times_tracked_again': m.midpath.num_times_tracked_again,
+            'multiplicity': m.solution.multiplicity,
+            'is_solution_representative': m.solution.is_solution_representative,
+            'condition_number_internal_coords': m.endgame.condition_number_internal_coords,
+            'singular_values_internal_coords': m.endgame.singular_values_internal_coords,
+            'condition_number_user_coords': m.endgame.condition_number_user_coords,
+            'singular_values_user_coords': m.endgame.singular_values_user_coords,
+            'function_residual': m.endgame.function_residual,
+            'newton_residual': m.endgame.newton_residual,
+            'accuracy_estimate_internal_coords': m.endgame.accuracy_estimate_internal_coords,
+            'accuracy_estimate_user_coords': m.endgame.accuracy_estimate_user_coords,
+            'precision_digits': m.endgame.precision_digits,
+            'accuracy_digits': m.endgame.accuracy_digits,
+            'endgame_success_code': m.endgame.success_code,
+            'pre_endgame_success_code': m.pre_endgame.success_code,
+            'latest_time_used': ended_it.latest_time_used,
+            'precision_changed': m.pre_endgame.precision_changed or m.endgame.precision_changed,
+            'max_precision_used': max(m.pre_endgame.max_precision_used, m.endgame.max_precision_used),
+            'path_time_seconds': m.time_seconds,
+            'num_successful_steps': m.pre_endgame.num_successful_steps + m.endgame.num_successful_steps,
+            'num_failed_steps': m.pre_endgame.num_failed_steps + m.endgame.num_failed_steps,
+            'latest_path_point': ended_it.latest_path_point,
+            'wall_clock_limit_seconds': m.pre_endgame.wall_clock_limit_seconds,
+            'endgame_samples': m.endgame.samples,
+            'endgame_sample_times': m.endgame.sample_times,
+            'error_message': m.error_message,
+        }
+        for column, value in expected.items():
+            assert _same(row[column], value), (m.path_index, column)
+        cycle = row['cycle_number']     # a nullable integer column holds pandas' NA for none
+        assert (cycle is pd.NA and m.endgame.cycle_number is None) or cycle == m.endgame.cycle_number
+        assert row['time_of_first_prec_increase'] == m.time_of_first_prec_increase
+        assert row['system'] is not None

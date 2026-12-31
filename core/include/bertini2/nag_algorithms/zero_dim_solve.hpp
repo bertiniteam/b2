@@ -36,6 +36,7 @@
 #include "bertini2/tracking.hpp"
 #include "bertini2/endgames.hpp"
 #include "bertini2/nag_algorithms/midpath_check.hpp"
+#include "bertini2/nag_algorithms/zero_dim_metadata.hpp"
 #include "bertini2/io/generators.hpp"
 
 #include "bertini2/detail/configured.hpp"
@@ -211,271 +212,6 @@ struct AlgorithmMetaData
 };
 
 
-/// \brief Per-path metadata gathered during and after a path track.
-template<typename ComplexT>
-struct PathMetaData
-{
-    using SolnIndT = typename SolnCont<ComplexT>::size_type;  ///< Index type for solutions/paths.
-
-    /// The path's index: the position of its start point, and of its endpoint among all the
-    /// solutions.  There is no separate solution number: every result is stored at its path's
-    /// index however the results arrive, so the two numbers could not differ (b2#543).
-    SolnIndT path_index;
-
-    ///// things computed across all of the solve
-    bool precision_changed = false;          ///< Whether the working precision changed during the path.
-    ComplexT time_of_first_prec_increase;    ///< Time value of the first increase in precision.
-    decltype(DefaultPrecision()) max_precision_used = 0;  ///< Highest precision (digits) used anywhere on the path, for every kind of tracker; a fixed-precision tracker reports its one precision.
-    double path_time_seconds = 0.0;          ///< Wall-clock time for the whole path (pre-endgame + endgame), seconds.  Not an identity field (excluded from operator==).
-    unsigned num_successful_steps = 0;       ///< Predictor-corrector steps that succeeded on this path, pre-endgame and endgame together.
-    unsigned num_failed_steps = 0;           ///< Predictor-corrector steps that failed and were retried smaller on this path, pre-endgame and endgame together.
-    double wall_clock_limit_seconds = 0;     ///< The per-path wall-clock budget in force when this path ran (ZeroDimConfig::max_path_wall_clock_duration), seconds; 0 = none.  Recorded with the path so a later run can tell whether it is asking more patience of an abandoned path than the run that abandoned it.
-    /// Where the tracker was when it gave up: the last point reached, in the tracker's internal
-    /// coordinates, on a path that did NOT succeed -- whether it failed, was stopped, or ran out
-    /// of budget, in either stage.  Read with final_time_used, which holds the matching time.
-    /// Empty for a successful path (its endpoint is the solution itself) and for a path never
-    /// started.  On a Cauchy endgame the point may lie on a sample circle rather than on the
-    /// real segment to the target.
-    Vec<ComplexT> latest_path_point;
-
-    /// The endgame's last samples of the path on its way to the target, and the times they were
-    /// taken at, oldest first, for every path that reached the endgame, converged or not.  Each
-    /// is at the precision it was computed in, in the solver's internal coordinates.  They are the
-    /// approach itself -- the Cauchy endgame's are the points where its circles start, not the
-    /// circles -- and cannot be recomputed from the endpoint.
-    SampCont<ComplexT> endgame_samples;
-    TimeCont<ComplexT> endgame_sample_times;   ///< The time of each of endgame_samples.
-
-    ///// things computed in pre-endgame only
-    SuccessCode pre_endgame_success_code = SuccessCode::NeverStarted;     ///< Success code of the pre-endgame track.
-
-
-    ///// things computed in endgame only
-    /// Spectral-norm condition number of the target system's Jacobian at the endpoint, in the
-    /// solver's internal coordinates (the quantity `condition_number_threshold` is specified
-    /// against).  For a patched system it is measured on the conjugate patch at the endpoint, so no
-    /// patch enters it: max(s_1, 1) / min(s_n, 1), s = `singular_values_internal_coords` (b2#645, ADR-0110).
-    NumErrorT condition_number_internal_coords;
-    /// Spectral-norm condition number of the user's functions' Jacobian with respect to the user's
-    /// own variables, at the user's point (System::JacobianInUserCoordinates): the first of
-    /// `singular_values_user_coords` over the last (b2#653).  It says how distorted that Jacobian is
-    /// -- how many digits a linear solve with it loses -- not how near the root is to singular: a
-    /// Jacobian that shrinks evenly reads well conditioned, and one equation in one variable always
-    /// reads 1.  `is_singular` does not use it.  NaN for an endpoint at infinity, where the user's
-    /// coordinates do not exist, and for one whose endgame did not succeed.
-    NumErrorT condition_number_user_coords = std::numeric_limits<NumErrorT>::quiet_NaN();
-    /// The singular values of System::JacobianInUserCoordinates at the endpoint, largest first, at
-    /// the endpoint's own precision (b2#653): the raw material for any measure in the user's
-    /// coordinates -- the last alone bounds the error of the point you receive per unit of residual,
-    /// in your units.  Empty for an endpoint at infinity and for one whose endgame did not succeed.
-    Vec<NumErrorT> singular_values_user_coords;
-    /// The singular values of the target system's functions' Jacobian (homogenized, without the
-    /// patch's rows) at the endpoint's unit representative, largest first, at the endpoint's own
-    /// precision: one per function, and independent of the patch (b2#645).  An unpatched system's are
-    /// those of its whole Jacobian at the endpoint.  `condition_number_internal_coords` is made from them.  Published
-    /// raw so a caller can read a numerical rank at a tolerance of ITS choosing: no single tolerance
-    /// is right for every endpoint, and a rank verdict baked in here would misjudge someone's regular
-    /// root (b2#409).  Empty when the endgame did not succeed.
-    Vec<NumErrorT> singular_values_internal_coords;
-    NumErrorT newton_residual;              ///< The latest Newton residual.
-    ComplexT final_time_used;               ///< The last time value the path reached: the endgame's latest time for a successful path, the tracker's time when it stopped for one that did not succeed in either stage.
-    // Two accuracy estimates, and each says in its NAME which coordinates it is in (ADR-0069).
-    // Both are the distance between the endgame's last two approximations of the root.  The
-    // internal one does not grow with the scale of the solution.  The user one is the absolute
-    // error in the units of the caller's own variables; divided by max(1, size of the solution)
-    // it is what the endgame's convergence test compares against final_tolerance (ADR-0084).  There is deliberately no field named plain
-    // `accuracy_estimate`: a reader takes that to be in their own coordinates, and it was not.
-    NumErrorT accuracy_estimate_internal_coords;    ///< Distance between the endgame's last two approximations, in the solver's internal coordinates (homogenized, on the patch).  It does not grow with the scale of the solution, and it is not the accuracy of the point you receive.
-    NumErrorT accuracy_estimate_user_coords;    ///< Distance between the endgame's last two approximations after each is dehomogenized: the absolute error in the units of the user's variables.  For a finite solution, at most final_tolerance * max(1, size of the solution).
-    /// The cycle number the endgame estimated at the endpoint, at least 1; empty when the
-    /// endgame did not succeed, so that it estimated none (b2#536).
-    std::optional<unsigned> cycle_number;
-    // Honest precision/accuracy of the computed solution, as DIGIT COUNTS.  precision_digits is the
-    // working precision the endgame actually finished in (DoublePrecision() ~16 for a path that stayed in
-    // the adaptive-numeric-type endgame's hardware-double fast lane; the mpfr precision for one that
-    // escalated).  accuracy_digits is how many of those digits are trustworthy, from the convergence
-    // agreement in the user's coordinates: floor(-log10(the endgame's ConvergenceError())), clamped to
-    // [0, precision_digits].  Read together:
-    // "computed in precision_digits digits, good to accuracy_digits of them."
-    unsigned precision_digits = 0;  ///< Working precision (digits) the endgame finished this solution in.
-    unsigned accuracy_digits = 0;   ///< Trustworthy digit count, from the convergence agreement.
-    SuccessCode endgame_success_code = SuccessCode::NeverStarted;      ///< Success code of the endgame.
-
-
-    ///// things added by post-processing
-    NumErrorT function_residual;    ///< The latest function residual.
-
-    int multiplicity = 1;       ///< Multiplicity of the solution.
-    bool multiplicity_representative = true; ///< Whether this is the chosen single representative of its multiplicity cluster (the m copies share one point; exactly one is the representative).
-    bool is_real = false;               ///< Whether the (dehomogenized) endpoint is real.
-    bool is_finite = false;             ///< Whether the endpoint is finite (not at infinity).
-    bool is_singular = false;               ///< Whether the endpoint is singular (multiple, or ill-conditioned).
-    /// Whether this path was flagged as crossing another at the endgame boundary and the crossing
-    /// was NOT resolved by re-tracking.  Its success codes may still read Success, but the library
-    /// has already warned that this endpoint may be wrong; consumers that build on the endpoint
-    /// should check this flag, not just the codes (b2#365).
-    bool crossing_unresolved = false;
-    // nonsolution flag: a finite, successful endpoint that is NOT a solution of the actual target
-    // system -- a nonsolution.  ZeroDimSolver sets this when it squares up an over-determined system:
-    // the randomized square system has extraneous roots that satisfy the random combinations but not
-    // the original equations.  Orthogonal to is_finite (a nonsolution is finite); the finite / real /
-    // singular accessors exclude nonsolutions, and they are exposed on their own (Nonsolutions()).
-    // Load-bearing for the regeneration cascade, which must identify and discard nonsolutions.
-    bool is_nonsolution = false;  ///< Whether this finite, successful endpoint is not a solution of the actual target system (an extraneous root from squaring up an over-determined system).
-
-    std::string error_message;  ///< The message of the numerical error that ended this path; empty unless a success code is NumericalError.
-
-    /// \brief Equality comparison over the identity fields (path_time_seconds is excluded).
-    bool operator==(const PathMetaData<ComplexT> & other){
-        bool result =
-            this->path_index == other.path_index
-             && this->precision_changed == other.precision_changed
-             && this->time_of_first_prec_increase == other.time_of_first_prec_increase
-             && this->max_precision_used == other.max_precision_used
-             && this->pre_endgame_success_code == other.pre_endgame_success_code
-             && this->condition_number_internal_coords == other.condition_number_internal_coords
-             && (this->condition_number_user_coords == other.condition_number_user_coords
-                 || (std::isnan(this->condition_number_user_coords) && std::isnan(other.condition_number_user_coords)))
-             && this->newton_residual == other.newton_residual
-             && this->final_time_used == other.final_time_used
-             && this->accuracy_estimate_internal_coords == other.accuracy_estimate_internal_coords
-             && this->accuracy_estimate_user_coords == other.accuracy_estimate_user_coords
-             && this->cycle_number == other.cycle_number
-             && this->precision_digits == other.precision_digits
-             && this->accuracy_digits == other.accuracy_digits
-             && this->endgame_success_code == other.endgame_success_code
-             && this->function_residual == other.function_residual
-             && this->multiplicity == other.multiplicity
-             && this->multiplicity_representative == other.multiplicity_representative
-             && this->is_real == other.is_real
-             && this->is_finite == other.is_finite
-             && this->is_singular == other.is_singular
-             && this->is_nonsolution == other.is_nonsolution
-             && this->crossing_unresolved == other.crossing_unresolved
-             && this->error_message == other.error_message
-             && this->num_successful_steps == other.num_successful_steps
-             && this->num_failed_steps == other.num_failed_steps
-             && this->wall_clock_limit_seconds == other.wall_clock_limit_seconds
-             && this->singular_values_internal_coords.size() == other.singular_values_internal_coords.size()
-             && (this->singular_values_internal_coords.size() == 0
-                 || (this->singular_values_internal_coords.array() == other.singular_values_internal_coords.array()).all())
-             && this->singular_values_user_coords.size() == other.singular_values_user_coords.size()
-             && (this->singular_values_user_coords.size() == 0
-                 || (this->singular_values_user_coords.array() == other.singular_values_user_coords.array()).all())
-             && this->endgame_samples == other.endgame_samples
-             && this->endgame_sample_times == other.endgame_sample_times
-             && this->latest_path_point.size() == other.latest_path_point.size()
-             && (this->latest_path_point.size() == 0
-                 || (this->latest_path_point.array() == other.latest_path_point.array()).all())
-        ;
-
-        return result; }
-};
-
-/// \brief Stream insertion: write the metadata fields one per line (used by the Python bindings).
-// this is for interoperability with vectors of these in the Python bindings, for better or for worse.
-template<typename NumT>
-std::ostream& operator<<(std::ostream & out, const PathMetaData<NumT> & meta){
-    out << "path_index = " << meta.path_index << std::endl;
-
-    out << "precision_changed = " << meta.precision_changed << std::endl;
-    out << "time_of_first_prec_increase = " << meta.time_of_first_prec_increase << std::endl;
-    out << "max_precision_used = " << meta.max_precision_used << std::endl;
-    out << "path_time_seconds = " << meta.path_time_seconds << std::endl;
-    out << "num_successful_steps = " << meta.num_successful_steps << std::endl;
-    out << "num_failed_steps = " << meta.num_failed_steps << std::endl;
-    out << "wall_clock_limit_seconds = " << meta.wall_clock_limit_seconds << std::endl;
-    out << "latest_path_point = " << meta.latest_path_point.transpose() << std::endl;
-    for (std::size_t ii = 0; ii < meta.endgame_samples.size(); ++ii)
-        out << "endgame sample at " << meta.endgame_sample_times[ii] << " = "
-            << meta.endgame_samples[ii].transpose() << std::endl;
-
-    out << "pre_endgame_success_code = " << meta.pre_endgame_success_code << std::endl;
-
-    out << "condition_number_internal_coords = " << meta.condition_number_internal_coords << std::endl;
-    out << "singular_values_internal_coords = " << meta.singular_values_internal_coords.transpose() << std::endl;
-    out << "condition_number_user_coords = " << meta.condition_number_user_coords << std::endl;
-    out << "singular_values_user_coords = " << meta.singular_values_user_coords.transpose() << std::endl;
-    out << "newton_residual = " << meta.newton_residual << std::endl;
-    out << "final_time_used = " << meta.final_time_used << std::endl;
-    out << "accuracy_estimate_internal_coords = " << meta.accuracy_estimate_internal_coords << std::endl;
-    out << "accuracy_estimate_user_coords = " << meta.accuracy_estimate_user_coords << std::endl;
-    out << "precision_digits = " << meta.precision_digits << std::endl;
-    out << "accuracy_digits = " << meta.accuracy_digits << std::endl;
-    out << "cycle_number = ";
-    if (meta.cycle_number)
-        out << *meta.cycle_number;
-    else
-        out << "none";
-    out << std::endl;
-    out << "endgame_success_code = " << meta.endgame_success_code << std::endl;
-
-    out << "function_residual = " << meta.function_residual << std::endl;
-
-    out << "multiplicity = " << meta.multiplicity << std::endl;
-    out << "multiplicity_representative = " << meta.multiplicity_representative << std::endl;
-    out << "is_real = " << meta.is_real << std::endl;
-    out << "is_finite = " << meta.is_finite << std::endl;
-    out << "is_singular = " << meta.is_singular << std::endl;
-    out << "is_nonsolution = " << meta.is_nonsolution << std::endl;
-    out << "crossing_unresolved = " << meta.crossing_unresolved << std::endl;
-    out << "error_message = " << meta.error_message << std::endl;
-
-    return out;
-}
-
-
-/// \brief State captured at the endgame boundary, handed off to start the endgame.
-template<typename ComplexT>
-struct EGBoundaryMetaData
-{
-    using RealT = typename NumTraits<ComplexT>::Real;  ///< The real number type.
-
-    Vec<ComplexT> path_point;                            ///< The path point at the endgame boundary.
-    SuccessCode success_code = SuccessCode::NeverStarted; ///< Success code of the pre-endgame track.
-    RealT last_used_stepsize;                            ///< The last step size used before the boundary.
-    // The precision the tracker was actually using when it reached the endgame boundary.
-    // Carried explicitly (rather than inferred from Precision(path_point)) because the
-    // path_point is always stored as the tracker's BaseComplexT (multiprecision for AMP);
-    // a path that tracked in double gets widened on output, so its mantissa precision no
-    // longer reflects the precision that was in use.  The endgame should resume at this
-    // precision.  See zero_dim_solve TrackSinglePathDuringEG.
-    unsigned precision = DoublePrecision();  ///< The precision the tracker was using at the endgame boundary (carried explicitly; see note above).
-
-    /// \cond
-    EGBoundaryMetaData() = default;
-    EGBoundaryMetaData(EGBoundaryMetaData const&) = default;
-    EGBoundaryMetaData& operator=(EGBoundaryMetaData const&) = default;
-    /// \endcond
-    /// \brief Construct from the boundary point, its success code, the last step size, and the precision in use.
-    EGBoundaryMetaData(Vec<ComplexT> const& pt, SuccessCode const& code, RealT const& ss, unsigned prec) :
-        path_point(pt), success_code(code), last_used_stepsize(ss), precision(prec)
-    {}
-
-    /// \brief Equality comparison (compares all fields).
-    bool operator==(const EGBoundaryMetaData<ComplexT> & other){
-        bool result =
-            this->path_point == other.path_point
-            && this->success_code == other.success_code
-            && this->last_used_stepsize == other.last_used_stepsize
-            && this->precision == other.precision
-        ;
-
-        return result;
-    }
-};
-
-/// \brief Stream insertion: write the boundary metadata fields one per line (used by the Python bindings).
-// this is for interoperability with vectors of these in the Python bindings, for better or for worse.
-template<typename NumT>
-std::ostream& operator<<(std::ostream & out, const EGBoundaryMetaData<NumT> & meta){
-    out << "path_point = " << meta.path_point << std::endl;
-    out << "success_code = " << meta.success_code << std::endl;
-    out << "last_used_stepsize = " << meta.last_used_stepsize << std::endl;
-    out << "precision = " << meta.precision << std::endl;
-    return out;
-}
-
 /**
 \brief Summary of what the midpath (path-crossing) check found at the endgame boundary, and what the
 algorithm did about it.
@@ -566,16 +302,16 @@ GoingToInfinity, and with infinite-path truncation on by default it is expected.
 \return The one way the path ended.
 */
 template<typename ComplexT>
-PathEnding HowPathEnded(PathMetaData<ComplexT> const& metadata)
+PathEnding HowPathEnded(ZeroDimMetaData<ComplexT> const& metadata)
 {
-    switch (metadata.endgame_success_code)
+    switch (metadata.endgame.success_code)
     {
         case SuccessCode::NotSelected:
             return PathEnding::NotSelected;
         case SuccessCode::Success:
-            if (metadata.is_nonsolution)
+            if (metadata.solution.is_nonsolution)
                 return PathEnding::Nonsolution;
-            return metadata.is_finite ? PathEnding::Solution : PathEnding::Infinite;
+            return metadata.solution.is_finite ? PathEnding::Solution : PathEnding::Infinite;
         case SuccessCode::GoingToInfinity:
         case SuccessCode::SecurityMaxNormReached:
             return PathEnding::Infinite;
@@ -590,7 +326,7 @@ Pure aggregation -- one pass, no solve state -- so it is unit-testable on synthe
 Each path is counted by HowPathEnded.
 */
 template<typename ComplexT>
-SolveReport SummarizeSolve(std::vector<PathMetaData<ComplexT>> const& metadata,
+SolveReport SummarizeSolve(std::vector<ZeroDimMetaData<ComplexT>> const& metadata,
                            MidpathCheckReport const& midpath)
 {
     SolveReport r;
@@ -606,22 +342,22 @@ SolveReport SummarizeSolve(std::vector<PathMetaData<ComplexT>> const& metadata,
         }
         ++r.num_paths_tracked;
 
-        if (m.max_precision_used > r.max_precision_used)
-            r.max_precision_used = m.max_precision_used;
+        if (m.MaxPrecisionUsed() > r.max_precision_used)
+            r.max_precision_used = m.MaxPrecisionUsed();
 
         switch (ending)
         {
             case PathEnding::Solution:
                 ++r.num_finite_endpoints;
-                finite_distinct += 1.0 / m.multiplicity;
+                finite_distinct += 1.0 / m.solution.multiplicity;
                 // the solution's other paths ended at the same point and are not counted again
-                if (m.multiplicity_representative)
+                if (m.solution.is_solution_representative)
                 {
-                    if (m.is_singular) ++r.num_singular;
-                    if (m.is_real)     ++r.num_real;
+                    if (m.solution.is_singular) ++r.num_singular;
+                    if (m.solution.is_real)     ++r.num_real;
                 }
-                if (static_cast<double>(m.condition_number_internal_coords) > r.max_condition_number)
-                    r.max_condition_number = static_cast<double>(m.condition_number_internal_coords);
+                if (static_cast<double>(m.endgame.condition_number_internal_coords) > r.max_condition_number)
+                    r.max_condition_number = static_cast<double>(m.endgame.condition_number_internal_coords);
                 break;
             case PathEnding::Nonsolution:
                 ++r.num_nonsolutions;
@@ -631,8 +367,8 @@ SolveReport SummarizeSolve(std::vector<PathMetaData<ComplexT>> const& metadata,
                 break;
             case PathEnding::Failed:
                 ++r.num_failed;
-                ++r.failures_by_reason[m.endgame_success_code == SuccessCode::NeverStarted ? m.pre_endgame_success_code
-                                                                                           : m.endgame_success_code];
+                ++r.failures_by_reason[m.endgame.success_code == SuccessCode::NeverStarted ? m.pre_endgame.success_code
+                                                                                           : m.endgame.success_code];
                 if (!m.error_message.empty())
                     ++r.numerical_errors[m.error_message];
                 break;
@@ -843,8 +579,7 @@ template<typename ComplexT>
 class ZeroDimResult : public AnyZeroDimResult
 {
 public:
-    using PathMetaDataT = PathMetaData<ComplexT>;              ///< What is known of one path at its end.
-    using EGBoundaryMetaDataT = EGBoundaryMetaData<ComplexT>;  ///< What is known of one path at the endgame boundary.
+    using ZeroDimMetaDataT = ZeroDimMetaData<ComplexT>;  ///< What is known of one path, stage by stage.
 
     /**
     \brief Whether a path has an endpoint in the user's coordinates: it reached one, and the point
@@ -932,7 +667,7 @@ public:
             // merge_multiplicities: keep only the chosen representative of each multiplicity
             // cluster, so a multiplicity-m solution appears once rather than m times.  A no-op for
             // simple / at-infinity / failed endpoints (each is its own representative).  Issue #299.
-            if (merge_multiplicities && !md[i].multiplicity_representative)
+            if (merge_multiplicities && !md[i].solution.is_solution_representative)
                 continue;
             if (pred(md[i]))
                 out.push_back(sols[i]);
@@ -949,28 +684,28 @@ public:
     SolnCont<Vec<ComplexT>> FiniteSolutions(bool user_coords = true, bool merge_multiplicities = false) const
     {
         return SolutionsWhere([](auto const& m){
-            return m.endgame_success_code == SuccessCode::Success && m.is_finite && !m.is_nonsolution; }, user_coords, merge_multiplicities);
+            return m.endgame.success_code == SuccessCode::Success && m.solution.is_finite && !m.solution.is_nonsolution; }, user_coords, merge_multiplicities);
     }
 
     /// \brief The real finite solutions (is_real applies the configured tolerance).
     SolnCont<Vec<ComplexT>> RealSolutions(bool user_coords = true, bool merge_multiplicities = false) const
     {
         return SolutionsWhere([](auto const& m){
-            return m.endgame_success_code == SuccessCode::Success && m.is_finite && !m.is_nonsolution && m.is_real; }, user_coords, merge_multiplicities);
+            return m.endgame.success_code == SuccessCode::Success && m.solution.is_finite && !m.solution.is_nonsolution && m.solution.is_real; }, user_coords, merge_multiplicities);
     }
 
     /// \brief The nonsingular finite solutions (simple, well-conditioned roots).
     SolnCont<Vec<ComplexT>> NonsingularSolutions(bool user_coords = true, bool merge_multiplicities = false) const
     {
         return SolutionsWhere([](auto const& m){
-            return m.endgame_success_code == SuccessCode::Success && m.is_finite && !m.is_nonsolution && !m.is_singular; }, user_coords, merge_multiplicities);
+            return m.endgame.success_code == SuccessCode::Success && m.solution.is_finite && !m.solution.is_nonsolution && !m.solution.is_singular; }, user_coords, merge_multiplicities);
     }
 
     /// \brief The singular finite solutions (multiple or ill-conditioned roots).
     SolnCont<Vec<ComplexT>> SingularSolutions(bool user_coords = true, bool merge_multiplicities = false) const
     {
         return SolutionsWhere([](auto const& m){
-            return m.endgame_success_code == SuccessCode::Success && m.is_finite && !m.is_nonsolution && m.is_singular; }, user_coords, merge_multiplicities);
+            return m.endgame.success_code == SuccessCode::Success && m.solution.is_finite && !m.solution.is_nonsolution && m.solution.is_singular; }, user_coords, merge_multiplicities);
     }
 
     /**
@@ -982,7 +717,7 @@ public:
     SolnCont<Vec<ComplexT>> Nonsolutions(bool user_coords = true) const
     {
         return SolutionsWhere([](auto const& m){
-            return m.endgame_success_code == SuccessCode::Success && m.is_nonsolution; }, user_coords);
+            return m.endgame.success_code == SuccessCode::Success && m.solution.is_nonsolution; }, user_coords);
     }
 
     /**
@@ -993,16 +728,16 @@ public:
 
     \note A path that FAILED before the endgame also leaves is_finite at its default (false) and
     so appears here; its stored point is not a meaningful solution at infinity.  Consult the
-    endgame_success_code in PathMetadata (or Report()) to distinguish a true divergence from a
+    endgame's success code in PathMetadata (or Report()) to distinguish a true divergence from a
     tracking failure.  \see FiniteSolutions
     */
     SolnCont<Vec<ComplexT>> InfiniteSolutions(bool user_coords = true) const
     {
-        return SolutionsWhere([](auto const& m){ return !m.is_finite; }, user_coords);
+        return SolutionsWhere([](auto const& m){ return !m.solution.is_finite; }, user_coords);
     }
 
     /**
-    \brief Get the metadat associated with the final computed solutions
+    \brief Every path's metadata, stage by stage, in path order.
     */
     const auto& PathMetadata() const
     {
@@ -1031,7 +766,7 @@ public:
     /**
     \brief The same-point (clustering) tolerance: ``final_tolerance * same_point_tolerance_multiplier``.
 
-    The tolerance ComputeMultiplicities uses to decide two endpoints are the SAME solution and cluster
+    The tolerance PostProcessEndgame uses to decide two endpoints are the SAME solution and cluster
     them into one multiplicity.  Looser than \ref DefaultPointMatchTolerance on purpose: distinct
     paths to a single (especially singular) solution land farther apart than one endpoint's own
     accuracy.  CoincidentMetadataForPoint uses it to gather all copies of a matched cluster.
@@ -1040,6 +775,20 @@ public:
     NumErrorT SamePointTolerance() const
     {
         return same_point_tolerance_;
+    }
+
+    /**
+    \brief The thresholds this result's solutions were found with: the PostProcessingConfig that
+    PostProcessEndgame was last given for it.
+
+    For a result as the solve returned it, they are the solver's when the solve began.  For a copy
+    postprocessed again under other thresholds, they are those.  Whether each endpoint is finite and
+    real, which endpoints are one solution, and which solutions are singular were all decided
+    against them.
+    */
+    PostProcessingConfig const& PostProcessingThresholds() const
+    {
+        return post_processing_thresholds_;
     }
 
     /**
@@ -1062,8 +811,8 @@ public:
                -- a debugging view, not the usual case.
     \see CoincidentMetadataForPoint
     */
-    PathMetaDataT MetadataForPoint(Vec<ComplexT> const& point, NumErrorT tol,
-                                       bool user_coords = true, bool representatives_only = true) const
+    ZeroDimMetaDataT MetadataForPoint(Vec<ComplexT> const& point, NumErrorT tol,
+                                      bool user_coords = true, bool representatives_only = true) const
     {
         auto const& sols = user_coords ? SolutionsUserCoords() : SolutionsInternalCoords();
         auto const& md   = PathMetadata();
@@ -1071,7 +820,7 @@ public:
         std::vector<size_t> matches;
         for (size_t i = 0; i < md.size() && i < sols.size(); ++i)
         {
-            if (representatives_only && !md[i].multiplicity_representative)
+            if (representatives_only && !md[i].solution.is_solution_representative)
                 continue;
             if (!bertini::IsDistinct(sols[i], point, tol))
                 matches.push_back(i);
@@ -1086,7 +835,7 @@ public:
         // only fires for a deliberately coarse user-supplied tol, where it is the honest answer.
         std::vector<size_t> reps;
         for (auto i : matches)
-            if (md[i].multiplicity_representative)
+            if (md[i].solution.is_solution_representative)
                 reps.push_back(i);
         if (reps.size() > 1)
             throw InvalidArgument("metadata_for: the point matches more than one distinct solution cluster; reduce tol");
@@ -1105,7 +854,7 @@ public:
     diagnostics (condition number, residual, precision) -- ALWAYS as a list (length 1 for a simple
     root).  The point is matched to its cluster REPRESENTATIVE (nearest representative within \p tol,
     like MetadataForPoint), then the whole cluster is gathered: exactly the paths
-    ComputeMultiplicities grouped together, which may lie farther than \ref SamePointTolerance
+    PostProcessEndgame grouped together, which may lie farther than \ref SamePointTolerance
     from the representative when a chain of endpoints joins them.  So the returned count is the multiplicity, independent of \p tol.  Throws if no
     representative matches within \p tol.
 
@@ -1114,7 +863,7 @@ public:
     \param user_coords Whether \p point is in user coordinates.
     \see MetadataForPoint
     */
-    std::vector<PathMetaDataT> CoincidentMetadataForPoint(Vec<ComplexT> const& point, NumErrorT tol, bool user_coords = true) const
+    std::vector<ZeroDimMetaDataT> CoincidentMetadataForPoint(Vec<ComplexT> const& point, NumErrorT tol, bool user_coords = true) const
     {
         auto const& sols = user_coords ? SolutionsUserCoords() : SolutionsInternalCoords();
         auto const& md   = PathMetadata();
@@ -1126,7 +875,7 @@ public:
         for (size_t i = 0; i < md.size() && i < sols.size(); ++i)
         {
             // a path that did not succeed has no endpoint to compare with (#535)
-            if (!md[i].multiplicity_representative || sols[i].size() != point.size())
+            if (!md[i].solution.is_solution_representative || sols[i].size() != point.size())
                 continue;
             NumErrorT d = static_cast<NumErrorT>((sols[i] - point).template lpNorm<Eigen::Infinity>());
             if (d <= tol && d < best) { best = d; rep = i; }
@@ -1134,8 +883,8 @@ public:
         if (rep == md.size())
             throw InvalidArgument("metadata_for: no solution matches the given point within tol");
 
-        // Gather the whole cluster, as ComputeMultiplicities formed it.
-        std::vector<PathMetaDataT> out;
+        // Gather the whole cluster, as PostProcessEndgame formed it.
+        std::vector<ZeroDimMetaDataT> out;
         for (size_t i = 0; i < md.size(); ++i)
             if (i == rep || (i < cluster_representative_.size() && cluster_representative_[i] == rep))
                 out.push_back(md[i]);
@@ -1143,11 +892,15 @@ public:
     }
 
     /**
-    \brief Get the solutions as computed at the endgame boundary
+    \brief Each path's point at the endgame boundary, where its track handed it to the endgame, in
+    the solver's internal coordinates and in path order; empty for a path that did not get there.
+
+    How that track ended, its last step size and its precision there are in the path's metadata,
+    under `pre_endgame`.
     */
-    const auto& EndgameBoundarySolutions() const
+    const auto& EndgameBoundaryPoints() const
     {
-        return solutions_at_endgame_boundary_;
+        return points_at_endgame_boundary_;
     }
 
     /**
@@ -1296,7 +1049,7 @@ public:
 
         /// \brief The path's metadata.  Only the last attempt's is kept.
         /// \throws InvalidOperation for an earlier attempt.
-        PathMetaDataT const& Metadata() const
+        ZeroDimMetaDataT const& Metadata() const
         {
             RequireLastAttempt("metadata");
             return result_->path_metadata_[index_];
@@ -1505,19 +1258,19 @@ private:
     bool EndsAtFiniteSolution(std::size_t path_index) const
     {
         auto const& m = path_metadata_[path_index];
-        return m.endgame_success_code == SuccessCode::Success && m.is_finite && !m.is_nonsolution;
+        return m.endgame.success_code == SuccessCode::Success && m.solution.is_finite && !m.solution.is_nonsolution;
     }
 
     /// \brief Whether the path is the representative of the cluster of a finite solution: the paths FiniteSolutions(true, true) lists.
     bool IsDistinctFiniteSolution(std::size_t path_index) const
     {
-        return EndsAtFiniteSolution(path_index) && path_metadata_[path_index].multiplicity_representative;
+        return EndsAtFiniteSolution(path_index) && path_metadata_[path_index].solution.is_solution_representative;
     }
 
     /// \brief The representative of the cluster the path belongs to; empty if the clusters were not formed.
     std::optional<std::size_t> ClusterRepresentativeOf(std::size_t path_index) const
     {
-        if (path_metadata_[path_index].multiplicity_representative)
+        if (path_metadata_[path_index].solution.is_solution_representative)
             return path_index;
         if (path_index < cluster_representative_.size())
             return cluster_representative_[path_index];
@@ -1526,6 +1279,8 @@ private:
 
     template<typename, typename> friend struct HomotopySolver;   // the machine that fills it
     template<typename, typename> friend struct ZeroDimSolver;
+    // the postprocessor that finds the solutions among the endpoints, and sets what it found
+    template<typename C> friend void PostProcessEndgame(ZeroDimResult<C>& result_zd, PostProcessingConfig const& thresholds);
 
     /// \brief The request for observers with this name, as it was when the solve began.
     /// \throws InvalidArgument if there is none.
@@ -1554,12 +1309,13 @@ private:
     System target_system_;                               ///< The system the paths end on, as it was tracked: it turns an endpoint into the user's coordinates.
     NumErrorT final_tolerance_ = 0;               ///< The accuracy each endpoint was computed to.
     NumErrorT same_point_tolerance_ = 0;          ///< The distance within which two endpoints were taken as one solution.
+    PostProcessingConfig post_processing_thresholds_;   ///< The thresholds the solutions were found with: what PostProcessEndgame was last given.
 
-    SolnCont<EGBoundaryMetaDataT> solutions_at_endgame_boundary_;   ///< For each path, its state at the endgame boundary.
+    SolnCont<Vec<ComplexT>> points_at_endgame_boundary_;            ///< For each path, its point at the endgame boundary, in the solver's internal coordinates; empty if it did not get there.
     SolnCont<Vec<ComplexT>> solutions_post_endgame_;                ///< For each path, its endpoint in the solver's internal coordinates; empty if it reached none.
     mutable SolnCont<Vec<ComplexT>> solutions_user_coords_;         ///< The endpoints in the user's coordinates, made at the first request.
     mutable bool solutions_user_coords_fresh_ = false;              ///< Whether solutions_user_coords_ is current.
-    SolnCont<PathMetaDataT> path_metadata_;                         ///< For each path, its metadata.
+    SolnCont<ZeroDimMetaDataT> path_metadata_;                      ///< For each path, its metadata, stage by stage.
     std::vector<std::size_t> cluster_representative_;               ///< For each path, the path that represents its solution's cluster; empty before the multiplicities are computed.
     MidpathCheckReport midpath_report_;                             ///< What the midpath check at the endgame boundary found.
     std::vector<std::vector<PathObserverSet>> path_observers_;      ///< For each path, the observers stored for each attempt at it, oldest first.
@@ -1584,6 +1340,120 @@ private:
     unsigned long long num_never_started_ = 0;                      ///< Paths never begun, because the solve stopped.
 };
 
+
+/**
+\brief Find the solutions among the endpoints of a solve's paths: judge each endpoint finite or not,
+and real or not; group the finite ones into solutions; decide each solution's multiplicity and
+whether it is singular.  Sets each path's SolutionMetaData.  To keep the result as it was, copy it
+first and postprocess the copy.
+
+An endpoint is finite when the infinity norm of its dehomogenized coordinates is at most
+`endpoint_finite_threshold`: the measurement the endgames' `Security::max_norm` divergence test
+makes (System::InfinityNormOfDehomogenized), so the verdict can never contradict the endgame's own.
+A path the endgame already saw diverge (`GoingToInfinity`, `SecurityMaxNormReached`) is taken as
+infinite without measuring.  A finite endpoint is real when the infinity norm of the imaginary parts
+of its dehomogenized coordinates is at most `real_threshold` times max(1, its size) (System::IsReal,
+ADR-0107).  At infinity the user's coordinates do not exist, so the endgame's measures in them are
+withdrawn (b2#653).
+
+Two finite endpoints are one solution when the infinity norm of the difference of their
+*dehomogenized* coordinates is below `final_tolerance * same_point_tolerance_multiplier`, relative to
+max(1, their size), or when a chain of such pairs joins them (GroupSamePoints).  Comparing the user's
+coordinates, and not the internal ones, which carry the homogenizing variable and the patch's
+scaling, is essential.  Every path of a solution has the solution's multiplicity, and the one with
+the lowest index is its representative.  As in Bertini 1, a solution is singular when it has more
+than one path, or when the condition number at the endpoint, in the solver's internal coordinates,
+exceeds `condition_number_threshold` (the tracker's running estimate is never used: see
+HomotopySolver::EndpointSpectralConditionNumber).
+
+Whether an endpoint is a nonsolution is kept as it was: only the solver that squared up an
+over-determined system can decide it.
+
+\param result_zd The result whose endpoints to postprocess; its `final_tolerance` is the one the
+endpoints were computed to.  It keeps \p thresholds (ZeroDimResult::PostProcessingThresholds), and
+its same-point tolerance is set here from them.
+\param thresholds The thresholds to judge and group with.
+*/
+template<typename ComplexT>
+void PostProcessEndgame(ZeroDimResult<ComplexT>& result_zd, PostProcessingConfig const& thresholds)
+{
+    auto& metadata = result_zd.path_metadata_;
+    auto const& endpoints = result_zd.solutions_post_endgame_;
+    System const& target = result_zd.target_system_;
+    auto const num_paths = metadata.size();
+
+    result_zd.post_processing_thresholds_ = thresholds;
+
+    // The endpoints in the user's coordinates are made once and kept, and a path has one there only
+    // while its endpoint is finite (HasEndpointInUserCoords).  The verdicts below may change which
+    // endpoints are finite, so what was kept is made again at the next request.
+    result_zd.solutions_user_coords_fresh_ = false;
+
+    // What this finds replaces what an earlier postprocessing found, except the one verdict it
+    // cannot make.
+    for (auto& path : metadata)
+    {
+        bool const is_nonsolution = path.solution.is_nonsolution;
+        path.solution = SolutionMetaData{};
+        path.solution.is_nonsolution = is_nonsolution;
+    }
+
+    // finite, and real
+    for (std::size_t ii = 0; ii < num_paths; ++ii)
+    {
+        auto& path = metadata[ii];
+
+        if (path.endgame.success_code == SuccessCode::GoingToInfinity ||
+            path.endgame.success_code == SuccessCode::SecurityMaxNormReached)
+        {
+            path.solution.is_finite = false; // the endgame already decided this path diverges
+            continue;
+        }
+        if (path.endgame.success_code != SuccessCode::Success)
+            continue;              // failed otherwise: not finite, real or singular
+
+        // the system renders both verdicts: it is what knows which of its coordinates the
+        // questions are about (b2#403)
+        path.solution.is_finite = target.IsFinite(endpoints[ii], thresholds.endpoint_finite_threshold);
+        if (path.solution.is_finite)
+            path.solution.is_real = target.IsReal(endpoints[ii], thresholds.real_threshold);
+        else    // at infinity the user's coordinates, and so what is measured in them, do not exist (b2#653)
+        {
+            path.endgame.condition_number_user_coords = std::numeric_limits<NumErrorT>::quiet_NaN();
+            path.endgame.singular_values_user_coords.resize(0);
+        }
+    }
+
+    // the solutions, and their multiplicities
+    result_zd.same_point_tolerance_ = result_zd.final_tolerance_ * thresholds.same_point_tolerance_multiplier;
+
+    std::vector<Vec<ComplexT>> user_points(num_paths);
+    std::vector<char> eligible(num_paths, 0);
+    for (std::size_t ii = 0; ii < num_paths; ++ii)
+        if (metadata[ii].endgame.success_code == SuccessCode::Success && metadata[ii].solution.is_finite)
+        {
+            user_points[ii] = target.DehomogenizePoint(endpoints[ii]);
+            eligible[ii] = 1;
+        }
+
+    result_zd.cluster_representative_ = GroupSamePoints(user_points, eligible, result_zd.same_point_tolerance_);
+
+    std::vector<int> cluster_size(num_paths, 0);
+    for (auto representative : result_zd.cluster_representative_)
+        ++cluster_size[representative];
+
+    for (std::size_t ii = 0; ii < num_paths; ++ii)
+    {
+        metadata[ii].solution.multiplicity = cluster_size[result_zd.cluster_representative_[ii]];
+        metadata[ii].solution.is_solution_representative = (result_zd.cluster_representative_[ii] == ii);
+    }
+
+    // singular
+    for (auto& path : metadata)
+        if (path.endgame.success_code == SuccessCode::Success)
+            path.solution.is_singular = (path.solution.multiplicity > 1)
+                                     || (path.endgame.condition_number_internal_coords > thresholds.condition_number_threshold);
+}
 
 
 /**
@@ -1715,14 +1585,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             using AutoRetrack = AutoRetrackConfig;        ///< Auto-retrack configuration type.
 
 
-            using EGBoundaryMetaDataT = EGBoundaryMetaData<BaseComplexT>;  ///< Endgame-boundary metadata type.
-            using PathMetaDataT = PathMetaData<BaseComplexT>;      ///< Per-path metadata type.
-            using ResultT = ZeroDimResult<BaseComplexT>;           ///< What a solve returns.
-
-
-// a few more using statements
-
-            using MidpathType = MidpathChecker<BaseRealT, BaseComplexT, EGBoundaryMetaData<BaseComplexT>>;  ///< The midpath (path-crossing) checker type.
+            using ZeroDimMetaDataT = ZeroDimMetaData<BaseComplexT>;  ///< What is known of one path, stage by stage.
+            using ResultT = ZeroDimResult<BaseComplexT>;             ///< What a solve returns.
 
             // --- what the solver tracks --------------------------------------------------------
             // The solver keeps its homotopy and its target for as long as it lives: one solver
@@ -2255,14 +2119,18 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     // they know whether to run again (and escalate their settings first), or to throw.
                     // The check compares paths with each other, so it needs all of them.
                     bool passed = true;
+                    std::vector<CrossedPath> crossed;
+                    MidpathFindings findings(result_.path_metadata_.size());
                     result_.midpath_report_ = MidpathCheckReport{};
                     try
                     {
                         if (!error.happened && paths_to_track_.empty())
                         {
-                            passed = midpath_.Check(result_.solutions_at_endgame_boundary_, StartSystem());
+                            crossed = CheckForPathCrossings();
+                            passed = crossed.empty();
+                            findings.NoteCrossings(crossed);
                             result_.midpath_report_.passed = passed;
-                            for (auto const& v : midpath_.GetCrossedPaths())
+                            for (auto const& v : crossed)
                                 result_.midpath_report_.crossed_path_indices.push_back(v.index());
                             result_.midpath_report_.num_crossings_detected =
                                 static_cast<unsigned>(result_.midpath_report_.crossed_path_indices.size());
@@ -2284,18 +2152,23 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                             break;
 
                         std::queue<Task> redo;
-                        for (auto const& v : midpath_.GetCrossedPaths())
+                        for (auto const& v : crossed)
                             if (v.rerun())
                             {
                                 auto idx = static_cast<SolnIndT>(v.index());
                                 redo.push(Task{ idx, start_points[idx] });
+                                findings.NoteTrackedAgain(idx);
                             }
                         run_round(redo);
 
                         try
                         {
                             if (!error.happened)
-                                passed = midpath_.Check(result_.solutions_at_endgame_boundary_, StartSystem());
+                            {
+                                crossed = CheckForPathCrossings();
+                                passed = crossed.empty();
+                                findings.NoteCrossings(crossed);
+                            }
                         }
                         catch (...) { note_error_here(); }
                         ++num_resolve_attempts;
@@ -2320,7 +2193,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     result_.midpath_report_.passed = passed;
                     if (paths_to_track_.empty())
                     {
-                        FlagUnresolvedCrossings(passed);
+                        GiveEachPathItsMidPathMetaData(findings, crossed, passed);
                         RecordMidpathOutcome();
                     }
                     if (!passed)
@@ -2423,7 +2296,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             {
                 DefaultSettingsSetup();
                 DefaultTrackerSetup();
-                DefaultMidpathSetup();
             }
 
 
@@ -2485,26 +2357,16 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             }
 
 
-            /**
-            call this after setting up the tolerances, etc.
-            */
-            void DefaultMidpathSetup()
-            {
-                midpath_ = MidpathType(MidPathConfig());
-            }
-
-
-            /// \brief Apply a configuration to the midpath (path-crossing) checker.
+            /// \brief Apply a configuration to the midpath (path-crossing) check.
             ///
-            /// Stored on the SOLVER, which is the one home for the setting, and pushed into the
-            /// checker at the start of each solve.  The checker was previously the only holder,
-            /// which put the setting out of reach of the solver's settings surface -- the one
-            /// computational setting a caller could not name (b2#364).
+            /// Stored on the SOLVER, which is the one home for the setting, and given to each
+            /// check (PostProcessMidpath).  A checker object used to be the only holder, which put
+            /// the setting out of reach of the solver's settings surface -- the one computational
+            /// setting a caller could not name (b2#364).
             /// \param mp The midpath configuration to apply.
             void SetMidpath(MidPathConfig const& mp)
             {
                 this->template Set<MidPathConfig>(mp);
-                midpath_.Set(mp);
             }
 
             /**
@@ -2957,7 +2819,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             /**
             \brief The tolerance within which two endpoints are one solution:
-            `final_tolerance * same_point_tolerance_multiplier`.  ComputeMultiplicities clusters with it.
+            `final_tolerance * same_point_tolerance_multiplier`.  PostProcessEndgame groups the endpoints with it.
             \see DefaultPointMatchTolerance, ZeroDimResult::SamePointTolerance
             */
             NumErrorT SamePointTolerance() const
@@ -3021,7 +2883,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             {
                 RequirePathsExist(paths_to_track_);
 
-                if (num_start_points_ > result_.solutions_at_endgame_boundary_.max_size())
+                if (num_start_points_ > result_.points_at_endgame_boundary_.max_size())
                     throw NotSupported("start system has more solutions than container for results.  I refuse to continue until this has been addressed.");
 
                 RequireAStepBudgetThatCanReach();
@@ -3092,11 +2954,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 tracker_.RemoveAllObservers();
                 std::visit([](auto const& selected){ selected.RemoveAllObservers(); }, endgame_);
 
-                // The midpath checker is a consumer of the solver's MidPathConfig, not a second
-                // home for it, so whatever the caller last set on the solver takes effect here --
-                // whether they named the config or reached the field through the flat surface.
-                midpath_.Set(this->template Get<MidPathConfig>());
-
                 // Fixed-multiple precision: FixedPrecisionConfig.precision, the precision in effect,
                 // is the authoritative precision for the whole solve.  Lift the tracker, the
                 // ambient/thread precision, the start-point precision (via initial_precision), and
@@ -3122,13 +2979,14 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 result_.target_system_ = TargetSystem();
                 result_.final_tolerance_ = DefaultPointMatchTolerance();
                 result_.same_point_tolerance_ = SamePointTolerance();
+                result_.post_processing_thresholds_ = this->template Get<PostProcessing>();
 
                 auto num_as_size_t = static_cast<SolnIndT>(num_start_points_);
 
                 // Emptied, not only sized: a path this solve does not reach must not show what an
                 // earlier solve found for it.
-                result_.path_metadata_.assign(num_as_size_t, PathMetaDataT{});
-                result_.solutions_at_endgame_boundary_.assign(num_as_size_t, EGBoundaryMetaDataT{});
+                result_.path_metadata_.assign(num_as_size_t, ZeroDimMetaDataT{});
+                result_.points_at_endgame_boundary_.assign(num_as_size_t, Vec<BaseComplexT>{});
                 result_.solutions_post_endgame_.assign(num_as_size_t, Vec<BaseComplexT>{});
                 result_.path_observers_.assign(num_as_size_t, {});
 
@@ -3240,17 +3098,24 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 return *member_endgame_homotopy_;
             }
 
-            /// Fold the path's precision record so far into its metadata: called after each stage.
-            static void HarvestPathPrecision(PathMetaData<BaseComplexT>& smd,
-                                             tracking::PathPrecisionRecorder<TrackerType> const& rec)
+            /**
+            \brief Fold the precision record of a stage of a path into that stage's metadata: called
+            at the end of the stage, before the record begins the next.
+
+            \param stage The metadata of the stage: the path's `pre_endgame` or its `endgame`.
+            \param rec The path's precision record, which has seen this stage only.
+            */
+            template<typename StageMetaDataT>
+            static void HarvestStagePrecision(StageMetaDataT& stage,
+                                              tracking::PathPrecisionRecorder<TrackerType> const& rec)
             {
-                if (rec.DidPrecisionIncrease() && !smd.precision_changed)
+                if (rec.DidPrecisionIncrease() && !stage.precision_changed)
                 {
-                    smd.precision_changed = true;
-                    smd.time_of_first_prec_increase = rec.TimeOfIncrease();
+                    stage.precision_changed = true;
+                    stage.time_of_first_prec_increase = rec.TimeOfIncrease();
                 }
                 using std::max;
-                smd.max_precision_used = max(smd.max_precision_used, rec.MaxPrecision());
+                stage.max_precision_used = max(stage.max_precision_used, rec.MaxPrecision());
             }
 
             /**
@@ -3276,24 +3141,25 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             The single before-endgame body, shared by the serial flow and the distributed worker.
             Uses ThreadPrecision (thread-local) throughout, so it is correct on the main thread
-            and concurrently on worker threads alike.  Writes the boundary point + the pre-endgame
-            portion of the metadata.
+            and concurrently on worker threads alike.  Writes the boundary point and the path's
+            `pre_endgame` metadata.
             */
             void ExecuteBeforeEG(BeforeEGContext ctx, SolnIndT soln_ind, Vec<BaseComplexT> const& start_point)
             {
                 ReseedThisThread(static_cast<uint64_t>(soln_ind));
 
-                auto& smd = result_.path_metadata_[soln_ind];
+                auto& pre_endgame = result_.path_metadata_[soln_ind].pre_endgame;
 
-                // The step tally spans the whole path -- this track and every sub-track the
-                // endgame will issue -- so it starts here and is read after each stage.
+                // The tracker's step tally spans the whole path -- this track and every sub-track
+                // the endgame will issue -- so it starts here, and each stage's steps are read off
+                // it as the difference between the tally at the stage's end and at its start.
                 ctx.tracker.ResetCumulativeStepCounts();
 
                 // The wall-clock budget, likewise per path and spanning both stages: armed here as
                 // a deadline (so the endgame's many sub-tracks share it), cleared when the path is
                 // over.  Recorded with the path whether or not it bites.
                 auto const wall_clock_limit = this->template Get<ZeroDimConf>().max_path_wall_clock_duration;
-                smd.wall_clock_limit_seconds = wall_clock_limit;
+                pre_endgame.wall_clock_limit_seconds = wall_clock_limit;
                 ctx.tracker.ClearMaxWallClockTime();
                 if (wall_clock_limit > 0)
                     ctx.tracker.SetMaxWallClockDuration(std::chrono::duration<double>(wall_clock_limit));
@@ -3345,51 +3211,57 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 Vec<BaseComplexT> result;
                 auto tracking_success = ctx.tracker.TrackPath(result, t_start, t_endgame_boundary, start_point);
 
-                result_.solutions_at_endgame_boundary_[soln_ind] =
-                    EGBoundaryMetaDataT({ result, tracking_success, ctx.tracker.CurrentStepsize(), ctx.tracker.Precision() });
+                // what the endgame continues from: the point, the step size and the precision
+                result_.points_at_endgame_boundary_[soln_ind] = std::move(result);
+                pre_endgame.success_code = tracking_success;
+                pre_endgame.last_used_stepsize = ctx.tracker.CurrentStepsize();
+                pre_endgame.final_precision = ctx.tracker.Precision();
 
                 // Clear the start-precision override so it does not leak into the endgame, which
                 // shares this tracker instance for its sample circles.
                 if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
                     ctx.tracker.SetStartPrecision(std::nullopt);
 
-                smd.pre_endgame_success_code = tracking_success;
-
                 if (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
-                    HarvestPathPrecision(smd, ctx.path_prec);
+                    HarvestStagePrecision(pre_endgame, ctx.path_prec);
 
-                StampWhereThePathGotTo(smd, ctx.tracker, tracking_success, ctx.tracker.CurrentTime());
+                StampWhereTheStageGotTo(pre_endgame, ctx.tracker, tracking_success, ctx.tracker.CurrentTime(),
+                                        0, 0);
             }
 
             /**
-            \brief Record where a path got to, after either stage.
+            \brief Record where a path got to in one of its stages.
 
             The tracker still holds its position when TrackPath returns: the time it reached,
             the point there, its working precision, and (cumulatively, see
             ResetCumulativeStepCounts) every step it took on this path.  All of it goes into the
-            metadata for every path, so a path that did not succeed says where it was
+            stage's metadata for every path, so a path that did not succeed says where it was
             abandoned instead of reading a time of zero and no point.  The point is kept only for
-            a path that did not succeed -- a successful path's endpoint is its solution -- and
+            a stage that did not succeed -- a successful path's endpoint is its solution -- and
             cleared otherwise, since metadata slots are reused when a path is re-tracked.
 
-            \param smd The path's metadata slot.
-            \param tracker The tracker that just ran this path (or this stage of it).
+            \param stage The metadata of the stage: the path's `pre_endgame` or its `endgame`.
+            \param tracker The tracker that just ran this stage.
             \param code The stage's outcome.
             \param time_reached The time to stamp: the tracker's own time, or the endgame's latest time on a successful endgame.
+            \param successful_steps_before The tracker's tally of successful steps when the stage began: 0 for the track to the boundary, that track's for the endgame.
+            \param failed_steps_before The tracker's tally of failed steps when the stage began.
             */
-            void StampWhereThePathGotTo(PathMetaData<BaseComplexT>& smd, TrackerType const& tracker,
-                                        SuccessCode code, BaseComplexT const& time_reached) const
+            template<typename StageMetaDataT>
+            void StampWhereTheStageGotTo(StageMetaDataT& stage, TrackerType const& tracker,
+                                         SuccessCode code, BaseComplexT const& time_reached,
+                                         unsigned successful_steps_before, unsigned failed_steps_before) const
             {
                 using std::max;
-                smd.final_time_used      = time_reached;
-                smd.num_successful_steps = tracker.CumulativeSuccessfulSteps();
-                smd.num_failed_steps     = tracker.CumulativeFailedSteps();
-                smd.max_precision_used   = max(smd.max_precision_used,
-                                               static_cast<decltype(smd.max_precision_used)>(tracker.Precision()));
+                stage.latest_time_used      = time_reached;
+                stage.num_successful_steps = tracker.CumulativeSuccessfulSteps() - successful_steps_before;
+                stage.num_failed_steps     = tracker.CumulativeFailedSteps() - failed_steps_before;
+                stage.max_precision_used   = max(stage.max_precision_used,
+                                                 static_cast<decltype(stage.max_precision_used)>(tracker.Precision()));
                 if (code == SuccessCode::Success)
-                    smd.latest_path_point.resize(0);
+                    stage.latest_path_point.resize(0);
                 else
-                    smd.latest_path_point = tracker.CurrentPoint();
+                    stage.latest_path_point = tracker.CurrentPoint();
             }
 
             /**
@@ -3681,9 +3553,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // earlier solve or an earlier try (ADR-0071).
                 ThreadPrecision(this->template Get<ZeroDimConf>().initial_precision);
                 auto& smd = result_.path_metadata_[soln_ind];
-                smd = PathMetaDataT{};
+                smd = ZeroDimMetaDataT{};
                 smd.path_index     = soln_ind;
-                result_.solutions_at_endgame_boundary_[soln_ind] = EGBoundaryMetaDataT{};
+                result_.points_at_endgame_boundary_[soln_ind].resize(0);
                 result_.solutions_post_endgame_[soln_ind].resize(0);
 
                 // The observers asked for on each path (ObservePaths).  This thread makes this path's,
@@ -3704,8 +3576,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     auto const code = TrackOnePath(ctx, soln_ind, start_point, path_start_clock);
                     LeaveTrackerAsFound(ctx);
                     DetachPathObservers(ctx, watching);
-                    smd.path_time_seconds =
-                        std::chrono::duration<double>(std::chrono::steady_clock::now() - path_start_clock).count();
+                    smd.time_seconds = SecondsSince(path_start_clock);
                     finished = true;
 
                     this->NotifyObservers(PathComplete<AnyZeroDim>(*this, static_cast<std::size_t>(soln_ind), exec_tracker, code));
@@ -3789,11 +3660,13 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             {
                 auto& smd = result_.path_metadata_[soln_ind];
                 constexpr bool adaptive = tracking::TrackerTraits<TrackerType>::IsAdaptivePrec;
+                auto stage_start_clock = std::chrono::steady_clock::now();
 
                 try
                 {
-                    // One precision record for the whole path, across the track to the boundary and
-                    // every endgame sub-track: started here, read after each stage, detached at the end.
+                    // One precision record for the path, across the track to the boundary and every
+                    // endgame sub-track: started here, read at the end of each stage, and begun again
+                    // for the endgame, detached at the end.
                     if (adaptive)
                     {
                         ctx.path_prec.Reset();
@@ -3802,14 +3675,25 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                     ctx.tracker.SetTrackingTolerance(midpath_retrack_tolerance_);
                     ExecuteBeforeEG(BeforeEGContext{ ctx.tracker, ctx.path_prec }, soln_ind, start_point);
-                    ReadSolveTimeoutAsAnInterrupt(smd.pre_endgame_success_code, path_start_clock);
-                    if (smd.pre_endgame_success_code != SuccessCode::Success)
-                        return smd.pre_endgame_success_code;
+                    smd.pre_endgame.time_seconds = SecondsSince(stage_start_clock);
+                    ReadSolveTimeoutAsAnInterrupt(smd.pre_endgame.success_code, path_start_clock);
+                    if (smd.pre_endgame.success_code != SuccessCode::Success)
+                        return smd.pre_endgame.success_code;
+
+                    // The endgame is a stage of its own: its precision facts are its own, judged
+                    // against the precision the track to the boundary ended at.
+                    if (adaptive)
+                        ctx.path_prec.BeginNextStage();
+                    // It begins where that track ended, so until it says where it got to, that is
+                    // the last time it reached.
+                    smd.endgame.latest_time_used = smd.pre_endgame.latest_time_used;
+                    stage_start_clock = std::chrono::steady_clock::now();
 
                     ctx.tracker.SetTrackingTolerance(this->template Get<Tolerances>().newton_during_endgame);
                     ExecuteDuringEG(ctx, soln_ind);
-                    ReadSolveTimeoutAsAnInterrupt(smd.endgame_success_code, path_start_clock);
-                    return smd.endgame_success_code;
+                    smd.endgame.time_seconds = SecondsSince(stage_start_clock);
+                    ReadSolveTimeoutAsAnInterrupt(smd.endgame.success_code, path_start_clock);
+                    return smd.endgame.success_code;
                 }
                 catch (std::exception const& e)
                 {
@@ -3818,24 +3702,43 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     smd.error_message = e.what();
                 }
 
+                // The error ended the stage EndPathWithCode gives the code to, and that stage is
+                // the one stamped.
+                bool const in_the_endgame = smd.pre_endgame.success_code == SuccessCode::Success;
                 EndPathWithCode(soln_ind, SuccessCode::NumericalError);
-                StampWhereThePathGotTo(smd, ctx.tracker, SuccessCode::NumericalError, ctx.tracker.CurrentTime());
-                if (adaptive)
-                    HarvestPathPrecision(smd, ctx.path_prec);
+                if (in_the_endgame)
+                {
+                    StampWhereTheStageGotTo(smd.endgame, ctx.tracker, SuccessCode::NumericalError, ctx.tracker.CurrentTime(),
+                                            smd.pre_endgame.num_successful_steps, smd.pre_endgame.num_failed_steps);
+                    if (adaptive)
+                        HarvestStagePrecision(smd.endgame, ctx.path_prec);
+                    smd.endgame.time_seconds = SecondsSince(stage_start_clock);
+                }
+                else
+                {
+                    StampWhereTheStageGotTo(smd.pre_endgame, ctx.tracker, SuccessCode::NumericalError, ctx.tracker.CurrentTime(),
+                                            0, 0);
+                    if (adaptive)
+                        HarvestStagePrecision(smd.pre_endgame, ctx.path_prec);
+                    smd.pre_endgame.time_seconds = SecondsSince(stage_start_clock);
+                }
                 return SuccessCode::NumericalError;
+            }
+
+            /// \brief The wall-clock time since \p start, in seconds.
+            static double SecondsSince(std::chrono::steady_clock::time_point start)
+            {
+                return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
             }
 
             /// \brief Give a path that an error cut short its code, in the stage it was in, and no solution.
             void EndPathWithCode(SolnIndT soln_ind, SuccessCode code)
             {
                 auto& smd = result_.path_metadata_[soln_ind];
-                if (smd.pre_endgame_success_code == SuccessCode::Success)
-                    smd.endgame_success_code = code;
+                if (smd.pre_endgame.success_code == SuccessCode::Success)
+                    smd.endgame.success_code = code;
                 else
-                {
-                    smd.pre_endgame_success_code = code;
-                    result_.solutions_at_endgame_boundary_[soln_ind].success_code = code;
-                }
+                    smd.pre_endgame.success_code = code;
                 result_.solutions_post_endgame_[soln_ind].resize(0);
             }
 
@@ -3855,7 +3758,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \brief Detect path crossings from the collected boundary points and, for each crossed
             path, re-run it via `redo_one` (a full-path redo) with escalated settings.
 
-            Shared by the serial flow and the distributed manager.  Populates result_.midpath_report_.
+            The serial flow's; the distributed manager runs the same rounds in its own loop.
+            Populates result_.midpath_report_ and each path's MidPathMetaData.
             Bounded by max_num_crossed_path_resolve_attempts (0 = detect-and-report only), so it always
             terminates.  Unresolved crossings stay tracked but observable (report.passed == false +
             warning).
@@ -3863,11 +3767,14 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             template<typename RedoOne>
             void RunMidpathResolution(RedoOne&& redo_one)
             {
-                auto passed = midpath_.Check(result_.solutions_at_endgame_boundary_, StartSystem());
+                MidpathFindings findings(result_.path_metadata_.size());
+                auto crossed = CheckForPathCrossings();
+                findings.NoteCrossings(crossed);
+                auto passed = crossed.empty();
 
                 result_.midpath_report_ = MidpathCheckReport{};
                 result_.midpath_report_.passed = passed;
-                for (auto const& v : midpath_.GetCrossedPaths())
+                for (auto const& v : crossed)
                     result_.midpath_report_.crossed_path_indices.push_back(v.index());
                 result_.midpath_report_.num_crossings_detected =
                     static_cast<unsigned>(result_.midpath_report_.crossed_path_indices.size());
@@ -3877,16 +3784,21 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 while (!passed && num_resolve_attempts < max_attempts)
                 {
                     EscalateRetrackSettings();
-                    for (auto const& v : midpath_.GetCrossedPaths())
+                    for (auto const& v : crossed)
                         if (v.rerun())
+                        {
                             redo_one(static_cast<SolnIndT>(v.index()));
-                    passed = midpath_.Check(result_.solutions_at_endgame_boundary_, StartSystem());
+                            findings.NoteTrackedAgain(static_cast<SolnIndT>(v.index()));
+                        }
+                    crossed = CheckForPathCrossings();
+                    findings.NoteCrossings(crossed);
+                    passed = crossed.empty();
                     ++num_resolve_attempts;
                 }
 
                 result_.midpath_report_.num_resolve_attempts = num_resolve_attempts;
                 result_.midpath_report_.passed = passed;
-                FlagUnresolvedCrossings(passed);
+                GiveEachPathItsMidPathMetaData(findings, crossed, passed);
                 RecordMidpathOutcome();
 
                 if (!passed)
@@ -3898,30 +3810,69 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             }
 
 
+            /// \brief One midpath check of this solve's tracks to the endgame boundary, with the solver's settings.
+            /// \return The paths found at the same point as another; empty when the check passed.
+            std::vector<CrossedPath> CheckForPathCrossings() const
+            {
+                return PostProcessMidpath(result_.points_at_endgame_boundary_, result_.path_metadata_,
+                                          StartSystem(), this->template Get<MidPathConfig>());
+            }
+
             /**
-            \brief Record this solve's verdict on every path the crossing check looked at.
+            \brief What the midpath checks of one solve found about each path.
+
+            Kept apart from the paths' metadata while the resolve rounds go on, because tracking a
+            path again starts its metadata afresh; GiveEachPathItsMidPathMetaData puts it there at the end.
+            */
+            struct MidpathFindings
+            {
+                std::vector<MidPathMetaData> each_path;   ///< What was found about each path, in path order.
+
+                /// \brief Nothing found yet about any of \p num_paths paths.
+                explicit MidpathFindings(std::size_t num_paths) : each_path(num_paths) {}
+
+                /// \brief Note the paths that one check found at the same point as another.
+                void NoteCrossings(std::vector<CrossedPath> const& crossed)
+                {
+                    for (auto const& v : crossed)
+                        each_path[static_cast<std::size_t>(v.index())].crossing_detected = true;
+                }
+
+                /// \brief Note that a path is being tracked again.
+                void NoteTrackedAgain(SolnIndT path_index)
+                {
+                    ++each_path[static_cast<std::size_t>(path_index)].num_times_tracked_again;
+                }
+            };
+
+            /**
+            \brief Give each path its MidPathMetaData: what the checks found, and this solve's verdict.
 
             Called once the resolve rounds are over, in both the serial flow and the distributed
             manager, so the per-path verdict matches the report and the warning: an endpoint the
             library cannot vouch for carries `crossing_unresolved = true` in its metadata even
-            though its success codes may read Success (b2#365).  A re-run in a later round installs
-            fresh metadata, so nothing set here survives a successful resolve.
+            though its success codes may read Success (b2#365).
 
-            It clears as well as sets, because it is this solve's verdict and not an accumulation
-            of every solve's: a path recalled from a record that flagged it arrives with the flag
-            already true, and if this run's check can vouch for it, saying so is the whole point of
-            having checked.
+            It clears the verdict as well as sets it, because it is this solve's verdict and not an
+            accumulation of every solve's: a path recalled from a record that flagged it arrives
+            with the flag already true, and if this run's check can vouch for it, saying so is the
+            whole point of having checked.
 
+            \param findings What the checks found about each path, and how often each was tracked again.
+            \param last_crossed The paths the last check found at the same point as another.
             \param passed Whether the last check found no crossings.
             */
-            void FlagUnresolvedCrossings(bool passed)
+            void GiveEachPathItsMidPathMetaData(MidpathFindings const& findings, std::vector<CrossedPath> const& last_crossed, bool passed)
             {
-                for (auto& smd : result_.path_metadata_)
-                    smd.crossing_unresolved = false;
+                for (std::size_t ii = 0; ii < result_.path_metadata_.size(); ++ii)
+                {
+                    result_.path_metadata_[ii].midpath = findings.each_path[ii];
+                    result_.path_metadata_[ii].midpath.crossing_unresolved = false;
+                }
                 if (passed)
                     return;
-                for (auto const& v : midpath_.GetCrossedPaths())
-                    result_.path_metadata_[static_cast<SolnIndT>(v.index())].crossing_unresolved = true;
+                for (auto const& v : last_crossed)
+                    result_.path_metadata_[static_cast<SolnIndT>(v.index())].midpath.crossing_unresolved = true;
             }
 
             /**
@@ -3941,7 +3892,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             run's check pass, and how hard did it try" directly, and so silence means the check did
             not run (a solve cut short skips it) rather than a clean bill of health.
 
-            \see FlagUnresolvedCrossings, RecordCompletedPath
+            \see GiveEachPathItsMidPathMetaData, RecordCompletedPath
             */
             void RecordMidpathOutcome()
             {
@@ -3962,7 +3913,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                      {"crossed_path_indices", std::move(crossed)}});
 
                 for (SolnIndT idx = 0; idx < result_.path_metadata_.size(); ++idx)
-                    if (result_.path_metadata_[idx].crossing_unresolved)
+                    if (result_.path_metadata_[idx].midpath.crossing_unresolved)
                         RecordCompletedPath(PackFullPathResult(idx));
             }
 
@@ -3970,9 +3921,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \brief Run the endgame on one path (boundary→target), against `ctx`.
 
             The single during-endgame body, shared by the serial flow and the distributed worker.
-            Resumes at the precision the path was using at the boundary
-            (`result_.solutions_at_endgame_boundary_[idx].precision`) and writes the final solution + the
-            endgame portion of the metadata.
+            Resumes at the precision the path was using at the boundary (its
+            `pre_endgame.final_precision`) and writes the endpoint and the path's `endgame` metadata.
             */
             void ExecuteDuringEG(DuringEGContext ctx, SolnIndT soln_ind)
             {
@@ -3991,17 +3941,18 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             {
                 ReseedThisThread(static_cast<uint64_t>(soln_ind) + static_cast<uint64_t>(num_start_points_));
 
-                auto& smd = result_.path_metadata_[soln_ind];
+                auto const& pre_endgame = result_.path_metadata_[soln_ind].pre_endgame;
+                auto& endgame_metadata = result_.path_metadata_[soln_ind].endgame;
 
-                const auto& bdry_point = result_.solutions_at_endgame_boundary_[soln_ind].path_point;
+                const auto& bdry_point = result_.points_at_endgame_boundary_[soln_ind];
 
-                ctx.tracker.SetStepSize(result_.solutions_at_endgame_boundary_[soln_ind].last_used_stepsize);
+                ctx.tracker.SetStepSize(pre_endgame.last_used_stepsize);
                 ctx.tracker.ReinitializeInitialStepSize(false);
 
                 // Resume the endgame at the precision the path was actually using at the boundary,
                 // rather than inferring it from the (always-multiprecision) point's mantissa, which
                 // is unreliable for paths that tracked in double.
-                auto start_prec = result_.solutions_at_endgame_boundary_[soln_ind].precision;
+                auto start_prec = pre_endgame.final_precision;
                 ThreadPrecision(start_prec);
 
                 endgame.SetBoundaryTime(BaseComplexT(BaseRealT(this->template Get<ZeroDimConf>().endgame_boundary)));
@@ -4039,7 +3990,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // The endgame writes its approximation only when it converges, so on a failure
                 // the accessor still holds whatever the PREVIOUS path on this endgame left there.
                 // A failed path's solution slot is therefore emptied, never copied: its stamp
-                // (latest_path_point, final_time_used) says where it got to.
+                // (latest_path_point, latest_time_used) says where it got to.
                 if (eg_success == SuccessCode::Success)
                 {
                     result_.solutions_post_endgame_[soln_ind] = endgame.template FinalApproximation<BaseComplexT>();
@@ -4048,22 +3999,23 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 else
                     result_.solutions_post_endgame_[soln_ind].resize(0);
 
-                smd.endgame_success_code = eg_success;
+                endgame_metadata.success_code = eg_success;
                 // whatever the outcome: how a path that failed was approaching is the evidence
-                endgame.CopyLatestSamples(smd.endgame_samples, smd.endgame_sample_times);
-                for (auto& sample : smd.endgame_samples)
+                endgame.CopyLatestSamples(endgame_metadata.samples, endgame_metadata.sample_times);
+                for (auto& sample : endgame_metadata.samples)
                     on_common_patch(sample);
-                StampWhereThePathGotTo(smd, ctx.tracker, eg_success,
-                                       eg_success == SuccessCode::Success ? endgame.LatestTime()
-                                                                          : ctx.tracker.CurrentTime());
-                on_common_patch(smd.latest_path_point);
+                StampWhereTheStageGotTo(endgame_metadata, ctx.tracker, eg_success,
+                                        eg_success == SuccessCode::Success ? endgame.LatestTime()
+                                                                           : ctx.tracker.CurrentTime(),
+                                        pre_endgame.num_successful_steps, pre_endgame.num_failed_steps);
+                on_common_patch(endgame_metadata.latest_path_point);
 
-                // Harvest the path's precision record REGARDLESS of the endgame outcome: the
+                // Harvest the endgame's precision record REGARDLESS of its outcome: the
                 // precision a path used is a fact about the tracking that happened, and it is
                 // exactly the FAILED paths -- e.g. slow divergers escalating in the mp lane --
                 // whose precision honesty matters most for diagnostics.
                 if (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
-                    HarvestPathPrecision(smd, ctx.path_prec);
+                    HarvestStagePrecision(endgame_metadata, ctx.path_prec);
 
                 // an unsuccessful endgame has no final approximation, so the final-point-dependent
                 // metadata cannot be computed.
@@ -4076,172 +4028,52 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     // the system no longer needs aligning by hand -- the Eval below does it
                     // from the point it is handed (#377)
                 }
-                smd.function_residual = static_cast<NumErrorT>(ctx.target_sys.Eval(result_.solutions_post_endgame_[soln_ind]).template lpNorm<Eigen::Infinity>());
-                smd.singular_values_internal_coords  = EndpointSingularValues(ctx.target_sys, result_.solutions_post_endgame_[soln_ind]);
-                smd.condition_number_internal_coords = SpectralConditionNumberOf(smd.singular_values_internal_coords, ctx.target_sys.IsPatched());
-                // computed for every successful endpoint; ClassifyFiniteAndReal withdraws them for one
+                endgame_metadata.function_residual = static_cast<NumErrorT>(ctx.target_sys.Eval(result_.solutions_post_endgame_[soln_ind]).template lpNorm<Eigen::Infinity>());
+                endgame_metadata.singular_values_internal_coords  = EndpointSingularValues(ctx.target_sys, result_.solutions_post_endgame_[soln_ind]);
+                endgame_metadata.condition_number_internal_coords = SpectralConditionNumberOf(endgame_metadata.singular_values_internal_coords, ctx.target_sys.IsPatched());
+                // computed for every successful endpoint; PostProcessEndgame withdraws them for one
                 // at infinity, where the user's coordinates do not exist
-                smd.singular_values_user_coords  = EndpointSingularValuesUserCoords(ctx.target_sys, result_.solutions_post_endgame_[soln_ind]);
-                smd.condition_number_user_coords = SpectralConditionNumberOf(smd.singular_values_user_coords, false);
-                smd.newton_residual = ctx.tracker.LatestNormOfStep();
+                endgame_metadata.singular_values_user_coords  = EndpointSingularValuesUserCoords(ctx.target_sys, result_.solutions_post_endgame_[soln_ind]);
+                endgame_metadata.condition_number_user_coords = SpectralConditionNumberOf(endgame_metadata.singular_values_user_coords, false);
+                endgame_metadata.newton_residual = ctx.tracker.LatestNormOfStep();
 
-                smd.accuracy_estimate_internal_coords = endgame.ApproximateError();
-                smd.accuracy_estimate_user_coords =
+                endgame_metadata.accuracy_estimate_internal_coords = endgame.ApproximateError();
+                endgame_metadata.accuracy_estimate_user_coords =
                     static_cast<NumErrorT>( (ctx.target_sys.DehomogenizePoint(result_.solutions_post_endgame_[soln_ind]) -
                     ctx.target_sys.DehomogenizePoint(endgame.template PreviousApproximation<BaseComplexT>())).template lpNorm<Eigen::Infinity>() );
                 // with the endgame off nothing estimates a cycle number, and the path's stays empty
                 if constexpr (!std::is_same_v<EndgameT, typename endgame::EndgameSelector<TrackerType>::NoEndgame>)
-                    smd.cycle_number = endgame.CycleNumber();
+                    endgame_metadata.cycle_number = endgame.CycleNumber();
 
                 // Honest precision/accuracy of this solution, as digit counts.  precision_digits is the
                 // precision the endgame actually finished in -- which is exactly the precision of the
                 // stored solution point (DoublePrecision() for a fast-lane path, the mpfr precision for an
                 // escalated one).  accuracy_digits is how many of those digits the convergence agreement
                 // supports: floor(-log10(ConvergenceError())), clamped to [0, precision_digits].
-                smd.precision_digits = static_cast<unsigned>(Precision(result_.solutions_post_endgame_[soln_ind]));
+                endgame_metadata.precision_digits = static_cast<unsigned>(Precision(result_.solutions_post_endgame_[soln_ind]));
                 {
                     using std::log10; using std::floor; using std::min; using std::max;
                     double err = static_cast<double>(endgame.ConvergenceError());
                     unsigned acc = (err > 0.0)
                         ? static_cast<unsigned>(max(0.0, floor(-log10(err))))
-                        : smd.precision_digits;
-                    smd.accuracy_digits = min(acc, smd.precision_digits);
+                        : endgame_metadata.precision_digits;
+                    endgame_metadata.accuracy_digits = min(acc, endgame_metadata.precision_digits);
                 }
             }
 
 
         protected:
             // virtual so ZeroDimSolver can append its extraneous-solution filter after the engine's
-            // classification (it overrides this to call the base, then filter against the original
-            // over-determined system).  Everything from here down -- the classification helpers, the
+            // postprocessing (it overrides this to call the base, then filter against the original
+            // over-determined system).  Everything from here down -- the measuring helpers, the
             // pack/store helpers, and the data members -- is protected so the derived algorithm can
             // read the per-endpoint metadata and endpoints it needs for that filter.
-            /// \brief Action taken after the endgame: compute post-track metadata (ZeroDimSolver overrides to also filter extraneous solutions).
+            /// \brief Action taken after the endgame: find the solutions among the endpoints (ZeroDimSolver overrides to also filter extraneous solutions).
             virtual void PostEGAction()
             {
-                ComputePostTrackMetadata();
+                PostProcessEndgame(result_, this->template Get<PostProcessing>());
             }
 
-
-
-            /**
-            \brief Populates the result_ member, with the post-processed results of the zero dim solve.
-
-            output: result_ member variable.
-            */
-            void ComputePostTrackMetadata()
-            {
-                ClassifyFiniteAndReal();
-                ComputeMultiplicities();
-                ClassifySingular();
-            }
-
-            /**
-            \brief Classify each successful endpoint as finite/infinite, and (when finite) real.
-
-            Uses the same dehomogenize-then-infinity-norm measurement the endgames use for their
-            `Security::max_norm` divergence test (`System::InfinityNormOfDehomogenized`), compared
-            against `endpoint_finite_threshold` -- so the metadata can never contradict the
-            endgame's own verdict.  Endpoints the endgame already flagged as diverging
-            (`GoingToInfinity` / `SecurityMaxNormReached`) are taken as infinite without
-            recomputation.  A finite endpoint is real if the infinity norm of the imaginary parts
-            of its dehomogenized coordinates is at most `real_threshold` times max(1, its size)
-            (System::IsReal, ADR-0107).
-            */
-            void ClassifyFiniteAndReal()
-            {
-                const auto& post = this->template Get<PostProcessing>();
-
-                for (decltype(num_start_points_) ii{0}; ii < num_start_points_; ++ii)
-                {
-                    auto& smd = result_.path_metadata_[ii];
-
-                    if (smd.endgame_success_code==SuccessCode::GoingToInfinity ||
-                        smd.endgame_success_code==SuccessCode::SecurityMaxNormReached)
-                    {
-                        smd.is_finite = false; // the endgame already decided this path diverges
-                        continue;
-                    }
-                    if (smd.endgame_success_code!=SuccessCode::Success)
-                        continue;              // failed otherwise: leave defaults (not finite/real/singular)
-
-                    // the system renders both verdicts: it is what knows which of its coordinates
-                    // the questions are about (b2#403)
-                    smd.is_finite = this->TargetSystem().IsFinite(result_.solutions_post_endgame_[ii],
-                                                                  post.endpoint_finite_threshold);
-                    if (smd.is_finite)
-                        smd.is_real = this->TargetSystem().IsReal(result_.solutions_post_endgame_[ii],
-                                                                  post.real_threshold);
-                    else    // at infinity the user's coordinates, and so what is measured in them, do not exist (b2#653)
-                    {
-                        smd.condition_number_user_coords = std::numeric_limits<NumErrorT>::quiet_NaN();
-                        smd.singular_values_user_coords.resize(0);
-                    }
-                }
-            }
-
-            /**
-            \brief Cluster identical endpoints to compute multiplicities.
-
-            Two endpoints are the same point when the infinity norm of the difference of their
-            *dehomogenized* coordinates is below `final_tolerance * same_point_tolerance_multiplier`,
-            relative to max(1, their size), or when a chain of such pairs joins them (\ref GroupSamePoints).  The multiplicity of
-            every member is the size of its cluster, and the member with the lowest index is the
-            cluster's one representative.
-            Comparing dehomogenized (user) coordinates -- not the internal homogenized, on-patch
-            coordinates, which carry the homogenizing variable and patch scaling -- is essential;
-            the infinity norm matches the convergence norm the endgames use.  Only finite,
-            successful endpoints are clustered (an at-infinity endpoint has no meaningful
-            dehomogenized coordinates to compare).
-            */
-            void ComputeMultiplicities()
-            {
-                std::vector<Vec<BaseComplexT>> user_pts(num_start_points_);
-                std::vector<char> eligible(num_start_points_, 0);
-                for (decltype(num_start_points_) ii{0}; ii < num_start_points_; ++ii)
-                {
-                    auto const& smd = result_.path_metadata_[ii];
-                    if (smd.endgame_success_code==SuccessCode::Success && smd.is_finite)
-                    {
-                        user_pts[ii] = this->TargetSystem().DehomogenizePoint(result_.solutions_post_endgame_[ii]);
-                        eligible[ii] = 1;
-                    }
-                }
-
-                result_.cluster_representative_ = GroupSamePoints(user_pts, eligible, this->SamePointTolerance());
-
-                std::vector<int> cluster_size(num_start_points_, 0);
-                for (auto rep : result_.cluster_representative_)
-                    ++cluster_size[rep];
-
-                for (decltype(num_start_points_) ii{0}; ii < num_start_points_; ++ii)
-                {
-                    auto& smd = result_.path_metadata_[ii];
-                    smd.multiplicity = cluster_size[result_.cluster_representative_[ii]];
-                    smd.multiplicity_representative = (result_.cluster_representative_[ii] == ii);
-                }
-            }
-
-            /**
-            \brief Classify each successful endpoint as singular or not.
-
-            Matching Bertini 1: an endpoint is singular if it is the endpoint of multiple paths
-            (multiplicity > 1), or if the approximation of its condition number, in the spectral
-            norm, exceeds `condition_number_threshold`.  The condition number compared here is the
-            one computed at the endpoint by `EndpointSpectralConditionNumber` -- see that function
-            for why the tracker's running estimate must not be substituted.
-            */
-            void ClassifySingular()
-            {
-                const NumErrorT cond_threshold = this->template Get<PostProcessing>().condition_number_threshold;
-                for (decltype(num_start_points_) ii{0}; ii < num_start_points_; ++ii)
-                {
-                    auto& smd = result_.path_metadata_[ii];
-                    if (smd.endgame_success_code!=SuccessCode::Success)
-                        continue;
-                    smd.is_singular = (smd.multiplicity > 1) || (smd.condition_number_internal_coords > cond_threshold);
-                }
-            }
 
             /**
             \brief The spectral-norm condition number of the system's Jacobian at an endpoint.
@@ -4330,7 +4162,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             at 1, as the internal measure is by the conjugate patch, would make the number depend on
             the units of the user's variables and equations; and the smallest alone bounds the error
             in the user's units.  The solver computes them for every successful endpoint and withdraws
-            them for one at infinity, where the user's coordinates do not exist (ClassifyFiniteAndReal).
+            them for one at infinity, where the user's coordinates do not exist (PostProcessEndgame).
 
             \param sys The system; its precision must already match the endpoint's.
             \param endpoint The solution point, in the system's internal coordinates.
@@ -4436,43 +4268,67 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             /// \return The packed whole-path result.
             parallel::FullPathResult<BaseComplexT> PackFullPathResult(SolnIndT idx) const
             {
+                auto const& smd = result_.path_metadata_[idx];
+                auto const& pre_endgame = smd.pre_endgame;
+                auto const& endgame_metadata = smd.endgame;
+
                 parallel::FullPathResult<BaseComplexT> r;
                 r.path_index          = idx;
-                r.pre_endgame_success_code = result_.solutions_at_endgame_boundary_[idx].success_code;
-                r.boundary_point      = result_.solutions_at_endgame_boundary_[idx].path_point;
-                r.boundary_stepsize   = result_.solutions_at_endgame_boundary_[idx].last_used_stepsize;
-                r.boundary_precision  = result_.solutions_at_endgame_boundary_[idx].precision;
+                r.pre_endgame_success_code = pre_endgame.success_code;
+                r.boundary_point      = result_.points_at_endgame_boundary_[idx];
+                r.boundary_stepsize   = pre_endgame.last_used_stepsize;
+                r.boundary_precision  = pre_endgame.final_precision;
 
-                auto const& smd = result_.path_metadata_[idx];
-                r.endgame_success_code   = smd.endgame_success_code;
+                r.endgame_success_code   = endgame_metadata.success_code;
                 r.solution    = result_.solutions_post_endgame_[idx];
-                r.function_residual = smd.function_residual;
-                r.condition_number_internal_coords  = smd.condition_number_internal_coords;
-                r.condition_number_user_coords = smd.condition_number_user_coords;
-                r.singular_values_user_coords  = smd.singular_values_user_coords;
-                r.singular_values_internal_coords   = smd.singular_values_internal_coords;
-                r.newton_residual   = smd.newton_residual;
-                r.final_time_used   = smd.final_time_used;
-                r.accuracy_estimate_internal_coords = smd.accuracy_estimate_internal_coords;
-                r.accuracy_estimate_user_coords = smd.accuracy_estimate_user_coords;
-                r.cycle_number      = smd.cycle_number;
-                r.precision_digits = smd.precision_digits;
-                r.accuracy_digits  = smd.accuracy_digits;
-                r.precision_changed = smd.precision_changed;
-                r.time_of_first_prec_increase = smd.time_of_first_prec_increase;
-                r.max_precision_used = smd.max_precision_used;
-                r.path_time_seconds = smd.path_time_seconds;
-                r.num_successful_steps = smd.num_successful_steps;
-                r.num_failed_steps     = smd.num_failed_steps;
-                r.latest_path_point           = smd.latest_path_point;
-                r.endgame_samples      = smd.endgame_samples;
-                r.endgame_sample_times = smd.endgame_sample_times;
-                r.wall_clock_limit_seconds = smd.wall_clock_limit_seconds;
-                // Always false while paths are being tracked -- FlagUnresolvedCrossings runs after
+                r.function_residual = endgame_metadata.function_residual;
+                r.condition_number_internal_coords  = endgame_metadata.condition_number_internal_coords;
+                r.condition_number_user_coords = endgame_metadata.condition_number_user_coords;
+                r.singular_values_user_coords  = endgame_metadata.singular_values_user_coords;
+                r.singular_values_internal_coords   = endgame_metadata.singular_values_internal_coords;
+                r.newton_residual   = endgame_metadata.newton_residual;
+                r.accuracy_estimate_internal_coords = endgame_metadata.accuracy_estimate_internal_coords;
+                r.accuracy_estimate_user_coords = endgame_metadata.accuracy_estimate_user_coords;
+                r.cycle_number      = endgame_metadata.cycle_number;
+                r.precision_digits = endgame_metadata.precision_digits;
+                r.accuracy_digits  = endgame_metadata.accuracy_digits;
+                r.endgame_samples      = endgame_metadata.samples;
+                r.endgame_sample_times = endgame_metadata.sample_times;
+                r.wall_clock_limit_seconds = pre_endgame.wall_clock_limit_seconds;
+
+                // the whole path's numbers, which the record keeps
+                r.latest_time_used   = smd.LatestTimeUsed();
+                r.precision_changed = smd.PrecisionChanged();
+                r.time_of_first_prec_increase = smd.TimeOfFirstPrecIncrease();
+                r.max_precision_used = smd.MaxPrecisionUsed();
+                r.path_time_seconds = smd.time_seconds;
+                r.num_successful_steps = smd.NumSuccessfulSteps();
+                r.num_failed_steps     = smd.NumFailedSteps();
+                r.latest_path_point    = smd.LatestPathPoint();
+
+                // and each stage's own
+                r.pre_endgame_num_successful_steps = pre_endgame.num_successful_steps;
+                r.pre_endgame_num_failed_steps = pre_endgame.num_failed_steps;
+                r.pre_endgame_precision_changed = pre_endgame.precision_changed;
+                r.pre_endgame_time_of_first_prec_increase = pre_endgame.time_of_first_prec_increase;
+                r.pre_endgame_max_precision_used = pre_endgame.max_precision_used;
+                r.pre_endgame_latest_time_used = pre_endgame.latest_time_used;
+                r.pre_endgame_latest_path_point = pre_endgame.latest_path_point;
+                r.pre_endgame_time_seconds = pre_endgame.time_seconds;
+                r.endgame_num_successful_steps = endgame_metadata.num_successful_steps;
+                r.endgame_num_failed_steps = endgame_metadata.num_failed_steps;
+                r.endgame_precision_changed = endgame_metadata.precision_changed;
+                r.endgame_time_of_first_prec_increase = endgame_metadata.time_of_first_prec_increase;
+                r.endgame_max_precision_used = endgame_metadata.max_precision_used;
+                r.endgame_latest_time_used = endgame_metadata.latest_time_used;
+                r.endgame_latest_path_point = endgame_metadata.latest_path_point;
+                r.endgame_time_seconds = endgame_metadata.time_seconds;
+
+                // Always false while paths are being tracked -- GiveEachPathItsMidPathMetaData runs after
                 // the last resolve round -- so a re-track never carries an earlier round's verdict
                 // back out.  It is set here for the amending record that reports a flagged path
                 // once the check is finally over.
-                r.crossing_unresolved = smd.crossing_unresolved;
+                r.crossing_unresolved = smd.midpath.crossing_unresolved;
                 r.error_message = smd.error_message;
                 return r;
             }
@@ -4484,40 +4340,61 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             void StoreFullPathResult(parallel::FullPathResult<BaseComplexT> const& r)
             {
                 auto idx = static_cast<SolnIndT>(r.path_index);
-                result_.solutions_at_endgame_boundary_[idx] =
-                    EGBoundaryMetaDataT{ r.boundary_point, r.pre_endgame_success_code, r.boundary_stepsize, r.boundary_precision };
+                result_.points_at_endgame_boundary_[idx] = r.boundary_point;
                 result_.solutions_post_endgame_[idx] = r.solution;
 
+                // Every field of the stages is written, so a path tracked again in a later round
+                // keeps nothing of its earlier attempt.  What postprocessing finds is not touched:
+                // it is found once every path is in.
                 auto& smd = result_.path_metadata_[idx];
-                smd.path_index          = idx;
-                smd.pre_endgame_success_code = r.pre_endgame_success_code;
-                smd.endgame_success_code     = r.endgame_success_code;
-                smd.function_residual   = r.function_residual;
-                smd.condition_number_internal_coords    = r.condition_number_internal_coords;
-                smd.condition_number_user_coords = r.condition_number_user_coords;
-                smd.singular_values_user_coords  = r.singular_values_user_coords;
-                smd.singular_values_internal_coords     = r.singular_values_internal_coords;
-                smd.newton_residual     = r.newton_residual;
-                smd.final_time_used     = r.final_time_used;
-                smd.accuracy_estimate_internal_coords = r.accuracy_estimate_internal_coords;
-                smd.accuracy_estimate_user_coords = r.accuracy_estimate_user_coords;
-                smd.cycle_number        = r.cycle_number;
-                smd.precision_digits  = r.precision_digits;
-                smd.accuracy_digits   = r.accuracy_digits;
-                smd.precision_changed   = r.precision_changed;
-                smd.time_of_first_prec_increase = r.time_of_first_prec_increase;
-                smd.max_precision_used  = r.max_precision_used;
-                smd.path_time_seconds   = r.path_time_seconds;
-                smd.num_successful_steps = r.num_successful_steps;
-                smd.num_failed_steps     = r.num_failed_steps;
-                smd.latest_path_point           = r.latest_path_point;
-                smd.endgame_samples      = r.endgame_samples;
-                smd.endgame_sample_times = r.endgame_sample_times;
-                smd.wall_clock_limit_seconds = r.wall_clock_limit_seconds;
+                smd.path_index = idx;
+                smd.time_seconds = r.path_time_seconds;
+                smd.error_message = r.error_message;
+
+                auto& pre_endgame = smd.pre_endgame;
+                pre_endgame = TrackMetaData<BaseComplexT>{};
+                pre_endgame.success_code = r.pre_endgame_success_code;
+                pre_endgame.num_successful_steps = r.pre_endgame_num_successful_steps;
+                pre_endgame.num_failed_steps = r.pre_endgame_num_failed_steps;
+                pre_endgame.precision_changed = r.pre_endgame_precision_changed;
+                pre_endgame.time_of_first_prec_increase = r.pre_endgame_time_of_first_prec_increase;
+                pre_endgame.max_precision_used = r.pre_endgame_max_precision_used;
+                pre_endgame.final_precision = r.boundary_precision;
+                pre_endgame.last_used_stepsize = r.boundary_stepsize;
+                pre_endgame.latest_time_used = r.pre_endgame_latest_time_used;
+                pre_endgame.latest_path_point = r.pre_endgame_latest_path_point;
+                pre_endgame.time_seconds = r.pre_endgame_time_seconds;
+                pre_endgame.wall_clock_limit_seconds = r.wall_clock_limit_seconds;
+
                 // a recalled path brings its archived crossing verdict back with it; a freshly
                 // tracked one carries false, which is what a path mid-solve is
-                smd.crossing_unresolved = r.crossing_unresolved;
-                smd.error_message = r.error_message;
+                smd.midpath = MidPathMetaData{};
+                smd.midpath.crossing_unresolved = r.crossing_unresolved;
+
+                auto& endgame_metadata = smd.endgame;
+                endgame_metadata = EndgameMetaData<BaseComplexT>{};
+                endgame_metadata.success_code = r.endgame_success_code;
+                endgame_metadata.function_residual = r.function_residual;
+                endgame_metadata.condition_number_internal_coords = r.condition_number_internal_coords;
+                endgame_metadata.condition_number_user_coords = r.condition_number_user_coords;
+                endgame_metadata.singular_values_user_coords = r.singular_values_user_coords;
+                endgame_metadata.singular_values_internal_coords = r.singular_values_internal_coords;
+                endgame_metadata.newton_residual = r.newton_residual;
+                endgame_metadata.accuracy_estimate_internal_coords = r.accuracy_estimate_internal_coords;
+                endgame_metadata.accuracy_estimate_user_coords = r.accuracy_estimate_user_coords;
+                endgame_metadata.cycle_number = r.cycle_number;
+                endgame_metadata.precision_digits = r.precision_digits;
+                endgame_metadata.accuracy_digits = r.accuracy_digits;
+                endgame_metadata.samples = r.endgame_samples;
+                endgame_metadata.sample_times = r.endgame_sample_times;
+                endgame_metadata.latest_time_used = r.endgame_latest_time_used;
+                endgame_metadata.latest_path_point = r.endgame_latest_path_point;
+                endgame_metadata.num_successful_steps = r.endgame_num_successful_steps;
+                endgame_metadata.num_failed_steps = r.endgame_num_failed_steps;
+                endgame_metadata.precision_changed = r.endgame_precision_changed;
+                endgame_metadata.time_of_first_prec_increase = r.endgame_time_of_first_prec_increase;
+                endgame_metadata.max_precision_used = r.endgame_max_precision_used;
+                endgame_metadata.time_seconds = r.endgame_time_seconds;
 
                 // the records seam (ADR-0046): every topology installs completed paths here on
                 // the main/manager thread, so emission is single-writer by construction
@@ -4589,7 +4466,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     return;
                 boost::json::array points;
                 for (auto const& smd : result_.path_metadata_)
-                    if (smd.is_finite)
+                    if (smd.solution.is_finite)
                         points.push_back(boost::json::object{
                             {"run", records_run_id_},
                             {"index", static_cast<std::int64_t>(smd.path_index)}});
@@ -5128,11 +5005,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 for (SolnIndT idx = 0; idx < result_.path_metadata_.size(); ++idx)
                 {
                     auto& metadata = result_.path_metadata_[idx];
-                    if (paths_to_track_.count(idx) != 0 || metadata.pre_endgame_success_code != SuccessCode::NeverStarted)
+                    if (paths_to_track_.count(idx) != 0 || metadata.pre_endgame.success_code != SuccessCode::NeverStarted)
                         continue;
-                    metadata.pre_endgame_success_code = SuccessCode::NotSelected;
-                    metadata.endgame_success_code = SuccessCode::NotSelected;
-                    result_.solutions_at_endgame_boundary_[idx].success_code = SuccessCode::NotSelected;
+                    metadata.pre_endgame.success_code = SuccessCode::NotSelected;
+                    metadata.endgame.success_code = SuccessCode::NotSelected;
                 }
             }
 
@@ -5264,13 +5140,13 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 for (auto idx : dispatched)
                 {
-                    auto const code = result_.path_metadata_[idx].pre_endgame_success_code;
+                    auto const code = result_.path_metadata_[idx].pre_endgame.success_code;
                     if (code == SuccessCode::NeverStarted)
                         ++result_.num_never_started_;
                     else if (code == SuccessCode::ExternallyTerminated)
                         abandoned_any = true;
 
-                    if (result_.path_metadata_[idx].endgame_success_code
+                    if (result_.path_metadata_[idx].endgame.success_code
                             == SuccessCode::ExternallyTerminated)
                         abandoned_any = true;
                 }
@@ -5411,7 +5287,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             /// function objects used during the algorithm
             TrackerType tracker_;    ///< The path tracker.
             EndgameSelectionT endgame_;    ///< The endgame ZeroDimConfig::endgame selects, with the solver's settings for it (PutTheSelectedEndgameInPlace).
-            MidpathType midpath_;    ///< The midpath (path-crossing) checker.
 
 
 
@@ -5674,7 +5549,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             void PostEGAction() override
             {
-                EngineT::PostEGAction();   // the engine's finite/real/multiplicity/singular classification
+                EngineT::PostEGAction();   // PostProcessEndgame: finite, real, the solutions, multiplicity, singular
 
                 if (!this->was_randomized_)
                     return;
@@ -5687,7 +5562,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 for (decltype(this->num_start_points_) ii{0}; ii < this->num_start_points_; ++ii)
                 {
                     auto& smd = this->result_.path_metadata_[ii];
-                    if (smd.endgame_success_code != SuccessCode::Success || !smd.is_finite)
+                    if (smd.endgame.success_code != SuccessCode::Success || !smd.solution.is_finite)
                         continue;
 
                     auto user_pt = this->TargetSystem().DehomogenizePoint(this->result_.solutions_post_endgame_[ii]);
@@ -5700,9 +5575,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         pt_d(k) = complex_dbl(user_pt(k));
                     auto residual = static_cast<NumErrorT>(
                         this->original_natural_target_.template Eval<complex_dbl>(pt_d).template lpNorm<Eigen::Infinity>());
-                    smd.function_residual = residual;            // report residual against the ORIGINAL system
+                    smd.endgame.function_residual = residual;    // report residual against the ORIGINAL system
                     if (static_cast<double>(residual) > threshold)
-                        smd.is_nonsolution = true;               // extraneous: finite, but not a solution of the original system
+                        smd.solution.is_nonsolution = true;      // extraneous: finite, but not a solution of the original system
                 }
             }
 

@@ -258,6 +258,7 @@ set(nag_algorithms_headers
     include/bertini2/nag_algorithms/path_observers.hpp
     include/bertini2/nag_algorithms/sharpen.hpp
     include/bertini2/nag_algorithms/trace.hpp
+    include/bertini2/nag_algorithms/zero_dim_metadata.hpp
     include/bertini2/nag_algorithms/zero_dim_parsed_configs.hpp
     include/bertini2/nag_algorithms/zero_dim_solve.hpp
 )
@@ -1127,6 +1128,7 @@ endif()
         test/nag_algorithms/krawczyk_in_double.cpp
         test/nag_algorithms/solver_header_and_parsed_configs.cpp
         test/nag_algorithms/endgame_none.cpp
+        test/nag_algorithms/postprocess_endgame.cpp
     )
 
     # Solves on process groups, the whole world and each half of a split one (#620).  Only with

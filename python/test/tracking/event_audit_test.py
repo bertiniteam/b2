@@ -107,7 +107,7 @@ def test_the_events_every_solve_emits_are_heard_by_name(mptype, endgame):
         assert count('endgame', getattr(endgame_events, name)) > 0, name
     # one run of the endgame for each path that reached it, and no more than one ending each
     runs = count('endgame', endgame_events.Initializing)
-    reached = sum(m.pre_endgame_success_code == pb.SuccessCode.Success for m in result.paths.metadata)
+    reached = sum(m.pre_endgame.success_code == pb.SuccessCode.Success for m in result.paths.metadata)
     assert runs == reached
     assert count('endgame', endgame_events.Converged) <= runs
     if endgame == 'cauchy':
@@ -169,11 +169,11 @@ def test_an_events_data_can_be_read(mptype, endgame):
         tracker, eg = path.observers.tracker, path.observers.endgame
         assert tracker.starts and tracker.starts[0][0] == 1        # the first track starts at t = 1
         assert tracker.predicted >= tracker.corrected > 0
-        if path.metadata.endgame_success_code != pb.SuccessCode.Success:
+        if path.metadata.endgame.success_code != pb.SuccessCode.Success:
             continue
         assert eg.sample_times == sorted(eg.sample_times, reverse=True)     # toward the target time
         assert eg.cycle_numbers and all(c >= 1 for c in eg.cycle_numbers)
-        assert eg.cycle_numbers[-1] == path.metadata.cycle_number
+        assert eg.cycle_numbers[-1] == path.metadata.endgame.cycle_number
         # what the endgame converged to is the path's endpoint, before it is put in your coordinates:
         # the same point of projective space.  The endgame works on the conjugate patch at the path's
         # boundary point, and the endpoint is handed back on the system's own patch (ADR-0109), so the

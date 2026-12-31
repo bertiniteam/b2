@@ -102,7 +102,7 @@ bertini::System TwoCubics()
 struct PathByPath
 {
     std::vector<bertini::Vec<bertini::complex_mp>> endpoints;
-    std::vector<bertini::algorithm::PathMetaData<bertini::complex_mp>> metadata;
+    std::vector<bertini::algorithm::ZeroDimMetaData<bertini::complex_mp>> metadata;
 };
 
 // The solve of \p make_system with \p seed: on \p group if given, else on this process alone.
@@ -141,8 +141,7 @@ void CheckBitIdentical(PathByPath const& expected, PathByPath const& actual)
                 BOOST_CHECK_EQUAL(a(j).precision(), b(j).precision());
                 BOOST_CHECK(a(j) == b(j));
             }
-            auto md = expected.metadata[i];   // operator== is not const
-            BOOST_CHECK_MESSAGE(md == actual.metadata[i],
+            BOOST_CHECK_MESSAGE(expected.metadata[i] == actual.metadata[i],
                                 "metadata differs:\n" << expected.metadata[i] << "\nversus\n" << actual.metadata[i]);
         }
     }

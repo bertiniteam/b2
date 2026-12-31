@@ -158,7 +158,7 @@ less than 2 apart cross in two points and never touch.
     quick = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='none'), endgame='none')
     here = quick.solve(generic, target_parameters={a: 1})
     print(sorted((round(complex(p[0]).real, 6), round(complex(p[1]).real, 6)) for p in here.solutions))
-    print([path.metadata.cycle_number for path in here.paths])
+    print([path.metadata.endgame.cycle_number for path in here.paths])
 
 .. testoutput::
 

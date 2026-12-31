@@ -72,13 +72,13 @@ void CheckFourNonsingularRootsAreFound(std::string const& which)
         {
             BOOST_TEST_CONTEXT("path " << i)
             {
-                BOOST_CHECK(metadata[i].endgame_success_code == SuccessCode::Success);
-                BOOST_CHECK(metadata[i].is_finite);
+                BOOST_CHECK(metadata[i].endgame.success_code == SuccessCode::Success);
+                BOOST_CHECK(metadata[i].solution.is_finite);
                 // nothing estimates a cycle number with the endgame off
-                BOOST_CHECK(!metadata[i].cycle_number.has_value());
+                BOOST_CHECK(!metadata[i].endgame.cycle_number.has_value());
                 // the last Newton step passed the endgames' own test of convergence
-                BOOST_CHECK_GE(metadata[i].accuracy_digits, 11u);
-                BOOST_CHECK_LT(metadata[i].accuracy_estimate_user_coords, 10 * final_tolerance);
+                BOOST_CHECK_GE(metadata[i].endgame.accuracy_digits, 11u);
+                BOOST_CHECK_LT(metadata[i].endgame.accuracy_estimate_user_coords, 10 * final_tolerance);
 
                 auto const point = result.Path(i).SolutionUserCoords();
                 BOOST_REQUIRE_EQUAL(point.size(), 2);
@@ -174,7 +174,7 @@ void CheckASingularEndpointFailsItsPath(std::string const& which)
                 {
                     auto const ending = result.HowPathEnded(i);
                     BOOST_CHECK(ending == algorithm::PathEnding::Failed || ending == algorithm::PathEnding::Infinite);
-                    BOOST_CHECK(!result.PathMetadata()[i].cycle_number.has_value());
+                    BOOST_CHECK(!result.PathMetadata()[i].endgame.cycle_number.has_value());
                 }
             }
 
@@ -229,7 +229,7 @@ BOOST_AUTO_TEST_CASE(the_projective_point_is_kept_and_the_user_coordinates_are_e
         if (result.HowPathEnded(i) != algorithm::PathEnding::Infinite)
             continue;
         ++infinite;
-        BOOST_CHECK(result.PathMetadata()[i].endgame_success_code == SuccessCode::Success);
+        BOOST_CHECK(result.PathMetadata()[i].endgame.success_code == SuccessCode::Success);
         BOOST_CHECK_GT(result.Path(i).SolutionInternalCoords().size(), 0);
         BOOST_CHECK_EQUAL(result.Path(i).SolutionUserCoords().size(), 0);
         BOOST_CHECK_EQUAL(result.SolutionsUserCoords()[i].size(), 0);

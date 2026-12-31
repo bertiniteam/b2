@@ -65,8 +65,8 @@ def _cyclic_system(n):
 
 def _distinct_finite(result):
     finite = [m for m in result.paths.metadata
-              if int(m.endgame_success_code) == OK and m.is_finite]
-    return round(sum(1.0 / m.multiplicity for m in finite))
+              if int(m.endgame.success_code) == OK and m.solution.is_finite]
+    return round(sum(1.0 / m.solution.multiplicity for m in finite))
 
 
 def test_parallel_rank_size():
@@ -186,8 +186,9 @@ def _cyclic5_path_by_path(comm=None):
     if not pb.parallel.is_manager():
         return None
     return [([] if point is None else [repr(c) for c in point],
-             (int(md.endgame_success_code), int(md.num_successful_steps), int(md.num_failed_steps),
-              int(md.max_precision_used), repr(md.final_time_used), repr(md.condition_number_internal_coords)))
+             (int(md.endgame.success_code), int(md.num_successful_steps), int(md.num_failed_steps),
+              int(md.max_precision_used), repr(md.pre_endgame.latest_time_used), repr(md.endgame.latest_time_used),
+              repr(md.endgame.condition_number_internal_coords)))
             for point, md in zip(result.paths.endpoints, result.paths.metadata)]
 
 
@@ -253,8 +254,9 @@ def _griewank_osborn_path_by_path(comm=None):
     if not pb.parallel.is_manager():
         return None
     return [([] if path.endpoint is None else [repr(c) for c in path.endpoint],
-             (int(md.endgame_success_code), int(md.num_successful_steps), int(md.num_failed_steps),
-              int(md.max_precision_used), repr(md.final_time_used), repr(md.condition_number_internal_coords)))
+             (int(md.endgame.success_code), int(md.num_successful_steps), int(md.num_failed_steps),
+              int(md.max_precision_used), repr(md.pre_endgame.latest_time_used), repr(md.endgame.latest_time_used),
+              repr(md.endgame.condition_number_internal_coords)))
             for path, md in ((path, path.metadata) for path in result.paths)]
 
 
@@ -328,7 +330,7 @@ def test_an_error_on_one_rank_is_raised_on_every_rank(num_threads, monkeypatch):
     types = MPI.COMM_WORLD.allgather(type(caught.value).__name__)
     assert types.count('ValueError') == 1
     if pb.parallel.is_manager():
-        done = [m.endgame_success_code == pb.SuccessCode.Success for m in solver.partial_result.paths.metadata]
+        done = [m.endgame.success_code == pb.SuccessCode.Success for m in solver.partial_result.paths.metadata]
         assert all(done[:4]) and not done[4]
 
     # and the ranks are still in step: the next solve works
