@@ -1268,23 +1268,23 @@ public:
         };
 
         /// \brief How many paths are in this view.
-        std::size_t size() const { return indices_.size(); }
+        std::size_t size() const { return some_ ? some_->size() : result_->path_metadata_.size(); }
 
         /// \brief Whether this view has no paths.
-        bool empty() const { return indices_.empty(); }
+        bool empty() const { return size() == 0; }
 
         /// \brief The path at a place in this view.
         /// \throws InvalidArgument if the view has no such place.
         PathView operator[](std::size_t place) const
         {
-            if (place >= indices_.size())
+            if (place >= size())
                 throw InvalidArgument("there is no path at place " + std::to_string(place) + ": there are "
-                                      + std::to_string(indices_.size()));
-            return PathView(*result_, indices_[place]);
+                                      + std::to_string(size()));
+            return PathView(*result_, IndexAt(place));
         }
 
-        Iterator begin() const { return Iterator(*this, 0); }               ///< The first place.
-        Iterator end() const { return Iterator(*this, indices_.size()); }   ///< One past the last place.
+        Iterator begin() const { return Iterator(*this, 0); }        ///< The first place.
+        Iterator end() const { return Iterator(*this, size()); }     ///< One past the last place.
 
         /// \brief The paths of this view that ended neither at a point nor cleanly at infinity.
         PathsView Failed() const { return Where(PathEnding::Failed); }
@@ -1301,22 +1301,30 @@ public:
     private:
         friend class ZeroDimResult;
 
+        /// Every path of a result.  It keeps no list of them, so that reading one path of a
+        /// result costs the same however many paths the result has.
+        explicit PathsView(ZeroDimResult const& result) : result_(&result) {}
+
+        /// Some paths of a result.
         PathsView(ZeroDimResult const& result, std::vector<std::size_t> indices)
-            : result_(&result), indices_(std::move(indices))
+            : result_(&result), some_(std::move(indices))
         {}
+
+        /// The index of the path at a place of this view.
+        std::size_t IndexAt(std::size_t place) const { return some_ ? (*some_)[place] : place; }
 
         /// The paths of this view that ended one way.
         PathsView Where(PathEnding ending) const
         {
             std::vector<std::size_t> kept;
-            for (auto index : indices_)
-                if (result_->HowPathEnded(index) == ending)
-                    kept.push_back(index);
+            for (std::size_t place = 0; place < size(); ++place)
+                if (result_->HowPathEnded(IndexAt(place)) == ending)
+                    kept.push_back(IndexAt(place));
             return PathsView(*result_, std::move(kept));
         }
 
-        ZeroDimResult const* result_;       ///< The result this views.
-        std::vector<std::size_t> indices_;  ///< The indices of the paths of this view, ascending.
+        ZeroDimResult const* result_;                    ///< The result this views.
+        std::optional<std::vector<std::size_t>> some_;   ///< The indices of the paths of this view, ascending; empty for the view of every path.
     };
 
     /**
@@ -1390,10 +1398,7 @@ public:
     /// \brief Every path of the solve, in path order.
     PathsView Paths() const
     {
-        std::vector<std::size_t> every_path(path_metadata_.size());
-        for (std::size_t ii = 0; ii < every_path.size(); ++ii)
-            every_path[ii] = ii;
-        return PathsView(*this, std::move(every_path));
+        return PathsView(*this);
     }
 
     /**
