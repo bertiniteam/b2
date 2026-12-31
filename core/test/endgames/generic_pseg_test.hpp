@@ -1204,6 +1204,57 @@ BOOST_AUTO_TEST_CASE(power_series_run_does_not_depend_on_the_run_before_it)
 
 
 
+/**
+A run that fails hands back only the samples it computed.
+
+See the test of the same name for the Cauchy endgame: the two endgames compute their first samples
+with the same function, which used to add an unwritten point to the samples before tracking to it.
+The tracker's wall-clock deadline has passed before the run starts, so the first track stops before
+its first step, whatever the speed of the machine.  The boundary time and point are exact in double,
+so that the adaptive endgame, which computes in double here, hands them back unrounded.
+*/
+BOOST_AUTO_TEST_CASE(a_run_that_fails_hands_back_only_the_samples_it_computed)
+{
+    DefaultPrecision(ambient_precision);
+
+    bertini::System sys;
+    Var x = Variable::Make("x"), t = Variable::Make("t"), y = Variable::Make("y");
+    sys.AddVariableGroup(VariableGroup{x, y});
+    sys.AddPathVariable(t);
+    sys.AddFunction(x - t);
+    sys.AddFunction(y + t);
+
+    TrackerType tracker(sys);
+    tracker.Setup(TestedPredictor, 1e-6, 1e5,
+                  bertini::tracking::SteppingConfig(), bertini::tracking::NewtonConfig());
+    tracker.PrecisionSetup(PrecisionConfig(sys));
+
+    // the root of the system at the boundary time
+    BCT const boundary_time = ComplexFromString("0.125");
+    Vec<BCT> boundary_point(2);
+    boundary_point << ComplexFromString("0.125"), ComplexFromString("-0.125");
+
+    TestedEGType my_endgame(tracker);
+    my_endgame.SetBoundaryTime(boundary_time);
+
+    tracker.SetMaxWallClockTime(std::chrono::steady_clock::now() - std::chrono::seconds(1));
+    auto const code = my_endgame.Run(boundary_point);
+    tracker.ClearMaxWallClockTime();
+    BOOST_REQUIRE(code == SuccessCode::WallClockLimitReached);
+
+    bertini::SampCont<BCT> samples;
+    bertini::TimeCont<BCT> times;
+    my_endgame.CopyLatestSamples(samples, times);
+    BOOST_REQUIRE_EQUAL(samples.size(), 1u);
+    BOOST_REQUIRE_EQUAL(times.size(), 1u);
+    BOOST_CHECK(times[0] == boundary_time);
+    BOOST_REQUIRE_EQUAL(samples[0].size(), boundary_point.size());
+    for (Eigen::Index ii = 0; ii < boundary_point.size(); ++ii)
+        BOOST_CHECK(samples[0](ii) == boundary_point(ii));
+}
+
+
+
 
 /**
 The function that runs the power series endgame is called PSEG. PSEG takes an endgame_time value and an endgame_space value that is

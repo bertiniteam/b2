@@ -781,13 +781,14 @@ public:
     \param[out] samples The points.
     \param[out] times The times.
     \param from_samples The points as the endgame holds them.
-    \param from_times The times as the endgame holds them.  A run cut off while adding a sample
-           may hold one time more than points; only complete pairs are copied.
+    \param from_times The times as the endgame holds them, one for each point: an endgame adds a
+           time and its point together, and only after the point has been computed.
     */
     template<typename ComplexT>
     static void CopySamplesAs(SampCont<BCT>& samples, TimeCont<BCT>& times,
                               SampCont<ComplexT> const& from_samples, TimeCont<ComplexT> const& from_times)
     {
+        assert(from_samples.size() == from_times.size() && "an endgame holds one time for each sample");
         samples.clear();
         times.clear();
         for (std::size_t ii = 0; ii < std::min(from_samples.size(), from_times.size()); ++ii)
@@ -864,20 +865,28 @@ public:
         // looks at it.
         EmitComputedSample(samples[0], times[0]);
 
-        auto num_vars = this->GetSystem().NumVariables();
         //start at 1, because the input point is the 0th element.
         for(unsigned ii=1; ii < this->template Get<EndgameConfig>().num_sample_points; ++ii)
         {
-            times.emplace_back((times[ii-1] + target_time) * RealT(this->template Get<EndgameConfig>().sample_factor)); // next time is a point between the previous time and target time.
-            samples.emplace_back(Vec<ComplexT>(num_vars));                                             // sample_factor gives us some point between the two, usually the midpoint.
+            // The next time is between the previous time and the target time; sample_factor
+            // chooses where, usually the midpoint.
+            ComplexT next_time = (times.back() + target_time) * RealT(this->template Get<EndgameConfig>().sample_factor);
 
-            auto tracking_success = this->EndgameTrackPath(samples[ii],times[ii-1],times[ii],samples[ii-1]);
-            this->EnsureAtPrecision(times[ii],Precision(samples[ii]));
-
+            // Track into a point of our own, and add the time and the sample to the lists only
+            // once the track has succeeded.  A track that fails writes nothing into its result,
+            // so a slot added before the track would stay in the lists unwritten, and would be
+            // handed out as one of the path's samples: leftover memory in double precision, NaN
+            // in multiprecision.  AdvanceTime does the same.
+            Vec<ComplexT> next_sample;
+            auto tracking_success = this->EndgameTrackPath(next_sample, times.back(), next_time, samples.back());
             if (tracking_success!=SuccessCode::Success)
                 return tracking_success;
 
-            EmitComputedSample(samples[ii], times[ii]);
+            this->EnsureAtPrecision(next_time, Precision(next_sample));
+            times.push_back(next_time);
+            samples.push_back(std::move(next_sample));
+
+            EmitComputedSample(samples.back(), times.back());
         }
 
         return SuccessCode::Success;
