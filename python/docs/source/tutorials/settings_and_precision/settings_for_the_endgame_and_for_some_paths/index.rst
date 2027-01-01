@@ -4,7 +4,7 @@
 .. testsetup:: *
 
    import bertini
-   bertini.random.set_random_seed(20261231)
+   bertini.random.seed(20261231)
 
 A solver's settings are for every path of every solve, from the start time to the target time.
 Two things can be said more finely.  The tracker can be given other settings from the endgame

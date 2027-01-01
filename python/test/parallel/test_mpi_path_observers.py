@@ -59,7 +59,7 @@ def _cyclic(n):
 
 
 def _solver(num_threads):
-    pb.random.set_random_seed(7)
+    pb.random.seed(7)
     solver = ZeroDimSolver(_cyclic(4), mptype='adaptive', endgame='cauchy', startsystem='binomial')
     cfg = solver.get_config(pb.nag_algorithm.ZeroDimConfig)
     cfg.num_threads = num_threads

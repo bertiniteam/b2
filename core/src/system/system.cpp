@@ -2799,7 +2799,8 @@ namespace bertini
             // gamma trick: norm-1 complex at max precision (a Complex node caps at its creation
             // precision, so generate the constant at the AMP ceiling -- like patch coefficients --
             // rather than the current default)
-            return node::Complex::Make(bertini::multiprecision::RandomUnit(MaxPrecisionAllowed()));
+            ScopedThreadPrecision const at_the_ceiling(MaxPrecisionAllowed());
+            return node::Complex::Make(RandomUnit<complex_mp>());
         }
     }
 

@@ -43,7 +43,7 @@ in the variables :math:`s_1, c_1, s_2, c_2`.  The frequencies :math:`\omega_1` a
     from fractions import Fraction
     import bertini
 
-    bertini.random.set_random_seed(3)      # the same seed repeats every solve below
+    bertini.random.seed(3)      # the same seed repeats every solve below
 
     s1, c1, s2, c2, w1, w2 = bertini.variables(['s1', 'c1', 's2', 'c2', 'w1', 'w2'])
     third = Fraction(1, 3)
@@ -64,7 +64,7 @@ Solve one member from scratch, at random complex values of the parameters.  Its 
 
 .. testcode::
 
-    generic = bertini.solve(family.specialize({w1: bertini.random_complex(), w2: bertini.random_complex()}))
+    generic = bertini.solve(family.specialize({w1: bertini.random.complex_bounded_modulus(), w2: bertini.random.complex_bounded_modulus()}))
     print(generic.num_paths, len(generic.solutions))
 
 .. testoutput::
@@ -110,7 +110,7 @@ One gamma for the whole sweep
 
 ``gamma='random'`` asks for a random complex number :math:`\gamma`, which bends the path the parameters take from the start values to the target values: with probability one, the path to a target then passes through no member where two solutions meet.  A solve draws one gamma for all its paths, and ``sweep.gamma`` is the number it drew.  So every start point is followed to every target along homotopies that differ only in their target values, and the paths from one start point to two nearby targets are nearby.  Its endpoints at nearby members are then nearby too, and say which solution of one member continues which solution of the next, except across the curves of targets whose path from that start point passes through a member where two solutions meet.
 
-A sweep written as a loop of solves, one for each member, draws a gamma for each solve, so each member is reached along a differently bent path, and the endpoint of one start point can move to another solution between neighbouring members.  To share one gamma across a loop of solves, draw a number yourself and state it when the parameter homotopy is built: ``bertini.parameter_homotopy(family, gamma=g)`` with ``g = bertini.random_complex()``.  With ``gamma='none'`` there is no gamma at all, and every member is reached along the straight segment of values.
+A sweep written as a loop of solves, one for each member, draws a gamma for each solve, so each member is reached along a differently bent path, and the endpoint of one start point can move to another solution between neighbouring members.  To share one gamma across a loop of solves, draw a number yourself and state it when the parameter homotopy is built: ``bertini.parameter_homotopy(family, gamma=g)`` with ``g = bertini.random.complex_bounded_modulus()``.  With ``gamma='none'`` there is no gamma at all, and every member is reached along the straight segment of values.
 
 
 Reading the answers by target

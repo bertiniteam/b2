@@ -46,7 +46,7 @@ int main()
         for (auto& p : std::get<1>(step2_stuff))
         {
             bertini::mpfr v;
-            bertini::RandomReal(v, 30);
+            v = bertini::RandomBoundedModulus<bertini::complex_mp>();
             p->precision(30);
             p->set_current_value(bertini::complex_dbl(v));
             p->set_current_value(v);

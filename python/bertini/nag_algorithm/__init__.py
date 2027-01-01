@@ -595,7 +595,7 @@ _SOLVE_SHARED_PARAMETERS = """
     seed : int, optional
         The seed this solve runs under.  ``solver.solve(seed=k)`` and ``bertini.solve(system,
         seed=k)`` are one spelling with one meaning: the solve runs under exactly that seed and
-        derives none, and the master seed (:func:`bertini.random.set_random_seed`) and the random
+        derives none, and the master seed (:func:`bertini.random.seed`) and the random
         state are as they were afterwards.  Omitted, the solve derives its seed from the master
         seed and what it is asked, its settings included, so a solve with other settings is
         another run that draws its own random numbers.  Solves asked different things under one
@@ -678,11 +678,11 @@ _homotopy_solve.__doc__ = """Track a path from each start point, and classify wh
     For a family's parameter homotopy, the solve gives the values at the target, and at the start
     unless the start points come from a result that knows them::
 
-        generic = bertini.solve(family.specialize(s=bertini.random_complex()))
+        generic = bertini.solve(family.specialize(s=bertini.random.complex_bounded_modulus()))
         solver  = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='none'))
         here    = solver.solve(generic, target_parameters={s: 9})
 
-    Each solve derives its seed from the master seed (:func:`bertini.random.set_random_seed`) and
+    Each solve derives its seed from the master seed (:func:`bertini.random.seed`) and
     what it is asked (the homotopy, the values, the settings), and from nothing else.  So each
     member of a sweep has its own random gamma, the same whatever order the sweep takes; the same
     solve asked twice under one master seed is the same run, recalled, resumed or computed again to

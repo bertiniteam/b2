@@ -118,8 +118,6 @@ from ._certify import certify, certify_same_root, distinct_certified_roots, Cert
 from ._postprocess import postprocess_endgame
 # dense linear algebra for the mp types (solve / LU), backed by eigenpy's decompositions
 from . import linalg
-from .random import random_matrix
-from .random import random_vector, random_real, random_complex
 
 # exact numbers (and arrays of them) into nodes; floats refused (ADR-0105)
 from ._coefficients import to_symbolic
@@ -213,7 +211,7 @@ from . import operators
 # "a list of strings defining what symbols in a module will be exported when from <module> import * is used on the module"
 __all__ = ['solve','save','load','annotate','recorded_solutions','recorded_endpoints','provenance','recording','records_dir','recorded_solves','tracks','crossing_checks','provenance_graph','plot_chain','Point','Solution','ZeroDimResult','StartReference','MovingParameters','records',
            'Variable','variables','gather_variables','VariableGroup','Named','system','System','Patch',
-           'jacobian','randomize','linalg','random_matrix','random_vector','random_real','random_complex','to_symbolic',
+           'jacobian','randomize','linalg','to_symbolic',
            'complex_mp','real_mp','int_mp','rational_mp',
            'complex_iv_mp','real_iv_mp','interval',
            'nag_algorithm','default_precision','max_precision_allowed','DOUBLE_PRECISION_DIGITS','precision','at_precision','max_precision','is_distinct_up_to','norm_inf','relative_distance',

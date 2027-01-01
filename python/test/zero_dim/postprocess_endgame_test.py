@@ -16,7 +16,7 @@ import bertini as pb
 def _two_close_roots(mptype, settings=None):
     """Roots at x = 3/2 and x = 751/500, each with y = 3x: two distinct solutions 1/500 apart, near
     enough that a coarse enough tolerance takes them for one."""
-    pb.random.set_random_seed(20261231)
+    pb.random.seed(20261231)
     x, y = pb.variables(['x', 'y'])
     system = pb.System()
     system.add_variable_group([x, y])

@@ -176,7 +176,7 @@ namespace Eigen {
 
         template<> inline complex_mp random<complex_mp>()
         {
-            return bertini::multiprecision::rand();
+            return bertini::RandomBox<complex_mp>();
         }
 
         template<> inline complex_mp random<complex_mp>(const complex_mp& a, const complex_mp& b)

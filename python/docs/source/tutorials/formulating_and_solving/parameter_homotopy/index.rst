@@ -40,7 +40,7 @@ value and is not solved for.
     import bertini
 
     bertini.records_dir("circle_sweep_records")   # record everything below
-    bertini.random.set_random_seed(42)            # the same seed repeats every solve below
+    bertini.random.seed(42)            # the same seed repeats every solve below
 
     x, y, a = bertini.variables(['x', 'y', 'a'])
     family = (bertini.System().add_variable_group([x, y]).add_parameter(a)
@@ -58,7 +58,7 @@ Solve one member, at a generic complex centre, from scratch:
 
 .. testcode::
 
-    generic = bertini.solve(family.specialize({a: bertini.random_complex()}))
+    generic = bertini.solve(family.specialize({a: bertini.random.complex_bounded_modulus()}))
     print(generic.num_paths, len(generic.solutions))
 
 .. testoutput::

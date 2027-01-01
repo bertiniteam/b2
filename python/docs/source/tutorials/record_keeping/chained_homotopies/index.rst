@@ -36,7 +36,7 @@ homotopy you built, given where its paths start:
    solver = pb.HomotopySolver(straight_line_homotopy(target, previous, gamma='random'))
    results.append(solver.solve(results[-1]))
 
-The seed is set once, with ``pb.random.set_random_seed(42)``, before the solves, and each solve
+The seed is set once, with ``pb.random.seed(42)``, before the solves, and each solve
 derives its own seed from it and from what the solve is asked.  ``solve`` accepts a prior :class:`~bertini.ZeroDimResult` (or its solutions) —
 those points carry provenance, so the new run's records link back to them: the new run's
 path table names the earlier run and each path's solution of it, and files no point, since

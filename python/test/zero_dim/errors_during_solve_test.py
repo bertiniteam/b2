@@ -91,11 +91,11 @@ def test_a_numerical_error_fails_its_path_and_the_solve_goes_on(num_threads):
 def test_a_numerical_error_is_recorded_and_recalled(tmp_path):
     first, starts = _one_target_value_overflows(1)
     first.record_to(str(tmp_path / 'records'))
-    pb.random.set_random_seed(1)
+    pb.random.seed(1)
     first_result = first.solve(starts, show_progress=False)
     again, starts = _one_target_value_overflows(1)
     again.record_to(str(tmp_path / 'records'))
-    pb.random.set_random_seed(1)
+    pb.random.seed(1)
     again_result = again.solve(starts, show_progress=False)
 
     assert again_result.num_paths_recalled == 3

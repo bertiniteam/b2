@@ -74,7 +74,7 @@ def main():
     args = parser.parse_args()
 
     comm = MPI.COMM_WORLD
-    pb.random.set_random_seed(args.seed)        # reproducible homotopy (same on every rank)
+    pb.random.seed(args.seed)        # reproducible homotopy (same on every rank)
     A = random_symmetric_integer_matrix(args.size, args.seed)
     solver = ZeroDimSolver(eigen_system(A), endgame='cauchy', mptype='adaptive', startsystem='mhom')
 

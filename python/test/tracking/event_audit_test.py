@@ -53,7 +53,7 @@ def _cyclic(n):
 def _hear(mptype, endgame, system=None):
     """Solve with a Python observer on each path's tracker and endgame; the names of what they
     heard, the solver, and the result of the solve."""
-    pb.random.set_random_seed(7)
+    pb.random.seed(7)
     solver = ZeroDimSolver(system or _cyclic(4), mptype=mptype, endgame=endgame, startsystem='binomial')
     cfg = solver.get_config(pb.nag_algorithm.ZeroDimConfig)
     cfg.num_threads = 1
@@ -119,7 +119,7 @@ def test_the_events_every_solve_emits_are_heard_by_name(mptype, endgame):
 
 @pytest.mark.parametrize('mptype,endgame', FLAVORS)
 def test_an_events_data_can_be_read(mptype, endgame):
-    pb.random.set_random_seed(7)
+    pb.random.seed(7)
     solver = ZeroDimSolver(_cyclic(3), mptype=mptype, endgame=endgame, startsystem='binomial')
     tracker_events, endgame_events = solver.event_types.tracker, solver.event_types.endgame
     num_internal = 4        # three variables and the homogenizing coordinate
@@ -196,7 +196,7 @@ def test_a_corrector_that_does_not_converge_says_so(mptype):
     system.add_variable_group(pb.VariableGroup([x]))
     system.add_function(x * x + 1)
 
-    pb.random.set_random_seed(14)      # a seed whose paths have a step whose corrector runs out of iterations
+    pb.random.seed(11)      # a seed whose paths have a step whose corrector runs out of iterations
     solver = ZeroDimSolver(system, mptype=mptype, num_threads=1)
     solver.observe_paths(pb.EventLog, name='log')
     result = solver.solve(show_progress=False)
@@ -210,7 +210,7 @@ def test_a_corrector_that_does_not_converge_says_so(mptype):
 
 
 def test_event_types_of_the_tracker_and_the_endgame_are_apart():
-    pb.random.set_random_seed(7)
+    pb.random.seed(7)
     solver = ZeroDimSolver(_cyclic(3), mptype='adaptive', endgame='cauchy')
     events = solver.event_types
 

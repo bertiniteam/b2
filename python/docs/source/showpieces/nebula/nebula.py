@@ -45,7 +45,7 @@ under power-series they stay flat (202 -> 462 -> 335) and cyclic-7 is **68 secon
 Determinism
 -----------
 There is a genuine random draw here (the total-degree start system and its gamma), unlike Basins
-where every coefficient is exact.  So the seed IS the parameter: ``bertini.random.set_random_seed``
+where every coefficient is exact.  So the seed IS the parameter: ``bertini.random.seed``
 immediately before building.  The number of threads does not matter: each path's samples are the
 same however the solve is run (b2's ADR-0071), and b2's own ``PathDataCollector`` on each path
 (``solver.observe_paths``) does not hold the GIL, so threads help.  Measured on the hero: 6.1 s on
@@ -543,7 +543,7 @@ def track(system_name, seed=2, max_step_size=None, mptype='double', endgame='pow
         build, label, _ = _SYSTEMS[system_name]
     else:
         build, label = None, system_name
-    bertini.random.set_random_seed(seed)       # immediately before building: the start system draws from it
+    bertini.random.seed(seed)       # immediately before building: the start system draws from it
     bertini.recording(False)                   # millions of throwaway samples: do not archive them
     solver = ZeroDimSolver(build() if system is None else system, mptype=mptype, endgame=endgame)
     if num_threads is not None:

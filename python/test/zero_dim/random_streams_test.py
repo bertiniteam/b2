@@ -54,7 +54,7 @@ def test_the_same_script_with_recording_on_and_off_gives_the_same_bits_and_run_i
     family, s = circle_meets_hyperbola
 
     def script(directory):
-        bertini.random.set_random_seed(101)
+        bertini.random.seed(101)
         generic = bertini.solve(family.specialize({s: Fraction(5, 2)}), directory=directory, show_progress=False)
         solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='random'))
         if directory is not None:
@@ -76,9 +76,9 @@ def test_a_solve_from_some_of_a_results_solutions_gives_their_paths_the_same_bit
     assert len(generic.solutions) == 4
     solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='random'))
 
-    bertini.random.set_random_seed(103)
+    bertini.random.seed(103)
     from_all = solver.solve(generic, target_parameters={s: 9}, show_progress=False)
-    bertini.random.set_random_seed(103)
+    bertini.random.seed(103)
     from_some = solver.solve([generic.solutions[3], generic.solutions[1]], target_parameters={s: 9}, show_progress=False)
 
     assert str(from_all.gamma) == str(from_some.gamma)
@@ -102,10 +102,10 @@ def test_two_systems_solved_in_either_order_each_get_the_same_result():
     one = bertini.System().add_variable_group([x, y]).add_function(x**2 + y**2 - 1).add_function(x - y)
     other = bertini.System().add_variable_group([x, y]).add_function(x**2 - y**2 - 4).add_function(x*y - 1)
 
-    bertini.random.set_random_seed(107)
+    bertini.random.seed(107)
     one_first = bertini.solve(one, show_progress=False)
     other_second = bertini.solve(other, show_progress=False)
-    bertini.random.set_random_seed(107)
+    bertini.random.seed(107)
     other_first = bertini.solve(other, show_progress=False)
     one_second = bertini.solve(one, show_progress=False)
 
@@ -118,21 +118,21 @@ def test_two_systems_solved_in_either_order_each_get_the_same_result():
 def test_the_same_system_solved_twice_under_one_master_seed_is_the_same_run():
     x, y = bertini.variables(['x', 'y'])
     system = bertini.System().add_variable_group([x, y]).add_function(x**2 + y**2 - 1).add_function(x - y)
-    bertini.random.set_random_seed(109)
+    bertini.random.seed(109)
     first = bertini.solve(system, show_progress=False)
     second = bertini.solve(system, show_progress=False)
     assert first.run_id == second.run_id
     assert same_paths(first, second, [(k, k) for k in range(first.num_paths)])
 
-    bertini.random.set_random_seed(110)
+    bertini.random.seed(110)
     assert bertini.solve(system, show_progress=False).run_id != first.run_id
 
 
 def test_a_solve_given_a_seed_leaves_the_master_seed_and_the_state_as_they_were():
     x, y = bertini.variables(['x', 'y'])
     system = bertini.System().add_variable_group([x, y]).add_function(x**2 + y**2 - 1).add_function(x - y)
-    bertini.random.set_random_seed(113)
-    before = bertini.random.get_random_state()
+    bertini.random.seed(113)
+    before = bertini.random.get_state()
     bertini.solve(system, seed=5, show_progress=False)
-    assert bertini.random.get_random_seed() == 113
-    assert bertini.random.get_random_state() == before
+    assert bertini.random.get_seed() == 113
+    assert bertini.random.get_state() == before

@@ -135,7 +135,11 @@ namespace bertini {
             // it QR-factors a matrix of REAL units, yielding a real orthogonal coefficient block (issue
             // #294 -- previously the orthogonal path hardcoded the complex orthonormal matrix, so a
             // "real" slice came out complex).
-            funtype gen = bertini::multiprecision::RandomRealBoundedModulusAssign;
+            funtype gen = [](complex_mp& c, unsigned digits)
+                {
+                    ScopedThreadPrecision const at_digits(digits);
+                    c = complex_mp(RandomBoundedModulus<real_mp>());
+                };
             return Make(v, dim, homogeneous, orthogonal, /*real=*/true, gen, through_point);
         }
 
@@ -152,7 +156,11 @@ namespace bertini {
         {
             typedef void (*funtype) (complex_mp&, unsigned); // the type for number generation
             // bounded-modulus draw (away from 0 and infinity), matching patches and the start systems.
-            funtype gen = bertini::multiprecision::RandomComplexBoundedModulusAssign;
+            funtype gen = [](complex_mp& c, unsigned digits)
+                {
+                    ScopedThreadPrecision const at_digits(digits);
+                    c = RandomBoundedModulus<complex_mp>();
+                };
             return Make(v, dim, homogeneous, orthogonal, /*real=*/false, gen, through_point);
         }
 

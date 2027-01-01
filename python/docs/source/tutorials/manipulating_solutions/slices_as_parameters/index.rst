@@ -28,7 +28,7 @@ points.
     import bertini
     from bertini import Slice
 
-    bertini.random.set_random_seed(11)      # the same seed repeats every solve below
+    bertini.random.seed(11)      # the same seed repeats every solve below
 
     x, y, z = bertini.variables(['x', 'y', 'z'])
     sphere = bertini.System().add_variable_group([x, y, z]).add_function(x**2 + y**2 + z**2 - 1)

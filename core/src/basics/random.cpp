@@ -297,123 +297,89 @@ void SetRandomState(RandomState const& state)
 
 
 
-    real_mp RandomMp()
-    {
-        // ThreadPrecision (thread-local) rather than DefaultPrecision (global):
-        // random numbers are generated during tracking, which may run on a
-        // std::thread worker whose precision differs from the global default.
-        return RandomMp(bertini::ThreadPrecision());
-    }
 
-    real_mp RandomMp(unsigned num_digits)
+    real_mp detail::UnitIntervalMp(unsigned num_digits)
     {
 
         real_mp a;
         if (num_digits<=50)
-            a = RandomMp<50>();
+            a = UnitIntervalMp<50>();
         else if (num_digits<=100)
-            a = RandomMp<100>();
+            a = UnitIntervalMp<100>();
         else if (num_digits<=200)
-            a = RandomMp<200>();
+            a = UnitIntervalMp<200>();
         else if (num_digits<=400)
-            a = RandomMp<400>();
+            a = UnitIntervalMp<400>();
         else if (num_digits<=800)
-            a = RandomMp<800>();
+            a = UnitIntervalMp<800>();
         else if (num_digits<=1600)
-            a = RandomMp<1600>();
+            a = UnitIntervalMp<1600>();
         else if (num_digits<=3200)
-            a = RandomMp<3200>();
+            a = UnitIntervalMp<3200>();
         else if (num_digits<=6400)
-            a = RandomMp<6400>();
+            a = UnitIntervalMp<6400>();
         else if (num_digits<=8000)
-            a = RandomMp<8000>();
+            a = UnitIntervalMp<8000>();
         else if (num_digits<=10000)
-            a = RandomMp<10000>();
+            a = UnitIntervalMp<10000>();
         else if (num_digits<=12000)
-            a = RandomMp<12000>();
+            a = UnitIntervalMp<12000>();
         else if (num_digits<=14000)
-            a = RandomMp<14000>();
+            a = UnitIntervalMp<14000>();
         else if (num_digits<=16000)
-            a = RandomMp<16000>();
+            a = UnitIntervalMp<16000>();
         else if (num_digits<=18000)
-            a = RandomMp<18000>();
+            a = UnitIntervalMp<18000>();
         else if (num_digits<=20000)
-            a = RandomMp<20000>();
+            a = UnitIntervalMp<20000>();
         else if (num_digits<=40000)
-            a = RandomMp<40000>();
+            a = UnitIntervalMp<40000>();
         else
-            throw NotSupported("requesting random long number of digits -- higher than 40000.  this throw can be remedied by adding more cases to the generating function RandomMp in random.cpp.  If you have a better solution to this problem, please write the authors of this software.");
+            throw NotSupported("requesting random long number of digits -- higher than 40000.  this throw can be remedied by adding more cases to the generating functions detail::UnitIntervalMp and detail::IntervalMp in random.cpp.  If you have a better solution to this problem, please write the authors of this software.");
         a.precision(num_digits);
         return a;
     }
 
-
-    void RandomMpAssign(real_mp & a, unsigned num_digits)
-    {
-
-
-        real_mp temp;
-        temp = RandomMp(num_digits);
-        a = std::move(temp);
-    }
-
-
-
-
-    real_mp RandomMp(const real_mp & a, const real_mp & b)
-    {
-        // see RandomMp() above for why ThreadPrecision rather than DefaultPrecision
-        return RandomMp(a,b,bertini::ThreadPrecision());
-    }
-
-    real_mp RandomMp(const real_mp & a, const real_mp & b, unsigned num_digits)
+    real_mp detail::IntervalMp(const real_mp & a, const real_mp & b, unsigned num_digits)
     {
 
         real_mp result;
         if (num_digits<=50)
-            result = RandomMp<50>(a,b);
+            result = IntervalMp<50>(a,b);
         else if (num_digits<=100)
-            result = RandomMp<100>(a,b);
+            result = IntervalMp<100>(a,b);
         else if (num_digits<=200)
-            result = RandomMp<200>(a,b);
+            result = IntervalMp<200>(a,b);
         else if (num_digits<=400)
-            result = RandomMp<400>(a,b);
+            result = IntervalMp<400>(a,b);
         else if (num_digits<=800)
-            result = RandomMp<800>(a,b);
+            result = IntervalMp<800>(a,b);
         else if (num_digits<=1600)
-            result = RandomMp<1600>(a,b);
+            result = IntervalMp<1600>(a,b);
         else if (num_digits<=3200)
-            result = RandomMp<3200>(a,b);
+            result = IntervalMp<3200>(a,b);
         else if (num_digits<=6400)
-            result = RandomMp<6400>(a,b);
+            result = IntervalMp<6400>(a,b);
         else if (num_digits<=8000)
-            result = RandomMp<8000>(a,b);
+            result = IntervalMp<8000>(a,b);
         else if (num_digits<=10000)
-            result = RandomMp<10000>(a,b);
+            result = IntervalMp<10000>(a,b);
         else if (num_digits<=12000)
-            result = RandomMp<12000>(a,b);
+            result = IntervalMp<12000>(a,b);
         else if (num_digits<=14000)
-            result = RandomMp<14000>(a,b);
+            result = IntervalMp<14000>(a,b);
         else if (num_digits<=16000)
-            result = RandomMp<16000>(a,b);
+            result = IntervalMp<16000>(a,b);
         else if (num_digits<=18000)
-            result = RandomMp<18000>(a,b);
+            result = IntervalMp<18000>(a,b);
         else if (num_digits<=20000)
-            result = RandomMp<20000>(a,b);
+            result = IntervalMp<20000>(a,b);
         else if (num_digits<=40000)
-            result = RandomMp<40000>(a,b);
+            result = IntervalMp<40000>(a,b);
         else
-            throw NotSupported("requesting random long number of digits -- higher than 40000.  this throw can be remedied by adding more cases to the generating function RandomMp in random.cpp.  If you have a better solution to this problem, please write the authors of this software.");
+            throw NotSupported("requesting random long number of digits -- higher than 40000.  this throw can be remedied by adding more cases to the generating functions detail::UnitIntervalMp and detail::IntervalMp in random.cpp.  If you have a better solution to this problem, please write the authors of this software.");
         result.precision(num_digits);
         return result;
     }
-
-
-
-
-
-
-
-
 
 } // namespace bertini

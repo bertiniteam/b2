@@ -35,7 +35,7 @@ def build():
 
 def solve_and_collect(system):
     """Solve, keeping every path.  Returns the result and each path's steps, in path order."""
-    bertini.random.set_random_seed(2)     # so you get exactly this picture
+    bertini.random.seed(2)     # so you get exactly this picture
 
     solver = ZeroDimSolver(system, mptype='adaptive')
     solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')

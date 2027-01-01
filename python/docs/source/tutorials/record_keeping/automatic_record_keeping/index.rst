@@ -186,7 +186,7 @@ build — and the records follow every hop.  Chain by making a solver from the h
    H = straight_line_homotopy(bigger, s, gamma='random')            # from the circle we already solved
    solver = pb.HomotopySolver(H)
    solver.record_to(where)
-   pb.random.set_random_seed(42)
+   pb.random.seed(42)
    larger_circle = solver.solve(circle)
    print(len(larger_circle.solutions))
 

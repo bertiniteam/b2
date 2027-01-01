@@ -38,17 +38,17 @@ def _criticality_system(x, y, z, f, g, pi):
     sys = pb.System()
     sys.add(pb.VariableGroup([x, y, z, *v]), f, g)           # curve equations
     sys.add_functions(M @ v)                         # M v = 0   (3 equations)
-    patch = pb.random_matrix(1, 3, symbolic=True)            # h . v = 1 keeps v away from zero
+    patch = pb.random.complex_bounded_modulus((1, 3), symbolic=True)            # h . v = 1 keeps v away from zero
     sys.add_function((patch @ v)[0] - 1)
     return sys
 
 
 def test_critical_points_of_interlocking_circles():
-    pb.random.set_random_seed(165)
+    pb.random.seed(165)
     x, y, z, f, g = _curve()
 
     # a real projection, so the two real circles' critical points are real and in closed form
-    pi = pb.random_matrix(1, 3, real=True, orthonormal=False)
+    pi = pb.random.real_bounded_modulus((1, 3))
     a, b, c = (complex(e).real for e in pi.ravel())          # pi = (a, b, c)
 
     sys = _criticality_system(x, y, z, f, g, pi)

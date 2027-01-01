@@ -46,17 +46,6 @@ namespace bertini{
         }
 
 
-        template<typename NodeBaseT>
-        template<class PyClass>
-        void RationalVisitor<NodeBaseT>::visit(PyClass& cl) const
-        {
-            cl
-            .def("rand",        &NodeBaseT::template Rand<16>)
-            .def("rand_real",   &NodeBaseT::template RandReal<16>)
-            .staticmethod("rand")
-            .staticmethod("rand_real")
-            ;
-        }
 
 
 
@@ -184,7 +173,6 @@ namespace bertini{
                     return Rational::template Make<mpq_rational const&, mpq_rational const&>(mpq_rational(MpzFromPythonInt(a), re_den), mpq_rational(MpzFromPythonInt(c), im_den));
                 }))
             .def("__init__", make_constructor(+[](boost::python::long_ const& n) { return Rational::template Make<mpq_rational const&, mpq_rational const&>(mpq_rational(MpzFromPythonInt(n)), mpq_rational(0)); }))
-            .def(RationalVisitor<Rational>())
             .def("from_decimal", &Rational::FromDecimal, (arg("text")),
                 "The Rational a decimal numeral names, exactly: from_decimal('0.37') is 37/100, as the "
                 "classic parser reads it.  Raises ParseError (a ValueError) for text that is not a "

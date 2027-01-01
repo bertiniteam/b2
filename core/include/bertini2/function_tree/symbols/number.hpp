@@ -392,27 +392,34 @@ namespace node{
         ~Rational() = default;
 
         /**
-        \brief Get a random complex rational node.  Numerator and denominator will have about 50 digits.
-
-        \see RandomRat()
+        \brief A random complex rational node: its real and imaginary parts are each a RandomRational
+        with numerator and denominator of about `digits` decimal digits.
+        \param digits The number of decimal digits, about, of each numerator and denominator.
+        \return The node.
+        \see RandomRational()
         */
-        template<unsigned long Digits = 50>
         static
-        Rational Rand()
+        std::shared_ptr<Rational> RandomComplex(unsigned digits = 50)
         {
-            return Rational(RandomRat<Digits>(),RandomRat<Digits>());
+            // draw order is a contract (see random.hpp): real part first, then imaginary, in
+            // separate statements -- never two draws in one full-expression
+            mpq_rational const re = RandomRational(digits);
+            mpq_rational const im = RandomRational(digits);
+            return Make(re, im);
         }
 
         /**
-        \brief Get a random real rational node.  Numerator and denominator will have about 50 digits.
-
-        \see RandomRat()
+        \brief A random real rational node, a RandomRational with numerator and denominator of
+        about `digits` decimal digits.
+        \param digits The number of decimal digits, about, of the numerator and the denominator.
+        \return The node.
+        \see RandomRational()
         */
-        template<int Digits = 50>
         static
-        Rational RandReal()
+        std::shared_ptr<Rational> RandomReal(unsigned digits = 50)
         {
-            return Rational(RandomRat<Digits>(),0);
+            mpq_rational const re = RandomRational(digits);
+            return Make(re, mpq_rational(0));
         }
 
         void print(std::ostream & target) const override;

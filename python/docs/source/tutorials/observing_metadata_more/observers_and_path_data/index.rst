@@ -178,7 +178,7 @@ We will solve a degree-six univariate polynomial -- a total-degree homotopy with
     import bertini
     from bertini import ZeroDimSolver
 
-    bertini.random.set_random_seed(2)   # so you get exactly this picture
+    bertini.random.seed(2)   # so you get exactly this picture
     bertini.recording(False)            # we are here to WATCH tracking -- see the note below
 
     z = bertini.Variable('z')
@@ -318,7 +318,7 @@ Attach **A** to the solver and run -- one entry in ``A.paths`` per solution path
 
 .. testcode::
 
-    bertini.random.set_random_seed(2)
+    bertini.random.seed(2)
     z = bertini.Variable('z')
     sys = bertini.System()
     sys.add_variable_group(bertini.VariableGroup([z]))
@@ -357,7 +357,7 @@ takes it off when the path ends, and stores it with the path.
     import bertini
     from bertini import ZeroDimSolver
 
-    bertini.random.set_random_seed(2)
+    bertini.random.seed(2)
     bertini.recording(False)
 
     z = bertini.Variable('z')
@@ -678,7 +678,7 @@ got hard:
     import bertini
     from bertini import ZeroDimSolver
 
-    bertini.random.set_random_seed(3)
+    bertini.random.seed(3)
 
     x, y, z = bertini.Variable('x'), bertini.Variable('y'), bertini.Variable('z')
     sys = bertini.System()
@@ -758,7 +758,7 @@ whose only solution is a triple point at the origin:
     import bertini
     from bertini import ZeroDimSolver
 
-    bertini.random.set_random_seed(1)
+    bertini.random.seed(1)
 
     x, y = bertini.Variable('x'), bertini.Variable('y')
     sys = bertini.System()

@@ -86,8 +86,8 @@ straight to its positive-real count:
    from fractions import Fraction
    def exact(v):  return Fraction(repr(float(v)))      # an exact real value
 
-   bertini.random.set_random_seed(42)
-   generic = bertini.solve(family.specialize({p: bertini.random_complex() for p in (k1, k2, k3, k4)}),
+   bertini.random.seed(42)
+   generic = bertini.solve(family.specialize({p: bertini.random.complex_bounded_modulus() for p in (k1, k2, k3, k4)}),
                            show_progress=False)
    solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='none'))
 
@@ -120,8 +120,8 @@ sets the same seed, so every rank draws the same generic member and solves it th
    from mpi4py import MPI
    comm = MPI.COMM_WORLD
 
-   bertini.random.set_random_seed(42)
-   generic = bertini.solve(family.specialize({p: bertini.random_complex() for p in (k1, k2, k3, k4)}))
+   bertini.random.seed(42)
+   generic = bertini.solve(family.specialize({p: bertini.random.complex_bounded_modulus() for p in (k1, k2, k3, k4)}))
    solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='none'))
 
    mine = range(comm.rank, len(values), comm.size)

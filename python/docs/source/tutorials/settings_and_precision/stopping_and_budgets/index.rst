@@ -317,7 +317,7 @@ The default, with the seed fixed so that every solve below is the same ask:
    where = os.path.join(tempfile.mkdtemp(), 'records')
 
    def solve_with(path_budget):
-       pb.random.set_random_seed(42)
+       pb.random.seed(42)
        solver = pb.ZeroDimSolver(s)
        solver.record_to(where)
        solver.update(max_path_wall_clock_duration=path_budget)

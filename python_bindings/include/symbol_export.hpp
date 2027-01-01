@@ -87,19 +87,6 @@ namespace bertini{
 
 
 
-        /**
-         Rational class
-         */
-        template<typename NodeBaseT>
-        class RationalVisitor: public def_visitor<RationalVisitor<NodeBaseT> >
-        {
-            friend class ::boost::python::def_visitor_access;
-
-        public:
-            template<class PyClass>
-            void visit(PyClass& cl) const;
-
-        };
 
 
 

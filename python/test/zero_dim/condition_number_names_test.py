@@ -18,7 +18,7 @@ from bertini.config import writable_fields
 
 
 def _metadata():
-    pb.random.set_random_seed(1)
+    pb.random.seed(1)
     x, y = pb.variables(['x', 'y'])
     system = pb.System()
     system.add_variable_group([x, y])

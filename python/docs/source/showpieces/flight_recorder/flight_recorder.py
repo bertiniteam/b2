@@ -64,7 +64,7 @@ def system_rhodonea(m, n):
     Returns (system, rotation_angle) so the geometry can be drawn to match the solved system."""
     x, y = bertini.variables(list('xy'))
     f1, f2 = _rose(m), _rose(n)
-    t = bertini.random_real()                       # random rotation (seed fixed by the caller)
+    t = bertini.random.real_bounded_modulus()                       # random rotation (seed fixed by the caller)
     angle = float(t.real)
     c, s = np.cos(t), np.sin(t)                     # numbers: numpy keeps every digit of t
     rx = c * x + s * y
@@ -128,7 +128,7 @@ def _solve(m, n, seed, endgame, final_tolerance=None):
     """One serial, deterministic solve of system_rhodonea(m, n) with the chosen endgame, every path
     collected.  Returns (collector, meta, rotation)."""
     bertini.recording(False)                        # WATCH tracking, do not recall it
-    bertini.random.set_random_seed(seed)            # deterministic system + solve -> stable picture
+    bertini.random.seed(seed)            # deterministic system + solve -> stable picture
     system, rotation = system_rhodonea(m, n)
     solver = ZeroDimSolver(system, mptype='adaptive', endgame=endgame)
     if final_tolerance is not None:

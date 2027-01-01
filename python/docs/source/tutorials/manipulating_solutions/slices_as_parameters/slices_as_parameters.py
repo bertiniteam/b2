@@ -14,7 +14,7 @@ import numpy as np
 import bertini
 from bertini import Slice
 
-bertini.random.set_random_seed(11)
+bertini.random.seed(11)
 
 
 def rounded(points):

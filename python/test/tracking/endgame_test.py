@@ -24,6 +24,7 @@ __author__ = 'ofloveandhate'
 
 import pytest
 import numpy as np
+import bertini
 
 from bertini import *
 from bertini.symbolics import *
@@ -70,7 +71,7 @@ def test_using_total_degree_ss():
     assert td.is_patched() == 1
     assert td.is_homogeneous() == 1
 
-    gamma = Rational.rand()
+    gamma = bertini.random.complex_rational()
 
     final_system = (1-t)*sys + gamma*t*td
     final_system.add_path_variable(t)

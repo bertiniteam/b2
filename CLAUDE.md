@@ -95,8 +95,8 @@ unset and again with `BERTINI_NUM_THREADS=1` (that leg only for the suites label
 with `threads: "both"`).  Under `mpirun`, several ranks on one machine each default to all the CPUs they
 may run on, so set the variable there.
 
-**Seeds.**  To `set_random_seed` / `SetGlobalSeed`, 0 is an ordinary seed, as in numpy;
-`set_random_seed()` (or `None`) draws one from entropy and returns it.  A classic input file's
+**Seeds.**  To `bertini.random.seed` / `SetGlobalSeed`, 0 is an ordinary seed, as in numpy;
+`bertini.random.seed()` (or `None`) draws one from entropy and returns it.  A classic input file's
 `randomseed: 0` keeps Bertini 1's meaning, "draw from entropy" (ADR-0072).  A reproducible test sets
 a seed explicitly.  **A solve derives its own seed** from the master seed and what it is asked, and
 from nothing else (`SeedForASolve`, ADR-0130), so the same solve asked twice under one master seed

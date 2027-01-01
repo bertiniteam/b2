@@ -21,8 +21,8 @@
 
 """Determinism contract for the global RNG seed.
 
-set_random_seed() controls EVERY random type, including the multiprecision draws
-(complex_in_minus_one_to_one / complex_unit / real_as_complex, which feed gamma
+bertini.random.seed() controls EVERY random type, including the multiprecision draws
+(complex_box / complex_unit / real_bounded_modulus and the rest, like those that feed gamma
 and patch coefficients).  These used to slip through an unseedable private engine;
 they now share the one per-thread engine, so the same seed reproduces a whole run.
 """
@@ -36,29 +36,29 @@ from bertini import ZeroDimSolver
 
 def _draw_sequence(n=6):
     """A sequence of multiprecision random draws, as full-precision strings."""
-    return [repr(pb.random.complex_in_minus_one_to_one()) for _ in range(n)]
+    return [repr(pb.random.complex_box()) for _ in range(n)]
 
 
 def test_get_returns_what_was_set():
-    pb.random.set_random_seed(424242)
-    assert pb.random.get_random_seed() == 424242
+    pb.random.seed(424242)
+    assert pb.random.get_seed() == 424242
 
 
 def test_same_seed_reproduces_multiprecision_draws():
-    pb.random.set_random_seed(1234)
+    pb.random.seed(1234)
     first = _draw_sequence()
 
-    pb.random.set_random_seed(1234)
+    pb.random.seed(1234)
     second = _draw_sequence()
 
     assert first == second
 
 
 def test_different_seed_changes_multiprecision_draws():
-    pb.random.set_random_seed(1234)
+    pb.random.seed(1234)
     first = _draw_sequence()
 
-    pb.random.set_random_seed(5678)
+    pb.random.seed(5678)
     other = _draw_sequence()
 
     assert first != other
@@ -66,39 +66,39 @@ def test_different_seed_changes_multiprecision_draws():
 
 def test_seed_zero_is_an_ordinary_seed():
     """0 is a seed like any other, as in numpy and Python's random (#475, ADR-0072)."""
-    assert pb.random.set_random_seed(0) == 0
-    assert pb.random.get_random_seed() == 0
+    assert pb.random.seed(0) == 0
+    assert pb.random.get_seed() == 0
     first = _draw_sequence()
 
-    pb.random.set_random_seed(0)
+    pb.random.seed(0)
     assert first == _draw_sequence()
 
-    pb.random.set_random_seed(1)
+    pb.random.seed(1)
     assert first != _draw_sequence()
 
 
-@pytest.mark.parametrize("call", [lambda: pb.random.set_random_seed(),
-                                  lambda: pb.random.set_random_seed(None)],
+@pytest.mark.parametrize("call", [lambda: pb.random.seed(),
+                                  lambda: pb.random.seed(None)],
                          ids=["no argument", "None"])
 def test_entropy_is_asked_for_by_omitting_the_seed_and_the_seed_is_returned(call):
     chosen = call()
-    assert pb.random.get_random_seed() == chosen
+    assert pb.random.get_seed() == chosen
     first = _draw_sequence()
 
-    pb.random.set_random_seed(chosen)            # the returned seed reproduces the run
+    pb.random.seed(chosen)            # the returned seed reproduces the run
     assert first == _draw_sequence()
 
 
 def test_two_entropy_seeds_differ():
     # equal with probability about 2^-32
-    assert pb.random.set_random_seed() != pb.random.set_random_seed()
+    assert pb.random.seed() != pb.random.seed()
 
 
 def test_unit_draws_also_honor_the_seed():
-    pb.random.set_random_seed(99)
+    pb.random.seed(99)
     first = [repr(pb.random.complex_unit()) for _ in range(4)]
 
-    pb.random.set_random_seed(99)
+    pb.random.seed(99)
     second = [repr(pb.random.complex_unit()) for _ in range(4)]
 
     assert first == second
@@ -119,7 +119,7 @@ KNOWN = (
 
 def _solve_circle_line(seed):
     """Set the seed, then build and solve x^2+y^2-1, x+y from scratch."""
-    pb.random.set_random_seed(seed)
+    pb.random.seed(seed)
     x, y = pb.Variable('x'), pb.Variable('y')
     sys = pb.System()
     sys.add_function(x**2 + y**2 - 1)
@@ -151,7 +151,7 @@ def test_same_seed_reproduces_patched_solution_coordinates():
 
 @pytest.mark.parametrize("num_threads", [1, 4])
 def test_seed_zero_reproduces_a_solve_path_by_path(num_threads, monkeypatch):
-    """The reproducer from #475: re-solving after set_random_seed(0) changed which path diverged
+    """The reproducer from #475: re-solving after bertini.random.seed(0) changed which path diverged
     and how many steps each took, from trial to trial, single-threaded too."""
     monkeypatch.delenv('BERTINI_NUM_THREADS', raising=False)
     x, y = pb.Variable('x'), pb.Variable('y')
@@ -162,7 +162,7 @@ def test_seed_zero_reproduces_a_solve_path_by_path(num_threads, monkeypatch):
 
     trials = []
     for _ in range(3):
-        pb.random.set_random_seed(0)
+        pb.random.seed(0)
         solver = ZeroDimSolver(sys)
         cfg = solver.get_config(pb.nag_algorithm.ZeroDimConfig)
         cfg.num_threads = num_threads

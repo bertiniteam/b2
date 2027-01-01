@@ -1430,7 +1430,7 @@ BOOST_AUTO_TEST_CASE(total_degree_start_system)
     BOOST_CHECK(TD.IsHomogeneous());
     BOOST_CHECK(TD.IsPatched());
 
-    //auto gamma = bertini::Rational::Make(bertini::node::Rational::Rand());
+    //auto gamma = bertini::node::Rational::RandomComplex();
     //gamma*
 
     auto final_system = (1-t)*sys + t*TD;

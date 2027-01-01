@@ -1006,7 +1006,7 @@ BOOST_AUTO_TEST_CASE(a_solve_leaves_the_session_as_it_found_it)
     ZD a(sys_a);
     testing::SelectTheEndgame(a, algorithm::Endgame::Cauchy);
     a.DefaultSetup();
-    auto const draw_without_solving = RandomRat();
+    auto const draw_without_solving = RandomRational();
 
     SetGlobalSeed(11);
     auto sys_b = TwoQuadrics();
@@ -1017,7 +1017,7 @@ BOOST_AUTO_TEST_CASE(a_solve_leaves_the_session_as_it_found_it)
     auto const precision_before = DefaultPrecision();
     b.Solve();
     BOOST_CHECK_EQUAL(DefaultPrecision(), precision_before);
-    BOOST_CHECK_EQUAL(RandomRat(), draw_without_solving);
+    BOOST_CHECK_EQUAL(RandomRational(), draw_without_solving);
 
     // and a RECALLING solve perturbs exactly as little as a computing one
     SetGlobalSeed(11);
@@ -1029,7 +1029,7 @@ BOOST_AUTO_TEST_CASE(a_solve_leaves_the_session_as_it_found_it)
     auto const result = c.Solve();
     BOOST_CHECK_EQUAL(result.NumPathsRecalled(), 4u);
     BOOST_CHECK_EQUAL(DefaultPrecision(), precision_before);
-    BOOST_CHECK_EQUAL(RandomRat(), draw_without_solving);
+    BOOST_CHECK_EQUAL(RandomRational(), draw_without_solving);
 }
 
 // Recording is OPT-IN: with BERTINI_RECORDS_DIR unset, a bare solver writes nothing (ADR-0091).

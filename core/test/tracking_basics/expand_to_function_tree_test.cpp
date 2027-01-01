@@ -171,7 +171,7 @@ BOOST_AUTO_TEST_CASE(blend_block_matches)
     B.AddFunction(pow(x, 2) - 1);
     B.AddFunction(pow(y, 2) - 1);
 
-    auto gamma = node::Rational::Make(node::Rational::Rand());
+    auto gamma = node::Rational::RandomComplex();
 
     System H;
     H.AddVariableGroup(VariableGroup{x, y});

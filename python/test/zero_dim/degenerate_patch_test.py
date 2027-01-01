@@ -37,7 +37,7 @@ def test_both_roots_of_x_squared_plus_one_in_double(endgame):
     system.add_function(x * x + 1)
 
     for seed in FAILED_BEFORE_605 + FAILED_ON_PATCHES_400_TIMES_DEGENERATE + FAILED_FOR_A_STEP_THAT_NEVER_GREW:
-        pb.random.set_random_seed(seed)
+        pb.random.seed(seed)
         solver = ZeroDimSolver(system, endgame=endgame, mptype='double', num_threads=1)
         result = solver.solve()
 

@@ -137,7 +137,7 @@ Hand :func:`bertini.certify` the solutions of a solve and it returns one certifi
     curves.add_variable_group(bertini.VariableGroup([xv, yv]))
     curves.add_functions([xv**2 + yv**2 - 5, xv*yv - 2])
 
-    bertini.random.set_random_seed(1)
+    bertini.random.seed(1)
     solver = bertini.ZeroDimSolver(curves)
     result = solver.solve()
 

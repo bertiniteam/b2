@@ -48,7 +48,7 @@ def _cyclic(n):
 
 def _solver(num_threads, monkeypatch, endgame='cauchy', seed=7):
     """cyclic-4: 24 paths, singular endpoints, precision that moves."""
-    pb.random.set_random_seed(seed)
+    pb.random.seed(seed)
     solver = ZeroDimSolver(_cyclic(4), mptype='adaptive', endgame=endgame, startsystem='binomial')
     cfg = solver.get_config(pb.nag_algorithm.ZeroDimConfig)
     cfg.num_threads = num_threads
@@ -306,7 +306,7 @@ def test_observer_types_and_event_types_are_those_of_the_object_and_apart(monkey
     assert events.tracker.SuccessfulStep is events.SuccessfulStep
 
     # and they follow the solver's kind
-    pb.random.set_random_seed(7)
+    pb.random.seed(7)
     double = ZeroDimSolver(_cyclic(3), mptype='double', endgame='powerseries')
     assert double.observer_types.SampleSequenceCollector is pb.endgame.observers.double_pseg.SampleSequenceCollector
     assert double.event_types.SuccessfulStep is pb.tracking.observers.double.SuccessfulStep

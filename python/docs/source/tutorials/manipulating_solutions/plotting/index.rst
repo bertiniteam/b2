@@ -41,7 +41,7 @@ conjugate pair with :math:`x` purely imaginary.
    from bertini import ZeroDimSolver
 
    bertini.recording(False)          # so the solve really tracks, rather than recalling
-   bertini.random.set_random_seed(2)
+   bertini.random.seed(2)
 
    x, y = bertini.Variable('x'), bertini.Variable('y')
    system = bertini.System()

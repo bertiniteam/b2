@@ -19,7 +19,7 @@ def _two_quadrics():
 
 
 def _paths_collected(rec_dir, recall):
-    pb.random.set_random_seed(42)                 # SAME ask every call (system + settings + seed)
+    pb.random.seed(42)                 # SAME ask every call (system + settings + seed)
     solver = ZeroDimSolver(_two_quadrics())
     solver.record_to(str(rec_dir))                # isolate the records dir (no CWD pollution)
     cfg = solver.get_config(RecordsConfig)

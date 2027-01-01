@@ -1036,6 +1036,7 @@ endif()
         test/numbers/lu_bench_test.cpp
         test/numbers/singular_values_test.cpp
         test/numbers/frobenius_norm_test.cpp
+        test/numbers/random_draws_test.cpp
     )
 
     b2_add_test_executable(test_intervals LINK b2_test_class_globals SOURCES

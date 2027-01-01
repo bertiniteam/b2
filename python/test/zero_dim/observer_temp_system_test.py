@@ -31,7 +31,7 @@ def _build_small_system():
 
 
 def test_observer_with_temporary_system_does_not_crash():
-    pb.random.set_random_seed(1)
+    pb.random.seed(1)
     # System built in a function and passed straight in -- no Python reference retained.
     zd = ZeroDimSolver(_build_small_system(), mptype='adaptive')
     zd.observe_paths(zd.observer_types.PathDataCollector, name='steps')

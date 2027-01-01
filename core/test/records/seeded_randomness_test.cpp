@@ -103,9 +103,9 @@ BOOST_AUTO_TEST_CASE(stream_draws_are_the_pinned_contract)
 BOOST_AUTO_TEST_CASE(seeded_session_draws_are_pinned)
 {
     SetGlobalSeed(42);
-    BOOST_CHECK_EQUAL(RandomRat().str(), "14324747069416753937984000168135157906230970132321/36331215644497613286232963764556423811994956822371");
+    BOOST_CHECK_EQUAL(RandomRational().str(), "14324747069416753937984000168135157906230970132321/36331215644497613286232963764556423811994956822371");
     SetGlobalSeed(42);
-    BOOST_CHECK_EQUAL(RandomMp(30).str(), "0.32657335689626739904012359602498");
+    BOOST_CHECK_EQUAL(detail::UnitIntervalMp(30).str(), "0.32657335689626739904012359602498");
 }
 
 // ---- reproducibility semantics ----
@@ -137,7 +137,7 @@ BOOST_AUTO_TEST_CASE(a_solves_seed_comes_from_the_master_seed_and_what_is_asked)
 
     // independent of the draw streams: a threaded solve leaves the calling thread's stream at a
     // position that depends on the scheduling, so the derivation does not read it
-    (void)RandomRat();
+    (void)RandomRational();
     BOOST_CHECK_EQUAL(SeedForASolve(asked_a), a_first);
 
     SetGlobalSeed(43);                           // another master, another seed
@@ -147,7 +147,7 @@ BOOST_AUTO_TEST_CASE(a_solves_seed_comes_from_the_master_seed_and_what_is_asked)
 BOOST_AUTO_TEST_CASE(a_scoped_solve_seed_holds_its_seed_and_puts_everything_back)
 {
     SetGlobalSeed(21);
-    (void)RandomRat();
+    (void)RandomRational();
     auto const before = GetRandomState();
     BOOST_CHECK(!IsAScopedSolveSeedAlive());
     {
@@ -160,7 +160,7 @@ BOOST_AUTO_TEST_CASE(a_scoped_solve_seed_holds_its_seed_and_puts_everything_back
         }
         BOOST_CHECK(IsAScopedSolveSeedAlive());
         BOOST_CHECK_EQUAL(GetGlobalSeed(), 977ul);
-        (void)RandomRat();
+        (void)RandomRational();
     }
     BOOST_CHECK(!IsAScopedSolveSeedAlive());
     BOOST_CHECK(GetRandomState() == before);
@@ -169,55 +169,50 @@ BOOST_AUTO_TEST_CASE(a_scoped_solve_seed_holds_its_seed_and_puts_everything_back
 BOOST_AUTO_TEST_CASE(same_seed_same_draws_different_seed_different_draws)
 {
     SetGlobalSeed(42);
-    auto const a1 = RandomRat();
-    auto const a2 = RandomMp(30);
+    auto const a1 = RandomRational();
+    auto const a2 = detail::UnitIntervalMp(30);
 
     SetGlobalSeed(42);
-    BOOST_CHECK_EQUAL(RandomRat(), a1);
-    BOOST_CHECK_EQUAL(RandomMp(30), a2);
+    BOOST_CHECK_EQUAL(RandomRational(), a1);
+    BOOST_CHECK_EQUAL(detail::UnitIntervalMp(30), a2);
 
     SetGlobalSeed(43);
-    BOOST_CHECK(RandomRat() != a1);
+    BOOST_CHECK(RandomRational() != a1);
 }
 
 BOOST_AUTO_TEST_CASE(per_path_streams_are_deterministic_and_domain_separated)
 {
     SetGlobalSeed(42);
     ReseedThisThread(7);
-    auto const path7_draw = RandomMp(30);
+    auto const path7_draw = detail::UnitIntervalMp(30);
 
     ReseedThisThread(7);
-    BOOST_CHECK_EQUAL(RandomMp(30), path7_draw);         // same path, same draws
+    BOOST_CHECK_EQUAL(detail::UnitIntervalMp(30), path7_draw);         // same path, same draws
 
     ReseedThisThread(8);
-    BOOST_CHECK(RandomMp(30) != path7_draw);             // different path stream
+    BOOST_CHECK(detail::UnitIntervalMp(30) != path7_draw);             // different path stream
 
     SetGlobalSeed(42);                                    // the setup stream
-    BOOST_CHECK(RandomMp(30) != path7_draw);             // never collides with a path stream
+    BOOST_CHECK(detail::UnitIntervalMp(30) != path7_draw);             // never collides with a path stream
 }
 
 // ---- issue #294: the friendly factory draws are seeded and real-when-asked ----
 
-// The bounded-modulus factory draws (behind bertini.random_real / random_complex / random_vector)
-// are continuous, seed-reproducible, and -- for the real draw -- genuinely real.  This is the
-// generic-direction tool the notebook wanted, distinct from the quantized orthonormal random_matrix.
-BOOST_AUTO_TEST_CASE(bounded_modulus_factories_are_seeded_and_real_when_asked)
+// The bounded-modulus draws (behind bertini.random's real_bounded_modulus and
+// complex_bounded_modulus) are continuous, seed-reproducible, and -- for the real draw -- of a real
+// type.
+BOOST_AUTO_TEST_CASE(bounded_modulus_draws_are_seeded_and_real_when_asked)
 {
-    using bertini::multiprecision::RandomRealBoundedModulus;
-    using bertini::multiprecision::RandomComplexBoundedModulus;
-
     SetGlobalSeed(42);
-    auto const r1 = RandomRealBoundedModulus();
-    auto const c1 = RandomComplexBoundedModulus();
-
-    BOOST_CHECK_EQUAL(r1.imag(), real_mp(0));            // a real draw is actually real
+    real_mp const r1 = RandomBoundedModulus<real_mp>();   // a real draw is of a real type
+    auto const c1 = RandomBoundedModulus<complex_mp>();
 
     SetGlobalSeed(42);                                   // same seed reproduces the draws, in order
-    BOOST_CHECK_EQUAL(RandomRealBoundedModulus(), r1);
-    BOOST_CHECK_EQUAL(RandomComplexBoundedModulus(), c1);
+    BOOST_CHECK_EQUAL(RandomBoundedModulus<real_mp>(), r1);
+    BOOST_CHECK_EQUAL(RandomBoundedModulus<complex_mp>(), c1);
 
     SetGlobalSeed(43);                                   // a different seed => a different draw
-    BOOST_CHECK(RandomRealBoundedModulus() != r1);       // (not the seed-independent orthonormal footgun)
+    BOOST_CHECK(RandomBoundedModulus<real_mp>() != r1);
 }
 
 // ---- seed 0 (#475, ADR-0072) ----
@@ -228,14 +223,14 @@ BOOST_AUTO_TEST_CASE(seed_zero_is_an_ordinary_seed)
 {
     SetGlobalSeed(0);
     BOOST_CHECK_EQUAL(GetGlobalSeed(), 0ul);
-    auto const r = RandomRat();
-    auto const m = RandomMp(30);
+    auto const r = RandomRational();
+    auto const m = detail::UnitIntervalMp(30);
     auto const digest = SeededHomotopy(0).ContentDigest().Hex();
 
     SetGlobalSeed(0);
     BOOST_CHECK_EQUAL(GetGlobalSeed(), 0ul);
-    BOOST_CHECK_EQUAL(RandomRat(), r);
-    BOOST_CHECK_EQUAL(RandomMp(30), m);
+    BOOST_CHECK_EQUAL(RandomRational(), r);
+    BOOST_CHECK_EQUAL(detail::UnitIntervalMp(30), m);
     BOOST_CHECK_EQUAL(SeededHomotopy(0).ContentDigest().Hex(), digest);
 
     BOOST_CHECK(SeededHomotopy(1).ContentDigest().Hex() != digest);
@@ -246,10 +241,10 @@ BOOST_AUTO_TEST_CASE(a_seed_from_entropy_is_reported_and_reproduces_the_run)
 {
     auto const chosen = SetGlobalSeedFromEntropy();
     BOOST_CHECK_EQUAL(GetGlobalSeed(), chosen);
-    auto const r = RandomRat();
+    auto const r = RandomRational();
 
     SetGlobalSeed(chosen);
-    BOOST_CHECK_EQUAL(RandomRat(), r);
+    BOOST_CHECK_EQUAL(RandomRational(), r);
 }
 
 // The classic input format keeps Bertini 1's meaning: randomseed 0, its default, draws a seed
@@ -306,8 +301,9 @@ BOOST_AUTO_TEST_CASE(seed_42_homotopy_digest_is_pinned_cross_platform)
     // re-pinned for b2sysenc/3 (the content-key tie-break, ADR-0073), which is edited in place
     // while 5.0.0 is unreleased (ADR-0061), so this moves whenever the encoding does until release;
     // re-pinned when the parser began building x^2 as the IntegerPower Python builds (#639);
-    // re-pinned when the encoding's parameter lines became `parameters` and `parametervalues`
-    char const* const pinned = "3e2439b238adfd36b425795a4680572f949200403d972a9e6b355b7714e6d037";
+    // re-pinned when the encoding's parameter lines became `parameters` and `parametervalues`;
+    // re-pinned when gamma's draw covered the whole circle rather than its first quadrant (#713)
+    char const* const pinned = "bf6dbd2031435796a58d123b94d39fea0c6b5b593dc800a8a5fafd2513ee2820";
     if (hex != pinned)
     {
         std::cout << "[diagnostic] canonical encoding of the mismatching homotopy follows\n"
@@ -324,8 +320,8 @@ BOOST_AUTO_TEST_CASE(seed_42_homotopy_digest_is_pinned_cross_platform)
 std::string DrawsFromHere()
 {
     std::ostringstream out;
-    out << RandomMp(30) << ' ' << records::ThreadDrawStream().Bits(21) << ' '
-        << RandReal() << ' ' << SeedForASolve(DigestHex("asked")) << ' ' << RandomMp(60);
+    out << detail::UnitIntervalMp(30) << ' ' << records::ThreadDrawStream().Bits(21) << ' '
+        << RandomBox<double>() << ' ' << SeedForASolve(DigestHex("asked")) << ' ' << detail::UnitIntervalMp(60);
     return out.str();
 }
 

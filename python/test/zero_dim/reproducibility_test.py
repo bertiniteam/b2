@@ -58,7 +58,7 @@ def _field(metadata, where):
 
 
 def _path_by_path(endgame, num_threads):
-    pb.random.set_random_seed(20261005)
+    pb.random.seed(20261005)
     solver = ZeroDimSolver(_cyclic(5), endgame=endgame)
     cfg = solver.get_config(pb.nag_algorithm.ZeroDimConfig)
     cfg.num_threads = num_threads
@@ -93,7 +93,7 @@ def test_max_precision_used_covers_every_track_of_a_path(endgame):
     """A path's max_precision_used is at least every precision its tracker stepped at, across the
     track to the endgame boundary and every endgame sub-track.  (On this solve it once reported 30
     for a path whose endgame had run at 40: the record started afresh with every sub-track.)"""
-    pb.random.set_random_seed(20261005)
+    pb.random.seed(20261005)
     solver = ZeroDimSolver(_cyclic(5), endgame=endgame)
     solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
     result = solver.solve()
@@ -120,7 +120,7 @@ def _double_root_tracker():
     s.add_variable_group(pb.VariableGroup([x, y]))
     s.add_path_variable(t)
     mp.default_precision(30)
-    pb.random.set_random_seed(20261005)
+    pb.random.seed(20261005)
     tracker = AMPTracker(s)
     tracker.setup(Predictor.RKF45, 1e-12, 1e5, SteppingConfig(), NewtonConfig())
     tracker.precision_setup(amp_config_from(s))

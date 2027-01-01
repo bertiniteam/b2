@@ -22,7 +22,7 @@ def test_x_squared_plus_one_at_a_tolerance_double_can_barely_give(endgame):
     system.add_function(x * x + 1)
 
     for seed in range(50):          # about 6 in 100 paths failed here before, in the power series
-        pb.random.set_random_seed(seed)
+        pb.random.seed(seed)
         solver = ZeroDimSolver(system, endgame=endgame, mptype='double', num_threads=1)
         solver.update(final_tolerance=1e-14)
         result = solver.solve()

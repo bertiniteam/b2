@@ -577,7 +577,7 @@ class ZeroDimResult:
     ``len(result.paths)`` each say what they count.
 
     >>> import bertini
-    >>> _ = bertini.random.set_random_seed(2)
+    >>> _ = bertini.random.seed(2)
     >>> x, y = bertini.variables(['x', 'y'])
     >>> system = bertini.System()
     >>> _ = system.add_variable_group([x, y])
@@ -1140,7 +1140,7 @@ def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, 
     seed : int, optional
         The seed the solve runs under.  ``solve(sys, seed=42)`` means the same homotopy --
         the same gamma, start points, and patch -- forever, on every machine, and the master
-        seed (:func:`bertini.random.set_random_seed`) and the random state are as they were
+        seed (:func:`bertini.random.seed`) and the random state are as they were
         afterwards.  ``bertini.solve(system, seed=k)`` and a solver's ``solve(seed=k)`` are one
         spelling with one meaning.  Omitted: the solve derives its seed from the master seed and
         what it is asked (the system, the kind of start system and the settings), and from nothing else,
@@ -2239,7 +2239,7 @@ def retrack(run, paths=None, directory=None, observers=(), observe_paths=None, s
         if not paths:
             raise ValueError('retrack: paths= names no path')
 
-    state = _random.get_random_state()               # setting a solver up draws, too
+    state = _random.get_state()               # setting a solver up draws, too
     ambient = _os.environ.get('BERTINI_RECORDS_DIR')
     _os.environ['BERTINI_RECORDS_DIR'] = 'none'      # the solver would attach the ambient directory
     try:
@@ -2267,7 +2267,7 @@ def retrack(run, paths=None, directory=None, observers=(), observe_paths=None, s
                                    "and the run's ask names %s" % (run_id, built, ask['homotopy']))
             return solver.solve(settings_per_path=for_some_paths or None, show_progress=show_progress)
     finally:
-        _random.set_random_state(state)
+        _random.set_state(state)
         if ambient is None:
             del _os.environ['BERTINI_RECORDS_DIR']
         else:

@@ -1,0 +1,28 @@
+# ADR-0133: A random draw says by its name what it gives
+
+**Status:** Accepted
+**Date:** 2027-01-01
+
+## Context
+
+The random draws did not say by their names what they returned (bertiniteam/b2#519).  In C++, `multiprecision::RandomReal()` drew a real number and returned a `complex_mp` with imaginary part 0, `RandomMp()` drew the same kind of number as a `real_mp` under a name that said neither "real" nor "complex", `RandReal()` returned a `double`, and one draw had up to three spellings (`rand_bounded_modulus`, `RandomComplexBoundedModulus`, and an `...Assign` form).  Python followed: `bertini.random.real_as_complex`, `real_bounded_modulus` and `real_unit` returned a `complex_mp`, while `random_real` returned a `real_mp`; the draws lived in `bertini.random`, at the top level (`bertini.random_matrix`), in `bertini.symbolics` (`random_real`) and on `symbolics.Rational` (`rand`, `rand_real`).
+
+Two spellings of one draw can drift apart, and two had.  The draws that took a precision, `RandomUnit(digits)` and `RandomComplex(digits)`, built each component from `RandomMp(digits)`, uniform on [0, 1), where the draws at the default precision took it from [-1, 1].  Gamma is drawn at the maximum precision, so since 3.0.0 every solve's random gamma lay in the first quadrant (bertiniteam/b2#713).
+
+silviana's aim for the Python side was a module as easy to find one's way around as `numpy.random`.  She chose, in the interface conversation of 2027-01-01: the shape as an argument, as numpy's `size=`; the field in the name rather than a `dtype=` argument ("field in name cuz it's easy to mix things up"); every random function in `bertini.random` ("let's get all the random functionality into the random submodule"), the top-level names removed ("nuke them"); and no aliases for the old names in 5.0 ("we're breaking. after 5.0 i'll start deprecating things").  Bare `real` and `complex` were considered for the default draws and refused: `bertini.real` already takes the real part of a number, and `from bertini.random import complex` would silently shadow the builtin, so that `complex(2)` draws a random vector.
+
+## Decision
+
+**In Python, every random function is in `bertini.random`, and its name is its field, then its distribution.**  `real_bounded_modulus`, `real_box`, `real_unit`, `complex_bounded_modulus`, `complex_box`, `complex_unit`, `rational`, `complex_rational`, `real_orthonormal`, `complex_orthonormal`.  No draw has a bare name: the bounded-modulus draw, the one a generic coefficient wants, is named for its distribution like the rest.  A real draw gives a `real_mp`; a caller who wants it in a complex converts it.  `size=` gives the shape as numpy's does (None one number, an integer a vector, a tuple an array, of dtype `real_mp` or `complex_mp`); `symbolic=True` gives constant nodes.  `rational` gives exact `rational_mp` numbers, in an object array when `size` is given (`rational_mp` is not a numpy dtype), or `Rational` nodes; `complex_rational` gives `Rational` nodes, and raises `NotImplementedError` for numbers, which bertini has no type for.  The orthonormal matrices are the Cayley transform's, exact, rectangular as the first rows or columns of a square one.  The seed and the state take numpy's names: `seed`, `get_seed`, `get_state`, `set_state`.  `__all__` lists exactly these and `RandomState` and `DrawStream`; the bindings behind the draws are private (`_draw`, `_draws`, `_rational`, `_rational_node`, `_orthonormal`).
+
+**In C++, a draw's type is its template argument, which has no default.**  `RandomBox<T>()`, `RandomBoundedModulus<T>()` and `RandomUnit<T>()`, each for `double`, `complex_dbl`, `real_mp` and `complex_mp`, so every call says what it gets back, and generic code calls the same template with its own number type.  `RandomInteger(digits)` and `RandomRational(digits)` draw exact numbers, and `node::Rational::RandomComplex(digits)` and `RandomReal(digits)` nodes.  The multiprecision draws are at the calling thread's precision; **a draw at another precision is the plain draw inside a `ScopedThreadPrecision`**, and no draw takes a precision, so there is one path by which a draw is made and it cannot differ by precision.  The bucketed uniform draws behind them are `detail::UnitIntervalMp` and `detail::IntervalMp`, unchanged, so every draw at the default precision gives the bits it gave before.  A complex draw, and a `Rational` node, take the real part and then the imaginary part in separate statements.
+
+## Consequences
+
+- Every spelling of every draw changed, in both languages, with no alias.  Code written for 4.0 that seeds or draws changes its names; the changelog maps each old name to its new one.
+- Gamma covers the whole circle, so every solve's numbers changed and `BehaviorNumber` rose.  No other draw changed its bits.
+- **Do not add `bertini.random.real` or `bertini.random.complex`**, or any draw with a bare name: they clash with `bertini.real` and the builtin `complex`.
+- **Do not put a draw outside `bertini.random`**: not at the top level, not in `bertini.symbolics`, not as a static method of a node class.  Other modules import from `bertini.random`.  (A random slice, `Slice.random_real`, and a start system's random values are constructors of those objects, not draws, and stay with them.)
+- **Do not give a draw a `real=` flag or a default type**, and do not return a real draw as a complex number.
+- **Do not add a draw that takes a precision**, in C++ or Python.  Draw inside a `ScopedThreadPrecision` (or set `bertini.default_precision`).  Two ways to make one draw is how gamma lost three quarters of the circle.
+- **Do not put two draws in one full-expression**; the order of argument evaluation is unspecified in C++.

@@ -37,6 +37,7 @@
 #include <boost/serialization/split_member.hpp>
 #include <boost/serialization/string.hpp>
 #include <random>
+#include <complex>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -279,22 +280,266 @@ namespace bertini
 
 
     /**
-    Generate a random integer number between -10^digits and 10^digits
+    \brief Machinery under the draws: uniform real numbers at a number of digits.  Not for callers;
+    every draw a caller makes is one of the templates below.
     */
-    template <unsigned long digits = 50>
+    namespace detail
+    {
+        /**
+         A real number uniform on [0, 1), with length_in_digits digits drawn.
+
+         \tparam length_in_digits The number of digits drawn.
+         \return The number.
+         */
+        template <unsigned int length_in_digits>
+        real_mp UnitIntervalMp()
+        {
+            // Pinned draw (b2rand/1, ADR-0044) from the single per-thread stream shared by
+            // every random type, so SetGlobalSeed()/ReseedThisThread() control them all
+            // uniformly.  Uniform on [0,1) at length_in_digits digits, bit-identical on
+            // every platform.
+            real_mp a{records::ThreadDrawStream().UnitRealMp(length_in_digits)};
+            return a;
+        }
+
+        /**
+         A real number uniform on [left, right), with length_in_digits digits drawn.
+
+         \tparam length_in_digits The number of digits drawn.
+         \param left The left end.
+         \param right The right end.
+         \return The number.
+         */
+        template <unsigned int length_in_digits>
+        real_mp IntervalMp(const real_mp & left, const real_mp & right)
+        {
+            return (right-left)*UnitIntervalMp<length_in_digits>()+left;
+        }
+
+        /**
+         \brief A real number uniform on [0, 1), with as many digits drawn as the next size up
+         from num_digits, at precision num_digits.
+
+         \param num_digits The precision of the number.
+         \return The number.
+         */
+        real_mp UnitIntervalMp(unsigned num_digits);
+
+        /**
+         \brief A real number uniform on [a, b), at precision num_digits.
+
+         \param a The left end.
+         \param b The right end.
+         \param num_digits The precision of the number.
+         \return The number.
+         */
+        real_mp IntervalMp(const real_mp & a, const real_mp & b, unsigned num_digits);
+
+        /**
+         \brief A real number uniform on [-1, 1), at the calling thread's precision.
+         \return The number.
+         */
+        inline real_mp SymmetricMp()
+        {
+            // ThreadPrecision (thread-local) rather than DefaultPrecision (global): random numbers
+            // are drawn during tracking, which may run on a worker whose precision differs
+            // from the global default.
+            return IntervalMp(real_mp(-1), real_mp(1), bertini::ThreadPrecision());
+        }
+    } // namespace detail
+
+
+    /*
+    THE DRAWS (#519).  A draw's type is its template argument, which has no default, so each call
+    says what it gets back: double, complex_dbl, real_mp or complex_mp.  A real type gives a real
+    number; a caller who wants it in a complex converts it.  The multiprecision draws are at the
+    calling thread's precision: to draw at another, draw inside a ScopedThreadPrecision.
+
+    DRAW ORDER IS A CONTRACT (cross-platform reproducibility, 2026-07-03): a complex draw takes its
+    two components in explicitly sequenced statements, real first, then imaginary.  Never put two
+    draws in one full-expression: C++ argument evaluation order is unspecified, and gcc really does
+    order them differently on x86_64 vs aarch64 (found as an architecture-split seeded-homotopy
+    digest: every (re, im) pair of every seeded coefficient was transposed between the two).
+    */
+
+    /**
+    \brief A number uniform on the box: [-1, 1] for a real type, [-1, 1] x [-1, 1] for a complex one.
+    \tparam T The type drawn: double, complex_dbl, real_mp or complex_mp.
+    \return The number.
+    */
+    template <typename T>
+    T RandomBox();
+
+    /**
+    \brief A number of bounded modulus: a box draw z (never 0) divided by sqrt(|z|).
+
+    Its modulus is sqrt(|z|), at most 2^(1/4) for a complex type and 1 for a real one, and it is
+    bounded away from 0 and infinity without being collapsed onto the unit circle (that is
+    RandomUnit).  It is how Bertini 1 draws linear-form coefficients, and it avoids the fat tails
+    of a ratio of integers (RandomRational).  A real type keeps it real, so a real patch does not
+    complexify a real path.
+
+    \tparam T The type drawn: double, complex_dbl, real_mp or complex_mp.
+    \return The number.
+    */
+    template <typename T>
+    T RandomBoundedModulus();
+
+    /**
+    \brief A number of modulus 1: a box draw divided by its modulus for a complex type, +1 or -1
+    for a real one.
+    \tparam T The type drawn: double, complex_dbl, real_mp or complex_mp.
+    \return The number.
+    */
+    template <typename T>
+    T RandomUnit();
+
+
+    /// \brief A double uniform on [-1, 1].
+    template <> inline
+    double RandomBox<double>()
+    {
+        return records::DrawSymmetricDouble();   // pinned draw (b2rand/1, ADR-0044)
+    }
+
+    /// \brief A complex_dbl uniform on [-1, 1] x [-1, 1].
+    template <> inline
+    std::complex<double> RandomBox<std::complex<double>>()
+    {
+        double const re = records::DrawSymmetricDouble();
+        double const im = records::DrawSymmetricDouble();
+        return std::complex<double>(re, im);
+    }
+
+    /// \brief A real_mp uniform on [-1, 1], at the thread's precision.
+    template <> inline
+    real_mp RandomBox<real_mp>()
+    {
+        return detail::SymmetricMp();
+    }
+
+    /// \brief A complex_mp uniform on [-1, 1] x [-1, 1], at the thread's precision.
+    template <> inline
+    complex_mp RandomBox<complex_mp>()
+    {
+        real_mp const re = detail::SymmetricMp();
+        real_mp const im = detail::SymmetricMp();
+        return complex_mp(re, im);
+    }
+
+
+    /// \brief A double of bounded modulus, sign(x) sqrt(|x|) for x uniform on [-1, 1].
+    template <> inline
+    double RandomBoundedModulus<double>()
+    {
+        using std::abs;
+        using std::sqrt;
+        double x = records::DrawSymmetricDouble();
+        while (x == 0)   // measure-zero, but a zero coefficient is degenerate -- redraw
+            x = records::DrawSymmetricDouble();
+        return x / sqrt(abs(x));
+    }
+
+    /// \brief A complex_dbl of bounded modulus, z / sqrt(|z|) for z uniform on the box.
+    template <> inline
+    std::complex<double> RandomBoundedModulus<std::complex<double>>()
+    {
+        using std::abs;
+        using std::sqrt;
+        std::complex<double> z = RandomBox<std::complex<double>>();
+        while (z == 0.0)   // measure-zero, but a zero coefficient is degenerate -- redraw
+            z = RandomBox<std::complex<double>>();
+        return z / sqrt(abs(z));
+    }
+
+    /// \brief A real_mp of bounded modulus, sign(x) sqrt(|x|) for x uniform on [-1, 1], at the thread's precision.
+    template <> inline
+    real_mp RandomBoundedModulus<real_mp>()
+    {
+        real_mp x = detail::SymmetricMp();
+        real_mp m = abs(x);
+        while (m == 0)   // measure-zero, but a zero coefficient is degenerate -- redraw
+        {
+            x = detail::SymmetricMp();
+            m = abs(x);
+        }
+        return x / sqrt(m);
+    }
+
+    /// \brief A complex_mp of bounded modulus, z / sqrt(|z|) for z uniform on the box, at the thread's precision.
+    template <> inline
+    complex_mp RandomBoundedModulus<complex_mp>()
+    {
+        complex_mp z = RandomBox<complex_mp>();
+        auto m = abs(z);
+        while (m == 0)   // measure-zero, but a zero coefficient is degenerate -- redraw
+        {
+            z = RandomBox<complex_mp>();
+            m = abs(z);
+        }
+        return z / sqrt(m);
+    }
+
+
+    /// \brief A double of modulus 1: +1 or -1.
+    template <> inline
+    double RandomUnit<double>()
+    {
+        return records::DrawSymmetricDouble() < 0.0 ? -1.0 : 1.0;
+    }
+
+    /// \brief A complex_dbl of modulus 1: a box draw divided by its modulus.
+    template <> inline
+    std::complex<double> RandomUnit<std::complex<double>>()
+    {
+        using std::abs;
+        std::complex<double> const z = RandomBox<std::complex<double>>();
+        return z / abs(z);
+    }
+
+    /// \brief A real_mp of modulus 1: +1 or -1.
+    template <> inline
+    real_mp RandomUnit<real_mp>()
+    {
+        return real_mp( records::DrawSymmetricDouble() < 0.0 ? -1 : 1 );
+    }
+
+    /// \brief A complex_mp of modulus 1: a box draw divided by its modulus, at the thread's
+    /// precision.  Its argument covers the whole circle (#713: it was once drawn from the first
+    /// quadrant only, when a precision was passed in).
+    template <> inline
+    complex_mp RandomUnit<complex_mp>()
+    {
+        complex_mp const z = RandomBox<complex_mp>();
+        return z / abs(z);   // modulus 1 (NOT sqrt(abs), which left modulus sqrt|z|)
+    }
+
+
+    /**
+    \brief An integer uniform on [-2^b, 2^b], for b = digits * log2(10), about 10^digits.
+    \param digits The number of decimal digits, about.
+    \return The integer.
+    */
     inline
-    mpz_int RandomInt()
+    mpz_int RandomInteger(unsigned digits = 50)
     {
         // pinned draw (b2rand/1, ADR-0044): uniform on [-2^(digits/log10(2)), +same]
         return records::ThreadDrawStream().IntSymmetric(mpz_int(1) << digits*1000L/301L);
     }
 
-
     /**
-    Generate a random rational number with numerator and denomenator between -10^digits and 10^digits
+    \brief A rational number whose numerator and denominator are each uniform on [-2^b, 2^b]
+    (a denominator of 0 is drawn again), for b = digits * log2(10).
+
+    Exact, and heavy-tailed: a ratio of two uniform integers has a modulus with fat tails, large
+    when the denominator comes out small.  For a coefficient that should be neither large nor
+    small, draw RandomBoundedModulus.
+
+    \param digits The number of decimal digits, about, of the numerator and the denominator.
+    \return The rational.
     */
-    template <unsigned long digits = 50>
-    mpq_rational RandomRat()
+    inline
+    mpq_rational RandomRational(unsigned digits = 50)
     {
         // pinned draws (b2rand/1, ADR-0044).  A zero denominator is redrawn (deterministically):
         // the legacy draw could in principle hand mpq a denominator of 0.
@@ -307,342 +552,7 @@ namespace bertini
         return mpq_rational(num, den);
     }
 
-
-    /**
-     Produce a random number with at length_in_digits non-zero digits.
-
-     \tparam length_in_digits The length of the desired random number
-     */
-    template <unsigned int length_in_digits>
-    real_mp RandomMp()
-    {
-        // Pinned draw (b2rand/1, ADR-0044) from the single per-thread stream shared by
-        // every random type, so SetGlobalSeed()/ReseedThisThread() control them all
-        // uniformly.  Uniform on [0,1) at length_in_digits digits, bit-identical on
-        // every platform.
-        real_mp a{records::ThreadDrawStream().UnitRealMp(length_in_digits)};
-        return a;
-    }
-
-    /**
-     a templated function for producing random numbers in the unit interval, of a given number of digits.
-
-     \tparam length_in_digits The length of the desired random number
-     \param a the number which will be assigned in this call
-     */
-    template <unsigned int length_in_digits>
-    void RandomMpAssign(real_mp & a)
-    {
-        a = RandomMp<length_in_digits>();
-    }
-
-    /**
-     a templated function for producing random numbers in a specified interval, of a given number of digits.
-
-     \tparam length_in_digits The length of the desired random number
-
-     \param left The left bound.
-     \param right The right bound.
-     */
-    template <unsigned int length_in_digits>
-    real_mp RandomMp(const real_mp & left, const real_mp & right)
-    {
-        return (right-left)*RandomMp<length_in_digits>()+left;
-    }
-
-
-
-    /**
-     \brief create a random number, at the current default precision
-     */
-    real_mp RandomMp();
-
-    /**
-     \brief create a random number, at the specified precision
-
-     \param num_digits the precision that you desire.
-     */
-    real_mp RandomMp(unsigned num_digits);
-
-    /**
-     \brief create a random number in a given interval, at the current default precision
-    */
-    real_mp RandomMp(const real_mp & a, const real_mp & b);
-
-    /**
-     \brief create a random number in a given interval, at the specified precision
-    */
-    real_mp RandomMp(const real_mp & a, const real_mp & b, unsigned num_digits);
-
-    /**
-     \brief Set an existing real_mp to a random number, to a given precision.
-
-     This function is how to get random numbers at a precision different from the current default.
-     */
-    void RandomMpAssign(real_mp & a, unsigned num_digits);
-
-
-
-
 } // re: namespace bertini
-
-
-
-
-namespace bertini{
-
-namespace multiprecision{
-
-
-using complex = bertini::complex_mp;  ///< Shorthand for the multiprecision complex type within this namespace.
-using bertini::RandomMp;
-
-
-
-    /**
-     Assign to a random real number \f$\in [-1,\,1]\f$, to current default precision.
-     */
-    inline
-    void RandomRealAssign(complex & a, unsigned num_digits)
-    {
-        const ScopedThreadPrecision at_num_digits(num_digits);
-        complex temp(RandomMp(real_mp(-1),real_mp(1),num_digits)); // ,0
-        a.swap(temp);
-    }
-
-    /**
-     Produce a random real number \f$\in [-1,\,1]\f$, to current default precision.
-     */
-    inline complex RandomReal()
-    {
-        return complex(RandomMp(real_mp(-1),real_mp(1))); // ,0
-    }
-
-    /**
-     Produce a random real number \f$\in [-1,\,1]\f$, to specified precision.
-     */
-    inline complex RandomReal(unsigned num_digits)
-    {
-        const ScopedThreadPrecision at_num_digits(num_digits);
-        auto result = complex(RandomMp(real_mp(-1),real_mp(1),num_digits));// ,0
-        return result;
-    }
-
-
-
-
-
-
-
-    /**
-     Produce a random complex number, to default precision.
-     */
-    inline complex rand()
-    {
-        // DRAW ORDER IS A CONTRACT (cross-platform reproducibility, 2026-07-03): the two
-        // component draws are sequenced EXPLICITLY -- real first, then imaginary.  Never
-        // put two draws in one full-expression: C++ argument evaluation order is
-        // unspecified, and gcc really does order them differently on x86_64 vs aarch64
-        // (found as an architecture-split seeded-homotopy digest: every (re, im) pair of
-        // every seeded coefficient was transposed between the two).
-        real_mp const re = RandomMp(real_mp(-1),real_mp(1));
-        real_mp const im = RandomMp(real_mp(-1),real_mp(1));
-        return complex( re, im );
-    }
-
-
-    /**
-     Produce a random unit complex number, to default precision.
-     */
-    inline complex rand_unit()
-    {
-        // draw order is a contract: real first, then imaginary (see rand())
-        real_mp const re = RandomMp(real_mp(-1),real_mp(1));
-        real_mp const im = RandomMp(real_mp(-1),real_mp(1));
-        complex returnme( re, im );
-        return returnme / abs(returnme);   // normalize to modulus 1 (NOT sqrt(abs), which left modulus sqrt|z|)
-    }
-
-    /// \brief Produce a random unit-modulus complex number, to default precision.
-    inline complex RandomUnit()
-    {
-        return rand_unit();
-    }
-
-
-    /**
-     Produce a random complex number whose modulus is pulled toward 1, to default precision.
-
-     Draw a box-uniform complex z (real, imag each in [-1,1]) and divide by sqrt(|z|), so the
-     result has modulus sqrt(|z|): bounded away from both 0 and infinity, but NOT collapsed onto
-     the unit circle (that would be z/abs(z) -- see rand_unit).  This is how Bertini 1 generates
-     linear-form coefficients, and it avoids the heavy-tailed scaling of a ratio-of-integers draw
-     (RandomRat: numerator/denominator each uniform, so the modulus has fat log-tails).
-     */
-    inline complex rand_bounded_modulus()
-    {
-        // draw order is a contract: real first, then imaginary (see rand())
-        real_mp re = RandomMp(real_mp(-1),real_mp(1));
-        real_mp im = RandomMp(real_mp(-1),real_mp(1));
-        complex z( re, im );
-        auto m = abs(z);
-        while (m == 0)   // measure-zero, but a zero coefficient is degenerate -- redraw
-        {
-            re = RandomMp(real_mp(-1),real_mp(1));
-            im = RandomMp(real_mp(-1),real_mp(1));
-            z = complex( re, im );
-            m = abs(z);
-        }
-        return z / sqrt(m);
-    }
-
-    /// \brief Produce a random complex number whose modulus is pulled toward 1 (away from 0 and infinity), at default precision.
-    inline complex RandomComplexBoundedModulus()
-    {
-        return rand_bounded_modulus();
-    }
-
-    /// \brief Assign to a a random complex number whose modulus is pulled toward 1, at the given precision.
-    inline
-    void RandomComplexBoundedModulusAssign(complex & a, unsigned num_digits)
-    {
-        const ScopedThreadPrecision at_num_digits(num_digits);
-        a.precision(num_digits);
-
-        // draw order is a contract: real first, then imaginary (see rand())
-        real_mp re = RandomMp(real_mp(-1),real_mp(1),num_digits);
-        real_mp im = RandomMp(real_mp(-1),real_mp(1),num_digits);
-        complex z( re, im );
-        auto m = abs(z);
-        while (m == 0)
-        {
-            re = RandomMp(real_mp(-1),real_mp(1),num_digits);
-            im = RandomMp(real_mp(-1),real_mp(1),num_digits);
-            z = complex( re, im );
-            m = abs(z);
-        }
-        a = std::move(z / sqrt(m));
-    }
-
-    /// \brief Produce a random complex number whose modulus is pulled toward 1, at the given precision.
-    inline
-    complex RandomComplexBoundedModulus(unsigned num_digits)
-    {
-        complex a;
-        RandomComplexBoundedModulusAssign(a, num_digits);
-        return a;
-    }
-
-
-    /**
-     Produce a random REAL number whose modulus is pulled toward 1, to default precision.
-
-     The real-line analog of rand_bounded_modulus: draw x box-uniform in [-1,1] (imaginary part 0)
-     and divide by sqrt(|x|), giving sign(x)*sqrt(|x|) -- bounded away from both 0 and infinity, the
-     same Bertini-1 recipe the (complex) start-system and patch coefficients use, but kept REAL so a
-     real patch does not complexify a real path.
-     */
-    inline complex rand_real_bounded_modulus()
-    {
-        complex z( RandomMp(real_mp(-1),real_mp(1)) );   // imaginary part 0
-        auto m = abs(z);
-        while (m == 0)   // measure-zero, but a zero coefficient is degenerate -- redraw
-        {
-            z = complex( RandomMp(real_mp(-1),real_mp(1)) );
-            m = abs(z);
-        }
-        return z / sqrt(m);   // stays real (imag 0 / real = 0)
-    }
-
-    /// \brief Produce a random REAL number (imaginary part 0) whose modulus is pulled toward 1, at default precision.
-    inline complex RandomRealBoundedModulus()
-    {
-        return rand_real_bounded_modulus();
-    }
-
-    /// \brief Assign to a a random REAL number (imaginary part 0) whose modulus is pulled toward 1, at the given precision.
-    inline
-    void RandomRealBoundedModulusAssign(complex & a, unsigned num_digits)
-    {
-        const ScopedThreadPrecision at_num_digits(num_digits);
-        a.precision(num_digits);
-
-        complex z( RandomMp(real_mp(-1),real_mp(1),num_digits) );   // imaginary part 0
-        auto m = abs(z);
-        while (m == 0)
-        {
-            z = complex( RandomMp(real_mp(-1),real_mp(1),num_digits) );
-            m = abs(z);
-        }
-        a = std::move(z / sqrt(m));   // stays real
-    }
-
-    /// \brief Produce a random REAL number (imaginary part 0) whose modulus is pulled toward 1, at the given precision.
-    inline
-    complex RandomRealBoundedModulus(unsigned num_digits)
-    {
-        complex a;
-        RandomRealBoundedModulusAssign(a, num_digits);
-        return a;
-    }
-
-    /// \brief Assign a random complex number to a, at the given precision.
-    inline
-    void rand_assign(complex & a, unsigned num_digits)
-    {
-        const ScopedThreadPrecision at_num_digits(num_digits);
-
-        // draw order is a contract: real first, then imaginary (see rand())
-        real_mp const re = RandomMp(num_digits);
-        real_mp const im = RandomMp(num_digits);
-        complex_mp temp( re, im );
-        a = std::move(temp);
-    }
-
-    /// \brief Assign a random complex number to a, at the given precision.
-    inline
-    void RandomComplexAssign(complex & a, unsigned num_digits)
-    {
-        rand_assign(a,num_digits);
-    }
-
-    /// \brief Produce a random complex number, at the given precision.
-    inline
-    complex RandomComplex(unsigned num_digits)
-    {
-        complex z;
-        RandomComplexAssign(z, num_digits);
-        return z;
-    }
-
-    /// \brief Assign a random unit-modulus complex number to a, at the given precision.
-    inline
-    void RandomUnitAssign(complex & a, unsigned num_digits)
-    {
-        const ScopedThreadPrecision at_num_digits(num_digits);
-        a.precision(num_digits);
-
-        // draw order is a contract: real first, then imaginary (see rand())
-        real_mp const re = RandomMp(num_digits);
-        real_mp const im = RandomMp(num_digits);
-        complex temp(re, im);
-        a = std::move(temp/abs(temp));   // normalize to modulus 1 (NOT sqrt(abs))
-    }
-
-    /// \brief Produce a random unit-modulus complex number, at the given precision.
-    inline
-    complex RandomUnit(unsigned num_digits)
-    {
-        complex a;
-        RandomUnitAssign(a,num_digits);
-        return a;
-    }
-
-}  // namespace multiprecision
-
-
-} // namespaces
-// }
 
 
 

@@ -50,7 +50,7 @@ def solve(seed, resolve_attempts, tol=1e-4):
     ``resolve_attempts`` is how many times the solver may re-track crossed paths at the endgame
     boundary; 0 means "detect and report only".  Returns (report, distinct_finite_count).
     """
-    pb.random.set_random_seed(seed)
+    pb.random.seed(seed)
     solver = pb.ZeroDimSolver(cyclic_system(CYCLIC_N), endgame='cauchy', mptype='double', startsystem='binomial')
 
     # The deliberate culprit: a first-order predictor.

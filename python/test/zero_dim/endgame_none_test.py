@@ -59,7 +59,7 @@ def test_a_sweep_with_the_endgame_off_finds_every_root(roots):
 
 @pytest.mark.parametrize('mptype', ['double', 'adaptive', 'multiple'])
 def test_a_zero_dim_solve_with_the_endgame_off(mptype):
-    bertini.random.set_random_seed(20261230)
+    bertini.random.seed(20261230)
     result = bertini.ZeroDimSolver(_two_nonsingular_roots(), endgame='none', mptype=mptype).solve(show_progress=False)
     assert len(result.solutions) == 4
 
@@ -109,7 +109,7 @@ def test_an_endpoint_at_infinity_is_none_and_its_projective_point_is_kept():
     # endgame computes the other path's endpoint, a point at infinity.
     x, y = bertini.variables(['x', 'y'])
     system = bertini.System().add_variable_group([x, y]).add_function(x*y - 1).add_function(x - 1)
-    bertini.random.set_random_seed(20261230)
+    bertini.random.seed(20261230)
     solver = bertini.ZeroDimSolver(system, endgame='cauchy', mptype='double')
     solver.set_settings({'security': {'level': 1}})
     result = solver.solve(show_progress=False)

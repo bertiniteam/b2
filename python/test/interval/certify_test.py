@@ -494,7 +494,7 @@ def test_a_list_of_points_gives_a_list_of_certificates_in_order():
 
 def test_every_solution_of_a_solve_certifies_and_the_count_is_proved():
     s = circle_and_hyperbola()
-    bertini.random.set_random_seed(1)
+    bertini.random.seed(1)
     solver = bertini.ZeroDimSolver(s)
     result = solver.solve()
     certificates = certify(s, result.paths.endpoints)

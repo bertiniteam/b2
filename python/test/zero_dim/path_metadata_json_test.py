@@ -17,7 +17,7 @@ WHOLE_PATH_FIELDS = ('path_index', 'time_seconds', 'error_message')
 def _metadata(mptype, max_num_steps=None):
     """The metadata of every path of a small solve.  With ``max_num_steps``, every track to the
     endgame boundary runs out of steps, so each one has the point it stopped at."""
-    pb.random.set_random_seed(4)
+    pb.random.seed(4)
     x, y = pb.variables(['x', 'y'])
     system = pb.System()
     system.add_variable_group([x, y])

@@ -10,7 +10,7 @@ import bertini
 
 if not bertini.recording():      # record here, unless a directory is set already
     bertini.records_dir("circle_sweep_records")
-bertini.random.set_random_seed(42)
+bertini.random.seed(42)
 
 
 def the_family():
@@ -25,7 +25,7 @@ def the_family():
 def solve_a_generic_member(family, a):
     """Solve one member, at a generic complex centre, from scratch.  Its solutions start every
     other member's paths."""
-    return bertini.solve(family.specialize({a: bertini.random_complex()}))
+    return bertini.solve(family.specialize({a: bertini.random.complex_bounded_modulus()}))
 
 
 def sweep(family, a, generic):

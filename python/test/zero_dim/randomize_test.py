@@ -55,7 +55,7 @@ def test_unequal_degree_single_group_solves_and_filters():
     original.add_function(x - y)
     original.add_function(2 * x * x - 1)
 
-    pb.random.set_random_seed(1)
+    pb.random.seed(1)
     randomized = original.randomize()
     assert randomized.num_functions() == 2
     assert sorted(randomized.degrees()) == [2, 2]          # product 4 = the path count
@@ -81,7 +81,7 @@ def test_equal_degree_conics_solves_and_filters():
     original.add_function(x * y)
     original.add_function(x * x + y * y - x - y)
 
-    pb.random.set_random_seed(2)
+    pb.random.seed(2)
     randomized = original.randomize()
     assert randomized.num_functions() == 2
 
@@ -106,7 +106,7 @@ def test_multihomogeneous_bilinear_solves_and_filters():
     original.add_function(x + y - 2)
     original.add_function(x - y)
 
-    pb.random.set_random_seed(3)
+    pb.random.seed(3)
     randomized = original.randomize()
     assert randomized.num_functions() == 2
 

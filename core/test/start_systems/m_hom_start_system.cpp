@@ -156,7 +156,7 @@ BOOST_AUTO_TEST_CASE(start_points_are_roots_of_the_start_system)
     // The blend homotopy (built as FormHomotopy does) is correct: zero at the start points
     // at t=1, and its Jacobian and dH/dt agree with finite differences.
     auto t = Variable::Make("t");
-    auto gamma = bertini::node::Rational::Make(bertini::node::Rational::Rand());
+    auto gamma = bertini::node::Rational::RandomComplex();
     System H = sys;                 // target's variable structure + patch
     H.ClearFunctions();             // the blend supplies the rows; don't also eval target's own functions
     H.AddPathVariable(t);

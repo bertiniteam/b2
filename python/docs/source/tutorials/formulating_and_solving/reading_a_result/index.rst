@@ -22,7 +22,7 @@ The system :math:`(x-1)^2 (x+2) = 0`, :math:`xy = 1` has two solutions: :math:`(
     import numpy as np
     import bertini
 
-    bertini.random.set_random_seed(30)
+    bertini.random.seed(30)
     x, y = bertini.variables(['x', 'y'])
     system = bertini.System()
     system.add_variable_group([x, y])

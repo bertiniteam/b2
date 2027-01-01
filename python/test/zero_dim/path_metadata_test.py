@@ -70,7 +70,7 @@ def test_a_retired_field_says_what_to_read_instead(cls, retired, successor):
 
 def _solve_with_paths_to_infinity(endgame):
     """A double root at (1, 1), a simple one at (-2, -1/2), and three paths to infinity."""
-    pb.random.set_random_seed(7)
+    pb.random.seed(7)
     x, y = pb.variables(['x', 'y'])
     system = pb.System()
     system.add_variable_group([x, y])

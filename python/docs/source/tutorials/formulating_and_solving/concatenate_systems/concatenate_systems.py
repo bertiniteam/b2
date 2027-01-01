@@ -43,7 +43,7 @@ def stack(geometry, constraints):
 
 def solve_and_check(system):
     """Solve the square system and verify the four solutions."""
-    bertini.random.set_random_seed(1)           # reproducible start system + gamma
+    bertini.random.seed(1)           # reproducible start system + gamma
     zd = bertini.ZeroDimSolver(system, endgame='cauchy', mptype='adaptive', startsystem='binomial')
     result = zd.solve()
 
@@ -79,7 +79,7 @@ def build_with_clone(variables):
     system = bertini.system.concatenate(geometry, constraints)
     assert system.num_functions() == 4
 
-    bertini.random.set_random_seed(1)
+    bertini.random.seed(1)
     zd = bertini.ZeroDimSolver(system, endgame='cauchy', mptype='adaptive', startsystem='binomial')
     result = zd.solve()
     assert len(result.solutions) == 4

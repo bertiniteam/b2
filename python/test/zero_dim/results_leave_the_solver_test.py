@@ -58,7 +58,7 @@ _REMOVED_FROM_THE_RESULT = ('all_solutions', 'finite_solutions', 'real_solutions
 def _a_double_root_and_paths_to_infinity():
     """A double root at (1, 1), a simple one at (-2, -1/2), and three paths to infinity.  Under this
     seed the simple root is solution 0 and the double root solution 1."""
-    pb.random.set_random_seed(2)
+    pb.random.seed(2)
     x, y = pb.variables(['x', 'y'])
     system = pb.System()
     system.add_variable_group([x, y])
@@ -68,7 +68,7 @@ def _a_double_root_and_paths_to_infinity():
 
 def _an_overdetermined_system():
     """Three equations in two variables, with the solutions (1, 1) and (-1, -1); squared up, it has nonsolutions."""
-    pb.random.set_random_seed(11)
+    pb.random.seed(11)
     x, y = pb.variables(['x', 'y'])
     system = pb.System()
     system.add_variable_group([x, y])

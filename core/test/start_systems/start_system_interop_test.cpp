@@ -193,7 +193,7 @@ template<typename StartT>
 static void CheckHomotopyZeroAtStartPoints(System const& target_hp, StartT const& start)
 {
     auto t = Variable::Make("t");
-    auto gamma = bertini::node::Rational::Make(bertini::node::Rational::Rand());
+    auto gamma = bertini::node::Rational::RandomComplex();
     System H = target_hp;        // copy the target's variable structure + patch
     H.ClearFunctions();          // the blend supplies the rows
     H.AddPathVariable(t);

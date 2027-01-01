@@ -1538,9 +1538,9 @@ BOOST_AUTO_TEST_CASE(system_estimate_coeff_bound_homogenized_quartic)
 {
     bertini::DefaultPrecision(CLASS_TEST_MPFR_DEFAULT_DIGITS);
 
-    // AutoPatch coefficients come from RandomMp; seeding makes this test's draws
+    // AutoPatch coefficients come from RandomBoundedModulus; seeding makes this test's draws
     // (and hence the <10 threshold below) deterministic regardless of which other
-    // tests ran first.  RandomMp honors SetGlobalSeed (it draws from the thread's draw stream).
+    // tests ran first.  The draws honor SetGlobalSeed (it draws from the thread's draw stream).
     bertini::SetGlobalSeed(1u);
 
     bertini::System sys;
@@ -1873,8 +1873,8 @@ BOOST_AUTO_TEST_CASE(clone_system_new_variables_evaluation)
     bertini::DefaultPrecision(CLASS_TEST_MPFR_DEFAULT_DIGITS);
     auto sys = bertini::system::Precon::GriewankOsborn();
     Vec<mpfr> x1(2), x2(2);
-    x1(0) = bertini::multiprecision::RandomUnit(CLASS_TEST_MPFR_DEFAULT_DIGITS);
-    x1(1) = bertini::multiprecision::RandomUnit(CLASS_TEST_MPFR_DEFAULT_DIGITS);
+    x1(0) = bertini::RandomUnit<mpfr>();
+    x1(1) = bertini::RandomUnit<mpfr>();
 
     auto f = sys.Eval(x1);
 
@@ -2452,7 +2452,10 @@ BOOST_AUTO_TEST_CASE(an_evaluation_does_not_depend_on_the_precisions_the_system_
         Mat<complex_mp> M(rows, cols);
         for (Eigen::Index r = 0; r < rows; ++r)
             for (Eigen::Index c = 0; c < cols; ++c)
-                bertini::multiprecision::RandomComplexBoundedModulusAssign(M(r, c), bertini::MaxPrecisionAllowed());
+            {
+                bertini::ScopedThreadPrecision const at_the_ceiling(bertini::MaxPrecisionAllowed());
+                M(r, c) = bertini::RandomBoundedModulus<complex_mp>();
+            }
         return M;
     };
 

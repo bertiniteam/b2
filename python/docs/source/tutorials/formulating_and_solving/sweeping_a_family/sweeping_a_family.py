@@ -12,7 +12,7 @@ import numpy as np
 
 import bertini
 
-bertini.random.set_random_seed(3)
+bertini.random.seed(3)
 
 CELLS = 140                  # cells along each axis of the picture
 HALF_WIDTH = Fraction(3, 4)  # the plane is -3/4 <= w1, w2 <= 3/4
@@ -42,7 +42,7 @@ def cell_centres():
 def count_real_solutions(family, w1, w2, centres):
     """Solve a generic member, then every member at the centre of a cell in one solve, and count
     the real solutions of each."""
-    generic = bertini.solve(family.specialize({w1: bertini.random_complex(), w2: bertini.random_complex()}),
+    generic = bertini.solve(family.specialize({w1: bertini.random.complex_bounded_modulus(), w2: bertini.random.complex_bounded_modulus()}),
                             show_progress=False)
     solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='random'))
     targets = [{w1: a, w2: b} for b in centres for a in centres]

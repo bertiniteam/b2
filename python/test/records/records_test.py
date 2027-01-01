@@ -40,7 +40,7 @@ def solved_from(homotopy, start, seed=None, directory=None):
     """One solve of a HomotopySolver made from `homotopy`, a straight-line homotopy record, from the
     start points `start`, recorded where `directory` says if it does."""
     if seed is not None:
-        pb.random.set_random_seed(seed)
+        pb.random.seed(seed)
     solver = pb.nag_algorithm.HomotopySolver(homotopy)
     if directory is not None:
         solver.record_to(directory)
@@ -94,7 +94,7 @@ def test_homotopy_solver_from_different_starts_is_never_recalled(tmp_path):
 
     def from_(value):
         # one seed for every solve, so the start points are all that differs between asks
-        pb.random.set_random_seed(11)
+        pb.random.seed(11)
         solver = nag.HomotopySolver(H, target=tgt)
         solver.record_to(d)
         result = solver.solve([np.array([pb.multiprec.complex_mp(value)])])
@@ -165,13 +165,13 @@ def test_the_solver_holds_no_result_after_solve_returns(tmp_path):
 def test_bare_solver_result_recalls_like_bertini_solve(tmp_path):
     # the bare solver's own recall shows up in its result's num_paths_recalled
     d = str(tmp_path / 'records')
-    pb.random.set_random_seed(7)
+    pb.random.seed(7)
     first = pb.ZeroDimSolver(circle_line())
     first.record_to(d)
     r1 = first.solve()
     assert r1.num_paths_recalled == 0
 
-    pb.random.set_random_seed(7)
+    pb.random.seed(7)
     second = pb.ZeroDimSolver(circle_line())
     second.record_to(d)
     r2 = second.solve()
@@ -228,7 +228,7 @@ def test_seedless_solve_records_a_self_sufficient_seed(tmp_path):
     """A seedless mid-session solve must not depend on the session's earlier draw
     history: the seed it records is an EFFECTIVE seed captured from the stream at
     solve start, and replaying it standalone reproduces the identical run."""
-    pb.random.set_random_seed(1001)
+    pb.random.seed(1001)
     pb.solve(circle_line(), directory=str(tmp_path / 'warmup'))   # draw history happens
 
     mid = pb.solve(circle_line(), directory=str(tmp_path / 'mid'))
@@ -248,7 +248,7 @@ def test_seedless_solve_records_a_self_sufficient_seed(tmp_path):
 def test_consecutive_seedless_solves_of_one_system_are_one_run(tmp_path):
     """Two seedless solves of the same system under one master seed are the same ask, so the
     same run: the second is recalled (ADR-0130).  Another master seed gives another run."""
-    pb.random.set_random_seed(2002)
+    pb.random.seed(2002)
     d = str(tmp_path / 'records')
     first = pb.solve(circle_line(), directory=d)
     second = pb.solve(circle_line(), directory=d)
@@ -257,7 +257,7 @@ def test_consecutive_seedless_solves_of_one_system_are_one_run(tmp_path):
     seeds = [h['ask']['seed'] for h in _run_headers(tmp_path / 'records')]
     assert len(seeds) == 1
 
-    pb.random.set_random_seed(2003)
+    pb.random.seed(2003)
     independent = pb.solve(circle_line(), directory=d)
     assert independent.run_id != first.run_id
     assert independent.num_paths_recalled == 0
@@ -271,14 +271,14 @@ def test_killed_seedless_session_reruns_skip_ahead(tmp_path):
     d = str(tmp_path / 'records')
 
     # session 1: the script means to solve three members, but dies after two
-    pb.random.set_random_seed(3003)
+    pb.random.seed(3003)
     pb.solve(circle_line_r(2), directory=d)
     pb.solve(circle_line_r(3), directory=d)
     # -- kill --
 
     # session 2: rerun the whole script verbatim; the first two recall in full,
     # only the third is computed
-    pb.random.set_random_seed(3003)
+    pb.random.seed(3003)
     r1 = pb.solve(circle_line_r(2), directory=d)
     r2 = pb.solve(circle_line_r(3), directory=d)
     r3 = pb.solve(circle_line_r(5), directory=d)
@@ -324,7 +324,7 @@ def test_seeded_session_of_bare_solves_replays_exactly(ambient_records):
     d = ambient_records
 
     def script():
-        pb.random.set_random_seed(9099)   # seeded up top: the whole run is seeded
+        pb.random.seed(9099)   # seeded up top: the whole run is seeded
         for build in (circle_line, lambda: circle_line_r(3), circle_line):
             solver = pb.ZeroDimSolver(build(), mptype='adaptive')
             solver.solve()
@@ -483,13 +483,13 @@ def test_records_dir_is_the_ambient_switch_for_bare_solvers(tmp_path):
 def test_bare_solvers_record_and_recall_when_recording(ambient_records):
     """With recording on, a bare ZeroDimSolver (and HomotopySolver -- same engine, same
     seam) records to the ambient directory, and an identical rerun recalls."""
-    pb.random.set_random_seed(4004)
+    pb.random.seed(4004)
     solver = pb.ZeroDimSolver(circle_line(), mptype='adaptive')
     solver.solve()
     assert (ambient_records / 'history').exists()
     assert solver.records_path() == str(ambient_records)
 
-    pb.random.set_random_seed(4004)
+    pb.random.seed(4004)
     again = pb.ZeroDimSolver(circle_line(), mptype='adaptive')
     assert again.solve().num_paths_recalled == 2
 
@@ -631,7 +631,7 @@ def test_chained_solve_recalls_on_rerun(tmp_path):
     def chained_from(start):
         # the master seed first: the homotopy draws its gamma when it is made, and bertini.solve
         # given a seed leaves the master seed and the stream as they were
-        pb.random.set_random_seed(7)
+        pb.random.seed(7)
         return solved_from(straight_line_homotopy(B, A, gamma='random'), start, directory=d)
 
     r1 = pb.solve(A, seed=42, directory=d)
@@ -943,10 +943,10 @@ def test_the_start_points_are_filed_before_any_path_is_tracked(tmp_path):
 def test_retrack_leaves_the_session_and_the_directory_alone(ambient_records):
     r = pb.solve(circle_line(), seed=42)
     before = sorted((p, p.stat().st_size) for p in ambient_records.rglob('*') if p.is_file())
-    state = pb.random.get_random_state()
+    state = pb.random.get_state()
     again = pb.records.retrack(r)
     assert len(again.solutions) == 2 and again.num_paths_recalled == 0 and again.directory is None
-    assert pb.random.get_random_state() == state
+    assert pb.random.get_state() == state
     assert pb.recording() is True
     assert sorted((p, p.stat().st_size) for p in ambient_records.rglob('*') if p.is_file()) == before
 
@@ -977,7 +977,7 @@ def test_a_plain_solve_files_its_system_once_and_nothing_the_seed_makes_again(tm
     d = tmp_path / 'records'
     runs = set()
     for master_seed in range(1, 11):
-        pb.random.set_random_seed(master_seed)
+        pb.random.seed(master_seed)
         runs.add(pb.solve(circle_line(), directory=str(d), show_progress=False).run_id)
     assert len(runs) == 10
     assert len(_files_under(d / 'definitions' / 'systems')) == 1
@@ -992,11 +992,11 @@ def test_a_plain_solve_files_its_system_once_and_nothing_the_seed_makes_again(tm
 
 
 def test_a_solve_given_a_seed_leaves_the_random_state_as_it_found_it(tmp_path):
-    pb.random.set_random_seed(5)
-    pb.random.random_real()
-    state = pb.random.get_random_state()
+    pb.random.seed(5)
+    pb.random.real_bounded_modulus()
+    state = pb.random.get_state()
     first = pb.solve(circle_line(), seed=77, show_progress=False)
-    assert pb.random.get_random_state() == state
+    assert pb.random.get_state() == state
     assert pb.solve(circle_line(), seed=77, show_progress=False).run_id == first.run_id
 
 
@@ -1017,14 +1017,14 @@ def test_the_readers_take_a_plain_solves_endpoints_to_the_users_coordinates(tmp_
 @pytest.mark.parametrize('mptype', ['double', 'adaptive'])
 def test_a_plain_run_tracks_again_bit_for_bit_for_each_kind_of_start_system(tmp_path, startsystem, mptype):
     d = tmp_path / 'records'
-    pb.random.set_random_seed(20270101)
+    pb.random.seed(20270101)
     solver = pb.ZeroDimSolver(circle_line(), mptype=mptype, startsystem=startsystem)
     solver.record_to(str(d))
     result = solver.solve(show_progress=False)
     header, = _run_headers(d)
     assert header['ask']['start_system'] == {'binomial': 'total_degree_binomial', 'linearproduct': 'total_degree_linear_product',
                                              'mhom': 'mhomogeneous'}[startsystem]
-    pb.random.set_random_seed(1)                               # the master seed has nothing to do with it
+    pb.random.seed(1)                               # the master seed has nothing to do with it
     again = pb.records.retrack(result.run_id, directory=d)
     assert _exact_endpoints(again) == _exact_endpoints(result)
     assert [p.metadata.pre_endgame.num_successful_steps for p in again.paths] \
@@ -1066,7 +1066,7 @@ def _samples_heard(result, paths):
 @pytest.mark.parametrize('mptype', ['double', 'adaptive'])
 def test_retrack_gives_chosen_paths_of_a_plain_run_their_samples_again(tmp_path, mptype):
     d = tmp_path / 'records'
-    pb.random.set_random_seed(20270102)
+    pb.random.seed(20270102)
     solver = pb.ZeroDimSolver(circle_line(), mptype=mptype)
     solver.record_to(str(d))
     solver.observe_paths(solver.observer_types.SampleSequenceCollector, name='samples')
@@ -1088,7 +1088,7 @@ def test_retrack_gives_chosen_paths_of_a_parameter_homotopy_run_their_samples_ag
     family.add_parameter(s)
     family.add_functions([x**2 + y**2 - s, x - y])
     d = tmp_path / 'records'
-    pb.random.set_random_seed(20270103)
+    pb.random.seed(20270103)
     generic = pb.solve(family.specialize(s=2), seed=7, show_progress=False)
     solver = pb.HomotopySolver(pb.parameter_homotopy(family, gamma='random'), mptype=mptype)
     solver.record_to(str(d))

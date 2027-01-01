@@ -85,7 +85,7 @@ def test_solving_systems_in_a_loop_that_reuses_its_names():
             system.add_variable_group(pb.VariableGroup([x]))
             system.add_function((x - 1)**c)
             for seed in (1, 2):
-                pb.random.set_random_seed(seed)
+                pb.random.seed(seed)
                 solver = pb.ZeroDimSolver(system)
                 result = solver.solve()
                 print(len(result.paths.endpoints))

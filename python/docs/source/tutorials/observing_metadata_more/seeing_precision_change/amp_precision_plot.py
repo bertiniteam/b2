@@ -55,7 +55,7 @@ def collect_paths():
     the path, however the solve is run, and collects the whole journey to t -> 0, endgame
     included.  Returns a list of per-path DataFrames.
     """
-    pb.random.set_random_seed(1)   # deterministic homotopy
+    pb.random.seed(1)   # deterministic homotopy
     solver = pb.ZeroDimSolver(cyclic_system(N), endgame='cauchy', mptype='adaptive', startsystem='binomial')
 
     solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')

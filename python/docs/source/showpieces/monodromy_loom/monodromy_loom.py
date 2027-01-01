@@ -212,7 +212,7 @@ def render(strands, out, title, subtitle):
 
 def teaching_frame(out):
     """x^3 - 3x - c: a loop around ONE branch point (c = +2) -> a single transposition."""
-    bertini.random.set_random_seed(1)     # deterministic start-root ordering -> stable render
+    bertini.random.seed(1)     # deterministic start-root ordering -> stable render
     # x^d - d*x has branch points at c = +/-(d-1); for d=3 that is +/-2.  Centre the loop right of
     # +2 so it encircles +2, excludes -2, and its closest approach (the pinch) is at theta = pi.
     graze, radius = Fraction(1, 50), Fraction(3, 2)     # 0.02, 1.5
@@ -224,7 +224,7 @@ def teaching_frame(out):
 
 def showpiece_frame(out):
     """x^5 - 5x - c: a loop around ALL FOUR branch points -> a full 5-cycle, four pinches."""
-    bertini.random.set_random_seed(1)     # deterministic start-root ordering -> stable render
+    bertini.random.seed(1)     # deterministic start-root ordering -> stable render
     radius = (5 - 1) + Fraction(3, 20)     # circle |c| = R just outside the branch orbit |c| = 4
     strands, _ = track_loop(5, 0, radius, phi_over_pi=Fraction(1, 4))   # phi = pi/4 keeps pinches off the seam
     render(strands, out,

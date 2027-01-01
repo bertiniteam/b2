@@ -800,7 +800,7 @@ def test_copies_pickles_and_reloaded_randomizations_evaluate_identically():
     over = bertini.System()
     over.add_variable_group(bertini.VariableGroup([x, y]))
     over.add_functions([x**2 + y**2 - 5, x * y - 2, x - y + 1])
-    bertini.random.set_random_seed(3)
+    bertini.random.seed(3)
     squared = bertini.randomize(over)
     B = around_one_two()
     expected = squared.eval(B)

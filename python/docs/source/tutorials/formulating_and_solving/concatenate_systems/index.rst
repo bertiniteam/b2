@@ -68,7 +68,7 @@ product of the degrees, :math:`2 \times 2 \times 1 \times 1 = 4`.
 
 .. testcode::
 
-   bertini.random.set_random_seed(1)           # reproducible start system + gamma
+   bertini.random.seed(1)           # reproducible start system + gamma
    zd = bertini.ZeroDimSolver(system, endgame='cauchy', mptype='adaptive', startsystem='binomial')
    result = zd.solve()
 
@@ -114,7 +114,7 @@ functions to one clone does not touch the others.
    system = bertini.system.concatenate(geometry, constraints)
    assert system.num_functions() == 4
 
-   bertini.random.set_random_seed(1)
+   bertini.random.seed(1)
    zd = bertini.ZeroDimSolver(system, endgame='cauchy', mptype='adaptive', startsystem='binomial')
    result = zd.solve()
    assert len(result.solutions) == 4

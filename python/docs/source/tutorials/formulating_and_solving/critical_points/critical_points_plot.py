@@ -26,12 +26,12 @@ from bertini import ZeroDimSolver
 
 def solve_critical_points():
     """Solve the rank-deficiency system; return the finite (x, y, z) complex tuples."""
-    bertini.random.set_random_seed(165)
+    bertini.random.seed(165)
     x, y, z = bertini.Variable('x'), bertini.Variable('y'), bertini.Variable('z')
     f = x * (x**2 + y**2 - 1)
     g = z * ((y - 1)**2 + z**2 - 1)
 
-    pi = bertini.random_matrix(1, 3, real=True, orthonormal=False)   # a random real projection row
+    pi = bertini.random.real_bounded_modulus((1, 3))   # a random real projection row
 
     J = bertini.jacobian([f, g], [x, y, z])               # 2 x 3 symbolic Jacobian of the curve
     M = np.vstack([J, bertini.to_symbolic(pi)])          # 3 x 3: J_f stacked over the projection
@@ -40,7 +40,7 @@ def solve_critical_points():
     sys = bertini.System()
     sys.add(bertini.VariableGroup([x, y, z, *v]), f, g)   # curve equations
     sys.add_functions(M @ v)                              # M v = 0   (rank deficiency)
-    sys.add_function((bertini.random_matrix(1, 3, symbolic=True) @ v)[0] - 1)   # de-zero patch h.v = 1
+    sys.add_function((bertini.random.complex_bounded_modulus((1, 3), symbolic=True) @ v)[0] - 1)   # de-zero patch h.v = 1
 
     solver = ZeroDimSolver(sys, endgame='cauchy', mptype='adaptive', startsystem='binomial')
     result = solver.solve()

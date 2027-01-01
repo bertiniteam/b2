@@ -91,7 +91,7 @@ def test_recall_policy_reads_an_abandonment_under_a_budget(tmp_path):
     rec = str(tmp_path / 'records')
 
     def solve(limit, policy):
-        pb.random.set_random_seed(42)
+        pb.random.seed(42)
         solver = ZeroDimSolver(_two_quadrics())
         solver.record_to(rec)
         solver.update(max_path_wall_clock_duration=limit, recall=policy)

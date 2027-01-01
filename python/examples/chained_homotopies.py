@@ -60,7 +60,7 @@ def main():
     # canonical start labels).  Four paths -- and only two finite roots, so two paths
     # head to infinity (each an answer: an infinite endpoint, or truncated as diverged).
     pb.recording(True)      # opt in: from here on every solve writes records, and resumes
-    pb.random.set_random_seed(42)
+    pb.random.seed(42)
     results = [pb.solve(members[0])]
 
     # each further member: continue the previous solutions through a blend homotopy.

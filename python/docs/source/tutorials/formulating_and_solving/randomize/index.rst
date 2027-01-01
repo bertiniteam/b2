@@ -74,7 +74,7 @@ keep the ones with a tiny residual.
 
 .. testcode::
 
-   bertini.random.set_random_seed(1)               # reproducible generic coefficients + gamma
+   bertini.random.seed(1)               # reproducible generic coefficients + gamma
    zd = bertini.ZeroDimSolver(randomized, endgame='cauchy', mptype='adaptive', startsystem='binomial')
    result = zd.solve()
    solutions = result.solutions
@@ -127,7 +127,7 @@ a total-degree start would track :math:`2^2 = 4`. Same answer, half the work.  S
 
 .. testcode::
 
-   bertini.random.set_random_seed(3)
+   bertini.random.seed(3)
    zd = bertini.ZeroDimSolver(randomized, endgame='cauchy', mptype='adaptive', startsystem='mhom')
    result = zd.solve()
 

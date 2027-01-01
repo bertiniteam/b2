@@ -131,7 +131,7 @@ CYCLIC5_FINITE = 70
 
 
 def _solve_cyclic5(solver_cls):
-    pb.random.set_random_seed(2)
+    pb.random.seed(2)
     solver = solver_cls(_cyclic_system(5))
     tol = solver.get_config(pb.nag_algorithm.TolerancesConfig)
     tol.newton_before_endgame = 1e-7
@@ -177,7 +177,7 @@ def _eigen_system(A):
 
 
 def _cyclic5_path_by_path(comm=None, settings_per_path=None, seed=None):
-    pb.random.set_random_seed(20261005)
+    pb.random.seed(20261005)
     solver = ZeroDimSolver(_cyclic_system(5))
     if comm is not None:
         result = solver.solve(communicator=comm, settings_per_path=settings_per_path, seed=seed)
@@ -243,7 +243,7 @@ def test_settings_for_some_paths_that_differ_between_ranks_are_refused_on_every_
     comm = MPI.COMM_WORLD
     if comm.Get_size() == 1:
         pytest.skip('one rank has nobody to differ from')
-    pb.random.set_random_seed(20261005)
+    pb.random.seed(20261005)
     solver = ZeroDimSolver(_cyclic_system(5))
     which = [1] if pb.parallel.is_manager() else [2]
     with pytest.raises(ValueError, match='given other settings_per_path than rank 0'):
@@ -259,7 +259,7 @@ def _parameter_homotopy_solve_path_by_path(endgame, comm=None):
     family = (pb.System().add_variable_group([x, y]).add_parameter(s)
               .add_function(x**2 + y**2 - s).add_function(x*y - 1))
     generic = pb.solve(family.specialize({s: Fraction(5, 2)}), seed=3)
-    pb.random.set_random_seed(20261230)     # before the homotopy, whose patch is drawn when it is built
+    pb.random.seed(20261230)     # before the homotopy, whose patch is drawn when it is built
     solver = pb.HomotopySolver(pb.parameter_homotopy(family, gamma='random'), endgame=endgame)
     if comm is not None:
         result = solver.solve(generic, target_parameters={s: 9}, communicator=comm)
@@ -290,7 +290,7 @@ def _griewank_osborn_path_by_path(comm=None):
     sys.add_variable_group(pb.VariableGroup([x, y]))
     sys.add_function(Fraction(29, 16) * x**3 - 2 * x * y)
     sys.add_function(y - x**2)
-    pb.random.set_random_seed(1)
+    pb.random.seed(1)
     solver = ZeroDimSolver(sys, endgame='cauchy', mptype='adaptive')
     if comm is not None:
         result = solver.solve(communicator=comm)
@@ -321,7 +321,7 @@ def test_distributed_singular_paths_match_serial():
 
 
 def test_distributed_mhom_eigenvalues_match_known_count():
-    pb.random.set_random_seed(3)
+    pb.random.seed(3)
     # small symmetric integer matrix: real, generically distinct spectrum, n paths under mhom.
     A = np.array([[2, -1, 0, 1],
                   [-1, 3, 1, 0],

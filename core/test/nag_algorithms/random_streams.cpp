@@ -491,7 +491,7 @@ BOOST_AUTO_TEST_SUITE(a_zero_dim_solver_draws_when_it_solves)
 BOOST_AUTO_TEST_CASE(constructing_a_zero_dim_solver_leaves_the_draw_stream_where_it_was)
 {
     SetGlobalSeed(101);
-    bertini::multiprecision::RandomUnit();   // somewhere along the stream
+    bertini::RandomUnit<bertini::complex_mp>();   // somewhere along the stream
     for (auto const& kind : EveryKindOfStartSystem())
         BOOST_TEST_CONTEXT(kind.name)
         {
@@ -642,7 +642,7 @@ BOOST_AUTO_TEST_CASE(what_a_solver_builds_depends_on_the_seed_and_not_on_what_wa
     {
         ScopedSolveSeed const under(137);
         for (int ii = 0; ii < 5; ++ii)
-            bertini::multiprecision::RandomUnit();   // draws before the build move nothing it draws
+            bertini::RandomUnit<bertini::complex_mp>();   // draws before the build move nothing it draws
         homotopy_two = other->Homotopy().ContentDigest().Hex();
     }
     BOOST_CHECK_EQUAL(homotopy_one, homotopy_two);

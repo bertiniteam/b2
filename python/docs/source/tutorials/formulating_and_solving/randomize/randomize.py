@@ -28,7 +28,7 @@ def part1_one_block():
     assert sorted(randomized.degrees()) == [2, 2]
 
     # solve the square system, then filter against the original
-    bertini.random.set_random_seed(1)               # reproducible generic coefficients + gamma
+    bertini.random.seed(1)               # reproducible generic coefficients + gamma
     zd = bertini.ZeroDimSolver(randomized, endgame='cauchy', mptype='adaptive', startsystem='binomial')
     result = zd.solve()
     solutions = result.solutions
@@ -60,7 +60,7 @@ def part2_variable_groups():
     assert randomized.num_functions() == 2
 
     # solve with the multihomogeneous start system, which exploits the grouping
-    bertini.random.set_random_seed(3)
+    bertini.random.seed(3)
     zd = bertini.ZeroDimSolver(randomized, endgame='cauchy', mptype='adaptive', startsystem='mhom')
     result = zd.solve()
 

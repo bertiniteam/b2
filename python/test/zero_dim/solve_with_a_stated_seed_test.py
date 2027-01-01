@@ -59,7 +59,7 @@ SMALL_STEPS_IN_THE_ENDGAME = {'during_endgame': {'stepping': {'initial_step_size
 
 
 def test_solves_with_other_settings_under_one_stated_seed_have_one_homotopy():
-    bertini.random.set_random_seed(20270101)
+    bertini.random.seed(20270101)
     solver = bertini.ZeroDimSolver(_two_conics())
     plain = solver.solve(show_progress=False, seed=SEED)
     with_small_steps = solver.solve(show_progress=False, seed=SEED, settings=SMALL_STEPS_IN_THE_ENDGAME)
@@ -79,10 +79,10 @@ def test_solves_with_other_settings_under_one_stated_seed_have_one_homotopy():
 
 
 def test_the_same_solve_with_a_stated_seed_is_the_same_run(tmp_path):
-    bertini.random.set_random_seed(20270101)
+    bertini.random.seed(20270101)
     solver = bertini.ZeroDimSolver(_two_conics())
     first = solver.solve(show_progress=False, seed=SEED)
-    bertini.random.set_random_seed(5)            # the master seed does not matter when the seed is stated
+    bertini.random.seed(5)            # the master seed does not matter when the seed is stated
     again = solver.solve(show_progress=False, seed=SEED)
     assert again.run_id == first.run_id
     for one, other in zip(first.paths, again.paths):
@@ -98,25 +98,25 @@ def test_the_same_solve_with_a_stated_seed_is_the_same_run(tmp_path):
 
 
 def test_the_master_seed_and_the_random_state_are_as_they_were_after_a_solve_with_a_stated_seed():
-    bertini.random.set_random_seed(5)
-    bertini.random.random_real()
-    master, state = bertini.random.get_random_seed(), bertini.random.get_random_state()
+    bertini.random.seed(5)
+    bertini.random.real_bounded_modulus()
+    master, state = bertini.random.get_seed(), bertini.random.get_state()
     bertini.ZeroDimSolver(_two_conics()).solve(show_progress=False, seed=SEED)
-    assert bertini.random.get_random_seed() == master
-    assert bertini.random.get_random_state() == state
+    assert bertini.random.get_seed() == master
+    assert bertini.random.get_state() == state
 
     family, s, generic = _roots()
     # the parameter homotopy draws its patch when it is made; the solve draws nothing from the thread
     solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='random'))
-    master, state = bertini.random.get_random_seed(), bertini.random.get_random_state()
+    master, state = bertini.random.get_seed(), bertini.random.get_state()
     solver.solve(generic, target_parameters={s: 9}, show_progress=False, seed=SEED)
-    assert bertini.random.get_random_seed() == master
-    assert bertini.random.get_random_state() == state
+    assert bertini.random.get_seed() == master
+    assert bertini.random.get_state() == state
 
 
 def test_bertini_solve_with_a_seed_is_a_solvers_solve_with_that_seed():
     system = _two_conics()
-    bertini.random.set_random_seed(20270101)
+    bertini.random.seed(20270101)
     by_the_function = bertini.solve(system, seed=SEED, show_progress=False)
     by_the_solver = bertini.ZeroDimSolver(system).solve(show_progress=False, seed=SEED)
     assert by_the_solver.run_id == by_the_function.run_id
@@ -126,7 +126,7 @@ def test_bertini_solve_with_a_seed_is_a_solvers_solve_with_that_seed():
 
 def test_a_parameter_homotopys_solves_to_two_targets_under_one_stated_seed_have_one_random_gamma():
     family, s, generic = _roots()
-    bertini.random.set_random_seed(20270101)
+    bertini.random.seed(20270101)
     solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='random'))
     to_nine = solver.solve(generic, target_parameters={s: 9}, show_progress=False, seed=SEED)
     to_sixteen = solver.solve(generic, target_parameters={s: 16}, show_progress=False, seed=SEED)

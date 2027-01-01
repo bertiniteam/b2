@@ -164,7 +164,7 @@ def test_a_multiprecision_array_through_precision_keeps_its_shape(shape):
 
 @pytest.mark.parametrize("shape", [(1, 3), (3, 1), (1, 1)])
 def test_a_random_orthonormal_matrix_has_the_shape_asked_for(shape):
-    assert pb.random_matrix(*shape).shape == shape
+    assert pb.random.complex_orthonormal(*shape).shape == shape
 
 
 def test_the_coefficients_of_a_one_form_slice_are_a_row():

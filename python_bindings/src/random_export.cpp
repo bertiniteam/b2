@@ -58,58 +58,57 @@ void ExportRandom(){
 
 
 
-    def("complex_in_minus_one_to_one", bertini::multiprecision::rand,"Make a random complex number uniformly distributed in [-1,1]x[-1,1], in the current default precision");
-    def("complex_unit", bertini::multiprecision::rand_unit,"Make a random complex number of magnitude 1, in the current default precision");
+    // The draws (#519).  bertini.random wraps these private ones: it takes the shape, the
+    // symbolic option and the checks, and names each draw by its field and its distribution.
+    // A real draw gives real_mp and a complex one complex_mp, at the current default precision.
+    def("_draw",
+        +[](std::string const& kind) -> object {
+            if (kind == "real_box")                return object(bertini::RandomBox<bertini::real_mp>());
+            if (kind == "real_bounded_modulus")    return object(bertini::RandomBoundedModulus<bertini::real_mp>());
+            if (kind == "real_unit")               return object(bertini::RandomUnit<bertini::real_mp>());
+            if (kind == "complex_box")             return object(bertini::RandomBox<complex_mp>());
+            if (kind == "complex_bounded_modulus") return object(bertini::RandomBoundedModulus<complex_mp>());
+            if (kind == "complex_unit")            return object(bertini::RandomUnit<complex_mp>());
+            PyErr_SetString(PyExc_ValueError, ("no draw is named " + kind).c_str());
+            throw_error_already_set();
+            return object();
+        },
+        (arg("kind")),
+        "One draw of the kind named; see bertini.random.");
 
-    complex_mp (*RandRealNoArgs)() = &bertini::multiprecision::RandomReal;
-    def("real_as_complex", RandRealNoArgs, "Make a random real number in [-1,1], as a complex number with imaginary part 0, in the current default precision");
-
-    complex_mp (*RandComplexBM)() = &bertini::multiprecision::RandomComplexBoundedModulus;
-    def("complex_bounded_modulus", RandComplexBM, "Make a random complex number of bounded modulus (box-uniform in [-1,1]x[-1,1], magnitude at most sqrt(2), away from 0 -- the Bertini coefficient draw), in the current default precision");
-
-    complex_mp (*RandRealBM)() = &bertini::multiprecision::RandomRealBoundedModulus;
-    def("real_bounded_modulus", RandRealBM, "Make a random real number of bounded modulus (box-uniform in [-1,1]), as a complex number with imaginary part 0, in the current default precision");
-
-    def("real_unit", +[]() { return complex_mp(bertini::RandomUnit<bertini::real_mp>()); },
-        "Make a random real number of unit modulus (i.e. +1 or -1), as a complex number with imaginary part 0, in the current default precision");
-
-    // --- friendly factories (issue #294): make a random real / complex / vector directly ---
-    // Continuous bounded-modulus draws (away from 0 and infinity -- the Bertini genericity draw),
-    // so a random projection / linear functional is generic and changes with set_random_seed.
-    def("random_real",
-        +[]() -> bertini::real_mp { return bertini::multiprecision::RandomRealBoundedModulus().real(); },
-        "Make a random real number (real_mp) of bounded modulus (box-uniform in [-1,1], away from 0), at the current default precision.  Reproducible via set_random_seed.");
-
-    def("random_complex",
-        +[]() -> complex_mp { return bertini::multiprecision::RandomComplexBoundedModulus(); },
-        "Make a random complex number (complex_mp) of bounded modulus (away from 0 and infinity), at the current default precision.  Reproducible via set_random_seed.");
-
-    def("random_vector",
-        +[](unsigned size, bool real) -> object {
-            if (real) {
-                bertini::Vec<bertini::real_mp> v(size);
-                for (unsigned i = 0; i < size; ++i)
-                    v(i) = bertini::multiprecision::RandomRealBoundedModulus().real();
+    def("_draws",
+        +[](std::string const& kind, unsigned count) -> object {
+            auto fill = [count](auto draw) {
+                using T = decltype(draw());
+                bertini::Vec<T> v(count);
+                for (unsigned i = 0; i < count; ++i)
+                    v(i) = draw();   // one draw per statement: the order of draws is a contract
                 return object(v);
-            }
-            bertini::Vec<complex_mp> v(size);
-            for (unsigned i = 0; i < size; ++i)
-                v(i) = bertini::multiprecision::RandomComplexBoundedModulus();
-            return object(v);
+            };
+            if (kind == "real_box")                return fill([]{ return bertini::RandomBox<bertini::real_mp>(); });
+            if (kind == "real_bounded_modulus")    return fill([]{ return bertini::RandomBoundedModulus<bertini::real_mp>(); });
+            if (kind == "real_unit")               return fill([]{ return bertini::RandomUnit<bertini::real_mp>(); });
+            if (kind == "complex_box")             return fill([]{ return bertini::RandomBox<complex_mp>(); });
+            if (kind == "complex_bounded_modulus") return fill([]{ return bertini::RandomBoundedModulus<complex_mp>(); });
+            if (kind == "complex_unit")            return fill([]{ return bertini::RandomUnit<complex_mp>(); });
+            PyErr_SetString(PyExc_ValueError, ("no draw is named " + kind).c_str());
+            throw_error_already_set();
+            return object();
         },
-        (arg("size"), arg("real") = false),
-        "A random length-`size` vector of bounded-modulus numbers -- real_mp when real=True, else complex_mp -- at the current default precision.  The natural random projection / linear-functional coefficient vector (generic and seed-reproducible).");
+        (arg("kind"), arg("count")),
+        "count draws of the kind named, as a vector; see bertini.random.");
 
-    def("conjugate_orthonormal_matrix",
-        +[](unsigned rows, unsigned cols, bool real) -> bertini::Mat<complex_mp> {
-            if (real) {
-                bertini::Mat<bertini::real_mp> M = bertini::RandomConjugateOrthonormalMatrix<bertini::real_mp>(rows, cols);
-                return M.unaryExpr([](bertini::real_mp const& r){ return complex_mp(r); });
-            }
-            return bertini::RandomConjugateOrthonormalMatrix<complex_mp>(rows, cols);
+    def("_rational",
+        +[](unsigned digits) -> bertini::mpq_rational { return bertini::RandomRational(digits); },
+        (arg("digits")),
+        "A random rational number, exact; see bertini.random.rational.");
+
+    def("_rational_node",
+        +[](unsigned digits, bool real) -> std::shared_ptr<bertini::node::Rational> {
+            return real ? bertini::node::Rational::RandomReal(digits) : bertini::node::Rational::RandomComplex(digits);
         },
-        (arg("rows"), arg("cols"), arg("real")=false),
-        "A rows x cols random conjugate-orthonormal matrix (its rows orthonormal -- QR-factored from a square matrix of units, then truncated; perfectly conditioned), at the current default precision.  real=True yields a real orthogonal matrix (entries with zero imaginary part).  Returns a complex_mp matrix.");
+        (arg("digits"), arg("real")),
+        "A random rational node, exact; see bertini.random.rational and complex_rational.");
 
     // #670: a random orthogonal or unitary matrix with exact rational entries (the Cayley transform),
     // rounded to the default precision or handed out exact, as Rational nodes.  bertini.random.orthonormal
@@ -137,9 +136,9 @@ void ExportRandom(){
             return object(bertini::linalg::RoundCayleyOrthonormal<complex_mp>(Q, n));
         },
         (arg("n"), arg("real") = true, arg("symbolic") = false),
-        "A random n x n orthogonal (real) or unitary matrix with exact rational entries; see bertini.random.orthonormal.");
+        "A random n x n orthogonal (real) or unitary matrix with exact rational entries; see bertini.random.real_orthonormal.");
 
-    def("set_random_seed",
+    def("seed",
         +[](object seed) -> unsigned long {
             if (seed.is_none())
                 return bertini::SetGlobalSeedFromEntropy();
@@ -148,13 +147,13 @@ void ExportRandom(){
             return s;
         },
         boost::python::arg("seed") = object(),
-        "Set the global RNG seed, and return it.  Every non-negative integer is a seed, 0 "
-        "included, as in numpy and Python's random; set_random_seed() or set_random_seed(None) "
+        "Set the global seed, and return it.  Every non-negative integer is a seed, 0 "
+        "included, as in numpy and Python's random; seed() or seed(None) "
         "draws one from entropy, and the returned value reproduces the run.  Call before "
         "constructing any homotopy or solver to get reproducible results.  (In a classic Bertini "
         "input file, randomseed: 0 instead means draw from entropy, as in Bertini 1.)");
-    def("get_random_seed", &bertini::GetGlobalSeed,
-        "Return the global RNG seed in effect.  If none has been set, draws one from entropy "
+    def("get_seed", &bertini::GetGlobalSeed,
+        "Return the global seed in effect.  If none has been set, draws one from entropy "
         "on the first call and keeps it.");
     def("_seed_for_a_solve", &bertini::SeedForASolve,
         (arg("digest_of_what_is_asked")),
@@ -180,8 +179,8 @@ void ExportRandom(){
         .def(self != self);
 
     class_<bertini::RandomState>("RandomState",
-        "The random state of a thread: everything its next draws depend on.  get_random_state() "
-        "returns the calling thread's, and set_random_state(state) returns the thread to one, so "
+        "The random state of a thread: everything its next draws depend on.  get_state() "
+        "returns the calling thread's, and set_state(state) returns the thread to one, so "
         "the draws after setting a state are the draws that followed getting it -- a computation "
         "written out between its stages continues with the numbers an uninterrupted run would "
         "have drawn.  Per-path and per-worker streams are reseeded from the seed at each use, so "
@@ -202,9 +201,9 @@ void ExportRandom(){
         .def(self != self)
         .def_pickle(RandomStateTextPickle());
 
-    def("get_random_state", &bertini::GetRandomState,
+    def("get_state", &bertini::GetRandomState,
         "Return the calling thread's random state, a RandomState.");
-    def("set_random_state", &bertini::SetRandomState, arg("state"),
+    def("set_state", &bertini::SetRandomState, arg("state"),
         "Set the calling thread's random state, so its next draws are the ones that followed "
         "getting state.");
 }

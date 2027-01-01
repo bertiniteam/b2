@@ -50,7 +50,7 @@ def _system(group_names):
 
 def _patched(group_names, seed):
     s = _system(group_names)
-    bertini.random.set_random_seed(seed)
+    bertini.random.seed(seed)
     s.auto_patch()
     return s
 
@@ -141,7 +141,7 @@ def test_a_patch_built_from_coefficients_evaluates_as_written():
 
 def test_a_built_patch_fits_a_point_rescaled_to_it():
     s = _system(TWO_GROUPS)
-    bertini.random.set_random_seed(3)
+    bertini.random.seed(3)
     s.auto_patch()
     chosen = Patch([[1, 1, 1], [1, -1]])
     s.set_patch(chosen)

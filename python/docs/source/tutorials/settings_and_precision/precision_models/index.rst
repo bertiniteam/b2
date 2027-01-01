@@ -42,7 +42,7 @@ each coordinate with :func:`complex`:
 
 .. testcode::
 
-   bertini.random.set_random_seed(2)
+   bertini.random.seed(2)
 
    result_double = bertini.ZeroDimSolver(system, mptype='double').solve()
    assert result_double.solutions[0].dtype == np.complex128

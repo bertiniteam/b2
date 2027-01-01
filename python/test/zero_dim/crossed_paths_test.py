@@ -94,7 +94,7 @@ def _solve(resolve_attempts, predictor=pb.Predictor.Euler, step=COARSE_STEP, tol
     zd.max_num_crossed_path_resolve_attempts = resolve_attempts
     solver.set_config(zd)
 
-    pb.random.set_random_seed(1)
+    pb.random.seed(1)
     result = solver.solve(start_points)
 
     report = result.midpath_check

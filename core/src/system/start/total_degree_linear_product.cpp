@@ -121,7 +121,7 @@ namespace bertini {
                 Mat<complex_mp> C(d, n + 1);
                 for (Eigen::Index f = 0; f < d; ++f)
                     for (Eigen::Index k = 0; k < n + 1; ++k)   // includes the trailing constant column
-                        C(f, k) = multiprecision::RandomComplexBoundedModulus();
+                        C(f, k) = RandomBoundedModulus<complex_mp>();
                 linear_coeffs_.push_back(std::move(C));
             }
 

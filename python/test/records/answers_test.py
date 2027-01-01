@@ -53,7 +53,7 @@ def recorded_sweep(tmp_path):
     """A solve of three targets from the two solutions at s = 4, b = 0, recorded: the run's file, and
     for each target's value of s, as the records write it, the points of its solutions as the result
     has them."""
-    bertini.random.set_random_seed(31)
+    bertini.random.seed(31)
     family, s, b = _roots()
     solver = _solver(family)
     solver.record_to(str(tmp_path))
@@ -120,7 +120,7 @@ def test_the_description_of_the_lines_says_every_kind_and_field_a_runs_files_hav
 
 
 def test_a_solve_from_a_recorded_runs_solutions_files_no_start_points(tmp_path):
-    bertini.random.set_random_seed(32)
+    bertini.random.seed(32)
     family, s, b = _roots()
     solver = _solver(family)
     solver.record_to(str(tmp_path))
@@ -148,7 +148,7 @@ def test_a_solve_from_a_recorded_runs_solutions_files_no_start_points(tmp_path):
 
 
 def test_a_solve_of_many_targets_from_one_start_point_files_one_point(tmp_path):
-    bertini.random.set_random_seed(33)
+    bertini.random.seed(33)
     family, s, b = _roots()
     solver = _solver(family)
     solver.record_to(str(tmp_path))
@@ -173,7 +173,7 @@ class _StopAfterPaths(bertini.nag_algorithm.observers.CustomObserver):
 
 def test_recorded_solves_finds_the_solves_of_one_family_and_says_which_are_complete(tmp_path):
     pytest.importorskip('pandas')
-    bertini.random.set_random_seed(34)
+    bertini.random.seed(34)
     family, s, b = _roots()
     x, y, c = bertini.variables(['x', 'y', 'c'])
     other = (bertini.System().add_variable_group([x, y]).add_parameter(c)
@@ -211,7 +211,7 @@ def test_a_chain_asked_again_in_another_order_is_recalled(tmp_path):
     def first_link(solver):
         return solver.solve(_start_points(), start_parameters={s: 4, b: 0}, target_parameters={s: 9})
 
-    bertini.random.set_random_seed(35)
+    bertini.random.seed(35)
     solver = _solver(family)
     solver.record_to(str(tmp_path))
     chain = [first_link(solver)]
@@ -219,7 +219,7 @@ def test_a_chain_asked_again_in_another_order_is_recalled(tmp_path):
         chain.append(solver.solve(chain[-1], target_parameters={s: target}))
 
     # the same master seed, the last link first, each from the recorded solutions of the one before
-    bertini.random.set_random_seed(35)
+    bertini.random.seed(35)
     solver = _solver(family)
     solver.record_to(str(tmp_path))
     asked_again = [solver.solve(bertini.recorded_solutions(chain[1].run_id, directory=str(tmp_path)),

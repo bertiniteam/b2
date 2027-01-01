@@ -191,7 +191,7 @@ def test_a_randomized_system_evaluates_over_a_box():
     vg.append(y)
     over.add_variable_group(vg)
     over.add_functions([x**2 + y**2 - 6, 3 * x - 2 * y, 2 * x * y - 5])
-    bertini.random.set_random_seed(41)
+    bertini.random.seed(41)
     squared = bertini.randomize(over)
     assert squared.num_functions() == 2
 

@@ -391,7 +391,7 @@ BOOST_AUTO_TEST_CASE(user_homotopy_parameter_homotopy_solves)
 // the products-of-linears start block, the blend-block homotopy formed by FormHomotopy,
 // and the block-aware System eval/Jacobian/time-derivative through the AMP tracker + Cauchy endgame.
 //
-// Deterministic: SetGlobalSeed pins the homotopy gamma and the MHom start coefficients (RandomMp is
+// Deterministic: SetGlobalSeed pins the homotopy gamma and the MHom start coefficients (the draws are
 // reseedable now), so this is a single, reproducible solve -- no gamma-retry loop.
 BOOST_AUTO_TEST_CASE(mhom_solves_two_variable_group_system)
 {

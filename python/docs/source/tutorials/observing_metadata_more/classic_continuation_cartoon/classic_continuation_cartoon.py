@@ -79,7 +79,7 @@ SEED = 12  # chosen for a clean picture: start points well separated, finite pat
 
 def collect(seed=SEED):
     """Solve and return [(flavor, DataFrame), ...], one per path."""
-    pb.random.set_random_seed(seed)
+    pb.random.seed(seed)
     # total-degree LINEAR-PRODUCT start: its start points are intersections of random linear forms,
     # generically separated -- unlike the binomial total-degree start's scaled roots of unity, which
     # can land on top of each other under the height projection.

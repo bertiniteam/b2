@@ -164,7 +164,7 @@ def test_a_solve_is_the_same_bit_for_bit_on_any_number_of_threads(circle_meets_h
     family, s, generic = circle_meets_hyperbola
 
     def endpoints_on(threads):
-        bertini.random.set_random_seed(17)     # before the homotopy, whose patch is drawn when it is built
+        bertini.random.seed(17)     # before the homotopy, whose patch is drawn when it is built
         solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='random'))
         result = solver.solve(generic, target_parameters={s: 9}, settings={'zero_dim': {'num_threads': threads}})
         return [path.endpoint for path in result.paths]
@@ -179,7 +179,7 @@ def test_a_recorded_sweep_run_again_is_recalled(circle_meets_hyperbola, tmp_path
     directory = str(tmp_path / 'records')
 
     def sweep():
-        bertini.random.set_random_seed(23)
+        bertini.random.seed(23)
         solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='random'))
         solver.record_to(directory)
         return [solver.solve(generic, target_parameters={s: value}) for value in (3, 9)]
@@ -250,10 +250,10 @@ def test_the_same_solve_asked_twice_draws_one_gamma_and_another_master_seed_anot
     family, s, generic = roots
     solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='random'))
 
-    bertini.random.set_random_seed(7)
+    bertini.random.seed(7)
     first = solver.solve(generic, target_parameters={s: 9})
     second = solver.solve(generic, target_parameters={s: 9})
-    bertini.random.set_random_seed(8)
+    bertini.random.seed(8)
     under_another_seed = solver.solve(generic, target_parameters={s: 9})
     assert str(first.gamma) == str(second.gamma)                 # the same ask, the same run
     assert first.run_id == second.run_id

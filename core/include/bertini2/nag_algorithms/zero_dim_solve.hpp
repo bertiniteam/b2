@@ -2605,7 +2605,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 {
                     KeepsTheThreadStream const keeps_the_stream;
                     ReseedThisThread(stream_key_of_the_gamma_);
-                    drawn = ExactNumber(bertini::multiprecision::RandomUnit(MaxPrecisionAllowed()));
+                    ScopedThreadPrecision const at_the_ceiling(MaxPrecisionAllowed());
+                    drawn = ExactNumber(RandomUnit<complex_mp>());
                 }
                 homotopy.SetGamma(drawn);
                 return Gamma::Value(drawn);
@@ -7645,7 +7646,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 ReseedThisThreadForTheStartSystem();
                 auto start = this->owned_factory_(target);
                 ReseedThisThread(EngineT::stream_key_of_the_gamma_);
-                auto const gamma = Gamma::Value(ExactNumber(bertini::multiprecision::RandomUnit(MaxPrecisionAllowed())));
+                auto const gamma = [] {
+                    ScopedThreadPrecision const at_the_ceiling(MaxPrecisionAllowed());
+                    return Gamma::Value(ExactNumber(RandomUnit<complex_mp>()));
+                }();
                 // the configured name is a BASE: mangled only if it would collide with a user variable,
                 // so the path variable can never be one of the user's
                 auto homotopy = MakeStraightLineHomotopy(target, *start, gamma,

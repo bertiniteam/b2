@@ -65,7 +65,7 @@ Next, we make the total degree start system for `gw`, and couple it using the ga
 
     t = bertini.Variable('t')
     td = bertini.system.start_system.TotalDegreeLinearProduct(gw)
-    gamma = bertini.symbolics.Rational.rand()
+    gamma = bertini.random.complex_rational()
     hom = (1-t)*gw + t*gamma*td
     hom.add_path_variable(t)
 

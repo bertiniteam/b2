@@ -3,7 +3,7 @@
 Exercises the products-of-linears MHom start system + blend-block homotopy through the bound
 ZeroDimSolver solver -- the Python side of the block-composed System work.
 
-These pin a fixed seed (``set_random_seed`` -- RandomMp is reseedable now), so the homotopy is the
+These pin a fixed seed (``bertini.random.seed`` -- every draw is reseedable), so the homotopy is the
 same every run: the tests pass or fail deterministically, with no gamma-retry loop.  (An earlier
 40x retry-until-success loop, and then a smaller one, ballooned Windows CI.)
 """
@@ -36,7 +36,7 @@ def _two_group_system():
 
 def _solve(solver_cls, seed=1):
     """Solve the two-group system with a FIXED seed, so the homotopy is reproducible."""
-    pb.random.set_random_seed(seed)          # gamma + MHom start coefficients are now seedable
+    pb.random.seed(seed)          # gamma + MHom start coefficients are now seedable
     solver = solver_cls(_two_group_system())
     return solver.solve()
 

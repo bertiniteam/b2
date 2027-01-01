@@ -31,7 +31,7 @@ import bertini
 
 def _solve_with_collectors(num_threads):
     bertini.recording(False)
-    bertini.random.set_random_seed(11)
+    bertini.random.seed(11)
     x, y = bertini.variables(['x', 'y'])
     system = bertini.System()
     system.add_variable_group(x, y)
@@ -110,7 +110,7 @@ def test_recording_tangents_does_not_change_the_solve():
     at its precision: a solve with tangents recorded is bit for bit the one without."""
     def solve(tangents):
         bertini.recording(False)
-        bertini.random.set_random_seed(11)
+        bertini.random.seed(11)
         x, y = bertini.variables(['x', 'y'])
         system = bertini.System()
         system.add_variable_group(x, y)

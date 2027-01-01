@@ -52,7 +52,7 @@ SEED = 20261231
 @pytest.fixture
 def solver():
     """A solver of the two conics."""
-    bertini.random.set_random_seed(20261231)
+    bertini.random.seed(20261231)
     return bertini.ZeroDimSolver(_two_conics())
 
 
@@ -268,7 +268,7 @@ def test_a_sweep_gives_its_paths_settings(tmp_path):
 
 def test_a_recorded_run_with_settings_for_some_paths_is_tracked_again_with_them(tmp_path):
     directory = str(tmp_path / 'records')
-    bertini.random.set_random_seed(20261231)
+    bertini.random.seed(20261231)
     solver = bertini.ZeroDimSolver(_two_conics())
     solver.record_to(directory)
     settings_per_path = [

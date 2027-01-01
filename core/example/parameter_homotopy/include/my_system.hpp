@@ -17,10 +17,10 @@ namespace demo{
         using bertini::Variable::Make;
 
         // make symbolic objects for the parameters
-        auto param_A = MakeComplex(bertini::RandomComplex(30));
-        auto param_B = MakeComplex(bertini::RandomComplex(30));
-        auto param_C = MakeComplex(bertini::RandomComplex(30));
-        auto param_D = MakeComplex(bertini::RandomComplex(30));
+        auto param_A = MakeComplex(bertini::RandomBoundedModulus<bertini::complex_mp>());
+        auto param_B = MakeComplex(bertini::RandomBoundedModulus<bertini::complex_mp>());
+        auto param_C = MakeComplex(bertini::RandomBoundedModulus<bertini::complex_mp>());
+        auto param_D = MakeComplex(bertini::RandomBoundedModulus<bertini::complex_mp>());
 
         return std::vector<Node>{param_A, param_B, param_C, param_D};
     }
@@ -98,7 +98,7 @@ namespace demo{
 
         auto t = Variable::Make("t");
 
-        auto gamma = bertini::Rational::Make(bertini::node::Rational::Rand());
+        auto gamma = bertini::node::Rational::RandomComplex();
 
         return (1-t)*target_sys + gamma*t*start_sys;
     }

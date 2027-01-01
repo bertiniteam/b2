@@ -10,7 +10,7 @@ import bertini
 
 def solve_a_system_with_a_double_root():
     """Solve (x-1)^2 (x+2) = 0, xy = 1, and return the result."""
-    bertini.random.set_random_seed(7)
+    bertini.random.seed(7)
     x, y = bertini.variables(['x', 'y'])
     system = bertini.System()
     system.add_variable_group([x, y])

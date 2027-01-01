@@ -98,7 +98,7 @@ def collect_one_path(tracker, sys):
 
 def solve_degree_six():
     """Solve z^6 - 2z^2 + 2 and collect every path with observe_paths.  Returns result, A (one collector per path)."""
-    bertini.random.set_random_seed(2)   # so you get exactly this picture
+    bertini.random.seed(2)   # so you get exactly this picture
 
     z = bertini.Variable('z')
     sys = bertini.System()
@@ -182,7 +182,7 @@ class MyPathCollector(nag_observers.CustomObserver):
 
 def hand_built_collector():
     """Reconstruct, by hand, what observe_paths does: MyPathCollector + PathRecorder."""
-    bertini.random.set_random_seed(2)
+    bertini.random.seed(2)
     z = bertini.Variable('z')
     sys = bertini.System()
     sys.add_variable_group(bertini.VariableGroup([z]))
@@ -202,7 +202,7 @@ def hand_built_collector():
 
 def observe_each_path():
     """Ask the solver for an observer on each path; the same serial, threaded and over MPI."""
-    bertini.random.set_random_seed(2)
+    bertini.random.seed(2)
     z = bertini.Variable('z')
     sys = bertini.System()
     sys.add_variable_group(bertini.VariableGroup([z]))
@@ -235,7 +235,7 @@ def observe_each_path():
 
 def debug_one_path(which=4):
     """Run one path alone and read everything it did: set_paths_to_track + observe_paths."""
-    bertini.random.set_random_seed(2)
+    bertini.random.seed(2)
     z = bertini.Variable('z')
     sys = bertini.System()
     sys.add_variable_group(bertini.VariableGroup([z]))
@@ -253,7 +253,7 @@ def debug_one_path(which=4):
 
 def solve_cyclic3():
     """Solve the cyclic-3 system and collect every path.  Returns result, A, COND column index."""
-    bertini.random.set_random_seed(3)
+    bertini.random.seed(3)
 
     x, y, z = bertini.Variable('x'), bertini.Variable('y'), bertini.Variable('z')
     sys = bertini.System()
@@ -308,7 +308,7 @@ def plot_cyclic3(result, A, COND):
 
 def solve_griewank_osborn():
     """Solve Griewank-Osborn and pick out the paths ending at its finite singular solution."""
-    bertini.random.set_random_seed(1)
+    bertini.random.seed(1)
 
     x, y = bertini.Variable('x'), bertini.Variable('y')
     sys = bertini.System()

@@ -54,7 +54,7 @@ def main():
 
     comm = MPI.COMM_WORLD
     if args.seed is not None:
-        pb.random.set_random_seed(args.seed)
+        pb.random.seed(args.seed)
     system = cyclic_system(args.n)
     solver = pb.ZeroDimSolver(system, endgame='cauchy', mptype='adaptive', startsystem='binomial')
 

@@ -178,7 +178,7 @@ def test_jacobian_products_of_linears_block():
 
 
 def test_jacobian_randomization_block():
-    pb.random.set_random_seed(91)
+    pb.random.seed(91)
     x, y = pb.Variable('x'), pb.Variable('y')
     S = pb.System()
     S.add_variable_group(pb.VariableGroup([x, y]))

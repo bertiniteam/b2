@@ -36,8 +36,6 @@ into a :class:`System`.
     them.  Every float is refused, with a message that names an exact spelling.
 ``jacobian([f, g], [x, y])``
     The symbolic Jacobian, as a numpy object array of expressions.
-``random_matrix(m, n)``
-    A random (numeric or symbolic) coefficient matrix -- e.g. a random linear projection.
 
 See the tutorials :doc:`/tutorials/formulating_and_solving/zerodim_solver/index` and
 :doc:`/tutorials/formulating_and_solving/user_product_of_linears/index`.
@@ -176,7 +174,9 @@ Other namespaces
 ``bertini.parallel``
     MPI helpers for distributed solves.
 ``bertini.random``
-    Seeding (``set_random_seed``) and the random draws behind ``random_matrix``.
+    Everything that draws at random: seeds and state (``seed``, ``get_state``), real and complex
+    numbers, vectors and arrays (``real_bounded_modulus``, ``complex_unit``, ...), exact rationals,
+    and orthonormal matrices (``real_orthonormal``, ``complex_orthonormal``).
 ``bertini.logging``
     Logging configuration.
 

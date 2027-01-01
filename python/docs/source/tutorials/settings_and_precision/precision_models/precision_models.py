@@ -30,7 +30,7 @@ def solver_types(system):
 
 def reading_solutions(system):
     """The model changes the type of the numbers; convert with complex()."""
-    bertini.random.set_random_seed(2)
+    bertini.random.seed(2)
 
     result_double = bertini.ZeroDimSolver(system, mptype='double').solve()
     assert result_double.solutions[0].dtype == np.complex128

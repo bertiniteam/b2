@@ -56,7 +56,7 @@ class _StopAfterPaths(bertini.nag_algorithm.observers.CustomObserver):
 
 
 def test_a_solve_whose_paths_went_to_infinity_or_to_solutions_is_complete():
-    bertini.random.set_random_seed(20261231)
+    bertini.random.seed(20261231)
     result = bertini.ZeroDimSolver(_two_solutions_and_two_paths_to_infinity(), mptype='double').solve(show_progress=False)
     assert len(result.solutions) == 2
     assert len(result.paths.infinite) == 2
@@ -67,14 +67,14 @@ def test_a_solve_with_a_failed_path_is_not_complete():
     """With the endgame off, a path to a singular endpoint fails (ADR-0125)."""
     x, y = bertini.variables(['x', 'y'])
     double_root = bertini.System().add_variable_group([x, y]).add_function((x - 1)**2).add_function(y - 3)
-    bertini.random.set_random_seed(20261231)
+    bertini.random.seed(20261231)
     result = bertini.ZeroDimSolver(double_root, endgame='none', mptype='double').solve(show_progress=False)
     assert len(result.paths.failed) > 0
     assert not _is_complete(result)
 
 
 def test_a_solve_told_to_track_only_some_paths_is_not_complete():
-    bertini.random.set_random_seed(20261231)
+    bertini.random.seed(20261231)
     solver = bertini.ZeroDimSolver(_two_solutions_and_two_paths_to_infinity(), mptype='double')
     solver.set_paths_to_track([2])
     result = solver.solve(show_progress=False)
@@ -90,7 +90,7 @@ def test_a_stopped_solve_is_not_complete():
                   .add_function(x**4 + y**4 + z**4 + x*y*z - 1)
                   .add_function(x**4 - 2*y**4 + z**3 + x*y - 3)
                   .add_function(x**3*z + y**4 - z**4 + x + 2*y - 5))
-    bertini.random.set_random_seed(20261231)
+    bertini.random.seed(20261231)
     solver = bertini.ZeroDimSolver(many_paths, mptype='double')
     solver.add_observer(_StopAfterPaths(2))
     result = solver.solve(show_progress=False)

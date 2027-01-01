@@ -50,7 +50,7 @@ def test_a_large_real_root_is_real(R):
     """#637: realness is judged relative to the size of the point, as its accuracy is.  The real
     roots of {x^2 - R^2, y - 2x} come back with imaginary parts near 6.6e-16 of their size, and an
     absolute threshold of 1e-8 called them complex from R = 1e7 on."""
-    pb.random.set_random_seed(1)
+    pb.random.seed(1)
     x, y = pb.Variable('x'), pb.Variable('y')
     sys = pb.System()
     sys.add_variable_group(pb.VariableGroup([x, y]))

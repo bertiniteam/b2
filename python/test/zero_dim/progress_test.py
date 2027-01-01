@@ -97,7 +97,7 @@ def test_forcing_it_draws(ordinary):
 def _solve_with_records(system, directory, watched, only_paths=None):
     """Solve the system once, recording to the directory; give back the result and, when watched,
     the report on that solve."""
-    pb.random.set_random_seed(7)
+    pb.random.seed(7)
     solver = pb.ZeroDimSolver(system, mptype='adaptive')
     solver.record_to(directory)
     if only_paths is not None:

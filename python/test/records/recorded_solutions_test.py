@@ -74,7 +74,7 @@ def test_a_plain_runs_recorded_solutions_are_the_results_own(tmp_path):
 
 def test_a_parameter_homotopy_runs_recorded_solutions_are_the_results_own(tmp_path):
     family, s, b = _roots()
-    bertini.random.set_random_seed(33)
+    bertini.random.seed(33)
     solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='random'), mptype='double')
     solver.record_to(str(tmp_path))
     result = solver.solve(_start_points() * 2, start_parameters={s: 4, b: 0},
@@ -109,7 +109,7 @@ def test_recorded_endpoints_are_one_for_each_path_never_grouped(tmp_path):
 
 def test_a_recorded_endpoint_keeps_the_random_stream_key_of_its_path(tmp_path):
     family, s, b = _roots()
-    bertini.random.set_random_seed(35)
+    bertini.random.seed(35)
     solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='random'), mptype='double')
     solver.record_to(str(tmp_path))
     first = solver.solve(_start_points(), start_parameters={s: 4, b: 0}, target_parameters={s: 9},
@@ -135,7 +135,7 @@ def test_a_recorded_endpoint_keeps_the_random_stream_key_of_its_path(tmp_path):
 
 def test_a_solve_from_recorded_solutions_recalls_the_solve_from_the_results_solutions(tmp_path):
     family, s, b = _roots()
-    bertini.random.set_random_seed(34)
+    bertini.random.seed(34)
     solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='random'), mptype='double')
     solver.record_to(str(tmp_path))
     first = solver.solve(_start_points(), start_parameters={s: 4, b: 0}, target_parameters={s: 9},
