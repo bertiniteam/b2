@@ -42,6 +42,14 @@ def main():
     first, second = double_root.paths.endpoints
     print('the two endpoints agree to', np.abs(first - second).max())
 
+    # --- the solution a point is, found by the point
+    solution = result.solution_at_point([1, 1], tolerance=1e-6)
+    print(solution.index, solution.multiplicity, solution.paths)
+    try:
+        result.solution_at_point([3, 3])
+    except bertini.InvalidArgument:
+        print('no solution is at (3, 3)')
+
     # --- the report says the same thing in counts
     report = result.report
     print(report.num_finite_solutions, report.num_singular, report.num_infinite, report.num_failed)

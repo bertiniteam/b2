@@ -174,6 +174,43 @@ The solution's coordinates are the endpoint of the first of its paths.  ``soluti
 
     assert result.paths[0].solution is None
 
+Finding the solution a point is
+===============================
+
+``result.solution_at_point(point)`` is the entry of ``result.solutions`` that a point is.  Reach for it when you have a point from elsewhere, such as a root you know or a point another computation gave you, and want what the solve says about it: its ``multiplicity``, its ``paths``, and each path's ``metadata``.  The point is given in your coordinates, as a list, a tuple or an array of any kind of number.
+
+.. testcode::
+
+    known_root = [1, 1]
+    solution = result.solution_at_point(known_root, tolerance=1e-6)
+    print(solution.index, solution.multiplicity, solution.paths)
+    print([path.metadata.endgame.cycle_number for path in solution.paths])
+
+.. testoutput::
+
+    1 2 <2 paths ending at solution 1: indices 3, 4>
+    [2, 2]
+
+The tolerance is a distance relative to the size of the points.  Left out, it is the solve's final tolerance, ``result.default_point_match_tolerance``, which a point taken from the result's own solutions always meets.  A point known from elsewhere, or computed to another accuracy, is given a tolerance of its own.
+
+A point that is no solution raises ``bertini.InvalidArgument``, and so does a point that matches two solutions, which a tolerance too coarse to tell them apart causes.  A tolerance that is not positive raises ``ValueError``.
+
+.. testcode::
+
+    try:
+        result.solution_at_point([3, 3])
+    except bertini.InvalidArgument:
+        print('no solution is at (3, 3)')
+    try:
+        result.solution_at_point(known_root, tolerance=0)
+    except ValueError:
+        print('a tolerance is positive')
+
+.. testoutput::
+
+    no solution is at (3, 3)
+    a tolerance is positive
+
 A view never renumbers
 ======================
 

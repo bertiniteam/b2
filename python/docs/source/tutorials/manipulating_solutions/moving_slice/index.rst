@@ -29,6 +29,10 @@ It hands back the homotopy and the systems at both ends -- ``.homotopy``, ``.tar
 ``.start`` -- so neither end is yours to assemble. That matters for more than typing: the rows must
 come fixed-first, and nothing would catch it if they did not.
 
+This page builds one homotopy for one pair of slices.  To move one slice of a system to many other
+slices, add the slice to the system, where it is a parameter, and use the family's parameter
+homotopy, which is built and compiled once: see :doc:`../slices_as_parameters/index`.
+
 Move one slice
 ==============
 

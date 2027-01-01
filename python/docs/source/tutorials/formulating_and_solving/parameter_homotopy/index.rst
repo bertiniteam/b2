@@ -236,6 +236,44 @@ order, and every solve already answered is recalled instead of tracked.  A sweep
 seven hundredth member, and run again, recalls the first seven hundred and continues.
 
 
+A family in Bertini 1's classic format
+======================================
+
+``family.to_classic_input()`` writes the family in Bertini 1's classic syntax.  Each parameter is
+declared on a ``parameter`` line and has no defining line, which is how Bertini 1 writes the
+parameters of a parameter homotopy.
+
+.. testcode::
+
+    print(family.to_classic_input(), end='')
+
+.. testoutput::
+
+    variable_group x, y;
+    parameter a;
+    function f0, f1;
+    f0 = x^2+y^2-1;
+    f1 = (x-a)^2+y^2-1;
+
+Classic text with such a ``parameter`` line reads back as a family, whose parameters have no
+values.  A member is refused, because classic text has no place for a parameter's value: write the
+family, and give the values where the family is solved.
+
+.. testcode::
+
+    again = bertini.parse.system(family.to_classic_input())
+    print([parameter.name for parameter in again.parameters], again.is_same_family(family))
+    try:
+        family.specialize({a: 1}).to_classic_input()
+    except bertini.InvalidOperation:
+        print('a member is refused')
+
+.. testoutput::
+
+    ['a'] True
+    a member is refused
+
+
 Complete example
 ================
 

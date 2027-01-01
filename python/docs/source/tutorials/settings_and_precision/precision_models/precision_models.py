@@ -73,12 +73,42 @@ def shared_config_surface(system):
         assert shared <= names
 
 
+def adaptive_precision_bounds(system):
+    """The five bounds of the adaptive-precision criteria: auto by default and worked out when each
+    solve starts, or chosen; a homotopy that is not polynomial needs its two evaluation bounds chosen."""
+    from bertini.tracking import AMPConfig
+    solver = bertini.ZeroDimSolver(system)
+    assert solver.get_config(AMPConfig).coefficient_bound == 'auto'
+    bounds = solver.solve().adaptive_precision_bounds
+    assert (bounds['degree_bound'], bounds['linear_solve_error_bound']) == (2.0, 9.0)
+
+    solver.set(coefficient_bound=1000)
+    bounds = solver.solve().adaptive_precision_bounds
+    assert bounds['coefficient_bound'] == 1000.0
+    assert bounds['jacobian_eval_error_bound'] == bounds['function_eval_error_bound'] == 2000.0
+
+    assert bertini.ZeroDimSolver(system, mptype='double').solve().adaptive_precision_bounds is None
+
+    u, v, a = bertini.variables(['u', 'v', 'a'])
+    exponential = (bertini.System().add_variable_group([u, v]).add_parameter(a)
+                   .add_function(bertini.exp(u) - a).add_function(v - u))
+    evaluation_bounds = AMPConfig()
+    evaluation_bounds.jacobian_eval_error_bound = 10
+    evaluation_bounds.function_eval_error_bound = 10
+    homotopy = bertini.parameter_homotopy(exponential, gamma='none', projectivize=False)
+    solver = bertini.HomotopySolver(homotopy, amp_config=evaluation_bounds)
+    start_point = np.array([bertini.multiprec.complex_mp('0'), bertini.multiprec.complex_mp('0')])
+    result = solver.solve([start_point], start_parameters={a: 1}, target_parameters={a: 2})
+    assert round(complex(result.solutions[0][0]).real, 6) == 0.693147     # log 2
+
+
 def main():
     system = build_system()
     solver_types(system)
     reading_solutions(system)
     setting_precision(system)
     shared_config_surface(system)
+    adaptive_precision_bounds(system)
 
 
 if __name__ == '__main__':
