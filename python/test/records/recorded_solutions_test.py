@@ -107,6 +107,32 @@ def test_recorded_endpoints_are_one_for_each_path_never_grouped(tmp_path):
     assert all(endpoint.index is None for endpoint in endpoints)
 
 
+def test_a_recorded_endpoint_keeps_the_random_stream_key_of_its_path(tmp_path):
+    family, s, b = _roots()
+    bertini.random.set_random_seed(35)
+    solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='random'), mptype='double')
+    solver.record_to(str(tmp_path))
+    first = solver.solve(_start_points(), start_parameters={s: 4, b: 0}, target_parameters={s: 9},
+                         show_progress=False)
+    endpoints = bertini.recorded_endpoints(first.run_id, directory=str(tmp_path))
+    assert [endpoint.provenance['index'] for endpoint in endpoints] == [0, 1]
+
+    # a solve from some of a run's endpoints gives those paths the keys, and so the bits, that the
+    # solve from all of them gives
+    from_all = solver.solve(endpoints, target_parameters={s: 16}, show_progress=False)
+    from_the_second = solver.solve(endpoints[1:], target_parameters={s: 16}, show_progress=False)
+    assert [path.random_stream_key for path in from_all.paths] == [0, 1]
+    assert [path.random_stream_key for path in from_the_second.paths] == [1]
+    assert list(from_the_second.paths[0].endpoint) == list(from_all.paths[1].endpoint)
+    assert from_the_second.paths[0].metadata.pre_endgame == from_all.paths[1].metadata.pre_endgame
+    assert from_the_second.paths[0].metadata.endgame == from_all.paths[1].metadata.endgame
+
+    # and the key is read from the run's path table when the run's paths were given keys
+    kept = bertini.recorded_endpoints(from_the_second.run_id, directory=str(tmp_path))
+    onwards = solver.solve(kept, target_parameters={s: 25}, show_progress=False)
+    assert [path.random_stream_key for path in onwards.paths] == [1]
+
+
 def test_a_solve_from_recorded_solutions_recalls_the_solve_from_the_results_solutions(tmp_path):
     family, s, b = _roots()
     bertini.random.set_random_seed(34)

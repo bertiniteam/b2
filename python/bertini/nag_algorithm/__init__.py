@@ -743,7 +743,8 @@ def _the_start(start_points):
     """Where the paths start: the points, each one's index in the set it came from, that set's run
     id, the values of the parameters the set was solved at (``None`` for points given bare), and
     the random stream key of each point's path, which for a solution is its representative path's
-    key in its result (an empty list for points given bare)."""
+    key in its result and for an endpoint read from the records its path's (an empty list for
+    points given bare)."""
     from bertini.records import ZeroDimResult, Solutions, Solution
     # A frequent mix-up (issue #258): passing the solver whose solutions were wanted.  A solver is
     # not iterable, and listing it would raise a cryptic error naming an opaque class.
@@ -778,12 +779,17 @@ def _the_start(start_points):
             targets = {p._recorded_target for p in entries}
             values = entries[0]._recorded_parameters if len(targets) == 1 else [p._recorded_parameters for p in entries]
         return (entries, [p.index for p in entries], entries[0]._recorded_run, values, [p._recorded_key for p in entries])
-    if entries and all(isinstance(p, Solution) and p._recorded_parameters is not None for p in entries):
-        # endpoints read from the records (recorded_endpoints): each knows its member's values, one
-        # set for all when they ended on one member, and otherwise one for each point
-        targets = {p._recorded_target for p in entries}
-        values = entries[0]._recorded_parameters if len(targets) == 1 else [p._recorded_parameters for p in entries]
-        return (entries, [], '', values, [])
+    if entries and all(isinstance(p, Solution) and p._recorded_key is not None for p in entries):
+        # endpoints read from the records (recorded_endpoints): each knows the key of its path's
+        # random streams, which its new path keeps, and for a run of a family's parameter homotopy
+        # its member's values, one set for all when they ended on one member, and otherwise one for
+        # each point.  The start is said by the points, since an endpoint has no index among a
+        # run's solutions.
+        values = None
+        if all(p._recorded_parameters is not None for p in entries):
+            targets = {p._recorded_target for p in entries}
+            values = entries[0]._recorded_parameters if len(targets) == 1 else [p._recorded_parameters for p in entries]
+        return (entries, [], '', values, [p._recorded_key for p in entries])
     return (entries, [], '', None, [])
 
 

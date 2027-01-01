@@ -291,7 +291,7 @@ class Solution(Point):
     _recorded_parameters = None      # the values of its member, for an endpoint read from the records
     _recorded_target = None          # (run, place of the member's values in the run's file), beside them
     _recorded_run = None             # for a solution read from a run's answers, the run
-    _recorded_key = None             # and its representative path's random stream key
+    _recorded_key = None             # for a solution read from a run's answers, its representative path's random stream key; for an endpoint read from the records, its path's
     _remembered_of_the_solve = ('_result', '_index', '_representative_path', '_recorded_parameters', '_recorded_target',
                                 '_recorded_run', '_recorded_key')
 
@@ -1525,6 +1525,11 @@ def recorded_endpoints(run, directory=None, status='success'):
     the path that ended there, so the points chain: a recording solver given them,
     ``solver.solve(recorded_endpoints(run_id), ...)``, refers each new path back to its path.
 
+    Each endpoint keeps the random stream key of its path (``path.random_stream_key``), as a
+    solution keeps its representative path's, and a solve started from endpoints gives each new
+    path the key of the endpoint it starts at.  So a solve from some of a run's endpoints gives
+    those paths the bits a solve from all of them gives.
+
     For a solve of a family's parameter homotopy each endpoint carries the values of the member
     its path ended on (:attr:`Solution.parameters`), so a solve from these points needs no
     ``start_parameters=``.
@@ -1538,6 +1543,9 @@ def recorded_endpoints(run, directory=None, status='success'):
     for rec in records:
         if rec.get('kind') in _POINT_KINDS:
             tracks[int(rec['path_index'])] = rec      # the last row for an index counts
+    # each path's random stream key: its index, unless the run's path table gives it another
+    root = _Path(directory if directory is not None else records_dir())
+    keys = _path_table_column(_jsonl(_run_file(root, str(run))), 'random_stream_key') if tracks else None
     points = []
     for index in sorted(tracks):
         rec = tracks[index]
@@ -1549,6 +1557,7 @@ def recorded_endpoints(run, directory=None, status='success'):
         coords = _np.array([complex_mp(str(c[0]), str(c[1])) for c in endpoint],
                            dtype=_np.dtype(complex_mp))
         point = Solution(coords, provenance={'run': str(run), 'index': index})
+        point._recorded_key = keys[index] if keys is not None else index
         if values_of_each_path is not None:
             point._recorded_parameters = values_of_each_path[index]
             point._recorded_target = (str(run), places_of_each_target[index])
