@@ -77,8 +77,8 @@ def main():
             description='solutions of the last member, chained from the first')
 
     # ---- read the records back: the navigation tools --------------------------------
-    print('the runs, one row each:\n')
-    print(pb.runs()[['run', 'when', 'num_paths', 'seed']].to_string(index=False))
+    print('the solves, one row each:\n')
+    print(pb.recorded_solves()[['run', 'when', 'num_paths', 'seed', 'is_complete']].to_string(index=False))
 
     print('\nthe tracked paths (statuses and where each one started):\n')
     tracks = pb.tracks()

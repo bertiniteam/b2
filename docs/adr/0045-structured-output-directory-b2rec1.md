@@ -1,6 +1,6 @@
 # ADR-0045: The structured output directory — record schema b2rec/1 and the C++ RecordsDirectory
 
-**Status:** Accepted; superseded in part by ADR-0091 (`INDEX.txt` refreshed by solves)
+**Status:** Superseded by ADR-0131 (the record format is `b2rec/2`, specified in `docs/records/b2rec-2.md`); superseded in part by ADR-0091 (`INDEX.txt` refreshed by solves)
 **Date:** 2026-07-03
 
 > **Update (2026-07-06, rung-7 shakedown):** the layout evolved from *two* truth stores
@@ -71,3 +71,7 @@ them a specification and a core implementation.
   (local dev, C++ CI stages); the read-the-python-example leg self-skips in wheel CI.
 - The v0 pilot is now redundant at the storage layer; it remains the executable spec
   for the memoized-solve semantics until rung 5 retires it entirely.
+
+## Superseded (2027-01-01)
+
+ADR-0131 replaces the format: a record is an ask, its paths and its answers, a run is two files under `runs/`, and the spec is `docs/records/b2rec-2.md`.  A `b2rec/1` directory is refused by bertini2 5.0 and read by 3.x and 4.x.  The three stores, the content-addressed definitions, the history's one writer per file and the derived views stand as decided here.

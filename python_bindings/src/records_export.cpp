@@ -167,6 +167,18 @@ void ExportRecords()
         "records write a point.  `is_double` says whether the run computed in double precision "
         "(its ask's tracker is 'double').  The system is the run header's `tracked_target`.");
 
+    def("_recorded_point",
+        +[](std::string const& point_json, bool is_double) -> boost::python::object {
+            auto const point = boost::json::parse(point_json).as_array();
+            if (is_double)
+                return boost::python::object(records::DecodePoint<complex_dbl>(point));
+            return boost::python::object(records::DecodePoint<complex_mp>(point));
+        },
+        (arg("point_json"), arg("is_double")),
+        "A point as the records write it (a solution's `point` in a run's answers, as JSON text), read back "
+        "exactly: each coordinate a double when `is_double`, and otherwise a multiprecision number at the "
+        "digits the record gives it.");
+
     def("_recorded_parameter_homotopy_run",
         +[](records::RecordsDirectory const& directory, std::string const& run_id) {
             auto const run_file = directory.RunFile(run_id);

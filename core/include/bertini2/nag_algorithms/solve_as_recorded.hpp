@@ -49,7 +49,7 @@ homotopy's start values and target values.
 \param solver The solver.
 \param recorded What the run's file says of the parameter homotopy; null for a solve that is not of one.
 \param table The run's path table.
-\param start_points The run's start points (records::LoadStartPoints).
+\param start_points The run's start points (records::LoadStartPointsOfARun).
 \param settings_per_path The settings some paths were recorded with.
 \return What the solve computed.
 */
@@ -65,6 +65,13 @@ auto SolveAsRecorded(SolverT& solver, records::RecordedParameterHomotopy const* 
         for (std::size_t path = 0; path < table.num_paths; ++path)
             points.push_back(points_given.at(table.StartPointOfPath(path)));
         StartSet<C> start{points, {}, {}, {}, table.random_stream_keys};
+        // points that are an earlier run's solutions are said to be, as they were when recorded
+        if (auto const earlier_run = records::RunWhoseSolutionsAreTheStartPoints(table))
+        {
+            start.run_id = *earlier_run;
+            for (std::size_t path = 0; path < table.num_paths; ++path)
+                start.indices.push_back(table.StartPointOfPath(path));
+        }
         if (!recorded)
             return solver.Solve(start, settings_per_path);
         if (!recorded->is_a_solve_with_values_for_each_path)

@@ -46,6 +46,7 @@ path table, which has no column of homotopies.
 #include "bertini2/system/gamma.hpp"
 #include "bertini2/system/parameter_homotopy.hpp"
 #include "bertini2/system/parameter_values.hpp"
+#include "bertini2/system/start/user_start_system.hpp"
 
 namespace bertini {
 namespace records {
@@ -119,10 +120,10 @@ boost::json::object HomotopyLine(std::size_t place, std::size_t start_values, st
 struct PathTable
 {
     std::size_t num_paths = 0;                        ///< How many paths the run has.
-    std::string start_points;                         ///< The definition under `start_points/` that holds the run's start points.
-    boost::json::object start_points_came_from;       ///< Where the start points came from: `{"kind":"start_label"}`, `{"kind":"given_ref","given":...}` or `{"kind":"point_refs","refs":[...]}`.
+    std::string start_points;                         ///< The definition under `start_points/` that holds the run's distinct start points, each once; empty when they are the solutions of an earlier run.
+    boost::json::object start_points_came_from;       ///< Where the start points came from: `{"kind":"start_label"}`, `{"kind":"given_ref","given":...}`, `{"kind":"point_refs","refs":[...]}`, or `{"kind":"solutions_of_a_run","run":...}`, the solutions of an earlier run, in its answers.
     bool is_of_a_parameter_homotopy = false;          ///< Whether the run is a solve of a family's parameter homotopy, whose table has a column of homotopies.
-    std::vector<std::size_t> start_point_of_path;     ///< Each path's start point, its place among the run's start points; empty when path `i` starts at point `i`.
+    std::vector<std::size_t> start_point_of_path;     ///< Each path's start point: its place among the run's start points, or for the solutions of an earlier run its solution's index there; empty when path `i` starts at point `i`.
     std::vector<std::size_t> homotopy_of_path;        ///< Each path's homotopy, its place among the run's homotopies; empty when every path runs on homotopy 0.
     std::vector<std::uint64_t> random_stream_keys;    ///< Each path's random stream key; empty when no key was assigned and each path's key is its index.
 
@@ -139,8 +140,8 @@ struct PathTable
 /**
 \brief The lines of a path table.
 
-The first, `{"kind":"path_table",...}`, holds `num_paths`, `start_points`,
-`start_points_came_from`, and `columns`, the names of a row's entries: `start_point`, then
+The first, `{"kind":"path_table",...}`, holds `num_paths`, `start_points` (when the run filed its
+start points), `start_points_came_from`, and `columns`, the names of a row's entries: `start_point`, then
 `homotopy` for a solve of a parameter homotopy, then `random_stream_key` when keys were assigned.
 When every column is, for every path, either one number or the path's index, that line says so
 with `every_path`, an object that gives each column the number or the word `index`, and is the
@@ -161,6 +162,50 @@ std::vector<boost::json::object> PathTableLines(PathTable const& table);
 \throws ParseError if the file has no path table, or the table is not whole.
 */
 PathTable ReadPathTable(std::vector<boost::json::object> const& run_file);
+
+/**
+\brief The start points of a recorded run, as SolveAsRecorded takes them, each path's point the one
+its path table gives it.
+
+For a run that filed its start points, the distinct points under `start_points/` (LoadStartPoints).
+For a run whose start points are the solutions of an earlier run, that run's solutions as its last
+answers say them, in the user's coordinates, the point of solution `k` at place `k`: the points the
+solve was given.
+
+\param directory The records directory.
+\param table The run's path table.
+\param target The system the points are start points for, as LoadStartPoints takes it.
+\return The start points.
+\throws InvalidArgument when the start points are an earlier run's solutions and that run's file, or
+its answers, is not in the directory.
+*/
+std::shared_ptr<start_system::UserStartSystem> LoadStartPointsOfARun(RecordsDirectory const& directory,
+                                                                     PathTable const& table, System const& target);
+
+/**
+\brief The solutions of a recorded run, as a later solve was given them as start points: the point of
+solution `k` at place `k`, in the user's coordinates.
+
+\param directory The records directory.
+\param run_id The run whose solutions they are.
+\param digits Empty when the points were given as the run's answers write them (doubles for a run in
+double precision, and otherwise multiprecision numbers at the digits written); for the doubles of a run
+in double precision given as multiprecision numbers, the digits they were given at, each number made
+from its double at that default precision.
+\param target The system the points are start points for, as LoadStartPoints takes it.
+\return The points.
+\throws InvalidArgument when the run's file, or its answers, is not in the directory.
+*/
+std::shared_ptr<start_system::UserStartSystem> SolutionsOfARunAsGiven(RecordsDirectory const& directory,
+                                                                      std::string const& run_id,
+                                                                      std::optional<unsigned> digits, System const& target);
+
+/**
+\brief The earlier run whose solutions a run's start points are.
+\param table The run's path table.
+\return The run's id; empty when the run filed its start points.
+*/
+std::optional<std::string> RunWhoseSolutionsAreTheStartPoints(PathTable const& table);
 
 /**
 \brief What the run's file of a solve of a family's parameter homotopy says each path runs with,

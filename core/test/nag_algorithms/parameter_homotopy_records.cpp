@@ -30,6 +30,7 @@ values, which the run's file holds.
 #include "bertini2/nag_algorithms/zero_dim_solve.hpp"
 #include "bertini2/nag_algorithms/solve_as_recorded.hpp"
 #include "bertini2/endgames.hpp"
+#include "bertini2/records/answers.hpp"
 #include "bertini2/records/load_system.hpp"
 #include "bertini2/records/parameter_homotopy_definition.hpp"
 #include "bertini2/records/what_each_path_runs_with.hpp"
@@ -497,7 +498,7 @@ ResultT TrackedAgainFromTheRecords(fs::path const& dir, std::string const& run_i
     auto const run_file = records.RunFile(run_id);
     auto const recorded = records::ReadRecordedParameterHomotopy(records, run_file);
     auto const table = records::ReadPathTable(run_file);
-    auto const start_points = records::LoadStartPoints(records, table.start_points, recorded.homotopy.PreparedFamily());
+    auto const start_points = records::LoadStartPointsOfARun(records, table, recorded.homotopy.PreparedFamily());
     auto solver = MakeSolver(recorded.homotopy, num_threads);
     ScopedSolveSeed const under_the_recorded_seed(
         static_cast<unsigned long>(boost::json::value_to<std::int64_t>(run_file.front().at("ask").as_object().at("seed"))));
@@ -545,6 +546,194 @@ BOOST_AUTO_TEST_CASE(the_path_table_holds_the_keys_a_solve_was_given)
     BOOST_CHECK((table.random_stream_keys == std::vector<std::uint64_t>{5, 3}));
     BOOST_CHECK_EQUAL(LinesOfKind(run_file, "path_table_piece").size(), 1u);
     CheckTheSameBits(recorded, TrackedAgainFromTheRecords<SolverT::ResultT>(dir, recorded.RunId(), 1));
+}
+
+BOOST_AUTO_TEST_CASE(a_solve_of_one_target_asked_again_takes_its_solutions_from_the_answers)
+{
+    auto const dir = FreshDir("answers_one_target");
+    ShiftedSquareRoots roots;
+    auto solve = [&]
+    {
+        SetGlobalSeed(20);
+        auto solver = MakeSolver(MakeParameterHomotopyAsGiven(roots.family, Gamma::Random()), 1);
+        solver->RecordTo(std::make_shared<records::RecordsDirectory>(dir));
+        return solver->Solve(SampCont<complex_mp>(ShiftedSquareRoots::StartPoints()), roots.Start(), roots.ToS(9, 1));
+    };
+    auto const computed = solve();
+    auto const recalled = solve();
+    BOOST_CHECK_EQUAL(recalled.NumPathsRecalled(), 2u);
+    test::CheckRecalledEqualsComputed(computed, recalled);
+
+    // one answers line and one target line, which names the target's values by their place
+    auto const run_file = records::RecordsDirectory(dir).RunFile(computed.RunId());
+    BOOST_CHECK_EQUAL(LinesOfKind(run_file, "answers").size(), 1u);
+    auto const targets = LinesOfKind(run_file, "target");
+    BOOST_REQUIRE_EQUAL(targets.size(), 1u);
+    BOOST_CHECK_EQUAL(boost::json::value_to<std::uint64_t>(targets[0].at("parameter_values")), 1u);
+    BOOST_CHECK_EQUAL(targets[0].at("solutions").as_array().size(), 2u);
+    auto const answers = records::LastAnswers(run_file);
+    BOOST_REQUIRE(answers);
+    BOOST_CHECK(answers->header.at("is_complete").as_bool());
+    BOOST_CHECK_EQUAL(boost::json::value_to<std::uint64_t>(answers->header.at("paths_by_ending").as_object().at("solution")), 2u);
+}
+
+BOOST_AUTO_TEST_CASE(a_solve_with_a_target_for_each_path_writes_a_line_for_each_target)
+{
+    auto const dir = FreshDir("answers_each_target");
+    ThreeTargetsTwoPathsEach sweep;
+    SetGlobalSeed(21);
+    auto solver = MakeSolver(MakeParameterHomotopyAsGiven(sweep.roots.family, Gamma::Random()), 2);
+    solver->RecordTo(std::make_shared<records::RecordsDirectory>(dir));
+    auto const result_zd = solver->Solve(sweep.points, sweep.starts, sweep.targets);
+    auto const run_file = records::RecordsDirectory(dir).RunFile(result_zd.RunId());
+    auto const targets = LinesOfKind(run_file, "target");
+    BOOST_REQUIRE_EQUAL(targets.size(), 3u);
+    auto const values = LinesOfKind(run_file, "parameter_values");
+    for (std::size_t target = 0; target < 3; ++target)
+    {
+        // the values its line names are the values of the paths that ended there
+        auto const place = boost::json::value_to<std::size_t>(targets[target].at("parameter_values"));
+        BOOST_CHECK_EQUAL(std::string(values.at(place).at("digest").as_string()),
+                          result_zd.Paths()[2 * target].Parameters().ContentDigest().Hex());
+        std::vector<std::uint64_t> paths;
+        for (auto const& solution : targets[target].at("solutions").as_array())
+            for (auto const& path : solution.at("paths").as_array())
+                paths.push_back(boost::json::value_to<std::uint64_t>(path));
+        BOOST_CHECK((paths == std::vector<std::uint64_t>{2 * target, 2 * target + 1}));
+    }
+}
+
+// Rewrite a run's file with one line replaced.
+void ReplaceLineOfTheRunsFile(fs::path const& dir, std::string const& run_id, std::size_t line_number, boost::json::object const& line)
+{
+    auto lines = records::RecordsDirectory(dir).RunFile(run_id);
+    lines.at(line_number) = line;
+    std::ofstream out(dir / records::RecordsDirectory::RunFileName(run_id), std::ios::trunc);
+    for (auto const& l : lines)
+        out << boost::json::serialize(l) << '\n';
+}
+
+BOOST_AUTO_TEST_CASE(the_answers_are_what_a_recall_reads)
+{
+    auto const dir = FreshDir("answers_edited");
+    ShiftedSquareRoots roots;
+    auto solve = [&](double same_point_tolerance_multiplier, algorithm::RecallPolicy recall)
+    {
+        SetGlobalSeed(22);
+        auto solver = MakeSolver(MakeParameterHomotopyAsGiven(roots.family, Gamma::Random()), 1);
+        auto thresholds = solver->Get<algorithm::PostProcessingConfig>();
+        thresholds.same_point_tolerance_multiplier = same_point_tolerance_multiplier;
+        solver->Set(thresholds);
+        solver->Set(algorithm::RecordsConfig{recall});
+        solver->RecordTo(std::make_shared<records::RecordsDirectory>(dir));
+        return solver->Solve(SampCont<complex_mp>(ShiftedSquareRoots::StartPoints()), roots.Start(), roots.ToS(9, 1));
+    };
+    auto const computed = solve(10, algorithm::RecallPolicy::Completed);
+    BOOST_REQUIRE_EQUAL(computed.Solutions().size(), 2u);
+
+    // the answers now say what a fresh grouping would not: the two solutions are one, of multiplicity two
+    auto const run_file = records::RecordsDirectory(dir).RunFile(computed.RunId());
+    std::size_t target_line = 0;
+    for (std::size_t ii = 0; ii < run_file.size(); ++ii)
+        if (run_file[ii].at("kind").as_string() == "target")
+            target_line = ii;
+    auto edited = run_file[target_line];
+    auto merged = edited.at("solutions").as_array().at(0).as_object();
+    merged["multiplicity"] = 2;
+    merged["is_singular"] = true;
+    merged["paths"] = boost::json::array{0, 1};
+    edited["solutions"] = boost::json::array{merged};
+    ReplaceLineOfTheRunsFile(dir, computed.RunId(), target_line, edited);
+
+    auto const recalled = solve(10, algorithm::RecallPolicy::Completed);
+    BOOST_CHECK_EQUAL(recalled.RunId(), computed.RunId());
+    BOOST_CHECK_EQUAL(recalled.NumPathsRecalled(), 2u);
+    BOOST_REQUIRE_EQUAL(recalled.Solutions().size(), 1u);
+    BOOST_CHECK_EQUAL(recalled.Solutions()[0].Multiplicity(), 2);
+    BOOST_CHECK(recalled.Solutions()[0].IsSingular());
+    BOOST_CHECK_EQUAL(recalled.Solutions()[0].Paths().size(), 2u);
+    BOOST_CHECK_EQUAL(recalled.Paths()[1].Metadata().solution.is_solution_representative, false);
+
+    // another threshold is another ask: its solutions are grouped afresh, and written in its own answers
+    auto const other_threshold = solve(20, algorithm::RecallPolicy::Completed);
+    BOOST_CHECK_NE(other_threshold.RunId(), computed.RunId());
+    BOOST_CHECK_EQUAL(other_threshold.Solutions().size(), 2u);
+    BOOST_CHECK_EQUAL(LinesOfKind(records::RecordsDirectory(dir).RunFile(other_threshold.RunId()), "answers").size(), 1u);
+
+    // tracking every path of the run again groups afresh, and appends answers, which count
+    auto const tracked_again = solve(10, algorithm::RecallPolicy::Nothing);
+    BOOST_CHECK_EQUAL(tracked_again.RunId(), computed.RunId());
+    BOOST_CHECK_EQUAL(tracked_again.NumPathsRecalled(), 0u);
+    BOOST_CHECK_EQUAL(tracked_again.Solutions().size(), 2u);
+    auto const after = records::RecordsDirectory(dir).RunFile(computed.RunId());
+    BOOST_CHECK_EQUAL(LinesOfKind(after, "answers").size(), 2u);
+    auto const last = records::LastAnswers(after);
+    BOOST_REQUIRE(last);
+    BOOST_CHECK_EQUAL(last->targets.at(0).at("solutions").as_array().size(), 2u);
+    auto const recalled_again = solve(10, algorithm::RecallPolicy::Completed);
+    BOOST_CHECK_EQUAL(recalled_again.Solutions().size(), 2u);
+    test::CheckRecalledEqualsComputed(tracked_again, recalled_again);
+}
+
+BOOST_AUTO_TEST_CASE(a_solve_of_many_targets_from_one_start_point_files_one_point)
+{
+    auto const dir = FreshDir("one_start_point");
+    ShiftedSquareRoots roots;
+    SampCont<complex_mp> points;
+    ParameterValuesPerPath starts, targets;
+    for (int target = 0; target < 5; ++target)
+    {
+        points.push_back(ShiftedSquareRoots::StartPoints().front());
+        starts.push_back(roots.Start());
+        targets.push_back(roots.ToS(9 + target, 1));
+    }
+    SetGlobalSeed(23);
+    auto solver = MakeSolver(MakeParameterHomotopyAsGiven(roots.family, Gamma::Random()), 1);
+    solver->RecordTo(std::make_shared<records::RecordsDirectory>(dir));
+    auto const result_zd = solver->Solve(points, starts, targets);
+    BOOST_CHECK_EQUAL(NumFilesUnder(dir / "definitions" / "start_points"), 1u);
+    auto const run_file = records::RecordsDirectory(dir).RunFile(result_zd.RunId());
+    auto const table = records::ReadPathTable(run_file);
+    BOOST_CHECK((table.start_point_of_path == std::vector<std::size_t>(5, 0)));
+    auto const start_points = records::LoadStartPointsOfARun(records::RecordsDirectory(dir), table, roots.family);
+    BOOST_CHECK_EQUAL(start_points->NumStartPoints(), 1u);
+    CheckTheSameBits(result_zd, TrackedAgainFromTheRecords<SolverT::ResultT>(dir, result_zd.RunId(), 1));
+}
+
+BOOST_AUTO_TEST_CASE(a_solve_from_a_recorded_runs_solutions_names_them_in_its_answers_and_files_no_points)
+{
+    auto const dir = FreshDir("start_points_in_answers");
+    ShiftedSquareRoots roots;
+    SetGlobalSeed(24);
+    auto solver = MakeSolver(MakeParameterHomotopyAsGiven(roots.family, Gamma::Random()), 1);
+    solver->RecordTo(std::make_shared<records::RecordsDirectory>(dir));
+    auto const first = solver->Solve(SampCont<complex_mp>(ShiftedSquareRoots::StartPoints()), roots.Start(), roots.ToS(9, 1));
+    BOOST_CHECK_EQUAL(NumFilesUnder(dir / "definitions" / "start_points"), 1u);
+
+    auto const second = solver->Solve(algorithm::MakeStartSet(first), roots.ToS(16, 2));
+    BOOST_CHECK_EQUAL(NumFilesUnder(dir / "definitions" / "start_points"), 1u);   // the first run's alone
+    auto const run_file = records::RecordsDirectory(dir).RunFile(second.RunId());
+    auto const table_line = LinesOfKind(run_file, "path_table").at(0);
+    BOOST_CHECK(!table_line.contains("start_points"));
+    BOOST_CHECK_EQUAL(std::string(table_line.at("start_points_came_from").as_object().at("kind").as_string()), "solutions_of_a_run");
+    BOOST_CHECK_EQUAL(std::string(table_line.at("start_points_came_from").as_object().at("run").as_string()), first.RunId());
+
+    // tracked again from the records, the points read from the first run's answers
+    auto const again = TrackedAgainFromTheRecords<SolverT::ResultT>(dir, second.RunId(), 1);
+    CheckTheSameBits(second, again);
+    BOOST_CHECK_EQUAL(again.RunId(), second.RunId());
+
+    // without the first run's file, it cannot be, and says which run is missing
+    fs::remove(dir / records::RecordsDirectory::RunFileName(first.RunId()));
+    try
+    {
+        TrackedAgainFromTheRecords<SolverT::ResultT>(dir, second.RunId(), 1);
+        BOOST_ERROR("a run whose start points are in a missing run's answers was tracked again");
+    }
+    catch (InvalidArgument const& e)
+    {
+        BOOST_CHECK(std::string(e.what()).find(first.RunId()) != std::string::npos);
+    }
 }
 
 BOOST_AUTO_TEST_CASE(a_path_table_longer_than_a_piece_is_written_in_pieces)

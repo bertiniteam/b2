@@ -126,7 +126,7 @@ from ._coefficients import to_symbolic
 
 # the casual records surface: solve / save / load over the structured records directory
 from .records import (solve, save, load, annotate, recorded_endpoints, provenance,
-                      recording, records_dir, runs, tracks, crossing_checks,
+                      recording, records_dir, recorded_solves, tracks, crossing_checks,
                       provenance_graph, plot_chain, Point, Solution, ZeroDimResult, StartReference)
 from . import records
 
@@ -211,7 +211,7 @@ from . import operators
 
 # https://stackoverflow.com/questions/44834/what-does-all-mean-in-python
 # "a list of strings defining what symbols in a module will be exported when from <module> import * is used on the module"
-__all__ = ['solve','save','load','annotate','recorded_endpoints','provenance','recording','records_dir','runs','tracks','crossing_checks','provenance_graph','plot_chain','Point','Solution','ZeroDimResult','StartReference','MovingParameters','records',
+__all__ = ['solve','save','load','annotate','recorded_endpoints','provenance','recording','records_dir','recorded_solves','tracks','crossing_checks','provenance_graph','plot_chain','Point','Solution','ZeroDimResult','StartReference','MovingParameters','records',
            'Variable','variables','gather_variables','VariableGroup','Named','system','System','Patch',
            'jacobian','randomize','linalg','random_matrix','random_vector','random_real','random_complex','to_symbolic',
            'complex_mp','real_mp','int_mp','rational_mp',

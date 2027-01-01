@@ -27,6 +27,8 @@
 
 #include "bertini2/records/what_each_path_runs_with.hpp"
 #include "bertini2/records/load_system.hpp"
+#include "bertini2/records/answers.hpp"
+#include "bertini2/records/solver_recording.hpp"
 #include "bertini2/common/error.hpp"
 
 #include <algorithm>
@@ -136,9 +138,10 @@ std::vector<boost::json::object> PathTableLines(PathTable const& table)
         columns.emplace_back("random_stream_key", [&table](std::size_t path){ return table.random_stream_keys[path]; });
 
     boost::json::object first{{"kind", PathTableLineKind},
-                              {"num_paths", static_cast<std::uint64_t>(table.num_paths)},
-                              {"start_points", table.start_points},
-                              {"start_points_came_from", table.start_points_came_from}};
+                              {"num_paths", static_cast<std::uint64_t>(table.num_paths)}};
+    if (!table.start_points.empty())
+        first["start_points"] = table.start_points;
+    first["start_points_came_from"] = table.start_points_came_from;
     boost::json::array names;
     for (auto const& column : columns)
         names.emplace_back(column.first);
@@ -203,7 +206,8 @@ PathTable ReadPathTable(std::vector<boost::json::object> const& run_file)
 
     PathTable table;
     table.num_paths = IndexMember(first, "num_paths");
-    table.start_points = std::string(Member(first, "start_points").as_string());
+    if (auto const* start_points = first.if_contains("start_points"))
+        table.start_points = std::string(start_points->as_string());
     table.start_points_came_from = Member(first, "start_points_came_from").as_object();
 
     std::vector<std::string> columns;
@@ -273,6 +277,81 @@ PathTable ReadPathTable(std::vector<boost::json::object> const& run_file)
     if (has_keys)
         table.random_stream_keys = values["random_stream_key"];
     return table;
+}
+
+
+std::optional<std::string> RunWhoseSolutionsAreTheStartPoints(PathTable const& table)
+{
+    auto const* kind = table.start_points_came_from.if_contains("kind");
+    if (!kind || !kind->is_string() || kind->get_string() != "solutions_of_a_run")
+        return std::nullopt;
+    return std::string(table.start_points_came_from.at("run").as_string());
+}
+
+
+std::shared_ptr<start_system::UserStartSystem> SolutionsOfARunAsGiven(RecordsDirectory const& directory,
+                                                                      std::string const& run_id,
+                                                                      std::optional<unsigned> digits, System const& target)
+{
+    auto const run_file = directory.RunFile(run_id);
+    if (run_file.empty())
+        throw InvalidArgument("the paths of this run start at the solutions of run " + run_id + ", and that run's "
+                              "file is not in the records directory " + directory.Root().string()
+                              + ": put it back to track the run again");
+    auto const answers = LastAnswers(run_file);
+    if (!answers)
+        throw InvalidArgument("the paths of this run start at the solutions of run " + run_id + ", and that run's "
+                              "file holds no answers");
+    std::map<std::size_t, boost::json::array const*> point_of_solution;
+    for (auto const& target_line : answers->targets)
+        for (auto const& solution : target_line.at("solutions").as_array())
+            point_of_solution[boost::json::value_to<std::size_t>(solution.at("index"))] = &solution.at("point").as_array();
+    for (auto const& [index, point] : point_of_solution)
+        if (index >= point_of_solution.size())
+            throw ParseError("the answers of run " + run_id + " do not number their solutions 0, 1, 2, and so on");
+
+    bool const is_recorded_in_double = run_file.front().at("ask").as_object().at("tracker").as_string() == "double";
+    if (!digits)
+    {
+        auto const as_recorded = [&](auto zero)
+        {
+            using C = decltype(zero);
+            SampCont<C> points;
+            for (auto const& [index, point] : point_of_solution)
+                points.push_back(DecodePoint<C>(*point));
+            return std::make_shared<start_system::UserStartSystem>(target, points);
+        };
+        return is_recorded_in_double ? as_recorded(complex_dbl{}) : as_recorded(complex_mp{});
+    }
+    if (!is_recorded_in_double)
+        throw ParseError("the solutions of run " + run_id + " are multiprecision numbers, and a later run says they were "
+                         "given to it as doubles made multiprecision");
+    // doubles made multiprecision numbers at the digits they were given at, as a number made from a
+    // double at the default precision is
+    ScopedDefaultPrecision const at_the_digits_given(*digits);
+    SampCont<complex_mp> points;
+    for (auto const& [index, point] : point_of_solution)
+    {
+        auto const in_double = DecodePoint<complex_dbl>(*point);
+        Vec<complex_mp> given(in_double.size());
+        for (Eigen::Index ii = 0; ii < in_double.size(); ++ii)
+            given(ii) = complex_mp(in_double(ii).real(), in_double(ii).imag());
+        points.push_back(given);
+    }
+    return std::make_shared<start_system::UserStartSystem>(target, points);
+}
+
+
+std::shared_ptr<start_system::UserStartSystem> LoadStartPointsOfARun(RecordsDirectory const& directory,
+                                                                     PathTable const& table, System const& target)
+{
+    auto const earlier_run = RunWhoseSolutionsAreTheStartPoints(table);
+    if (!earlier_run)
+        return LoadStartPoints(directory, table.start_points, target);
+    std::optional<unsigned> digits;
+    if (auto const* said = table.start_points_came_from.if_contains("digits"))
+        digits = boost::json::value_to<unsigned>(*said);
+    return SolutionsOfARunAsGiven(directory, *earlier_run, digits, target);
 }
 
 

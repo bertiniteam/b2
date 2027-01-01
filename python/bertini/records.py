@@ -116,8 +116,8 @@ def refresh_index(directory=None):
     """Write ``INDEX.txt`` in a records directory: one readable line per run recorded there.
 
     The index is written only when you ask.  It reads every run in the directory, which a
-    solve must not do, or each solve is slower than the one before.  :func:`runs` gives the
-    same information as a table.
+    solve must not do, or each solve is slower than the one before.  :func:`recorded_solves` gives
+    the same information as a table.
 
     Parameters
     ----------
@@ -290,11 +290,16 @@ class Solution(Point):
     _representative_path = None
     _recorded_parameters = None      # the values of its member, for an endpoint read from the records
     _recorded_target = None          # (run, place of the member's values in the run's file), beside them
-    _remembered_of_the_solve = ('_result', '_index', '_representative_path', '_recorded_parameters', '_recorded_target')
+    _recorded_run = None             # for a solution read from a run's answers, the run
+    _recorded_key = None             # and its representative path's random stream key
+    _remembered_of_the_solve = ('_result', '_index', '_representative_path', '_recorded_parameters', '_recorded_target',
+                                '_recorded_run', '_recorded_key')
 
     @property
     def index(self):
-        """The solution's place in ``result.solutions``; ``None`` if it is not an entry of a result."""
+        """The solution's place in ``result.solutions``, or for a solution read from a run's answers
+        (:func:`bertini.recorded_endpoints`) its place among that run's solutions; ``None`` for any
+        other point."""
         return self._index
 
     @property
@@ -1179,9 +1184,10 @@ def _solve_under_the_seed(system, directory, mptype, digits, endgame, show_progr
     # orchestration above and the auto-declare below.  Same result type either way.
     result = zd.solve(show_progress=show_progress)
     if result.directory is not None:
-        # top-level solves auto-declare their deliverable: "what were my solutions?"
+        # top-level solves declare their deliverable, "what were my solutions?", by naming the run:
+        # its answers hold the solutions
         save("solutions [run %s]" % result.run_id, result,
-             description="finite solutions, auto-declared by bertini.solve",
+             description="the solutions of the run, as its answers say them; declared by bertini.solve",
              directory=where)
     return result
 
@@ -1189,10 +1195,11 @@ def _solve_under_the_seed(system, directory, mptype, digits, endgame, show_progr
 def save(*args, description='', directory=None):
     """Save almost anything under a name: ``save(thing)`` or ``save(name, thing)``.
 
-    A :class:`ZeroDimResult` (or anything with ``.run_id`` and ``.solutions``) is declared
-    as results with full provenance; any JSON-able value (dict, list, number, string) is
-    recorded inline.  The declaration lands in ``history/`` (the points themselves
-    live in ``runs/``, referred to by {run, index}).  A nameless ``save(thing)``
+    A recorded :class:`ZeroDimResult` is declared by its run, ``{"solutions_of_run": run}``: the
+    solutions are those the run's answers say, and no coordinate is copied.  Some solutions of a
+    recorded result (``result.solutions.real``, or a list of its solutions) are declared by their
+    run and index, ``{"run": run, "solution": index}``.  Any JSON-able value (dict, list, number,
+    string) is recorded inline.  The declaration lands in ``history/``.  A nameless ``save(thing)``
     is auto-named by timestamp; re-saving a name replaces it (newest wins).
 
     Saving is itself a request to write, so it works with recording off.  A solve that was
@@ -1208,13 +1215,24 @@ def save(*args, description='', directory=None):
 
     record = {'kind': 'result', 'name': str(name), 'description': description,
               'when': _time.strftime('%Y-%m-%d %H:%M')}
-    if hasattr(thing, 'solutions') and getattr(thing, 'directory', None) is None:
-        record['points'] = [{'status': 'success',
-                             'endpoint_user': [_exact_text(v) for v in _np.asarray(s).ravel()]}
-                            for s in thing.solutions]
-    elif hasattr(thing, 'solutions'):
-        record['points'] = [{'run': thing.run_id, 'index': (s.provenance or {}).get('index', i)}
-                            for i, s in enumerate(thing.solutions)]
+    def coordinates_of(solutions):
+        return [{'status': 'success', 'endpoint_user': [_exact_text(v) for v in _np.asarray(s).ravel()]}
+                for s in solutions]
+
+    def is_of_a_recorded_result(s):
+        return isinstance(s, Solution) and s.index is not None and s._result is not None and s._result.was_recorded()
+
+    some = list(thing) if isinstance(thing, (Solutions, list, tuple)) else None
+    if hasattr(thing, 'solutions') and hasattr(thing, 'run_id'):
+        if getattr(thing, 'directory', None) is None:
+            record['points'] = coordinates_of(thing.solutions)
+        else:
+            record['solutions_of_run'] = thing.run_id
+    elif some and all(isinstance(s, Solution) for s in some):
+        if all(is_of_a_recorded_result(s) for s in some):
+            record['points'] = [{'run': s._result.run_id(), 'solution': int(s.index)} for s in some]
+        else:
+            record['points'] = coordinates_of(some)
     else:
         record['points'] = []
         record['value'] = thing   # any JSON-able thing
@@ -1289,16 +1307,80 @@ def _scan_history(directory=None):
     return records
 
 
-def _start_point_of_path(path_table, index):
-    """Where a path's start point came from, as the run's path table says it: the start system's
-    point of the same index (a ``start_label``), a point the user gave (a ``given_ref``), or an
-    earlier run's endpoint (a ``point_ref``)."""
-    starts = path_table.get('start_points_came_from', {'kind': 'start_label'})
-    if starts.get('kind') == 'point_refs' and index < len(starts.get('refs', ())):
-        return starts['refs'][index]
-    if starts.get('kind') == 'given_ref':
-        return {'kind': 'given_ref', 'given': starts['given'], 'index': index}
-    return {'kind': 'start_label', 'index': index}
+def _answers_in(lines):
+    """The answers that count among the lines of a run's file: the last ``answers`` line and the
+    ``num_targets`` target lines after it, as the pair (header, targets); None when there are none,
+    or when the last ones are not whole (a kill while they were written)."""
+    last = max((k for k, line in enumerate(lines) if line.get('kind') == 'answers'), default=None)
+    if last is None:
+        return None
+    header = lines[last]
+    num_targets = int(header.get('num_targets', -1))
+    targets = [line for line in lines[last + 1:] if line.get('kind') == 'target'][:max(num_targets, 0)]
+    return (header, targets) if len(targets) == num_targets else None
+
+
+def _answers(root, run):
+    """The answers that count in a run's file (:func:`_answers_in`); None when the file is not there."""
+    path = _run_file(root, str(run))
+    return _answers_in(_jsonl(path)) if path.exists() else None
+
+
+def _solutions_in(answers):
+    """Every solution the answers hold, in order of index."""
+    return sorted((s for target in answers[1] for s in target.get('solutions', ())), key=lambda s: int(s['index']))
+
+
+def _path_table_column(lines, name):
+    """Each path's entry in one column of a run's path table, read from the lines of its file: a list
+    with an entry for each path; None when the table has no such column."""
+    first = next((line for line in lines if line.get('kind') == 'path_table'), None)
+    if first is None or name not in first.get('columns', ()):
+        return None
+    num_paths = int(first['num_paths'])
+    if 'every_path' in first:
+        said = first['every_path'][name]
+        return list(range(num_paths)) if said == 'index' else [int(said)] * num_paths
+    place = first['columns'].index(name)
+    column = [None] * num_paths
+    for piece in (line for line in lines if line.get('kind') == 'path_table_piece'):
+        for row_number, row in enumerate(piece['rows']):
+            column[int(piece['first_path']) + row_number] = int(row[place])
+    return column
+
+
+def _where_each_path_starts(root, lines):
+    """Where each path of a run starts, as a function of the path's index, from the lines of the run's
+    file: the start system's point of the same index (a ``start_label``), a point the user gave (a
+    ``given_ref`` with the point's place among the points filed), or an earlier run's endpoint (a
+    ``point_ref``, with the path's ``index`` there, and for a solution of that run its ``solution``,
+    read from that run's answers)."""
+    table = next((line for line in lines if line.get('kind') == 'path_table'), {})
+    starts = table.get('start_points_came_from', {'kind': 'start_label'})
+    kind = starts.get('kind')
+    column = _path_table_column(lines, 'start_point')
+
+    def point_of(index):
+        return column[index] if column is not None and index < len(column) else index
+
+    if kind == 'point_refs':
+        refs = starts.get('refs', ())
+        return lambda index: refs[index] if index < len(refs) else {'kind': 'start_label', 'index': index}
+    if kind == 'given_ref':
+        return lambda index: {'kind': 'given_ref', 'given': starts['given'], 'index': point_of(index)}
+    if kind == 'solutions_of_a_run':
+        earlier = str(starts['run'])
+        answers = _answers(root, earlier)
+        representative = ({int(s['index']): int(s['representative']) for s in _solutions_in(answers)}
+                          if answers is not None else {})
+
+        def start(index):
+            ref = {'kind': 'point_ref', 'run': earlier, 'solution': point_of(index)}
+            if ref['solution'] in representative:
+                ref['index'] = representative[ref['solution']]
+            return ref
+        return start
+    return lambda index: {'kind': 'start_label', 'index': index}
 
 
 def _scan_results(directory=None, run=None):
@@ -1306,10 +1388,10 @@ def _scan_results(directory=None, run=None):
 
     ``run=`` reads just that run's two files (``runs/<2 hex>/<run>.jsonl`` and
     ``<run>.paths.jsonl``).  The lines of a run's file come as they are (kinds ``header`` and
-    ``midpath``), and each row of its paths file as a dict of its fields, by the names the paths
-    file's first line gives them, with ``kind`` (``path``, or ``refine`` for a refinement), ``run``
-    and ``start`` (where the path's start point came from, from the run's header) beside them.
-    Callers filter by kind.
+    ``midpath``, ``answers``, ``target`` and the others), and each row of its paths file as a dict of its
+    fields, by the names the paths file's first line gives them, with ``kind`` (``path``, or ``refine``
+    for a refinement), ``run`` and ``start`` (where the path's start point came from, from the run's
+    path table) beside them.  Callers filter by kind.
     """
     root = _Path(directory if directory is not None else records_dir())
     _check_record_format(root)
@@ -1324,16 +1406,16 @@ def _scan_results(directory=None, run=None):
         run_id = path.name[:-len('.jsonl')]
         lines = _jsonl(path)
         records.extend(lines)
-        path_table = next((line for line in lines if line.get('kind') == 'path_table'), {})
         paths_file = _paths_file(root, run_id)
         rows = _jsonl(paths_file) if paths_file.exists() else []
         if not rows:
             continue
+        where_it_starts = _where_each_path_starts(root, lines)
         fields, kind = rows[0].get('fields', []), rows[0].get('rows', 'path')
         for values in rows[1:]:
             row = {'kind': kind, 'run': run_id}
             row.update(zip(fields, values))
-            row['start'] = _start_point_of_path(path_table, int(row['path_index']))
+            row['start'] = where_it_starts(int(row['path_index']))
             records.append(row)
     return records
 
@@ -1383,14 +1465,21 @@ def recorded_endpoints(run, directory=None, status='success'):
 
     Works on ANY run in the directory -- including runs written by the command-line
     ``bertini2`` or on another machine: this reads the plain records, no solver object
-    needed.  The points are in USER coordinates, taken there from the recorded endpoint with the
-    run's system as a solve takes them, and carry ``{'run', 'index'}`` provenance, so they chain
-    directly: a recording solver given them, ``solver.solve(recorded_endpoints(run_id), ...)``,
-    refers each new path back to the run.  They are endpoints, one for each recorded path: nothing
-    here groups them into solutions.
+    needed.  The points are in USER coordinates and carry ``{'run', 'index'}`` provenance, the run
+    and the path that ended there, so they chain directly: a recording solver given them,
+    ``solver.solve(recorded_endpoints(run_id), ...)``, refers each new path back to the run.
 
-    ``status`` filters by recorded verdict (``'success'`` default; pass ``None`` for
-    every tracked path -- audits want all three populations).
+    With the default ``status='success'``, the points are the run's solutions, as its answers say
+    them, in order of index: each a :class:`Solution` with what a solution of the result has, its
+    run and its ``index`` among the run's solutions, the random stream key of its representative
+    path, and the values of its member.  A solve started from them is the same ask as a solve
+    started from the result's own solutions, and recalls it.  A run with no answers (it did not
+    finish) gives instead the endpoint of each path that ended in success, with no index.
+
+    Any other ``status`` filters the recorded paths by their verdict (``'diverged'``,
+    ``'failed'``; ``None`` for every tracked path -- audits want all three populations), and gives
+    the endpoint of each, taken to the user's coordinates with the run's system as a solve takes
+    it: endpoints, one for each path, not grouped into solutions.
 
     For a solve of a family's parameter homotopy each point is a solution of the member its path
     ended on, and carries that member's values as a solution of a result does
@@ -1398,6 +1487,7 @@ def recorded_endpoints(run, directory=None, status='success'):
     ``solver.solve(recorded_endpoints(run), target_parameters=...)``.
     """
     from bertini.multiprec import complex_mp
+    root = _Path(directory if directory is not None else records_dir())
     records = _scan_results(directory, run=run)
     headers = _run_headers(records)
     in_user_coordinates = _UserCoordinates(directory, headers)
@@ -1405,6 +1495,25 @@ def recorded_endpoints(run, directory=None, status='success'):
     if 'parameter_homotopy' in headers.get(str(run), {}).get('ask', {}):
         from bertini._pybertini.records import _recorded_parameter_homotopy_run
         _, _, values_of_each_path, places_of_each_target = _recorded_parameter_homotopy_run(_directory(directory), str(run))
+    answers = _answers(root, run) if status == 'success' else None
+    if answers is not None:
+        from bertini._pybertini.records import _recorded_point
+        lines = _jsonl(_run_file(root, str(run)))
+        keys = _path_table_column(lines, 'random_stream_key')
+        is_double = headers[str(run)]['ask']['tracker'] == 'double'
+        points = []
+        for said in _solutions_in(answers):
+            representative = int(said['representative'])
+            point = Solution(_recorded_point(_json.dumps(said['point']), is_double),
+                             provenance={'run': str(run), 'index': representative})
+            point._index = int(said['index'])
+            point._recorded_run = str(run)
+            point._recorded_key = keys[representative] if keys is not None else representative
+            if values_of_each_path is not None:
+                point._recorded_parameters = values_of_each_path[representative]
+                point._recorded_target = (str(run), places_of_each_target[representative])
+            points.append(point)
+        return points
     tracks = {}
     for rec in records:
         if rec.get('kind') in _POINT_KINDS:
@@ -1451,10 +1560,10 @@ def provenance(point, directory=None):
             hops.append({'kind': 'unrecorded'})
             return hops
         start = rec.get('start', {})
-        if start.get('kind') == 'point_ref':
+        if start.get('kind') == 'point_ref' and 'index' in start:
             current = {'run': str(start['run']), 'index': int(start['index'])}
             continue
-        hops.append(start)          # start_label or given_ref: the beginning
+        hops.append(start)          # start_label or given_ref: the beginning; or a run no longer here
         return hops
 
 
@@ -1465,19 +1574,60 @@ def provenance(point, directory=None):
 # OUT of the tables unless asked (they are the bulk of the bytes); and the chain plot
 # aggregates to run level rather than drawing a node per path once a run is large.
 
-def runs(directory=None):
-    """One row per recorded run, as a :class:`pandas.DataFrame`.
+def _is_complete(root, run):
+    """What the answers of a run say of whether it is complete; False for a run with no answers.
 
-    Columns: ``run``, ``when``, ``op``, ``num_paths``, ``seed``, ``tracker``,
-    ``endgame``, ``target_digest`` (the system asked about; ``None`` for a solve of a family's
-    parameter homotopy), ``family_digest`` (for a solve of a family's parameter homotopy, the
-    family's digest with no values; ``None`` otherwise), ``recalls`` (how many later sessions answered
-    this ask from the store -- 0 means computed once, never re-asked),
-    ``producer_version``, ``producer_commit``.
+    Reads the run's file without parsing its other lines: only the ``answers`` lines, and a count of
+    the target lines after the last of them, so that answers a kill left unfinished count as none."""
+    path = _run_file(root, str(run))
+    if not path.exists():
+        return False
+    header, num_targets = None, 0
+    with open(path) as lines:
+        for line in lines:
+            if line.startswith('{"kind":"answers"'):
+                try:
+                    header, num_targets = _json.loads(line), 0
+                except ValueError:
+                    header = None              # a torn final line
+            elif line.startswith('{"kind":"target"') and line.endswith('\n'):
+                num_targets += 1
+    return bool(header is not None and num_targets >= int(header.get('num_targets', -1)) and header.get('is_complete'))
+
+
+def recorded_solves(directory=None, family=None):
+    """One row for each recorded solve, as a :class:`pandas.DataFrame`.
+
+    A run is the computation of one ask, and a solve is a run whose operation is a
+    zero-dimensional solve.  Each recorded solve is one row, however many sessions recalled it.
+
+    Columns: ``run``, ``when``, ``num_paths``, ``seed``, ``tracker``, ``endgame``,
+    ``target_digest`` (the system asked about; ``None`` for a solve of a family's parameter
+    homotopy), ``family_digest`` (for a solve of a family's parameter homotopy, the family's digest
+    with no values; ``None`` otherwise), ``is_complete`` (what the run's answers say: no path failed
+    and no crossing was left unresolved; false for a run with no answers, which did not finish),
+    ``recalls`` (how many later sessions answered this ask from the store -- 0 means computed once,
+    never asked again), ``producer_version``, ``producer_commit``.
     Reads the plain records -- any directory, any producer (CLI or Python).
+
+    Parameters
+    ----------
+    directory : path-like, optional
+        The records directory; defaults to the ambient one (:func:`records_dir`).
+    family : System, optional
+        Only the solves of this family's parameter homotopy: those whose ``family_digest`` is the
+        family's digest with no values (``family.parameterized_system_digest()``), whichever
+        members they went to.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row for each recorded solve, in the order they were first asked.
     """
     import pandas as pd
+    root = _Path(directory if directory is not None else records_dir())
     history = _scan_history(directory)
+    wanted_family = family.parameterized_system_digest() if family is not None else None
     recall_counts = {}
     for rec in history:
         if rec.get('kind') == 'recall':
@@ -1485,25 +1635,28 @@ def runs(directory=None):
             recall_counts[run_id] = recall_counts.get(run_id, 0) + 1
     rows = []
     for rec in history:
-        if rec.get('kind') != 'run':
+        if rec.get('kind') != 'run' or rec.get('op') != 'zerodim':
+            continue
+        if wanted_family is not None and rec.get('family_digest') != wanted_family:
             continue
         ask = rec.get('ask', {})
         producer = rec.get('producer', {})
         rows.append({
             'run': rec.get('run'),
             'when': rec.get('when'),
-            'op': rec.get('op'),
             'num_paths': rec.get('num_paths'),
             'seed': ask.get('seed'),
             'tracker': ask.get('tracker'),
             'endgame': ask.get('endgame'),
             'target_digest': rec.get('target_digest'),
             'family_digest': rec.get('family_digest'),
+            'is_complete': _is_complete(root, rec.get('run')),
             'recalls': recall_counts.get(rec.get('run'), 0),
             'producer_version': producer.get('version'),
             'producer_commit': producer.get('commit'),
         })
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows, columns=['run', 'when', 'num_paths', 'seed', 'tracker', 'endgame', 'target_digest',
+                                       'family_digest', 'is_complete', 'recalls', 'producer_version', 'producer_commit'])
 
 
 def tracks(run=None, directory=None, coordinates=False):
@@ -1625,8 +1778,10 @@ def provenance_graph(directory=None, runs=None):
         graph.add_node(endpoint, run=run_id, index=index, status=rec.get('status'))
         start = rec.get('start', {})
         kind = start.get('kind')
-        if kind == 'point_ref':
+        if kind == 'point_ref' and 'index' in start:
             origin = (str(start['run']), int(start['index']))
+        elif kind == 'point_ref':
+            origin = (str(start['run']), 'solution', int(start.get('solution', -1)))
         elif kind == 'given_ref':
             origin = ('given', str(start.get('given', '')), int(start.get('index', -1)))
         else:
@@ -1906,7 +2061,7 @@ def _solver_for_run(run, directory):
     if header.get('op') == 'refine':
         raise ValueError('run %s is a refinement, not a solve: load_system(ask["system"]) and '
                          'newton_refine repeat it' % run)
-    if not header.get('start_points'):
+    if not header.get('start_points') and not header.get('start_points_are_solutions_of'):
         raise ValueError('run %s was recorded before start points were kept, so it cannot be '
                          'tracked again from its records' % run)
 
@@ -1970,6 +2125,9 @@ def retrack(run, paths=None, directory=None, observers=(), show_progress=False):
         When the directory holds no such run.
     ValueError
         When the run was recorded before start points were kept.
+    InvalidArgument
+        When the run's paths start at the solutions of an earlier run, whose file, with its
+        answers, is not in the directory: the message names that run.
     RuntimeError
         When this version of bertini cannot reproduce the run's settings or systems.
     """
@@ -2013,9 +2171,13 @@ def load(name=None, directory=None):
     or its inline value); ``load()`` returns the whole dict of everything saved, by
     name.  Reads the plain records -- declarations and annotations from ``history/``,
     the referenced points from ``runs/`` -- so this works in any later session, on
-    any producer's directory, and the same files are readable without bertini at all.  A
-    point's coordinates are in the user's variables, taken there from the recorded endpoint
-    with the run's system as a solve takes them.
+    any producer's directory, and the same files are readable without bertini at all.
+
+    A declaration that names a run's solutions (a saved result, or some of its solutions by
+    index) gives each solution as the run's answers say it: its point in the user's variables, its
+    ``solution`` index, and ``provenance`` naming its representative path.  A declaration that names
+    a path, ``{"run", "index"}``, gives that path's endpoint, taken to the user's variables from the
+    recorded endpoint with the run's system as a solve takes it.
     """
     runs_by_id = {}
     declared = {}
@@ -2046,12 +2208,45 @@ def load(name=None, directory=None):
                     paths[(run_id, int(rec['path_index']))] = rec
         return paths.get((run_id, index))
 
+    root = _Path(directory if directory is not None else records_dir())
+    solutions_of = {}   # run -> {index: solution as its answers say it}, read per run on demand
+
+    def _solutions(run_id):
+        if run_id not in solutions_of:
+            answers = _answers(root, run_id)
+            solutions_of[run_id] = ({int(s['index']): s for s in _solutions_in(answers)}
+                                    if answers is not None else None)
+        return solutions_of[run_id]
+
+    def _solution(run_id, index):
+        """One solution of a run, as a loaded point."""
+        said = (_solutions(run_id) or {}).get(index)
+        point = {'provenance': None if said is None else {'run': run_id, 'index': int(said['representative'])},
+                 'solution': index}
+        if said is None:
+            point['status'] = 'missing'
+            return point
+        point['status'] = 'success'
+        var_names = (runs_by_id.get(run_id) or {}).get('variables_user', [])
+        if len(var_names) != len(said['point']):
+            var_names = []
+        point['coordinates'] = {(var_names[k] if k < len(var_names) else 'coordinate_%d' % k): c
+                                for k, c in enumerate(said['point'])}
+        point['annotations'] = annotations.get((run_id, int(said['representative'])), {})
+        return point
+
     def _entry(rec):
         entry = {'declared': rec.get('when'), 'description': rec.get('description', '')}
         if 'value' in rec:
             entry['value'] = rec['value']
         points = []
+        if 'solutions_of_run' in rec:
+            run_id = str(rec['solutions_of_run'])
+            points.extend(_solution(run_id, index) for index in sorted(_solutions(run_id) or {}))
         for ref in rec.get('points', []):
+            if 'solution' in ref:
+                points.append(_solution(str(ref.get('run')), int(ref['solution'])))
+                continue
             run_id, index = str(ref.get('run')), int(ref.get('index', -1))
             # a point saved from an unrecorded solve carries its own coordinates
             own = 'endpoint_user' in ref

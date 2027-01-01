@@ -172,9 +172,9 @@ BOOST_AUTO_TEST_CASE(recording_solve_then_full_recall)
     BOOST_CHECK(!fs::exists(dir / "results"));
 
     // the run's file: line 1 is its header (a wandering file says what it is), then the path
-    // table, then the outcome of the midpath check
+    // table, then the outcome of the midpath check, then the answers: their header and one target
     auto const run_file = a.Records()->RunFile(fresh_result.RunId());
-    BOOST_REQUIRE_EQUAL(run_file.size(), 3u);
+    BOOST_REQUIRE_EQUAL(run_file.size(), 5u);
     auto const& header = run_file.front();
     BOOST_CHECK_EQUAL(std::string(header.at("kind").as_string()), "header");
     BOOST_CHECK_EQUAL(std::string(header.at("schema").as_string()), "b2rec/2");
@@ -189,7 +189,12 @@ BOOST_AUTO_TEST_CASE(recording_solve_then_full_recall)
     BOOST_CHECK_EQUAL(std::string(table.at("kind").as_string()), "path_table");
     BOOST_CHECK_EQUAL(std::string(table.at("start_points_came_from").as_object().at("kind").as_string()), "start_label");
     BOOST_CHECK_EQUAL(boost::json::serialize(table.at("every_path")), R"({"start_point":"index"})");
-    BOOST_CHECK_EQUAL(std::string(run_file.back().at("kind").as_string()), "midpath");
+    BOOST_CHECK_EQUAL(std::string(run_file[2].at("kind").as_string()), "midpath");
+    BOOST_CHECK_EQUAL(std::string(run_file[3].at("kind").as_string()), "answers");
+    BOOST_CHECK_EQUAL(std::string(run_file[4].at("kind").as_string()), "target");
+    BOOST_CHECK(header.at("lines").as_object().contains("answers"));
+    BOOST_CHECK_EQUAL(boost::json::value_to<std::size_t>(run_file[3].at("num_solutions")), fresh_result.Solutions().size());
+    BOOST_CHECK(!run_file[4].contains("parameter_values"));   // a system with no parameters
 
     // the paths file: one row per completed path, what the path computed stage by stage
     auto const rows = a.Records()->PathRows(fresh_result.RunId());
@@ -215,6 +220,9 @@ BOOST_AUTO_TEST_CASE(recording_solve_then_full_recall)
     b.RecordTo(std::make_shared<records::RecordsDirectory>(dir));
     auto const recalled_result = b.Solve();
     BOOST_CHECK_EQUAL(recalled_result.NumPathsRecalled(), 4u);
+    // the solutions were taken from the answers, and no answers were written again
+    BOOST_CHECK_EQUAL(b.Records()->RunFile(recalled_result.RunId()).size(), 5u);
+    test::CheckRecalledEqualsComputed(fresh_result, recalled_result);
 
     // the narrative stays complete: the re-ask left exactly one recall event
     unsigned recall_events = 0;
@@ -953,15 +961,17 @@ BOOST_AUTO_TEST_CASE(ambient_records_attach_from_the_environment)
 
     BOOST_REQUIRE(zd.Records() != nullptr);
     BOOST_CHECK(fs::exists(dir / "README.txt"));
-    BOOST_CHECK_EQUAL(zd.Records()->Scan().size(), 2u);   // history: 1 run + 1 auto-declared result
-    // the run's file holds its header and the crossing check's verdict, counted by kind rather
-    // than in total, so a new kind of line does not read as a broken solve; the paths file, a
+    BOOST_CHECK_EQUAL(zd.Records()->Scan().size(), 1u);   // history: the run, and nothing for its paths
+    // the run's file holds its header, the crossing check's verdict and the answers, counted by kind
+    // rather than in total, so a new kind of line does not read as a broken solve; the paths file, a
     // row for each of the 4 paths
     std::map<std::string, unsigned> by_kind;
     for (auto const& line : zd.Records()->RunFile(result.RunId()))
         ++by_kind[std::string(line.at("kind").as_string())];
     BOOST_CHECK_EQUAL(by_kind["header"], 1u);
     BOOST_CHECK_EQUAL(by_kind["midpath"], 1u);
+    BOOST_CHECK_EQUAL(by_kind["answers"], 1u);
+    BOOST_CHECK_EQUAL(by_kind["target"], 1u);
     BOOST_CHECK_EQUAL(zd.Records()->PathRows(result.RunId()).size(), 4u);
 }
 

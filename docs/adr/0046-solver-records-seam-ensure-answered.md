@@ -1,6 +1,6 @@
 # ADR-0046: The solver records seam — solve() is ensure-answered
 
-**Status:** Accepted; superseded in part by ADR-0091 (on-by-default attachment, and the history scan per solve)
+**Status:** Accepted; superseded in part by ADR-0091 (on-by-default attachment, and the history scan per solve); amended by ADR-0131 (the record a solve writes and recalls, `docs/records/b2rec-2.md`)
 **Date:** 2026-07-03
 
 ## Context
@@ -77,3 +77,7 @@ through it, and it runs only on the main/manager thread.  Therefore:
 - Known scope edges (deliberate): `SharpeningConfig`/`MidPathConfig` are not yet in
   the settings digest (appending them later changes future asks only); the
   solutions-facing results handle and auto-declared `result` records are rung 5.
+
+## Amendment (2027-01-01)
+
+The seam stands: a solve is ensure-answered, recall replays each path's last row through `StoreFullPathResult`, and the manager is the one writer.  What it writes is `b2rec/2` (ADR-0131, `docs/records/b2rec-2.md`): a path's row is its metadata stage by stage, in the run's paths file, and when every path has finished and the checks have run the solve appends the answers to the run's file.  A solve that recalls every path takes the grouping into solutions from current answers found with its thresholds, and compares no pair of endpoints.  The solver declares no `result` line: the answers hold the solutions.

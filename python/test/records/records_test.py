@@ -362,11 +362,11 @@ def test_recall_events_narrate_reasks(tmp_path):
     assert event['num_recalled'] == 2 and event['num_computed'] == 0
     assert 'when' in event and 'producer' in event
 
-    table = pb.runs(directory=d)
+    table = pb.recorded_solves(directory=d)
     assert int(table[table['run'] == again.run_id]['recalls'].iloc[0]) == 1
 
     pb.solve(circle_line(), seed=42, directory=d)  # third ask: the tally grows
-    table = pb.runs(directory=d)
+    table = pb.recorded_solves(directory=d)
     assert int(table[table['run'] == again.run_id]['recalls'].iloc[0]) == 2
 
 
@@ -393,7 +393,7 @@ def test_records_are_plain_json(tmp_path):
     (paths_file,) = (d / 'runs').glob('*/*.paths.jsonl')
     assert paths_file.name == run_file.name[:-len('.jsonl')] + '.paths.jsonl'
     run_kinds = [json.loads(line)['kind'] for line in run_file.read_text().splitlines() if line.strip()]
-    assert run_kinds == ['header', 'path_table', 'midpath']
+    assert run_kinds == ['header', 'path_table', 'midpath', 'answers', 'target']
     fields, *rows = [json.loads(line) for line in paths_file.read_text().splitlines() if line.strip()]
     assert fields['kind'] == 'fields' and fields['fields'][:2] == ['path_index', 'status']
     assert len(rows) == 2 and all(len(row) == len(fields['fields']) for row in rows)
@@ -593,8 +593,9 @@ def circle_line_r(r2):
     return s
 
 
-def test_chained_solve_records_point_refs(tmp_path):
-    """A HomotopySolver solving from r1: every new track's start is a point_ref into r1 --
+def test_chained_solve_names_its_start_points_in_the_earlier_runs_answers(tmp_path):
+    """A HomotopySolver solving from r1's solutions: the run's path table names r1, whose answers hold
+    the points, and each path's solution of it; every new track's start is a point_ref into r1 --
     the provenance chain is walkable back to the beginning."""
     from bertini.nag_algorithm import straight_line_homotopy
     d = str(tmp_path / 'records')
@@ -610,8 +611,10 @@ def test_chained_solve_records_point_refs(tmp_path):
     path_table = next(json.loads(line) for line in run_file.read_text().splitlines()
                       if json.loads(line)['kind'] == 'path_table')
     starts = path_table['start_points_came_from']
-    assert starts['kind'] == 'point_refs' and len(starts['refs']) == 2
-    assert all(st['kind'] == 'point_ref' and st['run'] == r1.run_id for st in starts['refs'])
+    assert starts['kind'] == 'solutions_of_a_run' and starts['run'] == r1.run_id
+    assert 'start_points' not in path_table
+    t = pb.tracks(run=r2.run_id, directory=d)
+    assert set(t['start_kind']) == {'point_ref'} and set(t['start_run']) == {r1.run_id}
 
 
 def test_chained_solve_recalls_on_rerun(tmp_path):
@@ -698,15 +701,12 @@ def test_depth_4_provenance_walk(tmp_path):
     cold = pb.recorded_endpoints(results[1].run_id, directory=d)
     assert len(cold) == 2
     assert {c.provenance['index'] for c in cold} == {0, 1}
-    # the recorded endpoints are points with provenance and no result, so the ask names them by
-    # their coordinates and not by the run and solution indices results[2] was asked with: another
-    # ask, under the same seed (the start points are not part of what is asked), so the same paths
+    # each is a solution as the run's answers say it, with its run, its index and its path's key, so a
+    # solve from them is the same ask as the solve from results[1]'s own solutions, and recalls it
+    assert [c.index for c in cold] == [s.index for s in results[1].solutions]
     resumed = solved_from(homotopies[1], cold, seed=42, directory=d)
-    assert resumed.run_id != results[2].run_id
-
-    def endpoints_of(result):
-        return sorted(tuple((complex(c).real, complex(c).imag) for c in path.endpoint) for path in result.paths)
-    assert endpoints_of(resumed) == endpoints_of(results[2])
+    assert resumed.run_id == results[2].run_id
+    assert resumed.num_paths_recalled == resumed.num_paths
 
 
 def test_recording_off_wins_over_a_named_directory(tmp_path):
@@ -737,12 +737,13 @@ def _small_chain(tmp_path):
     return d, results
 
 
-def test_runs_and_tracks_dataframes(tmp_path):
+def test_recorded_solves_and_tracks_dataframes(tmp_path):
     pytest.importorskip('pandas')
     d, results = _small_chain(tmp_path)
 
-    r = pb.runs(directory=d)
+    r = pb.recorded_solves(directory=d)
     assert len(r) == 3
+    assert r['is_complete'].all()
     assert set(r['run']) == {res.run_id for res in results}
     # bertini.solve ran under the seed it was given; each later link derived its own seed from what
     # it was asked, so the three seeds differ
@@ -1030,14 +1031,21 @@ def test_a_refinement_records_nothing_unless_asked(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize('mptype', ['double', 'adaptive'])
 def test_recorded_endpoints_are_the_results_own_read_as_the_records_write_them(tmp_path, mptype):
-    """A path's row holds its endpoint in the solver's coordinates.  recorded_endpoints takes it to
-    the user's coordinates as the solve does, and gives the points it gave when the row held the
-    endpoint in the user's coordinates: each coordinate of the result's own endpoint, written as
-    the records write a number and read back."""
+    """recorded_endpoints gives the run's solutions as its answers hold them: the result's own, to
+    the last digit, each with its index and its provenance.  Asked for every path, it gives each
+    path's endpoint, which a path's row holds in the solver's coordinates, taken to the user's
+    coordinates as the solve does: each coordinate of the result's own endpoint, written as the
+    records write a number and read back."""
     from bertini.multiprec import complex_mp
     d = str(tmp_path / 'records')
     result = pb.solve(circle_line(), seed=42, directory=d, mptype=mptype)
-    recorded = pb.recorded_endpoints(result.run_id, directory=d)
+    solutions = pb.recorded_endpoints(result.run_id, directory=d)
+    assert len(solutions) == len(result.solutions) == 2
+    for point, solution in zip(solutions, result.solutions):
+        assert point.index == solution.index and point.provenance == solution.provenance
+        assert list(point) == list(solution)
+
+    recorded = pb.recorded_endpoints(result.run_id, directory=d, status=None)
     assert len(recorded) == len(result.paths) == 2
 
     def as_the_records_write_it(z):
@@ -1058,7 +1066,7 @@ def test_a_records_directory_of_another_format_is_refused(tmp_path):
     (d / 'README.txt').write_text('This directory is a structured records directory: the durable, self-contained\n'
                                   'record of numerical algebraic geometry computations (polynomial-system solves by\n'
                                   'homotopy continuation).  Written by bertini2 (record schema b2rec/1; full spec:\n')
-    for read in (lambda: pb.tracks(directory=d), lambda: pb.runs(directory=d), lambda: pb.load(directory=d),
+    for read in (lambda: pb.tracks(directory=d), lambda: pb.recorded_solves(directory=d), lambda: pb.load(directory=d),
                  lambda: pb.crossing_checks(directory=d), lambda: pb.recorded_endpoints('abcd', directory=d)):
         with pytest.raises(pb.InvalidArgument, match='b2rec/1.*3.x and 4.x'):
             read()

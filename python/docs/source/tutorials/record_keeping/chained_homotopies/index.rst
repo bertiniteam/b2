@@ -38,11 +38,13 @@ homotopy you built, given where its paths start:
 
 The seed is set once, with ``pb.random.set_random_seed(42)``, before the solves, and each solve
 derives its own seed from it and from what the solve is asked.  ``solve`` accepts a prior :class:`~bertini.ZeroDimResult` (or its solutions) —
-those points carry provenance, so the new run's records link back to them with
-``point_ref`` references.  Raw arrays work too: they are archived as a **given**, and
+those points carry provenance, so the new run's records link back to them: the new run's
+path table names the earlier run and each path's solution of it, and files no point, since
+the earlier run's answers hold them.  Raw arrays work too: they are archived as a **given**, and
 provenance bottoms out at the data you supplied.  To chain from a run recorded in
-*another session* — or by the command-line ``bertini2`` — read its endpoints with
-:func:`bertini.recorded_endpoints`; they come back as points with provenance, ready to chain.
+*another session* — or by the command-line ``bertini2`` — read its solutions with
+:func:`bertini.recorded_endpoints`; they come back as the solutions of that run, each with its
+index, and a solve from them is the same ask as a solve from the result itself.
 
 Reading a chain back
 ======================
@@ -50,8 +52,8 @@ Reading a chain back
 The navigation tools read the plain records — any directory, any producer, no solver
 objects:
 
-* :func:`bertini.runs` — one :class:`pandas.DataFrame` row per run: when, how many
-  paths, which seed, which software wrote it.
+* :func:`bertini.recorded_solves` — one :class:`pandas.DataFrame` row per solve: when, how
+  many paths, which seed, whether its answers say it is complete, which software wrote it.
 * :func:`bertini.tracks` — one row per tracked path: its verdict (``success`` /
   ``diverged`` / ``failed``), and where it started.  Endpoint coordinates stay out of
   the table unless you pass ``coordinates=True`` — on a million-path audit you want

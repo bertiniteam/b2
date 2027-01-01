@@ -78,10 +78,17 @@ LAYOUT -- three stores, separated by concern:
   runs/         WHAT WAS COMPUTED: two append-only JSONL files per run, at
                     runs/<2 hex>/<run id>.jsonl         the run's file
                     runs/<2 hex>/<run id>.paths.jsonl   the paths file
-                The run's file begins with a header {"kind":"header", "run", "ask",
-                "producer", "variables", "variables_user", ...} -- a wandering file says
-                what it is -- and then holds the outcome of the run's checks (a
-                {"kind":"midpath"} line: the crossing check at the endgame boundary).
+                The run's file holds the ask and the answers.  It begins with a
+                header {"kind":"header", "run", "ask", "producer", "variables",
+                "variables_user", "lines", ...} -- a wandering file says what it is,
+                and its "lines" say in words what every kind of line and field in
+                it means -- then what each path runs with, then the outcome of the
+                crossing check at the endgame boundary ({"kind":"midpath"}), then
+                the answers: {"kind":"answers"} (thresholds, how many paths ended
+                each way, whether the solve is complete) and one {"kind":"target"}
+                line for each target, with its solutions in the user's coordinates.
+                A run's file with no answers is a run that did not finish; when
+                answers are appended again, the last ones count.
                 The paths file begins with {"kind":"fields", "fields": [...]}, the
                 names of the fields of a row, and then holds one row per completed path:
                 a JSON array of the values alone, in that order.  A row is what the path
@@ -131,8 +138,10 @@ RECORD FORMAT (schema b2rec/2) -- every history line is one JSON object:
   kind="recall"     a re-ask answered from the store: `run`, `when`, `num_recalled`,
                     `num_computed`.  A point is computed exactly once, ever; "recalled"
                     is a property of a session, narrated here -- never marked on points.
-  kind="result"     the declared DELIVERABLES: `name`, `points` [{run, index}, ...],
-                    optional inline `value` -- "what were my solutions?".
+  kind="result"     the declared DELIVERABLES: `name`, and `solutions_of_run` (all the
+                    solutions a run's answers hold), or `points` [{run, solution}, ...]
+                    (solutions by their index in a run's answers) or [{run, index}, ...]
+                    (paths), or an inline `value` -- "what were my solutions?".
   kind="annotation" metadata attached to a point: `point` {run, index}, `key`, `value`.
   kind="given"      externally supplied data: `source` (definition id) -- provenance
                     bottoms out honestly at the boundary of what was computed here.
@@ -141,8 +150,11 @@ precision.  A run's file says, before its first path runs, gamma, each distinct 
 of parameter values, each homotopy some path has, and its path table, which says each
 path's start point, homotopy and random stream key, and where the start points came from
 (`start_points_came_from`): a start_label (the start system's point of the same
-index), a given_ref {given} (the points the user supplied, by index), or point_refs
-{refs}, one {run, index} for each path, into an ancestor run's endpoints.  Readers
+index), a given_ref {given} (the points the user supplied), point_refs {refs}, one
+{run, index} for each path, into an ancestor run's endpoints, or solutions_of_a_run
+{run}, an earlier run's solutions, each path's by its index in that run's answers.
+The distinct start points are filed once under definitions/start_points/, unless they
+are an earlier run's solutions.  Readers
 preserve records of kinds they do not recognize.  Chains of runs are walkable: follow
 the start points back until a start_label or a given -- that is the complete
 provenance of any point recorded here.
@@ -1095,10 +1107,30 @@ void RecordsDirectory::RefreshIndex() const
                 description = functions.size() > 60 ? functions.substr(0, 57) + "..." : functions;
         }
 
+        // what the run's last answers say, read from their header line alone: the run's file is
+        // scanned for it without parsing the other lines
+        std::string answered = ", not finished";
+        if (ValidRunId(run_id))
+            if (std::ifstream in(root_ / RunFileName(run_id)); in)
+                for (std::string line; std::getline(in, line); )
+                    if (line.rfind(R"({"kind":"answers")", 0) == 0)
+                    {
+                        std::error_code parse_error;
+                        auto const answers = json::parse(line, parse_error);
+                        if (parse_error || !answers.is_object())
+                            continue;
+                        auto const* num_solutions = answers.get_object().if_contains("num_solutions");
+                        auto const* is_complete = answers.get_object().if_contains("is_complete");
+                        answered = ", " + (num_solutions && num_solutions->is_number()
+                                               ? std::to_string(json::value_to<std::int64_t>(*num_solutions)) : std::string("?"))
+                                   + " solutions" + (is_complete && is_complete->is_bool() && is_complete->get_bool() ? "" : ", not complete");
+                    }
+
         out << GetString(r, "when", "????-??-?? ??:??") << "  "
             << counts.first << "/" << num_paths << " paths done";
         if (counts.second > 0)
             out << " (" << counts.second << " failed)";
+        out << answered;
         out << "  " << GetString(r, "op", "solve")
             << "  " << description
             << "   [run " << run_id << "]\n";

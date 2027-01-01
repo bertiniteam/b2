@@ -8,6 +8,34 @@ with its provenance.  You are free to delete it (the only consequence is recompu
 free to ``grep`` it, and free to read it in ten years with no bertini installed: the
 directory carries its own ``README.txt`` explaining the format.
 
+The words this page uses:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 15 85
+
+   * - Word
+     - Means
+   * - Ask
+     - What is asked: the operation, everything its work runs with, and the seed.
+   * - Run
+     - The computation of one ask.
+   * - Record
+     - What is kept of a run on disk: the ask, the paths, the answers.
+   * - Result
+     - What a run gives back in memory.
+   * - Session
+     - One process.  It can hold many runs and many recalls.
+   * - Solve
+     - A run whose operation is a zero-dimensional solve.
+
+One ask, one run: the ask includes the seed, so the same ask is computed the same way every time,
+and two computations of one ask are one run with one id.  A run can be carried out over several
+sessions, as when a killed run resumes, and a session that reads a run's record instead of
+computing is a recall.  A record has three parts: the ask, the paths (one row for each path, what
+it computed by itself) and the answers (the solutions, grouped, and whether the solve is
+complete).
+
 How to think about it: the records are ordinary program *output*, like the ``.log``
 file LaTeX writes — produced as you go, never precious, occasionally exactly what you
 need.  I hope they are not a database you need to administer.
@@ -178,17 +206,22 @@ written by the command-line ``bertini2``:
    True
    start_label
 
-``recorded_endpoints`` reads any run's endpoints straight from the records — no solver
-object, any session, any machine — as points that chain directly:
+``recorded_endpoints`` reads any run's solutions straight from its answers — no solver
+object, any session, any machine — as points that chain directly.  Each has the index it has
+among the run's solutions, so a solve from them is the same ask as a solve from the result
+itself, and is recalled:
 
 .. testcode::
 
    cold = pb.recorded_endpoints(circle.run_id, directory=where)
-   print(len(cold), cold[0].provenance['run'] == circle.run_id)
+   print(len(cold), cold[0].provenance['run'] == circle.run_id, [p.index for p in cold])
 
 .. testoutput::
 
-   2 True
+   2 True [0, 1]
+
+A solve from a recorded run's solutions files no start points: its record names the earlier
+run, whose answers hold them, and each path's solution there.
 
 Start points that are *your* data (arrays, not a prior result) are archived as a
 **given**: provenance bottoms out honestly at what you supplied.  And margin notes
@@ -228,27 +261,37 @@ Records directory contents
 Nothing here needs bertini to read — three stores, separated by concern::
 
    README.txt      what this is, and the record format (b2rec/2) — self-contained
-   INDEX.txt       one line per run: when, what, how many paths.  Written only when you
-                   ask, by bertini.records.refresh_index()
+   INDEX.txt       one line per run: when, what, how many paths, how many solutions.
+                   Written only when you ask, by bertini.records.refresh_index()
    history/        WHAT WAS ASKED, WHEN: run headers, saved results, annotations —
                    one JSON object per line (grep / jq / pandas), every line small,
                    referring into the other two stores by id
    runs/           WHAT WAS COMPUTED: two files per run.  The run's file, <run>.jsonl,
-                   begins with a header saying what was asked and by whom, then what
-                   each path runs with (for a parameter homotopy: gamma, each distinct
-                   set of parameter values, each homotopy some path has; for every
-                   solve: the path table), then the outcome of the crossing check.  The
-                   paths file, <run>.paths.jsonl, names the fields of a row on its first
-                   line, then has one row per tracked path: its status, where it reached
-                   the endgame, its endpoint, and the metadata of its track and its
-                   endgame, field by field
+                   holds the ask and the answers: a header saying what was asked and
+                   by whom, and in words what every line and field of the file means;
+                   then what each path runs with (for a parameter homotopy: gamma, each
+                   distinct set of parameter values, each homotopy some path has; for
+                   every solve: the path table); then the answers: the outcome of the
+                   crossing check, a line with the thresholds and the counts of paths
+                   by how they ended, and one line for each target with its solutions,
+                   their points in your variables.  The paths file, <run>.paths.jsonl,
+                   names the fields of a row on its first line, then has one row per
+                   tracked path: its status, where it reached the endgame, its
+                   endpoint, and the metadata of its track and its endgame, field by
+                   field
    definitions/    WHAT THINGS ARE: the inputs, grouped by kind and named by their
                    digest -- systems/ (JSON embedding the exact canonical encoding,
                    whose sha256 IS the system's identity digest; targets and the
                    homotopies actually tracked), parameter_homotopies/ (a family's
                    parameter homotopy with no values, filed once however many members
-                   a sweep solves), configs/ (JSON), start_points/ (where each run's
-                   paths start), givens/ (your data, byte-exact)
+                   a sweep solves), configs/ (JSON), start_points/ (the distinct points
+                   each run's paths start from, each once, unless they are an earlier
+                   run's solutions), givens/ (your data, byte-exact)
+
+A run's answers are plain JSON, so a few lines of Python's ``json`` read them without bertini:
+the last ``answers`` line says how many ``target`` lines follow it, and each target line names its
+parameter values by their place among the run's ``parameter_values`` lines.  A run's file with no
+answers is a run that did not finish.
 
 The command line gets the same treatment: with ``BERTINI_RECORDS_DIR`` naming a directory —
 a project directory on a cluster, never scratch — running ``bertini2`` on an input file
@@ -260,8 +303,9 @@ Reading records back into Bertini 2
 ------------------------------------
 
 Four tools read the plain records back — any directory, any producer, no solver
-objects: :func:`bertini.runs` and :func:`bertini.tracks` (pandas DataFrames of the
-runs and the tracked paths), :func:`bertini.provenance_graph` (a networkx graph of
+objects: :func:`bertini.recorded_solves` and :func:`bertini.tracks` (pandas DataFrames of the
+solves, with whether each is complete, and of the tracked paths; ``recorded_solves(family=system)``
+keeps the solves of one family), :func:`bertini.provenance_graph` (a networkx graph of
 the points), and :func:`bertini.plot_chain` (the chain drawn left to right).  They
 are the subject of :doc:`../chained_homotopies/index`.
 

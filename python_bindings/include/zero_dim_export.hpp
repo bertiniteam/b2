@@ -1258,7 +1258,7 @@ void ExportZeroDimUserHomotopy(std::string const& class_name){
             std::optional<records::RecordedParameterHomotopy> recorded;
             if (self.IsForAParameterHomotopy())
                 recorded.emplace(records::ReadRecordedParameterHomotopy(directory, run_file));
-            auto const start_points = records::LoadStartPoints(directory, table.start_points, self.TargetSystem());
+            auto const start_points = records::LoadStartPointsOfARun(directory, table, self.TargetSystem());
             auto const per_path = SettingsPerPathFromPython(settings_per_path);
             // on threads only, as retrack runs
             return SolveFromPython<ResultT>(boost::python::object(),

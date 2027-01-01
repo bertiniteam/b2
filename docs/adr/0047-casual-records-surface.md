@@ -1,6 +1,6 @@
 # ADR-0047: The casual records surface — solve / save / load, and records as ordinary output
 
-**Status:** Accepted; superseded in part by ADR-0091 (on by default)
+**Status:** Accepted; superseded in part by ADR-0091 (on by default); amended by ADR-0131 (what `save`, `load` and the readers read, `docs/records/b2rec-2.md`)
 **Date:** 2026-07-03
 
 > **Update (2026-07-06, rung-7 shakedown):** `results.json` (referenced below) is
@@ -87,3 +87,7 @@ Grown since the original decision, same principles:
   user's coordinates.  `results.json` is the single results file: pretty-printed,
   self-complete (`{"results", "runs"}` with definition refs); RESULTS.txt retired.
 - Run headers carry `producer {name, version, commit}` — descriptive, never identity.
+
+## Amendment (2027-01-01)
+
+With `b2rec/2` (ADR-0131, `docs/records/b2rec-2.md`) the solutions are in each run's answers.  `save` of a recorded result declares `{"solutions_of_run": run}`, and of some of its solutions `{"run", "solution"}` points, copying no coordinate; `load` reads them from the run's answers; `bertini.solve` declares its solutions by naming the run.  `recorded_endpoints(run)` gives the run's solutions as its answers say them, each with its run, index and key, so a solve from them is the same ask as a solve from the result and recalls it.  `bertini.records.runs` is `bertini.recorded_solves`, with `family=` and `is_complete`.

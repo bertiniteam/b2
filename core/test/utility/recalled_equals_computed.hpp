@@ -23,7 +23,8 @@
 \file recalled_equals_computed.hpp
 
 \brief Check that two results of a zero-dimensional solve are the same bit for bit: every field of
-every path's metadata, every endpoint, every point at the endgame boundary, and the midpath report.
+every path's metadata, every endpoint, every point at the endgame boundary, the midpath report, and
+the grouping into solutions with the thresholds it used, which a recall reads from the answers.
 
 A result recalled from a record must equal the result that was computed (principle 10 of the record
 format).  The metadata's own `operator==` leaves out the times in seconds, which are not invariants
@@ -39,6 +40,7 @@ and 0 differs from -0), and a multiprecision number by its value and its precisi
 #include <cstring>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include <boost/test/unit_test.hpp>
 
@@ -200,7 +202,8 @@ void CheckSameInEveryField(std::string const& where, algorithm::ZeroDimMetaData<
 
 /**
 \brief Check that a recalled result equals the computed one bit for bit: every field of every path's
-metadata, every endpoint, every point at the endgame boundary, and the midpath report.
+metadata, every endpoint, every point at the endgame boundary, the midpath report, each solution's
+paths and representative, and the thresholds the solutions were found with.
 
 \param computed The result of the solve that computed the paths.
 \param recalled The result of the solve that recalled them.
@@ -225,6 +228,33 @@ void CheckRecalledEqualsComputed(algorithm::ZeroDimResult<ComplexT> const& compu
     CheckFieldIsSame("midpath report", "num_crossings_detected", a.num_crossings_detected, b.num_crossings_detected);
     CheckFieldIsSame("midpath report", "num_resolve_attempts", a.num_resolve_attempts, b.num_resolve_attempts);
     BOOST_CHECK_MESSAGE(a.crossed_path_indices == b.crossed_path_indices, "midpath report: crossed_path_indices differs");
+
+    // what a recall reads from the answers: the grouping into solutions, and the thresholds it used
+    auto const solutions_computed = computed.Solutions();
+    auto const solutions_recalled = recalled.Solutions();
+    BOOST_REQUIRE_EQUAL(solutions_computed.size(), solutions_recalled.size());
+    for (std::size_t kk = 0; kk < solutions_computed.size(); ++kk)
+    {
+        std::ostringstream where;
+        where << "solution " << kk;
+        auto const& s = solutions_computed[kk];
+        auto const& t = solutions_recalled[kk];
+        CheckFieldIsSame(where.str(), "representative path", s.RepresentativePath().Index(), t.RepresentativePath().Index());
+        std::vector<std::size_t> paths_s, paths_t;
+        for (auto const& path : s.Paths())
+            paths_s.push_back(path.Index());
+        for (auto const& path : t.Paths())
+            paths_t.push_back(path.Index());
+        BOOST_CHECK_MESSAGE(paths_s == paths_t, where.str() << ": its paths differ");
+        CheckFieldIsSame(where.str(), "point", s.Point(), t.Point());
+    }
+    CheckFieldIsSame("thresholds", "same_point_tolerance", computed.SamePointTolerance(), recalled.SamePointTolerance());
+    auto const& thresholds_computed = computed.PostProcessingThresholds();
+    auto const& thresholds_recalled = recalled.PostProcessingThresholds();
+    CheckFieldIsSame("thresholds", "same_point_tolerance_multiplier", thresholds_computed.same_point_tolerance_multiplier,
+                     thresholds_recalled.same_point_tolerance_multiplier);
+    CheckFieldIsSame("thresholds", "condition_number_threshold", thresholds_computed.condition_number_threshold,
+                     thresholds_recalled.condition_number_threshold);
 }
 
 }} // namespace bertini::test

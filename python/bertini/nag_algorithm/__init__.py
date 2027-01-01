@@ -742,6 +742,16 @@ def _the_start(start_points):
     if entries and all(isinstance(p, Solution) and p._result is not None for p in entries) and len(bounds) == 1:
         bound = entries[0]._result      # solutions of one result, listed by hand
         return (entries, [s.index for s in entries], bound.run_id(), bound._parameters(), keys_of(bound, entries))
+    if entries and all(isinstance(p, Solution) and p._recorded_run is not None for p in entries) \
+            and len({p._recorded_run for p in entries}) == 1:
+        # solutions read from one run's answers (recorded_endpoints): each knows its index and its
+        # key there, as a solution of the result does, so the start is said as it would be from the
+        # result itself
+        values = None
+        if entries[0]._recorded_parameters is not None:
+            targets = {p._recorded_target for p in entries}
+            values = entries[0]._recorded_parameters if len(targets) == 1 else [p._recorded_parameters for p in entries]
+        return (entries, [p.index for p in entries], entries[0]._recorded_run, values, [p._recorded_key for p in entries])
     if entries and all(isinstance(p, Solution) and p._recorded_parameters is not None for p in entries):
         # endpoints read from the records (recorded_endpoints): each knows its member's values, one
         # set for all when they ended on one member, and otherwise one for each point

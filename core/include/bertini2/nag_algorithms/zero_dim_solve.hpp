@@ -58,6 +58,7 @@
 #include "bertini2/records/config_encoding.hpp"
 #include "bertini2/records/parameter_homotopy_definition.hpp"
 #include "bertini2/records/what_each_path_runs_with.hpp"
+#include "bertini2/records/answers.hpp"
 #include "bertini2/io/classic_writer.hpp"
 #include "bertini2/io/json_writer.hpp"
 #include <set>
@@ -1636,6 +1637,11 @@ private:
     // the postprocessors that judge the endpoints and find the solutions among them, and set what they found
     template<typename C> friend void PostProcessEndgame(ZeroDimResult<C>& result_zd, PostProcessingConfig const& thresholds);
     template<typename C> friend void PostProcessEndpointsIntoSolutions(ZeroDimResult<C>& result_zd, PostProcessingConfig const& thresholds);
+    // the answers a recorded solve writes, and the solutions a recall takes from them
+    template<typename C> friend std::vector<boost::json::object> AnswersOfASolve(ZeroDimResult<C> const& result_zd,
+        std::vector<std::size_t> const& target_values_place_of_path, std::size_t num_path_rows);
+    template<typename C> friend void FindTheSolutionsTheAnswersSay(ZeroDimResult<C>& result_zd, records::RecordedAnswers const& answers,
+        PostProcessingConfig const& thresholds);
 
     /// \brief The request for observers with this name, as it was when the solve began.
     /// \throws InvalidArgument if there is none.
@@ -1876,6 +1882,225 @@ void PostProcessEndgame(ZeroDimResult<ComplexT>& result_zd, PostProcessingConfig
                             result_zd.target_system_, thresholds);
 
     PostProcessEndpointsIntoSolutions(result_zd, thresholds);
+}
+
+
+/**
+\brief The answers of a solve, as its run's file holds them (records/answers.hpp): a header line, then
+one line for each target, in order of the target's first path.
+
+The header says the thresholds the verdicts used, how many paths ended each way (HowPathEnded), how
+many solutions there are, whether the solve is complete (IsComplete), and how many rows the paths file
+had, so that rows appended later are known not to be answered.  A target's line names its values by
+their place among the run's sets of values, and holds its solutions, each with its index among the
+result's solutions, its point in the user's coordinates, its multiplicity, whether it is real and
+singular, its representative's condition number and accuracy estimate in the user's coordinates, and
+the paths of its group with its representative; then its other paths, by how they ended: those at
+infinity and those that failed as lists, and those at a nonsolution as the groups the grouping found.
+Numbers are exact, as the paths file writes them.
+
+\param result_zd The result, after the solutions were found among its endpoints.
+\param target_values_place_of_path For each path, the place of its target values among the run's sets
+of values; empty for a solve of a system with no parameters.
+\param num_path_rows How many rows the run's paths file has.
+\return The lines.
+*/
+template<typename ComplexT>
+std::vector<boost::json::object> AnswersOfASolve(ZeroDimResult<ComplexT> const& result_zd,
+                                                 std::vector<std::size_t> const& target_values_place_of_path,
+                                                 std::size_t num_path_rows)
+{
+    auto const& metadata = result_zd.path_metadata_;
+    auto const num_paths = metadata.size();
+    auto const representative = [&result_zd](std::size_t path)
+    {
+        return path < result_zd.cluster_representative_.size() ? result_zd.cluster_representative_[path] : path;
+    };
+    auto const indices = [](std::vector<std::size_t> const& paths)
+    {
+        boost::json::array out;
+        for (auto const path : paths)
+            out.emplace_back(static_cast<std::uint64_t>(path));
+        return out;
+    };
+
+    // the targets, in order of their first path, and the place of each path's
+    std::vector<std::size_t> target_of_path(num_paths, 0), first_path_of_target;
+    std::map<std::size_t, std::size_t> place_of_label;
+    for (std::size_t path = 0; path < num_paths; ++path)
+    {
+        auto const label = result_zd.target_of_path_.empty() ? 0 : result_zd.target_of_path_[path];
+        auto const [found, is_new] = place_of_label.emplace(label, first_path_of_target.size());
+        if (is_new)
+            first_path_of_target.push_back(path);
+        target_of_path[path] = found->second;
+    }
+
+    // the groups of endpoints the grouping found, each by its representative, in path order
+    std::vector<std::vector<std::size_t>> group_of(num_paths);
+    for (std::size_t path = 0; path < num_paths; ++path)
+        if (metadata[path].endgame.success_code == SuccessCode::Success && metadata[path].endpoint.is_finite)
+            group_of[representative(path)].push_back(path);
+
+    auto const num_targets = first_path_of_target.size();
+    std::vector<boost::json::array> solutions(num_targets), nonsolutions(num_targets);
+    std::vector<std::vector<std::size_t>> infinite(num_targets), failed(num_targets);
+    std::map<PathEnding, std::uint64_t> num_ending;
+    std::uint64_t num_solutions = 0;
+    for (std::size_t path = 0; path < num_paths; ++path)
+    {
+        auto const ending = result_zd.HowPathEnded(path);
+        ++num_ending[ending];
+        auto const target = target_of_path[path];
+        if (ending == PathEnding::Infinite)
+            infinite[target].push_back(path);
+        else if (ending == PathEnding::Failed || ending == PathEnding::NotSelected)
+            failed[target].push_back(path);
+        if (group_of[path].empty())
+            continue;           // not a group's representative
+        if (!result_zd.IsDistinctFiniteSolution(path))
+        {
+            nonsolutions[target].push_back(indices(group_of[path]));
+            continue;
+        }
+        auto const& m = metadata[path];
+        solutions[target].push_back(boost::json::object{
+            {"index", num_solutions++},
+            {"point", records::EncodePoint(result_zd.Paths()[path].Endpoint())},
+            {"multiplicity", m.solution.multiplicity},
+            {"is_real", m.endpoint.is_real},
+            {"is_singular", m.solution.is_singular},
+            {"condition_number_user_coords", records::ExactDoubleText(static_cast<double>(m.endgame.condition_number_user_coords))},
+            {"accuracy_estimate_user_coords", records::ExactDoubleText(static_cast<double>(m.endgame.accuracy_estimate_user_coords))},
+            {"paths", indices(group_of[path])},
+            {"representative", static_cast<std::uint64_t>(path)}});
+    }
+
+    std::vector<boost::json::object> lines;
+    lines.push_back({{"kind", records::AnswersLineKind},
+                     {"run", result_zd.RunId()},
+                     {"thresholds", records::ThresholdsAsJson(result_zd.post_processing_thresholds_,
+                                                              static_cast<double>(result_zd.final_tolerance_))},
+                     {"num_paths", static_cast<std::uint64_t>(num_paths)},
+                     {"num_path_rows", static_cast<std::uint64_t>(num_path_rows)},
+                     {"paths_by_ending", {{"solution", num_ending[PathEnding::Solution]},
+                                          {"nonsolution", num_ending[PathEnding::Nonsolution]},
+                                          {"infinite", num_ending[PathEnding::Infinite]},
+                                          {"failed", num_ending[PathEnding::Failed] + num_ending[PathEnding::NotSelected]}}},
+                     {"num_solutions", num_solutions},
+                     {"is_complete", result_zd.IsComplete()},
+                     {"num_targets", static_cast<std::uint64_t>(num_targets)}});
+    for (std::size_t target = 0; target < num_targets; ++target)
+    {
+        boost::json::object line{{"kind", records::TargetLineKind}, {"place", static_cast<std::uint64_t>(target)}};
+        if (!target_values_place_of_path.empty())
+            line["parameter_values"] = static_cast<std::uint64_t>(target_values_place_of_path.at(first_path_of_target[target]));
+        line["solutions"] = std::move(solutions[target]);
+        boost::json::object no_solution;
+        if (!infinite[target].empty())
+            no_solution["infinite"] = indices(infinite[target]);
+        if (!failed[target].empty())
+            no_solution["failed"] = indices(failed[target]);
+        if (!nonsolutions[target].empty())
+            no_solution["nonsolution"] = std::move(nonsolutions[target]);
+        line["paths_with_no_solution"] = std::move(no_solution);
+        lines.push_back(std::move(line));
+    }
+    return lines;
+}
+
+
+/**
+\brief Find the solutions among a recalled solve's endpoints as its recorded answers say, comparing no
+pair of endpoints: what PostProcessEndgame does, with the grouping read and not computed.
+
+Each path's EndpointMetaData is computed again from its endpoint (PostProcessEndpoint), which is cheap.
+The grouping is read: every path of a solution of the answers takes that solution's multiplicity and
+whether it is singular, and its representative; every path of a group at a nonsolution takes the
+group's size as its multiplicity, and its first path as its representative.  A path in no group is
+its own representative with multiplicity 1.  A path that is not a solution's is singular as
+PostProcessEndpointsIntoSolutions decides: when its group has more than one path, or its condition
+number exceeds the threshold.
+
+\param result_zd The result of a solve that recalled every path.
+\param answers The run's answers, whose thresholds are \p thresholds.
+\param thresholds The thresholds of the solve.
+\throws ParseError when the answers name a path the result does not have, or one path twice.
+*/
+template<typename ComplexT>
+void FindTheSolutionsTheAnswersSay(ZeroDimResult<ComplexT>& result_zd, records::RecordedAnswers const& answers,
+                                   PostProcessingConfig const& thresholds)
+{
+    result_zd.post_processing_thresholds_ = thresholds;
+    result_zd.solutions_user_coords_fresh_ = false;
+    result_zd.same_point_tolerance_ = result_zd.final_tolerance_ * thresholds.same_point_tolerance_multiplier;
+
+    auto& metadata = result_zd.path_metadata_;
+    auto const num_paths = metadata.size();
+    for (std::size_t ii = 0; ii < num_paths; ++ii)
+        PostProcessEndpoint(metadata[ii], result_zd.solutions_post_endgame_[ii], result_zd.target_system_, thresholds);
+
+    for (auto& path : metadata)
+        path.solution = SolutionMetaData{};
+    result_zd.cluster_representative_.resize(num_paths);
+    for (std::size_t ii = 0; ii < num_paths; ++ii)
+        result_zd.cluster_representative_[ii] = ii;
+
+    std::vector<char> is_named(num_paths, 0);
+    auto const path_named = [&](boost::json::value const& v)
+    {
+        auto const path = boost::json::value_to<std::size_t>(v);
+        if (path >= num_paths)
+            throw ParseError("the answers of run " + result_zd.RunId() + " name path " + std::to_string(path)
+                             + ", and the run has " + std::to_string(num_paths));
+        if (is_named[path])
+            throw ParseError("the answers of run " + result_zd.RunId() + " name path " + std::to_string(path) + " twice");
+        is_named[path] = 1;
+        return path;
+    };
+    auto const is_ill_conditioned = [&](std::size_t path)
+    {
+        return metadata[path].endgame.condition_number_internal_coords > thresholds.condition_number_threshold;
+    };
+
+    for (auto const& target : answers.targets)
+    {
+        for (auto const& said : target.at("solutions").as_array())
+        {
+            auto const& solution = said.as_object();
+            auto const representative = boost::json::value_to<std::size_t>(solution.at("representative"));
+            auto const multiplicity = boost::json::value_to<int>(solution.at("multiplicity"));
+            bool const is_singular = solution.at("is_singular").as_bool();
+            for (auto const& v : solution.at("paths").as_array())
+            {
+                auto const path = path_named(v);
+                result_zd.cluster_representative_[path] = representative;
+                metadata[path].solution.multiplicity = multiplicity;
+                metadata[path].solution.is_solution_representative = path == representative;
+                metadata[path].solution.is_singular = is_singular;
+            }
+        }
+        auto const& no_solution = target.at("paths_with_no_solution").as_object();
+        if (auto const* groups = no_solution.if_contains("nonsolution"))
+            for (auto const& group : groups->as_array())
+            {
+                auto const& paths = group.as_array();
+                auto const representative = boost::json::value_to<std::size_t>(paths.at(0));
+                for (auto const& v : paths)
+                {
+                    auto const path = path_named(v);
+                    result_zd.cluster_representative_[path] = representative;
+                    metadata[path].solution.multiplicity = static_cast<int>(paths.size());
+                    metadata[path].solution.is_solution_representative = path == representative;
+                    metadata[path].solution.is_singular = paths.size() > 1 || is_ill_conditioned(path);
+                }
+            }
+    }
+
+    // a path in no group: its own, and singular only when ill-conditioned
+    for (std::size_t ii = 0; ii < num_paths; ++ii)
+        if (!is_named[ii] && metadata[ii].endgame.success_code == SuccessCode::Success)
+            metadata[ii].solution.is_singular = is_ill_conditioned(ii);
 }
 
 
@@ -2281,7 +2506,26 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 start_of_this_solve_.run_id = start.run_id;
                 start_of_this_solve_.indices = start.indices;
                 start_of_this_solve_.random_stream_keys = start.random_stream_keys;
+                KeepThePointsAsGiven(start);
             }
+
+            /**
+            \brief Keep the points of a start set taken from a run, as they were given, for the records
+            (StartPointsAsSolutionsOfAnEarlierRun compares them with that run's solutions).  Points given
+            bare are not kept.
+            \param start The start set.
+            */
+            template<typename C>
+            void KeepThePointsAsGiven(StartSet<C> const& start)
+            {
+                if (start.run_id.empty())
+                    start_points_as_given_ = std::monostate{};
+                else
+                    start_points_as_given_ = start.points;
+            }
+
+            /// The points of the start set of the solve in progress as they were given, when they were taken from a run; nothing otherwise.
+            std::variant<std::monostate, SampCont<complex_dbl>, SampCont<complex_mp>> start_points_as_given_;
 
             /**
             \brief The points, on the homotopy's patch.  A point with fewer coordinates than the homotopy
@@ -2376,6 +2620,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 start_of_this_solve_ = StartOfASolve{ true, homotopy.StartParameters(), homotopy.MovingParameters(),
                                                       homotopy.StartSystem().ContentDigest().Hex(),
                                                       start.run_id, start.indices, start.random_stream_keys };
+                KeepThePointsAsGiven(start);
                 return OnTheHomotopysPatch(start.points);
             }
 
@@ -2863,7 +3108,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                     PostEGAction();
 
-                    DeclareFiniteSolutionsResult();
+                    RecordAnswers();
 
                     result_.was_recorded_ = !records_run_id_.empty();
                     this->NotifyObservers(AlgorithmComplete<AnyZeroDim>(*this, &result_));
@@ -3261,6 +3506,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 start_of_this_solve_ = StartOfASolve{ true, homotopy.StartParameters(), homotopy.MovingParameters(),
                                                       homotopy.StartSystem().ContentDigest().Hex(),
                                                       start.run_id, start.indices, start.random_stream_keys };
+                KeepThePointsAsGiven(start);
 
                 // The paths are grouped by their values here, with nothing drawn: a random gamma, and
                 // the bounds of each homotopy, which depend on it, come from the solve's seed
@@ -3612,7 +3858,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 PostEGAction();
 
-                DeclareFiniteSolutionsResult();
+                RecordAnswers();
 
                 result_.was_recorded_ = !records_run_id_.empty();
                 this->NotifyObservers(AlgorithmComplete<AnyZeroDim>(*this, &result_));
@@ -3677,6 +3923,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 result_ = ResultT{};
                 result_.path_observer_requests_ = path_observer_requests_;
                 records_run_id_.clear();   // set again if this solve records
+                records_num_path_rows_ = 0;
+                records_target_values_place_of_path_.clear();
+                answers_were_recalled_ = false;
             }
 
             /// \brief Give the finished result to the caller, leaving the solver's empty.
@@ -4048,6 +4297,79 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     text << (start_of_this_solve_.indices.empty() ? static_cast<std::size_t>(ii)
                                                                   : start_of_this_solve_.indices[ii]) << '\n';
                 return detail::Sha256(text.str()).Hex();
+            }
+
+            /**
+            \brief Where this solve's start points came from, when every one is a solution of one
+            earlier run whose answers are in the attached directory: then the run's record names its
+            start points there, and files none.
+
+            The start set says which run its points were taken from and each point's index there, a
+            solution's index among that run's solutions.  The run's file is looked for by the one name
+            it can have, and each point given must be, digit for digit, the point of the solution its
+            index names in the run's last answers, as records::SolutionsOfARunAsGiven makes it: as the
+            answers write it, or, for the doubles of a run in double precision, made a multiprecision
+            number at the digits the point was given at.  The points are compared as they were given
+            (KeepThePointsAsGiven), value and precision.  So the record says exactly where the paths
+            started.
+
+            \return The path table's `start_points_came_from`: `{"kind":"solutions_of_a_run","run":...}`,
+            with `digits` for doubles given as multiprecision numbers; empty when the start set names no
+            run, the run's file or its answers are not there, or a point is not its solution's.
+            */
+            std::optional<boost::json::object> StartPointsAsSolutionsOfAnEarlierRun() const
+            {
+                auto const& run_id = start_of_this_solve_.run_id;
+                if (!records_ || run_id.empty() || std::holds_alternative<std::monostate>(start_points_as_given_))
+                    return std::nullopt;
+                auto const* given_in_double = std::get_if<SampCont<complex_dbl>>(&start_points_as_given_);
+                auto const* given_in_multiple_precision = std::get_if<SampCont<complex_mp>>(&start_points_as_given_);
+                auto const num_given = given_in_double ? given_in_double->size() : given_in_multiple_precision->size();
+                if (num_given == 0 || num_given != num_start_points_)
+                    return std::nullopt;
+
+                auto const are_the_points_given = [&](std::optional<unsigned> digits)
+                {
+                    try
+                    {
+                        auto const solutions = records::SolutionsOfARunAsGiven(*records_, run_id, digits, TargetSystem());
+                        if (solutions->IsGivenInDouble() != (given_in_double != nullptr))
+                            return false;
+                        auto const is_the_point = [](auto const& solution, auto const& given_point)
+                        {
+                            return boost::json::serialize(records::EncodePoint(solution))
+                                == boost::json::serialize(records::EncodePoint(given_point));
+                        };
+                        for (std::size_t path = 0; path < num_given; ++path)
+                        {
+                            auto const index = start_of_this_solve_.indices.empty() ? path : start_of_this_solve_.indices[path];
+                            if (index >= solutions->NumStartPoints())
+                                return false;
+                            bool const is_its_point = given_in_double
+                                ? is_the_point(solutions->PointsGivenInDouble().at(index), given_in_double->at(path))
+                                : is_the_point(solutions->PointsGivenInMultiplePrecision().at(index),
+                                               given_in_multiple_precision->at(path));
+                            if (!is_its_point)
+                                return false;
+                        }
+                        return true;
+                    }
+                    catch (std::exception const&)
+                    {
+                        return false;      // no file, or no answers
+                    }
+                };
+
+                boost::json::object came_from{{"kind", "solutions_of_a_run"}, {"run", run_id}};
+                if (are_the_points_given(std::nullopt))
+                    return came_from;
+                if (given_in_double || given_in_multiple_precision->front().size() == 0)
+                    return std::nullopt;
+                auto const digits = static_cast<unsigned>(given_in_multiple_precision->front()(0).precision());
+                if (!are_the_points_given(digits))
+                    return std::nullopt;
+                came_from["digits"] = digits;
+                return came_from;
             }
 
             /**
@@ -5385,10 +5707,24 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             // over-determined system).  Everything from here down -- the measuring helpers, the
             // pack/store helpers, and the data members -- is protected so the derived algorithm can
             // read the per-endpoint metadata and endpoints it needs for that filter.
-            /// \brief Action taken after the endgame: find the solutions among the endpoints (ZeroDimSolver overrides to also filter extraneous solutions).
+            /**
+            \brief Action taken after the endgame: find the solutions among the endpoints (ZeroDimSolver
+            overrides to also filter extraneous solutions).
+
+            A solve that recalled every path of a run whose answers are current and were found with
+            its thresholds takes the grouping from the answers and compares no pair of endpoints
+            (FindTheSolutionsTheAnswersSay); any other solve groups them (PostProcessEndgame).
+            */
             virtual void PostEGAction()
             {
-                PostProcessEndgame(result_, this->template Get<PostProcessing>());
+                auto const& thresholds = this->template Get<PostProcessing>();
+                if (auto const answers = AnswersThatCanBeRecalled())
+                {
+                    FindTheSolutionsTheAnswersSay(result_, *answers, thresholds);
+                    answers_were_recalled_ = true;
+                }
+                else
+                    PostProcessEndgame(result_, thresholds);
             }
 
 
@@ -5773,26 +6109,46 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             }
 
             /**
-            \brief Auto-declare this run's finite solutions as a `result` record -- "what were my solutions?" answered by every recording solve,
-            CLI and Python alike.  Called after post-processing; no-op when not recording.
+            \brief Append this solve's answers to its run's file (AnswersOfASolve): called once the
+            solutions are found, on every recording solve whose paths all finished and whose checks
+            ran.  A solve that took its solutions from the answers writes none, and neither does a
+            solve that was stopped, or asked for only some of its paths.  When answers were written
+            before, these are appended after them, and the last answers count.
             */
-            void DeclareFiniteSolutionsResult()
+            void RecordAnswers()
             {
-                if (!records_ || records_run_id_.empty())
+                if (!records_ || records_run_id_.empty() || answers_were_recalled_ || result_.stopped_early_
+                    || !paths_to_track_.empty())
                     return;
-                boost::json::array points;
-                for (auto const& smd : result_.path_metadata_)
-                    if (smd.endpoint.is_finite)
-                        points.push_back(boost::json::object{
-                            {"run", records_run_id_},
-                            {"index", static_cast<std::int64_t>(smd.path_index)}});
-                boost::json::object result;
-                result["kind"] = "result";
-                result["name"] = "finite solutions [run " + records_run_id_ + "]";
-                result["when"] = records::TimeStampNow();
-                result["description"] = "auto-declared by the solver after post-processing";
-                result["points"] = points;
-                records_->Append(result);
+                for (auto const& line : AnswersOfASolve(result_, records_target_values_place_of_path_, records_num_path_rows_))
+                    records_->AppendToRunFile(records_run_id_, line);
+            }
+
+            /**
+            \brief The run's answers, when this solve may take its solutions from them: it recalled
+            every path, the answers answer every row of the paths file (no path was tracked again
+            after they were written), and they were found with this solve's thresholds.
+            \return The answers; empty otherwise.
+            */
+            std::optional<records::RecordedAnswers> AnswersThatCanBeRecalled() const
+            {
+                if (!records_ || records_run_id_.empty() || num_start_points_ == 0
+                    || result_.num_recalled_ != num_start_points_ || !paths_to_track_.empty())
+                    return std::nullopt;
+                auto answers = records::LastAnswers(records_->RunFile(records_run_id_));
+                if (!answers)
+                    return std::nullopt;
+                auto const& header = answers->header;
+                auto const* num_path_rows = header.if_contains("num_path_rows");
+                auto const* num_paths = header.if_contains("num_paths");
+                auto const* thresholds = header.if_contains("thresholds");
+                if (!num_path_rows || !num_paths || !thresholds || !num_path_rows->is_number() || !num_paths->is_number()
+                    || boost::json::value_to<std::size_t>(*num_path_rows) != records_num_path_rows_
+                    || boost::json::value_to<unsigned long long>(*num_paths) != num_start_points_
+                    || *thresholds != boost::json::value(records::ThresholdsAsJson(this->template Get<PostProcessing>(),
+                                                                                   static_cast<double>(result_.final_tolerance_))))
+                    return std::nullopt;
+                return answers;
             }
 
             /// \brief The attached records directory (null when not recording).
@@ -6244,14 +6600,56 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 auto const ask = RecordsAsk();
                 records_run_id_ = result_.run_id_;   // RunId(ask), worked out in PreSolveSetup
 
-                // the start points are filed before the run's file names them, in its path table.
-                // Where they came from: points somebody gave us bare are a given, filed here; points
-                // the start system made are named by their index, and points the caller took from
-                // earlier runs by the references the caller declared
-                bool const cites_start_points = records_start_refs_.empty()
-                                                && !StartSystem().GivenStartIdentity().empty();
-                auto const start_points_id = records_->PutDefinition(records::StartPointsAsJson(start_points),
-                                                                     "start_points");
+                // Where the paths start.  When every start point is a solution of one earlier run whose
+                // answers are in this directory, the path table names that run and each path's
+                // solution of it, and no point is filed.  Otherwise the distinct start points are
+                // filed, each once, before the run's file names them, and the path table gives each
+                // path its point; and where they came from: points somebody gave us bare are a given,
+                // points the start system made are named by their index, and points the caller took
+                // from earlier runs by the references the caller declared.
+                records::PathTable table;
+                table.num_paths = static_cast<std::size_t>(num_start_points_);
+                bool cites_start_points = false;
+                auto const as_solutions = StartPointsAsSolutionsOfAnEarlierRun();
+                std::optional<std::string> earlier_run;
+                if (as_solutions)
+                {
+                    earlier_run = std::string(as_solutions->at("run").as_string());
+                    table.start_points_came_from = *as_solutions;
+                    for (std::size_t path = 0; path < table.num_paths; ++path)
+                        table.start_point_of_path.push_back(start_of_this_solve_.indices.empty() ? path : start_of_this_solve_.indices[path]);
+                }
+                else
+                {
+                    cites_start_points = records_start_refs_.empty() && !StartSystem().GivenStartIdentity().empty();
+                    std::vector<Vec<BaseComplexT>> distinct;
+                    std::map<std::string, std::size_t> place_of_point;
+                    for (auto const& point : start_points)
+                    {
+                        auto const [found, is_new] = place_of_point.emplace(boost::json::serialize(records::EncodePoint(point)), distinct.size());
+                        if (is_new)
+                            distinct.push_back(point);
+                        table.start_point_of_path.push_back(found->second);
+                    }
+                    table.start_points = records_->PutDefinition(records::StartPointsAsJson(distinct), "start_points");
+                    if (!records_start_refs_.empty())
+                    {
+                        boost::json::array refs;
+                        for (auto const& ref : records_start_refs_)
+                            refs.push_back(ref);
+                        table.start_points_came_from = {{"kind", "point_refs"}, {"refs", std::move(refs)}};
+                    }
+                    else if (cites_start_points)
+                        table.start_points_came_from = {{"kind", "given_ref"}, {"given", table.start_points}};
+                    else
+                        table.start_points_came_from = {{"kind", "start_label"}};
+                }
+                bool is_the_index = true;
+                for (std::size_t path = 0; path < table.start_point_of_path.size() && is_the_index; ++path)
+                    is_the_index = table.start_point_of_path[path] == path;
+                if (is_the_index)
+                    table.start_point_of_path.clear();
+                table.random_stream_keys = start_of_this_solve_.random_stream_keys;
 
                 // the run's two files are made BEFORE anything refers to them: the run's file
                 // begins with the lines of the ask, its header and what each path runs with, so a
@@ -6259,7 +6657,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // from it; the paths file begins with the names of the fields of its rows.
                 // Idempotent on resume.
                 bool const never_asked = records_->EnsureRunFile(records_run_id_, RunFileHeader(ask),
-                    LinesOfWhatEachPathRunsWith(start_points_id, cites_start_points));
+                    LinesOfWhatEachPathRunsWith(table));
                 records_->EnsurePathsFile(records_run_id_,
                     {{"kind", "fields"},
                      {"schema", records::RecordSchemaVersion},
@@ -6317,14 +6715,17 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     header["variables_user"] = std::move(user_variable_names);
                 }
                 header["num_paths"] = static_cast<std::int64_t>(num_start_points_);
-                header["start_points"] = start_points_id;
+                if (earlier_run)
+                    header["start_points_are_solutions_of"] = *earlier_run;
+                else
+                    header["start_points"] = table.start_points;
                 // where this run's record is: history refers, runs/ holds
                 header["run_file"] = records::RecordsDirectory::RunFileName(records_run_id_);
                 header["paths_file"] = records::RecordsDirectory::PathsFileName(records_run_id_);
                 records_->Append(header);
                 if (cites_start_points)
                     records_->Append({{"kind", "given"},
-                                      {"source", start_points_id},
+                                      {"source", table.start_points},
                                       {"role", "start_points"},
                                       {"run", records_run_id_},
                                       {"when", records::TimeStampNow()}});
@@ -6411,34 +6812,15 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \brief The lines of the run's file after its header: for a solve of a family's parameter
             homotopy gamma, the distinct sets of parameter values, the distinct homotopies and the
             path table; for any other solve the path table alone (records/what_each_path_runs_with.hpp).
+            Notes for the answers the place of each path's target values.
 
-            \param start_points_id The definition that holds the run's start points.
-            \param cites_start_points Whether they are points the caller gave bare, a given.
+            \param table The path table, with where each path starts and its key said; the homotopy of
+            each path is said here.
             \return The lines.
             */
-            std::vector<boost::json::object> LinesOfWhatEachPathRunsWith(std::string const& start_points_id,
-                                                                         bool cites_start_points) const
+            std::vector<boost::json::object> LinesOfWhatEachPathRunsWith(records::PathTable table)
             {
                 std::vector<boost::json::object> lines;
-                records::PathTable table;
-                table.num_paths = static_cast<std::size_t>(num_start_points_);
-                table.start_points = start_points_id;
-                // where the start points came from: the start system's points by their index, the
-                // caller's bare points by their index in the definition filed for them, or the
-                // references the caller declared, one for each path
-                if (!records_start_refs_.empty())
-                {
-                    boost::json::array refs;
-                    for (auto const& ref : records_start_refs_)
-                        refs.push_back(ref);
-                    table.start_points_came_from = {{"kind", "point_refs"}, {"refs", std::move(refs)}};
-                }
-                else if (cites_start_points)
-                    table.start_points_came_from = {{"kind", "given_ref"}, {"given", start_points_id}};
-                else
-                    table.start_points_came_from = {{"kind", "start_label"}};
-                table.random_stream_keys = start_of_this_solve_.random_stream_keys;
-
                 if (parameter_homotopy_)
                 {
                     auto const& homotopy = *parameter_homotopy_;
@@ -6461,11 +6843,13 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         auto const target = place_of(homotopy.TargetParameters(), homotopy.TargetParameters().ContentDigest().Hex());
                         homotopy_lines.push_back(records::HomotopyLine(0, start, target,
                                                                        BoundsAsJson(result_.adaptive_precision_bounds_used_)));
+                        records_target_values_place_of_path_.assign(table.num_paths, target);
                     }
                     else
                     {
                         auto const& values = *values_per_path_;
                         std::vector<std::size_t> place_of_homotopy(values.homotopy_of_path.size());
+                        std::vector<std::size_t> target_of_homotopy;
                         for (std::size_t path = 0; path < values.homotopy_of_path.size(); ++path)
                         {
                             if (values.homotopy_of_path[path] != path)
@@ -6482,7 +6866,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                                 bounds = config->Bounds();
                             homotopy_lines.push_back(records::HomotopyLine(homotopy_lines.size(), start, target,
                                                                            BoundsAsJson(bounds)));
+                            target_of_homotopy.push_back(target);
                         }
+                        records_target_values_place_of_path_.clear();
+                        for (auto const place : place_of_homotopy)
+                            records_target_values_place_of_path_.push_back(target_of_homotopy[place]);
                         table.homotopy_of_path = std::move(place_of_homotopy);
                     }
                     lines.insert(lines.end(), value_lines.begin(), value_lines.end());
@@ -6543,6 +6931,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // endpoint to the user's coordinates
                 if (!parameter_homotopy_)
                     header["tracked_target"] = TargetSystem().ContentDigest().Hex();
+                // what every kind of line in the file, and every field, means, so that the file
+                // explains itself to a reader without bertini2
+                header["lines"] = records::WhatEachLineOfARunsFileSays();
                 return header;
             }
 
@@ -6618,7 +7009,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             std::vector<SolnIndT> RecallRecordedPaths(std::vector<SolnIndT> const& all_indices)
             {
                 std::map<std::size_t, boost::json::object> recorded;   // the last row for an index counts
-                for (auto const& row : records_->PathRows(records_run_id_))
+                auto const rows = records_->PathRows(records_run_id_);
+                records_num_path_rows_ = rows.size();
+                for (auto const& row : rows)
                     if (auto const* idx = row.if_contains("path_index"); idx && idx->is_number())
                         recorded[static_cast<std::size_t>(boost::json::value_to<std::int64_t>(*idx))] = row;
 
@@ -6715,8 +7108,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             }
 
             /**
-            \brief After an error stopped the solve: classify and declare the paths that did finish, as
-            after an interrupt.
+            \brief After an error stopped the solve: classify the paths that did finish, as after an
+            interrupt.  A solve that did not finish writes no answers.
 
             That may fail too, often for the same reason.  The caller is about to throw the first
             error, which is the one worth having, so a later one is dropped.
@@ -6724,7 +7117,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             void KeepFinishedPaths()
             {
                 try { PostEGAction(); } catch (...) {}
-                try { DeclareFiniteSolutionsResult(); } catch (...) {}
             }
 
             /**
@@ -6754,6 +7146,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     return;
                 records_->AppendPathRow(records_run_id_,
                     records::EncodePathRow(metadata, result_.points_at_endgame_boundary_[idx], result_.solutions_post_endgame_[idx]));
+                ++records_num_path_rows_;
             }
 
 
@@ -6767,6 +7160,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             std::shared_ptr<records::RecordsDirectory> records_;  ///< The attached records directory (null = not recording).
             std::string records_run_id_;      ///< This solve's run id in the records (ask hash prefix).
+            std::size_t records_num_path_rows_ = 0;   ///< How many rows the run's paths file has: those the recall read, and those this solve wrote.
+            std::vector<std::size_t> records_target_values_place_of_path_;   ///< For each path, the place of its target values among the run's sets of values; empty for a solve that is not of a family's parameter homotopy.
+            bool answers_were_recalled_ = false;   ///< Whether this solve took its solutions from the run's answers.
             std::vector<boost::json::object> records_start_refs_;  ///< Per-path start provenance (point_ref/given_ref); empty = canonical start labels.
             std::set<SolnIndT> paths_to_track_;  ///< The paths SetPathsToTrack asked for; empty = all.
             bool recalling_ = false;          ///< True while replaying recorded paths (suppresses re-emission).

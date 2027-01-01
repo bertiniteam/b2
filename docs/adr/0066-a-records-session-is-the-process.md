@@ -1,6 +1,6 @@
 # ADR-0066: A records session is the process
 
-**Status:** Accepted
+**Status:** Accepted; amended by ADR-0131 (a run is two files, `docs/records/b2rec-2.md`)
 **Date:** 2026-09-27
 
 ## Context
@@ -80,3 +80,7 @@ record, so closing one loses nothing.
 - The fork and deleted-directory checks happen when a solver attaches through `Shared()`.  An
   instance obtained before a `fork()` and used directly in the child is not caught; attach
   through `Shared()` in the child.
+
+## Amendment (2027-01-01)
+
+The format is `b2rec/2` (ADR-0131, `docs/records/b2rec-2.md`): the one-writer rule is quoted from there, and a run is two files under `runs/`, the run's file and its paths file, where this ADR says a results file.  The cap on open files counts both; the rest stands.

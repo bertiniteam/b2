@@ -165,6 +165,7 @@ set(detail_headers
     include/bertini2/records/refinement_recording.hpp
     include/bertini2/records/draw_functions.hpp
     include/bertini2/records/path_metadata_json.hpp
+    include/bertini2/records/answers.hpp
 )
 
 set(function_tree_headers
@@ -393,6 +394,7 @@ set(basics_sources
     src/records/load_system.cpp
     src/records/parameter_homotopy_definition.cpp
     src/records/what_each_path_runs_with.cpp
+    src/records/answers.cpp
     src/records/producer.cpp
     src/records/stored_files.cpp
     src/version.cpp
