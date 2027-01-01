@@ -47,6 +47,7 @@ plus per-type working copies, with Precision() recasting the mpfr copy.  bertini
 
 #pragma once
 
+#include <boost/serialization/version.hpp>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -415,22 +416,33 @@ private:
 
     friend class boost::serialization::access;
 
+    // Version 1 archives the master alone: the working copies are derived from it, and made again
+    // on load.  Version 0 archived the double and multiprecision working copies after it; they
+    // are read and dropped (#708, ADR-0132).
     template <typename Archive>
-    void serialize(Archive& ar, const unsigned /*version*/)
+    void serialize(Archive& ar, const unsigned version)
     {
         ar & num_vars_;
         ar & homogeneous_;
         ar & precision_;
         ar & coefficients_highest_precision_;
-        ar & std::get<0>(coefficients_working_);
-        ar & std::get<1>(coefficients_working_);
         if (Archive::is_loading::value)
         {
-            RoundWorking();           // what the archive holds may be from a version that rounded differently (#673)
-            ForgetIntervalWorking();  // derived from the master, not archived: made again by the first evaluation over intervals
+            if (version < 1)
+            {
+                Mat<complex_dbl> archived_double;
+                Mat<complex_mp> archived_multiple;
+                ar & archived_double;
+                ar & archived_multiple;
+            }
+            BuildWorking();           // the working copies are made from the master (#673); the interval ones at the first evaluation over intervals
         }
     }
 };
 
 } // namespace blocks
 } // namespace bertini
+
+/// \cond BOOST_CLASS_VERSION
+BOOST_CLASS_VERSION(bertini::blocks::LinearFormsBlock, 1)
+/// \endcond

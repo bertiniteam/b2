@@ -39,6 +39,7 @@ derivable variable-ordering cache.
 */
 
 #include "bertini2/system/system.hpp"
+#include "bertini2/text_archive.hpp"  // every text archive b2 reads (ADR-0132)
 #include "bertini2/common/error.hpp"
 
 #include "bertini2/function_tree/canonical.hpp"
@@ -466,7 +467,7 @@ std::shared_ptr<const System> LoadSystemUnified(std::istream& in)
 {
     auto loaded = std::make_shared<System>();
     {
-        boost::archive::text_iarchive ia(in);
+        bertini::TextIArchive ia(in);
         ia >> *loaded;
     }
     node::ReinternMemo memo;

@@ -121,6 +121,7 @@ set(endgames_headers
 set(basics_rootinclude_headers
     include/bertini2/have_bertini.hpp
     include/bertini2/mpfr_extensions.hpp
+    include/bertini2/text_archive.hpp
     include/bertini2/mpfr_complex.hpp
     include/bertini2/forbid_mixed_arithmetic.hpp
     include/bertini2/double_extensions.hpp
@@ -374,6 +375,7 @@ set(basics_sources
     src/basics/stop_request.cpp
     src/basics/eigen_extensions.cpp
     src/basics/interval_dbl.cpp
+    src/basics/text_archive.cpp
     src/detail/sha256.cpp
     src/records/config_encoding.cpp
     src/records/derive.cpp
@@ -1051,6 +1053,7 @@ endif()
         test/system/slice_test.cpp
         test/system/auxiliary_coordinates_test.cpp
         test/system/system_printing_test.cpp
+        test/system/archive_test.cpp
     )
 
     b2_add_test_executable(test_start_systems LINK b2_test_class_globals SOURCES

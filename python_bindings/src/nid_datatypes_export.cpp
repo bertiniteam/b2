@@ -2,6 +2,7 @@
 // These are pure data types; no algorithm class_<> instantiations needed.
 
 #include "numerical_irreducible_decomposition_export.hpp"
+#include "bertini2/text_archive.hpp"  // every text archive b2 reads (ADR-0132)
 #include <boost/python/copy_const_reference.hpp>
 #include <boost/python/stl_iterator.hpp>
 #include <sstream>
@@ -33,7 +34,7 @@ namespace bertini{
             {
                 std::string s = boost::python::extract<std::string>(state)();
                 std::istringstream iss(s);
-                { boost::archive::text_iarchive ia(iss); ia >> obj; }
+                { bertini::TextIArchive ia(iss); ia >> obj; }
             }
         };
 
