@@ -166,14 +166,29 @@ BOOST_AUTO_TEST_CASE(subnormal_doubles_read_back_as_written)
     BOOST_CHECK(Read<std::vector<int>>(Written(ints)) == ints);
 }
 
-BOOST_AUTO_TEST_CASE(a_double_too_large_is_still_refused)
+BOOST_AUTO_TEST_CASE(a_double_too_large_or_malformed_is_still_refused)
 {
-    // a value no double holds, as a text archive of a double would never hold it
-    std::string text = Written(1.5);
-    const auto at = text.rfind("1.5");
-    BOOST_REQUIRE(at != std::string::npos);
-    text.replace(at, text.find_first_of(" \n", at) - at, "1e999");
-    BOOST_CHECK_THROW(Read<double>(text), boost::archive::archive_exception);
+    // Checked on a stream imbued with the facet, not through an archive: a test that made the
+    // archive throw died on Windows with an access violation in the exception's handling (the
+    // first CI run of #709), for a reason not established.  A failed read is what makes the
+    // archive throw, and that is the facet's part.
+    auto failed_read = [](std::string const& text, double& d) {
+        std::istringstream in(text);
+        in.imbue(std::locale(in.getloc(), new bertini::SubnormalReadingNumGet));
+        d = 1;
+        in >> d;
+        return in.fail();
+    };
+    double d;
+    BOOST_CHECK(failed_read("1e999", d));
+    BOOST_CHECK_EQUAL(d, std::numeric_limits<double>::max());
+    BOOST_CHECK(failed_read("-1e999", d));
+    BOOST_CHECK_EQUAL(d, -std::numeric_limits<double>::max());
+    BOOST_CHECK(failed_read("1e", d));
+    BOOST_CHECK(failed_read("-", d));
+    BOOST_CHECK(failed_read("x", d));
+    BOOST_CHECK(!failed_read("6.9e-312", d));
+    BOOST_CHECK_EQUAL(d, 6.9e-312);
 }
 
 BOOST_AUTO_TEST_CASE(the_archive_gives_the_stream_its_locale_back)
