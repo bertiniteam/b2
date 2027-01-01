@@ -234,16 +234,21 @@ Nothing here needs bertini to read — three stores, separated by concern::
                    one JSON object per line (grep / jq / pandas), every line small,
                    referring into the other two stores by id
    runs/           WHAT WAS COMPUTED: two files per run.  The run's file, <run>.jsonl,
-                   begins with a header saying what was asked and by whom, then holds
-                   the outcome of the crossing check.  The paths file, <run>.paths.jsonl,
-                   names the fields of a row on its first line, then has one row per
-                   tracked path: its status, where it reached the endgame, its endpoint,
-                   and the metadata of its track and its endgame, field by field
+                   begins with a header saying what was asked and by whom, then what
+                   each path runs with (for a parameter homotopy: gamma, each distinct
+                   set of parameter values, each homotopy some path has; for every
+                   solve: the path table), then the outcome of the crossing check.  The
+                   paths file, <run>.paths.jsonl, names the fields of a row on its first
+                   line, then has one row per tracked path: its status, where it reached
+                   the endgame, its endpoint, and the metadata of its track and its
+                   endgame, field by field
    definitions/    WHAT THINGS ARE: the inputs, grouped by kind and named by their
                    digest -- systems/ (JSON embedding the exact canonical encoding,
                    whose sha256 IS the system's identity digest; targets and the
-                   homotopies actually tracked), configs/ (JSON), start_points/ (where
-                   each run's paths start), givens/ (your data, byte-exact)
+                   homotopies actually tracked), parameter_homotopies/ (a family's
+                   parameter homotopy with no values, filed once however many members
+                   a sweep solves), configs/ (JSON), start_points/ (where each run's
+                   paths start), givens/ (your data, byte-exact)
 
 The command line gets the same treatment: with ``BERTINI_RECORDS_DIR`` naming a directory —
 a project directory on a cluster, never scratch — running ``bertini2`` on an input file

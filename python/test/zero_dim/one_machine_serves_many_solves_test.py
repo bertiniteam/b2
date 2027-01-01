@@ -200,6 +200,36 @@ def test_a_recorded_parameter_homotopy_run_is_tracked_again_from_its_records(cir
     again = bertini.records.retrack(result.run_id, directory=directory)
     for computed, tracked_again in zip(result.paths, again.paths):
         assert (np.asarray(computed.endpoint) == np.asarray(tracked_again.endpoint)).all()
+        assert computed.metadata == tracked_again.metadata
+    # the parameter homotopy is made again from its definition, so the result says its start and gamma
+    assert str(again.start_parameters[s]) == str(result.start_parameters[s])
+    assert str(again.gamma) == str(result.gamma)
+
+
+def test_a_recorded_sweep_files_one_parameter_homotopy_and_no_system(circle_meets_hyperbola, tmp_path):
+    family, s, generic = circle_meets_hyperbola
+    directory = tmp_path / 'records'
+    solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='random'))
+    solver.record_to(str(directory))
+    for value in (3, 5, 7, 9):
+        solver.solve(generic, target_parameters={s: value})
+    assert len(list((directory / 'definitions' / 'parameter_homotopies').rglob('*.json'))) == 1
+    assert not (directory / 'definitions' / 'systems').exists() or \
+        not list((directory / 'definitions' / 'systems').rglob('*.json'))
+    assert len(list((directory / 'runs').rglob('*.jsonl'))) == 8
+
+
+def test_a_solve_from_recorded_endpoints_needs_no_start_values(circle_meets_hyperbola, tmp_path):
+    family, s, generic = circle_meets_hyperbola
+    directory = str(tmp_path / 'records')
+    solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='random'))
+    solver.record_to(directory)
+    result = solver.solve(generic, target_parameters={s: 9})
+    endpoints = bertini.recorded_endpoints(result.run_id, directory=directory)
+    assert all(str(e.parameters[s]) == '9' for e in endpoints)
+    onwards = solver.solve(endpoints, target_parameters={s: 16})
+    assert str(onwards.start_parameters[s]) == '9'
+    assert onwards.num_paths == len(endpoints)
 
 
 def test_a_chain_of_solves_is_walked_back_through_the_records(roots, tmp_path):

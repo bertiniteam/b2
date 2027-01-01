@@ -484,12 +484,9 @@ def _settings_for_some_paths(solver, settings_per_path, num_paths):
 
 
 def _solve_and_return_the_result(solver, run_native, settings, show_progress, communicator,
-                                 settings_per_path=None, num_paths=0, is_recorded=True):
+                                 settings_per_path=None, num_paths=0):
     """Run one solve and return its :class:`~bertini.records.ZeroDimResult`: the part every solve of
     every solver shares.
-
-    ``is_recorded`` is False for a solve that is not recorded whatever the solver records: its
-    result has no directory.
 
     ``settings`` are given to the solver for this solve and taken back afterwards, whatever
     happens, a config name the solver does not have included.  ``settings_per_path`` are read with
@@ -502,7 +499,7 @@ def _solve_and_return_the_result(solver, run_native, settings, show_progress, co
     solver._partial_result_of_last_solve = None
 
     def as_zero_dim_result(bound_result):
-        return ZeroDimResult(bound_result, directory=solver.records_path() if is_recorded else None)
+        return ZeroDimResult(bound_result, directory=solver.records_path())
 
     settings_before = None
     if settings:
@@ -610,8 +607,8 @@ def _homotopy_solve(self, start_points, *, start_parameters=None, target_paramet
         from bertini.multiprec import at_precision as _at_precision
         points = [_at_precision(p, digits) if len(p) else p for p in points]
 
-    is_recorded = True
-    if self._is_for_a_parameter_homotopy() and (isinstance(start_parameters, list) or isinstance(target_parameters, list)):
+    if self._is_for_a_parameter_homotopy() and (isinstance(start_parameters, list) or isinstance(target_parameters, list)
+                                                or isinstance(values_of_the_result, list)):
         # each path has its own start and target
         family = self._family
         if communicator is not None:
@@ -619,7 +616,6 @@ def _homotopy_solve(self, start_points, *, start_parameters=None, target_paramet
                             "processes: leave communicator out")
         start_of_each_path, target_of_each_path = _the_values_of_each_path(
             family, values_of_the_result, start_parameters, target_parameters, len(points))
-        is_recorded = False
 
         def run_native(for_some_paths):
             return self._solve_parameter_homotopy_with_values_per_path(
@@ -645,13 +641,10 @@ def _homotopy_solve(self, start_points, *, start_parameters=None, target_paramet
             return self._solve_from(points, indices, run_id, keys, communicator, for_some_paths)
 
     # the solve derives its own seed from what it is asked (ADR-0130): nothing is advanced here
-    if is_recorded:
-        from bertini.records import _record_where_the_paths_start
-        _record_where_the_paths_start(self, entries, points)
-    else:
-        self.set_recorded_start_provenance('[]')    # what an earlier solve was told is forgotten
+    from bertini.records import _record_where_the_paths_start
+    _record_where_the_paths_start(self, entries, points)
     return _solve_and_return_the_result(self, run_native, settings, show_progress, communicator,
-                                        settings_per_path, len(points), is_recorded=is_recorded)
+                                        settings_per_path, len(points))
 
 
 _homotopy_solve.__name__ = 'solve'
@@ -687,8 +680,8 @@ _homotopy_solve.__doc__ = """Track a path from each start point, and classify wh
     different targets are different solutions however close they are.  Targets are the same when
     their values are equal as given, exactly.  ``result.parameters`` raises unless
     ``result.has_one_target``.  Every path's values are tried before any path is tracked.  This
-    solve runs on threads (``communicator`` is refused), and it is not recorded:
-    ``result.directory`` is ``None`` whatever the solver or the environment says.
+    solve runs on threads (``communicator`` is refused).  It is recorded and recalled as any solve
+    is: the run's file says each distinct set of values once, and which homotopy each path runs on.
 """ + _SOLVE_ERRORS + """
     Parameters
     ----------
@@ -710,12 +703,13 @@ _homotopy_solve.__doc__ = """Track a path from each start point, and classify wh
     + _SOLVE_SHARED_PARAMETERS + _SOLVE_RETURNS
 
 
-def _solve_as_recorded(self, show_progress=False, for_some_paths=()):
-    """A solve from the start system made from the records, with the settings some of its paths
-    were recorded with: what :func:`bertini.records.retrack` runs, inside the scope of the recorded
-    seed.  Not for other use."""
+def _solve_as_recorded(self, directory, run, show_progress=False, for_some_paths=()):
+    """A recorded run tracked again as its run's file says each path runs with (its start point,
+    its values and its random stream key), with the settings some of its paths were recorded with:
+    what :func:`bertini.records.retrack` runs, inside the scope of the recorded seed.  Not for other
+    use."""
     return _solve_and_return_the_result(
-        self, lambda entries: self._solve_from_start_system(self._start_system_of_the_record, None, entries),
+        self, lambda entries: self._solve_the_recorded_run(directory, run, entries),
         None, show_progress, None, list(for_some_paths))
 
 
@@ -748,6 +742,12 @@ def _the_start(start_points):
     if entries and all(isinstance(p, Solution) and p._result is not None for p in entries) and len(bounds) == 1:
         bound = entries[0]._result      # solutions of one result, listed by hand
         return (entries, [s.index for s in entries], bound.run_id(), bound._parameters(), keys_of(bound, entries))
+    if entries and all(isinstance(p, Solution) and p._recorded_parameters is not None for p in entries):
+        # endpoints read from the records (recorded_endpoints): each knows its member's values, one
+        # set for all when they ended on one member, and otherwise one for each point
+        targets = {p._recorded_target for p in entries}
+        values = entries[0]._recorded_parameters if len(targets) == 1 else [p._recorded_parameters for p in entries]
+        return (entries, [], '', values, [])
     return (entries, [], '', None, [])
 
 
@@ -803,7 +803,13 @@ def _the_values_of_each_path(family, values_of_the_result, start_parameters, tar
                              "gives one for each path")
         return values
 
-    if isinstance(start_parameters, list):
+    if isinstance(values_of_the_result, list):
+        # endpoints of a recorded solve with a target for each path: each knows its member's values
+        if start_parameters is not None:
+            raise TypeError("these start points are endpoints of a recorded solve, and each knows the values of the "
+                            "member it ended on; leave start_parameters out")
+        starts = [_the_start_values(family, values, None) for values in values_of_the_result]
+    elif isinstance(start_parameters, list):
         if values_of_the_result is not None and any(
                 p in values_of_the_result for p in list(family.parameters) + list(family.slices)):
             raise TypeError("these start points are solutions of a member of this family, and their result knows "

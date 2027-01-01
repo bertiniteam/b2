@@ -235,18 +235,21 @@ public:
     static std::string PathsFileName(std::string const& run_id);
 
     /**
-    \brief Ensure the run's file exists, with its header as line 1.
+    \brief Ensure the run's file exists, beginning with the lines of its ask: its header as line 1,
+    then what each path runs with (what_each_path_runs_with.hpp).
 
     Creation is exclusive-create, so concurrent writers race benignly: exactly one
-    writes the header.  Idempotent -- an existing file (a resumed run) is untouched.
-    Written BEFORE the history run header that refers to it, so a reference never
+    writes the lines, all in one write.  Idempotent -- an existing file (a resumed run) is
+    untouched.  Written BEFORE the history run header that refers to it, so a reference never
     dangles.
 
     \param run_id The run id (lowercase hex; anything else is refused -- it becomes a path).
     \param header The header, written as line 1.
+    \param more_of_the_ask The other lines of the ask, in order, written after it.
     \return True when this call created the file: nobody has asked this before.
     */
-    bool EnsureRunFile(std::string const& run_id, boost::json::object const& header);
+    bool EnsureRunFile(std::string const& run_id, boost::json::object const& header,
+                       std::vector<boost::json::object> const& more_of_the_ask = {});
 
     /**
     \brief Append one line to the run's file (flushed per line, so a kill loses at most the

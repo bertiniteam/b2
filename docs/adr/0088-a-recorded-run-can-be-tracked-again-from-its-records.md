@@ -38,3 +38,11 @@ threw left nothing to reproduce it with.
 - With only some paths tracked there is no crossing check, so a path the original solve
   re-tracked after a crossing is tracked as it was the first time.
 - Runs recorded before this have no `start_points` and are refused with a message saying so.
+
+## Amendment (2027-01-01): what `retrack` rebuilds in `b2rec/2`
+
+Every run's file holds a path table, which says each path's start point, the homotopy it runs on and its random stream key, and names the `start_points/` definition; where the start points came from is there too.  `retrack` gives each path its start point and its key from the table (`algorithm::SolveAsRecorded`).
+
+A solve of a family's parameter homotopy files no system and names no tracked target.  `retrack` makes the parameter homotopy again from its definition under `definitions/parameter_homotopies/` (`LoadParameterHomotopy`) with the gamma as stated, builds a `HomotopySolver` of it, and gives each path the start values and target values of its homotopy from the run's file: a solve of one start and one target is solved as one, and a solve with a target for each path as one.  A random gamma is drawn again from the recorded seed, under `ScopedSolveSeed`; a stated one is read from the run's file.  Its result knows its start values and its gamma, where a homotopy rebuilt as a system knew neither.  Any other run is tracked again, as before, from the homotopy and tracked target it filed.
+
+- Do not rebuild a solve of a parameter homotopy as a homotopy given as a system: its result would not say its values or its gamma, and a solve with a target for each path has no one homotopy.

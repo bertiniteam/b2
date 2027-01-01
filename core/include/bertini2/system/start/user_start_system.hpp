@@ -88,6 +88,18 @@ namespace bertini
             */
             std::string GivenStartIdentity() const override;
 
+            /// \brief Whether the points were given in double precision.
+            /// \return True for points given as doubles, false for multiprecision points.
+            bool IsGivenInDouble() const { return solns_in_dbl_; }
+
+            /// \brief The points as they were given in double precision.
+            /// \return The points; empty when they were given as multiprecision numbers.
+            SampCont<complex_dbl> const& PointsGivenInDouble() const { return std::get<0>(solns_); }
+
+            /// \brief The points as they were given as multiprecision numbers, each at its own precision.
+            /// \return The points; empty when they were given in double precision.
+            SampCont<complex_mp> const& PointsGivenInMultiplePrecision() const { return std::get<1>(solns_); }
+
             UserStartSystem& operator*=(Nd const& n) = delete;
 
             UserStartSystem& operator+=(System const& sys) = delete;

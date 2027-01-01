@@ -171,10 +171,10 @@ BOOST_AUTO_TEST_CASE(recording_solve_then_full_recall)
     BOOST_CHECK_EQUAL(runs, 1u);
     BOOST_CHECK(!fs::exists(dir / "results"));
 
-    // the run's file: line 1 is its header (a wandering file says what it is), then the
-    // outcome of the midpath check
+    // the run's file: line 1 is its header (a wandering file says what it is), then the path
+    // table, then the outcome of the midpath check
     auto const run_file = a.Records()->RunFile(fresh_result.RunId());
-    BOOST_REQUIRE_EQUAL(run_file.size(), 2u);
+    BOOST_REQUIRE_EQUAL(run_file.size(), 3u);
     auto const& header = run_file.front();
     BOOST_CHECK_EQUAL(std::string(header.at("kind").as_string()), "header");
     BOOST_CHECK_EQUAL(std::string(header.at("schema").as_string()), "b2rec/2");
@@ -183,7 +183,12 @@ BOOST_AUTO_TEST_CASE(recording_solve_then_full_recall)
     BOOST_CHECK_EQUAL(std::string(header.at("producer").as_object().at("name").as_string()), "bertini2");
     BOOST_CHECK_EQUAL(header.at("variables_user").as_array().size(), 2u);
     BOOST_CHECK_EQUAL(header.at("variables").as_array().size(), 3u);   // homogenized
-    BOOST_CHECK_EQUAL(std::string(header.at("start_point_of_each_path").as_object().at("kind").as_string()), "start_label");
+    BOOST_CHECK(header.contains("tracked_target"));
+    // a ZeroDimSolver's path i starts at its start system's point i: the table is one line
+    auto const& table = run_file[1];
+    BOOST_CHECK_EQUAL(std::string(table.at("kind").as_string()), "path_table");
+    BOOST_CHECK_EQUAL(std::string(table.at("start_points_came_from").as_object().at("kind").as_string()), "start_label");
+    BOOST_CHECK_EQUAL(boost::json::serialize(table.at("every_path")), R"({"start_point":"index"})");
     BOOST_CHECK_EQUAL(std::string(run_file.back().at("kind").as_string()), "midpath");
 
     // the paths file: one row per completed path, what the path computed stage by stage
@@ -1311,6 +1316,72 @@ BOOST_AUTO_TEST_CASE(a_path_row_holds_the_stages_the_path_computed_by_itself)
     }
     // the same names for either number type
     BOOST_CHECK(records::PathRowFields<complex_dbl>() == records::PathRowFields<complex_mp>());
+}
+
+// A value that was not computed is NaN, and it reads back from a row as exactly
+// std::numeric_limits<double>::quiet_NaN(), whatever the platform's C library prints for a NaN; an
+// infinity keeps its sign, and so does a zero.  Every double field of a row that may hold one, in
+// the metadata of either number type, and for doubles the complex fields and the points too.
+template <typename ComplexT>
+void CheckARowOfNaNsReadsBackBitForBit()
+{
+    double const nan = std::numeric_limits<double>::quiet_NaN();
+    double const inf = std::numeric_limits<double>::infinity();
+    algorithm::ZeroDimMetaData<ComplexT> m;
+    m.path_index = 5;
+    m.time_seconds = -0.0;
+    m.pre_endgame.time_seconds = nan;
+    m.pre_endgame.wall_clock_limit_seconds = -0.0;
+    m.endgame.time_seconds = inf;
+    m.endgame.condition_number_internal_coords = nan;
+    m.endgame.condition_number_user_coords = nan;
+    m.endgame.newton_residual = nan;
+    m.endgame.function_residual = -inf;
+    m.endgame.accuracy_estimate_internal_coords = nan;
+    m.endgame.accuracy_estimate_user_coords = -0.0;
+    m.endgame.singular_values_user_coords = Vec<NumErrorT>(3);
+    m.endgame.singular_values_user_coords << nan, -0.0, inf;
+    m.endgame.singular_values_internal_coords = Vec<NumErrorT>(2);
+    m.endgame.singular_values_internal_coords << nan, nan;
+    Vec<ComplexT> point = Vec<ComplexT>::Zero(2);
+    if constexpr (std::is_same<ComplexT, complex_dbl>::value)
+    {
+        m.pre_endgame.last_used_stepsize = nan;
+        m.pre_endgame.latest_time_used = complex_dbl(nan, -0.0);
+        m.pre_endgame.time_of_first_prec_increase = complex_dbl(-0.0, nan);
+        m.endgame.latest_time_used = complex_dbl(inf, nan);
+        m.endgame.latest_path_point = Vec<complex_dbl>(2);
+        m.endgame.latest_path_point << complex_dbl(nan, nan), complex_dbl(-0.0, -inf);
+        point << complex_dbl(nan, -0.0), complex_dbl(-0.0, nan);
+    }
+
+    auto const names = records::PathRowFields<ComplexT>();
+    auto const values = records::EncodePathRow(m, point, point);
+    BOOST_REQUIRE_EQUAL(names.size(), values.size());
+    boost::json::object row;
+    for (std::size_t ii = 0; ii < names.size(); ++ii)
+        row[names[ii].as_string()] = values[ii];
+    BOOST_CHECK_EQUAL(std::string(row.at("endgame.condition_number_user_coords").as_string()), "nan");
+    BOOST_CHECK_EQUAL(std::string(row.at("endgame.function_residual").as_string()), "-inf");
+    BOOST_CHECK_EQUAL(std::string(row.at("endgame.accuracy_estimate_user_coords").as_string()), "-0");
+
+    // through the text of the file, as a recall reads it
+    auto const read_back = records::DecodePathRow<ComplexT>(boost::json::parse(boost::json::serialize(row)).as_object());
+    test::CheckSameInEveryField("the row of NaNs", m.pre_endgame, read_back.metadata.pre_endgame);
+    test::CheckSameInEveryField("the row of NaNs", m.endgame, read_back.metadata.endgame);
+    BOOST_CHECK(test::IsSameBitForBit(m.time_seconds, read_back.metadata.time_seconds));
+    if constexpr (std::is_same<ComplexT, complex_dbl>::value)
+    {
+        BOOST_CHECK(test::IsSameBitForBit(point, read_back.boundary_point));
+        BOOST_CHECK(test::IsSameBitForBit(point, read_back.endpoint));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(a_row_of_nans_infinities_and_negative_zeros_reads_back_bit_for_bit)
+{
+    DefaultPrecision(30);
+    CheckARowOfNaNsReadsBackBitForBit<complex_dbl>();
+    CheckARowOfNaNsReadsBackBitForBit<complex_mp>();
 }
 
 // ADR-0069: each accuracy estimate is recorded under a name that says its coordinates.

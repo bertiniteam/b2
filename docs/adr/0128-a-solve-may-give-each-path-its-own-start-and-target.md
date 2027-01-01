@@ -46,3 +46,11 @@ Three parts of a solve assumed one homotopy for all of its paths.  The midpath c
 - A path's random streams are keyed by its index.  A path of this solve equals the path of its own solve only at the same index.
 - When this was decided the Cauchy endgame could not track a slice that moves (#694).  ADR-0129 fixed that, and a path of this solve that moves its own slice is finished by either endgame.
 - No numerical result of an existing solve changed, and `BehaviorNumber` did not move.
+
+## Amendment (2027-01-01): the solve with a target for each path is recorded
+
+The solve with a target for each path is recorded and recalled like any other solve (the second part of `b2rec/2`).  `NotRecordedForOneSolve` and the ask's slot `homotopy_of_each_path` are gone.  What is asked holds `values_of_each_path`, the digests of each distinct start and target and each path's place among them, and the ask holds gamma's value (`gamma_value`).  The run's file says, before the first path runs, gamma, each distinct set of values once, each homotopy some path has (a pair of places among the sets, with the adaptive-precision bounds worked out for it) and the path table, which gives each path its homotopy.  So the ask covers each path's values, recall goes path by path, a killed solve of this kind resumes, and `retrack` gives each path its values, its key and its settings from the run's file and reproduces the run bit for bit.
+
+What is still not done is the solve on a group of processes: it has no `RunParallel`, and Python refuses `communicator=` for it.
+
+- The guardrail above against recording this solve before each path's values are in its ask and its records is met, not lifted: do not record a solve whose paths run with values its run's file does not say.

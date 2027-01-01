@@ -43,6 +43,7 @@ on an overdetermined system, so the ask has no seed; its method says which of th
 #include "bertini2/records/records_directory.hpp"
 #include "bertini2/records/producer.hpp"
 #include "bertini2/records/solver_recording.hpp"
+#include "bertini2/records/what_each_path_runs_with.hpp"
 
 namespace bertini {
 namespace records {
@@ -57,8 +58,8 @@ namespace records {
 \param max_iterations The iteration limit asked for.
 \param time The path-variable value (recorded only when the system has a path variable).
 \param result What NewtonRefine returned for these arguments.
-\param start_ref Where `start` came from, as one reference of a run header's
-       `start_point_of_each_path` says it ({"kind": "point_ref", "run", "index"}); empty when it
+\param start_ref Where `start` came from, as one reference of a path table's
+       `start_points_came_from` says it ({"kind": "point_ref", "run", "index"}); empty when it
        came from outside the records, and then the filed start point is cited.
 \return The run id.  Asking the same again records nothing new, and returns the same id.
 */
@@ -97,10 +98,15 @@ std::string RecordRefinement(RecordsDirectory& out, System const& S, Vec<Complex
     if (start_ref.empty())
         start_ref = {{"kind", "given_ref"}, {"given", start_id}, {"index", 0}};
 
+    // its path table: one path, from the one start point, which came from where start_ref says
+    PathTable table;
+    table.num_paths = 1;
+    table.start_points = start_id;
+    table.start_points_came_from = {{"kind", "point_refs"}, {"refs", boost::json::array{start_ref}}};
     bool const never_asked = out.EnsureRunFile(run,
         {{"kind", "header"}, {"schema", RecordSchemaVersion}, {"run", run}, {"ask", ask},
-         {"producer", ProducerInfo()}, {"variables", variables}, {"variables_user", user_variables},
-         {"start_point_of_each_path", {{"kind", "point_refs"}, {"refs", boost::json::array{start_ref}}}}});
+         {"producer", ProducerInfo()}, {"variables", variables}, {"variables_user", user_variables}},
+        PathTableLines(table));
     if (!never_asked && out.HasRun(run))
         return run;
 

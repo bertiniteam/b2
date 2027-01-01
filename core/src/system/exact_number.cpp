@@ -26,8 +26,11 @@
 #include "bertini2/interval_mp.hpp"
 #include "bertini2/interval_dbl.hpp"
 
+#include "canonical_text_parts.hpp"
+
 #include <boost/math/constants/constants.hpp>
 
+#include <algorithm>
 #include <functional>
 #include <sstream>
 
@@ -249,6 +252,157 @@ namespace bertini {
             case Kind::E:        out << "e"; break;
         }
         return out.str();
+    }
+
+
+    ExactNumber ExactNumber::FromCanonicalText(std::string const& text)
+    {
+        node::DecodingCursor cur(text);
+        auto number = canonical_text::ReadExactNumber(cur);
+        if (!cur.AtEnd())
+            cur.Fail("trailing bytes after an exact number");
+        return number;
+    }
+
+
+    mpq_rational ExactRational(real_mp const& x)
+    {
+        if (!mpfr_number_p(x.backend().data()))
+            throw InvalidArgument("the exact value of a multiprecision number: it is not a finite number, "
+                                  "and has no exact value");
+        if (mpfr_zero_p(x.backend().data()))
+            return mpq_rational(0);
+        mpz_int mantissa;
+        auto const exponent = mpfr_get_z_2exp(mantissa.backend().data(), x.backend().data());
+        mpz_int power_of_two(1);
+        if (exponent >= 0)
+        {
+            mpz_mul_2exp(power_of_two.backend().data(), power_of_two.backend().data(), static_cast<mp_bitcnt_t>(exponent));
+            return mpq_rational(mantissa * power_of_two);
+        }
+        mpz_mul_2exp(power_of_two.backend().data(), power_of_two.backend().data(), static_cast<mp_bitcnt_t>(-exponent));
+        return mpq_rational(mantissa) / mpq_rational(power_of_two);
+    }
+
+
+    std::string ExactDecimalOrFractionText(mpq_rational const& q)
+    {
+        mpz_int remaining = boost::multiprecision::denominator(q);
+        unsigned twos = 0, fives = 0;
+        while (remaining % 2 == 0) { remaining /= 2; ++twos; }
+        while (remaining % 5 == 0) { remaining /= 5; ++fives; }
+        if (remaining != 1)
+            return q.str();
+        auto const digits_after_the_point = std::max(twos, fives);
+        mpz_int ten_to_the_digits(1);
+        for (unsigned ii = 0; ii < digits_after_the_point; ++ii)
+            ten_to_the_digits *= 10;
+        mpz_int const scaled = boost::multiprecision::numerator(q) * (ten_to_the_digits / boost::multiprecision::denominator(q));
+        bool const is_negative = scaled < 0;
+        std::string digits = (is_negative ? mpz_int(-scaled) : scaled).str();
+        if (digits_after_the_point > 0)
+        {
+            if (digits.size() <= digits_after_the_point)
+                digits.insert(0, digits_after_the_point + 1 - digits.size(), '0');
+            digits.insert(digits.size() - digits_after_the_point, 1, '.');
+            while (digits.back() == '0')
+                digits.pop_back();
+            if (digits.back() == '.')
+                digits.pop_back();
+        }
+        return is_negative ? "-" + digits : digits;
+    }
+
+
+    /// Decimal digits as an integer: in base 10 always, where GMP would read a leading 0 as octal.
+    static mpz_int IntegerInBaseTen(std::string const& digits)
+    {
+        mpz_int integer;
+        if (mpz_set_str(integer.backend().data(), digits.c_str(), 10) != 0)
+            throw ParseError("'" + digits + "' is not an integer in base 10");
+        return integer;
+    }
+
+
+    mpq_rational RationalFromExactText(std::string const& text)
+    {
+        auto const refuse = [&text]()
+        {
+            throw ParseError("'" + text + "' is not an exact number as the records write one: an optional minus sign "
+                             "and digits with at most one point, or a fraction p/q");
+        };
+        if (text.find('/') != std::string::npos)
+        {
+            auto const slash = text.find('/');
+            auto const is_integer = [](std::string const& s, bool may_be_signed)
+            {
+                std::size_t first = (may_be_signed && !s.empty() && s[0] == '-') ? 1 : 0;
+                if (s.size() <= first)
+                    return false;
+                return std::all_of(s.begin() + static_cast<std::ptrdiff_t>(first), s.end(),
+                                   [](char c){ return c >= '0' && c <= '9'; });
+            };
+            auto const numerator = text.substr(0, slash), denominator = text.substr(slash + 1);
+            if (!is_integer(numerator, true) || !is_integer(denominator, false) || IntegerInBaseTen(denominator) == 0)
+                refuse();
+            return mpq_rational(IntegerInBaseTen(numerator)) / mpq_rational(IntegerInBaseTen(denominator));
+        }
+        std::size_t position = (!text.empty() && text[0] == '-') ? 1 : 0;
+        std::string digits;
+        std::size_t digits_after_the_point = 0;
+        bool has_point = false;
+        for (; position < text.size(); ++position)
+        {
+            char const c = text[position];
+            if (c == '.' && !has_point)
+                has_point = true;
+            else if (c >= '0' && c <= '9')
+            {
+                digits.push_back(c);
+                if (has_point)
+                    ++digits_after_the_point;
+            }
+            else
+                refuse();
+        }
+        if (digits.empty())
+            refuse();
+        mpz_int ten_to_the_digits(1);
+        for (std::size_t ii = 0; ii < digits_after_the_point; ++ii)
+            ten_to_the_digits *= 10;
+        mpq_rational const value = mpq_rational(IntegerInBaseTen(digits)) / mpq_rational(ten_to_the_digits);
+        return text[0] == '-' ? mpq_rational(-value) : value;
+    }
+
+
+    std::pair<std::string, std::string> ExactNumber::ExactParts() const
+    {
+        switch (kind) {
+            case Kind::Integer:  return {int_value.str(), "0"};
+            case Kind::Rational: return {ExactDecimalOrFractionText(rat_real), ExactDecimalOrFractionText(rat_imag)};
+            case Kind::Complex:  return {ExactDecimalOrFractionText(ExactRational(float_value.real())),
+                                         ExactDecimalOrFractionText(ExactRational(float_value.imag()))};
+            case Kind::Pi:       return {"pi", "0"};
+            case Kind::E:        return {"e", "0"};
+        }
+        throw InternalError("unrecognized ExactNumber kind in ExactParts");
+    }
+
+
+    ExactNumber ExactNumber::FromExactParts(std::string const& real, std::string const& imaginary)
+    {
+        if (real == "pi" || real == "e")
+        {
+            if (imaginary != "0")
+                throw ParseError("the exact parts of a number: " + real + " is written with the imaginary part 0, "
+                                 "and here it is '" + imaginary + "'");
+            return real == "pi" ? Pi() : E();
+        }
+        auto const real_part = RationalFromExactText(real);
+        auto const imaginary_part = RationalFromExactText(imaginary);
+        if (imaginary_part == 0 && boost::multiprecision::denominator(real_part) == 1)
+            return ExactNumber(mpz_int(boost::multiprecision::numerator(real_part)));
+        return ExactNumber(real_part, imaginary_part);
     }
 
 

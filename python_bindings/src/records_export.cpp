@@ -29,7 +29,9 @@ of bertini2 produce byte-identical structure.
 #include <bertini2/records/records_directory.hpp>
 #include <bertini2/records/load_system.hpp>
 #include <bertini2/records/solver_recording.hpp>
+#include <bertini2/records/what_each_path_runs_with.hpp>
 #include <bertini2/system/system.hpp>
+#include "parameter_values_from_python.hpp"
 
 namespace bertini { namespace python {
 
@@ -164,6 +166,28 @@ void ExportRecords()
         "taken to the user's coordinates with the system's variable structure, and written as the "
         "records write a point.  `is_double` says whether the run computed in double precision "
         "(its ask's tracker is 'double').  The system is the run header's `tracked_target`.");
+
+    def("_recorded_parameter_homotopy_run",
+        +[](records::RecordsDirectory const& directory, std::string const& run_id) {
+            auto const run_file = directory.RunFile(run_id);
+            auto const recorded = records::ReadRecordedParameterHomotopy(directory, run_file);
+            auto const table = records::ReadPathTable(run_file);
+            boost::python::list target_values_of_each_path, place_of_each_target;
+            for (std::size_t path = 0; path < table.num_paths; ++path)
+            {
+                auto const target = recorded.homotopies.at(table.HomotopyOfPath(path)).second;
+                target_values_of_each_path.append(ParameterValuesAsDict(recorded.values.at(target)));
+                place_of_each_target.append(target);
+            }
+            return boost::python::make_tuple(recorded.homotopy, recorded.homotopy.PreparedFamily(),
+                                             target_values_of_each_path, place_of_each_target);
+        },
+        (arg("directory"), arg("run_id")),
+        "What the run's file of a recorded solve of a family's parameter homotopy says: the tuple of the parameter "
+        "homotopy made again from its definition, with gamma as stated; the family as the homotopy prepared it, whose "
+        "variables take an endpoint to the user's coordinates; for each path, the values at its target as a dict; and "
+        "for each path, the place of its target values among the run's sets of values.  Raises ParseError for a run "
+        "that is not a solve of a parameter homotopy.");
 
     def("load_system",
         +[](records::RecordsDirectory const& directory, std::string const& digest_hex) {

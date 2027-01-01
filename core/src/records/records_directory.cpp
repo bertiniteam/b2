@@ -108,6 +108,8 @@ LAYOUT -- three stores, separated by concern:
                             the digest PREIMAGE: the id equals the system's content
                             digest, and hashing the encoding
                             (`jq -r .encoding <file> | sha256sum`) reproduces it.
+                  parameter_homotopies/  a family's parameter homotopy with no
+                            values, filed once; each run's file holds its values.
                   configs/  the solver settings that ran, as JSON (digest embedded).
                   givens/   externally supplied data: start points (JSON), CLI input
                             files (byte-exact copies of what you supplied --
@@ -117,14 +119,15 @@ LAYOUT -- three stores, separated by concern:
                 solved, how many paths done, as of the time on its first line.
 
 RECORD FORMAT (schema b2rec/2) -- every history line is one JSON object:
-  kind="run"        a solve: `ask` (what was requested: target system digest +
-                    homotopy digest + config digest + seed), `run` (this run's id),
-                    `when`, `num_paths`, `run_file` and `paths_file` (where its
-                    record is), and `start_points` (the definition holding the points
-                    its paths start from).  `target_digest` is the solved
-                    system's content digest; the definitions/systems/ file with that
-                    id holds the system's parts and its canonical encoding
-                    (dereferencing is the reader's job).
+  kind="run"        a solve: `ask` (what was requested: the systems or the parameter
+                    homotopy and its values by digest, the config digest, the seed),
+                    `run` (this run's id), `when`, `num_paths`, `run_file` and
+                    `paths_file` (where its record is), and `start_points` (the
+                    definition holding the points its paths start from).
+                    `target_digest` is the solved system's content digest (for a
+                    solve of a parameter homotopy, `family_digest` the family's);
+                    the definitions/systems/ file with that id holds the system's
+                    parts and its canonical encoding (dereferencing is the reader's job).
   kind="recall"     a re-ask answered from the store: `run`, `when`, `num_recalled`,
                     `num_computed`.  A point is computed exactly once, ever; "recalled"
                     is a property of a session, narrated here -- never marked on points.
@@ -134,8 +137,10 @@ RECORD FORMAT (schema b2rec/2) -- every history line is one JSON object:
   kind="given"      externally supplied data: `source` (definition id) -- provenance
                     bottoms out honestly at the boundary of what was computed here.
 Coordinates are [real, imaginary, digits] with the numbers as decimal strings at full
-precision.  The run's header says where each path's start point came from
-(`start_point_of_each_path`): a start_label (the start system's point of the same
+precision.  A run's file says, before its first path runs, gamma, each distinct set
+of parameter values, each homotopy some path has, and its path table, which says each
+path's start point, homotopy and random stream key, and where the start points came from
+(`start_points_came_from`): a start_label (the start system's point of the same
 index), a given_ref {given} (the points the user supplied, by index), or point_refs
 {refs}, one {run, index} for each path, into an ancestor run's endpoints.  Readers
 preserve records of kinds they do not recognize.  Chains of runs are walkable: follow
@@ -917,10 +922,14 @@ void RecordsDirectory::AppendLine(std::filesystem::path const& path, std::string
     stream.flush();
 }
 
-bool RecordsDirectory::EnsureRunFile(std::string const& run_id, json::object const& header)
+bool RecordsDirectory::EnsureRunFile(std::string const& run_id, json::object const& header,
+                                     std::vector<json::object> const& more_of_the_ask)
 {
     RequireValidRunId(run_id);
-    return CreateWithFirstLine(root_ / RunFileName(run_id), SerializeReadable(header));
+    std::string lines = SerializeReadable(header);
+    for (auto const& line : more_of_the_ask)
+        lines += '\n' + SerializeReadable(line);
+    return CreateWithFirstLine(root_ / RunFileName(run_id), lines);
 }
 
 void RecordsDirectory::AppendToRunFile(std::string const& run_id, json::object const& line)

@@ -36,6 +36,8 @@
 
 #include <bertini2/endgames.hpp>
 #include <bertini2/nag_algorithms/zero_dim_solve.hpp>
+#include <bertini2/nag_algorithms/solve_as_recorded.hpp>
+#include <bertini2/records/load_system.hpp>
 #include "parameter_values_from_python.hpp"
 #include <bertini2/records/path_metadata_json.hpp>
 #include <bertini2/nag_algorithms/events.hpp>
@@ -1246,19 +1248,28 @@ void ExportZeroDimUserHomotopy(std::string const& class_name){
             [with_custodian_and_ward<1, 2, with_custodian_and_ward<1, 3> >()])
     .def(init<ParameterHomotopy const&>((boost::python::arg("homotopy")))[with_custodian_and_ward<1, 2>()])
     .def(ZDVisitor<ZeroDimT>())
-    .def("_solve_from_start_system",
-        +[](ZeroDimT& self, start_system::UserStartSystem const& start, boost::python::object comm,
+    .def("_solve_the_recorded_run",
+        +[](ZeroDimT& self, records::RecordsDirectory const& directory, std::string const& run_id,
             boost::python::list const& settings_per_path) -> boost::python::tuple {
             using ResultT = algorithm::ZeroDimResult<typename ZeroDimT::BaseComplexT>;
+            auto const run_file = directory.RunFile(run_id);
+            auto const table = records::ReadPathTable(run_file);
+            std::optional<records::RecordedParameterHomotopy> recorded;
+            if (self.IsForAParameterHomotopy())
+                recorded.emplace(records::ReadRecordedParameterHomotopy(directory, run_file));
+            auto const start_points = records::LoadStartPoints(directory, table.start_points, self.TargetSystem());
             auto const per_path = SettingsPerPathFromPython(settings_per_path);
-            return SolveFromPython<ResultT>(comm,
-                [&self, &start, &per_path]{ return self.Solve(start, per_path); },
-                [&self, &start, &per_path](bertini::parallel::ProcessGroup& group){ return self.RunParallel(group, start, per_path); });
+            // on threads only, as retrack runs
+            return SolveFromPython<ResultT>(boost::python::object(),
+                [&]{ return algorithm::SolveAsRecorded(self, recorded ? &*recorded : nullptr, table, *start_points, per_path); },
+                [](bertini::parallel::ProcessGroup&) -> ResultT { throw InvalidOperation("a solve as recorded runs on threads"); });
         },
-        (boost::python::arg("self"), boost::python::arg("start"), boost::python::arg("communicator"),
+        (boost::python::arg("self"), boost::python::arg("directory"), boost::python::arg("run_id"),
          boost::python::arg("settings_per_path")),
-        "A solve from the points of a start system, as retrack makes one from the records.  Returns the pair "
-        "(result, was_interrupted).")
+        "A recorded run tracked again as its run's file says each path runs with: its start point, its values and its "
+        "random stream key (SolveAsRecorded), with the settings some paths were recorded with.  The solver is one of "
+        "the run's parameter homotopy, or of its homotopy and target, with the run's settings; call it under the "
+        "recorded seed.  Returns the pair (result, was_interrupted).")
     .def("_solve_from",
         +[](ZeroDimT& self, boost::python::list const& points, boost::python::list const& indices,
             std::string const& run_id, boost::python::list const& random_stream_keys, boost::python::object comm,

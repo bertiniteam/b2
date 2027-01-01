@@ -56,6 +56,8 @@
 #include "bertini2/records/solver_recording.hpp"
 #include "bertini2/records/path_metadata_json.hpp"
 #include "bertini2/records/config_encoding.hpp"
+#include "bertini2/records/parameter_homotopy_definition.hpp"
+#include "bertini2/records/what_each_path_runs_with.hpp"
 #include "bertini2/io/classic_writer.hpp"
 #include "bertini2/io/json_writer.hpp"
 #include <set>
@@ -2101,43 +2103,38 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 ParameterValuesPerPath const* start_values_as_given = nullptr;    ///< The start values of each path as the solve was given them.
                 ParameterValuesPerPath const* target_values_as_given = nullptr;   ///< The target values of each path as the solve was given them.
                 std::string digest_of_the_values_of_each_path;      ///< SHA-256, as hex, over the digests of each distinct start and target and each path's place among them: what is asked, with no gamma.
+                /// For the first path of each homotopy, the ContentDigest() of its start values and of its target values, as hex; empty strings at the other indices.
+                std::vector<std::pair<std::string, std::string>> digests_of_the_values_of_homotopy;
                 /// At adaptive precision, for the first path of each homotopy, the tracker's config with its auto bounds worked out from that homotopy: every path along it tracks with it.  Empty at the other indices, and at fixed precision.
                 std::vector<std::optional<tracking::AdaptiveMultiplePrecisionConfig>> adaptive_precision_of_homotopy;
-                std::string digest_of_the_homotopies;               ///< SHA-256, as hex, over the content digests of the paths' homotopies, gamma included, in path order: it joins the ask.
-                SystemType target_of_the_path;                      ///< The system the path a serial solve is tracking ends on.
+                SystemType target_of_the_path;                     ///< The system the path a serial solve is tracking ends on.
             };
 
             /**
             \brief In a solve that gives each path its own start and target, once the solve's gamma is in
             place on \p homotopy: work out the auto adaptive-precision bounds of each homotopy some path
-            has, from the stream a solve works its bounds out from, and the digest of the homotopies.
+            has, from the stream a solve works its bounds out from.
             \param homotopy The solver's parameter homotopy, with the solve's gamma.
             */
             void WorkOutTheHomotopyOfEachPath(ParameterHomotopy const& homotopy)
             {
                 auto& values = *values_per_path_;
                 auto const num_paths = values.homotopy_of_path.size();
-                ParameterHomotopy trial(homotopy);
-                std::string digests;
                 values.adaptive_precision_of_homotopy.assign(num_paths, std::nullopt);
-                for (std::size_t path = 0; path < num_paths; ++path)
+                if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
                 {
-                    if (values.homotopy_of_path[path] == path)
-                    {
-                        trial.SetStartAndTarget((*values.start_values_as_given)[path], (*values.target_values_as_given)[path]);
-                        if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
+                    ParameterHomotopy trial(homotopy);
+                    for (std::size_t path = 0; path < num_paths; ++path)
+                        if (values.homotopy_of_path[path] == path)
                         {
+                            trial.SetStartAndTarget((*values.start_values_as_given)[path], (*values.target_values_as_given)[path]);
                             KeepsTheThreadStream const keeps_the_stream;
                             ReseedThisThread(stream_key_of_the_bounds_estimate_);
                             values.adaptive_precision_of_homotopy[path] =
                                 tracker_.template Get<tracking::AdaptiveMultiplePrecisionConfig>()
                                     .WithAutoBoundsWorkedOutFrom(trial.AsSystem());
                         }
-                        digests += trial.AsSystem().ContentDigest().Hex();
-                    }
-                    digests += ' ' + std::to_string(values.homotopy_of_path[path]) + '\n';
                 }
-                values.digest_of_the_homotopies = detail::Sha256(digests).Hex();
             }
 
             std::optional<ValuesPerPath> values_per_path_;   ///< Present during a solve that gives each path its own start and target.
@@ -2158,34 +2155,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 ValuesPerPathForOneSolve(ValuesPerPathForOneSolve const&) = delete;
                 ValuesPerPathForOneSolve& operator=(ValuesPerPathForOneSolve const&) = delete;
-            };
-
-            /**
-            \brief Keeps one solve out of the records: the solver's records directory is set aside
-            until the solve ends, and the one the environment names is not attached.
-            */
-            struct NotRecordedForOneSolve
-            {
-                HomotopySolver& solver_;                                  ///< The solver that is solving.
-                std::shared_ptr<records::RecordsDirectory> set_aside_;     ///< The solver's directory, to give back.
-
-                /// \brief The solve is beginning: \p solver records nothing.
-                /// \param solver The solver.
-                explicit NotRecordedForOneSolve(HomotopySolver& solver)
-                 : solver_(solver), set_aside_(std::move(solver.records_))
-                {
-                    solver_.records_.reset();
-                    solver_.is_solving_without_records_ = true;
-                }
-                /// \brief The solve is over: the solver records as it did before.
-                ~NotRecordedForOneSolve()
-                {
-                    solver_.records_ = std::move(set_aside_);
-                    solver_.is_solving_without_records_ = false;
-                }
-
-                NotRecordedForOneSolve(NotRecordedForOneSolve const&) = delete;
-                NotRecordedForOneSolve& operator=(NotRecordedForOneSolve const&) = delete;
             };
 
             /**
@@ -3212,8 +3181,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             `Paths()[k].StartParameters()`, `Solutions()[k].Parameters()`), and says one thing for
             the whole solve only where the paths agree (ZeroDimResult::HasOneTarget, HasOneStart).
 
-            This solve runs on threads, and not on a group of processes.  It is not recorded, whether
-            recording was asked for on the solver or by the environment: its result's WasRecorded() is false.
+            This solve runs on threads, and not on a group of processes.  It is recorded and recalled
+            as any solve is: its run's file says each distinct set of values, each homotopy some path
+            has and which one each path runs on (ADR-0128).
 
             \param start The points, and where each came from.  Its `parameters` is empty: \p start_values says them.
             \param start_values For each point, the values of every parameter, which the point solves.
@@ -3251,7 +3221,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 tracker_.SetSystem(Homotopy());
 
                 ValuesPerPathForOneSolve const with_values{*this};
-                NotRecordedForOneSolve const not_recorded{*this};
                 auto& values = *values_per_path_;
                 values.start_values_as_given = &start_values;
                 values.target_values_as_given = &target_values;
@@ -3308,9 +3277,14 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     values.homotopy_of_path.push_back(same_homotopy);
                     if (!HaveTheSameValues(values.every_value_at_the_start[0], values.every_value_at_the_start[path]))
                         values.has_one_start = false;
+                    values.digests_of_the_values_of_homotopy.emplace_back();
                     if (same_homotopy == path)
-                        digests_of_the_values += values.every_value_at_the_start[path].ContentDigest().Hex() + ' '
-                                                 + values.every_value_at_the_target[path].ContentDigest().Hex();
+                    {
+                        auto& digests = values.digests_of_the_values_of_homotopy.back();
+                        digests = {values.every_value_at_the_start[path].ContentDigest().Hex(),
+                                   values.every_value_at_the_target[path].ContentDigest().Hex()};
+                        digests_of_the_values += digests.first + ' ' + digests.second;
+                    }
                     digests_of_the_values += ' ' + std::to_string(same_homotopy) + '\n';
                 }
                 values.digest_of_the_values_of_each_path = detail::Sha256(digests_of_the_values).Hex();
@@ -3906,8 +3880,12 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 if (!start_point_precision_set_by_user_)
                     start_point_precision_ = this->template Get<ZeroDimConf>().initial_precision;
 
-                // what the solve is asked, settled now: its id is the result's, recorded or not
-                result_.run_id_ = RunId(RecordsAsk());
+                // what the solve is asked, settled now: its id is the result's, recorded or not.  A
+                // worker of a group solving a family's parameter homotopy was given the manager's
+                // homotopy with its values as a system and knows no values to ask by; its result
+                // is empty, and the manager's has the id.
+                if (!parameter_homotopy_ || parameter_homotopy_->HasStartAndTarget())
+                    result_.run_id_ = RunId(RecordsAsk());
             }
 
             /**
@@ -5186,10 +5164,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 if (!outcome)
                     return false;
 
-                auto const count = [](boost::json::value const& v){ return static_cast<unsigned>(v.to_number<std::int64_t>()); };
+                auto const count = [](boost::json::value const& v){ return static_cast<unsigned>(boost::json::value_to<std::int64_t>(v)); };
                 auto const path = [this](boost::json::value const& v) -> MidpathMetaData&
                 {
-                    auto const idx = static_cast<SolnIndT>(v.to_number<std::int64_t>());
+                    auto const idx = static_cast<SolnIndT>(boost::json::value_to<std::int64_t>(v));
                     if (idx >= result_.path_metadata_.size())
                         throw ParseError("the midpath line of run " + records_run_id_ + " names path "
                                          + std::to_string(idx) + ", which the run does not have");
@@ -5201,7 +5179,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 report.num_crossings_detected = count(outcome->at("num_crossings_detected"));
                 report.num_resolve_attempts = count(outcome->at("num_resolve_attempts"));
                 for (auto const& i : outcome->at("crossed_path_indices").as_array())
-                    report.crossed_path_indices.push_back(static_cast<unsigned long long>(i.to_number<std::int64_t>()));
+                    report.crossed_path_indices.push_back(static_cast<unsigned long long>(boost::json::value_to<std::int64_t>(i)));
 
                 for (auto& metadata : result_.path_metadata_)
                     metadata.midpath = MidpathMetaData{};
@@ -6005,7 +5983,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             void MaybeAttachAmbientRecords()
             {
-                if (records_ || is_solving_without_records_)
+                if (records_)
                     return;
                 if (auto const dir = records::AmbientRecordsPath())
                     records_ = records::RecordsDirectory::Shared(*dir);
@@ -6083,36 +6061,31 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             }
 
             /**
-            \brief The ask identity of this solve: op + what computes it (records::ComputedBy) +
-            tracker/endgame kind (stable record names, never typeid) + target digest + settings
-            digest + seed.
+            \brief The ask of this solve: what is asked (WhatIsAsked), then what tells two runs of it
+            apart and what the solve used.
 
-            The settings digest is SHA-256 over CanonicalSettingsText() -- ALL the
-            configs the solve reads, algorithm + tracker + endgame, in that method's
-            fixed documented order (ADR-0043; extend by appending, never reordering).
+            After the slots of WhatIsAsked come, in this order: `computed_by`, the release line and
+            BehaviorNumber of this build (records::ComputedBy), so a record of another build is not
+            recalled (#420); `gamma_value`, for a solve of a family's parameter homotopy with a gamma,
+            the number the solve used, drawn or stated, as its canonical text
+            (ExactNumber::CanonicalText); `start`, what the start points are (the run and the
+            indices they were taken from, else a digest of the points), when they were given from
+            outside; `random_stream_keys`, the digest of the paths' keys, when keys were assigned;
+            and `seed`, the seed the solve ran under.
 
-            During a solve that was given `settings_per_path`, the ask also carries their digest,
-            in a slot of that name (records::CanonicalSettingsPerPathText).  They are an argument
-            of one solve, so the ask read between solves has no such slot.
+            The ask is the same whether the solve is recorded or not.  Its id is the run's
+            (RunId).
 
             \return The ask as a json object (hashed for the run id).
             */
             boost::json::object RecordsAsk() const
             {
-                boost::json::object ask;
-                ask["op"] = "zerodim";
-                // recall promises what THIS build would compute (#420)
+                auto ask = WhatIsAsked();
+                // recall promises what THIS build would compute (#420); it is not what the caller
+                // stated, so it is not in the text the seed is derived from
                 ask["computed_by"] = records::ComputedBy();
-                ask["tracker"] = tracking::TrackerTraits<TrackerType>::kRecordName;
-                ask["endgame"] = std::visit([](auto const& selected)
-                {
-                    return endgame::AlgoTraits<std::decay_t<decltype(selected)>>::kRecordName;
-                }, endgame_);
-                ask["target"] = RecordsTargetSystem().ContentDigest().Hex();
-                // the homotopy actually tracked: for seed-derived homotopies this is
-                // redundant with (target, seed) but harmless; for USER homotopies (the
-                // engine driven directly) it is the only thing telling asks apart
-                ask["homotopy"] = Homotopy().ContentDigest().Hex();
+                if (auto const value = GammaValueOfThisSolve())
+                    ask["gamma_value"] = value->CanonicalText();
                 // start points from outside are identity: the run and the indices they were taken
                 // from, else the points themselves.  Without it, two solves of one homotopy from
                 // different given points were one ask, and the second was answered with the first's
@@ -6123,18 +6096,26 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // keys given with the start points name the paths' streams, so they are asked
                 if (!start_of_this_solve_.random_stream_keys.empty())
                     ask["random_stream_keys"] = DigestOfTheRandomStreamKeys();
-                ask["config"] = SettingsDigestHex();
-                // settings some paths run with in place of the solver's are an argument of this
-                // solve, in a slot of their own; a solve given none has no such slot
-                if (!settings_per_path_.empty())
-                    ask["settings_per_path"] =
-                        detail::Sha256(records::CanonicalSettingsPerPathText(settings_per_path_)).Hex();
-                // a solve that gives each path its own start and target tracks a homotopy for
-                // each: "homotopy" above is path 0's, and this slot holds them all
-                if (values_per_path_)
-                    ask["homotopy_of_each_path"] = values_per_path_->digest_of_the_homotopies;
                 ask["seed"] = static_cast<std::int64_t>(GetGlobalSeed());
                 return ask;
+            }
+
+            /**
+            \brief The value of gamma in a solve of a family's parameter homotopy: the stated number,
+            or the one drawn for the solve.
+            \return The number; empty for a homotopy given as a system, for `Gamma::None()`, and for a
+            random gamma not yet drawn.
+            */
+            std::optional<ExactNumber> GammaValueOfThisSolve() const
+            {
+                if (!parameter_homotopy_)
+                    return std::nullopt;
+                auto const& chosen = parameter_homotopy_->ChosenGamma();
+                if (chosen.IsStated())
+                    return chosen.StatedValue();
+                if (chosen.IsRandom() && gamma_of_the_homotopy_ && gamma_of_the_homotopy_->IsStated())
+                    return gamma_of_the_homotopy_->StatedValue();
+                return std::nullopt;
             }
 
             /**
@@ -6142,16 +6123,20 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             is what the caller stated.  Its digest and the master seed give the solve its seed
             (SeedForASolve, ADR-0130).
 
-            It has the ask's slots, with no `seed`, no `start` and no `random_stream_keys`: a solve from
-            some of another's start points runs under the same seed, so every path to
-            a target is a path of one homotopy.  For a solve of a family's parameter homotopy,
-            `homotopy` is the homotopy's digest with no values (ParameterHomotopy::ParameterizedHomotopyDigest),
-            `gamma` is gamma as stated (`none`, `random`, or the stated number's canonical text), the
-            start and target values are the digests of their canonical texts, and a solve that gives
-            each path its own values has `values_of_each_path` in their place and in place of
-            `homotopy_of_each_path`; no slot holds a digest of a homotopy with its values, which holds
-            a random gamma drawn from the seed.  For a ZeroDimSolver and a homotopy given as a system,
-            whose homotopy and gamma were made with the solver, the slots are the ask's.
+            Its slots: `op`, `tracker`, `endgame`; then for a solve of a family's parameter homotopy
+            `parameter_homotopy`, the homotopy's digest with no values
+            (ParameterHomotopy::ParameterizedHomotopyDigest), `gamma`, gamma as stated (`none`,
+            `random`, or the stated number's canonical text), and the start and target values by the
+            digests of their canonical texts (`start_values`, `target_values`), or for a solve that
+            gives each path its own values `values_of_each_path`; for a ZeroDimSolver and a homotopy
+            given as a system, whose homotopy and gamma were made with the solver, `target` and
+            `homotopy`, content digests; then `config`, and `settings_per_path` when some path was
+            given settings.  No slot holds a digest of a homotopy with its values, which holds a random
+            gamma drawn from the seed; nothing about the build that computes it is in it
+            (`computed_by` is in the ask alone), so a new build or release gives a solve the same
+            random numbers; and the start points and their keys are not in it, so a solve from some
+            of another's start points runs under the same seed, and every path to a target is a path
+            of one homotopy.
 
             The text is the same whether the solve is recorded or not.
 
@@ -6161,7 +6146,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             {
                 boost::json::object asked;
                 asked["op"] = "zerodim";
-                asked["computed_by"] = records::ComputedBy();
                 asked["tracker"] = tracking::TrackerTraits<TrackerType>::kRecordName;
                 asked["endgame"] = std::visit([](auto const& selected)
                 {
@@ -6170,10 +6154,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 if (parameter_homotopy_)
                 {
                     auto const& homotopy = *parameter_homotopy_;
-                    asked["homotopy"] = homotopy.ParameterizedHomotopyDigest().Hex();
-                    auto const& gamma = homotopy.ChosenGamma();
-                    asked["gamma"] = gamma.IsRandom() ? std::string("random")
-                                   : gamma.IsNone() ? std::string("none") : gamma.StatedValue().CanonicalText();
+                    asked["parameter_homotopy"] = homotopy.ParameterizedHomotopyDigest().Hex();
+                    asked["gamma"] = records::GammaAsStated(homotopy.ChosenGamma());
                     if (values_per_path_)
                         asked["values_of_each_path"] = values_per_path_->digest_of_the_values_of_each_path;
                     else
@@ -6224,20 +6206,22 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 auto const ask = RecordsAsk();
                 records_run_id_ = result_.run_id_;   // RunId(ask), worked out in PreSolveSetup
 
-                // points somebody gave us are filed before the run's file names them; points the
-                // start system made are named by their index, and points the caller took from
+                // the start points are filed before the run's file names them, in its path table.
+                // Where they came from: points somebody gave us bare are a given, filed here; points
+                // the start system made are named by their index, and points the caller took from
                 // earlier runs by the references the caller declared
                 bool const cites_start_points = records_start_refs_.empty()
                                                 && !StartSystem().GivenStartIdentity().empty();
-                std::string start_points_id;
-                if (cites_start_points)
-                    start_points_id = records_->PutDefinition(records::StartPointsAsJson(start_points),
-                                                              "start_points");
+                auto const start_points_id = records_->PutDefinition(records::StartPointsAsJson(start_points),
+                                                                     "start_points");
 
                 // the run's two files are made BEFORE anything refers to them: the run's file
-                // begins with its header, so a wandering file says what run and ask it answers,
-                // and the paths file with the names of the fields of its rows.  Idempotent on resume.
-                bool const never_asked = records_->EnsureRunFile(records_run_id_, RunFileHeader(ask, start_points_id));
+                // begins with the lines of the ask, its header and what each path runs with, so a
+                // wandering file says what run and ask it answers and any path can be tracked again
+                // from it; the paths file begins with the names of the fields of its rows.
+                // Idempotent on resume.
+                bool const never_asked = records_->EnsureRunFile(records_run_id_, RunFileHeader(ask),
+                    LinesOfWhatEachPathRunsWith(start_points_id, cites_start_points));
                 records_->EnsurePathsFile(records_run_id_,
                     {{"kind", "fields"},
                      {"schema", records::RecordSchemaVersion},
@@ -6253,10 +6237,71 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 records_run_resumed_ = !never_asked && records_->HasRun(records_run_id_);
                 if (records_run_resumed_)
                     return;
-                if (!cites_start_points)
-                    start_points_id = records_->PutDefinition(records::StartPointsAsJson(start_points),
-                                                              "start_points");
 
+                boost::json::object header;
+                header["kind"] = "run";
+                header["schema"] = records::RecordSchemaVersion;
+                header["when"] = records::TimeStampNow();
+                header["run"] = records_run_id_;
+                header["op"] = "zerodim";
+                // which software wrote this, commit included -- descriptive; what decides
+                // recall is the ask's computed_by
+                header["producer"] = records::ProducerInfo();
+                header["ask"] = ask;
+                if (parameter_homotopy_)
+                {
+                    // a family's parameter homotopy is filed once, with no values, whatever members
+                    // its solves go to; no system is filed: the run's file holds the values
+                    records::FileParameterHomotopy(*records_, *parameter_homotopy_);
+                    header["family_digest"] = parameter_homotopy_->Family().ParameterizedSystemDigest().Hex();
+                }
+                else
+                    ArchiveTheSystemsOfThisSolve(ask, header);
+                // the settings, reconstructible: the SAME canonical text the digest is over
+                std::string const config_digest_hex(ask.at("config").as_string());
+                if (!records_->HasDefinition(config_digest_hex, "configs"))
+                    records_->PutDefinition(
+                        records::ConfigTextAsJson(CanonicalSettingsText(), config_digest_hex),
+                        "configs", config_digest_hex);
+                // and the settings some paths ran with, likewise
+                if (auto const* per_path = ask.if_contains("settings_per_path"))
+                {
+                    std::string const per_path_digest_hex(per_path->as_string());
+                    if (!records_->HasDefinition(per_path_digest_hex, "configs"))
+                        records_->PutDefinition(
+                            records::SettingsPerPathTextAsJson(
+                                records::CanonicalSettingsPerPathText(settings_per_path_), per_path_digest_hex),
+                            "configs", per_path_digest_hex);
+                }
+                {
+                    auto [variable_names, user_variable_names] = VariableNamesForTheRecords();
+                    header["variables"] = std::move(variable_names);
+                    header["variables_user"] = std::move(user_variable_names);
+                }
+                header["num_paths"] = static_cast<std::int64_t>(num_start_points_);
+                header["start_points"] = start_points_id;
+                // where this run's record is: history refers, runs/ holds
+                header["run_file"] = records::RecordsDirectory::RunFileName(records_run_id_);
+                header["paths_file"] = records::RecordsDirectory::PathsFileName(records_run_id_);
+                records_->Append(header);
+                if (cites_start_points)
+                    records_->Append({{"kind", "given"},
+                                      {"source", start_points_id},
+                                      {"role", "start_points"},
+                                      {"run", records_run_id_},
+                                      {"when", records::TimeStampNow()}});
+            }
+
+            /**
+            \brief For a solve that is not of a family's parameter homotopy: file the systems it was
+            asked about and tracked, and say them in the history's run line.
+
+            \param ask The ask.
+            \param header The history's run line, which gains `target_digest`, `tracked_target` and,
+            at adaptive precision, `adaptive_precision_bounds`.
+            */
+            void ArchiveTheSystemsOfThisSolve(boost::json::object const& ask, boost::json::object& header)
+            {
                 // the archived system is a JSON document (like the configs): a
                 // structured "system" parts view (variable groups, functions, ...) and
                 // the CANONICAL ENCODING (b2sysenc) -- exact and complete: every block
@@ -6288,82 +6333,126 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // bare engine it is the target already stored.
                 auto const tracked_target_digest_hex = TargetSystem().ContentDigest().Hex();
                 archive_system(TargetSystem(), tracked_target_digest_hex);
-                // the settings, reconstructible: the SAME canonical text the digest is over
-                std::string const config_digest_hex(ask.at("config").as_string());
-                if (!records_->HasDefinition(config_digest_hex, "configs"))
-                    records_->PutDefinition(
-                        records::ConfigTextAsJson(CanonicalSettingsText(), config_digest_hex),
-                        "configs", config_digest_hex);
-                // and the settings some paths ran with, likewise
-                if (auto const* per_path = ask.if_contains("settings_per_path"))
-                {
-                    std::string const per_path_digest_hex(per_path->as_string());
-                    if (!records_->HasDefinition(per_path_digest_hex, "configs"))
-                        records_->PutDefinition(
-                            records::SettingsPerPathTextAsJson(
-                                records::CanonicalSettingsPerPathText(settings_per_path_), per_path_digest_hex),
-                            "configs", per_path_digest_hex);
-                }
-                boost::json::object header;
-                header["kind"] = "run";
-                header["schema"] = records::RecordSchemaVersion;
-                header["when"] = records::TimeStampNow();
-                header["run"] = records_run_id_;
-                header["op"] = "zerodim";
-                // which software wrote this, commit included -- descriptive; what decides
-                // recall is the ask's computed_by
-                header["producer"] = records::ProducerInfo();
-                header["ask"] = ask;
                 // the field holds a DIGEST -- dereferencing it to the definitions/
                 // file is the reader's job (its id equals this digest)
                 header["target_digest"] = target_digest_hex;
-                {
-                    auto [variable_names, user_variable_names] = VariableNamesForTheRecords();
-                    header["variables"] = std::move(variable_names);
-                    header["variables_user"] = std::move(user_variable_names);
-                }
-                // (the settings digest lives in ask.config; deref is the reader's job)
-                header["num_paths"] = static_cast<std::int64_t>(num_start_points_);
                 // The adaptive-precision bounds the paths are tracked with.  They are in the header
                 // and not in the ask: the ask's config says which of them are auto, and those
                 // follow from the homotopy and the seed, which the ask holds.
-                if (auto const& bounds = result_.adaptive_precision_bounds_used_)
-                {
-                    auto as_json = [](tracking::AdaptivePrecisionBound const& bound) -> boost::json::value
-                    {
-                        if (bound.IsAuto())
-                            return "auto";
-                        return boost::json::value(records::ExactDoubleText(bound.StatedValue()));
-                    };
-                    header["adaptive_precision_bounds"] = boost::json::object{
-                        {"coefficient_bound",         as_json(bounds->coefficient_bound)},
-                        {"degree_bound",              as_json(bounds->degree_bound)},
-                        {"linear_solve_error_bound",  as_json(bounds->linear_solve_error_bound)},
-                        {"jacobian_eval_error_bound", as_json(bounds->jacobian_eval_error_bound)},
-                        {"function_eval_error_bound", as_json(bounds->function_eval_error_bound)}};
-                }
+                if (auto const bounds = BoundsAsJson(result_.adaptive_precision_bounds_used_); !bounds.is_null())
+                    header["adaptive_precision_bounds"] = bounds;
                 // what it takes to track this run again, beside the ask's homotopy, config, seed
                 header["tracked_target"] = tracked_target_digest_hex;
-                header["start_points"] = start_points_id;
-                // the keys of the paths' random streams, when the start points were given keys: a
-                // path tracked again from these records needs its key, which is then not its index
-                if (!start_of_this_solve_.random_stream_keys.empty())
+            }
+
+            /**
+            \brief Adaptive-precision bounds as the records write them: each by its name, `auto` or
+            the number as exact text (records::ExactDoubleText).
+            \param bounds The bounds; empty at fixed precision.
+            \return The object; null when there are no bounds.
+            */
+            static boost::json::value BoundsAsJson(std::optional<tracking::AdaptivePrecisionBounds> const& bounds)
+            {
+                if (!bounds)
+                    return nullptr;
+                auto as_json = [](tracking::AdaptivePrecisionBound const& bound) -> boost::json::value
                 {
-                    boost::json::array keys;
-                    for (auto const key : start_of_this_solve_.random_stream_keys)
-                        keys.emplace_back(key);
-                    header["random_stream_keys"] = std::move(keys);
+                    if (bound.IsAuto())
+                        return "auto";
+                    return boost::json::value(records::ExactDoubleText(bound.StatedValue()));
+                };
+                return boost::json::object{
+                    {"coefficient_bound",         as_json(bounds->coefficient_bound)},
+                    {"degree_bound",              as_json(bounds->degree_bound)},
+                    {"linear_solve_error_bound",  as_json(bounds->linear_solve_error_bound)},
+                    {"jacobian_eval_error_bound", as_json(bounds->jacobian_eval_error_bound)},
+                    {"function_eval_error_bound", as_json(bounds->function_eval_error_bound)}};
+            }
+
+            /**
+            \brief The lines of the run's file after its header: for a solve of a family's parameter
+            homotopy gamma, the distinct sets of parameter values, the distinct homotopies and the
+            path table; for any other solve the path table alone (records/what_each_path_runs_with.hpp).
+
+            \param start_points_id The definition that holds the run's start points.
+            \param cites_start_points Whether they are points the caller gave bare, a given.
+            \return The lines.
+            */
+            std::vector<boost::json::object> LinesOfWhatEachPathRunsWith(std::string const& start_points_id,
+                                                                         bool cites_start_points) const
+            {
+                std::vector<boost::json::object> lines;
+                records::PathTable table;
+                table.num_paths = static_cast<std::size_t>(num_start_points_);
+                table.start_points = start_points_id;
+                // where the start points came from: the start system's points by their index, the
+                // caller's bare points by their index in the definition filed for them, or the
+                // references the caller declared, one for each path
+                if (!records_start_refs_.empty())
+                {
+                    boost::json::array refs;
+                    for (auto const& ref : records_start_refs_)
+                        refs.push_back(ref);
+                    table.start_points_came_from = {{"kind", "point_refs"}, {"refs", std::move(refs)}};
                 }
-                // where this run's record is: history refers, runs/ holds
-                header["run_file"] = records::RecordsDirectory::RunFileName(records_run_id_);
-                header["paths_file"] = records::RecordsDirectory::PathsFileName(records_run_id_);
-                records_->Append(header);
-                if (cites_start_points)
-                    records_->Append({{"kind", "given"},
-                                      {"source", start_points_id},
-                                      {"role", "start_points"},
-                                      {"run", records_run_id_},
-                                      {"when", records::TimeStampNow()}});
+                else if (cites_start_points)
+                    table.start_points_came_from = {{"kind", "given_ref"}, {"given", start_points_id}};
+                else
+                    table.start_points_came_from = {{"kind", "start_label"}};
+                table.random_stream_keys = start_of_this_solve_.random_stream_keys;
+
+                if (parameter_homotopy_)
+                {
+                    auto const& homotopy = *parameter_homotopy_;
+                    table.is_of_a_parameter_homotopy = true;
+                    lines.push_back(records::GammaLine(homotopy.ChosenGamma(), GammaValueOfThisSolve()));
+
+                    // each distinct set of values once, by its digest; each distinct homotopy once
+                    std::map<std::string, std::size_t> place_of_values;
+                    std::vector<boost::json::object> value_lines, homotopy_lines;
+                    auto const place_of = [&](ParameterValues const& values, std::string const& digest_hex)
+                    {
+                        auto const [found, is_new] = place_of_values.emplace(digest_hex, place_of_values.size());
+                        if (is_new)
+                            value_lines.push_back(records::ParameterValuesLine(found->second, values, digest_hex));
+                        return found->second;
+                    };
+                    if (!values_per_path_)
+                    {
+                        auto const start = place_of(homotopy.StartParameters(), homotopy.StartParameters().ContentDigest().Hex());
+                        auto const target = place_of(homotopy.TargetParameters(), homotopy.TargetParameters().ContentDigest().Hex());
+                        homotopy_lines.push_back(records::HomotopyLine(0, start, target,
+                                                                       BoundsAsJson(result_.adaptive_precision_bounds_used_)));
+                    }
+                    else
+                    {
+                        auto const& values = *values_per_path_;
+                        std::vector<std::size_t> place_of_homotopy(values.homotopy_of_path.size());
+                        for (std::size_t path = 0; path < values.homotopy_of_path.size(); ++path)
+                        {
+                            if (values.homotopy_of_path[path] != path)
+                            {
+                                place_of_homotopy[path] = place_of_homotopy[values.homotopy_of_path[path]];
+                                continue;
+                            }
+                            auto const& digests = values.digests_of_the_values_of_homotopy[path];
+                            auto const start = place_of(values.every_value_at_the_start[path], digests.first);
+                            auto const target = place_of(values.every_value_at_the_target[path], digests.second);
+                            place_of_homotopy[path] = homotopy_lines.size();
+                            std::optional<tracking::AdaptivePrecisionBounds> bounds;
+                            if (auto const& config = values.adaptive_precision_of_homotopy[path])
+                                bounds = config->Bounds();
+                            homotopy_lines.push_back(records::HomotopyLine(homotopy_lines.size(), start, target,
+                                                                           BoundsAsJson(bounds)));
+                        }
+                        table.homotopy_of_path = std::move(place_of_homotopy);
+                    }
+                    lines.insert(lines.end(), value_lines.begin(), value_lines.end());
+                    lines.insert(lines.end(), homotopy_lines.begin(), homotopy_lines.end());
+                }
+                auto table_lines = records::PathTableLines(table);
+                lines.insert(lines.end(), table_lines.begin(), table_lines.end());
+                return lines;
             }
 
             /**
@@ -6394,13 +6483,14 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \brief The first line of this run's file: what the file is, what was asked, who wrote it,
             and what a reader of the paths file needs beside it.
 
+            For a solve that is not of a family's parameter homotopy it also names the system the
+            endpoints are judged against (`tracked_target`); a solve of a parameter homotopy has a
+            member for each target, which its homotopies say.
+
             \param ask The ask.
-            \param given_start_points_id The definition holding the start points the caller gave as
-            bare points; empty when the start system made them or the caller declared where they
-            came from.
             \return The header.
             */
-            boost::json::object RunFileHeader(boost::json::object const& ask, std::string const& given_start_points_id) const
+            boost::json::object RunFileHeader(boost::json::object const& ask) const
             {
                 boost::json::object header;
                 header["kind"] = "header";
@@ -6413,21 +6503,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 header["variables_user"] = std::move(user_variable_names);
                 // the system the endpoints are judged against, whose variable structure takes an
                 // endpoint to the user's coordinates
-                header["tracked_target"] = TargetSystem().ContentDigest().Hex();
-                // where each path's start point came from: the start system's points by their
-                // index, the caller's bare points by their index in the definition filed for them,
-                // or the references the caller declared, one for each path
-                if (!records_start_refs_.empty())
-                {
-                    boost::json::array refs;
-                    for (auto const& ref : records_start_refs_)
-                        refs.push_back(ref);
-                    header["start_point_of_each_path"] = {{"kind", "point_refs"}, {"refs", std::move(refs)}};
-                }
-                else if (!given_start_points_id.empty())
-                    header["start_point_of_each_path"] = {{"kind", "given_ref"}, {"given", given_start_points_id}};
-                else
-                    header["start_point_of_each_path"] = {{"kind", "start_label"}};
+                if (!parameter_homotopy_)
+                    header["tracked_target"] = TargetSystem().ContentDigest().Hex();
                 return header;
             }
 
@@ -6505,7 +6582,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 std::map<std::size_t, boost::json::object> recorded;   // the last row for an index counts
                 for (auto const& row : records_->PathRows(records_run_id_))
                     if (auto const* idx = row.if_contains("path_index"); idx && idx->is_number())
-                        recorded[static_cast<std::size_t>(idx->to_number<std::int64_t>())] = row;
+                        recorded[static_cast<std::size_t>(boost::json::value_to<std::int64_t>(*idx))] = row;
 
                 auto const policy = this->template Get<RecordsConfig>().recall;
                 result_.num_recalled_ = 0;
@@ -6648,7 +6725,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
         ///////
 
             std::shared_ptr<records::RecordsDirectory> records_;  ///< The attached records directory (null = not recording).
-            bool is_solving_without_records_ = false;  ///< True during a solve that is not recorded, whatever was asked for (NotRecordedForOneSolve).
             std::string records_run_id_;      ///< This solve's run id in the records (ask hash prefix).
             std::vector<boost::json::object> records_start_refs_;  ///< Per-path start provenance (point_ref/given_ref); empty = canonical start labels.
             std::set<SolnIndT> paths_to_track_;  ///< The paths SetPathsToTrack asked for; empty = all.

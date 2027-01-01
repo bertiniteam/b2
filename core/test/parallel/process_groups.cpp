@@ -349,6 +349,57 @@ BOOST_AUTO_TEST_CASE(a_parameter_homotopy_solve_on_the_world_matches_its_serial_
     }
 }
 
+/**
+A recorded parameter homotopy solve on the whole world: the manager files the homotopy with no
+values and the run's file with gamma, the values and the path table, and the same solve asked again
+recalls every path.
+*/
+BOOST_AUTO_TEST_CASE(a_recorded_parameter_homotopy_solve_on_the_world_is_recalled)
+{
+    auto& world = bertini::parallel::World();
+    SquareRoots roots;
+    bertini::algorithm::StartSet<bertini::complex_mp> start;
+    start.parameters = roots.At(4);
+    for (int value : {2, -2})
+        start.points.push_back(bertini::Vec<bertini::complex_mp>::Constant(1, bertini::complex_mp(value)));
+    auto const nothing = bertini::algorithm::StartSet<bertini::complex_mp>{};
+
+    std::string dir_name;
+    if (world.IsManager())
+        dir_name = (std::filesystem::temp_directory_path()
+                    / ("b2-process-groups-parameter-homotopy-"
+                       + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()))).string();
+    world.Broadcast(dir_name);
+    std::filesystem::path const dir(dir_name);
+
+    auto solve = [&]
+    {
+        bertini::SetGlobalSeed(20270101);
+        ParameterSolver solver(bertini::MakeParameterHomotopyProjectivized(roots.family, bertini::Gamma::Random()));
+        if (world.IsManager())
+            solver.RecordTo(bertini::records::RecordsDirectory::Shared(dir));
+        return solver.RunParallel(world, world.IsManager() ? start : nothing, roots.At(9));
+    };
+    auto const computed = solve();
+    auto const recalled = solve();
+
+    if (world.IsManager())
+    {
+        BOOST_CHECK(computed.WasRecorded());
+        BOOST_CHECK_EQUAL(recalled.NumPathsRecalled(), 2u);
+        CheckBitIdentical(ReadPathByPath(computed), ReadPathByPath(recalled));
+        bertini::records::RecordsDirectory const records(dir);
+        auto const run_file = records.RunFile(computed.RunId());
+        auto const homotopy_digest = std::string(run_file.front().at("ask").as_object().at("parameter_homotopy").as_string());
+        BOOST_CHECK(bertini::records::HasParameterHomotopy(records, homotopy_digest));
+        BOOST_CHECK(!std::filesystem::exists(dir / "definitions" / "systems"));
+        auto const table = bertini::records::ReadPathTable(run_file);
+        BOOST_CHECK_EQUAL(table.num_paths, 2u);
+        BOOST_CHECK(table.is_of_a_parameter_homotopy);
+        std::filesystem::remove_all(dir);
+    }
+}
+
 /// A start the manager refuses ends the solve on every rank, with the manager's reason.
 BOOST_AUTO_TEST_CASE(a_start_the_manager_refuses_ends_the_solve_on_every_rank)
 {

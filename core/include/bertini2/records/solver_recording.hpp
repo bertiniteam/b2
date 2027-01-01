@@ -32,9 +32,11 @@ these by records/path_metadata_json.hpp.
 
 #pragma once
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
+#include <limits>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -48,17 +50,47 @@ these by records/path_metadata_json.hpp.
 namespace bertini {
 namespace records {
 
-/// \brief A double as full-round-trip decimal text (%.17g: bit-exact per IEEE-754).
+/// \brief The text a NaN is written as in a record, whatever its sign and payload: a value that was not computed.
+constexpr char NotANumberText[] = "nan";
+/// \brief The text positive infinity is written as in a record.
+constexpr char InfinityText[] = "inf";
+/// \brief The text negative infinity is written as in a record.
+constexpr char NegativeInfinityText[] = "-inf";
+
+/**
+\brief A double as full-round-trip decimal text (%.17g: bit-exact per IEEE-754), the same on every
+platform.  A NaN is written as `nan` (NotANumberText) and an infinity as `inf` or `-inf`, in words
+of the records' own, since what the C library prints for them differs between platforms (`-nan`,
+`nan(ind)`).  A negative zero is `-0`.
+\param v The double.
+\return The text.
+*/
 inline std::string ExactDoubleText(double v)
 {
+    if (std::isnan(v))
+        return NotANumberText;
+    if (std::isinf(v))
+        return v > 0 ? InfinityText : NegativeInfinityText;
     char buffer[32];
     std::snprintf(buffer, sizeof(buffer), "%.17g", v);
     return buffer;
 }
 
-/// \brief Parse a double written by ExactDoubleText (bit-exact round trip).
+/**
+\brief Parse a double written by ExactDoubleText: the same bits for a finite number, negative zero
+included; exactly `std::numeric_limits<double>::quiet_NaN()` for `nan`; an infinity with its sign for
+`inf` and `-inf`.
+\param s The text.
+\return The double.
+*/
 inline double DoubleFromText(std::string const& s)
 {
+    if (s == NotANumberText)
+        return std::numeric_limits<double>::quiet_NaN();
+    if (s == InfinityText)
+        return std::numeric_limits<double>::infinity();
+    if (s == NegativeInfinityText)
+        return -std::numeric_limits<double>::infinity();
     return std::strtod(s.c_str(), nullptr);
 }
 

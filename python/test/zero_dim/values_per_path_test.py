@@ -185,16 +185,82 @@ def test_it_takes_settings_and_settings_per_path(roots):
     assert _is_near(with_cauchy_on_one.paths[1].endpoint, -4, -3)
 
 
-def test_it_is_not_recorded_and_the_solver_records_again_afterwards(roots, tmp_path):
-    solver, s, b, generic = roots
+def _endpoints(result):
+    """Every path's endpoint in the solver's coordinates, digit for digit."""
+    return [[str(c) for c in path.endpoint_internal_coordinates] for path in result.paths]
+
+
+def test_it_is_recorded_and_asked_again_it_recalls_every_path(roots, tmp_path):
+    solver, s, b, _ = roots
     points, start, target = _three_paths(s, b)
     solver.record_to(str(tmp_path))
     result = solver.solve(points, start_parameters=start, target_parameters=target)
-    assert result.directory is None
-    assert not list(tmp_path.glob('history/*'))
-    recorded = solver.solve([_point(2, 2), _point(-2, -2)], start_parameters={s: 4, b: 0}, target_parameters={s: 9})
-    assert recorded.directory is not None
-    assert list(tmp_path.glob('history/*'))
+    assert result.directory is not None
+    again = solver.solve(points, start_parameters=start, target_parameters=target)
+    assert again.run_id == result.run_id
+    assert result.num_paths_recalled == 0 and again.num_paths_recalled == 3
+    assert _endpoints(again) == _endpoints(result)
+    assert [p.metadata for p in again.paths] == [p.metadata for p in result.paths]
+
+
+def test_recording_changes_neither_its_bits_nor_its_run_id(roots, tmp_path):
+    solver, s, b, _ = roots
+    points, start, target = _three_paths(s, b)
+    off = solver.solve(points, start_parameters=start, target_parameters=target)
+    solver.record_to(str(tmp_path))
+    on = solver.solve(points, start_parameters=start, target_parameters=target)
+    assert off.directory is None and on.directory is not None
+    assert on.run_id == off.run_id
+    assert _endpoints(on) == _endpoints(off)
+
+
+def test_its_runs_file_is_read_with_json_alone(roots, tmp_path):
+    import json
+    solver, s, b, _ = roots
+    points, start, target = _three_paths(s, b)
+    solver.record_to(str(tmp_path))
+    result = solver.solve(points, start_parameters=start, target_parameters=target)
+    run_file = tmp_path / 'runs' / result.run_id[:2] / (result.run_id + '.jsonl')
+    lines = [json.loads(line) for line in run_file.read_text().splitlines()]
+    sets = [line['values']['symbols'] for line in lines if line['kind'] == 'parameter_values']
+    homotopies = [line for line in lines if line['kind'] == 'homotopy']
+    assert len(homotopies) == 3
+    # each path's values, by name, are what it was given: a target names what moves, and what it
+    # does not name is held at its start value
+    for path, homotopy in enumerate(homotopies):
+        at_the_start = sets[homotopy['start_values']]
+        at_the_target = sets[homotopy['target_values']]
+        assert {name: Fraction(value[0]) for name, value in at_the_start.items()} == \
+            {str(p): Fraction(v) for p, v in start[path].items()}
+        expected = {str(p): Fraction(v) for p, v in start[path].items()}
+        expected.update({str(p): Fraction(v) for p, v in target[path].items()})
+        assert {name: Fraction(value[0]) for name, value in at_the_target.items()} == expected
+
+
+def test_retrack_tracks_it_again_to_the_same_bits(roots, tmp_path):
+    solver, s, b, _ = roots
+    points, start, target = _three_paths(s, b)
+    solver.record_to(str(tmp_path))
+    result = solver.solve(points, start_parameters=start, target_parameters=target)
+    again = bertini.records.retrack(result)
+    assert again.directory is None
+    assert _endpoints(again) == _endpoints(result)
+    assert [p.metadata for p in again.paths] == [p.metadata for p in result.paths]
+    assert str(again.paths[1].start_parameters[s]) == '9'
+    assert again.gamma == result.gamma
+
+
+def test_a_solve_from_its_recorded_endpoints_needs_no_start_values(roots, tmp_path):
+    solver, s, b, _ = roots
+    points, start, target = _three_paths(s, b)
+    solver.record_to(str(tmp_path))
+    result = solver.solve(points, start_parameters=start, target_parameters=target)
+    endpoints = bertini.recorded_endpoints(result.run_id, directory=str(tmp_path))
+    assert [str(e.parameters[s]) for e in endpoints] == ['9', '16', '36']
+    onwards = solver.solve(endpoints, target_parameters={s: 49})
+    assert [str(p.start_parameters[s]) for p in onwards.paths] == ['9', '16', '36']
+    assert _is_near(onwards.paths[0].endpoint, 7, 7)
+    assert _is_near(onwards.paths[2].endpoint, 7, 12)
 
 
 def test_it_does_not_run_on_a_group_of_processes(roots):

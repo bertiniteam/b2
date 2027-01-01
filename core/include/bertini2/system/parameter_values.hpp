@@ -40,6 +40,8 @@
 #include "bertini2/system/slice.hpp"
 #include "bertini2/system/slice_valued_parameter.hpp"
 
+#include <boost/json/fwd.hpp>
+
 namespace bertini {
 
 class System;
@@ -236,6 +238,34 @@ public:
     \throws InvalidArgument if the family has no parameter or slice the text names.
     */
     static ParameterValues FromCanonicalEncoding(std::string const& text, System const& family);
+
+    /**
+    \brief These values as JSON that a person and another program read, and from which b2 makes the
+    same values again (FromJson).
+
+    An object with two members, in the order and with the contents of the canonical text:
+    `symbols`, an object that gives each parameter symbol, by name, its value as the pair
+    `[real, imaginary]` of ExactNumber::ExactParts (exact decimals, or fractions `p/q` where a
+    rational has no exact decimal; `pi` and `e` as themselves); and `slices`, a list with an object
+    for each slice-valued parameter: its `name`, or its `place` among the system's slices when it
+    has none, `rows` when it stands for some rows of a slice, the slice's `variables` by name,
+    `is_homogeneous`, and its augmented `coefficients`, a list of rows, each entry the pair of its
+    real and imaginary parts as exact decimals.
+
+    \return The JSON object.
+    \throws InvalidArgument if a value is not a finite number.
+    */
+    boost::json::object AsJson() const;
+
+    /**
+    \brief Read back values that AsJson() wrote.
+    \param json The object.
+    \param family The system the values are for, as FromCanonicalEncoding takes it.
+    \return Values with the same ContentDigest() as the values that wrote the object.
+    \throws ParseError if the object does not have the shape AsJson() writes.
+    \throws InvalidArgument if the family has no parameter or slice the object names.
+    */
+    static ParameterValues FromJson(boost::json::object const& json, System const& family);
 
 private:
     std::vector<std::pair<Var, ExactNumber>> values_;  ///< The parameters and their values, in the order first given.

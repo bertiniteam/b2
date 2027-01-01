@@ -177,8 +177,9 @@ values are equal as given, exactly.
 The start values may be a list as well, ``start_parameters=[...]``, when each start point solves
 its own member.  A dict, or a result that knows its values, is the same for every path.
 
-Such a solve runs on threads and is not recorded: ``along.directory`` is ``None``, whatever the
-solver or the session records.
+Such a solve runs on threads, and not on a group of processes.  It is recorded and recalled as any
+solve is: its record says each distinct set of values once, and which start and target each path
+has, so asked again it recalls every path and ``bertini.records.retrack`` tracks any of them again.
 
 
 Without an endgame

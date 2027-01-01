@@ -392,7 +392,7 @@ def test_records_are_plain_json(tmp_path):
     (paths_file,) = (d / 'runs').glob('*/*.paths.jsonl')
     assert paths_file.name == run_file.name[:-len('.jsonl')] + '.paths.jsonl'
     run_kinds = [json.loads(line)['kind'] for line in run_file.read_text().splitlines() if line.strip()]
-    assert run_kinds == ['header', 'midpath']
+    assert run_kinds == ['header', 'path_table', 'midpath']
     fields, *rows = [json.loads(line) for line in paths_file.read_text().splitlines() if line.strip()]
     assert fields['kind'] == 'fields' and fields['fields'][:2] == ['path_index', 'status']
     assert len(rows) == 2 and all(len(row) == len(fields['fields']) for row in rows)
@@ -606,8 +606,9 @@ def test_chained_solve_records_point_refs(tmp_path):
     assert {abs(round(complex(s[0]).real, 10)) for s in r2.solutions} == {round(2 ** 0.5, 10)}
 
     run_file = tmp_path / 'records' / 'runs' / r2.run_id[:2] / (r2.run_id + '.jsonl')
-    header = json.loads(run_file.read_text().splitlines()[0])
-    starts = header['start_point_of_each_path']
+    path_table = next(json.loads(line) for line in run_file.read_text().splitlines()
+                      if json.loads(line)['kind'] == 'path_table')
+    starts = path_table['start_points_came_from']
     assert starts['kind'] == 'point_refs' and len(starts['refs']) == 2
     assert all(st['kind'] == 'point_ref' and st['run'] == r1.run_id for st in starts['refs'])
 
@@ -655,7 +656,8 @@ def test_raw_start_points_become_a_given(tmp_path):
             if rec.get('kind') == 'given':
                 givens.append(rec)
     run_file = tmp_path / 'records' / 'runs' / r.run_id[:2] / (r.run_id + '.jsonl')
-    starts = json.loads(run_file.read_text().splitlines()[0])['start_point_of_each_path']
+    starts = next(json.loads(line) for line in run_file.read_text().splitlines()
+                  if json.loads(line)['kind'] == 'path_table')['start_points_came_from']
     assert len(givens) == 1 and givens[0]['role'] == 'start_points'
     assert starts == {'kind': 'given_ref', 'given': givens[0]['source']}
     # a reader gives each path its index in the given

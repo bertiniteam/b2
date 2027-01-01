@@ -288,7 +288,9 @@ class Solution(Point):
 
     _index = None
     _representative_path = None
-    _remembered_of_the_solve = ('_result', '_index', '_representative_path')
+    _recorded_parameters = None      # the values of its member, for an endpoint read from the records
+    _recorded_target = None          # (run, place of the member's values in the run's file), beside them
+    _remembered_of_the_solve = ('_result', '_index', '_representative_path', '_recorded_parameters', '_recorded_target')
 
     @property
     def index(self):
@@ -337,7 +339,11 @@ class Solution(Point):
     def parameters(self):
         """The values of the parameters the solution goes with, as a dict keyed by the parameters:
         a solution is a solution of one member of the family, the target of the paths that ended
-        at it.  ``None`` for a point that is not an entry of a result's solutions."""
+        at it.  For an endpoint of a recorded solve of a family's parameter homotopy
+        (:func:`bertini.recorded_endpoints`), the values at its path's target.  ``None`` for any
+        other point."""
+        if self._recorded_parameters is not None:
+            return self._recorded_parameters
         if self._representative_path is None or self._result is None:
             return None
         return self._result._path_parameters(self._representative_path)
@@ -1283,11 +1289,11 @@ def _scan_history(directory=None):
     return records
 
 
-def _start_point_of_path(header, index):
-    """Where a path's start point came from, as the run's header says it: the start system's point
-    of the same index (a ``start_label``), a point the user gave (a ``given_ref``), or an earlier
-    run's endpoint (a ``point_ref``)."""
-    starts = header.get('start_point_of_each_path', {'kind': 'start_label'})
+def _start_point_of_path(path_table, index):
+    """Where a path's start point came from, as the run's path table says it: the start system's
+    point of the same index (a ``start_label``), a point the user gave (a ``given_ref``), or an
+    earlier run's endpoint (a ``point_ref``)."""
+    starts = path_table.get('start_points_came_from', {'kind': 'start_label'})
     if starts.get('kind') == 'point_refs' and index < len(starts.get('refs', ())):
         return starts['refs'][index]
     if starts.get('kind') == 'given_ref':
@@ -1318,7 +1324,7 @@ def _scan_results(directory=None, run=None):
         run_id = path.name[:-len('.jsonl')]
         lines = _jsonl(path)
         records.extend(lines)
-        header = next((line for line in lines if line.get('kind') == 'header'), {})
+        path_table = next((line for line in lines if line.get('kind') == 'path_table'), {})
         paths_file = _paths_file(root, run_id)
         rows = _jsonl(paths_file) if paths_file.exists() else []
         if not rows:
@@ -1327,7 +1333,7 @@ def _scan_results(directory=None, run=None):
         for values in rows[1:]:
             row = {'kind': kind, 'run': run_id}
             row.update(zip(fields, values))
-            row['start'] = _start_point_of_path(header, int(row['path_index']))
+            row['start'] = _start_point_of_path(path_table, int(row['path_index']))
             records.append(row)
     return records
 
@@ -1339,12 +1345,25 @@ def _run_headers(records):
 
 class _UserCoordinates:
     """Takes a path row's endpoint to the user's coordinates, as a solve does, with the system its
-    run's header names; a refinement's row holds its endpoint in the user's coordinates already."""
+    run's header names, or for a solve of a family's parameter homotopy with the family as its
+    homotopy prepared it, whose variables every member shares; a refinement's row holds its
+    endpoint in the user's coordinates already."""
 
     def __init__(self, directory, headers):
         self._directory = directory
         self._headers = headers
         self._systems = {}
+
+    def _system(self, run):
+        """The system whose variables take the run's endpoints to the user's coordinates."""
+        if run not in self._systems:
+            header = self._headers[run]
+            if 'tracked_target' in header:
+                self._systems[run] = load_system(header['tracked_target'], self._directory)
+            else:
+                from bertini._pybertini.records import _recorded_parameter_homotopy_run
+                self._systems[run] = _recorded_parameter_homotopy_run(_directory(self._directory), run)[1]
+        return self._systems[run]
 
     def __call__(self, row):
         """The row's endpoint in the user's coordinates, as the records write a point; empty when
@@ -1354,12 +1373,9 @@ class _UserCoordinates:
         if not row.get('endpoint'):
             return []
         from bertini._pybertini.records import dehomogenize_recorded_point
-        header = self._headers[str(row['run'])]
-        digest = header['tracked_target']
-        if digest not in self._systems:
-            self._systems[digest] = load_system(digest, self._directory)
-        return _json.loads(dehomogenize_recorded_point(self._systems[digest], _json.dumps(row['endpoint']),
-                                                       header['ask']['tracker'] == 'double'))
+        run = str(row['run'])
+        return _json.loads(dehomogenize_recorded_point(self._system(run), _json.dumps(row['endpoint']),
+                                                       self._headers[run]['ask']['tracker'] == 'double'))
 
 
 def recorded_endpoints(run, directory=None, status='success'):
@@ -1375,10 +1391,20 @@ def recorded_endpoints(run, directory=None, status='success'):
 
     ``status`` filters by recorded verdict (``'success'`` default; pass ``None`` for
     every tracked path -- audits want all three populations).
+
+    For a solve of a family's parameter homotopy each point is a solution of the member its path
+    ended on, and carries that member's values as a solution of a result does
+    (:attr:`Solution.parameters`), so a solve from these points needs no ``start_parameters=``:
+    ``solver.solve(recorded_endpoints(run), target_parameters=...)``.
     """
     from bertini.multiprec import complex_mp
     records = _scan_results(directory, run=run)
-    in_user_coordinates = _UserCoordinates(directory, _run_headers(records))
+    headers = _run_headers(records)
+    in_user_coordinates = _UserCoordinates(directory, headers)
+    values_of_each_path = places_of_each_target = None
+    if 'parameter_homotopy' in headers.get(str(run), {}).get('ask', {}):
+        from bertini._pybertini.records import _recorded_parameter_homotopy_run
+        _, _, values_of_each_path, places_of_each_target = _recorded_parameter_homotopy_run(_directory(directory), str(run))
     tracks = {}
     for rec in records:
         if rec.get('kind') in _POINT_KINDS:
@@ -1393,7 +1419,11 @@ def recorded_endpoints(run, directory=None, status='success'):
             continue
         coords = _np.array([complex_mp(str(c[0]), str(c[1])) for c in endpoint],
                            dtype=_np.dtype(complex_mp))
-        points.append(Solution(coords, provenance={'run': str(run), 'index': index}))
+        point = Solution(coords, provenance={'run': str(run), 'index': index})
+        if values_of_each_path is not None:
+            point._recorded_parameters = values_of_each_path[index]
+            point._recorded_target = (str(run), places_of_each_target[index])
+        points.append(point)
     return points
 
 
@@ -1439,7 +1469,9 @@ def runs(directory=None):
     """One row per recorded run, as a :class:`pandas.DataFrame`.
 
     Columns: ``run``, ``when``, ``op``, ``num_paths``, ``seed``, ``tracker``,
-    ``endgame``, ``target_digest``, ``recalls`` (how many later sessions answered
+    ``endgame``, ``target_digest`` (the system asked about; ``None`` for a solve of a family's
+    parameter homotopy), ``family_digest`` (for a solve of a family's parameter homotopy, the
+    family's digest with no values; ``None`` otherwise), ``recalls`` (how many later sessions answered
     this ask from the store -- 0 means computed once, never re-asked),
     ``producer_version``, ``producer_commit``.
     Reads the plain records -- any directory, any producer (CLI or Python).
@@ -1466,6 +1498,7 @@ def runs(directory=None):
             'tracker': ask.get('tracker'),
             'endgame': ask.get('endgame'),
             'target_digest': rec.get('target_digest'),
+            'family_digest': rec.get('family_digest'),
             'recalls': recall_counts.get(rec.get('run'), 0),
             'producer_version': producer.get('version'),
             'producer_commit': producer.get('commit'),
@@ -1727,8 +1760,10 @@ def annotate(point, key, value, directory=None):
 def load_system(digest, directory=None):
     """Load a system or homotopy the archive stored, by its content digest.
 
-    Every recording solve files the system it was asked about and the homotopy it tracked
-    under ``definitions/systems/``, each as its exact canonical encoding.  This rebuilds one
+    Every recording solve that is not of a family's parameter homotopy files the system it was
+    asked about and the homotopy it tracked under ``definitions/systems/``, each as its exact
+    canonical encoding (a solve of a parameter homotopy files the homotopy once, with no values,
+    under ``definitions/parameter_homotopies/``, and its values in the run's file).  This rebuilds one
     of them: ``load_system(result.target_digest)`` or, for any :class:`~bertini.System`,
     ``load_system(sys.content_digest())``.  The rebuilt system's ``content_digest()`` equals
     the digest asked for -- that equality is checked, and is the proof it is the archived
@@ -1853,10 +1888,12 @@ def _recorded_settings_for_some_paths(solver, entries):
 
 
 def _solver_for_run(run, directory):
-    """The solver that tracks a recorded run again, the seed to do it under, and the settings some
-    of its paths ran with, as the entries a solve takes."""
+    """The solver that tracks a recorded run again, the records directory, the seed to do it under,
+    and the settings some of its paths ran with, as the entries a solve takes.  For a solve of a
+    family's parameter homotopy the solver is one of that homotopy, made again from its definition;
+    for any other, one of the homotopy and the target the run filed."""
     from bertini._pybertini import nag_algorithms as _native
-    from bertini._pybertini.records import load_system as _load_system, load_start_points
+    from bertini._pybertini.records import load_system as _load_system, _recorded_parameter_homotopy_run
     from bertini import nag_algorithm as _nag
 
     root = _Path(directory if directory is not None else records_dir())
@@ -1874,14 +1911,15 @@ def _solver_for_run(run, directory):
                          'tracked again from its records' % run)
 
     ask, writer = header['ask'], _directory(root)
-    homotopy = _load_system(writer, ask['homotopy'])
-    target = _load_system(writer, header['tracked_target'])
-    start = load_start_points(writer, header['start_points'], target)
     # the endgame is a setting, which the recorded settings below give the solver
     solver_class = getattr(_native, _nag._HOMOTOPY_SOLVER_CLASSES[ask['tracker']])
-    native_solver = solver_class(homotopy, target)
-    native_solver._start_system_of_the_record = start
-    solver = _nag._HomotopySolverHolder(native_solver, homotopy, target, start)
+    if 'parameter_homotopy' in ask:
+        homotopy = _recorded_parameter_homotopy_run(writer, run)[0]
+        solver = _nag._HomotopySolverHolder(solver_class(homotopy), homotopy)
+    else:
+        homotopy = _load_system(writer, ask['homotopy'])
+        target = _load_system(writer, header['tracked_target'])
+        solver = _nag._HomotopySolverHolder(solver_class(homotopy, target), homotopy, target)
 
     _apply_recorded_settings(solver, _json.loads(writer.get_definition(ask['config']))['configs'])
     if solver.settings_digest() != ask['config']:
@@ -1891,7 +1929,7 @@ def _solver_for_run(run, directory):
     if 'settings_per_path' in ask:
         for_some_paths = _recorded_settings_for_some_paths(
             solver, _json.loads(writer.get_definition(ask['settings_per_path']))['settings_per_path'])
-    return solver, int(ask['seed']), for_some_paths
+    return solver, writer, int(ask['seed']), for_some_paths
 
 
 def retrack(run, paths=None, directory=None, observers=(), show_progress=False):
@@ -1948,15 +1986,18 @@ def retrack(run, paths=None, directory=None, observers=(), show_progress=False):
     ambient = _os.environ.get('BERTINI_RECORDS_DIR')
     _os.environ['BERTINI_RECORDS_DIR'] = 'none'      # the solver would attach the ambient directory
     try:
-        solver, seed, for_some_paths = _solver_for_run(str(getattr(run, 'run_id', run)), directory)
+        run_id = str(getattr(run, 'run_id', run))
+        solver, writer, seed, for_some_paths = _solver_for_run(run_id, directory)
         if paths is not None:
             solver.set_paths_to_track(paths)
         for observer in observers:
             solver.add_observer(observer)
-        # under exactly the recorded seed, which the solve does not derive again, and with the
-        # settings some of its paths ran with
+        # under exactly the recorded seed, which the solve does not derive again, so a random gamma
+        # is drawn again as it was; each path with its start point, values and key from the run's
+        # file, and with the settings some of its paths ran with
         with _random._ScopedSolveSeed(seed):
-            return solver._solve_as_recorded(show_progress=show_progress, for_some_paths=for_some_paths)
+            return solver._solve_as_recorded(writer, run_id, show_progress=show_progress,
+                                             for_some_paths=for_some_paths)
     finally:
         _random.set_random_state(state)
         if ambient is None:

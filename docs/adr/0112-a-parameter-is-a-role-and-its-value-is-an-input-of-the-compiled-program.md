@@ -121,3 +121,7 @@ has no place for a value.
   the homotopy itself to have parameters, is a later decision.
 - The encoding change is an edit in place of the unreleased `b2sysenc/3` line (ADR-0061).  No
   reference solve moved, so `BehaviorNumber` is unchanged.
+
+## Amendment (2027-01-01): what keys the ask of a parameter homotopy solve
+
+`ContentDigest()` no longer keys the ask of a solve of a family's parameter homotopy.  That ask names the homotopy by its digest with no values (`ParameterHomotopy::ParameterizedHomotopyDigest()`, whose definition is filed once under `definitions/parameter_homotopies/`) and the start values and target values by the digests of their canonical text (`ParameterValues::ContentDigest()`, or one digest for the values of each path), with gamma as stated and its value in slots of their own.  Two members are still two asks, and recall still cannot hand one member another's answer; no system with its values is filed for such a solve.  The ask of a `ZeroDimSolver` and of a homotopy given as a system is keyed by `ContentDigest()` as before.

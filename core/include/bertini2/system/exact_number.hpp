@@ -158,6 +158,34 @@ struct ExactNumber
     /// \return The text.
     std::string CanonicalText() const;
 
+    /// \brief Read back a number CanonicalText() wrote.
+    /// \param text The text: `int <n>`, `rat <real> <imaginary>`, `lit <digits> <real> <imaginary>`, `pi` or `e`.
+    /// \return The number, IsIdenticalTo the one that wrote the text.
+    /// \throws ParseError if the text is not one CanonicalText() writes.
+    static ExactNumber FromCanonicalText(std::string const& text);
+
+    /**
+    \brief The value, exactly, as text that a person and another program read: the real part and
+    the imaginary part, each an exact decimal (`-0.375`, `12`) when it has one and otherwise a
+    fraction (`1/3`), which is how Python's `fractions.Fraction` reads a string.  A multiprecision
+    literal is a binary number, so it always has an exact decimal.  Pi and e are `pi` and `e`,
+    with the imaginary part `0`.
+    \return The real part and the imaginary part.
+    \throws InvalidArgument if a literal is not a finite number.
+    */
+    std::pair<std::string, std::string> ExactParts() const;
+
+    /**
+    \brief The number whose value ExactParts() wrote, in the one form HaveTheSameValues calls equal to
+    every number of that value: an integer for an integer value, pi and e as themselves, and a
+    rational for any other value.
+    \param real The real part, as ExactParts() writes one.
+    \param imaginary The imaginary part.
+    \return The number.
+    \throws ParseError if a part is not an exact decimal or a fraction, or pi or e has an imaginary part.
+    */
+    static ExactNumber FromExactParts(std::string const& real, std::string const& imaginary);
+
     /// \brief The number as a person would read it: an integer or rational as written, a literal
     /// in decimal at the digits it holds, `pi` or `e`.  The real and imaginary parts, as two strings.
     /// \return The real part and the imaginary part.
@@ -177,5 +205,23 @@ struct ExactNumber
     }
     /// \endcond
 };
+
+/// \brief The exact rational value of a finite multiprecision number.
+/// \param x The number.
+/// \return Its value, exactly.
+/// \throws InvalidArgument if it is not a finite number.
+mpq_rational ExactRational(real_mp const& x);
+
+/// \brief A rational as exact text: an exact decimal when it has one (its denominator has no prime
+/// factor but 2 and 5), else `p/q`.  Python's `fractions.Fraction` reads both.
+/// \param q The rational.
+/// \return The text: no exponent, no trailing zeros after the point, and no point for an integer.
+std::string ExactDecimalOrFractionText(mpq_rational const& q);
+
+/// \brief Read the text ExactDecimalOrFractionText wrote.
+/// \param text An optional minus sign and digits with at most one point, or `p/q`.
+/// \return The rational, exactly.
+/// \throws ParseError for any other text.
+mpq_rational RationalFromExactText(std::string const& text);
 
 } // namespace bertini

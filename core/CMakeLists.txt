@@ -161,6 +161,7 @@ set(detail_headers
     include/bertini2/records/records_directory.hpp
     include/bertini2/records/load_system.hpp
     include/bertini2/records/parameter_homotopy_definition.hpp
+    include/bertini2/records/what_each_path_runs_with.hpp
     include/bertini2/records/refinement_recording.hpp
     include/bertini2/records/draw_functions.hpp
     include/bertini2/records/path_metadata_json.hpp
@@ -262,6 +263,7 @@ set(nag_algorithms_headers
     include/bertini2/nag_algorithms/zero_dim_metadata.hpp
     include/bertini2/nag_algorithms/zero_dim_parsed_configs.hpp
     include/bertini2/nag_algorithms/zero_dim_solve.hpp
+    include/bertini2/nag_algorithms/solve_as_recorded.hpp
 )
 
 set(nag_algorithms_common_headers
@@ -390,6 +392,7 @@ set(basics_sources
     src/records/records_directory.cpp
     src/records/load_system.cpp
     src/records/parameter_homotopy_definition.cpp
+    src/records/what_each_path_runs_with.cpp
     src/records/producer.cpp
     src/records/stored_files.cpp
     src/version.cpp
@@ -1141,6 +1144,7 @@ endif()
         test/nag_algorithms/random_streams.cpp
         test/nag_algorithms/pair_loops_by_label.cpp
         test/nag_algorithms/parameter_homotopy_definition.cpp
+        test/nag_algorithms/parameter_homotopy_records.cpp
     )
 
     # Solves on process groups, the whole world and each half of a split one (#620).  Only with
