@@ -14,6 +14,7 @@ Formulating and solving systems
 
    eigenvalues_by_homotopy/index
    parameter_homotopy/index
+   sweeping_a_family/index
 
    concatenate_systems/index
    randomize/index
