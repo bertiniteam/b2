@@ -22,6 +22,7 @@
 //  python/system_export.cpp:  Source file for exposing systems to python, including start systems.
 
 #include <stdio.h>
+#include "bertini2/text_archive.hpp"  // every text archive b2 reads (ADR-0132)
 #include <sstream>
 #include <boost/python/stl_iterator.hpp>
 #include <boost/archive/text_oarchive.hpp>
@@ -491,7 +492,7 @@ namespace bertini{
                 std::string s = boost::python::extract<std::string>(state)();
                 std::istringstream iss(s);
                 {
-                    boost::archive::text_iarchive ia(iss);
+                    bertini::TextIArchive ia(iss);
                     ia >> p;
                 }
             }
@@ -621,7 +622,7 @@ namespace bertini{
                 std::string s = boost::python::extract<std::string>(state)();
                 std::istringstream iss(s);
                 {
-                    boost::archive::text_iarchive ia(iss);
+                    bertini::TextIArchive ia(iss);
                     ia >> sys;
                 }
                 sys.Differentiate();

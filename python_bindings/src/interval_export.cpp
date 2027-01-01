@@ -31,6 +31,7 @@
 //    * an implicit conversion from anything.  Every construction is spelled out.
 
 #include "interval_export.hpp"
+#include "bertini2/text_archive.hpp"  // every text archive b2 reads (ADR-0132)
 #include "matrix_to_numpy.hpp"
 #include "python_int.hpp"
 
@@ -74,7 +75,7 @@ namespace bertini{
                 {
                     std::string s = boost::python::extract<std::string>(state)();
                     std::istringstream iss(s);
-                    boost::archive::text_iarchive ia(iss);
+                    bertini::TextIArchive ia(iss);
                     ia >> v;
                 }
             };

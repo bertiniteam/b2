@@ -62,6 +62,7 @@ block operand is a shared follow-up with BlendBlock).
 
 #pragma once
 
+#include <boost/serialization/version.hpp>
 #include <vector>
 #include <memory>
 #include <stdexcept>
@@ -639,13 +640,15 @@ private:
 
     // Operand held as shared_ptr<SystemT> (non-const, since Homogenize mutates the twin); split
     // like BlendBlock so serialization never deserializes into a const object.
+    //
+    // Version 1 archives the master coefficients alone: the working copies are derived from them,
+    // and made again on load.  Version 0 archived the double and multiprecision working copies
+    // after them; they are read and dropped (#708, ADR-0132).
     template <typename Archive>
     void save(Archive& ar, const unsigned /*version*/) const
     {
         ar & operand_;
         ar & coefficients_highest_precision_;
-        ar & std::get<0>(coefficients_working_);
-        ar & std::get<1>(coefficients_working_);
         ar & target_multidegrees_;
         ar & operand_multidegrees_;
         ar & num_groups_;
@@ -656,12 +659,17 @@ private:
     }
 
     template <typename Archive>
-    void load(Archive& ar, const unsigned /*version*/)
+    void load(Archive& ar, const unsigned version)
     {
         ar & operand_;
         ar & coefficients_highest_precision_;
-        ar & std::get<0>(coefficients_working_);
-        ar & std::get<1>(coefficients_working_);
+        if (version < 1)
+        {
+            Mat<complex_dbl> archived_double;
+            Mat<complex_mp> archived_multiple;
+            ar & archived_double;
+            ar & archived_multiple;
+        }
         ar & target_multidegrees_;
         ar & operand_multidegrees_;
         ar & num_groups_;
@@ -669,8 +677,7 @@ private:
         ar & hom_vars_;
         ar & hom_var_index_;
         ar & precision_;
-        RoundWorking();           // what the archive holds may be from a version that rounded differently (#673)
-        ForgetIntervalWorking();  // derived from the master, not archived: made again by the first evaluation over intervals
+        BuildWorking();           // the working copies are made from the master (#673); the interval ones at the first evaluation over intervals
     }
 
     BOOST_SERIALIZATION_SPLIT_MEMBER()
@@ -678,3 +685,16 @@ private:
 
 } // namespace blocks
 } // namespace bertini
+
+/// \cond BOOST_CLASS_VERSION
+namespace boost { namespace serialization {
+    // BOOST_CLASS_VERSION for a class template (#708, ADR-0132)
+    template <typename SystemT>
+    struct version<bertini::blocks::RandomizationBlock<SystemT>>
+    {
+        typedef mpl::int_<1> type;
+        typedef mpl::integral_c_tag tag;
+        BOOST_STATIC_CONSTANT(int, value = version::type::value);
+    };
+}}
+/// \endcond

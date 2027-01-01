@@ -28,6 +28,7 @@
 #ifndef BERTINI_PATCH_HPP
 #define BERTINI_PATCH_HPP
 
+#include <boost/serialization/version.hpp>
 #include "bertini2/mpfr_complex.hpp"
 #include "bertini2/common/error.hpp"
 
@@ -661,6 +662,27 @@ namespace bertini {
         that had been at a higher precision on the way held other digits than one that had not, and
         evaluated differently (#673).
         */
+        /// \brief Make the double and multiprecision working coefficients from the highest-precision
+        /// ones: the doubles are them converted, the multiprecision ones them rounded once to the
+        /// working precision.  What a loaded patch does, as its archive holds the highest-precision
+        /// coefficients alone (#708, ADR-0132).
+        void BuildWorkingCoefficients() const
+        {
+            auto& coefficients_dbl = std::get<std::vector<Vec<complex_dbl> > >(coefficients_working_);
+            auto& coefficients_mpfr = std::get<std::vector<Vec<complex_mp> > >(coefficients_working_);
+            coefficients_dbl.resize(coefficients_highest_precision_.size());
+            coefficients_mpfr.resize(coefficients_highest_precision_.size());
+            for (size_t ii = 0; ii < coefficients_highest_precision_.size(); ++ii)
+            {
+                const auto n = coefficients_highest_precision_[ii].size();
+                coefficients_dbl[ii].resize(n);
+                coefficients_mpfr[ii].resize(n);
+                for (Eigen::Index jj = 0; jj < n; ++jj)
+                    coefficients_dbl[ii](jj) = complex_dbl(coefficients_highest_precision_[ii](jj));
+            }
+            RoundWorkingCoefficients();
+        }
+
         void RoundWorkingCoefficients() const
         {
             auto& coefficients_mpfr = std::get<std::vector<Vec<complex_mp> > >(coefficients_working_);
@@ -714,21 +736,29 @@ namespace bertini {
 
         friend class boost::serialization::access;
 
+        // Version 1 archives the highest-precision coefficients alone: every working copy is
+        // derived from them, and made again on load.  Version 0 archived the multiprecision and
+        // double working copies after them; they are read and dropped (#708, ADR-0132).
         template <typename Archive>
-        void serialize(Archive& ar, const unsigned /*version*/) {
+        void serialize(Archive& ar, const unsigned version) {
             ar & precision_;
 
             ar & coefficients_highest_precision_;
 
-            ar & std::get<0>(coefficients_working_);
-            ar & std::get<1>(coefficients_working_);
+            if (Archive::is_loading::value && version < 1)
+            {
+                std::vector< Vec< complex_mp > > archived_multiple;
+                std::vector< Vec< complex_dbl > > archived_double;
+                ar & archived_multiple;
+                ar & archived_double;
+            }
             ar & variable_group_sizes_;
 
             // The interval copies are derived from the highest-precision coefficients and are not
             // archived: a loaded patch makes each again at its first evaluation over that family.
             if (Archive::is_loading::value)
             {
-                RoundWorkingCoefficients();   // what the archive holds may be from a version that rounded differently (#673)
+                BuildWorkingCoefficients();   // the working copies are made from the highest-precision coefficients (#673)
                 std::get<2>(coefficients_working_).clear();
                 std::get<3>(coefficients_working_).clear();
             }
@@ -740,5 +770,9 @@ namespace bertini {
 
 }
 
+
+/// \cond BOOST_CLASS_VERSION
+BOOST_CLASS_VERSION(bertini::Patch, 1)
+/// \endcond
 
 #endif  // re: include guards

@@ -26,6 +26,7 @@
 
 
 #include "mpfr_export.hpp"
+#include "bertini2/text_archive.hpp"  // every text archive b2 reads (ADR-0132)
 #include "python_int.hpp"
 #include "matrix_to_numpy.hpp"
 #include "bertini2/eigen_extensions.hpp"   // bertini::IsDistinct (issue #304)
@@ -797,7 +798,7 @@ namespace bertini{
             {
                 std::string s = boost::python::extract<std::string>(state)();
                 std::istringstream iss(s);
-                boost::archive::text_iarchive ia(iss);
+                bertini::TextIArchive ia(iss);
                 ia >> v;
             }
         };
