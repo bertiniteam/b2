@@ -117,7 +117,7 @@ def test_degenerate_and_refused_sizes():
     assert bertini.random.real_orthonormal(0).shape == (0, 0)
     assert bertini.random.complex_orthonormal(0, 3).shape == (0, 3)
     one = bertini.random.real_orthonormal(1)
-    assert one.shape == (1, 1) and one[0, 0] == 1                     # the only real 1 x 1 Cayley matrix
+    assert one.shape == (1, 1) and (one[0, 0] == 1 or one[0, 0] == -1)  # a real 1 x 1 one is a sign
     for bad in (-1, 2.0, True, "3"):
         with pytest.raises(ValueError, match="real_orthonormal: rows is a whole number"):
             bertini.random.real_orthonormal(bad)

@@ -24,7 +24,7 @@ Real and complex numbers
 Exact rationals
     :func:`rational`, :func:`complex_rational`
 
-Orthonormal matrices
+Orthonormal matrices, exact
     :func:`real_orthonormal`, :func:`complex_orthonormal`
 """
 
@@ -319,30 +319,30 @@ def complex_rational(size=None, *, digits=16, symbolic=True):
 def _orthonormal(rows, cols, real, symbolic, name):
     rows = _whole(rows, "rows", name)
     cols = rows if cols is None else _whole(cols, "cols", name)
-    n = max(rows, cols)
-    Q = _pybrand._orthonormal(n, bool(real), bool(symbolic))
+    Q = _pybrand._orthonormal(rows, cols, bool(real), bool(symbolic))
     if symbolic:
-        M = _np.empty((n, n), dtype=object)
+        M = _np.empty((rows, cols), dtype=object)
         for i, row in enumerate(Q):
             for j, entry in enumerate(row):
                 M[i, j] = entry
-    else:
-        M = _np.asarray(Q).reshape(n, n)
-    return M[:rows, :cols].copy()
+        return M
+    return _np.asarray(Q).reshape(rows, cols)
 
 
 def real_orthonormal(rows, cols=None, *, symbolic=False):
     """A random ``rows`` x ``cols`` real orthogonal matrix, with exact rational entries.
 
     Its rows are orthonormal when ``rows <= cols``, and its columns when ``rows >= cols``;
-    square, it is orthogonal.  It is drawn by the Cayley transform: for a random
-    skew-symmetric ``A`` with rational entries, ``Q = (I + A)^{-1} (I - A)``, so ``Q``'s entries are rational
-    and ``Q`` is orthogonal exactly.  A rectangular matrix is the first rows or columns of a square
-    one.  It is rounded to the current default precision only when it is handed out as numbers,
-    so it is orthonormal at every precision; ``symbolic=True`` hands it out exact.
+    square, it is orthogonal.  It is a product of Householder reflections ``I - 2 v v^H / (v^H v)``
+    (Householder 1958) with random rational vectors ``v``, each of which is orthogonal exactly, so the matrix is too,
+    as Stewart builds random orthogonal matrices (Stewart 1980); each of its orthonormal vectors is then
+    multiplied by a random sign.  It is built at the shape
+    asked for, never cut out of a larger square one.  It is rounded to the current default
+    precision only when it is handed out as numbers, so it is orthonormal at every precision;
+    ``symbolic=True`` hands it out exact.
 
-    It is not drawn from the Haar measure (it never has eigenvalue -1), which genericity does not
-    need.
+    It is not drawn from the Haar measure, as Stewart's and Mezzadri's (Mezzadri 2007) are (its vectors are
+    uniform on a cube, not normal), which genericity does not need.
 
     Parameters
     ----------
@@ -362,25 +362,38 @@ def real_orthonormal(rows, cols=None, *, symbolic=False):
 
     Notes
     -----
-    The exact entries' numerators and denominators grow with ``max(rows, cols)``, so the matrix
-    costs O(n^3) operations on numbers of O(n) words: fine at the size of a system's function
-    count, not meant for thousands.
+    With ``k = min(rows, cols)`` and ``n = max(rows, cols)``, the matrix costs ``O(k^2 n)``
+    integer operations on numbers whose size grows with ``k``.  Measured on one machine (an Apple
+    M3 Max), a real 8 x 4908 matrix took 0.2 s, a real 80 x 80 one 0.4 s and a real 160 x 160 one
+    4.4 s; a complex one takes about two and a half times as long.
+
+    References
+    ----------
+    - A. S. Householder, "Unitary Triangularization of a Nonsymmetric Matrix", Journal of
+      the ACM 5(4):339-342, 1958, doi:10.1145/320941.320947.
+    - G. W. Stewart, "The Efficient Generation of Random Orthogonal Matrices with an
+      Application to Condition Estimators", SIAM Journal on Numerical Analysis 17(3):403-409,
+      1980, doi:10.1137/0717034.
+    - F. Mezzadri, "How to generate random matrices from the classical compact groups",
+      Notices of the AMS 54 (2007) 592-604, arXiv:math-ph/0609050, sections 5 and 7.
     """
     return _orthonormal(rows, cols, True, symbolic, "real_orthonormal")
 
 
 def complex_orthonormal(rows, cols=None, *, symbolic=False):
-    """A random ``rows`` x ``cols`` complex unitary matrix, with exact rational entries (Gaussian rationals).
+    """A random ``rows`` x ``cols`` complex unitary matrix, with exact rational entries.
 
     Its rows are conjugate-orthonormal when ``rows <= cols``, and its columns when ``rows >= cols``;
-    square, it is unitary.  It is drawn by the Cayley transform: for a random
-    skew-Hermitian ``A`` with rational entries, ``Q = (I + A)^{-1} (I - A)``, so ``Q``'s entries are rational
-    and ``Q`` is unitary exactly.  A rectangular matrix is the first rows or columns of a square
-    one.  It is rounded to the current default precision only when it is handed out as numbers,
-    so it is orthonormal at every precision; ``symbolic=True`` hands it out exact.
+    square, it is unitary.  It is a product of Householder reflections ``I - 2 v v^H / (v^H v)``
+    (Householder 1958) with random rational vectors ``v``, each of which is unitary exactly, so the matrix is too,
+    as Stewart builds random orthogonal matrices (Stewart 1980); each of its orthonormal vectors is then
+    multiplied by a random unit complex rational.  It is built at the shape
+    asked for, never cut out of a larger square one.  It is rounded to the current default
+    precision only when it is handed out as numbers, so it is orthonormal at every precision;
+    ``symbolic=True`` hands it out exact.
 
-    It is not drawn from the Haar measure (it never has eigenvalue -1), which genericity does not
-    need.
+    It is not drawn from the Haar measure, as Stewart's and Mezzadri's (Mezzadri 2007) are (its vectors are
+    uniform on a cube, not normal), which genericity does not need.
 
     Parameters
     ----------
@@ -400,9 +413,20 @@ def complex_orthonormal(rows, cols=None, *, symbolic=False):
 
     Notes
     -----
-    The exact entries' numerators and denominators grow with ``max(rows, cols)``, so the matrix
-    costs O(n^3) operations on numbers of O(n) words: fine at the size of a system's function
-    count, not meant for thousands.
+    With ``k = min(rows, cols)`` and ``n = max(rows, cols)``, the matrix costs ``O(k^2 n)``
+    integer operations on numbers whose size grows with ``k``.  Measured on one machine (an Apple
+    M3 Max), a real 8 x 4908 matrix took 0.2 s, a real 80 x 80 one 0.4 s and a real 160 x 160 one
+    4.4 s; a complex one takes about two and a half times as long.
+
+    References
+    ----------
+    - A. S. Householder, "Unitary Triangularization of a Nonsymmetric Matrix", Journal of
+      the ACM 5(4):339-342, 1958, doi:10.1145/320941.320947.
+    - G. W. Stewart, "The Efficient Generation of Random Orthogonal Matrices with an
+      Application to Condition Estimators", SIAM Journal on Numerical Analysis 17(3):403-409,
+      1980, doi:10.1137/0717034.
+    - F. Mezzadri, "How to generate random matrices from the classical compact groups",
+      Notices of the AMS 54 (2007) 592-604, arXiv:math-ph/0609050, sections 5 and 7.
     """
     return _orthonormal(rows, cols, False, symbolic, "complex_orthonormal")
 

@@ -26,7 +26,9 @@
 
 
 #include "bertini2/eigen_extensions.hpp"
-#include "bertini2/linalg/cayley_orthonormal.hpp"
+#include "bertini2/linalg/exact_orthonormal.hpp"
+#include <chrono>
+#include <utility>
 
 #include <Eigen/Dense>
 #include <Eigen/LU>
@@ -743,59 +745,91 @@ BOOST_AUTO_TEST_CASE(a_very_wide_draw_is_orthonormal)
     BOOST_CHECK_SMALL((M * M.adjoint() - Mat<complex_mp>::Identity(4, 4)).norm(), real_mp("1e-25"));
 }
 
-// b2#670: the Cayley transform of a random rational skew matrix is orthogonal, or unitary, exactly.
-BOOST_AUTO_TEST_CASE(a_cayley_matrix_is_orthonormal_exactly)
+// b2#670, b2#519: a product of rational Householder reflections has orthonormal rows (or columns)
+// exactly, at the shape asked for.
+BOOST_AUTO_TEST_CASE(an_exact_orthonormal_matrix_is_orthonormal_exactly)
 {
     using namespace bertini;
     using bertini::linalg::GaussianRational;
 
     for (bool real : {true, false})
-        for (unsigned n : {1u, 2u, 5u})
+        for (auto shape : {std::pair<unsigned, unsigned>{1, 1}, {2, 2}, {5, 5}, {2, 7}, {7, 2}, {1, 4}, {4, 1}})
         {
-            SetGlobalSeed(17);
-            auto const Q = linalg::RandomCayleyOrthonormal(n, real);
-            BOOST_REQUIRE_EQUAL(Q.size(), static_cast<size_t>(n) * n);
-            auto at = [&](unsigned i, unsigned j) -> GaussianRational const& { return Q[static_cast<size_t>(i) * n + j]; };
-
-            for (unsigned i = 0; i < n; ++i)
-                for (unsigned j = 0; j < n; ++j)
-                {
-                    // (Q^H Q)(i, j) = sum_k conj(Q(k, i)) Q(k, j), in exact rationals
-                    mpq_rational re(0), im(0);
-                    for (unsigned k = 0; k < n; ++k)
-                    {
-                        auto const& u = at(k, i);
-                        auto const& v = at(k, j);
-                        re += u.real * v.real + u.imag * v.imag;
-                        im += u.real * v.imag - u.imag * v.real;
-                    }
-                    BOOST_CHECK(re == mpq_rational(i == j ? 1 : 0));
-                    BOOST_CHECK(im == 0);
-                }
-
-            if (real)
-                for (auto const& q : Q)
-                    BOOST_CHECK(q.imag == 0);
-
-            // the same seed draws the same matrix, another seed another
-            SetGlobalSeed(17);
-            auto const again = linalg::RandomCayleyOrthonormal(n, real);
-            SetGlobalSeed(18);
-            auto const other = linalg::RandomCayleyOrthonormal(n, real);
-            bool same = true, differs = false;
-            for (size_t k = 0; k < Q.size(); ++k)
+            unsigned const rows = shape.first, cols = shape.second;
+            BOOST_TEST_CONTEXT((real ? "real " : "complex ") << rows << " x " << cols)
             {
-                same = same && again[k].real == Q[k].real && again[k].imag == Q[k].imag;
-                differs = differs || other[k].real != Q[k].real || other[k].imag != Q[k].imag;
-            }
-            BOOST_CHECK(same);
-            if (n > 1 || !real)          // the 1 x 1 real matrix is [1] whatever the seed
+                SetGlobalSeed(17);
+                auto const Q = linalg::RandomExactOrthonormal(rows, cols, real);
+                BOOST_REQUIRE_EQUAL(Q.size(), static_cast<size_t>(rows) * cols);
+                auto at = [&](unsigned i, unsigned j) -> GaussianRational const& { return Q[static_cast<size_t>(i) * cols + j]; };
+
+                // the rows are orthonormal when rows <= cols, the columns otherwise:
+                // sum_k vec_a(k) conj(vec_b(k)) = delta_ab, in exact rationals
+                bool const by_rows = rows <= cols;
+                unsigned const count = by_rows ? rows : cols, length = by_rows ? cols : rows;
+                auto entry = [&](unsigned a, unsigned k) -> GaussianRational const& { return by_rows ? at(a, k) : at(k, a); };
+                for (unsigned a = 0; a < count; ++a)
+                    for (unsigned b = 0; b < count; ++b)
+                    {
+                        mpq_rational re(0), im(0);
+                        for (unsigned k = 0; k < length; ++k)
+                        {
+                            auto const& u = entry(a, k);
+                            auto const& v = entry(b, k);
+                            re += u.real * v.real + u.imag * v.imag;
+                            im += u.imag * v.real - u.real * v.imag;
+                        }
+                        BOOST_CHECK(re == mpq_rational(a == b ? 1 : 0));
+                        BOOST_CHECK(im == 0);
+                    }
+
+                if (real)
+                    for (auto const& q : Q)
+                        BOOST_CHECK(q.imag == 0);
+
+                // the same seed draws the same matrix, another seed another
+                SetGlobalSeed(17);
+                auto const again = linalg::RandomExactOrthonormal(rows, cols, real);
+                bool same = true;
+                for (size_t k = 0; k < Q.size(); ++k)
+                    same = same && again[k].real == Q[k].real && again[k].imag == Q[k].imag;
+                BOOST_CHECK(same);
+                bool differs = false;
+                for (unsigned long seed = 18; seed < 26 && !differs; ++seed)   // a 1 x 1 real one is +-1
+                {
+                    SetGlobalSeed(seed);
+                    auto const other = linalg::RandomExactOrthonormal(rows, cols, real);
+                    for (size_t k = 0; k < Q.size(); ++k)
+                        differs = differs || other[k].real != Q[k].real || other[k].imag != Q[k].imag;
+                }
                 BOOST_CHECK(differs);
 
-            DefaultPrecision(50);
-            Mat<complex_mp> const M = linalg::RoundCayleyOrthonormal<complex_mp>(Q, n);
-            BOOST_CHECK_SMALL((M.adjoint() * M - Mat<complex_mp>::Identity(n, n)).norm(), real_mp("1e-48"));
+                DefaultPrecision(50);
+                Mat<complex_mp> const M = linalg::RoundExactOrthonormal<complex_mp>(Q, rows, cols);
+                Mat<complex_mp> const gram = by_rows ? Mat<complex_mp>(M * M.adjoint()) : Mat<complex_mp>(M.adjoint() * M);
+                BOOST_CHECK_SMALL((gram - Mat<complex_mp>::Identity(count, count)).norm(), real_mp("1e-48"));
+            }
         }
+}
+
+// b2#401: a rectangular random orthonormal matrix is built at its own shape, never cut out of a
+// square of its longer side, so doubling the long side about doubles the work (the square recipe
+// would multiply it by eight, or by sixteen in exact arithmetic).
+BOOST_AUTO_TEST_CASE(an_exact_orthonormal_matrix_costs_what_its_shape_asks)
+{
+    using namespace bertini;
+    auto seconds = [](unsigned rows, unsigned cols) {
+        SetGlobalSeed(3);
+        auto const start = std::chrono::steady_clock::now();
+        auto const Q = linalg::RandomExactOrthonormal(rows, cols, true);
+        BOOST_REQUIRE_EQUAL(Q.size(), static_cast<size_t>(rows) * cols);
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    };
+    (void)seconds(4, 500);                                   // warm up
+    double const short_side = seconds(4, 2000);
+    double const long_side = seconds(4, 4000);
+    BOOST_CHECK_LT(long_side, 4 * short_side + 0.05);
+    BOOST_CHECK_LT(seconds(8, 4908), 30.0);                  // the deflation-sized request of #401
 }
 
 BOOST_AUTO_TEST_CASE(a_wide_real_draw_has_distinct_columns)

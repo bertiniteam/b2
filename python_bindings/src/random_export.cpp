@@ -2,7 +2,7 @@
 #include "bertini2/random.hpp"
 #include "bertini2/num_traits.hpp"
 #include "bertini2/eigen_extensions.hpp"
-#include "bertini2/linalg/cayley_orthonormal.hpp"
+#include "bertini2/linalg/exact_orthonormal.hpp"
 #include "bertini2/function_tree/symbols/number.hpp"
 
 #include <optional>
@@ -110,33 +110,33 @@ void ExportRandom(){
         (arg("digits"), arg("real")),
         "A random rational node, exact; see bertini.random.rational and complex_rational.");
 
-    // #670: a random orthogonal or unitary matrix with exact rational entries (the Cayley transform),
-    // rounded to the default precision or handed out exact, as Rational nodes.  bertini.random.orthonormal
-    // wraps it and documents it.
+    // #670, #519: a random matrix with orthonormal rows (or columns) and exact rational entries,
+    // built at the shape asked for (#401), rounded to the default precision or handed out exact,
+    // as Rational nodes.  bertini.random.real_orthonormal and complex_orthonormal wrap it.
     def("_orthonormal",
-        +[](unsigned n, bool real, bool symbolic) -> object {
-            auto const Q = bertini::linalg::RandomCayleyOrthonormal(n, real);
+        +[](unsigned rows, unsigned cols, bool real, bool symbolic) -> object {
+            auto const Q = bertini::linalg::RandomExactOrthonormal(rows, cols, real);
             if (symbolic)
             {
-                boost::python::list rows;
-                for (unsigned i = 0; i < n; ++i)
+                boost::python::list matrix;
+                for (unsigned i = 0; i < rows; ++i)
                 {
                     boost::python::list row;
-                    for (unsigned j = 0; j < n; ++j)
+                    for (unsigned j = 0; j < cols; ++j)
                     {
-                        auto const& q = Q[static_cast<size_t>(i) * n + j];
+                        auto const& q = Q[static_cast<size_t>(i) * cols + j];
                         row.append(bertini::node::Rational::Make(q.real, q.imag));
                     }
-                    rows.append(row);
+                    matrix.append(row);
                 }
-                return rows;
+                return matrix;
             }
             if (real)
-                return object(bertini::linalg::RoundCayleyOrthonormal<bertini::real_mp>(Q, n));
-            return object(bertini::linalg::RoundCayleyOrthonormal<complex_mp>(Q, n));
+                return object(bertini::linalg::RoundExactOrthonormal<bertini::real_mp>(Q, rows, cols));
+            return object(bertini::linalg::RoundExactOrthonormal<complex_mp>(Q, rows, cols));
         },
-        (arg("n"), arg("real") = true, arg("symbolic") = false),
-        "A random n x n orthogonal (real) or unitary matrix with exact rational entries; see bertini.random.real_orthonormal.");
+        (arg("rows"), arg("cols"), arg("real"), arg("symbolic")),
+        "A random matrix with orthonormal rows or columns and exact rational entries; see bertini.random.real_orthonormal.");
 
     def("seed",
         +[](object seed) -> unsigned long {

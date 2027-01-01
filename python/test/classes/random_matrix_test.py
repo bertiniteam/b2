@@ -77,10 +77,11 @@ def test_wide_real_orthonormal_matrix_has_distinct_columns():
     assert np.allclose(M.imag, 0)
     assert np.allclose(M @ M.T, np.eye(3), atol=1e-10)
     assert _distinct_columns(M.real) == 5
-    # a wider case, and a check that no column is another's negative either
-    R = _as_complex(pb.random.real_orthonormal(8, 40)).real
-    assert _distinct_columns(R) == 40
-    assert _distinct_columns(np.hstack([R, -R])) == 2 * 40
+    # the deflation-sized case (#401: built at its own shape, not cut from a 4908 x 4908 square),
+    # and a check that no column is another's negative either
+    R = _as_complex(pb.random.real_orthonormal(8, 4908)).real
+    assert _distinct_columns(R) == 4908
+    assert _distinct_columns(np.hstack([R, -R])) == 2 * 4908
 
 
 def test_wide_real_orthonormal_matrix_randomizes_a_full_rank_jacobian_to_full_rank():
