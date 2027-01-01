@@ -291,6 +291,15 @@ def _decomposition_repr(self):
     return _described(self, '%dx%d' % (rows, cols))
 
 
+def _minor_expander_repr(self):
+    rows, cols = _ask(lambda: self.num_rows), _ask(lambda: self.num_cols)
+    if rows is None or cols is None:
+        return _described(self, None)
+    return _described(self, '%dx%d, %s built' % (rows, cols,
+                                                _count(_ask(lambda: self.minors_built), 'minor',
+                                                       'no minors')))
+
+
 # ----- the random state --------------------------------------------------------------
 
 def _random_state_repr(self):
@@ -469,6 +478,7 @@ def _install_containers(native):
 
 
 def _install_remainder(native):
+    _attach(getattr(native.function_tree, 'MinorExpander', None), _minor_expander_repr)
     _attach(getattr(native.random, 'RandomState', None), _random_state_repr)
     # a draw stream's position is a key and a counter, nothing a person reads; to_text() has them
     _attach(getattr(native.random, 'DrawStream', None), _bare_repr)
