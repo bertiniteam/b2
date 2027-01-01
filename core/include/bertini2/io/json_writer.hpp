@@ -115,7 +115,8 @@ namespace bertini{
         systems), `path_variable` (name, or null), `parameters` (`{name: [real, imaginary]}`,
         or `{name: null}` for a parameter that has no value), `named_subexpressions`
         (`{name: expression}`, discovered inside the function trees), `functions`
-        (the polynomial functions as expression strings), `blocks` (one
+        (the functions as expression strings; only the polynomial blocks' when a slice has no
+        value, since it has no linear forms to write), `blocks` (one
         `{"kind", "num_functions"}` per evaluation block, in order -- so randomized,
         sliced, and blended systems say so), and `is_patched` (with `num_patches`
         when patched).  An expression longer than kMaxRenderedExpression characters is cut
@@ -174,7 +175,19 @@ namespace bertini{
                 parts["parameters"] = parameters;
             }
 
-            auto const functions = sys.NaturalFunctionsAsNodes();
+            // a slice that has no value yet has no linear forms to write: then the functions written
+            // are the polynomial blocks', and the slice's summary in `blocks` says it has no value
+            bool has_a_slice_with_no_value = false;
+            for (auto const& b : sys.Blocks())
+                if (auto const* linear = std::get_if<blocks::LinearFormsBlock>(&b))
+                    has_a_slice_with_no_value = has_a_slice_with_no_value || !linear->HasCoefficients();
+            std::vector<std::shared_ptr<node::Node>> functions;
+            if (!has_a_slice_with_no_value)
+                functions = sys.NaturalFunctionsAsNodes();
+            else
+                for (auto const& b : sys.Blocks())
+                    if (auto const* polynomial = std::get_if<blocks::PolynomialBlock>(&b))
+                        functions.insert(functions.end(), polynomial->Functions().begin(), polynomial->Functions().end());
             {
                 // named subexpressions are discovered inside the trees (nested included)
                 json::object named;

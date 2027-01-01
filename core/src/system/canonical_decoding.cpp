@@ -34,6 +34,8 @@ commit, or the round trip (digest equality) breaks loudly.
 #include "bertini2/function_tree/canonical.hpp"
 #include "bertini2/function_tree/canonical_decoding.hpp"
 
+#include "canonical_text_parts.hpp"
+
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -66,83 +68,10 @@ namespace {
         cur.Fail("unknown variable group type \"" + tag + "\"");
     }
 
-    // A group of variables, by name: `<count> <name> <name> ...` (names are netstrings).
-    VariableGroup ReadVariableGroup(DecodingCursor& cur)
-    {
-        auto const count = cur.ReadUnsigned();
-        VariableGroup group;
-        group.reserve(static_cast<std::size_t>(count));
-        for (unsigned long long ii = 0; ii < count; ++ii)
-        {
-            cur.Expect(' ');
-            group.push_back(node::Variable::Make(cur.ReadNetstring()));
-        }
-        return group;
-    }
-
-    // One exact complex_mp entry: `<precision> <re> <im>`, rebuilt at its stored precision.
-    complex_mp ReadComplexEntry(DecodingCursor& cur)
-    {
-        auto const precision = static_cast<unsigned>(cur.ReadUnsigned());
-        cur.Expect(' ');
-        auto const re = cur.ReadWord();
-        cur.Expect(' ');
-        auto const im = cur.ReadWord();
-        real_mp const real_part(re, precision);
-        real_mp const imag_part(im, precision);
-        complex_mp z;
-        z.precision(precision);
-        z.real(real_part);
-        z.imag(imag_part);
-        return z;
-    }
-
-    // An exact number, as ExactNumber::CanonicalText writes one: `int <n>`, `rat <real> <imaginary>`,
-    // `lit <digits> <real> <imaginary>`, `pi` or `e`.
-    ExactNumber ReadExactNumber(DecodingCursor& cur)
-    {
-        auto const kind = cur.ReadWord();
-        if (kind == "int")
-        {
-            cur.Expect(' ');
-            return ExactNumber(mpz_int(cur.ReadWord()));
-        }
-        if (kind == "rat")
-        {
-            cur.Expect(' ');
-            auto const real = cur.ReadWord();
-            cur.Expect(' ');
-            auto const imaginary = cur.ReadWord();
-            return ExactNumber(mpq_rational(real), mpq_rational(imaginary));
-        }
-        if (kind == "lit")
-        {
-            cur.Expect(' ');
-            return ExactNumber(ReadComplexEntry(cur));
-        }
-        if (kind == "pi")
-            return ExactNumber::Pi();
-        if (kind == "e")
-            return ExactNumber::E();
-        cur.Fail("expected an exact number: int, rat, lit, pi or e");
-        return ExactNumber();   // not reached: Fail throws
-    }
-
-    // An exact matrix: `<rows>x<cols>` then the entries in row-major order.
-    Mat<complex_mp> ReadComplexMatrix(DecodingCursor& cur)
-    {
-        auto const rows = cur.ReadUnsigned();
-        cur.Expect('x');
-        auto const cols = cur.ReadUnsigned();
-        Mat<complex_mp> m(static_cast<Eigen::Index>(rows), static_cast<Eigen::Index>(cols));
-        for (Eigen::Index r = 0; r < m.rows(); ++r)
-            for (Eigen::Index c = 0; c < m.cols(); ++c)
-            {
-                cur.Expect(' ');
-                m(r, c) = ReadComplexEntry(cur);
-            }
-        return m;
-    }
+    using canonical_text::ReadVariableGroup;
+    using canonical_text::ReadComplexEntry;
+    using canonical_text::ReadExactNumber;
+    using canonical_text::ReadComplexMatrix;
 
     // Per-row multidegree tables: `<rows> [<n> d d ...] [<n> ...] ...`
     std::vector<std::vector<int>> ReadMultidegrees(DecodingCursor& cur)
@@ -200,8 +129,23 @@ System System::FromCanonicalEncoding(std::string const& text)
 }
 
 
-void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
+System System::FromParameterizedSystemEncoding(std::string const& text)
 {
+    DecodingCursor cursor(text);
+    DecodingContext ctx;
+    System sys;
+    sys.DecodeCanonicalFrom(cursor, ctx, /*is_without_parameter_values=*/true);
+    cursor.SkipWhitespace();
+    if (!cursor.AtEnd())
+        cursor.Fail("trailing bytes after the system");
+    return sys;
+}
+
+
+void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx, bool is_without_parameter_values)
+{
+    char const* const a_value_in_a_text_without_values =
+        "a value, in the encoding of a system with its parameter values left out";
     // 1. format version + the session-global canonicalization settings the trees were shaped by
     cur.Expect("b2sysenc/");
     auto const version = cur.ReadUnsigned();
@@ -334,6 +278,8 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
             }
             else
             {
+                if (is_without_parameter_values)
+                    cur.Fail(a_value_in_a_text_without_values);
                 parameter_values_.push_back(ReadExactNumber(cur));
                 parameter_has_value_.push_back(1);
             }
@@ -373,12 +319,17 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
             auto const homogenized = cur.ReadUnsigned();
             cur.Expect(' ');
             auto const payload = cur.ReadWord();
-            if (payload == "shape")
+            if (payload == "shape" && !is_without_parameter_values)
                 cur.Fail("a slice is written without its coefficients: this is the encoding of a "
                          "family, which says what its members share and is not a system");
-            if (payload == "novalue")
+            if (payload != "shape" && is_without_parameter_values && is_parameter == 1)
+                cur.Fail(a_value_in_a_text_without_values);
+            if (payload == "shape" && is_parameter != 1)
+                cur.Fail("a linear-forms block that is not a slice is written with its coefficients");
+            if (payload == "novalue" || payload == "shape")
             {
-                // a slice that was added with no value and has not been given one
+                // a slice that was added with no value and has not been given one, or a slice of a
+                // system whose parameter values were left out
                 cur.Expect(' ');
                 auto const num_forms = cur.ReadUnsigned();
                 cur.Expect(' ');
@@ -449,7 +400,7 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
             }
             cur.Expect(" operand=(\n");
             auto operand = std::make_shared<System>();
-            operand->DecodeCanonicalFrom(cur, ctx);   // recursion, same context
+            operand->DecodeCanonicalFrom(cur, ctx, is_without_parameter_values);   // recursion, same context
             cur.Expect("))\n");
             blocks::RandomizationBlock<System> block(std::move(operand), std::move(R),
                                                      std::move(target_mds), std::move(operand_mds),
@@ -481,7 +432,7 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
             {
                 cur.Expect(" (\n");
                 auto operand = std::make_shared<System>();
-                operand->DecodeCanonicalFrom(cur, ctx);   // recursion, same context
+                operand->DecodeCanonicalFrom(cur, ctx, is_without_parameter_values);   // recursion, same context
                 cur.Expect(')');
                 operands.push_back(std::move(operand));
             }
@@ -511,10 +462,12 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
             auto target_weight = node::DecodeCanonical(cur, ctx);
             cur.Expect(' ');
             auto const payload = cur.ReadWord();
-            if (payload == "shape")
+            if (payload == "shape" && !is_without_parameter_values)
                 cur.Fail("a moving slice is written without its start and target: this is the encoding of a "
                          "family of homotopies, which says what its members share and is not a system");
-            if (payload != "ends" && payload != "noends")
+            if (payload != "shape" && is_without_parameter_values)
+                cur.Fail(a_value_in_a_text_without_values);
+            if (payload != "ends" && payload != "noends" && payload != "shape")
                 cur.Fail("a moving-linear-forms block is followed by `ends`, `noends` or `shape`");
             cur.Expect(' ');
             Mat<complex_mp> at_start, at_target;
@@ -538,11 +491,15 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
             block.Name(std::move(name));
             if (payload == "ends")
                 block.SetStartAndTarget(at_start, at_target);
-            cur.Expect(" gammavalue ");
-            if (cur.Peek() == '-')
-                cur.Expect('-');
-            else
-                block.SetGamma(ReadComplexEntry(cur));
+            // with the values left out, there is no gamma's value either: the shape ends the block
+            if (payload != "shape")
+            {
+                cur.Expect(" gammavalue ");
+                if (cur.Peek() == '-')
+                    cur.Expect('-');
+                else
+                    block.SetGamma(ReadComplexEntry(cur));
+            }
             cur.Expect(")\n");
             blocks_.emplace_back(std::move(block));
         }

@@ -428,9 +428,12 @@ std::optional<std::string> AmbientRecordsPath()
 
 namespace {
 
-    // "systems" -> "system": the filename carries the kind in the singular
+    // "systems" -> "system", "parameter_homotopies" -> "parameter_homotopy": the filename carries
+    // the kind in the singular
     std::string KindSingular(std::string const& kind)
     {
+        if (kind.size() > 3 && kind.compare(kind.size() - 3, 3, "ies") == 0)
+            return kind.substr(0, kind.size() - 3) + "y";
         return (!kind.empty() && kind.back() == 's') ? kind.substr(0, kind.size() - 1) : kind;
     }
 
@@ -450,8 +453,13 @@ std::string SystemEncodingAsJson(std::string const& encoding_text, std::string c
     doc["digest"] = digest_hex;
     doc["system"] = parts;
     doc["encoding"] = encoding_text;
+    return PrettyPrintedJson(doc);
+}
+
+std::string PrettyPrintedJson(json::object const& document)
+{
     std::ostringstream out;
-    PrettyPrint(out, doc, 0);
+    PrettyPrint(out, document, 0);
     out << "\n";
     return out.str();
 }

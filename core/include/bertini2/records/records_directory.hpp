@@ -301,6 +301,15 @@ std::string SystemEncodingAsJson(std::string const& encoding_text,
                                  std::string const& digest_hex,
                                  boost::json::object const& parts);
 
+/**
+\brief A JSON document as the definitions are written: one member or element to a line, indented,
+with short arrays of numbers on one line, and a newline at the end.
+
+\param document The document.
+\return The text.
+*/
+std::string PrettyPrintedJson(boost::json::object const& document);
+
 /// \brief The record timestamp, now: `YYYY-MM-DD HH:MM` local time -- the one clock
 /// format every record kind uses (run headers, declarations, recall events).
 std::string TimeStampNow();

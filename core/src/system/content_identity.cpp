@@ -45,6 +45,8 @@ derivable variable-ordering cache.
 #include "bertini2/function_tree/canonical_encoding.hpp"
 #include "bertini2/function_tree/reintern.hpp"
 
+#include "canonical_text_parts.hpp"
+
 #include <boost/archive/text_iarchive.hpp>
 
 #include <cstring>
@@ -56,43 +58,10 @@ namespace bertini {
 
 namespace {
 
-    // A name as a netstring, matching the node encoder's convention.
-    void EmitName(std::ostream& out, std::string const& name)
-    {
-        out << name.size() << ':' << name;
-    }
-
-    // One exact complex_mp entry: stored precision + full digits (pinned scientific format).
-    // Value-equal entries at different precisions encode differently by design (ADR-0042).
-    void EmitComplexEntry(std::ostream& out, complex_mp const& z)
-    {
-        out << z.precision() << ' '
-            << z.real().str(0, std::ios::scientific) << ' '
-            << z.imag().str(0, std::ios::scientific);
-    }
-
-    // An exact matrix: dims then entries in row-major order.
-    void EmitComplexMatrix(std::ostream& out, Mat<complex_mp> const& m)
-    {
-        out << m.rows() << 'x' << m.cols();
-        for (Eigen::Index r = 0; r < m.rows(); ++r)
-            for (Eigen::Index c = 0; c < m.cols(); ++c)
-            {
-                out << ' ';
-                EmitComplexEntry(out, m(r, c));
-            }
-    }
-
-    // A group of variables, by name, in stored (FIFO-semantic) order.
-    void EmitVariableGroup(std::ostream& out, VariableGroup const& group)
-    {
-        out << group.size();
-        for (auto const& v : group)
-        {
-            out << ' ';
-            EmitName(out, v->name());
-        }
-    }
+    using canonical_text::EmitName;
+    using canonical_text::EmitComplexEntry;
+    using canonical_text::EmitComplexMatrix;
+    using canonical_text::EmitVariableGroup;
 
     char GroupTag(VariableGroupType t)
     {
@@ -421,12 +390,17 @@ detail::Digest256 System::ContentDigest() const
     return detail::Sha256(CanonicalEncodingText());
 }
 
-detail::Digest256 System::ParameterizedSystemDigest() const
+std::string System::ParameterizedSystemEncodingText() const
 {
     std::ostringstream out;
     node::EncodingContext ctx;
     EncodeCanonical(out, ctx, false);
-    return detail::Sha256(out.str());
+    return out.str();
+}
+
+detail::Digest256 System::ParameterizedSystemDigest() const
+{
+    return detail::Sha256(ParameterizedSystemEncodingText());
 }
 
 bool System::IsSameFamily(System const& other) const

@@ -34,6 +34,7 @@ This essentially amounts to being certain that no two points are the same.
 #include <vector>
 
 #include "bertini2/nag_algorithms/common/config.hpp"
+#include "bertini2/nag_algorithms/common/indices_by_label.hpp"
 #include "bertini2/nag_algorithms/common/points_in_double.hpp"
 #include "bertini2/nag_algorithms/zero_dim_metadata.hpp"
 
@@ -97,7 +98,7 @@ namespace bertini{
         \brief One midpath check: which of the tracks to the endgame boundary ended at the same point
         as another.
 
-        Every pair of tracks that succeeded is compared, relative to the size of the first point of
+        Every pair of tracks that succeeded along one homotopy is compared, relative to the size of the first point of
         the pair, against `settings.same_point_tolerance`, which should be relaxed compared to the
         tracking tolerance the points were computed to.  The check holds nothing between calls: the
         solve tracks the crossed paths again, calls it again on what that gave, and writes each
@@ -108,8 +109,9 @@ namespace bertini{
         \param start_system Where the paths started: `StartPoint<ComplexT>(index)` gives each path's start point.
         \param settings The tolerance two points are the same within.
         \param homotopy_of_path For each path, the homotopy it was tracked along, as any label.  Two
-        tracks along different homotopies are not compared: they may pass through one point without
-        either having left its path.  Empty, the default, when every path had the same homotopy.
+        tracks along different homotopies are not compared, and their pair is not walked: they may pass
+        through one point without either having left its path.  Empty, the default, when every path had
+        the same homotopy.
         \return The crossed paths, in the order they were found; empty when no two tracks ended at the same point.
         */
         template<typename ComplexT, typename StartSystemT>
@@ -128,11 +130,15 @@ namespace bertini{
 
             std::vector<CrossedPath> crossed_paths;
 
-            // Every pair is compared.  Most are far apart, and in double that is cheap to see; only a
+            // Every pair of one homotopy is compared.  Most are far apart, and in double that is cheap to see; only a
             // pair that might be within the tolerance is measured at the points' precision, so the
             // verdicts are those of measuring every pair at the points' precision (PointsInDouble).
             const PointsInDouble in_double(boundary_points.size(), [&boundary_points, &took_part](std::size_t ii)
                 { return took_part(ii) ? &boundary_points[ii] : nullptr; });
+
+            // Only the pairs of one homotopy are walked, in the order of the double loop over all pairs
+            // that skips the others, so the crossed paths are found in the same order (IndicesByLabel).
+            const IndicesByLabel paths_by_homotopy(boundary_points.size(), homotopy_of_path);
 
             for (PathIndT ii = 0; ii < boundary_points.size(); ++ii)
             {
@@ -144,14 +150,12 @@ namespace bertini{
                 const auto norm_ii = solution_ii.template lpNorm<Eigen::Infinity>();
                 const double screen_threshold = static_cast<double>(same_point_tolerance) * in_double.Norm(ii);
 
-                for (PathIndT jj = ii+1; jj < boundary_points.size(); ++jj)
+                paths_by_homotopy.ForEachLaterIndexWithTheSameLabel(ii, [&](PathIndT jj)
                 {
                     if (!took_part(jj))
-                        continue;
-                    if (!homotopy_of_path.empty() && homotopy_of_path[ii] != homotopy_of_path[jj])
-                        continue;
+                        return;
                     if (in_double.CertainlyFartherThan(ii, jj, screen_threshold))
-                        continue;
+                        return;
 
                     const Vec<ComplexT>& solution_jj = boundary_points[jj];
                     const Vec<ComplexT> diff_sol = solution_ii - solution_jj;
@@ -201,7 +205,7 @@ namespace bertini{
                         if(!j_already_stored)
                             crossed_paths.push_back(CrossedPath(jj, same_start));
                     }
-                }
+                });
             }
             return crossed_paths;
         }

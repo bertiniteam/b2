@@ -555,6 +555,139 @@ System ParameterHomotopy::TargetSystem() const
 }
 
 
+namespace {
+
+    /// The name the parameterized text gives a kind of gamma.
+    char const* KindOfGamma(Gamma const& gamma)
+    {
+        if (gamma.IsNone())
+            return "none";
+        if (gamma.IsRandom())
+            return "random";
+        return "stated";
+    }
+
+    /// Reads the parameterized text of a parameter homotopy: lines, and systems of stated lengths.
+    class ParameterizedHomotopyReader
+    {
+    public:
+        explicit ParameterizedHomotopyReader(std::string const& text) : text_(text) {}
+
+        /// Whether the next line is exactly `line`; if so it is read.
+        bool TryExactLine(std::string const& line)
+        {
+            if (text_.compare(position_, line.size() + 1, line + '\n') != 0)
+                return false;
+            position_ += line.size() + 1;
+            return true;
+        }
+
+        /// The rest of the line after `word` and a space, which the line must begin with.
+        std::string Line(std::string const& word)
+        {
+            auto const end = text_.find('\n', position_);
+            if (end == std::string::npos || text_.compare(position_, word.size() + 1, word + ' ') != 0)
+                Fail("expected a line beginning \"" + word + " \"");
+            auto const rest = text_.substr(position_ + word.size() + 1, end - position_ - word.size() - 1);
+            position_ = end + 1;
+            return rest;
+        }
+
+        /// The line `name <bytes>`, then that many bytes.
+        std::string TextOfASystem(std::string const& name)
+        {
+            auto const length_text = Line(name);
+            std::size_t length = 0;
+            try
+            {
+                std::size_t used = 0;
+                length = std::stoull(length_text, &used);
+                if (used != length_text.size())
+                    Fail("the length of the " + name + " is not a number");
+            }
+            catch (std::logic_error const&)
+            {
+                Fail("the length of the " + name + " is not a number");
+            }
+            if (length > text_.size() - position_)
+                Fail("the " + name + " is shorter than its stated length");
+            auto const system = text_.substr(position_, length);
+            position_ += length;
+            return system;
+        }
+
+        /// Whether every byte has been read.
+        bool AtEnd() const { return position_ == text_.size(); }
+
+        /// Refuse the text.
+        [[noreturn]] void Fail(std::string const& what) const
+        {
+            throw ParseError("the parameterized text of a parameter homotopy: " + what + ", at byte " + std::to_string(position_));
+        }
+
+    private:
+        std::string const& text_;
+        std::size_t position_ = 0;
+    };
+
+} // anonymous namespace
+
+
+std::string ParameterHomotopy::ParameterizedHomotopyEncodingText() const
+{
+    std::ostringstream out;
+    out << ParameterHomotopyEncodingVersion << '\n';
+    out << "projectivized " << (is_projectivized_ ? 1 : 0) << '\n';
+    out << "gamma " << KindOfGamma(gamma_) << '\n';
+    for (auto const& named : {std::make_pair("family", &family_), std::make_pair("prepared", &prepared_),
+                              std::make_pair("homotopy", &homotopy_)})
+    {
+        auto const text = named.second->ParameterizedSystemEncodingText();
+        out << named.first << ' ' << text.size() << '\n' << text;
+    }
+    return out.str();
+}
+
+
+detail::Digest256 ParameterHomotopy::ParameterizedHomotopyDigest() const
+{
+    return detail::Sha256(ParameterizedHomotopyEncodingText());
+}
+
+
+ParameterHomotopy ParameterHomotopy::FromParameterizedHomotopyEncoding(std::string const& text, Gamma const& gamma)
+{
+    ParameterizedHomotopyReader reader(text);
+    if (!reader.TryExactLine(ParameterHomotopyEncodingVersion))
+        reader.Fail("it does not begin with the line " + std::string(ParameterHomotopyEncodingVersion)
+                    + ", the version this build reads");
+    auto const projectivized = reader.Line("projectivized");
+    if (projectivized != "0" && projectivized != "1")
+        reader.Fail("whether it was projectivized is 0 or 1");
+    auto const kind_of_gamma = reader.Line("gamma");
+    if (kind_of_gamma != "none" && kind_of_gamma != "random" && kind_of_gamma != "stated")
+        reader.Fail("its kind of gamma is none, random or stated");
+    auto const family_text = reader.TextOfASystem("family");
+    auto const prepared_text = reader.TextOfASystem("prepared");
+    auto const homotopy_text = reader.TextOfASystem("homotopy");
+    if (!reader.AtEnd())
+        reader.Fail("there are bytes after the homotopy");
+
+    if (kind_of_gamma != KindOfGamma(gamma))
+        throw InvalidArgument("this parameter homotopy was built with a gamma that is " + kind_of_gamma
+                              + ", and the gamma given to make it again is " + KindOfGamma(gamma)
+                              + ".  Give Gamma::None(), Gamma::Random() or Gamma::Value(g) to match");
+
+    ParameterHomotopy remade(System::FromParameterizedSystemEncoding(family_text),
+                             System::FromParameterizedSystemEncoding(prepared_text), gamma, projectivized == "1");
+    if (remade.homotopy_.ParameterizedSystemEncodingText() != homotopy_text)
+        throw ParseError("the parameterized text of a parameter homotopy: the homotopy built from its prepared family "
+                         "is not the homotopy it holds, so it was written by a build that builds homotopies "
+                         "differently");
+    return remade;
+}
+
+
 ParameterHomotopy MakeParameterHomotopyAsGiven(System const& family, Gamma const& gamma)
 {
     return ParameterHomotopy(family, System(family), gamma, /*is_projectivized=*/false);

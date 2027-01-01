@@ -1420,6 +1420,36 @@ namespace bertini {
         detail::Digest256 ParameterizedSystemDigest() const;
 
         /**
+        \brief The canonical encoding with every parameter value left out: the text
+        ParameterizedSystemDigest() is the SHA-256 of.
+
+        Every parameter symbol's value is `-`, a slice is its shape (`shape R C`), and a moving
+        slice of a homotopy is its shape with no ends and no gamma's value.  Everything else is as
+        in CanonicalEncodingText(), the patch included.
+
+        \return The text.
+        */
+        std::string ParameterizedSystemEncodingText() const;
+
+        /**
+        \brief Rebuild a system from the text ParameterizedSystemEncodingText() writes: the family,
+        with no parameter values.
+
+        Each parameter symbol comes back with no value, as one added with AddParameter has
+        none; each slice comes back as one added with AddSliceOfDimension, with its shape and no
+        value; and each moving slice with its shape, no ends and no gamma's value.  The rebuilt
+        system's ParameterizedSystemDigest() equals the one the text was written from.
+        FromCanonicalEncoding refuses this text when it has a slice, and this function refuses a
+        text with any value in it.
+
+        \param text The text, as ParameterizedSystemEncodingText() produced it.
+        \return The rebuilt system, unsealed and mutable like a freshly parsed one.
+        \throws ParseError, InvalidOperation as FromCanonicalEncoding does, and ParseError for a
+                value in the text.
+        */
+        static System FromParameterizedSystemEncoding(std::string const& text);
+
+        /**
         \brief Whether this system and another are members of one family: the same parameterized
         system, whatever values their parameters have, or have not, been given.
 
@@ -3158,7 +3188,10 @@ namespace bertini {
         // Read this system's canonical encoding from `cursor` (the inverse of EncodeCanonical,
         // section by section), sharing `ctx` so back-references into operand systems resolve
         // the way the encoder numbered them.  Replaces this system's content wholesale.
-        void DecodeCanonicalFrom(node::DecodingCursor& cursor, node::DecodingContext& ctx);
+        // `is_without_parameter_values` true reads what EncodeCanonical writes with
+        // `with_parameter_values` false, and refuses a value anywhere in it.
+        void DecodeCanonicalFrom(node::DecodingCursor& cursor, node::DecodingContext& ctx,
+                                 bool is_without_parameter_values = false);
 
         // Guard for structural mutators: throws std::logic_error naming `operation` if the
         // system is sealed (ADR-0042).  First line of every structural mutator.

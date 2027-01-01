@@ -44,6 +44,7 @@
 
 #include "bertini2/nag_algorithms/common/algorithm_base.hpp"
 #include "bertini2/nag_algorithms/common/config.hpp"
+#include "bertini2/nag_algorithms/common/indices_by_label.hpp"
 #include "bertini2/nag_algorithms/events.hpp"
 #include "bertini2/nag_algorithms/path_observers.hpp"
 #include "bertini2/system/start_base.hpp"   // start_system::StartSystem + StartSystemFactory / MakeStartFactory
@@ -462,7 +463,8 @@ different groups are at least \p tol apart, representatives included (ADR-0056 r
 \param eligible Which points take part (nonzero); the others are left alone, and may be empty.
 \param tol The relative distance below which two points are the same.
 \param set_of_point For each point, the set it belongs to, as any label: two points of different
-sets are never the same point, however close.  Empty, the default, when all are of one set.
+sets are never the same point, however close, and their pair is not walked.  Empty, the default,
+when all are of one set.
 \return For each point, the index of its group's representative: the group's lowest index.  A point
 that is not eligible is its own representative.
 */
@@ -495,15 +497,18 @@ std::vector<std::size_t> GroupSamePoints(std::vector<Vec<ComplexT>> const& point
     const PointsInDouble in_double(points.size(), [&points, &eligible](std::size_t ii)
         { return eligible[ii] ? &points[ii] : nullptr; });
 
+    // Only the pairs of one set are walked, in the order of the double loop over all pairs that skips
+    // the others (IndicesByLabel).
+    const IndicesByLabel points_by_set(points.size(), set_of_point);
+
     for (std::size_t ii = 0; ii < points.size(); ++ii)
     {
         if (!eligible[ii]) continue;
-        for (std::size_t jj = ii+1; jj < points.size(); ++jj)
+        points_by_set.ForEachLaterIndexWithTheSameLabel(ii, [&](std::size_t jj)
         {
-            if (!eligible[jj]) continue;
-            if (!set_of_point.empty() && set_of_point[ii] != set_of_point[jj]) continue;
+            if (!eligible[jj]) return;
             if (in_double.CertainlyFartherThan(ii, jj, static_cast<double>(tol * std::max(scale[ii], scale[jj]))))
-                continue;
+                return;
             if (static_cast<NumErrorT>((points[ii] - points[jj]).template lpNorm<Eigen::Infinity>())
                     < tol * std::max(scale[ii], scale[jj]))
             {
@@ -512,7 +517,7 @@ std::vector<std::size_t> GroupSamePoints(std::vector<Vec<ComplexT>> const& point
                 // the lower index stays the root, so a root is always its group's lowest index
                 parent[std::max(a,b)] = std::min(a,b);
             }
-        }
+        });
     }
 
     for (std::size_t ii = 0; ii < parent.size(); ++ii)

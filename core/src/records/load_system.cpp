@@ -28,6 +28,7 @@ System, with the content digest as the acceptance test.
 
 #include "bertini2/records/load_system.hpp"
 #include "bertini2/common/error.hpp"
+#include "bertini2/records/parameter_homotopy_definition.hpp"
 #include "bertini2/records/solver_recording.hpp"
 
 #include <boost/json.hpp>
@@ -66,6 +67,18 @@ std::shared_ptr<const System> LoadSystem(RecordsDirectory const& directory, std:
             + ": the rebuilt system's content digest is " + actual
             + "; the document was altered, or its encoding no longer means what it meant when written");
     return InternSystem(rebuilt);
+}
+
+ParameterHomotopy LoadParameterHomotopy(RecordsDirectory const& directory, std::string const& digest_hex,
+                                        Gamma const& gamma)
+{
+    auto remade = ParameterHomotopyFromDefinition(directory.GetDefinition(digest_hex), gamma);
+    auto const actual = remade.ParameterizedHomotopyDigest().Hex();
+    if (actual != digest_hex)
+        throw ParseError("parameter homotopy definition " + digest_hex
+            + ": the parameter homotopy made again from it has the digest " + actual
+            + "; the document was altered, or its encoding no longer means what it meant when written");
+    return remade;
 }
 
 namespace {

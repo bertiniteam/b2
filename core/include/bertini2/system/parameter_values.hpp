@@ -34,12 +34,20 @@
 
 #include "bertini2/mpfr_complex.hpp"
 #include "bertini2/common/error.hpp"
+#include "bertini2/detail/sha256.hpp"
 #include "bertini2/function_tree.hpp"
 #include "bertini2/system/exact_number.hpp"
 #include "bertini2/system/slice.hpp"
 #include "bertini2/system/slice_valued_parameter.hpp"
 
 namespace bertini {
+
+class System;
+
+/// \brief The version line of the canonical text of parameter values
+/// (ParameterValues::CanonicalEncodingText).  A change to what that text says is a new version,
+/// and moves the golden fixture `core/test/data/parameter_values_digest_fixture.txt`.
+inline constexpr char ParameterValuesEncodingVersion[] = "b2valenc/1";
 
 /**
 \brief Values for some or all of a system's parameters: what System::Specialize and
@@ -188,6 +196,46 @@ public:
     /// \brief The parameters and their values, in the order they were first given.
     /// \return The pairs.
     std::vector<std::pair<Var, ExactNumber>> const& Entries() const { return values_; }
+
+    /**
+    \brief The canonical text of these values: a digest preimage, never presentation.
+
+    Two sets of values have the same text exactly when HaveTheSameValues says they are the same,
+    so the text depends on the values and on nothing else: not on the order they were given in,
+    and not on how a number is held.  It begins with the line `b2valenc/1`
+    (ParameterValuesEncodingVersion).  Then:
+
+    - `symbols <n>`, and for each parameter symbol, in the order of their names, its name and its
+      value.  A value is written as ExactNumber::CanonicalText writes the one number of its kind
+      that HaveTheSameValues calls equal to it: an integer as `int`; any other rational, which a
+      multiprecision literal always is, as `rat` with its exact real and imaginary parts; pi and e
+      as themselves.
+    - `slices <m>`, and for each slice-valued parameter, in the order of the text that names it,
+      its name (`name`), or its place among the system's slices when it has no name (`place`),
+      then `whole` or the rows it stands for (`rows`), then what decides a `Slice`'s value: its
+      variables by name, whether it is homogeneous, and its augmented coefficient matrix in the
+      form the system encoding writes one, each entry at the fewest digits that hold it exactly.
+
+    \return The text.
+    \throws InvalidArgument if a value is not a finite number (a NaN or an infinity has no exact value).
+    */
+    std::string CanonicalEncodingText() const;
+
+    /// \brief The SHA-256 digest of CanonicalEncodingText().
+    /// \return The digest: equal for two sets of values exactly when HaveTheSameValues says they are the same.
+    detail::Digest256 ContentDigest() const;
+
+    /**
+    \brief Read back values that CanonicalEncodingText() wrote.
+
+    \param text The text.
+    \param family The system the values are for: each parameter symbol is found among its
+           parameters by name, and each slice-valued parameter among its slices by name or place.
+    \return Values for which HaveTheSameValues with the values that wrote the text is true.
+    \throws ParseError if the text is not one this build writes, or does not fit its grammar.
+    \throws InvalidArgument if the family has no parameter or slice the text names.
+    */
+    static ParameterValues FromCanonicalEncoding(std::string const& text, System const& family);
 
 private:
     std::vector<std::pair<Var, ExactNumber>> values_;  ///< The parameters and their values, in the order first given.

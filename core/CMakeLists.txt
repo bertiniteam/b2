@@ -160,6 +160,7 @@ set(detail_headers
     include/bertini2/records/derive.hpp
     include/bertini2/records/records_directory.hpp
     include/bertini2/records/load_system.hpp
+    include/bertini2/records/parameter_homotopy_definition.hpp
     include/bertini2/records/refinement_recording.hpp
     include/bertini2/records/draw_functions.hpp
     include/bertini2/records/path_metadata_json.hpp
@@ -266,6 +267,8 @@ set(nag_algorithms_headers
 set(nag_algorithms_common_headers
     include/bertini2/nag_algorithms/common/algorithm_base.hpp
     include/bertini2/nag_algorithms/common/config.hpp
+    include/bertini2/nag_algorithms/common/indices_by_label.hpp
+    include/bertini2/nag_algorithms/common/points_in_double.hpp
 )
 
 set(nag_datatypes_headers
@@ -386,6 +389,7 @@ set(basics_sources
     src/records/derive.cpp
     src/records/records_directory.cpp
     src/records/load_system.cpp
+    src/records/parameter_homotopy_definition.cpp
     src/records/producer.cpp
     src/records/stored_files.cpp
     src/version.cpp
@@ -424,6 +428,7 @@ set(system_source_files
     src/system/system.cpp
     src/system/content_identity.cpp
     src/system/parameter_homotopy.cpp
+    src/system/parameter_values.cpp
     src/system/canonical_decoding.cpp
     src/system/straight_line_program.cpp
     src/system/exact_number.cpp
@@ -1062,6 +1067,7 @@ endif()
         test/system/auxiliary_coordinates_test.cpp
         test/system/system_printing_test.cpp
         test/system/parameters_test.cpp
+        test/system/parameter_values_text_test.cpp
     )
 
     b2_add_test_executable(test_start_systems LINK b2_test_class_globals SOURCES
@@ -1132,6 +1138,8 @@ endif()
         test/nag_algorithms/result_views.cpp
         test/nag_algorithms/settings_per_path.cpp
         test/nag_algorithms/values_per_path.cpp
+        test/nag_algorithms/pair_loops_by_label.cpp
+        test/nag_algorithms/parameter_homotopy_definition.cpp
     )
 
     # Solves on process groups, the whole world and each half of a split one (#620).  Only with

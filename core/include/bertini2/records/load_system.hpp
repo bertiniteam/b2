@@ -38,6 +38,8 @@ system is the archived one, byte for byte in its identity, or the load fails.
 #include <string>
 
 #include "bertini2/records/records_directory.hpp"
+#include "bertini2/system/gamma.hpp"
+#include "bertini2/system/parameter_homotopy.hpp"
 #include "bertini2/system/system.hpp"
 #include "bertini2/system/start/user_start_system.hpp"
 
@@ -70,6 +72,22 @@ rebuilt system's digest differs from `digest_hex` -- the document was altered, o
 encoding no longer means what it meant when it was written.
 */
 std::shared_ptr<const System> LoadSystem(RecordsDirectory const& directory, std::string const& digest_hex);
+
+/**
+\brief Load the parameter homotopy filed under `digest_hex` in `directory`.
+
+\param directory The records directory holding the `parameter_homotopies/` definition.
+\param digest_hex The homotopy's ParameterizedHomotopyDigest() in hex, as it was filed
+       (FileParameterHomotopy).
+\param gamma The gamma, of the kind the definition says; for a stated gamma, `Gamma::Value(g)` with
+       the value the run recorded, which the definition does not hold.
+\return The parameter homotopy made again (ParameterHomotopyFromDefinition), with no start and target.
+
+Throws if no definition has that id, as ParameterHomotopyFromDefinition does, or if the homotopy made
+again has another digest than `digest_hex`.
+*/
+ParameterHomotopy LoadParameterHomotopy(RecordsDirectory const& directory, std::string const& digest_hex,
+                                        Gamma const& gamma);
 
 /**
 \brief A start system serving the start points a run recorded.

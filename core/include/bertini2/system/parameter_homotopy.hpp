@@ -40,6 +40,10 @@ the two functions that make one.
 
 namespace bertini {
 
+/// \brief The version line of the canonical text of a parameter homotopy with no values
+/// (ParameterHomotopy::ParameterizedHomotopyEncodingText).
+inline constexpr char ParameterHomotopyEncodingVersion[] = "b2phenc/1";
+
 /**
 \brief What moves along a parameter homotopy, between a start and a target: the parameter symbols
 whose value changes, and for each slice the linear forms that change.
@@ -205,6 +209,53 @@ public:
     \throws InvalidOperation if the start and target have not been given.
     */
     System TargetSystem() const;
+
+    /**
+    \brief The canonical text of this parameter homotopy with no values: a digest preimage.
+
+    It begins with the line `b2phenc/1` (ParameterHomotopyEncodingVersion), says whether the
+    homotopy was projectivized and its kind of gamma (`none`, `random` or `stated`), and then holds
+    the System::ParameterizedSystemEncodingText() of the three systems, each after a line with its name and its
+    length in bytes: the family as given, the prepared family (with the homotopy's patch, when it
+    has one), and the homotopy.  No value is in it: not the start and target, and not gamma's
+    value, a stated one included.  What else the object holds (the start and target parameter of
+    each symbol, gamma's parameter, which block each slice became) the constructor makes again
+    from the prepared family and the kind of gamma.
+
+    \return The text.
+    */
+    std::string ParameterizedHomotopyEncodingText() const;
+
+    /**
+    \brief The identity of this parameter homotopy with no values: the SHA-256 of
+    ParameterizedHomotopyEncodingText().
+
+    It is the same for every start, target and gamma's value the homotopy is given, and it is
+    what the homotopy's definition is filed under in a records directory.
+
+    \return The digest.
+    */
+    detail::Digest256 ParameterizedHomotopyDigest() const;
+
+    /**
+    \brief Make a parameter homotopy again from the text ParameterizedHomotopyEncodingText() wrote.
+
+    The family and the prepared family are read back (System::FromParameterizedSystemEncoding), and
+    the homotopy is built from them as MakeParameterHomotopyAsGiven and
+    MakeParameterHomotopyProjectivized build it, with the prepared family's patch, so it is the
+    homotopy that wrote the text: the same ParameterizedHomotopyDigest(), and given the same
+    start, target and gamma, the same AsSystem().ContentDigest().  Its variables are the ones of
+    those names alive in this process, so it combines with the systems it came from.
+
+    \param text The text.
+    \param gamma The gamma, of the kind the text says: `Gamma::None()`, `Gamma::Random()`, or for a
+           stated gamma `Gamma::Value(g)` with its value, which the text does not hold.
+    \return The parameter homotopy, with no start and target.
+    \throws ParseError if the text is not one this build writes, or the homotopy built from its
+            prepared family is not the one it holds.
+    \throws InvalidArgument if the gamma is of another kind than the text says.
+    */
+    static ParameterHomotopy FromParameterizedHomotopyEncoding(std::string const& text, Gamma const& gamma);
 
 private:
     friend ParameterHomotopy MakeParameterHomotopyProjectivized(System const&, Gamma const&);
