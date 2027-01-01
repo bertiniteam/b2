@@ -244,30 +244,29 @@ def test_seedless_solve_records_a_self_sufficient_seed(tmp_path):
     assert replay_header['ask']['homotopy'] == header['ask']['homotopy']
 
 
-def test_consecutive_seedless_solves_get_distinct_seeds(tmp_path):
-    """Two seedless solves of the same system are distinct asks (fresh gamma each),
-    all still deterministic from the session master."""
+def test_consecutive_seedless_solves_of_one_system_are_one_run(tmp_path):
+    """Two seedless solves of the same system under one master seed are the same ask, so the
+    same run: the second is recalled (ADR-0130).  Another master seed gives another run."""
     pb.random.set_random_seed(2002)
     d = str(tmp_path / 'records')
     first = pb.solve(circle_line(), directory=d)
     second = pb.solve(circle_line(), directory=d)
-    assert second.run_id != first.run_id
-    assert second.num_paths_recalled == 0
+    assert second.run_id == first.run_id
+    assert second.num_paths_recalled == second.num_paths
     seeds = [h['ask']['seed'] for h in _run_headers(tmp_path / 'records')]
-    assert len(seeds) == 2 and seeds[0] != seeds[1]
+    assert len(seeds) == 1
 
-    # the whole session replays from the master: same seeds derive, in order
-    pb.random.set_random_seed(2002)
-    d2 = str(tmp_path / 'records2')
-    assert pb.solve(circle_line(), directory=d2).run_id == first.run_id
-    assert pb.solve(circle_line(), directory=d2).run_id == second.run_id
+    pb.random.set_random_seed(2003)
+    independent = pb.solve(circle_line(), directory=d)
+    assert independent.run_id != first.run_id
+    assert independent.num_paths_recalled == 0
 
 
 def test_killed_seedless_session_reruns_skip_ahead(tmp_path):
-    """The resume story for a seedless multi-solve script: seeds chain
-    deterministically from the master, so rerunning the SAME script (same master,
-    same sequence of solves) re-derives the same effective seeds -- everything
-    already answered recalls, and work picks up exactly where the kill landed."""
+    """The resume story for a seedless multi-solve script: each solve's seed comes from the
+    master and what it is asked, so rerunning the SAME script (same master) re-derives the
+    same seeds -- everything already answered recalls, and work picks up exactly where the
+    kill landed."""
     d = str(tmp_path / 'records')
 
     # session 1: the script means to solve three members, but dies after two

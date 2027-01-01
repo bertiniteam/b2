@@ -29,12 +29,9 @@
 #include "bertini2/common/error.hpp"
 #include "bertini2/records/derive.hpp"
 
-#include <algorithm>
 #include <random>
 #include <atomic>
-#include <cctype>
 #include <cstdint>
-#include <map>
 #include <mutex>
 #include <sstream>
 #include <stdexcept>
@@ -73,11 +70,6 @@ constexpr uint64_t kDomainEndgame = 0xe9d9a3e00000ULL;  // "endgame" -- per-path
 constexpr uint64_t kDomainWorker  = 0x107ce000000ULL;   // "worker"  -- per-rank child seeds (MPI)
 constexpr uint64_t kDomainSolve   = 0x501e000000000ULL; // "solve"   -- the seeds of solves (SeedForASolve)
 
-// How many times this process has asked for each solve since the master seed was set, by the
-// digest SeedForASolve counts it by.  Reset by SetGlobalSeed.
-std::map<std::string, std::uint64_t> g_times_asked;
-std::mutex g_times_asked_mutex;
-
 // Whether a ScopedSolveSeed lives.
 std::atomic<bool> g_is_a_scoped_solve_seed_alive{false};
 
@@ -89,11 +81,6 @@ uint64_t FirstEightBytesOfTheDigest(std::string const& text)
     for (int ii = 0; ii < 8; ++ii)
         value = (value << 8) | static_cast<uint64_t>(digest.bytes[ii]);
     return value;
-}
-
-bool HasWhiteSpace(std::string const& text)
-{
-    return std::any_of(text.begin(), text.end(), [](unsigned char c){ return std::isspace(c) != 0; });
 }
 
 } // anon namespace
@@ -132,10 +119,6 @@ void SetGlobalSeed(unsigned long seed)
 {
     g_global_seed.store(seed, std::memory_order_relaxed);
     g_global_seed_chosen.store(true, std::memory_order_release);
-    {
-        std::lock_guard<std::mutex> lock(g_times_asked_mutex);
-        g_times_asked.clear();   // the counts are since the master seed was set
-    }
     // the setup stream: domain = setup, index = 0.  Path/worker streams use other domains, so none
     // of them can ever reproduce this stream (the old ReseedThisThread(0) == SetGlobalSeed collision).
     // The pinned stream (b2rand/1, ADR-0044) is the source of every draw.
@@ -167,26 +150,14 @@ unsigned long DerivedWorkerSeed(uint64_t worker_index)
     return static_cast<unsigned long>(h);
 }
 
-unsigned long SeedForASolve(std::string const& digest_of_what_is_asked,
-                            std::string const& digest_of_what_is_counted)
+unsigned long SeedForASolve(std::string const& digest_of_what_is_asked)
 {
-    if (digest_of_what_is_counted.empty() || HasWhiteSpace(digest_of_what_is_counted))
-        throw InvalidArgument("SeedForASolve counts a solve by a digest, which is written in the random state's text "
-                              "and so is not empty and has no white space; it was given \""
-                              + digest_of_what_is_counted + "\"");
-
-    uint64_t times_asked_before;
-    {
-        std::lock_guard<std::mutex> lock(g_times_asked_mutex);
-        times_asked_before = g_times_asked[digest_of_what_is_counted]++;
-    }
-
-    // (master, what is asked, how many times it was asked before) -> seed, by pure integer
-    // arithmetic (splitmix64), the same on every platform and independent of the threads'
-    // streams.  Masked to 32 bits so it is the same on LP64 and LLP64 (Windows) platforms.
+    // (master, what is asked) -> seed, by pure integer arithmetic (splitmix64), the same on every
+    // platform and independent of the threads' streams.  Masked to 32 bits so it is the same on
+    // LP64 and LLP64 (Windows) platforms.
     uint64_t const master = static_cast<uint64_t>(GetGlobalSeed());
     uint64_t const asked = FirstEightBytesOfTheDigest(digest_of_what_is_asked);
-    uint64_t const h = splitmix64(master ^ kDomainSolve ^ splitmix64(asked ^ splitmix64(times_asked_before)));
+    uint64_t const h = splitmix64(master ^ kDomainSolve ^ splitmix64(asked));
     unsigned long s = static_cast<unsigned long>(h & 0xFFFFFFFFull);
     if (s == 0) s = static_cast<unsigned long>(h >> 32);   // deterministic nonzero fallback
     if (s == 0) s = 1;                                     // so a recorded seed replays through a classic
@@ -243,10 +214,7 @@ std::string RandomState::ToText() const
     out << RandomStateVersion << '\n'
         << "global_seed " << global_seed << '\n'
         << "seed_chosen " << (seed_chosen ? 1 : 0) << '\n'
-        << "times_asked " << times_asked.size() << '\n';
-    for (auto const& [digest, count] : times_asked)
-        out << digest << ' ' << count << '\n';
-    out << "draw_stream " << draw_stream.ToText() << '\n';
+        << "draw_stream " << draw_stream.ToText() << '\n';
     return out.str();
 }
 
@@ -270,22 +238,6 @@ RandomState RandomState::FromText(std::string const& text)
         || !(std::istringstream(rest) >> chosen) || (chosen != 0 && chosen != 1))
         refuse("expected the line \"seed_chosen <0 or 1>\", read \"" + line + "\"");
     state.seed_chosen = (chosen == 1);
-    std::size_t num_counts;
-    if (!std::getline(in, line) || !AfterLabel(line, "times_asked", rest)
-        || !(std::istringstream(rest) >> num_counts))
-        refuse("expected the line \"times_asked <how many digests follow>\", read \"" + line + "\"");
-    for (std::size_t ii = 0; ii < num_counts; ++ii)
-    {
-        std::string digest, extra;
-        std::uint64_t count;
-        if (!std::getline(in, line))
-            refuse("expected " + std::to_string(num_counts) + " lines \"<digest> <count>\" after times_asked, "
-                   "and the text ended after " + std::to_string(ii));
-        std::istringstream entry(line);
-        if (!(entry >> digest >> count) || (entry >> extra) || state.times_asked.count(digest) != 0)
-            refuse("expected a line \"<digest> <count>\" with a digest not listed before, read \"" + line + "\"");
-        state.times_asked[digest] = count;
-    }
 
     if (!std::getline(in, line) || !AfterLabel(line, "draw_stream", rest))
         refuse("expected the line \"draw_stream ...\", read \"" + line + "\"");
@@ -306,7 +258,7 @@ RandomState RandomState::FromText(std::string const& text)
 bool RandomState::operator==(RandomState const& other) const
 {
     return global_seed == other.global_seed && seed_chosen == other.seed_chosen
-           && times_asked == other.times_asked && draw_stream == other.draw_stream;
+           && draw_stream == other.draw_stream;
 }
 
 RandomState GetRandomState()
@@ -314,10 +266,6 @@ RandomState GetRandomState()
     RandomState state;
     state.global_seed = g_global_seed.load(std::memory_order_relaxed);
     state.seed_chosen = g_global_seed_chosen.load(std::memory_order_acquire);
-    {
-        std::lock_guard<std::mutex> lock(g_times_asked_mutex);
-        state.times_asked = g_times_asked;
-    }
     state.draw_stream = records::ThreadDrawStream();
     return state;
 }
@@ -326,10 +274,6 @@ void SetRandomState(RandomState const& state)
 {
     g_global_seed.store(state.global_seed, std::memory_order_relaxed);
     g_global_seed_chosen.store(state.seed_chosen, std::memory_order_release);
-    {
-        std::lock_guard<std::mutex> lock(g_times_asked_mutex);
-        g_times_asked = state.times_asked;
-    }
     records::ThreadDrawStream() = state.draw_stream;
 }
 

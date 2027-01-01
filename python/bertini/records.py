@@ -1085,11 +1085,13 @@ def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, 
         The seed the solve runs under.  ``solve(sys, seed=42)`` means the same homotopy --
         the same gamma, start points, and patch -- forever, on every machine, and the master
         seed (:func:`bertini.random.set_random_seed`) is as it was afterwards.  Omitted: the
-        seed is derived from the master seed, what is asked (the system, the precision model,
-        the digits and the endgame), and how many times this process has asked it since the
-        master seed was set.  So the seed recorded in the run's ask reproduces the run alone,
-        two systems solved in either order each get the seed they would get in the other, and
-        the same system solved twice is two runs with two seeds.
+        seed is derived from the master seed and what is asked (the system, the precision
+        model, the digits and the endgame), and from nothing else.  So the seed recorded in the
+        run's ask reproduces the run alone, two systems solved in either order each get the seed
+        they would get in the other, and the same system solved twice under one master seed is
+        the same run: recalled when it was recorded, resumed when it did not finish, and computed
+        again to the same bits when it was not recorded.  For an independent run, set another
+        master seed.
     directory : str, optional
         Record this solve here, whether or not recording is on for the process
         (``recording(False)`` still wins).  Default: the ambient directory if recording is
@@ -1130,15 +1132,15 @@ def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, 
 
 
 def _seed_for_the_solve_of(system, mptype, digits, endgame):
-    """The seed of a ``bertini.solve`` given no seed: from the master seed, what is known before its
-    solver is made (the system's content digest, the precision model, the digits, the endgame), and
-    how many times this process has asked for that (ADR-0130)."""
+    """The seed of a ``bertini.solve`` given no seed: from the master seed and what is known before
+    its solver is made (the system's content digest, the precision model, the digits, the endgame),
+    and from nothing else (ADR-0130)."""
     import hashlib
     from bertini import random as _random
     what_is_asked = _json.dumps({'op': 'bertini.solve', 'system': system.content_digest(), 'mptype': str(mptype),
                                  'digits': digits, 'endgame': str(endgame)}, sort_keys=True)
     digest = hashlib.sha256(what_is_asked.encode()).hexdigest()
-    return _random._seed_for_a_solve(digest, digest)
+    return _random._seed_for_a_solve(digest)
 
 
 def _solve_under_the_seed(system, directory, mptype, digits, endgame, show_progress):

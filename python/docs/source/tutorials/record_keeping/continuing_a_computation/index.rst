@@ -34,21 +34,19 @@ Solves draw from the same state, so a solve after setting a state builds the sam
 What the state holds
 ====================
 
-A :class:`~bertini.random.RandomState` holds everything the thread's next draws depend on: the global seed, whether one has been chosen, how many times this process has asked for each solve since the seed was set, and the thread's draw stream. A solve derives its own seed from the global seed, what it is asked, and how many times it was asked, so the counts are part of the state: a state set again makes the solves after it repeat. Two states are equal when all of these are:
+A :class:`~bertini.random.RandomState` holds everything the thread's next draws depend on: the global seed, whether one has been chosen, and the thread's draw stream. A solve derives its own seed from the global seed and what it is asked, so a state set again makes the solves after it repeat. Two states are equal when all of these are:
 
 .. testcode::
 
    bertini.random.set_random_seed(5)
-   x, y = bertini.variables(['x', 'y'])
-   circle_and_line = bertini.System().add_variable_group([x, y]).add_function(x**2 + y**2 - 1).add_function(x - y)
-   _ = bertini.solve(circle_and_line, show_progress=False)
+   bertini.random.random_vector(3)
    state = bertini.random.get_random_state()
-   print(state.global_seed, state.seed_chosen, sum(state.times_asked.values()))
+   print(state.global_seed, state.seed_chosen)
    assert bertini.random.get_random_state() == state
 
 .. testoutput::
 
-   5 True 1
+   5 True
 
 The fields can be set, so a state can be built field by field. Each path of a solve, and each worker of a parallel solve, draws from its own stream, reseeded from the solve's seed and the path's key when it starts, so those streams are not part of the state.
 

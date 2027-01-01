@@ -3996,22 +3996,15 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             }
 
             /**
-            \brief The seed this solve runs under: on a first asking, the one SeedForASolve derives from the
-            master seed and what is asked (WhatIsAsked), counted with the start points and their keys;
-            while a ScopedSolveSeed lives, the global seed as it is, and nothing is counted.
+            \brief The seed this solve runs under: the one SeedForASolve derives from the master seed
+            and what is asked (WhatIsAsked); while a ScopedSolveSeed lives, the global seed as it is.
             \return The seed.
             */
             unsigned long SeedOfThisSolve() const
             {
                 if (IsAScopedSolveSeedAlive())
                     return GetGlobalSeed();
-                auto const what_is_asked = WhatIsAsked();
-                auto what_is_counted = what_is_asked;
-                what_is_counted["start"] = StartIdentityOfThisSolve();
-                if (!start_of_this_solve_.random_stream_keys.empty())
-                    what_is_counted["random_stream_keys"] = DigestOfTheRandomStreamKeys();
-                return SeedForASolve(detail::Sha256(boost::json::serialize(what_is_asked)).Hex(),
-                                     detail::Sha256(boost::json::serialize(what_is_counted)).Hex());
+                return SeedForASolve(detail::Sha256(boost::json::serialize(WhatIsAsked())).Hex());
             }
 
             /// \brief The SHA-256, as hex, of the text of the paths' random stream keys, one to a line in path order.
@@ -6150,7 +6143,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             (SeedForASolve, ADR-0130).
 
             It has the ask's slots, with no `seed`, no `start` and no `random_stream_keys`: a solve from
-            some of another's start points, asked once each, runs under the same seed, so every path to
+            some of another's start points runs under the same seed, so every path to
             a target is a path of one homotopy.  For a solve of a family's parameter homotopy,
             `homotopy` is the homotopy's digest with no values (ParameterHomotopy::ParameterizedHomotopyDigest),
             `gamma` is gamma as stated (`none`, `random`, or the stated number's canonical text), the

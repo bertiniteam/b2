@@ -360,6 +360,62 @@ BOOST_AUTO_TEST_CASE(partial_directory_resumes_computing_only_the_missing)
     BOOST_CHECK_EQUAL(fully_recalled_result.NumPathsRecalled(), 4u);
 }
 
+// Asks the process to stop at the first step of the path it observes, once.
+struct RequestsAStopAtItsFirstStep : public Observer<TrackerT>
+{
+    std::shared_ptr<bool> has_asked;   ///< Shared by every copy, so that only one solve is stopped.
+    explicit RequestsAStopAtItsFirstStep(std::shared_ptr<bool> asked) : has_asked(std::move(asked)) {}
+    ObserveResult Observe(AnyEvent const& e) override
+    {
+        using EmitterT = tracking::TrackerTraits<TrackerT>::EventEmitterType;
+        if (!*has_asked && dynamic_cast<tracking::SuccessfulStep<EmitterT> const*>(&e))
+        {
+            *has_asked = true;
+            RequestStop();
+        }
+        return ObserveResult::KeepObserving;
+    }
+};
+
+// A recorded solve that was stopped partway, asked again in the same session without setting the
+// master seed again, is the same run (ADR-0130): it resumes, recalls what finished and computes
+// only what is missing, and gives what an uninterrupted solve gives.
+BOOST_AUTO_TEST_CASE(a_solve_stopped_partway_and_asked_again_resumes)
+{
+    auto const dir = FreshDir("stopped_and_asked_again");
+    SetGlobalSeed(43);
+    auto sys = TwoQuadrics();
+    ZD zd(sys);
+    testing::SelectTheEndgame(zd, algorithm::Endgame::Cauchy);
+    zd.DefaultSetup();
+    auto zero_dim = zd.Get<algorithm::ZeroDimConfig>();
+    zero_dim.num_threads = 1;
+    zd.Set(zero_dim);
+    auto const uninterrupted = zd.Solve();   // not recorded
+
+    ZD::PathObserverOptions path_two_only;
+    path_two_only.paths = [](std::size_t index){ return index == 2; };
+    path_two_only.store = false;
+    auto const has_asked = std::make_shared<bool>(false);
+    zd.ObservePaths<RequestsAStopAtItsFirstStep>("stops",
+        [has_asked](){ return std::make_shared<RequestsAStopAtItsFirstStep>(has_asked); }, path_two_only);
+    zd.RecordTo(std::make_shared<records::RecordsDirectory>(dir));
+
+    ScopedStopRequest const clears_the_request;
+    auto const stopped = zd.Solve();
+    BOOST_REQUIRE(stopped.WasStoppedEarly());
+    BOOST_CHECK_EQUAL(stopped.RunId(), uninterrupted.RunId());
+    ClearStopRequest();
+
+    auto const asked_again = zd.Solve();
+    BOOST_CHECK(!asked_again.WasStoppedEarly());
+    BOOST_CHECK_EQUAL(asked_again.RunId(), stopped.RunId());
+    BOOST_CHECK_EQUAL(asked_again.NumPathsRecalled(), 2u);   // paths 0 and 1 finished before the stop
+    BOOST_REQUIRE_EQUAL(asked_again.Paths().size(), uninterrupted.Paths().size());
+    for (std::size_t ii = 0; ii < uninterrupted.Paths().size(); ++ii)
+        BOOST_CHECK(asked_again.Paths()[ii].EndpointInternalCoordinates() == uninterrupted.Paths()[ii].EndpointInternalCoordinates());
+}
+
 // A path the solve was told not to track has nothing recorded, so the next solve of the same ask
 // tracks it, and recalls only the path that was tracked.
 BOOST_AUTO_TEST_CASE(a_path_that_was_not_selected_is_not_recorded_and_is_tracked_by_a_later_solve)

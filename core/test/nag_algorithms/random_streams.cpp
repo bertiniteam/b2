@@ -21,8 +21,8 @@
 
 /**
 \file test/nag_algorithms/random_streams.cpp  Tests that a random stream is named by what it is for
-(ADR-0130): a solve's seed comes from the master seed, what is asked and how many times it was
-asked, and a path's streams from that seed and the path's key, which its start point carries.
+(ADR-0130): a solve's seed comes from the master seed and what is asked, and a path's streams from
+that seed and the path's key, which its start point carries.
 */
 
 #include "bertini2/nag_algorithms/zero_dim_solve.hpp"
@@ -173,9 +173,8 @@ BOOST_AUTO_TEST_CASE(a_sweep_in_another_order_gives_each_member_the_same_result)
     BOOST_CHECK(in_order[0].GammaUsed().StatedValue().CanonicalText() != in_order[1].GammaUsed().StatedValue().CanonicalText());
 }
 
-// The same thing asked twice after one master seed is two runs with two seeds; setting the master
-// seed again gives the first seed, and so the first run, again.
-BOOST_AUTO_TEST_CASE(the_same_solve_asked_twice_is_two_runs)
+// The same thing asked twice under one master seed is the same run, to the same bits.
+BOOST_AUTO_TEST_CASE(the_same_solve_asked_twice_is_the_same_run)
 {
     TwoPairsOfSquareRoots roots;
     auto const solver = MakeSolver<tracking::AMPTracker>(roots.family, Endgame::PowerSeries, 1);
@@ -184,13 +183,24 @@ BOOST_AUTO_TEST_CASE(the_same_solve_asked_twice_is_two_runs)
     SetGlobalSeed(31);
     auto const first = solver->Solve(start, roots.At(1), roots.At(9));
     auto const second = solver->Solve(start, roots.At(1), roots.At(9));
-    BOOST_CHECK_NE(first.RunId(), second.RunId());
-    BOOST_CHECK(first.GammaUsed().StatedValue().CanonicalText() != second.GammaUsed().StatedValue().CanonicalText());
+    BOOST_CHECK_EQUAL(first.RunId(), second.RunId());
+    BOOST_CHECK(first.GammaUsed().StatedValue().CanonicalText() == second.GammaUsed().StatedValue().CanonicalText());
+    BOOST_CHECK(AreTheSameResult(first, second));
+}
+
+// Another master seed gives another run: an independent run of the same ask is had by setting one.
+BOOST_AUTO_TEST_CASE(another_master_seed_gives_another_run)
+{
+    TwoPairsOfSquareRoots roots;
+    auto const solver = MakeSolver<tracking::AMPTracker>(roots.family, Endgame::PowerSeries, 1);
+    auto const start = TwoPairsOfSquareRoots::FourPoints();
 
     SetGlobalSeed(31);
-    auto const again = solver->Solve(start, roots.At(1), roots.At(9));
-    BOOST_CHECK_EQUAL(again.RunId(), first.RunId());
-    BOOST_CHECK(AreTheSameResult(again, first));
+    auto const under_one = solver->Solve(start, roots.At(1), roots.At(9));
+    SetGlobalSeed(32);
+    auto const under_another = solver->Solve(start, roots.At(1), roots.At(9));
+    BOOST_CHECK_NE(under_one.RunId(), under_another.RunId());
+    BOOST_CHECK(under_one.GammaUsed().StatedValue().CanonicalText() != under_another.GammaUsed().StatedValue().CanonicalText());
 }
 
 // Turning recording on does not change what a solve computes, nor its run id: the start points
@@ -219,8 +229,8 @@ BOOST_AUTO_TEST_CASE(recording_on_and_off_give_the_same_bits_and_the_same_run_id
     BOOST_CHECK(AreTheSameResult(on.second, off.second));
 }
 
-// Inside a ScopedSolveSeed a solve runs under exactly its seed and counts nothing, and afterwards
-// the master seed and the counts are as they were.
+// Inside a ScopedSolveSeed a solve runs under exactly its seed, and afterwards the master seed and
+// the random state are as they were.
 BOOST_AUTO_TEST_CASE(a_solve_inside_a_scoped_solve_seed_runs_under_that_seed)
 {
     TwoPairsOfSquareRoots roots;
@@ -239,12 +249,13 @@ BOOST_AUTO_TEST_CASE(a_solve_inside_a_scoped_solve_seed_runs_under_that_seed)
         run_inside_again = solver->Solve(start, roots.At(1), roots.At(9)).RunId();
     }
     BOOST_CHECK_EQUAL(SeedInTheRecordedAsk(*records, run_inside), 4242ul);
-    BOOST_CHECK_EQUAL(run_inside_again, run_inside);   // nothing derived, nothing counted
+    BOOST_CHECK_EQUAL(run_inside_again, run_inside);
     BOOST_CHECK(GetRandomState() == before);
     BOOST_CHECK_EQUAL(GetGlobalSeed(), 59ul);
 }
 
-// A random state saved after some solves and set again makes the solves after it repeat.
+// A random state saved between solves and set again, after another master seed, makes the solves
+// after it repeat.
 BOOST_AUTO_TEST_CASE(a_random_state_set_again_repeats_the_solves_after_it)
 {
     TwoPairsOfSquareRoots roots;
@@ -255,7 +266,8 @@ BOOST_AUTO_TEST_CASE(a_random_state_set_again_repeats_the_solves_after_it)
     (void)solver->Solve(start, roots.At(1), roots.At(9));
     auto const saved = RandomState::FromText(GetRandomState().ToText());
     auto const next = solver->Solve(start, roots.At(1), roots.At(9));
-    (void)solver->Solve(start, roots.At(1), roots.At(16));
+    SetGlobalSeed(62);
+    BOOST_CHECK_NE(solver->Solve(start, roots.At(1), roots.At(9)).RunId(), next.RunId());
 
     SetRandomState(saved);
     auto const repeated = solver->Solve(start, roots.At(1), roots.At(9));

@@ -216,22 +216,19 @@ def test_a_chain_of_solves_is_walked_back_through_the_records(roots, tmp_path):
     assert hops[-1]['kind'] == 'start_label'      # the start system bertini.solve built
 
 
-def test_the_same_solve_asked_twice_draws_two_gammas_and_the_same_master_seed_repeats_them(roots):
+def test_the_same_solve_asked_twice_draws_one_gamma_and_another_master_seed_another(roots):
     family, s, generic = roots
     solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='random'))
 
-    def two_gammas():
-        first = solver.solve(generic, target_parameters={s: 9})
-        second = solver.solve(generic, target_parameters={s: 9})
-        return str(first.gamma), str(second.gamma), first
-
     bertini.random.set_random_seed(7)
-    first, second, result = two_gammas()
-    bertini.random.set_random_seed(7)
-    again_first, again_second, _ = two_gammas()
-    assert first != second                                  # a new gamma for each solve
-    assert (first, second) == (again_first, again_second)   # and the same ones from the same seed
-    assert np.allclose(real_parts(result), [-3, 3], rtol=0, atol=1e-10)
+    first = solver.solve(generic, target_parameters={s: 9})
+    second = solver.solve(generic, target_parameters={s: 9})
+    bertini.random.set_random_seed(8)
+    under_another_seed = solver.solve(generic, target_parameters={s: 9})
+    assert str(first.gamma) == str(second.gamma)                 # the same ask, the same run
+    assert first.run_id == second.run_id
+    assert str(first.gamma) != str(under_another_seed.gamma)     # another master seed, another run
+    assert np.allclose(real_parts(first), [-3, 3], rtol=0, atol=1e-10)
 
 
 @pytest.mark.parametrize("endgame", ['cauchy', 'powerseries'])

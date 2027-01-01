@@ -435,11 +435,8 @@ BOOST_AUTO_TEST_CASE(settings_per_path_are_part_of_what_a_solve_is_asked_and_a_w
 {
     auto const made = MakeSolver(1);
     auto& solver = *made;
-    // each solve after the same master seed, so that two asks have one run id exactly when they are
-    // the same ask (a solve asked a second time in one session is another run, ADR-0130)
     auto const run_id_of = [&solver](algorithm::SettingsPerPath const& settings_per_path)
     {
-        SetGlobalSeed(11);
         return solver.Solve(settings_per_path).RunId();
     };
     auto const run_without = run_id_of({});

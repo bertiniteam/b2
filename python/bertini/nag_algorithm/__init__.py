@@ -664,12 +664,12 @@ _homotopy_solve.__doc__ = """Track a path from each start point, and classify wh
         solver  = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='none'))
         here    = solver.solve(generic, target_parameters={s: 9})
 
-    Each solve derives its seed from the master seed, what it is asked (the homotopy, the values,
-    the settings) and how many times this process has asked it since :func:`bertini.random.set_random_seed`.
-    So each member of a sweep has its own random gamma, the same whatever order the sweep takes;
-    the same solve asked twice is two runs with two gammas; a solve from some of another's start
-    points has that solve's gamma, and each path the bits it had there; and a script that sets
-    its seed repeats every solve.  A sweep that wants one gamma for every member states it:
+    Each solve derives its seed from the master seed (:func:`bertini.random.set_random_seed`) and
+    what it is asked (the homotopy, the values, the settings), and from nothing else.  So each
+    member of a sweep has its own random gamma, the same whatever order the sweep takes; the same
+    solve asked twice under one master seed is the same run, recalled, resumed or computed again to
+    the same bits; a solve from some of another's start points has that solve's gamma, and each
+    path the bits it had there; and another master seed gives another run.  A sweep that wants one gamma for every member states it:
     ``bertini.parameter_homotopy(family, gamma=g)``.
 
     **Each path with its own start and target.**  When ``start_parameters`` or

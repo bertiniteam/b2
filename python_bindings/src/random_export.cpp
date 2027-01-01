@@ -5,7 +5,6 @@
 #include "bertini2/linalg/cayley_orthonormal.hpp"
 #include "bertini2/function_tree/symbols/number.hpp"
 
-#include <map>
 #include <optional>
 #include <string>
 
@@ -31,26 +30,6 @@ namespace python{
             state = bertini::RandomState::FromText(boost::python::extract<std::string>(text)());
         }
     };
-
-    // a RandomState's counts, as a dict from digest to count
-    boost::python::dict TimesAskedAsDict(bertini::RandomState const& state)
-    {
-        boost::python::dict counts;
-        for (auto const& [digest, count] : state.times_asked)
-            counts[digest] = count;
-        return counts;
-    }
-
-    // set a RandomState's counts from a dict from digest to count
-    void SetTimesAskedFromDict(bertini::RandomState& state, boost::python::dict const& counts)
-    {
-        std::map<std::string, std::uint64_t> times_asked;
-        boost::python::list const items = counts.items();
-        for (boost::python::ssize_t ii = 0; ii < boost::python::len(items); ++ii)
-            times_asked[boost::python::extract<std::string>(items[ii][0])()] =
-                boost::python::extract<std::uint64_t>(items[ii][1])();
-        state.times_asked = std::move(times_asked);
-    }
 
     // a ScopedSolveSeed as a context manager: the scope begins at __enter__ and ends at __exit__
     struct ScopedSolveSeedForPython
@@ -178,13 +157,12 @@ void ExportRandom(){
         "Return the global RNG seed in effect.  If none has been set, draws one from entropy "
         "on the first call and keeps it.");
     def("_seed_for_a_solve", &bertini::SeedForASolve,
-        (arg("digest_of_what_is_asked"), arg("digest_of_what_is_counted")),
-        "The seed a solve runs under, from the master seed, the digest of what it is asked, and how many times "
-        "this process has asked for the second digest since the master seed was set; and count this asking.  "
+        (arg("digest_of_what_is_asked")),
+        "The seed a solve runs under, from the master seed and the digest of what it is asked, and nothing else.  "
         "bertini.solve uses it before it builds its solver.");
     class_<ScopedSolveSeedForPython, boost::noncopyable>("_ScopedSolveSeed",
         "A context manager: inside it, solves run under exactly the seed it was given and derive none, and "
-        "afterwards the master seed, the counts and the thread's draw stream are as they were.  It holds for "
+        "afterwards the master seed and the thread's draw stream are as they were.  It holds for "
         "the whole process.",
         init<unsigned long>(arg("seed")))
         .def("__enter__", +[](object self) -> object { extract<ScopedSolveSeedForPython&>(self)().Enter(); return self; })
@@ -212,9 +190,6 @@ void ExportRandom(){
         .def_readwrite("global_seed", &bertini::RandomState::global_seed, "The global seed.")
         .def_readwrite("seed_chosen", &bertini::RandomState::seed_chosen,
                        "Whether a global seed has been chosen yet.")
-        .add_property("times_asked", &TimesAskedAsDict, &SetTimesAskedFromDict,
-                      "How many times this process has asked for each solve since the master seed was set, "
-                      "as a dict from the digest a solve is counted by to its count.")
         .def_readwrite("draw_stream", &bertini::RandomState::draw_stream,
                        "The thread's draw stream, the source of every draw.")
         .def("to_text", &bertini::RandomState::ToText,

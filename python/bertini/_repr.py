@@ -300,9 +300,7 @@ def _decomposition_repr(self):
 def _random_state_repr(self):
     if not _ask(lambda: self.seed_chosen, False):
         return _described(self, 'no seed chosen')
-    return _described(self, 'global seed %s, %s solves asked'
-                      % (_ask(lambda: self.global_seed, '?'),
-                         _ask(lambda: sum(self.times_asked.values()), '?')))
+    return _described(self, 'global seed %s' % _ask(lambda: self.global_seed, '?'))
 
 
 # ----- the rest ----------------------------------------------------------------------

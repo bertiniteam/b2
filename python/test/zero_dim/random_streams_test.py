@@ -115,13 +115,17 @@ def test_two_systems_solved_in_either_order_each_get_the_same_result():
     assert same_paths(other_first, other_second, [(k, k) for k in range(other_first.num_paths)])
 
 
-def test_the_same_system_solved_twice_is_two_runs():
+def test_the_same_system_solved_twice_under_one_master_seed_is_the_same_run():
     x, y = bertini.variables(['x', 'y'])
     system = bertini.System().add_variable_group([x, y]).add_function(x**2 + y**2 - 1).add_function(x - y)
     bertini.random.set_random_seed(109)
     first = bertini.solve(system, show_progress=False)
     second = bertini.solve(system, show_progress=False)
-    assert first.run_id != second.run_id
+    assert first.run_id == second.run_id
+    assert same_paths(first, second, [(k, k) for k in range(first.num_paths)])
+
+    bertini.random.set_random_seed(110)
+    assert bertini.solve(system, show_progress=False).run_id != first.run_id
 
 
 def test_a_solve_given_a_seed_leaves_the_master_seed_and_the_state_as_they_were():
