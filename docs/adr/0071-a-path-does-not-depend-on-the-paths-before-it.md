@@ -1,6 +1,6 @@
 # ADR-0071: A path does not depend on the paths tracked before it
 
-**Status:** Accepted
+**Status:** Accepted; amended 2026-12-30 (a system does not depend on what it evaluated before, #673), 2026-12-31 (a path does not depend on the number of paths) and 2027-01-01 by ADR-0130 (a path's key is carried by its start point)
 **Date:** 2026-10-05
 
 ## Context

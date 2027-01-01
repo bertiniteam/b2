@@ -1,6 +1,6 @@
 # ADR-0126: A path's metadata is one struct for each stage that computes it
 
-**Status:** Accepted
+**Status:** Accepted; amended 2026-12-31 (five structs, and two parts of the endgame's postprocessor) and 2027-01-01 (the endgame's struct holds what it concluded, not its samples)
 **Date:** 2026-12-31
 
 ## Context
@@ -19,7 +19,7 @@ The work on tracking each point along its own segment (`Track`) made the last co
 |---|---|---|
 | the track from the start to the endgame boundary | `TrackMetaData` | how the tracker's run ended, its steps, its precision facts, the precision and step size it ended with, where it stopped if it did not succeed, its time and the budget it ran under |
 | the comparison of the tracks at the boundary | `MidpathMetaData` | whether a check found the track at the same point as another, how often the path was tracked again, whether the crossing was left unresolved |
-| the endgame | `EndgameMetaData` | how the endgame ended, the condition numbers, singular values, residuals and accuracy estimates at its endpoint, the cycle number, its samples, and its own steps, precision facts and time |
+| the endgame | `EndgameMetaData` | how the endgame ended, the condition numbers, singular values, residuals and accuracy estimates at its endpoint, the cycle number, and its own steps, precision facts and time |
 | finding the solutions among the endpoints | `SolutionMetaData` | finite, real, nonsolution, multiplicity, whether the path is its solution's representative, singular |
 
 `ZeroDimMetaData` is those four for one path, with the path's index, the whole path's time and the message of a numerical error.  A plain track has a `TrackMetaData` alone.  `PathMetaData` and `EGBoundaryMetaData` are gone; the point at the boundary is held by the result (`EndgameBoundaryPoints()`), and its code, precision and step size are the pre-endgame track's.

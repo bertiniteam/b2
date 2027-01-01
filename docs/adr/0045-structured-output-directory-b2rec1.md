@@ -10,9 +10,9 @@
 > and metadata), and `definitions/` (content-addressed inputs).  `results.json` and
 > `RESULTS.txt` are **retired** — `history/` no longer carries per-path lines, so the
 > "database" concern moved out of the journal into `results/`.  `README.txt` + `INDEX.txt`
-> remain the only derived views.  The current spec is `docs/records/b2rec-1.md`; the
-> rationale is in the arc doc (`arcs/structured-output-directory.md`, rounds 7–10).  The
-> rest of this ADR describes the original two-store design.
+> remain the only derived views.  The spec of `b2rec/1` was replaced by the spec of
+> `b2rec/2`, `docs/records/b2rec-2.md` (ADR-0131).  The rest of this ADR describes the
+> original two-store design.
 
 ## Context
 
@@ -29,8 +29,8 @@ them a specification and a core implementation.
 
 ## Decision
 
-- **`b2rec/1`** is the record format, specified in `docs/records/b2rec-1.md`
-  and carried inside every directory as its `README.txt`.  Layout: `history/`
+- **`b2rec/1`** is the record format, carried inside every directory as its `README.txt`
+  (its spec was replaced by that of `b2rec/2`, `docs/records/b2rec-2.md`, ADR-0131).  Layout: `history/`
   (append-only JSONL, one date-named file per writing session, ONE writer per file,
   claimed by exclusive create) and `definitions/` (content-addressed under
   human-navigable kind folders, filenames carrying kind + full digest + honest

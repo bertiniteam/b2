@@ -156,4 +156,4 @@ partition with a non-empty freeze set), so nothing needs per-output or per-node 
 
 References: this branch's `942f7f18` (SLP sole evaluator), `a052de37` (eval-without-System adapter),
 `1bb8e17e` (blend coefficients via System, last production tree-eval removed); ADR-0011
-(immutability), issues #246, #251; the plan note `z_notes/2026-06-21_eval_engine_refactor_plan.md`.
+(immutability), issues #246, #251.

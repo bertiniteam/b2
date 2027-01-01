@@ -8,7 +8,7 @@
 Every recorded solve appends to a history file in `history/`, and each `RecordsDirectory`
 instance claims its own file on first append.  The name is
 `YYYYMMDD_HHMMSS-pid<pid>[suffix].jsonl`, created exclusively ("one writer per file, ever",
-`docs/records/b2rec-1.md`), and the suffix runs through 25 values: one process can claim at
+the `b2rec/1` spec, which `docs/records/b2rec-2.md` replaced), and the suffix runs through 25 values: one process can claim at
 most 25 names in any one second.
 
 Solvers obtain their instance from `RecordsDirectory::Shared(root)`, which already promised

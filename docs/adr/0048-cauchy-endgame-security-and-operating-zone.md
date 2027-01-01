@@ -69,5 +69,4 @@ Three rules, replacing #70's samples-watch + pole-growth-truncation:
   computes the infinite endpoints without truncating.
 - This is the records arc paying a debt forward: the durable per-path store is what
   *caught* the regression (`function_residual`, coordinate audit) and let Bertini 1
-  adjudicate ground truth.  See the arc doc (`arcs/structured-output-directory.md`, round
-  10) and PR #70 for the prior design this refines.
+  adjudicate ground truth.  See PR #70 for the prior design this refines.

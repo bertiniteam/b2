@@ -1,6 +1,6 @@
 # ADR-0077: The random state is one value, and every draw comes from one stream
 
-**Status:** Accepted
+**Status:** Accepted; amended 2027-01-01 by ADR-0130 (the solve ordinal is gone)
 **Date:** 2026-11-03
 
 ## Context

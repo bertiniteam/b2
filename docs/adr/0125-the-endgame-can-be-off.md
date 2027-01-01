@@ -5,7 +5,7 @@
 
 ## Context
 
-A sweep of a family moves the solutions of a generic member to each member of a line of values.  When the user knows that every endpoint is nonsingular, as one may between generic members, an endgame has nothing to do: it is the tool for paths that end at singular solutions, and it costs its samples, its refinements and its extrapolations on every path.  The decision to offer it off was taken in the parameter homotopy's design (its step 6), with the endgame made a setting first (ADR-0124) so that a third endgame is a value and not a type.
+A sweep of a family moves the solutions of a generic member to each member of a line of values.  When the user knows that every endpoint is nonsingular, as one may between generic members, an endgame has nothing to do: it is the tool for paths that end at singular solutions, and it costs its samples, its refinements and its extrapolations on every path.  The decision to offer it off was taken in the parameter homotopy's design, with the endgame made a setting first (ADR-0124) so that a third endgame is a value and not a type.
 
 What the endgame off does at a singular endpoint was discussed and settled without monitoring: a condition-number watch on the last leg, and a failure code of its own, were proposed and withdrawn.  The rule is simple, with no analysis invented for it.  What justifies turning the endgame off is that the user knows every endpoint is nonsingular, and nothing else does: the solver does not check it.
 

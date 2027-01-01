@@ -1,15 +1,15 @@
 # ADR-0131: A record is an ask, its paths and its answers
 
-**Status:** Accepted
+**Status:** Accepted; amended 2027-01-01 (nothing that can be made again from the ask is filed)
 **Date:** 2027-01-01
 
 ## Context
 
 The record format `b2rec/1` (ADR-0045) kept a run in one file under `results/`: a header, a flat record for each path, and the outcome of the crossing check.  The grouping of endpoints into solutions was not kept, so every recall compared every pair of endpoints again, and the history gained a `result` line after every solve that listed every finite endpoint.  A solve of a family's parameter homotopy filed the systems of every member; a sweep of fifty members from one solver left more than a hundred definitions.  Start points were filed in path order, so a solve of a million targets from one start point filed a million copies of it.  A recalled path's metadata said less than a computed one's.  The records could be read without bertini2, but only by someone who knew the format from its spec.
 
-The format `b2rec/2` was built in three parts (the two files of a run and the path row; the parameter homotopy in the record; the answers).  This ADR states what the whole of it decides.
+The format `b2rec/2` has three parts: the two files of a run and the path row, the parameter homotopy in the record, and the answers.  This ADR states what the whole of it decides.
 
-The words are the owner's, and the spec and the Python documentation carry them to the word:
+The words are silviana's, and the spec and the Python documentation carry them to the word:
 
 | Word | Means |
 |---|---|
@@ -33,7 +33,7 @@ The words are the owner's, and the spec and the Python documentation carry them 
 - **Runs are the atoms.**  A declared `result` names a run's solutions (`solutions_of_run`, or `{run, solution}`) and copies no coordinate; no solver declares one, since the answers hold the solutions.
 - **A record has no levels**: there is one record of a run, not a small one and a full one.
 - **Only the paths file, the path table and the answers grow with the number of paths.**  Files are counted by runs, and nothing in the history grows with the number of paths of a run.
-- **Nothing that can be made again from the ask is filed** (amended 2027-01-01).  A zero-dimensional solve of a system (`ZeroDimSolver`) builds its start system, gamma and patch from streams of the solve's seed (ADR-0130's amendment), so its record files the target, once however often it is solved, and the settings, and neither the homotopy, nor the target as it tracked it, nor the start points: the ask holds the target, the kind of start system (`start_system`), the settings and the seed, and `homotopy`, the digest of what they build, to check a rebuild against.  The run's header says the kind of start system in words and has no `tracked_target`; its path table says the start points are the start system's (`start_points_came_from` `{"kind": "start_system"}`).  A reader takes an endpoint to the user's coordinates with the target's own variable structure, homogenized: the patch is not needed to dehomogenize.  In the example the owner read, each solve filed a homotopy of 17 KB and a tracked target of 7 KB beside a target of 745 bytes; ten solves of a system of 27 paths filed 21 systems and 10 sets of start points, 389 KB under `definitions/`, and now file one system and the settings.  A homotopy the caller built and gave a solve is still filed, with its target: no seed makes it again.
+- **Nothing that can be made again from the ask is filed** (amended 2027-01-01).  A zero-dimensional solve of a system (`ZeroDimSolver`) builds its start system, gamma and patch from streams of the solve's seed (ADR-0130's amendment), so its record files the target, once however often it is solved, and the settings, and neither the homotopy, nor the target as it tracked it, nor the start points: the ask holds the target, the kind of start system (`start_system`), the settings and the seed, and `homotopy`, the digest of what they build, to check a rebuild against.  The run's header says the kind of start system in words and has no `tracked_target`; its path table says the start points are the start system's (`start_points_came_from` `{"kind": "start_system"}`).  A reader takes an endpoint to the user's coordinates with the target's own variable structure, homogenized: the patch is not needed to dehomogenize.  Before this amendment each solve of a system of 27 paths filed a homotopy of 17 KB and a tracked target of 7 KB beside a target of 745 bytes; ten solves of a system of 27 paths filed 21 systems and 10 sets of start points, 389 KB under `definitions/`, and now file one system and the settings.  A homotopy the caller built and gave a solve is still filed, with its target: no seed makes it again.
 
 ## Consequences
 

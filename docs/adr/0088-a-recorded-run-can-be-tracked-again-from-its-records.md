@@ -1,6 +1,6 @@
 # ADR-0088: A recorded run can be tracked again from its records alone
 
-**Status:** Accepted
+**Status:** Accepted; amended 2027-01-01 (what `retrack` rebuilds in `b2rec/2`; a zero-dimensional solve of a system is built again from its ask)
 **Date:** 2026-12-23
 
 ## Context

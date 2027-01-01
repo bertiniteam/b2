@@ -1,6 +1,8 @@
 # The structured records directory: record format `b2rec/2`
 
-*The long-term contract for bertini2's durable records (ADR-0045).  This document plus a directory is a complete, interpretable artifact, with no software required.  A copy of the essentials travels inside every directory as its `README.txt`.*
+*The long-term contract for bertini2's durable records (ADR-0131; the stores and the history are ADR-0045's).  This document plus a directory is a complete, interpretable artifact, with no software required.  A copy of the essentials travels inside every directory as its `README.txt`.*
+
+Two diagrams beside this document show who writes what into a directory, and in what order: [`records-flow-cli.png`](records-flow-cli.png) for the `bertini2` command and [`records-flow-python.png`](records-flow-python.png) for Python.
 
 ## The words
 

@@ -1,6 +1,6 @@
 # ADR-0112: A parameter is a role a variable has in a System, and its value is an input of the compiled program
 
-**Status:** Accepted
+**Status:** Accepted; amended 2027-01-01 (what keys the ask of a parameter homotopy solve)
 **Date:** 2026-12-28
 
 ## Context

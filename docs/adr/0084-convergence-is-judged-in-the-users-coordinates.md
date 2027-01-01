@@ -1,6 +1,6 @@
 # ADR-0084: Convergence is judged in the user's coordinates, relative to the size of the point
 
-**Status:** Accepted
+**Status:** Accepted; amended 2026-12-25 (#605: the samples' tolerance is converted both ways, group by group)
 **Date:** 2026-12-23
 
 ## Context
