@@ -54,7 +54,7 @@ _elementary = _types.SimpleNamespace(**{_n: globals().pop(_n) for _n in _ELEMENT
 # docs page.  A complex array's .real and .imag are its parts (#307, ADR-0122); for its
 # arguments use this module's arg(), since np.angle knows only numpy's own complex types.)
 
-__all__ = dir(_pybmp)
+__all__ = [_n for _n in dir(_pybmp) if _n not in _ELEMENTARY]
 
 
 _native_at_precision = _pybmp.at_precision

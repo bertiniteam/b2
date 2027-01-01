@@ -76,7 +76,7 @@ Recall promises what THIS build would have computed, so an answer from another r
 from before a change in behavior, is another ask's answer (#420).  The release line, not the
 per-commit version: commits that leave results alone share answers, and one that changes them
 raises BehaviorNumber (#623, ADR-0101).  The full version and the commit are in the producer.
-\return The text, e.g. "5.0.0/23".
+\return The text, e.g. "5.0.0/24".
 */
 std::string ComputedBy();
 

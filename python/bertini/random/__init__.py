@@ -3,8 +3,8 @@ import numpy as _np
 from bertini._pybertini import random as _pybrand
 from bertini._pybertini.random import *
 
-# A solve's seed comes from the master seed and what is asked, and nothing else (ADR-0130).  bertini.solve derives one before it builds its solver, and solves inside the scope;
-# retrack runs a recorded solve inside the scope of its recorded seed.  Neither is public.
+# A solve's seed comes from the master seed and what is asked, and nothing else (ADR-0130): the solve derives it.  A solve given seed=k runs inside the scope of k and derives none;
+# retrack runs a recorded solve inside the scope of its recorded seed.  Neither name is public.
 _seed_for_a_solve = _pybrand._seed_for_a_solve
 _ScopedSolveSeed = _pybrand._ScopedSolveSeed
 

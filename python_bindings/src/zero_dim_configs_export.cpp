@@ -204,7 +204,7 @@ namespace bertini{
                 "Wall-clock budget for the WHOLE solve() call, in seconds; 0 (the default) means none.  "
                 "Once it runs out no further path is started and any path in flight is abandoned "
                 "between steps, and the solve reads exactly as if you had pressed Ctrl-C: "
-                "was_stopped_early() is True, abandoned paths read ExternallyTerminated, unstarted "
+                "result.was_stopped_early is True, abandoned paths read ExternallyTerminated, unstarted "
                 "ones NeverStarted, and a later solve of the same ask re-tracks them.  The per-path "
                 "budget is the finer tool (it guarantees progress path by path); this one is for "
                 "thinking in terms of the whole call.  Not applied to the MPI solve.")

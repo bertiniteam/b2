@@ -1091,10 +1091,10 @@ def ZeroDimSolver(system, *, endgame='powerseries', mptype='adaptive', startsyst
     # user-homotopy can't be built from a system alone -- point at the right entry point.
     if start_key in ('user', 'userhomotopy'):
         raise ValueError(
-            "ZeroDimSolver does not build the homotopy solver (its construction needs a homotopy "
-            "and start points, not just a system); build the homotopy with "
+            "ZeroDimSolver does not build the homotopy solver, which is made from a homotopy and not "
+            "from a system alone: build the homotopy with bertini.parameter_homotopy or "
             "nag_algorithm.straight_line_homotopy and solve it with "
-            "nag_algorithm.HomotopySolver(homotopy, start_points, target).")
+            "bertini.HomotopySolver(homotopy).solve(start_points).")
     if start_key == 'infer':
         startsystem = _infer_start_system(system)
     # the solver class encodes only the precision; the start system is a constructor choice, and the
@@ -1799,7 +1799,6 @@ __all__.append('ZeroDimSolver')
 __all__.append('HomotopySolver')
 __all__.append('DATAFRAME_COLUMNS')
 __all__.append('straight_line_homotopy')
-__all__.append('moving_homotopy')
 __all__.append('SolutionPathCollector')
 __all__ += ['Path', 'Paths', 'PathTracks', 'Track', 'EndgameTrack', 'Attempt', 'ObserverTypes', 'EventTypes']
 

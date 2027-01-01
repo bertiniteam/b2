@@ -25,4 +25,4 @@ Observers built to watch a fixed-multiple precision tracker
 from bertini._pybertini.tracking.observers import multiple as _pybmultiple
 from bertini._pybertini.tracking.observers.multiple import *
 
-__all__ = dir(_pybmultiple)
+__all__ = [_n for _n in dir(_pybmultiple) if not _n.startswith('_')]

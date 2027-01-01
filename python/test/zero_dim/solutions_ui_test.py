@@ -108,6 +108,35 @@ def test_solution_at_point_refuses_a_tolerance_that_is_not_positive(four_simple_
             result.solution_at_point(r, tolerance=not_positive)
 
 
+@pytest.mark.parametrize('mptype', ['double', 'multiple', 'adaptive'])
+def test_solution_at_point_takes_a_point_written_with_any_kind_of_number(mptype):
+    # a result holds its points in one number type, and a caller's point is taken to it: a list, a tuple or an
+    # array, of Python's numbers, numpy's or multiprecision ones
+    x, y = pb.variables(['x', 'y'])
+    system = pb.System().add_variable_group([x, y]).add_functions([x * x - 1, y * y - 4])
+    result = ZeroDimSolver(system, mptype=mptype).solve(seed=20270101, show_progress=False)
+    tolerance = 1e-8
+    expected = result.solution_at_point(np.array([pb.complex_mp(1), pb.complex_mp(-2)]), tolerance=tolerance)
+    assert [round(complex(c).real) for c in expected] == [1, -2]
+    for point in ([1, -2], (1.0, -2.0), [1 + 0j, -2 + 0j], np.array([1, -2]), np.array([1.0, -2.0]),
+                  np.array([1, -2], dtype=complex), [pb.real_mp(1), pb.complex_mp(-2)], [np.float64(1), np.int64(-2)]):
+        assert result.solution_at_point(point, tolerance=tolerance) is expected
+
+
+def test_solution_at_point_refuses_what_is_not_a_point_in_a_sentence(four_simple_roots):
+    _, result = four_simple_roots
+    with pytest.raises(TypeError, match="vector of coordinates"):
+        result.solution_at_point(3)
+    with pytest.raises(TypeError, match="vector of coordinates"):
+        result.solution_at_point('1, 1')
+    with pytest.raises(TypeError, match="coordinate 1 of the point is a str"):
+        result.solution_at_point([1, 'one'])
+    with pytest.raises(TypeError, match="coordinate 0 of the point is a bool"):
+        result.solution_at_point([True, 1])
+    with pytest.raises(pb.InvalidArgument, match="coordinates"):
+        result.solution_at_point([])
+
+
 def test_solution_at_point_with_no_tolerance_finds_a_multiple_solution(double_root):
     # (0,0) has multiplicity 4
     _, result = double_root

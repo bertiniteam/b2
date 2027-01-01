@@ -25,4 +25,4 @@ Observers built to watch a pure-double precision tracker
 from bertini._pybertini.tracking.observers import double as _pybdouble
 from bertini._pybertini.tracking.observers.double import *
 
-__all__ = dir(_pybdouble)
+__all__ = [_n for _n in dir(_pybdouble) if not _n.startswith('_')]

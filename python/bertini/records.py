@@ -797,7 +797,9 @@ class ZeroDimResult:
         with, as a dict keyed by the names :class:`~bertini.tracking.AMPConfig` gives them.
 
         A bound the config leaves ``'auto'`` is worked out from the homotopy when the solve starts,
-        and these are the numbers that were worked out, beside the ones you chose.  ``None`` for a
+        and these are the numbers that were worked out, beside the ones you chose.  For a homotopy
+        that is not polynomial, which is given its two evaluation bounds, a bound that cannot be
+        worked out and that the criteria do not read then stays ``'auto'``.  ``None`` for a
         solve at fixed precision, which has no such bounds.
 
         In a solve that gave each path its own start and target, the bounds are worked out once
@@ -876,7 +878,9 @@ class ZeroDimResult:
         Parameters
         ----------
         point : array-like
-            The point, in the user's coordinates.
+            The point, in the user's coordinates: a list, a tuple or a numpy array of numbers of
+            any kind (Python's, numpy's, ``complex_mp``, ``real_mp``).  Each is taken to the
+            number type this result holds its points in.
         tolerance : float, optional
             The distance within which the point is a solution's point, relative to the points'
             size.  Omitted: :attr:`default_point_match_tolerance`, the solve's final tolerance.
@@ -890,6 +894,8 @@ class ZeroDimResult:
         ------
         ValueError
             When ``tolerance`` is given and is not positive.
+        TypeError
+            When ``point`` is not a vector, or a coordinate of it is not a number.
         bertini.InvalidArgument
             When no solution matches within the tolerance; when more than one does, which a
             tolerance too coarse to tell them apart causes, and so does a point that is a solution
@@ -901,7 +907,46 @@ class ZeroDimResult:
         elif not tolerance > 0:
             raise ValueError("solution_at_point: the tolerance is a positive number, and {!r} was given; leave it "
                              "out for the solve's final tolerance".format(tolerance))
-        return self.solutions[self._result._solution_at_point(point, float(tolerance))]
+        return self.solutions[self._result._solution_at_point(self._point_in_the_number_type_of_the_result(point),
+                                                              float(tolerance))]
+
+    def _point_in_the_number_type_of_the_result(self, point):
+        """``point`` as an array of the number type the bound result holds its points in.
+
+        The binding takes a vector of complex doubles for a double-precision result and of
+        ``complex_mp`` for a multiprecision one, and converts nothing itself.
+        """
+        try:
+            entries = None if isinstance(point, (str, bytes)) else list(point)
+        except TypeError:
+            entries = None
+        if entries is None:
+            raise TypeError("solution_at_point: the point is a vector of coordinates (a list, a tuple or a numpy "
+                            "array), and a {} was given".format(type(point).__name__))
+        from ._pybertini.nag_algorithms import _ZeroDimResultDoublePrecision
+        from bertini.multiprec import complex_mp, real_mp
+        is_double = isinstance(self._result, _ZeroDimResultDoublePrecision)
+        coordinates = []
+        for place, entry in enumerate(entries):
+            if not is_double and isinstance(entry, complex_mp):
+                coordinates.append(entry)
+            elif not is_double and isinstance(entry, real_mp):
+                coordinates.append(complex_mp(entry))
+            elif not is_double and isinstance(entry, int) and not isinstance(entry, bool):
+                coordinates.append(complex_mp(entry))
+            else:
+                try:
+                    if isinstance(entry, bool):
+                        raise TypeError
+                    as_double = complex(entry)
+                except (TypeError, ValueError):
+                    raise TypeError("solution_at_point: coordinate {} of the point is a {}, and a coordinate is a "
+                                    "number".format(place, type(entry).__name__)) from None
+                coordinates.append(as_double if is_double else complex_mp(as_double.real, as_double.imag))
+        if is_double:
+            return _np.array(coordinates, dtype=complex)
+        # no dtype for a filled array: numpy finds complex_mp's own dtype, which the binding takes
+        return _np.array(coordinates) if coordinates else _np.empty(0, dtype=_np.dtype(complex_mp))
 
     def to_dataframe(self, *, user_coords=True, omit_infinite=True, merge_multiplicities=True,
                      group=None):

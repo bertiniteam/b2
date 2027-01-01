@@ -374,9 +374,9 @@ void ExposeZeroDimMetaData(std::string const& class_name){
         "endpoints found about the solution the path ended at).",
         init<>())
     .def_readwrite("path_index",&MDT::path_index,
-        "The path's index: the position of its start point, and of its endpoint in "
-        "all_solutions().  The filtered lists (solutions(), finite_solutions(), ...) hold fewer "
-        "points, so the index means nothing in them; find a point's solution with result.solution_at_point.")
+        "The path's index: the position of its start point, and of the path in result.paths.  "
+        "result.solutions holds the distinct solutions, fewer than the paths, and the index means "
+        "nothing there; find a point's solution with result.solution_at_point.")
     .def_readwrite("pre_endgame",&MDT::pre_endgame,
         "The track from the path's start to the endgame boundary: how it ended, its steps, its "
         "precision, its time.")
@@ -430,8 +430,8 @@ void ExposeZeroDimMetaData(std::string const& class_name){
         {
             PyErr_SetString(PyExc_RuntimeError,
                 "solution_index was retired in bertini 5.0.  It always equaled "
-                "path_index, which is the position of the path's endpoint in all_solutions(); it "
-                "was never a position in solutions() or the other filtered lists.  Read "
+                "path_index, which is the position of the path in result.paths; it "
+                "was never a position among the solutions.  Read "
                 "path_index, or use result.paths[i].solution.");
             boost::python::throw_error_already_set();
             return 0;
@@ -1210,8 +1210,7 @@ inline void ExportUserStartSystem(){
     class_<start_system::UserStartSystem, std::shared_ptr<start_system::UserStartSystem>, boost::noncopyable>(
         "UserStartSystem",
         "A start system that is simply a list of start points you already have (e.g. solutions "
-        "from an earlier solve), to be tracked through a homotopy you constructed.  Built for you "
-        "by nag_algorithm.user_homotopy(...).",
+        "from an earlier solve), to be tracked through a homotopy you constructed.",
         no_init)
         .def("__init__", &InitUserStartSystem, (arg("self"), arg("target_system"), arg("start_points")),
             "UserStartSystem(target_system, start_points): start_points is a list of vectors.")

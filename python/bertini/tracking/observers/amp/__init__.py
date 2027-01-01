@@ -25,4 +25,4 @@ Observers built to watch an adaptive precision tracker
 from bertini._pybertini.tracking.observers import amp as _pybamp
 from bertini._pybertini.tracking.observers.amp import *
 
-__all__ = dir(_pybamp)
+__all__ = [_n for _n in dir(_pybamp) if not _n.startswith('_')]

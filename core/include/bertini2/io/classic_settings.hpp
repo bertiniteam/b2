@@ -472,11 +472,11 @@ inline std::vector<ClassicSetting> ClassicSettingsIn(std::string const& config_b
         std::string problem = "'" + given + "' is not a setting Bertini 2 knows.";
         if (setting.name == "parameterhomotopy")
             problem += "  The bertini2 command does not run parameter homotopies yet; from Python, "
-                       "bertini.nag_algorithm.straight_line_homotopy moves a system's parameters "
-                       "from one set of values to another (see also #671).";
+                       "bertini.parameter_homotopy makes the parameter homotopy of a system with "
+                       "parameters and bertini.HomotopySolver solves it from one set of values to another.";
         else if (setting.name == "userhomotopy")
             problem += "  The bertini2 command does not run a homotopy of your own yet; from Python, "
-                       "bertini.nag_algorithm.user_homotopy does.";
+                       "bertini.HomotopySolver does.";
         else
         {
             auto const close = ClosestClassicSettingNames(given);

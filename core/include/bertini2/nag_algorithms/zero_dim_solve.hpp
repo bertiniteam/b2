@@ -2458,7 +2458,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 std::vector<std::uint64_t> random_stream_keys;   ///< Each path's random stream key; empty for each path's index.
             };
 
-            StartOfASolve start_told_;            ///< What the solver knows of its homotopy's start apart from any solve: ZeroDimSolver's own start system, or a straight-line homotopy's, told at construction.
+            StartOfASolve start_told_;            ///< What the solver knows of its homotopy's start apart from any solve: a straight-line homotopy's start system, told at construction, or the start system a ZeroDimSolver built under the seed it keeps.
             StartOfASolve start_of_this_solve_;   ///< What the solve in progress, or the last one, is to say about its start.
             std::shared_ptr<ParameterHomotopy> parameter_homotopy_;   ///< The family's parameter homotopy this solver tracks along; null for a homotopy given as a system.
 
