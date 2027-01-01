@@ -265,7 +265,8 @@ def test_a_recorded_run_with_settings_for_some_paths_is_tracked_again_with_them(
                           settings_per_path=settings_per_path)
     assert result.num_paths_recalled == 0
 
-    # asked again, it is recalled; without the settings it is another run
+    # asked again after the same master seed, it is recalled; without the settings it is another run
+    bertini.random.set_random_seed(20261231)
     again = solver.solve(show_progress=False,
                          settings={'during_endgame': {'stepping': {'max_step_size': '1/20'}}},
                          settings_per_path=settings_per_path)

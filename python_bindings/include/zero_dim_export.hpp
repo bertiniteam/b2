@@ -532,17 +532,20 @@ void ExposeZeroDimMetaData(std::string const& class_name){
 
 
 /**
-\brief The start of a solve, from Python: the points, each one's index in the set it came from, and
-that set's run id.
+\brief The start of a solve, from Python: the points, each one's index in the set it came from,
+that set's run id, and each point's random stream key.
 \param points A list of vectors of multiprecision numbers.
 \param indices A list of indices, one per point, or an empty list.
 \param run_id The run id of the set, or the empty string for points given bare.
+\param random_stream_keys A list of the keys of the points' paths' random streams, one per point, or an empty list.
 \return The start set, with no parameter values.
 */
 inline algorithm::StartSet<complex_mp> StartSetFromPython(boost::python::list const& points, boost::python::list const& indices,
-                                                         std::string const& run_id)
+                                                         std::string const& run_id, boost::python::list const& random_stream_keys)
 {
     algorithm::StartSet<complex_mp> start;
+    for (boost::python::ssize_t ii = 0; ii < boost::python::len(random_stream_keys); ++ii)
+        start.random_stream_keys.push_back(boost::python::extract<std::uint64_t>(random_stream_keys[ii]));
     start.points = SampCont<complex_mp>{
         boost::python::stl_input_iterator<Vec<complex_mp>>(points),
         boost::python::stl_input_iterator<Vec<complex_mp>>() };
@@ -698,20 +701,20 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
         "Known once a solve has begun its setup, which is before the first path event, and 0 "
         "before that.")
     .def("set_recorded_start_provenance",
-        +[](AlgoT& self, std::string const& refs_json, std::string const& start_identity){
+        +[](AlgoT& self, std::string const& refs_json){
             auto const parsed = boost::json::parse(refs_json).as_array();
             std::vector<boost::json::object> refs;
             refs.reserve(parsed.size());
             for (auto const& r : parsed)
                 refs.push_back(r.as_object());
-            self.SetRecordedStartProvenance(std::move(refs), start_identity);
+            self.SetRecordedStartProvenance(std::move(refs));
         },
-        (boost::python::arg("self"), boost::python::arg("refs_json"), boost::python::arg("start_identity")),
+        (boost::python::arg("self"), boost::python::arg("refs_json")),
         "Declare where this solve's start points came from, for the records: a JSON array "
         "with one reference object per path ({'kind':'point_ref','run':...,'index':...} for "
         "a chain from a prior run, {'kind':'given_ref','given':...,'index':...} for external "
-        "data), plus an identity string for the start data (it joins the ask: same homotopy, "
-        "different starts = different computation).  Call before solve().")
+        "data).  They are written in the paths' records; the ask names the start points from "
+        "the start set itself, recorded or not.  Call before solve().")
     .def("_observe_paths",
         +[](AlgoT& self, boost::python::object make, std::string const& name, boost::python::object paths,
             bool store, boost::python::object on_path_complete, boost::python::object write, boost::python::object read) -> void
@@ -928,6 +931,13 @@ void ExposeZeroDimResult(std::string const& class_name)
         (boost::python::arg("self"), boost::python::arg("path_index")),
         "Where a path started: its start point's index in its set, and that set's run id (empty for points given "
         "bare).  Use path.start.")
+    .def("_path_random_stream_key",
+        +[](ResultT const& self, std::size_t path_index) -> std::uint64_t {
+            return self.Paths()[path_index].RandomStreamKey();
+        },
+        (boost::python::arg("self"), boost::python::arg("path_index")),
+        "The key of the random streams a path drew from: its index, unless the solve was given keys with its start "
+        "points.  Use path.random_stream_key.")
     .def("_knows_its_gamma", &ResultT::KnowsItsGamma, (boost::python::arg("self")),
         "Whether the result can say which gamma its homotopy had: false only for a homotopy the caller built as a system.")
     .def("_gamma_used",
@@ -1251,29 +1261,31 @@ void ExportZeroDimUserHomotopy(std::string const& class_name){
         "(result, was_interrupted).")
     .def("_solve_from",
         +[](ZeroDimT& self, boost::python::list const& points, boost::python::list const& indices,
-            std::string const& run_id, boost::python::object comm,
+            std::string const& run_id, boost::python::list const& random_stream_keys, boost::python::object comm,
             boost::python::list const& settings_per_path) -> boost::python::tuple {
             using ResultT = algorithm::ZeroDimResult<typename ZeroDimT::BaseComplexT>;
-            auto const start = StartSetFromPython(points, indices, run_id);
+            auto const start = StartSetFromPython(points, indices, run_id, random_stream_keys);
             auto const per_path = SettingsPerPathFromPython(settings_per_path);
             return SolveFromPython<ResultT>(comm,
                 [&self, &start, &per_path]{ return self.Solve(start, per_path); },
                 [&self, &start, &per_path](bertini::parallel::ProcessGroup& group){ return self.RunParallel(group, start, per_path); });
         },
         (boost::python::arg("self"), boost::python::arg("points"), boost::python::arg("indices"),
-         boost::python::arg("run_id"), boost::python::arg("communicator"), boost::python::arg("settings_per_path")),
+         boost::python::arg("run_id"), boost::python::arg("random_stream_keys"), boost::python::arg("communicator"),
+         boost::python::arg("settings_per_path")),
         "What solve is built on for a homotopy given as a system: the points, each one's index in the set it "
-        "came from (or an empty list), that set's run id (or the empty string), and the settings some paths "
-        "run with.  Returns the pair (result, was_interrupted).")
+        "came from (or an empty list), that set's run id (or the empty string), each point's random stream key "
+        "(or an empty list), and the settings some paths run with.  Returns the pair (result, was_interrupted).")
     .def("_solve_parameter_homotopy",
         +[](ZeroDimT& self, boost::python::list const& points, boost::python::list const& indices, std::string const& run_id,
+            boost::python::list const& random_stream_keys,
             boost::python::list const& start_parameters, boost::python::list const& start_values,
             boost::python::list const& start_slices_of_the_system, boost::python::list const& start_slices,
             boost::python::list const& target_parameters, boost::python::list const& target_values,
             boost::python::list const& target_slices_of_the_system, boost::python::list const& target_slices,
             boost::python::object comm, boost::python::list const& settings_per_path) -> boost::python::tuple {
             using ResultT = algorithm::ZeroDimResult<typename ZeroDimT::BaseComplexT>;
-            auto start = StartSetFromPython(points, indices, run_id);
+            auto start = StartSetFromPython(points, indices, run_id, random_stream_keys);
             start.parameters = ParameterValuesFromLists(start_parameters, start_values, start_slices_of_the_system, start_slices);
             auto const target = ParameterValuesFromLists(target_parameters, target_values, target_slices_of_the_system, target_slices);
             auto const per_path = SettingsPerPathFromPython(settings_per_path);
@@ -1282,20 +1294,22 @@ void ExportZeroDimUserHomotopy(std::string const& class_name){
                 [&self, &start, &target, &per_path](bertini::parallel::ProcessGroup& group){ return self.RunParallel(group, start, target, per_path); });
         },
         (boost::python::arg("self"), boost::python::arg("points"), boost::python::arg("indices"), boost::python::arg("run_id"),
+         boost::python::arg("random_stream_keys"),
          boost::python::arg("start_parameters"), boost::python::arg("start_values"),
          boost::python::arg("start_slices_of_the_system"), boost::python::arg("start_slices"),
          boost::python::arg("target_parameters"), boost::python::arg("target_values"),
          boost::python::arg("target_slices_of_the_system"), boost::python::arg("target_slices"),
          boost::python::arg("communicator"), boost::python::arg("settings_per_path")),
         "What solve is built on for a family's parameter homotopy: the points, each one's index and its set's run "
-        "id, the start and the target, each as four lists, and the settings some paths run with.  Returns the "
-        "pair (result, was_interrupted).")
+        "id, each point's random stream key (or an empty list), the start and the target, each as four lists, and "
+        "the settings some paths run with.  Returns the pair (result, was_interrupted).")
     .def("_solve_parameter_homotopy_with_values_per_path",
         +[](ZeroDimT& self, boost::python::list const& points, boost::python::list const& indices, std::string const& run_id,
+            boost::python::list const& random_stream_keys,
             boost::python::list const& start_of_each_path, boost::python::list const& target_of_each_path,
             boost::python::list const& settings_per_path) -> boost::python::tuple {
             using ResultT = algorithm::ZeroDimResult<typename ZeroDimT::BaseComplexT>;
-            auto const start = StartSetFromPython(points, indices, run_id);
+            auto const start = StartSetFromPython(points, indices, run_id, random_stream_keys);
             // each entry is the four lists that say one set of values
             auto const values_per_path = [](boost::python::list const& of_each_path)
             {
@@ -1319,11 +1333,13 @@ void ExportZeroDimUserHomotopy(std::string const& class_name){
                 [](bertini::parallel::ProcessGroup&) -> ResultT { throw InvalidOperation("a solve with values for each path does not run on a group of processes"); });
         },
         (boost::python::arg("self"), boost::python::arg("points"), boost::python::arg("indices"), boost::python::arg("run_id"),
+         boost::python::arg("random_stream_keys"),
          boost::python::arg("start_of_each_path"), boost::python::arg("target_of_each_path"),
          boost::python::arg("settings_per_path")),
         "What solve is built on when each path has its own start and target: the points, each one's index and "
-        "its set's run id, for each path its start and its target, each as a tuple of four lists, and the "
-        "settings some paths run with.  Returns the pair (result, was_interrupted).")
+        "its set's run id, each point's random stream key (or an empty list), for each path its start and its "
+        "target, each as a tuple of four lists, and the settings some paths run with.  Returns the pair "
+        "(result, was_interrupted).")
     .def("_is_for_a_parameter_homotopy",
         +[](ZeroDimT const& self) { return self.IsForAParameterHomotopy(); },
         (boost::python::arg("self")),

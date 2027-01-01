@@ -2458,9 +2458,11 @@ BOOST_AUTO_TEST_CASE(the_crossing_check_itself_is_recorded_once_per_run)
 BOOST_AUTO_TEST_CASE(a_recalled_path_remembers_that_its_crossing_was_never_resolved)
 {
     auto const dir = FreshCrossingRecords("recall");
+    bertini::SetGlobalSeed(2027);
     PlantedCrossing first(0, std::make_shared<bertini::records::RecordsDirectory>(dir));
     BOOST_REQUIRE(!first.result.MidpathReport().passed);
 
+    bertini::SetGlobalSeed(2027);   // the same script again: the same seed, so the same ask (ADR-0130)
     PlantedCrossing again(0, std::make_shared<bertini::records::RecordsDirectory>(dir));
     BOOST_REQUIRE_EQUAL(again.result.RunId(), first.result.RunId());   // the same ask
     BOOST_REQUIRE(again.result.NumPathsRecalled() > 0u);
@@ -2535,7 +2537,9 @@ BOOST_AUTO_TEST_CASE(different_given_start_points_are_different_asks)
 BOOST_AUTO_TEST_CASE(the_same_given_start_points_are_still_recalled)
 {
     auto const dir = FreshCrossingRecords("given_starts_again");
+    bertini::SetGlobalSeed(2027);
     GivenStartSolve first(bertini::complex_mp(2), dir);
+    bertini::SetGlobalSeed(2027);   // the same script again: the same seed, so the same ask (ADR-0130)
     GivenStartSolve again(bertini::complex_mp(2), dir);
 
     BOOST_CHECK_EQUAL(again.result.RunId(), first.result.RunId());
@@ -4101,8 +4105,9 @@ BOOST_AUTO_TEST_CASE(the_bounds_a_solve_works_out_do_not_depend_on_what_was_draw
 
     bertini::SetGlobalSeed(5);
     auto const first = solver.Solve(start_points);
+    bertini::SetGlobalSeed(5);                          // the same solve asked again, as a script run again
     for (int ii = 0; ii < 10; ++ii)
-        bertini::RandomUnit<bertini::complex_dbl>();   // draws between the solves
+        bertini::RandomUnit<bertini::complex_dbl>();   // draws between the seed and the solve
     auto const second = solver.Solve(start_points);
 
     BOOST_CHECK_EQUAL(first.AdaptivePrecisionBoundsUsed()->coefficient_bound.StatedValue(),
@@ -4142,13 +4147,16 @@ BOOST_AUTO_TEST_CASE(every_result_has_the_id_of_its_ask_whether_or_not_it_was_re
 
     bertini::SetGlobalSeed(13);
     auto const from_both = solver.Solve(SquareRootOfNineFromFour::StartPoints({2, -2}));
-    auto const from_both_again = solver.Solve(SquareRootOfNineFromFour::StartPoints({2, -2}));
+    auto const from_both_asked_twice = solver.Solve(SquareRootOfNineFromFour::StartPoints({2, -2}));
     auto const from_one = solver.Solve(SquareRootOfNineFromFour::StartPoints({2}));
+    bertini::SetGlobalSeed(13);
+    auto const from_both_again = solver.Solve(SquareRootOfNineFromFour::StartPoints({2, -2}));
 
     BOOST_CHECK(!from_both.WasRecorded());
     BOOST_CHECK_EQUAL(from_both.RunId().size(), 16u);
-    BOOST_CHECK_EQUAL(from_both.RunId(), from_both_again.RunId());   // the same ask
-    BOOST_CHECK_NE(from_both.RunId(), from_one.RunId());              // other start points, another ask
+    BOOST_CHECK_EQUAL(from_both.RunId(), from_both_again.RunId());         // the same ask, after the same master seed
+    BOOST_CHECK_NE(from_both.RunId(), from_both_asked_twice.RunId());      // asked a second time: another seed, another run
+    BOOST_CHECK_NE(from_both.RunId(), from_one.RunId());                   // other start points, another ask
 }
 
 

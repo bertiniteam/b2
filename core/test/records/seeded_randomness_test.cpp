@@ -36,6 +36,7 @@ draw reproducibility.
 #include <boost/archive/text_iarchive.hpp>
 #include <boost/archive/text_oarchive.hpp>
 
+#include "bertini2/common/error.hpp"
 #include "bertini2/records/derive.hpp"
 #include "bertini2/random.hpp"
 #include "bertini2/num_traits.hpp"
@@ -108,47 +109,91 @@ BOOST_AUTO_TEST_CASE(seeded_session_draws_are_pinned)
 
 // ---- reproducibility semantics ----
 
-// The effective per-solve seed: AdvanceSolveSeed takes the next link of a chain rooted at
-// the master seed, so a seedless solve records a seed that reproduces it STANDALONE instead
-// of a session master that silently under-determines a mid-session run.
-BOOST_AUTO_TEST_CASE(solve_seeds_advance_along_a_chain_from_the_master_seed)
+std::string DigestHex(std::string const& text)
 {
+    return detail::Sha256(text).Hex();
+}
+
+// A solve's seed is named by what it is for (ADR-0130): the master seed, what is asked, and how
+// many times it was asked, and never its place in the session.
+BOOST_AUTO_TEST_CASE(a_solves_seed_comes_from_the_master_seed_what_is_asked_and_how_often)
+{
+    std::string const asked_a = DigestHex("what one solve is asked");
+    std::string const asked_b = DigestHex("what another solve is asked");
+
     SetGlobalSeed(42);
-    auto const s1 = AdvanceSolveSeed();
-    auto const s2 = AdvanceSolveSeed();
-    BOOST_CHECK(s1 != 0u);                       // 0 means "entropy" to a classic input file
-    BOOST_CHECK(s1 != s2);                       // consecutive solves get distinct seeds
-    BOOST_CHECK(s1 <= 0xFFFFFFFFul);             // 32-bit portable (Windows unsigned long)
-    BOOST_CHECK(s2 <= 0xFFFFFFFFul);
+    auto const a_first = SeedForASolve(asked_a, asked_a);
+    auto const a_second = SeedForASolve(asked_a, asked_a);
+    auto const b_first = SeedForASolve(asked_b, asked_b);
+    BOOST_CHECK(a_first != 0u);                  // 0 means "entropy" to a classic input file
+    BOOST_CHECK(a_first <= 0xFFFFFFFFul);        // 32-bit portable (Windows unsigned long)
+    BOOST_CHECK(a_first != a_second);            // asked again, another run
+    BOOST_CHECK(a_first != b_first);             // asked something else, another seed
 
-    SetGlobalSeed(42);                           // same master =>
-    BOOST_CHECK_EQUAL(AdvanceSolveSeed(), s1);   // the same seeds, in order
-    BOOST_CHECK_EQUAL(AdvanceSolveSeed(), s2);
+    SetGlobalSeed(42);                           // the same master, in the other order
+    BOOST_CHECK_EQUAL(SeedForASolve(asked_b, asked_b), b_first);
+    BOOST_CHECK_EQUAL(SeedForASolve(asked_a, asked_a), a_first);
+    BOOST_CHECK_EQUAL(SeedForASolve(asked_a, asked_a), a_second);
 
-    // DELIBERATELY independent of the draw streams: a multithreaded solve leaves the
-    // calling thread's stream at a scheduling-dependent position, so the derivation
-    // must not read it -- intervening draws change nothing
+    // independent of the draw streams: a threaded solve leaves the calling thread's stream at a
+    // position that depends on the scheduling, so the derivation does not read it
     SetGlobalSeed(42);
     (void)RandomRat();
-    BOOST_CHECK_EQUAL(AdvanceSolveSeed(), s1);
+    BOOST_CHECK_EQUAL(SeedForASolve(asked_a, asked_a), a_first);
 
-    SetGlobalSeed(43);                           // different master, different chain
-    BOOST_CHECK(AdvanceSolveSeed() != s1);
+    SetGlobalSeed(43);                           // another master, another seed
+    BOOST_CHECK(SeedForASolve(asked_a, asked_a) != a_first);
 }
 
-// the former name advances the same chain until it is removed in 6.0
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-BOOST_AUTO_TEST_CASE(the_former_name_derive_solve_seed_advances_the_same_chain)
+// The asking is counted with the start points and keys, and the seed comes from what is asked
+// without them: a solve and a solve from some of its start points, each asked once, share a seed.
+BOOST_AUTO_TEST_CASE(a_solve_from_other_start_points_asked_once_has_the_same_seed)
 {
-    SetGlobalSeed(42);
-    auto const first = AdvanceSolveSeed();
-    auto const second = AdvanceSolveSeed();
-    SetGlobalSeed(42);
-    BOOST_CHECK_EQUAL(DeriveSolveSeed(), first);
-    BOOST_CHECK_EQUAL(AdvanceSolveSeed(), second);
+    std::string const asked = DigestHex("what is asked");
+    std::string const from_all = DigestHex("what is asked, from all the start points");
+    std::string const from_some = DigestHex("what is asked, from some of them");
+
+    SetGlobalSeed(8);
+    auto const first = SeedForASolve(asked, from_all);
+    BOOST_CHECK_EQUAL(SeedForASolve(asked, from_some), first);
+    auto const second = SeedForASolve(asked, from_all);
+    BOOST_CHECK(second != first);
+    BOOST_CHECK_EQUAL(SeedForASolve(asked, from_some), second);
+    BOOST_CHECK_EQUAL(GetRandomState().times_asked.at(from_all), 2u);
+    BOOST_CHECK_EQUAL(GetRandomState().times_asked.at(from_some), 2u);
 }
-#pragma GCC diagnostic pop
+
+BOOST_AUTO_TEST_CASE(seed_for_a_solve_refuses_a_count_digest_with_white_space)
+{
+    SetGlobalSeed(3);
+    BOOST_CHECK_THROW(SeedForASolve("asked", "two words"), InvalidArgument);
+    BOOST_CHECK_THROW(SeedForASolve("asked", ""), InvalidArgument);
+    BOOST_CHECK(GetRandomState().times_asked.empty());
+}
+
+BOOST_AUTO_TEST_CASE(a_scoped_solve_seed_holds_its_seed_and_puts_everything_back)
+{
+    std::string const asked = DigestHex("what is asked");
+    SetGlobalSeed(21);
+    (void)SeedForASolve(asked, asked);
+    (void)RandomRat();
+    auto const before = GetRandomState();
+    BOOST_CHECK(!IsAScopedSolveSeedAlive());
+    {
+        ScopedSolveSeed const scope(977);
+        BOOST_CHECK(IsAScopedSolveSeedAlive());
+        BOOST_CHECK_EQUAL(GetGlobalSeed(), 977ul);
+        {
+            ScopedSolveSeed const inner(5);      // an inner scope wins until it ends
+            BOOST_CHECK_EQUAL(GetGlobalSeed(), 5ul);
+        }
+        BOOST_CHECK(IsAScopedSolveSeedAlive());
+        BOOST_CHECK_EQUAL(GetGlobalSeed(), 977ul);
+        (void)RandomRat();
+    }
+    BOOST_CHECK(!IsAScopedSolveSeedAlive());
+    BOOST_CHECK(GetRandomState() == before);
+}
 
 BOOST_AUTO_TEST_CASE(same_seed_same_draws_different_seed_different_draws)
 {
@@ -304,12 +349,12 @@ BOOST_AUTO_TEST_CASE(seed_42_homotopy_digest_is_pinned_cross_platform)
 
 
 // a mix of every kind of draw: multiprecision numbers, a double, the stream's raw bytes
-// (21 bits, so the position ends partway into a block), and the solve-seed chain
+// (21 bits, so the position ends partway into a block), and the seed of a solve asked again
 std::string DrawsFromHere()
 {
     std::ostringstream out;
     out << RandomMp(30) << ' ' << records::ThreadDrawStream().Bits(21) << ' '
-        << RandReal() << ' ' << AdvanceSolveSeed() << ' ' << RandomMp(60);
+        << RandReal() << ' ' << SeedForASolve(DigestHex("asked"), DigestHex("asked")) << ' ' << RandomMp(60);
     return out.str();
 }
 
@@ -321,7 +366,7 @@ BOOST_AUTO_TEST_CASE(a_state_set_again_draws_what_followed_getting_it)
     auto const state = GetRandomState();
     auto const after_getting_it = DrawsFromHere();
 
-    SetGlobalSeed(77);              // another seed, another solve ordinal, other positions
+    SetGlobalSeed(77);              // another seed, other counts, other positions
     DrawsFromHere();
     SetRandomState(state);
     BOOST_CHECK_EQUAL(DrawsFromHere(), after_getting_it);
@@ -340,14 +385,15 @@ BOOST_AUTO_TEST_CASE(a_homotopy_built_after_setting_a_state_is_the_one_built_aft
     BOOST_CHECK_EQUAL(HomotopyFromTheCurrentState().ContentDigest().Hex(), after_getting_it);
 }
 
-BOOST_AUTO_TEST_CASE(a_state_holds_the_seed_and_ordinal_and_compares_by_its_fields)
+BOOST_AUTO_TEST_CASE(a_state_holds_the_seed_and_the_counts_and_compares_by_its_fields)
 {
     SetGlobalSeed(5);
     DrawsFromHere();
     auto const state = GetRandomState();
     BOOST_CHECK_EQUAL(state.global_seed, 5ul);
     BOOST_CHECK(state.seed_chosen);
-    BOOST_CHECK_EQUAL(state.solve_ordinal, 1u);
+    BOOST_CHECK_EQUAL(state.times_asked.size(), 1u);
+    BOOST_CHECK_EQUAL(state.times_asked.at(DigestHex("asked")), 1u);
     BOOST_CHECK(GetRandomState() == state);
 
     DrawsFromHere();
@@ -355,6 +401,36 @@ BOOST_AUTO_TEST_CASE(a_state_holds_the_seed_and_ordinal_and_compares_by_its_fiel
     auto moved_stream = state;
     moved_stream.draw_stream.Uint64();
     BOOST_CHECK(moved_stream != state);
+    auto other_counts = state;
+    other_counts.times_asked[DigestHex("asked")] = 2;
+    BOOST_CHECK(other_counts != state);
+}
+
+BOOST_AUTO_TEST_CASE(setting_the_master_seed_again_clears_the_counts)
+{
+    SetGlobalSeed(5);
+    DrawsFromHere();
+    SetGlobalSeed(5);
+    BOOST_CHECK(GetRandomState().times_asked.empty());
+}
+
+// a state saved after some solves were asked and set again makes the next seeds repeat
+BOOST_AUTO_TEST_CASE(a_state_set_again_repeats_the_seeds_of_the_solves_after_it)
+{
+    std::string const asked = DigestHex("asked");
+    std::string const other = DigestHex("other");
+    SetGlobalSeed(63);
+    (void)SeedForASolve(asked, asked);
+    (void)SeedForASolve(other, other);
+    auto const saved = RandomState::FromText(GetRandomState().ToText());
+    auto const next_asked = SeedForASolve(asked, asked);
+    auto const next_other = SeedForASolve(other, other);
+
+    SetGlobalSeed(64);
+    (void)SeedForASolve(asked, asked);
+    SetRandomState(saved);
+    BOOST_CHECK_EQUAL(SeedForASolve(asked, asked), next_asked);
+    BOOST_CHECK_EQUAL(SeedForASolve(other, other), next_other);
 }
 
 BOOST_AUTO_TEST_CASE(a_state_built_field_by_field_draws_as_one_got)
@@ -367,7 +443,7 @@ BOOST_AUTO_TEST_CASE(a_state_built_field_by_field_draws_as_one_got)
     RandomState built;
     built.global_seed = got.global_seed;
     built.seed_chosen = got.seed_chosen;
-    built.solve_ordinal = got.solve_ordinal;
+    built.times_asked = got.times_asked;
     built.draw_stream = got.draw_stream;
     SetGlobalSeed(12);
     SetRandomState(built);
@@ -380,8 +456,8 @@ BOOST_AUTO_TEST_CASE(a_state_written_as_text_reads_back_equal)
     DrawsFromHere();
     auto const state = GetRandomState();
     auto const text = state.ToText();
-    BOOST_CHECK_EQUAL(text.rfind("b2randstate/1\nglobal_seed 5\nseed_chosen 1\nsolve_ordinal 1\n"
-                                 "draw_stream 1 ", 0), 0u);
+    BOOST_CHECK_EQUAL(text.rfind("b2randstate/1\nglobal_seed 5\nseed_chosen 1\ntimes_asked 1\n"
+                                 + DigestHex("asked") + " 1\ndraw_stream 1 ", 0), 0u);
     BOOST_CHECK(RandomState::FromText(text) == state);
     BOOST_CHECK_EQUAL(RandomState::FromText(text).ToText(), text);
 }
@@ -398,9 +474,14 @@ BOOST_AUTO_TEST_CASE(a_text_that_is_not_a_state_is_refused)
     auto const at = short_key.find("draw_stream 1 ") + std::string("draw_stream 1 ").size();
     short_key.erase(at, 2);
     std::string no_stream = text.substr(0, text.find("draw_stream"));
+    // a count announced and missing, and the ordinal line of the earlier solve-seed chain
+    std::string missing_count = text;
+    missing_count.replace(missing_count.find("times_asked 1"), std::string("times_asked 1").size(), "times_asked 2");
+    std::string with_an_ordinal = text.substr(0, text.find("times_asked")) + "solve_ordinal 1\n"
+                                  + text.substr(text.find("draw_stream"));
 
     for (auto const& bad : {std::string(), std::string("global_seed 9"), other_version, short_key,
-                            no_stream, text + "more\n"})
+                            no_stream, text + "more\n", missing_count, with_an_ordinal})
         BOOST_CHECK_THROW(RandomState::FromText(bad), bertini::ParseError);
 }
 

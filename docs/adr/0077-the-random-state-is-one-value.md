@@ -25,3 +25,11 @@ The state was split across interfaces.  ADR-0044 moved every draw onto the pinne
 - Do not save or restore part of the state by hand.  Code that brackets a computation's randomness takes a `RandomState`.  `ScopedSessionState` (a solve leaves the session as it found it) still restores only the draw stream and the precision, deliberately not the seed or the ordinal: a seedless solve rekeys to a derived seed and an MPI solve sets rank 0's, and whether a solve should leave those as it found them is an open question, not decided here.
 - "The calling thread only" may prove wrong: a program that draws setup randomness on several threads of its own has a state per thread, and a run continued from one of them draws differently on the others.  If such a program appears, the state grows to cover it; until then the restriction is documented on `RandomState`.
 - A state written by one version of b2 is read only by a version with the same `b2randstate` version; a record carrying one is otherwise asked again, as records are across encoding versions.
+
+## Amendment (2027-01-01)
+
+**The state holds the counts from which a solve's seed is derived, in place of the solve ordinal (ADR-0130).**  `RandomState::times_asked` says how many times this process has asked for each solve since the master seed was set, by the digest `SeedForASolve` counts it by; `solve_ordinal` and `AdvanceSolveSeed` are removed.  So a state saved between solves and set again makes the solves after it repeat, with their seeds and their run ids.  The text writes a line `times_asked <n>` and then one line `<digest> <count>` for each, in the order of the digests.  In Python `times_asked` is a dict.
+
+The text keeps its version, `b2randstate/1`, edited in place and not raised as the consequence above would have it: it first shipped in 5.0.0.dev33, a TestPyPI pre-release, and 5.0.0 is unreleased.  A text with the old `solve_ordinal` line is refused with a sentence.  Once 5.0.0 ships, a change of fields raises the version.
+
+`ScopedSolveSeed` brackets a solve's randomness as the consequence above asks: it takes the whole `RandomState` of the calling thread and sets it again when it ends.  `ScopedSessionState` still restores only the draw stream and the precision; the seed and the counts a solve uses are set and put back by the `ScopedSolveSeed` the solve runs under.

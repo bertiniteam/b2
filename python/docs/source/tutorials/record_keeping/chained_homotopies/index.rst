@@ -37,7 +37,7 @@ homotopy you built, given where its paths start:
    results.append(solver.solve(results[-1]))
 
 The seed is set once, with ``pb.random.set_random_seed(42)``, before the solves, and each solve
-takes the next seed of the session's chain.  ``solve`` accepts a prior :class:`~bertini.ZeroDimResult` (or its solutions) —
+derives its own seed from it and from what the solve is asked.  ``solve`` accepts a prior :class:`~bertini.ZeroDimResult` (or its solutions) —
 those points carry provenance, so the new run's records link back to them with
 ``point_ref`` references.  Raw arrays work too: they are archived as a **given**, and
 provenance bottoms out at the data you supplied.  To chain from a run recorded in

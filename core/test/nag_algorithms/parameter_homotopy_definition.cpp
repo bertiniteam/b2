@@ -397,4 +397,51 @@ BOOST_AUTO_TEST_CASE(is_filed_once_in_a_records_directory_and_loaded_from_it)
 
 BOOST_AUTO_TEST_SUITE_END()
 
+
+// What a value computes depends on its value alone: values read back from their canonical text
+// (which writes a literal as its exact rational) give the paths the values as given gave.
+BOOST_AUTO_TEST_SUITE(values_read_back_from_their_canonical_text)
+
+template<typename TrackerType>
+void CheckValuesReadBackGiveTheSamePaths()
+{
+    ShiftedSquareRoots roots;
+    ParameterValues target;
+    {
+        ScopedThreadPrecision const at_forty(40);
+        target = ParameterValues{{roots.s, ExactNumber(complex_mp("8.9999999999999999999999999999999999999871", "0.3000000000000000166533453693773481063544"))},
+                                 {roots.b, ExactNumber(mpq_rational(1, 3), mpq_rational(-1, 7))}};
+    }
+    auto const read_back = ParameterValues::FromCanonicalEncoding(target.CanonicalEncodingText(), roots.family);
+    BOOST_REQUIRE(HaveTheSameValues(read_back, target));
+
+    algorithm::HomotopySolver<TrackerType, System> solver(MakeParameterHomotopyAsGiven(roots.family, Gamma::Random()));
+    auto zero_dim = solver.template Get<algorithm::ZeroDimConfig>();
+    zero_dim.num_threads = 1;
+    solver.Set(zero_dim);
+    SetGlobalSeed(1203);
+    auto const as_given = solver.Solve(ShiftedSquareRoots::StartPoints(), roots.Start(), target);
+    SetGlobalSeed(1203);
+    auto const from_the_text = solver.Solve(ShiftedSquareRoots::StartPoints(), roots.Start(), read_back);
+
+    for (std::size_t path = 0; path < as_given.NumPaths(); ++path)
+    {
+        BOOST_CHECK(as_given.Paths()[path].EndedAtASolution());
+        BOOST_CHECK_MESSAGE(IsTheSamePath(as_given, from_the_text, path),
+                            "path " << path << " with the values read back is not the path with the values as given");
+    }
+}
+
+BOOST_AUTO_TEST_CASE(give_the_same_paths_at_adaptive_precision)
+{
+    CheckValuesReadBackGiveTheSamePaths<tracking::AMPTracker>();
+}
+
+BOOST_AUTO_TEST_CASE(give_the_same_paths_in_double)
+{
+    CheckValuesReadBackGiveTheSamePaths<tracking::DoublePrecisionTracker>();
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
 } // namespace parameter_homotopy_definition_tests

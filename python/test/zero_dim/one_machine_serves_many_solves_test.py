@@ -216,7 +216,7 @@ def test_a_chain_of_solves_is_walked_back_through_the_records(roots, tmp_path):
     assert hops[-1]['kind'] == 'start_label'      # the start system bertini.solve built
 
 
-def test_each_solve_draws_a_random_gamma_from_the_next_seed_of_the_chain(roots):
+def test_the_same_solve_asked_twice_draws_two_gammas_and_the_same_master_seed_repeats_them(roots):
     family, s, generic = roots
     solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='random'))
 

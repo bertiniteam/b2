@@ -166,11 +166,14 @@ pairs that give one path the same config, and a step budget that cannot reach.
 
 The settings are part of what the solve is asked.  Its run id is not that of the solve without
 them, they are recorded with the run, and :func:`bertini.records.retrack` tracks the run again
-with them.  They are that solve's only, and the solver is as it was afterwards.
+with them.  They are that solve's only, and the solver is as it was afterwards: the solve without
+them, asked again after the same master seed, is the first run again.  (A solve asked a second time
+in one session is another run with another seed, unless the master seed is set again.)
 
 .. testcode::
 
    print(result.run_id != as_before.run_id)
+   bertini.random.set_random_seed(20261231)
    print(solver.solve().run_id == as_before.run_id)
 
 .. testoutput::

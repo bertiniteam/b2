@@ -160,3 +160,13 @@ the same bits.  A caller who appends start points to a solve keeps the paths it 
   three and a fourth give the same three paths, to the last bit, for every endgame on 1 and on 4
   threads.  The Cauchy endgame's paths differ against the old key.
 - Endpoints change in their last places: `BehaviorNumber` is 19.
+
+## Amendment (2027-01-01)
+
+**A path's key is carried by its start point (ADR-0130, bertiniteam/b2#696).**  A start set may give each point a key (`StartSet::random_stream_keys`), and `PathRandomStreamKey` gives the assigned key, else the index; it is no longer `static`.  A point taken from a result carries the key its path had there (`MakeStartSet`, and Python's solve from solutions), so a path started again at another index, or in a solve of some of its start points, draws what it drew before.  Two paths of one solve may have the same key.
+
+A path's result depends on the systems, the settings, the solve's seed and its key, and never on its index when its point carries a key.  The solve's seed itself comes from what is asked (ADR-0130), so a solve from some of another's start points runs under the same seed.
+
+- **Do not compute a key anywhere but `PathRandomStreamKey`, and do not drop a point's key when a start set is made from a result.**
+- **Do not give a path a key among the two largest**, whose streams a random gamma and the adaptive-precision bounds draw from: a start set with one is refused.
+- Pinned by the suite `random_stream_keys` (`random_streams.cpp`): two paths traded with their keys are the same two paths relabelled, for every endgame, in double and in adaptive precision, on 1 and on 4 threads; a range of a solve's paths run alone gives the same bits; a solve from some of a result's solutions gives those paths the bits the solve from all of them gave.

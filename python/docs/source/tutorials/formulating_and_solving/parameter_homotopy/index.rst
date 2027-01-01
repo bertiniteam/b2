@@ -228,9 +228,10 @@ Records
 
 ``bertini.records_dir("circle_sweep_records")`` at the top turns recording on for every solve in
 the process, the solver's included.  Each solve writes what it computed, and consults the records
-before computing.  Each solve of a :class:`~bertini.HomotopySolver` takes the next seed of the
-session's chain, so with the seed set at the top, a rerun of the script asks every solve again
-exactly, and every solve already answered is recalled instead of tracked.  A sweep killed at its
+before computing.  Each solve of a :class:`~bertini.HomotopySolver` derives its seed from the
+seed set at the top and from what it is asked (the homotopy, the values, the settings), and not
+from its place in the sweep.  So a rerun of the script asks every solve again exactly, in any
+order, and every solve already answered is recalled instead of tracked.  A sweep killed at its
 seven hundredth member, and run again, recalls the first seven hundred and continues.
 
 

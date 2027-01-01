@@ -1138,6 +1138,7 @@ endif()
         test/nag_algorithms/result_views.cpp
         test/nag_algorithms/settings_per_path.cpp
         test/nag_algorithms/values_per_path.cpp
+        test/nag_algorithms/random_streams.cpp
         test/nag_algorithms/pair_loops_by_label.cpp
         test/nag_algorithms/parameter_homotopy_definition.cpp
     )

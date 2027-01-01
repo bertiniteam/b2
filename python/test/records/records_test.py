@@ -612,14 +612,20 @@ def test_chained_solve_recalls_on_rerun(tmp_path):
     A = circle_line_r(1)
     B = circle_line_r(4)
 
-    pb.set_random_seed = None   # noqa -- explicit seeds below control everything
+    def chained_from(start):
+        # the master seed first: the homotopy draws its gamma when it is made, and bertini.solve
+        # given a seed leaves the master seed and the stream as they were
+        pb.random.set_random_seed(7)
+        return solved_from(straight_line_homotopy(B, A, gamma='random'), start, directory=d)
+
     r1 = pb.solve(A, seed=42, directory=d)
-    first = solved_from(straight_line_homotopy(B, A, gamma='random'), r1, seed=7, directory=d)
+    first = chained_from(r1)
     assert first.num_paths_recalled == 0
 
     r1b = pb.solve(A, seed=42, directory=d)      # recalls r1
     assert r1b.num_paths_recalled == 2
-    again = solved_from(straight_line_homotopy(B, A, gamma='random'), r1b, seed=7, directory=d)
+    again = chained_from(r1b)
+    assert again.run_id == first.run_id
     assert again.num_paths_recalled == 2
 
 
@@ -667,9 +673,10 @@ def test_depth_4_provenance_walk(tmp_path):
     radii = [1, 4, 9, 16]
     systems = [circle_line_r(r) for r in radii]
     results = [pb.solve(systems[0], seed=42, directory=d)]
+    homotopies = []
     for prior, target in zip(systems, systems[1:]):
-        results.append(solved_from(straight_line_homotopy(target, prior, gamma='random'),
-                                   results[-1], seed=42, directory=d))
+        homotopies.append(straight_line_homotopy(target, prior, gamma='random'))
+        results.append(solved_from(homotopies[-1], results[-1], seed=42, directory=d))
     assert all(len(r.solutions) == 2 for r in results)
 
     trail = pb.provenance(results[-1].solutions[0], directory=d)
@@ -681,9 +688,15 @@ def test_depth_4_provenance_walk(tmp_path):
     cold = pb.recorded_endpoints(results[1].run_id, directory=d)
     assert len(cold) == 2
     assert {c.provenance['index'] for c in cold} == {0, 1}
-    resumed = solved_from(straight_line_homotopy(systems[2], systems[1], gamma='random'),
-                          cold, seed=42, directory=d)
-    assert resumed.num_paths_recalled == 2      # identical ask as results[2]: pure memo
+    # the recorded endpoints are points with provenance and no result, so the ask names them by
+    # their coordinates and not by the run and solution indices results[2] was asked with: another
+    # ask, under the same seed (the start points are not part of what is asked), so the same paths
+    resumed = solved_from(homotopies[1], cold, seed=42, directory=d)
+    assert resumed.run_id != results[2].run_id
+
+    def endpoints_of(result):
+        return sorted(tuple((complex(c).real, complex(c).imag) for c in path.endpoint) for path in result.paths)
+    assert endpoints_of(resumed) == endpoints_of(results[2])
 
 
 def test_recording_off_wins_over_a_named_directory(tmp_path):
@@ -721,9 +734,11 @@ def test_runs_and_tracks_dataframes(tmp_path):
     r = pb.runs(directory=d)
     assert len(r) == 3
     assert set(r['run']) == {res.run_id for res in results}
-    pb.random.set_random_seed(42)
-    next_seed_of_the_chain = pb.random.advance_solve_seed()
-    assert (r['num_paths'] == 2).all() and set(r['seed']) == {42, next_seed_of_the_chain}
+    # bertini.solve ran under the seed it was given; each later link derived its own seed from what
+    # it was asked, so the three seeds differ
+    seed_of = dict(zip(r['run'], r['seed']))
+    assert (r['num_paths'] == 2).all() and seed_of[results[0].run_id] == 42
+    assert len(set(r['seed'])) == 3
     assert r['producer_version'].notna().all()
 
     t = pb.tracks(directory=d)

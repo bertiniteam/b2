@@ -434,6 +434,13 @@ class Path:
         return StartReference(index, run_id)
 
     @property
+    def random_stream_key(self):
+        """The key of the random streams the path drew from: its index, unless the solve's start
+        points carried keys.  A point taken from a result carries the key its path had there, so a
+        later solve from this path's solution draws for it what it drew here."""
+        return self._result._path_random_stream_key(self.index)
+
+    @property
     def parameters(self):
         """The values of the parameters at the end of the path, as a dict keyed by the parameters:
         the member of the family its endpoint goes with.  The result's, unless the solve gave each

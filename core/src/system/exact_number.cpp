@@ -38,16 +38,42 @@ namespace bertini {
     {}
 
 
+    namespace {
+        // The double nearest an exact rational or integer, ties to even: what a literal of the same
+        // value gives, so a value computes the same whatever form holds it.  GMP's own conversions
+        // (mpq_get_d, mpz_get_d) truncate.  The number is rounded once, to 53 bits, in MPFR's
+        // default exponent range, which holds every double.
+        double NearestDouble(mpq_rational const& value)
+        {
+            mpfr_t rounded;
+            mpfr_init2(rounded, 53);
+            mpfr_set_q(rounded, value.backend().data(), MPFR_RNDN);
+            double const nearest = mpfr_get_d(rounded, MPFR_RNDN);
+            mpfr_clear(rounded);
+            return nearest;
+        }
+
+        double NearestDouble(mpz_int const& value)
+        {
+            mpfr_t rounded;
+            mpfr_init2(rounded, 53);
+            mpfr_set_z(rounded, value.backend().data(), MPFR_RNDN);
+            double const nearest = mpfr_get_d(rounded, MPFR_RNDN);
+            mpfr_clear(rounded);
+            return nearest;
+        }
+    }
+
     // Produce a number's value directly from what is held --- no function-tree node, no node
-    // evaluation (ADR-0027).  These mirror the number nodes' FreshEval_d / FreshEval_mp exactly
-    // (Integer/Complex/Rational in number.cpp; Pi/E in special_number.cpp) so a compiled program
-    // evaluates bit-for-bit identically to the old node-backed path, at the ambient working
-    // precision (ThreadPrecision).
+    // evaluation (ADR-0027), at the ambient working precision (ThreadPrecision).  Every kind gives
+    // the number nearest its exact value: a value computes the same whether it is held as a
+    // rational, an integer or a literal (the canonical text of parameter values writes one form
+    // for all of them, and a value read back from it must give the same bits).
     template<>
     complex_dbl ExactNumber::Produce<complex_dbl>() const {
         switch (kind) {
-            case Kind::Integer:  return complex_dbl(double(int_value), 0);
-            case Kind::Rational: return complex_dbl(double(rat_real), double(rat_imag));
+            case Kind::Integer:  return complex_dbl(NearestDouble(int_value), 0);
+            case Kind::Rational: return complex_dbl(NearestDouble(rat_real), NearestDouble(rat_imag));
             case Kind::Complex:    return complex_dbl(float_value);
             case Kind::Pi:       return complex_dbl(boost::math::constants::pi<double>(), 0);
             case Kind::E:        return complex_dbl(exp(1.0), 0.0);
@@ -74,8 +100,8 @@ namespace bertini {
     template<>
     real_dbl ExactNumber::ProduceReal<real_dbl>() const {
         switch (kind) {
-            case Kind::Integer:  return double(int_value);
-            case Kind::Rational: return double(rat_real);
+            case Kind::Integer:  return NearestDouble(int_value);
+            case Kind::Rational: return NearestDouble(rat_real);
             case Kind::Complex:  return double(float_value.real());
             case Kind::Pi:       return boost::math::constants::pi<double>();
             case Kind::E:        return exp(1.0);

@@ -1,0 +1,395 @@
+//This file is part of Bertini 2.
+//
+//test/nag_algorithms/random_streams.cpp is free software: you can redistribute it and/or modify
+//it under the terms of the GNU General Public License as published by
+//the Free Software Foundation, either version 3 of the License, or
+//(at your option) any later version.
+//
+//test/nag_algorithms/random_streams.cpp is distributed in the hope that it will be useful,
+//but WITHOUT ANY WARRANTY; without even the implied warranty of
+//MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//GNU General Public License for more details.
+//
+//You should have received a copy of the GNU General Public License
+//along with test/nag_algorithms/random_streams.cpp.  If not, see <http://www.gnu.org/licenses/>.
+//
+// Copyright(C) 2015 - 2027 by Bertini2 Development Team
+//
+// See <http://www.gnu.org/licenses/> for a copy of the license,
+// as well as COPYING.  Bertini2 is provided with permitted
+// additional terms in the b2/licenses/ directory.
+
+/**
+\file test/nag_algorithms/random_streams.cpp  Tests that a random stream is named by what it is for
+(ADR-0130): a solve's seed comes from the master seed, what is asked and how many times it was
+asked, and a path's streams from that seed and the path's key, which its start point carries.
+*/
+
+#include "bertini2/nag_algorithms/zero_dim_solve.hpp"
+#include "bertini2/endgames.hpp"
+#include "bertini2/system/parameter_homotopy.hpp"
+#include "bertini2/records/records_directory.hpp"
+#include <boost/test/unit_test.hpp>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
+#include "test/utility/scratch_dir.hpp"
+#include "test/utility/select_endgame.hpp"
+
+// This file's helpers and tests, in a namespace of their own so that test files can share a
+// translation unit (unity batches, ADR-0106).
+namespace random_streams_tests {
+
+using namespace bertini;
+using algorithm::Endgame;
+
+// (x^2 - s)(x^2 - 4s), y - x^2: the solutions are (r, r^2) for r = +-sqrt(s) and +-2 sqrt(s).  At
+// s = 0 the four meet at the origin, each path with cycle number 2, so an endgame's random
+// direction changes what it computes, and at s = 1 they are far apart.
+struct TwoPairsOfSquareRoots
+{
+    std::shared_ptr<node::Variable> x = node::Variable::Make("x");
+    std::shared_ptr<node::Variable> y = node::Variable::Make("y");
+    std::shared_ptr<node::Variable> s = node::Variable::Make("s");
+    System family;
+
+    TwoPairsOfSquareRoots()
+    {
+        family.AddVariableGroup(VariableGroup{x, y});
+        family.AddParameter(s);
+        family.AddFunction((x*x - s)*(x*x - 4*s));
+        family.AddFunction(y - x*x);
+    }
+
+    // The member with this value of s.
+    ParameterValues At(long s_value) const { return ParameterValues{{s, ExactNumber(s_value)}}; }
+
+    // The solution (root, root^2).
+    static Vec<complex_mp> Point(long root)
+    {
+        Vec<complex_mp> point(2);
+        point << complex_mp(root), complex_mp(root*root);
+        return point;
+    }
+
+    // The four solutions at s = 1.
+    static SampCont<complex_mp> FourPoints() { return { Point(1), Point(-1), Point(2), Point(-2) }; }
+};
+
+// A solver of the family's parameter homotopy over the coordinates as given, with a random gamma.
+template<typename TrackerT>
+std::unique_ptr<algorithm::HomotopySolver<TrackerT, System>>
+MakeSolver(System const& family, Endgame endgame, unsigned num_threads)
+{
+    auto solver = std::make_unique<algorithm::HomotopySolver<TrackerT, System>>(
+        MakeParameterHomotopyAsGiven(family, Gamma::Random()));
+    testing::SelectTheEndgame(*solver, endgame);
+    auto zero_dim = solver->template Get<algorithm::ZeroDimConfig>();
+    zero_dim.num_threads = num_threads;
+    solver->Set(zero_dim);
+    return solver;
+}
+
+// Whether a path of one result is a path of another, to the last bit: the metadata of its two
+// tracking stages, which leaves out the wall-clock times, and both endpoints.
+template<typename ResultA, typename ResultB>
+bool IsTheSamePath(ResultA const& one, std::size_t path_of_one, ResultB const& other, std::size_t path_of_other)
+{
+    auto const a = one.Paths()[path_of_one];
+    auto const b = other.Paths()[path_of_other];
+    return a.Metadata().pre_endgame == b.Metadata().pre_endgame
+        && a.Metadata().endgame == b.Metadata().endgame
+        && a.EndpointInternalCoordinates() == b.EndpointInternalCoordinates()
+        && a.Tracks().PreEndgame().EndpointInternalCoordinates() == b.Tracks().PreEndgame().EndpointInternalCoordinates();
+}
+
+// Whether two results are the same, path by path, to the last bit.
+template<typename ResultT>
+bool AreTheSameResult(ResultT const& one, ResultT const& other)
+{
+    if (one.NumPaths() != other.NumPaths())
+        return false;
+    for (std::size_t path = 0; path < one.NumPaths(); ++path)
+        if (!IsTheSamePath(one, path, other, path))
+            return false;
+    return true;
+}
+
+// A records directory of its own, emptied.
+std::filesystem::path FreshRecords(std::string const& name)
+{
+    auto path = test::ScratchRoot() / ("b2_random_streams_" + name);
+    std::filesystem::remove_all(path);
+    return path;
+}
+
+// The seed in the ask of a recorded run, as its results file's first line holds it.
+unsigned long SeedInTheRecordedAsk(records::RecordsDirectory const& records, std::string const& run_id)
+{
+    for (auto const& line : records.Results(run_id))
+        if (std::string(line.at("kind").as_string()) == "results_header")
+            return static_cast<unsigned long>(line.at("ask").at("seed").as_int64());
+    BOOST_FAIL("the run has no results header");
+    return 0;
+}
+
+using AMPSolverT = algorithm::HomotopySolver<tracking::AMPTracker, System>;
+
+
+BOOST_AUTO_TEST_SUITE(the_seed_of_a_solve)
+
+// A sweep of members from one solver, solved in one order and, after the same master seed, in
+// another: each member's result is the same, bit for bit, since its seed comes from what it is
+// asked and never from its place in the sweep.
+BOOST_AUTO_TEST_CASE(a_sweep_in_another_order_gives_each_member_the_same_result)
+{
+    TwoPairsOfSquareRoots roots;
+    auto const solver = MakeSolver<tracking::AMPTracker>(roots.family, Endgame::PowerSeries, 2);
+    auto const start = TwoPairsOfSquareRoots::FourPoints();
+    std::vector<long> const members{4, 9, 16};
+
+    SetGlobalSeed(20270102);
+    std::vector<AMPSolverT::ResultT> in_order;
+    for (auto const s : members)
+        in_order.push_back(solver->Solve(start, roots.At(1), roots.At(s)));
+
+    SetGlobalSeed(20270102);
+    std::vector<AMPSolverT::ResultT> backwards(members.size());
+    for (std::size_t k = members.size(); k-- > 0;)
+        backwards[k] = solver->Solve(start, roots.At(1), roots.At(members[k]));
+
+    for (std::size_t k = 0; k < members.size(); ++k)
+    {
+        BOOST_TEST_CONTEXT("s = " << members[k])
+        {
+            BOOST_CHECK(AreTheSameResult(in_order[k], backwards[k]));
+            BOOST_CHECK_EQUAL(in_order[k].RunId(), backwards[k].RunId());
+            BOOST_CHECK(in_order[k].GammaUsed().StatedValue().CanonicalText()
+                        == backwards[k].GammaUsed().StatedValue().CanonicalText());
+        }
+    }
+    // each member has its own gamma
+    BOOST_CHECK(in_order[0].GammaUsed().StatedValue().CanonicalText() != in_order[1].GammaUsed().StatedValue().CanonicalText());
+}
+
+// The same thing asked twice after one master seed is two runs with two seeds; setting the master
+// seed again gives the first seed, and so the first run, again.
+BOOST_AUTO_TEST_CASE(the_same_solve_asked_twice_is_two_runs)
+{
+    TwoPairsOfSquareRoots roots;
+    auto const solver = MakeSolver<tracking::AMPTracker>(roots.family, Endgame::PowerSeries, 1);
+    auto const start = TwoPairsOfSquareRoots::FourPoints();
+
+    SetGlobalSeed(31);
+    auto const first = solver->Solve(start, roots.At(1), roots.At(9));
+    auto const second = solver->Solve(start, roots.At(1), roots.At(9));
+    BOOST_CHECK_NE(first.RunId(), second.RunId());
+    BOOST_CHECK(first.GammaUsed().StatedValue().CanonicalText() != second.GammaUsed().StatedValue().CanonicalText());
+
+    SetGlobalSeed(31);
+    auto const again = solver->Solve(start, roots.At(1), roots.At(9));
+    BOOST_CHECK_EQUAL(again.RunId(), first.RunId());
+    BOOST_CHECK(AreTheSameResult(again, first));
+}
+
+// Turning recording on does not change what a solve computes, nor its run id: the start points
+// taken from a result are named by its run and their indices whether or not it was recorded.
+BOOST_AUTO_TEST_CASE(recording_on_and_off_give_the_same_bits_and_the_same_run_ids)
+{
+    TwoPairsOfSquareRoots roots;
+    auto const script = [&roots](std::shared_ptr<records::RecordsDirectory> records)
+    {
+        auto const solver = MakeSolver<tracking::AMPTracker>(roots.family, Endgame::Cauchy, 2);
+        if (records)
+            solver->RecordTo(records);
+        SetGlobalSeed(47);
+        auto generic = solver->Solve(TwoPairsOfSquareRoots::FourPoints(), roots.At(1), roots.At(2));
+        auto from_it = solver->Solve(generic, roots.At(5));
+        return std::make_pair(std::move(generic), std::move(from_it));
+    };
+    auto const off = script(nullptr);
+    auto const on = script(std::make_shared<records::RecordsDirectory>(FreshRecords("on_and_off")));
+
+    BOOST_CHECK(!off.second.WasRecorded());
+    BOOST_CHECK(on.second.WasRecorded());
+    BOOST_CHECK_EQUAL(on.first.RunId(), off.first.RunId());
+    BOOST_CHECK_EQUAL(on.second.RunId(), off.second.RunId());
+    BOOST_CHECK(AreTheSameResult(on.first, off.first));
+    BOOST_CHECK(AreTheSameResult(on.second, off.second));
+}
+
+// Inside a ScopedSolveSeed a solve runs under exactly its seed and counts nothing, and afterwards
+// the master seed and the counts are as they were.
+BOOST_AUTO_TEST_CASE(a_solve_inside_a_scoped_solve_seed_runs_under_that_seed)
+{
+    TwoPairsOfSquareRoots roots;
+    auto const records = std::make_shared<records::RecordsDirectory>(FreshRecords("scoped"));
+    auto const solver = MakeSolver<tracking::AMPTracker>(roots.family, Endgame::PowerSeries, 1);
+    solver->RecordTo(records);
+    auto const start = TwoPairsOfSquareRoots::FourPoints();
+
+    SetGlobalSeed(59);
+    (void)solver->Solve(start, roots.At(1), roots.At(4));
+    auto const before = GetRandomState();
+    std::string run_inside, run_inside_again;
+    {
+        ScopedSolveSeed const scope(4242);
+        run_inside = solver->Solve(start, roots.At(1), roots.At(9)).RunId();
+        run_inside_again = solver->Solve(start, roots.At(1), roots.At(9)).RunId();
+    }
+    BOOST_CHECK_EQUAL(SeedInTheRecordedAsk(*records, run_inside), 4242ul);
+    BOOST_CHECK_EQUAL(run_inside_again, run_inside);   // nothing derived, nothing counted
+    BOOST_CHECK(GetRandomState() == before);
+    BOOST_CHECK_EQUAL(GetGlobalSeed(), 59ul);
+}
+
+// A random state saved after some solves and set again makes the solves after it repeat.
+BOOST_AUTO_TEST_CASE(a_random_state_set_again_repeats_the_solves_after_it)
+{
+    TwoPairsOfSquareRoots roots;
+    auto const solver = MakeSolver<tracking::AMPTracker>(roots.family, Endgame::PowerSeries, 1);
+    auto const start = TwoPairsOfSquareRoots::FourPoints();
+
+    SetGlobalSeed(61);
+    (void)solver->Solve(start, roots.At(1), roots.At(9));
+    auto const saved = RandomState::FromText(GetRandomState().ToText());
+    auto const next = solver->Solve(start, roots.At(1), roots.At(9));
+    (void)solver->Solve(start, roots.At(1), roots.At(16));
+
+    SetRandomState(saved);
+    auto const repeated = solver->Solve(start, roots.At(1), roots.At(9));
+    BOOST_CHECK_EQUAL(repeated.RunId(), next.RunId());
+    BOOST_CHECK(AreTheSameResult(repeated, next));
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+
+BOOST_AUTO_TEST_SUITE(random_stream_keys)
+
+// Two paths traded, each with its key, are the same two paths relabelled, bit for bit.  The paths
+// end at the singular endpoint of s = 0, where what the endgames draw matters; the endgame that is
+// off ends them at s = 9.
+template<typename TrackerType>
+void CheckTradedPathsAreRelabelled(Endgame endgame, unsigned num_threads, long target_s)
+{
+    TwoPairsOfSquareRoots roots;
+    auto const solver = MakeSolver<TrackerType>(roots.family, endgame, num_threads);
+    auto const four = TwoPairsOfSquareRoots::FourPoints();
+    algorithm::StartSet<complex_mp> as_given{ four, {}, {}, roots.At(1), {} };
+    algorithm::StartSet<complex_mp> traded{ {four[2], four[1], four[0], four[3]}, {}, {}, roots.At(1), {2, 1, 0, 3} };
+
+    SetGlobalSeed(20270103);
+    auto const of_the_given = solver->Solve(as_given, roots.At(target_s));
+    SetGlobalSeed(20270103);
+    auto const of_the_traded = solver->Solve(traded, roots.At(target_s));
+
+    BOOST_REQUIRE_EQUAL(of_the_given.MidpathReport().num_resolve_attempts, 0u);
+    BOOST_CHECK(IsTheSamePath(of_the_given, 0, of_the_traded, 2));
+    BOOST_CHECK(IsTheSamePath(of_the_given, 2, of_the_traded, 0));
+    BOOST_CHECK(IsTheSamePath(of_the_given, 1, of_the_traded, 1));
+    BOOST_CHECK_EQUAL(of_the_traded.Paths()[0].RandomStreamKey(), 2u);
+    BOOST_CHECK_EQUAL(of_the_given.Paths()[0].RandomStreamKey(), 0u);
+}
+
+template<typename TrackerType>
+void CheckForEveryEndgameAndThreadCount()
+{
+    struct EndgameAndTarget { Endgame endgame; std::string name; long target_s; };
+    std::vector<EndgameAndTarget> const cases{
+        {Endgame::PowerSeries, "power series", 0}, {Endgame::Cauchy, "Cauchy", 0}, {Endgame::None, "no endgame", 9}};
+    for (auto const& each : cases)
+        for (unsigned const num_threads : {1u, 4u})
+            BOOST_TEST_CONTEXT(each.name << ", " << num_threads << " threads")
+            {
+                CheckTradedPathsAreRelabelled<TrackerType>(each.endgame, num_threads, each.target_s);
+            }
+}
+
+BOOST_AUTO_TEST_CASE(two_paths_traded_with_their_keys_are_relabelled_at_adaptive_precision)
+{
+    CheckForEveryEndgameAndThreadCount<tracking::AMPTracker>();
+}
+
+BOOST_AUTO_TEST_CASE(two_paths_traded_with_their_keys_are_relabelled_in_double)
+{
+    CheckForEveryEndgameAndThreadCount<tracking::DoublePrecisionTracker>();
+}
+
+// A range of a solve's paths, run as a solve of its own with their keys, gives the same bits.
+BOOST_AUTO_TEST_CASE(a_range_of_paths_run_alone_with_their_keys_gives_the_same_bits)
+{
+    TwoPairsOfSquareRoots roots;
+    auto const four = TwoPairsOfSquareRoots::FourPoints();
+    for (unsigned const num_threads : {1u, 3u})
+    {
+        auto const solver = MakeSolver<tracking::AMPTracker>(roots.family, Endgame::Cauchy, num_threads);
+        SetGlobalSeed(71);
+        auto const whole = solver->Solve(four, roots.At(1), roots.At(0));
+        SetGlobalSeed(71);
+        auto const last_two = solver->Solve(algorithm::StartSet<complex_mp>{ {four[2], four[3]}, {}, {}, roots.At(1), {2, 3} },
+                                            roots.At(0));
+        BOOST_TEST_CONTEXT(num_threads << " threads")
+        {
+            BOOST_REQUIRE_EQUAL(whole.MidpathReport().num_resolve_attempts, 0u);
+            BOOST_CHECK(IsTheSamePath(whole, 2, last_two, 0));
+            BOOST_CHECK(IsTheSamePath(whole, 3, last_two, 1));
+            BOOST_CHECK_EQUAL(whole.GammaUsed().StatedValue().CanonicalText(), last_two.GammaUsed().StatedValue().CanonicalText());
+        }
+    }
+}
+
+// A solve from some of a result's solutions gives those paths the bits the solve from all of them
+// gave: each point carries the key of its path in the result.
+BOOST_AUTO_TEST_CASE(a_solve_from_some_of_a_results_solutions_gives_their_paths_the_same_bits)
+{
+    TwoPairsOfSquareRoots roots;
+    auto const solver = MakeSolver<tracking::AMPTracker>(roots.family, Endgame::PowerSeries, 2);
+    SetGlobalSeed(73);
+    auto const generic = solver->Solve(TwoPairsOfSquareRoots::FourPoints(), roots.At(1), roots.At(2));
+    BOOST_REQUIRE_EQUAL(generic.Solutions().size(), 4u);
+
+    auto const all = algorithm::MakeStartSet(generic);
+    BOOST_CHECK_EQUAL(all.random_stream_keys.size(), 4u);
+    algorithm::StartSet<complex_mp> some{ {all.points[3], all.points[1]}, {all.indices[3], all.indices[1]}, all.run_id,
+                                          all.parameters, {all.random_stream_keys[3], all.random_stream_keys[1]} };
+
+    SetGlobalSeed(79);
+    auto const from_all = solver->Solve(all, roots.At(0));
+    SetGlobalSeed(79);
+    auto const from_some = solver->Solve(some, roots.At(0));
+
+    BOOST_REQUIRE_EQUAL(from_all.MidpathReport().num_resolve_attempts, 0u);
+    BOOST_CHECK(IsTheSamePath(from_all, 3, from_some, 0));
+    BOOST_CHECK(IsTheSamePath(from_all, 1, from_some, 1));
+    BOOST_CHECK_EQUAL(from_some.Paths()[0].Start().index, all.indices[3]);
+    BOOST_CHECK_EQUAL(from_some.Paths()[0].RandomStreamKey(), all.random_stream_keys[3]);
+}
+
+// Two paths of one solve may have the same key; keys that are not one for each point are refused
+// when the solve starts, and so are the two largest keys, whose streams a random gamma and the
+// adaptive-precision bounds draw from.
+BOOST_AUTO_TEST_CASE(keys_may_repeat_and_a_wrong_number_of_keys_is_refused)
+{
+    TwoPairsOfSquareRoots roots;
+    auto const solver = MakeSolver<tracking::AMPTracker>(roots.family, Endgame::PowerSeries, 1);
+    auto const one = TwoPairsOfSquareRoots::Point(1);
+    auto const minus_one = TwoPairsOfSquareRoots::Point(-1);
+
+    auto const with_one_key = solver->Solve(algorithm::StartSet<complex_mp>{ {one, minus_one}, {}, {}, roots.At(1), {5, 5} },
+                                            roots.At(4));
+    BOOST_CHECK(with_one_key.Paths()[0].EndedAtASolution());
+    BOOST_CHECK(with_one_key.Paths()[1].EndedAtASolution());
+    BOOST_CHECK_EQUAL(with_one_key.Paths()[1].RandomStreamKey(), 5u);
+
+    BOOST_CHECK_THROW(solver->Solve(algorithm::StartSet<complex_mp>{ {one, minus_one}, {}, {}, roots.At(1), {5} }, roots.At(4)),
+                      InvalidArgument);
+    BOOST_CHECK_THROW(solver->Solve(algorithm::StartSet<complex_mp>{ {one}, {}, {}, roots.At(1),
+                                                                     {std::numeric_limits<std::uint64_t>::max()} }, roots.At(4)),
+                      InvalidArgument);
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+} // namespace random_streams_tests

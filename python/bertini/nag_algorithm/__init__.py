@@ -602,8 +602,7 @@ _zero_dim_solve.__doc__ = """Solve the system: a path from each point of the sta
 
 def _homotopy_solve(self, start_points, *, start_parameters=None, target_parameters=None,
                     settings=None, settings_per_path=None, communicator=None, show_progress=True):
-    from bertini.random import set_random_seed as _set_seed, advance_solve_seed as _advance_seed
-    entries, indices, run_id, values_of_the_result = _the_start(start_points)
+    entries, indices, run_id, values_of_the_result, keys = _the_start(start_points)
     points = _coerce_start_points(entries)
     digits = getattr(self, '_digits_of_its_start_points', None)
     if digits is not None:
@@ -624,7 +623,7 @@ def _homotopy_solve(self, start_points, *, start_parameters=None, target_paramet
 
         def run_native(for_some_paths):
             return self._solve_parameter_homotopy_with_values_per_path(
-                points, indices, run_id, start_of_each_path, target_of_each_path, for_some_paths)
+                points, indices, run_id, keys, start_of_each_path, target_of_each_path, for_some_paths)
     elif self._is_for_a_parameter_homotopy():
         family = self._family
         start = _the_start_values(family, values_of_the_result, start_parameters)
@@ -636,23 +635,21 @@ def _homotopy_solve(self, start_points, *, start_parameters=None, target_paramet
         target_lists = _values_as_lists(family, target_parameters, "target")
 
         def run_native(for_some_paths):
-            return self._solve_parameter_homotopy(points, indices, run_id, *start_lists, *target_lists,
+            return self._solve_parameter_homotopy(points, indices, run_id, keys, *start_lists, *target_lists,
                                                   communicator, for_some_paths)
     else:
         if start_parameters is not None or target_parameters is not None:
             raise TypeError("this solver's homotopy has no parameters, so its solves take no values: solve(start)")
 
         def run_native(for_some_paths):
-            return self._solve_from(points, indices, run_id, communicator, for_some_paths)
+            return self._solve_from(points, indices, run_id, keys, communicator, for_some_paths)
 
-    # each solve takes the next seed of the session's chain, so that a random gamma is drawn anew
-    # for each, and a script that sets its seed repeats them all
-    _set_seed(_advance_seed())
+    # the solve derives its own seed from what it is asked (ADR-0130): nothing is advanced here
     if is_recorded:
         from bertini.records import _record_where_the_paths_start
         _record_where_the_paths_start(self, entries, points)
     else:
-        self.set_recorded_start_provenance('[]', '')    # what an earlier solve was told is forgotten
+        self.set_recorded_start_provenance('[]')    # what an earlier solve was told is forgotten
     return _solve_and_return_the_result(self, run_native, settings, show_progress, communicator,
                                         settings_per_path, len(points), is_recorded=is_recorded)
 
@@ -667,8 +664,13 @@ _homotopy_solve.__doc__ = """Track a path from each start point, and classify wh
         solver  = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='none'))
         here    = solver.solve(generic, target_parameters={s: 9})
 
-    Each solve takes the next seed of the session's chain (as :func:`bertini.solve` does), so a
-    random gamma is drawn anew for each, and a script that set its seed repeats every one.
+    Each solve derives its seed from the master seed, what it is asked (the homotopy, the values,
+    the settings) and how many times this process has asked it since :func:`bertini.random.set_random_seed`.
+    So each member of a sweep has its own random gamma, the same whatever order the sweep takes;
+    the same solve asked twice is two runs with two gammas; a solve from some of another's start
+    points has that solve's gamma, and each path the bits it had there; and a script that sets
+    its seed repeats every solve.  A sweep that wants one gamma for every member states it:
+    ``bertini.parameter_homotopy(family, gamma=g)``.
 
     **Each path with its own start and target.**  When ``start_parameters`` or
     ``target_parameters`` is a list, it has one entry for each start point, in order, and path
@@ -709,9 +711,9 @@ _homotopy_solve.__doc__ = """Track a path from each start point, and classify wh
 
 
 def _solve_as_recorded(self, show_progress=False, for_some_paths=()):
-    """A solve from the start system made from the records, under the seed as it is now, with the
-    settings some of its paths were recorded with: what :func:`bertini.records.retrack` runs.  Not
-    for other use."""
+    """A solve from the start system made from the records, with the settings some of its paths
+    were recorded with: what :func:`bertini.records.retrack` runs, inside the scope of the recorded
+    seed.  Not for other use."""
     return _solve_and_return_the_result(
         self, lambda entries: self._solve_from_start_system(self._start_system_of_the_record, None, entries),
         None, show_progress, None, list(for_some_paths))
@@ -719,7 +721,9 @@ def _solve_as_recorded(self, show_progress=False, for_some_paths=()):
 
 def _the_start(start_points):
     """Where the paths start: the points, each one's index in the set it came from, that set's run
-    id, and the values of the parameters the set was solved at (``None`` for points given bare)."""
+    id, the values of the parameters the set was solved at (``None`` for points given bare), and
+    the random stream key of each point's path, which for a solution is its representative path's
+    key in its result (an empty list for points given bare)."""
     from bertini.records import ZeroDimResult, Solutions, Solution
     # A frequent mix-up (issue #258): passing the solver whose solutions were wanted.  A solver is
     # not iterable, and listing it would raise a cryptic error naming an opaque class.
@@ -731,16 +735,20 @@ def _the_start(start_points):
             "    solver.solve(start_result, ...)".format(type(start_points).__name__))
     if isinstance(start_points, ZeroDimResult):
         start_points = start_points.solutions
+    def keys_of(bound, solutions):
+        if any(s._representative_path is None for s in solutions):
+            return []
+        return [bound._path_random_stream_key(s._representative_path) for s in solutions]
     if isinstance(start_points, Solutions):
         bound = start_points._result
         entries = list(start_points)
-        return (entries, [s.index for s in entries], bound.run_id(), bound._parameters())
+        return (entries, [s.index for s in entries], bound.run_id(), bound._parameters(), keys_of(bound, entries))
     entries = list(start_points)
     bounds = {id(getattr(p, '_result', None)) for p in entries}
     if entries and all(isinstance(p, Solution) and p._result is not None for p in entries) and len(bounds) == 1:
         bound = entries[0]._result      # solutions of one result, listed by hand
-        return (entries, [s.index for s in entries], bound.run_id(), bound._parameters())
-    return (entries, [], '', None)
+        return (entries, [s.index for s in entries], bound.run_id(), bound._parameters(), keys_of(bound, entries))
+    return (entries, [], '', None, [])
 
 
 def _the_start_values(family, values_of_the_result, start_parameters):

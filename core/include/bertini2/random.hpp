@@ -38,6 +38,8 @@
 #include <boost/serialization/string.hpp>
 #include <random>
 #include <cstdint>
+#include <map>
+#include <memory>
 #include <string>
 
 
@@ -113,36 +115,75 @@ namespace bertini
     unsigned long DerivedWorkerSeed(uint64_t worker_index);
 
     /**
-    Advance the solve-seed chain one step and return its new seed: the EFFECTIVE PER-SOLVE SEED
-    for the next seedless solve.  Each call takes the next solve ordinal, so the call after it
-    returns the next seed of the chain.
+    \brief The seed a solve runs under, from the master seed, what the solve is asked, and how many
+    times this process has asked for it since the master seed was set; and count this asking.
 
-    A seedless solve's setup draws (gamma, patch, start coefficients) come sequentially
-    off the session stream, so they depend on everything drawn before -- recording the
-    session master seed under-determines such a run.  Instead, the solve surface calls
-    this at solve start when no explicit seed was given, passes the result to
-    SetGlobalSeed, and records it as the run's ask seed: replaying that one number
-    standalone rebuilds the identical homotopy.
+    A random stream is named by what it is for (ADR-0130).  A solve's seed names the streams its
+    random gamma, its adaptive-precision bounds and its paths draw from, so it is computed from
+    what the caller stated and never from the solve's place in the session: a sweep of members
+    solved in any order gives each member the same seed, and a script that sets its master seed
+    repeats every solve.
 
-    The derivation is (master, solve ordinal) through pure integer mixing -- NOT a draw
-    from the thread-local streams, whose position after a multithreaded solve is
-    scheduling-dependent.  SetGlobalSeed resets the ordinal, and the solve surface
-    rekeys to each derived seed, so consecutive seedless solves form a deterministic
-    seed chain from the initial master: same master, same sequence of solves, same
-    seeds -- on every platform (the value is masked to 32 bits for LLP64 Windows).
-    Never returns 0, so a recorded seed replays through a classic input file, where
-    `randomseed: 0` means "draw from entropy".
+    The seed is computed from \p digest_of_what_is_asked and the count of \p digest_of_what_is_counted,
+    which is what is asked together with the start points and their keys.  So the same solve asked a
+    second time is another run with another seed, while a solve and a solve from some of its start
+    points, each asked once, share their seed, their gamma and, path by path, their bits.
 
-    \return A nonzero seed for this solve, ready for SetGlobalSeed and the ask record.
+    The arithmetic is pure integer mixing, the same on every platform, and never a draw from a
+    thread's stream, whose position after a threaded solve depends on the scheduling.  The value is
+    masked to 32 bits, so it is the same on LP64 and LLP64 platforms, and is never 0, so a recorded
+    seed replays through a classic input file, where `randomseed: 0` means "draw from entropy".
+    SetGlobalSeed resets every count.  Safe to call from several threads.
+
+    \param digest_of_what_is_asked The digest of what the solve is asked, with no start points,
+    keys or seed (`HomotopySolver::WhatIsAsked()`).
+    \param digest_of_what_is_counted The digest the asking is counted by: what is asked, with the
+    start points and their keys.  It is written in RandomState's text, so it has no white space.
+    \return A nonzero seed for the solve.
+    \throws InvalidArgument if \p digest_of_what_is_counted is empty or has white space in it.
     */
-    unsigned long AdvanceSolveSeed();
+    unsigned long SeedForASolve(std::string const& digest_of_what_is_asked,
+                                std::string const& digest_of_what_is_counted);
 
     /**
-    The former name of AdvanceSolveSeed, which read as a derivative; removed in 6.0.
-    \return What AdvanceSolveSeed returns.
+    \brief While one lives, solves run under exactly the seed it was given and derive none.
+
+    It sets the global seed to its seed, so the solver's worker threads, which reseed from
+    GetGlobalSeed(), run under it too: it holds for the whole process and not for one thread.  When
+    it ends, the calling thread's random state is as it was before it: the master seed, whether one
+    was chosen, the counts SeedForASolve keeps, and the thread's draw stream.
+
+    A solve derives its seed (SeedForASolve) unless one lives.  `retrack` runs a recorded solve
+    again under its recorded seed inside one, and Python's `bertini.solve` builds its solver and
+    solves inside one, since the solver draws its start system and gamma when it is made.
+
+    Scopes nest in the plain way: an inner scope wins until it ends, and then the outer one holds
+    again.  Make and end them on one thread, in the order of a stack.
     */
-    [[deprecated("DeriveSolveSeed is AdvanceSolveSeed; the old name is removed in 6.0")]]
-    inline unsigned long DeriveSolveSeed() { return AdvanceSolveSeed(); }
+    class ScopedSolveSeed
+    {
+    public:
+        /// \brief Run solves under \p seed until this ends.
+        /// \param seed The seed.
+        explicit ScopedSolveSeed(unsigned long seed);
+
+        /// \brief Put back the random state as it was before this was made.
+        ~ScopedSolveSeed();
+
+        ScopedSolveSeed(ScopedSolveSeed const&) = delete;             ///< One scope, one place.
+        ScopedSolveSeed& operator=(ScopedSolveSeed const&) = delete;  ///< One scope, one place.
+
+    private:
+        struct StateBefore;                      ///< What the scope puts back (defined in random.cpp).
+        std::unique_ptr<StateBefore> before_;    ///< What the scope puts back.
+    };
+
+    /**
+    \brief Whether a ScopedSolveSeed lives, so that a solve runs under the global seed as it is and
+    derives none.
+    \return Whether one lives.
+    */
+    bool IsAScopedSolveSeedAlive();
 
     /**
     \brief The random state of a thread: everything its next draws depend on.
@@ -150,7 +191,8 @@ namespace bertini
     GetRandomState returns the calling thread's, and SetRandomState returns the thread to one, so
     the draws after setting a state are the draws that followed getting it -- a computation
     written out between its stages continues with the numbers an uninterrupted run would have
-    drawn (bertiniteam/b2#518).
+    drawn (bertiniteam/b2#518).  It holds the counts SeedForASolve keeps, so a state saved
+    between solves and set again makes the solves after it repeat.
 
     Per-path and per-worker streams are not part of it: each is reseeded from the global seed
     and its key when it is used (ReseedThisThread, ReseedThisThreadForTheEndgame, DerivedWorkerSeed).
@@ -159,7 +201,7 @@ namespace bertini
     {
         unsigned long global_seed = 0;      ///< The global seed (GetGlobalSeed).
         bool seed_chosen = false;           ///< Whether a global seed has been chosen yet.
-        std::uint64_t solve_ordinal = 0;    ///< The ordinal the next AdvanceSolveSeed takes.
+        std::map<std::string, std::uint64_t> times_asked;  ///< How many times this process has asked for each solve since the master seed was set, by the digest SeedForASolve counts it by.
         records::DrawStream draw_stream;    ///< The thread's `b2rand/1` draw stream, the source of every draw.
 
         /**

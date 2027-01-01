@@ -213,9 +213,12 @@ def test_a_distributed_solve_with_settings_for_some_paths_is_bit_identical_to_se
     settings_per_path = [
         ({'zero_dim': {'endgame': 'cauchy'}}, lambda index: index % 3 == 0),
         ({'stepping': {'initial_step_size': '1/50', 'max_step_size': '1/50'}}, range(40, 50))]
-    plain = _cyclic5_path_by_path()
-    serial = _cyclic5_path_by_path(settings_per_path=settings_per_path)
-    distributed = _cyclic5_path_by_path(comm if comm.Get_size() > 1 else None, settings_per_path)
+    # the solve with settings for some paths and the one without are different asks, each with a
+    # seed of its own, so the paths are compared under one seed given to both
+    with pb.random._ScopedSolveSeed(20261005):
+        plain = _cyclic5_path_by_path()
+        serial = _cyclic5_path_by_path(settings_per_path=settings_per_path)
+        distributed = _cyclic5_path_by_path(comm if comm.Get_size() > 1 else None, settings_per_path)
     if pb.parallel.is_manager():
         assert len(serial) == len(distributed) == 120
         for index, (a, b) in enumerate(zip(serial, distributed)):

@@ -304,6 +304,7 @@ BOOST_AUTO_TEST_CASE(a_second_solve_stores_the_same_again)
         for (std::size_t i = 0; i < 24; ++i)
             first.push_back(first_result.Paths()[i].Get(steps).record);
 
+        SetGlobalSeed(7);   // the same solve asked again, under the same master seed (ADR-0130)
         auto const second_result = zd.Solve();
         for (std::size_t i = 0; i < 24; ++i)
             BOOST_TEST_CONTEXT(num_threads << " threads, path " << i)

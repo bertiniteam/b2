@@ -1,19 +1,13 @@
-import warnings as _warnings
-
 import numpy as _np
 
 from bertini._pybertini import random as _pybrand
 from bertini._pybertini.random import *
 
-
-def derive_solve_seed():
-    """The former name of :func:`advance_solve_seed`, which read as a derivative; removed in 6.0.
-
-    Returns what :func:`advance_solve_seed` returns, and warns with a ``DeprecationWarning``.
-    """
-    _warnings.warn("derive_solve_seed is advance_solve_seed; the old name is removed in 6.0",
-                   DeprecationWarning, stacklevel=2)
-    return _pybrand.advance_solve_seed()
+# A solve's seed comes from the master seed, what is asked, and how many times it was asked
+# (ADR-0130).  bertini.solve derives one before it builds its solver, and solves inside the scope;
+# retrack runs a recorded solve inside the scope of its recorded seed.  Neither is public.
+_seed_for_a_solve = _pybrand._seed_for_a_solve
+_ScopedSolveSeed = _pybrand._ScopedSolveSeed
 
 
 def random_real(symbolic=False):
@@ -202,4 +196,4 @@ def orthonormal(n, real=True, symbolic=False):
     return _np.asarray(Q).reshape(int(n), int(n))
 
 
-__all__ = dir(_pybrand) + ['random_matrix', 'derive_solve_seed', 'orthonormal']
+__all__ = [name for name in dir(_pybrand) if not name.startswith('_')] + ['random_matrix', 'orthonormal']

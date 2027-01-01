@@ -596,6 +596,10 @@ the parameters they solve.
 
 Point `k` starts path `k`.  A solve from a result's solutions fills it from the result; a solve
 from points given bare has only the points and, for a parameter homotopy, their values.
+
+A point may carry the key of the random streams its path draws from (`random_stream_keys`, ADR-0130).
+A point taken from a result carries the key its path had there, so a path started again from it
+draws what it drew before, whichever other points the solve has and wherever the point sits.
 */
 template<typename ComplexT>
 struct StartSet
@@ -604,6 +608,7 @@ struct StartSet
     std::vector<std::size_t> indices;  ///< Each point's index in the set it was taken from; empty for 0, 1, 2, and so on.
     std::string run_id;                ///< The id of the run the set came from: a result's RunId(); empty for points given bare.
     ParameterValues parameters;        ///< The values of the parameters the points solve; for a parameter homotopy, every parameter's.
+    std::vector<std::uint64_t> random_stream_keys;  ///< The key of the random streams of each point's path; empty for each path's index.  Two points may have the same key.
 };
 
 
@@ -1005,6 +1010,17 @@ public:
         {
             return StartReference{ result_->start_indices_.empty() ? index_ : result_->start_indices_[index_],
                                    result_->start_run_id_ };
+        }
+
+        /**
+        \brief The key of the random streams the path drew from: its index, unless the solve was given
+        keys with its start points (StartSet::random_stream_keys).  A solve from this path's endpoint
+        that gives it this key draws for it what it drew here (ADR-0130).
+        */
+        std::uint64_t RandomStreamKey() const
+        {
+            return result_->random_stream_keys_.empty() ? static_cast<std::uint64_t>(index_)
+                                                        : result_->random_stream_keys_[index_];
         }
 
         /// \brief The values of the parameters at the end of the path: the member of the family
@@ -1665,7 +1681,8 @@ private:
     std::string start_system_digest_;                                ///< The start system's content digest, as hex.
     std::string start_run_id_;                                       ///< The run the start points came from; empty for points given bare.
     std::vector<std::size_t> start_indices_;                         ///< Each path's start point's index in its set; empty when path k started at point k.
-    ParameterValuesPerPath start_parameters_per_path_;               ///< For each path, every parameter's value at its start; empty unless the solve gave each path its own values.
+    std::vector<std::uint64_t> random_stream_keys_;                  ///< Each path's random stream key; empty when each path's key is its index.
+    ParameterValuesPerPath start_parameters_per_path_;              ///< For each path, every parameter's value at its start; empty unless the solve gave each path its own values.
     ParameterValuesPerPath target_parameters_per_path_;              ///< For each path, every parameter's value at its target; empty unless the solve gave each path its own values.
     std::vector<std::size_t> target_of_path_;                        ///< For each path, the lowest index of a path with the same target values; empty unless the solve gave each path its own values.
     bool has_one_start_ = true;                                      ///< Whether every path had the same start values.
@@ -1861,7 +1878,8 @@ void PostProcessEndgame(ZeroDimResult<ComplexT>& result_zd, PostProcessingConfig
 
 /**
 \brief A result's distinct finite solutions as the start of another solve: their points in the user's
-coordinates, each solution's index, the result's run id, and the values of the parameters they go with.
+coordinates, each solution's index, the result's run id, the values of the parameters they go with,
+and the random stream key of each solution's representative path.
 \param result The result.
 \return The start set.
 */
@@ -1873,6 +1891,7 @@ StartSet<ComplexT> MakeStartSet(ZeroDimResult<ComplexT> const& result)
     {
         start.points.push_back(solution.Point());
         start.indices.push_back(solution.Index());
+        start.random_stream_keys.push_back(solution.RepresentativePath().RandomStreamKey());
     }
     start.run_id = result.RunId();
     start.parameters = result.Parameters();
@@ -2078,11 +2097,47 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 std::vector<std::size_t> homotopy_of_path;          ///< For each path, the lowest index of a path with the same start and the same target.
                 std::vector<std::size_t> target_of_path;            ///< For each path, the lowest index of a path with the same target.
                 bool has_one_start = true;                          ///< Whether every path has the same start values.
+                ParameterValuesPerPath const* start_values_as_given = nullptr;    ///< The start values of each path as the solve was given them.
+                ParameterValuesPerPath const* target_values_as_given = nullptr;   ///< The target values of each path as the solve was given them.
+                std::string digest_of_the_values_of_each_path;      ///< SHA-256, as hex, over the digests of each distinct start and target and each path's place among them: what is asked, with no gamma.
                 /// At adaptive precision, for the first path of each homotopy, the tracker's config with its auto bounds worked out from that homotopy: every path along it tracks with it.  Empty at the other indices, and at fixed precision.
                 std::vector<std::optional<tracking::AdaptiveMultiplePrecisionConfig>> adaptive_precision_of_homotopy;
-                std::string digest_of_the_homotopies;               ///< SHA-256, as hex, over the content digests of the paths' homotopies, in path order: it joins the ask.
+                std::string digest_of_the_homotopies;               ///< SHA-256, as hex, over the content digests of the paths' homotopies, gamma included, in path order: it joins the ask.
                 SystemType target_of_the_path;                      ///< The system the path a serial solve is tracking ends on.
             };
+
+            /**
+            \brief In a solve that gives each path its own start and target, once the solve's gamma is in
+            place on \p homotopy: work out the auto adaptive-precision bounds of each homotopy some path
+            has, from the stream a solve works its bounds out from, and the digest of the homotopies.
+            \param homotopy The solver's parameter homotopy, with the solve's gamma.
+            */
+            void WorkOutTheHomotopyOfEachPath(ParameterHomotopy const& homotopy)
+            {
+                auto& values = *values_per_path_;
+                auto const num_paths = values.homotopy_of_path.size();
+                ParameterHomotopy trial(homotopy);
+                std::string digests;
+                values.adaptive_precision_of_homotopy.assign(num_paths, std::nullopt);
+                for (std::size_t path = 0; path < num_paths; ++path)
+                {
+                    if (values.homotopy_of_path[path] == path)
+                    {
+                        trial.SetStartAndTarget((*values.start_values_as_given)[path], (*values.target_values_as_given)[path]);
+                        if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
+                        {
+                            KeepsTheThreadStream const keeps_the_stream;
+                            ReseedThisThread(stream_key_of_the_bounds_estimate_);
+                            values.adaptive_precision_of_homotopy[path] =
+                                tracker_.template Get<tracking::AdaptiveMultiplePrecisionConfig>()
+                                    .WithAutoBoundsWorkedOutFrom(trial.AsSystem());
+                        }
+                        digests += trial.AsSystem().ContentDigest().Hex();
+                    }
+                    digests += ' ' + std::to_string(values.homotopy_of_path[path]) + '\n';
+                }
+                values.digest_of_the_homotopies = detail::Sha256(digests).Hex();
+            }
 
             std::optional<ValuesPerPath> values_per_path_;   ///< Present during a solve that gives each path its own start and target.
 
@@ -2168,6 +2223,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 std::string system_digest;           ///< The start system's content digest, as hex.
                 std::string run_id;                  ///< The run the start points came from; empty for points given bare.
                 std::vector<std::size_t> indices;    ///< Each start point's index in its set; empty for 0, 1, 2, and so on.
+                std::vector<std::uint64_t> random_stream_keys;   ///< Each path's random stream key; empty for each path's index.
             };
 
             StartOfASolve start_told_;            ///< What the solver knows of its homotopy's start apart from any solve: ZeroDimSolver's own start system, or a straight-line homotopy's, told at construction.
@@ -2203,6 +2259,39 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     throw InvalidArgument("a start set gives each point an index in the set it came from, or none at all; "
                                           "this one has " + std::to_string(start.points.size()) + " points and "
                                           + std::to_string(start.indices.size()) + " indices");
+            }
+
+            /// \brief Refuse a start set whose random stream keys are not one for each point.
+            /// \param start The start set.
+            template<typename C>
+            static void RequireAKeyForEachPointOrNone(StartSet<C> const& start)
+            {
+                if (!start.random_stream_keys.empty() && start.random_stream_keys.size() != start.points.size())
+                    throw InvalidArgument("a start set gives each point the key of its path's random streams, or none at all, "
+                                          "when each path's key is its index; this one has "
+                                          + std::to_string(start.points.size()) + " points and "
+                                          + std::to_string(start.random_stream_keys.size()) + " keys");
+                for (auto const key : start.random_stream_keys)
+                    if (key >= stream_key_of_the_gamma_)
+                        throw InvalidArgument("the random stream key " + std::to_string(key) + " is one of the two largest, "
+                                              "whose streams a random gamma and the adaptive-precision bounds draw from; "
+                                              "a path's key is below " + std::to_string(stream_key_of_the_gamma_));
+            }
+
+            /**
+            \brief What the solve in progress is to say about its start, for a homotopy given as a system:
+            what the solver knows apart from any solve, and where \p start's points came from.
+            \param start The start set.
+            */
+            template<typename C>
+            void TakeWhereTheStartCameFrom(StartSet<C> const& start)
+            {
+                RequireAnIndexForEachPoint(start);
+                RequireAKeyForEachPointOrNone(start);
+                start_of_this_solve_ = start_told_;
+                start_of_this_solve_.run_id = start.run_id;
+                start_of_this_solve_.indices = start.indices;
+                start_of_this_solve_.random_stream_keys = start.random_stream_keys;
             }
 
             /**
@@ -2250,8 +2339,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \brief The gamma of this solve, put in place on the parameter homotopy: the one it was
             built with, or, for `Gamma::Random()`, a number of modulus one drawn now.
 
-            The draw is from a stream keyed by the seed alone, and the thread's stream is put back,
-            so a seeded solve repeats its gamma, on any number of threads and processes.
+            The draw is from a stream keyed by the solve's seed alone, and the thread's stream is put
+            back, so a solve repeats its gamma on any number of threads and processes.  It is made once
+            the solve runs under its seed (DrawWhatComesFromTheSeed), and never before.
 
             \param homotopy The parameter homotopy.
             \return The gamma, as a result reports it.
@@ -2271,8 +2361,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             }
 
             /**
-            \brief Put a parameter homotopy solve's start and target in place: the homotopy's values and
-            gamma, the system the paths end on, and what the result is to say about its start.
+            \brief Put a parameter homotopy solve's start and target in place: the homotopy's values,
+            the system the paths end on, and what the result is to say about its start.  A random
+            gamma is drawn later, once the solve runs under its seed (DrawWhatComesFromTheSeed).
 
             \param start Where the paths start, and the values there.
             \param target The values at the end of the paths.
@@ -2285,18 +2376,36 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             {
                 auto& homotopy = RequireAParameterHomotopy(what);
                 RequireAnIndexForEachPoint(start);
+                RequireAKeyForEachPointOrNone(start);
                 // the solver tracks its own copy of the homotopy (a worker of an earlier solve on a
                 // group may have been tracking the manager's)
                 homotopy_ = std::shared_ptr<const SystemType>(parameter_homotopy_, &homotopy.AsSystem());
                 tracker_.SetSystem(Homotopy());
 
                 homotopy.SetStartAndTarget(start.parameters, target);
-                gamma_of_the_homotopy_ = GammaForThisSolve(homotopy);
                 target_system_ = std::make_shared<const SystemType>(homotopy.TargetSystem());
                 start_of_this_solve_ = StartOfASolve{ true, homotopy.StartParameters(), homotopy.MovingParameters(),
                                                       homotopy.StartSystem().ContentDigest().Hex(),
-                                                      start.run_id, start.indices };
+                                                      start.run_id, start.indices, start.random_stream_keys };
                 return OnTheHomotopysPatch(start.points);
+            }
+
+            /**
+            \brief Draw what a solve draws from its seed before its paths: a random gamma for a solve of
+            a family's parameter homotopy, and, in a solve that gives each path its own start and target,
+            the auto adaptive-precision bounds of each of its homotopies.
+
+            Called once the solve runs under its seed (ADR-0130), and on a group of processes by the
+            manager alone, which then sends the homotopy to the other ranks.
+            */
+            void DrawWhatComesFromTheSeed()
+            {
+                if (!parameter_homotopy_)
+                    return;     // the homotopy, with its gamma, was made when the solver was
+                auto& homotopy = *parameter_homotopy_;
+                gamma_of_the_homotopy_ = GammaForThisSolve(homotopy);
+                if (values_per_path_)
+                    WorkOutTheHomotopyOfEachPath(homotopy);
             }
 
             /**
@@ -2312,9 +2421,22 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             // Hook: install rank 0's authoritative systems on every rank before a distributed solve.
             // A user-supplied homotopy (plain HomotopySolver) is the user's responsibility across
-            // ranks, so this is a no-op here; ZeroDimSolver, which builds its systems, overrides it.
-            /// \brief Before a distributed solve, make every rank's systems rank 0's (here, nothing).
-            virtual void DistributeSystems(parallel::ProcessGroup& /*group*/) {}
+            // ranks, so this sends nothing for one; a family's parameter homotopy is sent with its
+            // values and the gamma the manager drew; ZeroDimSolver, which builds its systems, overrides it.
+            /// \brief Before a distributed solve, make every rank's systems rank 0's: for a family's
+            /// parameter homotopy, the manager's homotopy with its values and its gamma, and nothing else.
+            /// \param group The processes that run the solve.
+            virtual void DistributeSystems(parallel::ProcessGroup& group)
+            {
+                if (!parameter_homotopy_)
+                    return;
+                System homotopy_with_its_values;
+                if (group.IsManager())
+                    homotopy_with_its_values = Homotopy();
+                group.Broadcast(homotopy_with_its_values);
+                if (!group.IsManager())
+                    homotopy_ = std::make_shared<const SystemType>(std::move(homotopy_with_its_values));
+            }
 
             /**
             \brief A solver that shares \p homotopy and \p target with whoever built them
@@ -2477,10 +2599,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                                                     SettingsPerPath const& settings_per_path = {})
             {
                 RequireAHomotopyGivenAsASystem("RunParallel(group, start)");
-                RequireAnIndexForEachPoint(start);
-                start_of_this_solve_ = start_told_;
-                start_of_this_solve_.run_id = start.run_id;
-                start_of_this_solve_.indices = start.indices;
+                TakeWhereTheStartCameFrom(start);
                 start_system::UserStartSystem const from_the_points(TargetSystem(), OnTheHomotopysPatch(start.points));
                 StartsFromForOneSolve const starting{*this, from_the_points};
                 return SolveOnGroupFromTheStartSystem(group, settings_per_path);
@@ -2563,18 +2682,25 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // its actual target system, start system, and homotopy to every rank.  These are all
                 // exact (rational coefficients + integer/rational patch), so serialization carries
                 // them bit-for-bit -- there is no per-rank re-derivation that could drift, and the
-                // distributed homotopy is identical to rank 0's serial one.  We also broadcast rank
-                // 0's RNG seed so any randomness drawn later (e.g. in the endgame) is consistent; the
-                // per-path tracking RNG is already deterministic in the path index (ReseedThisThread).
+                // distributed homotopy is identical to rank 0's serial one.  The manager derives the
+                // solve's seed (ADR-0130) and every rank runs under it, so a random gamma and every
+                // path's streams are the ones a serial solve draws; the ranks derive none.  Each path's
+                // random stream key goes to every rank too, as the start points do.
+                SettleTheFixedPrecision();
+                std::optional<ScopedSolveSeed> under_the_solves_seed;
                 {
-                    unsigned long seed = group.IsManager() ? GetGlobalSeed() : 0ul;
+                    unsigned long seed = group.IsManager() ? SeedOfThisSolve() : 0ul;
                     group.Broadcast(seed);
-                    SetGlobalSeed(seed);
+                    under_the_solves_seed.emplace(seed);
+                    group.Broadcast(start_of_this_solve_.random_stream_keys);
+                    if (group.IsManager())
+                        DrawWhatComesFromTheSeed();
 
                     // Install rank 0's authoritative systems on every rank.  The plain engine over a
                     // user-supplied homotopy does nothing here (the user owns cross-rank consistency);
-                    // ZeroDimSolver, which owns its systems, overrides DistributeSystems to broadcast
-                    // rank 0's target / start / homotopy and re-seat the engine's references.
+                    // a family's parameter homotopy is sent with its values and gamma; ZeroDimSolver,
+                    // which owns its systems, overrides DistributeSystems to broadcast rank 0's
+                    // target / start / homotopy and re-seat the engine's references.
                     DistributeSystems(group);
 
                     num_start_points_ = StartSystem().NumStartPoints();
@@ -3020,13 +3146,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             ZeroDimResult<BaseComplexT> Solve(StartSet<C> const& start, SettingsPerPath const& settings_per_path = {})
             {
                 RequireAHomotopyGivenAsASystem("Solve(start)");
-                RequireAnIndexForEachPoint(start);
                 if (start.parameters.NumValues() != 0)
                     throw InvalidArgument("Solve(start): this solver tracks a homotopy given as a system, which has no "
                                           "parameters; the start set gives values for some");
-                start_of_this_solve_ = start_told_;
-                start_of_this_solve_.run_id = start.run_id;
-                start_of_this_solve_.indices = start.indices;
+                TakeWhereTheStartCameFrom(start);
                 start_system::UserStartSystem const from_the_points(TargetSystem(), OnTheHomotopysPatch(start.points));
                 StartsFromForOneSolve const starting{*this, from_the_points};
                 return SolveFromTheStartSystem(settings_per_path);
@@ -3038,10 +3161,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             The start gives every parameter a value; the target names what moves, and what it does
             not name is held (ParameterHomotopy::SetStartAndTarget).  A random gamma is drawn for
-            the solve from the global seed as it is, so two solves under one seed draw the same
-            gamma: a loop that wants a new gamma for each solve, as monodromy does, calls
-            `SetGlobalSeed(AdvanceSolveSeed())` before each (Python's solve does).  The points are
-            in the family's own coordinates, and are brought onto the homotopy's patch.
+            the solve from the solve's seed, which is derived from the master seed and what is asked
+            (ADR-0130): every path of the solve has that one gamma, a solve of another member has
+            another, and a solve from some of these start points has this one.  A sweep that wants
+            one gamma for all its members states it (`Gamma::Value`).  The points are in the
+            family's own coordinates, and are brought onto the homotopy's patch.
 
             \param start The points, where each came from, and the values they solve.
             \param target The values at the end of the paths.
@@ -3105,6 +3229,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 std::string const what = "Solve(start, start values for each path, target values for each path)";
                 auto& homotopy = RequireAParameterHomotopy(what);
                 RequireAnIndexForEachPoint(start);
+                RequireAKeyForEachPointOrNone(start);
                 if (start.parameters.NumValues() != 0)
                     throw InvalidArgument(what + ": the start set gives values of the parameters, and so does the second "
                                           "argument.  The start values are given one way: leave the start set's "
@@ -3124,6 +3249,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 ValuesPerPathForOneSolve const with_values{*this};
                 NotRecordedForOneSolve const not_recorded{*this};
                 auto& values = *values_per_path_;
+                values.start_values_as_given = &start_values;
+                values.target_values_as_given = &target_values;
 
                 // Every path's values are tried, on a copy, before any path is tracked.  Path 0's go
                 // onto the solver's own homotopy, whose target gives the result its coordinates.
@@ -3137,14 +3264,17 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     }
                 };
                 try_values(homotopy, 0);
-                gamma_of_the_homotopy_ = GammaForThisSolve(homotopy);
                 target_system_ = std::make_shared<const SystemType>(homotopy.TargetSystem());
                 start_of_this_solve_ = StartOfASolve{ true, homotopy.StartParameters(), homotopy.MovingParameters(),
                                                       homotopy.StartSystem().ContentDigest().Hex(),
-                                                      start.run_id, start.indices };
+                                                      start.run_id, start.indices, start.random_stream_keys };
 
+                // The paths are grouped by their values here, with nothing drawn: a random gamma, and
+                // the bounds of each homotopy, which depend on it, come from the solve's seed
+                // (DrawWhatComesFromTheSeed), which is derived from what is asked, and so from these
+                // values by their digests and never from a homotopy's, which holds gamma.
                 ParameterHomotopy trial(homotopy);
-                std::string digests;
+                std::string digests_of_the_values;
                 for (std::size_t path = 0; path < num_paths; ++path)
                 {
                     try_values(trial, path);
@@ -3174,23 +3304,12 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     values.homotopy_of_path.push_back(same_homotopy);
                     if (!HaveTheSameValues(values.every_value_at_the_start[0], values.every_value_at_the_start[path]))
                         values.has_one_start = false;
-                    // the bounds left auto are worked out once for each homotopy, which a start and
-                    // a target make, from the stream a solve works its bounds out from
-                    values.adaptive_precision_of_homotopy.emplace_back();
-                    if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
-                        if (same_homotopy == path)
-                        {
-                            KeepsTheThreadStream const keeps_the_stream;
-                            ReseedThisThread(stream_key_of_the_bounds_estimate_);
-                            values.adaptive_precision_of_homotopy.back() =
-                                tracker_.template Get<tracking::AdaptiveMultiplePrecisionConfig>()
-                                    .WithAutoBoundsWorkedOutFrom(trial.AsSystem());
-                        }
                     if (same_homotopy == path)
-                        digests += trial.AsSystem().ContentDigest().Hex();
-                    digests += ' ' + std::to_string(same_homotopy) + '\n';
+                        digests_of_the_values += values.every_value_at_the_start[path].ContentDigest().Hex() + ' '
+                                                 + values.every_value_at_the_target[path].ContentDigest().Hex();
+                    digests_of_the_values += ' ' + std::to_string(same_homotopy) + '\n';
                 }
-                values.digest_of_the_homotopies = detail::Sha256(digests).Hex();
+                values.digest_of_the_values_of_each_path = detail::Sha256(digests_of_the_values).Hex();
                 // With more than one target the result has no one system the paths ended on: what it
                 // keeps for its coordinates is the family with no values, which can mislead nobody.
                 if (std::any_of(values.target_of_path.begin(), values.target_of_path.end(), [](std::size_t t){ return t != 0; }))
@@ -3369,6 +3488,15 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 KeepsPartialResultOnError const keep_on_error{*this, true};
 
                 PreSolveChecks();
+
+                // The solve runs under its own seed, derived from the master seed and what is asked
+                // (ADR-0130), unless a ScopedSolveSeed says which; then what comes from the seed is
+                // drawn, before the auto bounds, the ask and the run id (PreSolveSetup).
+                SettleTheFixedPrecision();
+                std::optional<ScopedSolveSeed> under_the_solves_seed;
+                if (!IsAScopedSolveSeedAlive())
+                    under_the_solves_seed.emplace(SeedOfThisSolve());
+                DrawWhatComesFromTheSeed();
 
                 PreSolveSetup();
 
@@ -3729,27 +3857,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 tracker_.RemoveAllObservers();
                 std::visit([](auto const& selected){ selected.RemoveAllObservers(); }, endgame_);
 
-                // Fixed-multiple precision: FixedPrecisionConfig.precision, the precision in effect,
-                // is the authoritative precision for the whole solve.  Lift the tracker, the
-                // ambient/thread precision, the start-point precision (via initial_precision), and
-                // the systems all to that one value -- TrackerLoopInitialization requires them to
-                // agree.  (Double is fixed at 16 and adaptive manages its own precision, so neither
-                // enters here.)
-                if constexpr (!tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
-                {
-                    auto const fp = this->template Get<PrecisionConfig>();
-                    // Double validates (its PrecisionSetup throws on any precision other than 16);
-                    // fixed-multiple adopts the value into precision_.
-                    tracker_.PrecisionSetup(fp);
-                    if constexpr (!std::is_same<BaseComplexT, complex_dbl>::value)
-                        if (fp.precision != 0)
-                        {
-                            ZeroDimConf zdc = this->template Get<ZeroDimConf>();
-                            zdc.initial_precision = fp.precision;  // -> thread + start-point precision
-                            this->template Set<ZeroDimConf>(zdc);
-                        }
-                }
-
                 // what the result needs to answer for itself once it is read without the solver
                 result_.target_system_ = TargetSystem();
                 result_.final_tolerance_ = DefaultPointMatchTolerance();
@@ -3772,6 +3879,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 result_.start_system_digest_ = start_of_this_solve_.system_digest;
                 result_.start_run_id_ = start_of_this_solve_.run_id;
                 result_.start_indices_ = start_of_this_solve_.indices;
+                result_.random_stream_keys_ = start_of_this_solve_.random_stream_keys;
                 if (values_per_path_)
                 {
                     result_.start_parameters_per_path_ = values_per_path_->every_value_at_the_start;
@@ -3791,6 +3899,34 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 // what the solve is asked, settled now: its id is the result's, recorded or not
                 result_.run_id_ = RunId(RecordsAsk());
+            }
+
+            /**
+            \brief Fixed-multiple precision: FixedPrecisionConfig.precision, the precision in effect, is
+            the authoritative precision for the whole solve.  Lift the tracker, the ambient/thread
+            precision, the start-point precision (via initial_precision), and the systems all to that one
+            value -- TrackerLoopInitialization requires them to agree.  (Double is fixed at 16 and
+            adaptive manages its own precision, so neither enters here.)
+
+            Done before the solve's seed is derived, since it changes a setting, and so what is asked: a
+            solve's seed must not depend on whether an earlier solve ran.
+            */
+            void SettleTheFixedPrecision()
+            {
+                if constexpr (!tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
+                {
+                    auto const fp = this->template Get<PrecisionConfig>();
+                    // Double validates (its PrecisionSetup throws on any precision other than 16);
+                    // fixed-multiple adopts the value into precision_.
+                    tracker_.PrecisionSetup(fp);
+                    if constexpr (!std::is_same<BaseComplexT, complex_dbl>::value)
+                        if (fp.precision != 0)
+                        {
+                            ZeroDimConf zdc = this->template Get<ZeroDimConf>();
+                            zdc.initial_precision = fp.precision;  // -> thread + start-point precision
+                            this->template Set<ZeroDimConf>(zdc);
+                        }
+                }
             }
 
             /// \brief The id of an ask: the first 16 hex digits of the SHA-256 of its JSON text.
@@ -3832,19 +3968,70 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             static constexpr uint64_t stream_key_of_the_bounds_estimate_ = std::numeric_limits<uint64_t>::max();
 
             /**
-            \brief The key of a path's random streams, which is its index.
+            \brief The key of a path's random streams: the key its start point was given
+            (StartSet::random_stream_keys), else its index.
 
-            This is the one place that says a path's key is its index; nothing else may compute a
-            key from an index.  A path's track draws from the stream ReseedThisThread gives for this
-            key, and its endgame from the one ReseedThisThreadForTheEndgame gives.  So a path's draws
-            depend on its key and the seed, and not on how many paths the solve has (ADR-0071).
+            This is the one place that says what a path's key is; nothing else may compute a key
+            from an index.  A path's track draws from the stream ReseedThisThread gives for this key,
+            and its endgame from the one ReseedThisThreadForTheEndgame gives.  So a path's draws
+            depend on its key and the solve's seed, and not on how many paths the solve has or where
+            the path sits among them (ADR-0071, ADR-0130).
 
             \param soln_ind The path's index.
             \return The key of the path's streams.
             */
-            static uint64_t PathRandomStreamKey(SolnIndT soln_ind)
+            uint64_t PathRandomStreamKey(SolnIndT soln_ind) const
             {
-                return static_cast<uint64_t>(soln_ind);
+                auto const& keys = start_of_this_solve_.random_stream_keys;
+                return keys.empty() ? static_cast<uint64_t>(soln_ind) : keys[static_cast<std::size_t>(soln_ind)];
+            }
+
+            /**
+            \brief The seed this solve runs under: on a first asking, the one SeedForASolve derives from the
+            master seed and what is asked (WhatIsAsked), counted with the start points and their keys;
+            while a ScopedSolveSeed lives, the global seed as it is, and nothing is counted.
+            \return The seed.
+            */
+            unsigned long SeedOfThisSolve() const
+            {
+                if (IsAScopedSolveSeedAlive())
+                    return GetGlobalSeed();
+                auto const what_is_asked = WhatIsAsked();
+                auto what_is_counted = what_is_asked;
+                what_is_counted["start"] = StartIdentityOfThisSolve();
+                if (!start_of_this_solve_.random_stream_keys.empty())
+                    what_is_counted["random_stream_keys"] = DigestOfTheRandomStreamKeys();
+                return SeedForASolve(detail::Sha256(boost::json::serialize(what_is_asked)).Hex(),
+                                     detail::Sha256(boost::json::serialize(what_is_counted)).Hex());
+            }
+
+            /// \brief The SHA-256, as hex, of the text of the paths' random stream keys, one to a line in path order.
+            /// \return The digest; meaningful only when the solve was given keys.
+            std::string DigestOfTheRandomStreamKeys() const
+            {
+                std::ostringstream text;
+                text << "b2keys/1 " << start_of_this_solve_.random_stream_keys.size() << '\n';
+                for (auto const key : start_of_this_solve_.random_stream_keys)
+                    text << key << '\n';
+                return detail::Sha256(text.str()).Hex();
+            }
+
+            /**
+            \brief What the start points of this solve are, the same whether the solve is recorded or not:
+            the run they were taken from and the index of each in it, when the start set says so, and
+            otherwise the digest of the points given (UserStartSystem::GivenStartIdentity).
+            \return The SHA-256, as hex; empty for a start system that is not points given from outside.
+            */
+            std::string StartIdentityOfThisSolve() const
+            {
+                if (start_of_this_solve_.run_id.empty())
+                    return StartSystem().GivenStartIdentity();
+                std::ostringstream text;
+                text << "b2start/1 run " << start_of_this_solve_.run_id << ' ' << num_start_points_ << '\n';
+                for (decltype(num_start_points_) ii{0}; ii < num_start_points_; ++ii)
+                    text << (start_of_this_solve_.indices.empty() ? static_cast<std::size_t>(ii)
+                                                                  : start_of_this_solve_.indices[ii]) << '\n';
+                return detail::Sha256(text.str()).Hex();
             }
 
             /**
@@ -5765,20 +5952,18 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             supplies start points -- a prior run's solutions (a CHAIN) or external data (a
             GIVEN) -- pass one reference object per path, e.g.
             `{"kind":"point_ref","run":<id>,"index":i}` or
-            `{"kind":"given_ref","given":<definition id>,"index":i}`, plus an identity
-            string for the start data as a whole, which JOINS THE ASK: the same homotopy
-            from different start data is a different computation.
+            `{"kind":"given_ref","given":<definition id>,"index":i}`.  They are written in
+            the paths' records and are not part of the ask: the ask names the start points
+            from the start set (the run and indices they came from, else the points), so it
+            is the same whether the solve is recorded or not.
 
             Call before Solve() (and before RecordsAsk()/EnsureRunRecorded()).
 
             \param refs One provenance object per start point, in path-index order.
-            \param start_identity Digest/id of the start data (joins the ask identity).
             */
-            void SetRecordedStartProvenance(std::vector<boost::json::object> refs,
-                                            std::string start_identity)
+            void SetRecordedStartProvenance(std::vector<boost::json::object> refs)
             {
                 records_start_refs_ = std::move(refs);
-                records_start_identity_ = std::move(start_identity);
             }
 
             /**
@@ -5860,14 +6045,16 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // redundant with (target, seed) but harmless; for USER homotopies (the
                 // engine driven directly) it is the only thing telling asks apart
                 ask["homotopy"] = Homotopy().ContentDigest().Hex();
-                // external start data is identity: the caller's (a chain or a given), else the
-                // start system's own when it holds given points.  Without the second, two solves
-                // of one homotopy from different given points were one ask, and the second was
-                // answered with the first's endpoints (bertiniteam/b2#498)
-                auto const start_identity = !records_start_identity_.empty()
-                    ? records_start_identity_ : StartSystem().GivenStartIdentity();
+                // start points from outside are identity: the run and the indices they were taken
+                // from, else the points themselves.  Without it, two solves of one homotopy from
+                // different given points were one ask, and the second was answered with the first's
+                // endpoints (bertiniteam/b2#498).  It is the same whether the solve is recorded or not.
+                auto const start_identity = StartIdentityOfThisSolve();
                 if (!start_identity.empty())
                     ask["start"] = start_identity;
+                // keys given with the start points name the paths' streams, so they are asked
+                if (!start_of_this_solve_.random_stream_keys.empty())
+                    ask["random_stream_keys"] = DigestOfTheRandomStreamKeys();
                 ask["config"] = SettingsDigestHex();
                 // settings some paths run with in place of the solver's are an argument of this
                 // solve, in a slot of their own; a solve given none has no such slot
@@ -5880,6 +6067,63 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     ask["homotopy_of_each_path"] = values_per_path_->digest_of_the_homotopies;
                 ask["seed"] = static_cast<std::int64_t>(GetGlobalSeed());
                 return ask;
+            }
+
+            /**
+            \brief What this solve is asked: the part of its ask that does not come from its seed, which
+            is what the caller stated.  Its digest and the master seed give the solve its seed
+            (SeedForASolve, ADR-0130).
+
+            It has the ask's slots, with no `seed`, no `start` and no `random_stream_keys`: a solve from
+            some of another's start points, asked once each, runs under the same seed, so every path to
+            a target is a path of one homotopy.  For a solve of a family's parameter homotopy,
+            `homotopy` is the homotopy's digest with no values (ParameterHomotopy::ParameterizedHomotopyDigest),
+            `gamma` is gamma as stated (`none`, `random`, or the stated number's canonical text), the
+            start and target values are the digests of their canonical texts, and a solve that gives
+            each path its own values has `values_of_each_path` in their place and in place of
+            `homotopy_of_each_path`; no slot holds a digest of a homotopy with its values, which holds
+            a random gamma drawn from the seed.  For a ZeroDimSolver and a homotopy given as a system,
+            whose homotopy and gamma were made with the solver, the slots are the ask's.
+
+            The text is the same whether the solve is recorded or not.
+
+            \return What is asked, as a json object.
+            */
+            boost::json::object WhatIsAsked() const
+            {
+                boost::json::object asked;
+                asked["op"] = "zerodim";
+                asked["computed_by"] = records::ComputedBy();
+                asked["tracker"] = tracking::TrackerTraits<TrackerType>::kRecordName;
+                asked["endgame"] = std::visit([](auto const& selected)
+                {
+                    return endgame::AlgoTraits<std::decay_t<decltype(selected)>>::kRecordName;
+                }, endgame_);
+                if (parameter_homotopy_)
+                {
+                    auto const& homotopy = *parameter_homotopy_;
+                    asked["homotopy"] = homotopy.ParameterizedHomotopyDigest().Hex();
+                    auto const& gamma = homotopy.ChosenGamma();
+                    asked["gamma"] = gamma.IsRandom() ? std::string("random")
+                                   : gamma.IsNone() ? std::string("none") : gamma.StatedValue().CanonicalText();
+                    if (values_per_path_)
+                        asked["values_of_each_path"] = values_per_path_->digest_of_the_values_of_each_path;
+                    else
+                    {
+                        asked["start_values"] = homotopy.StartParameters().ContentDigest().Hex();
+                        asked["target_values"] = homotopy.TargetParameters().ContentDigest().Hex();
+                    }
+                }
+                else
+                {
+                    asked["target"] = RecordsTargetSystem().ContentDigest().Hex();
+                    asked["homotopy"] = Homotopy().ContentDigest().Hex();
+                }
+                asked["config"] = SettingsDigestHex();
+                if (!settings_per_path_.empty())
+                    asked["settings_per_path"] =
+                        detail::Sha256(records::CanonicalSettingsPerPathText(settings_per_path_)).Hex();
+                return asked;
             }
 
             /**
@@ -6044,6 +6288,15 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // what it takes to track this run again, beside the ask's homotopy, config, seed
                 header["tracked_target"] = tracked_target_digest_hex;
                 header["start_points"] = start_points_id;
+                // the keys of the paths' random streams, when the start points were given keys: a
+                // path tracked again from these records needs its key, which is then not its index
+                if (!start_of_this_solve_.random_stream_keys.empty())
+                {
+                    boost::json::array keys;
+                    for (auto const key : start_of_this_solve_.random_stream_keys)
+                        keys.emplace_back(key);
+                    header["random_stream_keys"] = std::move(keys);
+                }
                 // where this run's computed paths live: history refers, results/ holds
                 header["results_file"] = "results/" + records_run_id_.substr(0, 2)
                                          + "/" + records_run_id_ + ".jsonl";
@@ -6297,7 +6550,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             bool is_solving_without_records_ = false;  ///< True during a solve that is not recorded, whatever was asked for (NotRecordedForOneSolve).
             std::string records_run_id_;      ///< This solve's run id in the records (ask hash prefix).
             std::vector<boost::json::object> records_start_refs_;  ///< Per-path start provenance (point_ref/given_ref); empty = canonical start labels.
-            std::string records_start_identity_;  ///< Identity of externally supplied start data (joins the ask); empty = starts derive from target+seed.
             std::string records_given_id_;    ///< The definition holding this run's given start points; empty when the start system made them or the caller declared refs.
             std::set<SolnIndT> paths_to_track_;  ///< The paths SetPathsToTrack asked for; empty = all.
             bool recalling_ = false;          ///< True while replaying recorded paths (suppresses re-emission).

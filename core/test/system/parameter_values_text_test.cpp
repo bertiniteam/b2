@@ -331,4 +331,72 @@ BOOST_AUTO_TEST_CASE(golden_text_and_digests_match_the_committed_fixture)
 
 BOOST_AUTO_TEST_SUITE_END()
 
+
+// What a value computes depends on its value alone, not on the form that holds it: the canonical
+// text writes a literal as its exact rational, and a value read back from that text must give the
+// doubles and the multiprecision numbers the value gave.
+BOOST_AUTO_TEST_SUITE(what_a_value_computes)
+
+/// Values of every kind, with rationals and integers a double does not hold and literals at forty digits.
+std::vector<ExactNumber> ValuesOfEveryKind()
+{
+    bertini::ScopedThreadPrecision const at_forty(40);
+    return {
+        ExactNumber(mpq_rational(1, 3), mpq_rational(-2, 7)),
+        ExactNumber(mpq_rational(mpz_int("9007199254740993"), mpz_int(5))),
+        ExactNumber(mpz_int("9007199254740993")),            // 2^53 + 1: no double holds it
+        ExactNumber(mpz_int("123456789012345678901234567")),
+        ExactNumber(7),
+        ExactNumber(complex_mp("0.1234567890123456789012345678901234567891", "-2.718281828459045235360287471352662497757")),
+        ExactNumber(complex_mp("1.0000000000000001110223024625156540423632", "0"))   // just above a tie in double
+    };
+}
+
+/// The value as the canonical text of parameter values reads it back.
+ExactNumber ReadBack(ExactNumber const& value)
+{
+    auto const a = Variable::Make("a");
+    System family;
+    family.AddVariableGroup(VariableGroup{Variable::Make("x")});
+    family.AddParameter(a);
+    family.AddFunction(a);
+    ParameterValues values;
+    values.Set(a, value);
+    return ParameterValues::FromCanonicalEncoding(values.CanonicalEncodingText(), family).Value(a);
+}
+
+BOOST_AUTO_TEST_CASE(a_value_and_the_one_its_canonical_text_reads_back_compute_the_same)
+{
+    for (auto const& value : ValuesOfEveryKind())
+    {
+        auto const read_back = ReadBack(value);
+        BOOST_TEST_CONTEXT(value.CanonicalText() << " read back as " << read_back.CanonicalText())
+        {
+            BOOST_CHECK(value.Produce<bertini::complex_dbl>() == read_back.Produce<bertini::complex_dbl>());
+            BOOST_CHECK(value.ProduceReal<double>() == read_back.ProduceReal<double>());
+            for (unsigned const digits : {16u, 30u, 50u, 100u})
+            {
+                bertini::ScopedThreadPrecision const at(digits);
+                BOOST_CHECK(value.Produce<complex_mp>() == read_back.Produce<complex_mp>());
+                BOOST_CHECK(value.ProduceReal<bertini::real_mp>() == read_back.ProduceReal<bertini::real_mp>());
+            }
+        }
+    }
+}
+
+// The double of an exact rational or integer is the one nearest it, as a literal's is: GMP's own
+// conversions truncate, and 2^53 + 1 and 1/3 are where truncating and rounding differ.
+BOOST_AUTO_TEST_CASE(a_rational_and_an_integer_give_the_double_nearest_them)
+{
+    BOOST_CHECK_EQUAL(ExactNumber(mpz_int("9007199254740993")).ProduceReal<double>(), 9007199254740992.0);
+    BOOST_CHECK_EQUAL(ExactNumber(mpz_int("9007199254740995")).ProduceReal<double>(), 9007199254740996.0);
+    BOOST_CHECK_EQUAL(ExactNumber(mpq_rational(1, 3)).ProduceReal<double>(), 1.0 / 3.0);
+    BOOST_CHECK_EQUAL(ExactNumber(mpq_rational(2, 3)).ProduceReal<double>(), 2.0 / 3.0);
+    BOOST_CHECK_EQUAL(ExactNumber(mpq_rational(-2, 3)).ProduceReal<double>(), -2.0 / 3.0);
+    BOOST_CHECK(ExactNumber(mpq_rational(1, 3), mpq_rational(-2, 3)).Produce<bertini::complex_dbl>()
+                == bertini::complex_dbl(1.0 / 3.0, -2.0 / 3.0));
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
 } // namespace parameter_values_text_test_tests

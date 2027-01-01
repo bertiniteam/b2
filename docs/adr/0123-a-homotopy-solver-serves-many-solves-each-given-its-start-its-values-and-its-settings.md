@@ -20,7 +20,7 @@ A family's parameter homotopy (ADR-0114) is built once and used for many members
 
 **The patch is drawn once, with the homotopy; a solve draws at most its gamma.**  This reverses the design's decision 13 ("one patch per solve").  Her words: "i am questioning patch being part of the solve call..." and, of the reversal, "yes.  this is what i was getting at."  `ZeroDimSolver` and `straight_line_homotopy` draw theirs when they are built; a loop's legs share one patch, so internal coordinates pass from leg to leg; a sweep with `gamma='none'` draws nothing per solve; the patch is stored once with the homotopy.  A random gamma is drawn for each solve, from a stream keyed by the global seed and a key no path uses, with the thread's stream put back, so a seeded solve repeats it on any number of threads and processes.
 
-**Each machine solve in Python takes the next seed of the session's chain**, as `bertini.solve` does, so a random gamma is new for each solve and a script that set its seed repeats every one.  `retrack` solves under the seed it recorded.  The C++ `Solve` uses the global seed as it finds it; a C++ loop that wants a new gamma for each solve calls `SetGlobalSeed(AdvanceSolveSeed())` itself.  Her words: "your recommendations on gamma drawing are reasonable.  we might well find that the choices are poor in the future, particularly when i get to refactoring b2-real to use this code".
+**Each machine solve in Python takes the next seed of the session's chain** (replaced by the amendment of 2027-01-01), as `bertini.solve` does, so a random gamma is new for each solve and a script that set its seed repeats every one.  `retrack` solves under the seed it recorded.  The C++ `Solve` uses the global seed as it finds it; a C++ loop that wants a new gamma for each solve calls `SetGlobalSeed(AdvanceSolveSeed())` itself.  Her words: "your recommendations on gamma drawing are reasonable.  we might well find that the choices are poor in the future, particularly when i get to refactoring b2-real to use this code".
 
 **Settings given to a solve are for that solve only.**  They are configs, in the form `get_settings` gives (`settings={'endgame': {'final_tolerance': '1e-13'}}`), and the solver's own are as they were afterwards; an unknown config name raises.  Bare keyword settings are removed from `solve`, on both solvers.  Settings meant to stay go to the solver's constructor or `set`.  Her words: "this solve only.  it's a per-solve override, and for perisstence you set_."
 
@@ -41,6 +41,12 @@ A family's parameter homotopy (ADR-0114) is built once and used for many members
 - Do not let settings given to a solve outlive it, and do not bring back bare keyword settings on `solve`.
 - Do not accept `start_parameters=` beside a result of a member, even when the values agree.
 - Do not return an empty value where a result cannot know its gamma or its start, beside a value that means "none".  Refuse, with a sentence.
-- Do not advance the seed chain inside the C++ `Solve`: `retrack` replays a run under its recorded seed.
+- The seed is derived inside the C++ solve, from what is asked, and `retrack` goes around the derivation with `ScopedSolveSeed` of the recorded seed (amendment below; this replaced "do not advance the seed chain inside the C++ `Solve`").
 - Do not compile a homotopy per member of a sweep.  One solver per family and gamma.
-- Revisit where the seed chain advances when b2-real moves to this code.
+- Revisit how a solve's gamma is chosen when b2-real moves to this code.
+
+## Amendment (2027-01-01)
+
+**A solve's seed comes from what it is asked, and the seed chain is gone (ADR-0130).**  Python no longer takes the next seed of a session chain before a solve, and C++ does not solve under the global seed as it finds it.  Every solve, C++ or Python, derives its seed inside the solve from the master seed, what is asked and how many times it was asked (`SeedForASolve`), and draws its random gamma from that seed afterwards.  So each member of a sweep has its own gamma, the same whatever the order; the same solve asked twice has two; a solve from some of another's start points has that solve's gamma; and a sweep that wants one gamma for all its members states it.  `retrack` runs inside `ScopedSolveSeed` of the recorded seed, in place of setting the seed and putting it back by hand.  `AdvanceSolveSeed` is removed.
+
+**The start's identity is the same whether the solve is recorded or not.**  The ask's `start` slot names the start points by the run and the indices they were taken from, else by the digest of the points; Python no longer passes an identity of its own with the references the records cite.

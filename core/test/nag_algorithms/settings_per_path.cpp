@@ -435,27 +435,34 @@ BOOST_AUTO_TEST_CASE(settings_per_path_are_part_of_what_a_solve_is_asked_and_a_w
 {
     auto const made = MakeSolver(1);
     auto& solver = *made;
-    auto const run_without = solver.Solve().RunId();
+    // each solve after the same master seed, so that two asks have one run id exactly when they are
+    // the same ask (a solve asked a second time in one session is another run, ADR-0130)
+    auto const run_id_of = [&solver](algorithm::SettingsPerPath const& settings_per_path)
+    {
+        SetGlobalSeed(11);
+        return solver.Solve(settings_per_path).RunId();
+    };
+    auto const run_without = run_id_of({});
 
     SettingsForSomePaths for_path_one;
     for_path_one.paths = {1};
     for_path_one.tolerances = solver.Get<algorithm::TolerancesConfig>();
     for_path_one.tolerances->newton_before_endgame = 1e-7;
-    auto const run_with = solver.Solve({for_path_one}).RunId();
+    auto const run_with = run_id_of({for_path_one});
     BOOST_CHECK(run_with != run_without);
-    BOOST_CHECK_EQUAL(solver.Solve({for_path_one}).RunId(), run_with);
+    BOOST_CHECK_EQUAL(run_id_of({for_path_one}), run_with);
 
     // settings that name no path are no settings
     SettingsForSomePaths for_no_path;
     for_no_path.newton = tracking::NewtonConfig{3, 1};
-    BOOST_CHECK_EQUAL(solver.Solve({for_no_path}).RunId(), run_without);
+    BOOST_CHECK_EQUAL(run_id_of({for_no_path}), run_without);
 
     // the same paths in another order are the same ask
     SettingsForSomePaths forwards, backwards;
     forwards.paths = {0, 2};
     backwards.paths = {2, 0};
     forwards.newton = backwards.newton = tracking::NewtonConfig{3, 1};
-    BOOST_CHECK_EQUAL(solver.Solve({forwards}).RunId(), solver.Solve({backwards}).RunId());
+    BOOST_CHECK_EQUAL(run_id_of({forwards}), run_id_of({backwards}));
 
     // a budget says how long to wait and not what the answer is
     SettingsForSomePaths an_hour, two_hours;
@@ -463,7 +470,7 @@ BOOST_AUTO_TEST_CASE(settings_per_path_are_part_of_what_a_solve_is_asked_and_a_w
     an_hour.tracker = two_hours.tracker = solver.Get<tracking::TrackerConfig>();
     an_hour.tracker->max_path_wall_clock_duration = 3600;
     two_hours.tracker->max_path_wall_clock_duration = 7200;
-    BOOST_CHECK_EQUAL(solver.Solve({an_hour}).RunId(), solver.Solve({two_hours}).RunId());
+    BOOST_CHECK_EQUAL(run_id_of({an_hour}), run_id_of({two_hours}));
 }
 
 BOOST_AUTO_TEST_CASE(the_text_of_settings_per_path_reads_as_json_with_the_paths_and_configs_of_each_entry)

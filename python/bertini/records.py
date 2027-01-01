@@ -1014,7 +1014,7 @@ def _exact_text(value):
 def _archive_given_points(pending, directory_writer):
     """Archive externally supplied start points as ONE given definition (exact coordinate
     text, readable without bertini) plus its given record; returns the definition id.  The
-    id is the points' identity in the ask, so the text must tell apart any two points that
+    paths' records cite the id, so the text must tell apart any two points that
     differ."""
     rows = [[_exact_text(v) for v in _np.atleast_1d(_np.asarray(point)).ravel()]
             for _, point in pending]
@@ -1029,9 +1029,9 @@ def _archive_given_points(pending, directory_writer):
 def _record_where_the_paths_start(solver, entries, points):
     """Tell a solver that records where its paths start, for the records: a solution of a recorded
     result is referred to by its run and path, and points given bare are filed as one given.  The
-    start's identity joins the solve's ask, since one homotopy from other start points is another
-    computation.  A solver that does not record is told nothing, and forgets what an earlier solve
-    was told.
+    references are written in the paths' records and are not part of the ask, which names the start
+    points from the start set, the same whether the solve is recorded or not.  A solver that does
+    not record is told nothing, and forgets what an earlier solve was told.
 
     Parameters
     ----------
@@ -1042,14 +1042,13 @@ def _record_where_the_paths_start(solver, entries, points):
     points : list
         The same points, as the solver is given them.
     """
-    import hashlib
     where = solver.records_path() or _where(None)
     pending_givens = []
     refs = [_point_reference(point, k, pending_givens) for k, point in enumerate(entries)]
     if where is None or len(pending_givens) == len(entries):
         # Nothing recorded, or nothing to chain to: points that are all given bare are filed by
         # the solver itself, as a given of its run, which the run's header cites.
-        solver.set_recorded_start_provenance('[]', '')
+        solver.set_recorded_start_provenance('[]')
         if where is not None and solver.records_path() is None:
             solver.record_to(where)
         return
@@ -1058,10 +1057,9 @@ def _record_where_the_paths_start(solver, entries, points):
         given_id = _archive_given_points(pending_givens, _directory(where))
         for slot, (position, _) in enumerate(pending_givens):
             refs[position] = {'kind': 'given_ref', 'given': given_id, 'index': slot}
-    identity = hashlib.sha256(_json.dumps(refs, sort_keys=True).encode()).hexdigest()
     if solver.records_path() is None:
         solver.record_to(where)
-    solver.set_recorded_start_provenance(_json.dumps(refs), identity)
+    solver.set_recorded_start_provenance(_json.dumps(refs))
 
 
 # --- the three verbs ------------------------------------------------------------------
@@ -1080,13 +1078,14 @@ def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, 
     system : System
         The target system (no path variable).
     seed : int, optional
-        The reproducibility seed.  ``solve(sys, seed=42)`` means the same homotopy --
-        the same gamma, start points, and patch -- forever, on every machine.  Omitted:
-        an EFFECTIVE seed is derived for this solve and the solve runs under it, so
-        the seed recorded in the run's ask reproduces that run standalone -- a
-        mid-session solve does not silently depend on the session's earlier draw
-        history.  (Consecutive seedless solves get distinct seeds, chained
-        deterministically from ``set_random_seed``'s master when one was set.)
+        The seed the solve runs under.  ``solve(sys, seed=42)`` means the same homotopy --
+        the same gamma, start points, and patch -- forever, on every machine, and the master
+        seed (:func:`bertini.random.set_random_seed`) is as it was afterwards.  Omitted: the
+        seed is derived from the master seed, what is asked (the system, the precision model,
+        the digits and the endgame), and how many times this process has asked it since the
+        master seed was set.  So the seed recorded in the run's ask reproduces the run alone,
+        two systems solved in either order each get the seed they would get in the other, and
+        the same system solved twice is two runs with two seeds.
     directory : str, optional
         Record this solve here, whether or not recording is on for the process
         (``recording(False)`` still wins).  Default: the ambient directory if recording is
@@ -1111,20 +1110,37 @@ def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, 
         the run id when recorded -- a claim ticket, safe to drop.
     """
     from bertini import nag_algorithm as _nag
-    from bertini.random import set_random_seed as _set_seed, advance_solve_seed as _advance_seed
-
-    if seed is None:
-        # derive this solve's own effective seed: the run's recorded seed must
-        # reproduce the run STANDALONE, never depend on the session's earlier draw
-        # history
-        seed = _advance_seed()
-    _set_seed(seed)
+    from bertini import random as _random
 
     # precision= is an integer number of digits, the solver's (the default precision is left as
     # it is); mptype= is the precision model.  A string precision is the deprecated old model
     # alias (warns).
     mptype, digits = _nag._precision_model(mptype, precision)
 
+    if seed is None:
+        seed = _seed_for_the_solve_of(system, mptype, digits, endgame)
+    # the solver draws its start system and gamma when it is made, so it is made and solved
+    # under the one seed, and the master seed is as it was afterwards
+    with _random._ScopedSolveSeed(int(seed)):
+        return _solve_under_the_seed(system, directory, mptype, digits, endgame, show_progress)
+
+
+def _seed_for_the_solve_of(system, mptype, digits, endgame):
+    """The seed of a ``bertini.solve`` given no seed: from the master seed, what is known before its
+    solver is made (the system's content digest, the precision model, the digits, the endgame), and
+    how many times this process has asked for that (ADR-0130)."""
+    import hashlib
+    from bertini import random as _random
+    what_is_asked = _json.dumps({'op': 'bertini.solve', 'system': system.content_digest(), 'mptype': str(mptype),
+                                 'digits': digits, 'endgame': str(endgame)}, sort_keys=True)
+    digest = hashlib.sha256(what_is_asked.encode()).hexdigest()
+    return _random._seed_for_a_solve(digest, digest)
+
+
+def _solve_under_the_seed(system, directory, mptype, digits, endgame, show_progress):
+    """What :func:`solve` does once it runs under its seed: build the solver, record when asked,
+    solve, and declare the solutions of a recorded solve."""
+    from bertini import nag_algorithm as _nag
     where = _where(directory)
     try:
         zd = _nag.ZeroDimSolver(system, mptype=mptype, endgame=endgame, precision=digits)
@@ -1835,9 +1851,10 @@ def retrack(run, paths=None, directory=None, observers=(), show_progress=False):
             solver.set_paths_to_track(paths)
         for observer in observers:
             solver.add_observer(observer)
-        _random.set_random_seed(seed)
-        # under the recorded seed, and with the settings some of its paths ran with
-        return solver._solve_as_recorded(show_progress=show_progress, for_some_paths=for_some_paths)
+        # under exactly the recorded seed, which the solve does not derive again, and with the
+        # settings some of its paths ran with
+        with _random._ScopedSolveSeed(seed):
+            return solver._solve_as_recorded(show_progress=show_progress, for_some_paths=for_some_paths)
     finally:
         _random.set_random_state(state)
         if ambient is None:

@@ -264,25 +264,24 @@ BOOST_AUTO_TEST_CASE(two_paths_that_end_at_one_point_on_different_targets_are_tw
 
 
 // A path of a solve that gives each path its own values is, to the last bit, the path with its
-// index in a solve of that start and that target alone.  A path's random streams are keyed by its
-// index, so the path compared keeps its index:
+// index in a solve of that start and that target alone, under the same seed.  The solves are
+// different asks, so each derives its own seed unless a ScopedSolveSeed gives them one.  A path's
+// random streams are keyed by its index, so the path compared keeps its index:
 //   path 0 from (2, 2) at s = 4, b = 0 to s = 9, whose own solve has (-2, -2) as path 1
 //   path 1 from (-3, -2) at s = 9, b = 1 to s = 16, whose own solve has (3, 4) as path 0
 template<typename TrackerType>
 void CheckEachPathIsThePathOfItsOwnSolve(Endgame endgame, unsigned num_threads)
 {
     ShiftedSquareRoots roots;
+    ScopedSolveSeed const under_one_seed(20270101);
     auto const solver = MakeSolver<TrackerType>(roots, endgame, Gamma::Random(), num_threads);
-    SetGlobalSeed(20270101);
     auto const together = solver->Solve(SampCont<complex_mp>{ ShiftedSquareRoots::Point(2, 0), ShiftedSquareRoots::Point(-3, 1) },
                                         ParameterValuesPerPath{ roots.At(4, 0), roots.At(9, 1) },
                                         ParameterValuesPerPath{ roots.ToS(9), roots.ToS(16) });
 
     auto const one_solver = MakeSolver<TrackerType>(roots, endgame, Gamma::Random(), 1);
-    SetGlobalSeed(20270101);
     auto const of_the_first = one_solver->Solve(SampCont<complex_mp>{ ShiftedSquareRoots::Point(2, 0), ShiftedSquareRoots::Point(-2, 0) },
                                                 roots.At(4, 0), roots.ToS(9));
-    SetGlobalSeed(20270101);
     auto const of_the_second = one_solver->Solve(SampCont<complex_mp>{ ShiftedSquareRoots::Point(3, 1), ShiftedSquareRoots::Point(-3, 1) },
                                                  roots.At(9, 1), roots.ToS(16));
 
@@ -313,9 +312,9 @@ BOOST_AUTO_TEST_CASE(the_same_values_for_every_path_give_the_solve_of_one_start_
     SampCont<complex_mp> const points{ ShiftedSquareRoots::Point(2, 0), ShiftedSquareRoots::Point(-2, 0) };
     auto const solver = MakeSolver<TrackerT>(roots, Endgame::Cauchy, Gamma::Random(), 1);
 
-    SetGlobalSeed(7);
+    // two asks, so two seeds unless one is given for both
+    ScopedSolveSeed const under_one_seed(7);
     auto const of_one = solver->Solve(points, roots.At(4, 0), roots.ToS(9));
-    SetGlobalSeed(7);
     auto const of_each = solver->Solve(points, ParameterValuesPerPath(2, roots.At(4, 0)), ParameterValuesPerPath(2, roots.ToS(9)));
 
     for (std::size_t path = 0; path < 2; ++path)

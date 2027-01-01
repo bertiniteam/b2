@@ -107,10 +107,12 @@ scoped by their run.
   actually tracked are archived in `definitions/systems/` under their digests -- the
   homotopy's exact coefficients (gamma, start-system constants, blend structure) are
   what the paths followed, and for user-built homotopies the archived encoding is the
-  only complete record of them.  The `seed` is the run's own EFFECTIVE seed: a solve
-  given no explicit seed derives one at solve start (deterministically chained from
-  the session master), so the recorded value reproduces the run standalone -- it is
-  never a session master that silently under-determines a mid-session run.  `start_points` is
+  only complete record of them.  The `seed` is the run's own seed: every solve derives
+  one from the master seed, what it is asked and how many times it was asked
+  (ADR-0130), so the recorded value reproduces the run standalone -- it is never a
+  session master that silently under-determines a mid-session run.  When the start
+  points carried random stream keys, the ask has a `random_stream_keys` slot (their
+  digest) and the run line lists the keys under the same name.  `start_points` is
   the id of the `start_points/` definition the paths start from, and `tracked_target` the
   digest of the target as the solver used it (squared, homogenized, patched), which judges the
   endpoints.  With the ask's `homotopy`, `config` and `seed` these are everything needed to
