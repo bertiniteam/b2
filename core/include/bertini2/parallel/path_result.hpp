@@ -139,8 +139,6 @@ struct FullPathResult
     // wall-clock time to execute the whole path (pre-endgame + endgame), in seconds
     double        path_time_seconds              = 0;  ///< Wall-clock seconds to execute the whole path.
 
-    SampCont<ComplexT> endgame_samples;       ///< The endgame's last samples of the approach, oldest first; empty when the path never reached the endgame.
-    TimeCont<ComplexT> endgame_sample_times;  ///< The time of each of endgame_samples.
     double        wall_clock_limit_seconds       = 0;  ///< The per-path wall-clock budget in force when the path ran, seconds; 0 = none.
 
     std::string   error_message;  ///< The message of the numerical error that ended this path; empty unless a success code is NumericalError.
@@ -209,8 +207,6 @@ struct FullPathResult
         ar & precision_digits;
         ar & accuracy_digits;
         ar & path_time_seconds;
-        ar & endgame_samples;
-        ar & endgame_sample_times;
         ar & wall_clock_limit_seconds;
         ar & error_message;
         ar & pre_endgame_num_successful_steps;

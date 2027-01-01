@@ -29,8 +29,9 @@ A header line, `{"kind":"answers",...}`, says the thresholds the verdicts used, 
 each way, how many solutions there are, whether the solve is complete, and how many target lines
 follow it.  Then one line for each target, `{"kind":"target",...}`, holds that target's solutions in
 the user's coordinates and its paths that gave no solution.  They are plain JSON, written so that a
-reader without bertini2 can use them, and the header of the run's file says what every kind of line
-and every field is (WhatEachLineOfARunsFileSays).  A run's file with no answers is a run that did not
+reader without bertini2 can use them, and a file at the top of the records directory, which the header
+of every run's file names, says what every kind of line and every field is (WhatEachLineOfARunsFileSays,
+LinesDescriptionFileName).  A run's file with no answers is a run that did not
 finish; when answers are appended again, the last ones count.
 
 What is cheap to work out from what the run's file and its paths file hold is not in the answers;
@@ -85,10 +86,12 @@ they were written), since answers older than the last were written for other row
 std::optional<RecordedAnswers> LastAnswers(std::vector<boost::json::object> const& run_file);
 
 /**
-\brief What every kind of line of a run's file, and every field of each, means, in words: what the
-header of a run's file holds under `lines`, so that a run's file explains itself to a reader without
-bertini2.  It also says what a row of the paths file holds.
-\return An object with one member for each kind of line, and one for the paths file's rows.
+\brief What every kind of line of a run's file, and every field of each, means, in words, so that a
+run's files explain themselves to a reader without bertini2.  It also says what the paths file's lines
+hold.  It is written once for a records directory, in the file LinesDescriptionFileName at its top,
+which the header of every run's file names in `lines_described_in`.
+\return An object with `numbers`, how numbers are written, one member for each kind of line, and one
+for the paths file's rows.
 */
 boost::json::object WhatEachLineOfARunsFileSays();
 

@@ -469,7 +469,9 @@ A name that both a tracker and an endgame have -- ``Initializing``, ``PrecisionC
 ``CustomObserver`` -- has to be reached through ``.tracker`` or ``.endgame``; the rest can be
 reached directly, as ``solver.event_types.Converged``.  The ready-made
 ``solver.observer_types.SampleSequenceCollector`` gathers an endgame's samples, approximations and
-cycle numbers for you, in C++.
+cycle numbers for you, in C++.  It is the way to have the samples: a path's metadata says what its
+endgame concluded, not what it passed through, as it says how many steps a track took and not the
+steps, and no record keeps them.
 
 Some paths, and observers you do not keep
 -----------------------------------------

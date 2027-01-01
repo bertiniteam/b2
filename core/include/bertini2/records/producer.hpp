@@ -42,8 +42,8 @@ namespace records {
 /// \brief This build's full version, one per commit (e.g. "5.0.0.dev13+geac889280"; tools/b2_version.py, #623).
 std::string ProducerVersion();
 
-/// \brief The release line this build belongs to: the VERSION file's content (e.g. "5.0.0.dev1").
-/// Moves once per cycle, not with every commit.
+/// \brief The release line this build belongs to, the release being worked toward: the X.Y.Z of
+/// the VERSION file, whatever follows it (e.g. "5.0.0").  Moves once per release, not with every commit.
 std::string ReleaseLine();
 
 /// \brief The git commit this build came from ("<sha>", "<sha>-dirty", or "unknown"
@@ -76,7 +76,7 @@ Recall promises what THIS build would have computed, so an answer from another r
 from before a change in behavior, is another ask's answer (#420).  The release line, not the
 per-commit version: commits that leave results alone share answers, and one that changes them
 raises BehaviorNumber (#623, ADR-0101).  The full version and the commit are in the producer.
-\return The text, e.g. "5.0.0.dev1/2".
+\return The text, e.g. "5.0.0/23".
 */
 std::string ComputedBy();
 

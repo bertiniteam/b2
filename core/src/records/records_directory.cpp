@@ -30,6 +30,7 @@ no new link component is required on any platform.
 #include <boost/json/src.hpp>   // header-only Boost.JSON: this TU provides the impl
 
 #include "bertini2/records/records_directory.hpp"
+#include "bertini2/records/answers.hpp"
 #include "bertini2/common/error.hpp"
 #include "stored_files.hpp"
 
@@ -80,9 +81,9 @@ LAYOUT -- three stores, separated by concern:
                     runs/<2 hex>/<run id>.paths.jsonl   the paths file
                 The run's file holds the ask and the answers.  It begins with a
                 header {"kind":"header", "run", "ask", "producer", "variables",
-                "variables_user", "lines", ...} -- a wandering file says what it is,
-                and its "lines" say in words what every kind of line and field in
-                it means -- then what each path runs with, then the outcome of the
+                "variables_user", "lines_described_in", ...} -- a wandering file
+                says what it is, and names LINES.json -- then what each path runs
+                with, then the outcome of the
                 crossing check at the endgame boundary ({"kind":"midpath"}), then
                 the answers: {"kind":"answers"} (thresholds, how many paths ended
                 each way, whether the solve is complete) and one {"kind":"target"}
@@ -118,9 +119,16 @@ LAYOUT -- three stores, separated by concern:
                   parameter_homotopies/  a family's parameter homotopy with no
                             values, filed once; each run's file holds its values.
                   configs/  the solver settings that ran, as JSON (digest embedded).
+                  start_points/  a run's distinct start points, each once, as JSON:
+                            one file holds the whole set, so its name keeps the
+                            plural (start_points-<digest>.json); every other
+                            kind's file holds one thing and is named in the singular.
                   givens/   externally supplied data: start points (JSON), CLI input
                             files (byte-exact copies of what you supplied --
                             `sha256sum` reproduces their id directly).
+  LINES.json    what every kind of line of a run's file and of its paths file holds, and
+                what every field of each means, in words: written once, when the
+                directory was made.
   INDEX.txt     derived, and written only when asked for (in Python,
                 bertini.records.refresh_index()): one line per run -- when, what was
                 solved, how many paths done, as of the time on its first line.
@@ -410,6 +418,18 @@ RecordsDirectory::RecordsDirectory(std::filesystem::path root)
         std::ofstream out(readme);
         out << kReadme;
     }
+    // what every line of a run's file says, once for the directory: every run's header names it
+    auto const lines_description = root_ / LinesDescriptionFileName;
+    if (!std::filesystem::exists(lines_description))
+    {
+        json::object document{{"schema", RecordSchemaVersion},
+                              {"describes", "what every kind of line of a run's file (runs/<2 hex>/<run id>.jsonl) "
+                                            "and of its paths file (<run id>.paths.jsonl) holds, and what every "
+                                            "field of each means, each kind of line under its name"}};
+        for (auto const& kind : WhatEachLineOfARunsFileSays())
+            document[kind.key()] = kind.value();
+        WriteViewAtomically(lines_description, PrettyPrintedJson(document));
+    }
 }
 
 
@@ -496,10 +516,15 @@ std::optional<std::string> AmbientRecordsPath()
 
 namespace {
 
-    // "systems" -> "system", "parameter_homotopies" -> "parameter_homotopy": the filename carries
-    // the kind in the singular
-    std::string KindSingular(std::string const& kind)
+    // A definition's filename says what the file holds.  A file of most kinds holds one of the
+    // kind, and its name carries the kind in the singular: "systems" -> "system",
+    // "parameter_homotopies" -> "parameter_homotopy", "configs" -> "config" (one solve's settings),
+    // "givens" -> "given" (one thing given).  A file of start points holds a run's whole set of
+    // distinct start points, so its name keeps the plural: this is the one exception.
+    std::string KindInAFileName(std::string const& kind)
     {
+        if (kind == "start_points")
+            return kind;
         if (kind.size() > 3 && kind.compare(kind.size() - 3, 3, "ies") == 0)
             return kind.substr(0, kind.size() - 3) + "y";
         return (!kind.empty() && kind.back() == 's') ? kind.substr(0, kind.size() - 1) : kind;
@@ -571,7 +596,7 @@ std::filesystem::path RecordsDirectory::DefinitionPath(std::string const& kind,
     // what each file is even after it wanders away from its folder.  The id always
     // sits between the LAST '-' and the extension.
     return root_ / "definitions" / kind / id.substr(0, 2)
-           / (KindSingular(kind) + (label.empty() ? "" : "-" + label) + "-" + id);
+           / (KindInAFileName(kind) + (label.empty() ? "" : "-" + label) + "-" + id);
            // extension appended at write time
 }
 

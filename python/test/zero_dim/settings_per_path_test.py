@@ -189,12 +189,20 @@ def test_which_paths_may_be_a_function_of_the_index(solver):
 
 
 def test_a_path_may_be_given_the_endgame_off_and_settings_for_its_endgame(solver):
+    # what a power-series endgame passed through is heard by an observer
+    solver.observe_paths(solver.observer_types.SampleSequenceCollector, name='samples', paths=[0, 2])
     result = solver.solve(show_progress=False, settings_per_path=[
         ({'zero_dim': {'endgame': 'none'}}, [1]),
         ({'endgame': {'num_sample_points': 5}, 'during_endgame': {'predictor': Predictor.Euler}}, [2])])
     assert result.paths[1].metadata.endgame.cycle_number is None
     assert result.paths[0].metadata.endgame.cycle_number is not None
-    assert len(result.paths[2].metadata.endgame.samples) == len(result.paths[0].metadata.endgame.samples) + 2
+
+    def samples_beyond_approximations(path):
+        """The endgame approximates from a window of samples: it computes window - 1 more samples
+        than it makes approximations."""
+        return path.observers.samples.num_samples() - len(path.observers.samples.approximations())
+
+    assert samples_beyond_approximations(result.paths[2]) == samples_beyond_approximations(result.paths[0]) + 2
     assert len(result.solutions) == 4
 
 

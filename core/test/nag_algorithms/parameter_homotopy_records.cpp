@@ -723,7 +723,10 @@ BOOST_AUTO_TEST_CASE(a_solve_from_a_recorded_runs_solutions_names_them_in_its_an
     CheckTheSameBits(second, again);
     BOOST_CHECK_EQUAL(again.RunId(), second.RunId());
 
-    // without the first run's file, it cannot be, and says which run is missing
+    // without the first run's file, it cannot be, and says which run is missing.  The recording
+    // solver holds the directory, which keeps the run files it wrote open while it is attached, and
+    // Windows removes no open file: the solver ends first.
+    solver.reset();
     fs::remove(dir / records::RecordsDirectory::RunFileName(first.RunId()));
     try
     {

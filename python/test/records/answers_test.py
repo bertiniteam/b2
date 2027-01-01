@@ -12,7 +12,8 @@
 #
 #  See <http://www.gnu.org/licenses/> for a copy of the license, as well as COPYING.
 
-"""The answers of a recorded solve, the third part of its record: read with Python's json alone; a
+"""The answers of a recorded solve, the third part of its record: read with Python's json alone, and
+every kind of line and field the run's two files have described in the directory's LINES.json; a
 run's start points named in an earlier run's answers; recorded_solves; a chain recalled in another
 order.  That a recall reads the answers, and that a recalled result equals the computed one in every
 field, is pinned in C++ (parameter_homotopy_records.cpp, zero_dim_records.cpp)."""
@@ -72,7 +73,7 @@ def test_a_runs_file_is_read_with_json_alone(recorded_sweep):
     # nothing of bertini from here on: the file and the standard library
     lines = [json.loads(line) for line in Path(run_file).read_text().splitlines()]
     header = lines[0]
-    assert 'answers' in header['lines'] and 'target' in header['lines']
+    assert 'lines' not in header and header['lines_described_in'] == 'LINES.json'
     values = {line['place']: line['values'] for line in lines if line['kind'] == 'parameter_values'}
     last = max(k for k, line in enumerate(lines) if line['kind'] == 'answers')
     answers = lines[last]
@@ -86,6 +87,32 @@ def test_a_runs_file_is_read_with_json_alone(recorded_sweep):
         found[s_real] = [[complex(float(c[0]), float(c[1])) for c in solution['point']]
                          for solution in target['solutions']]
     assert found == expected                # to the last digit
+
+
+def test_the_description_of_the_lines_says_every_kind_and_field_a_runs_files_have(recorded_sweep, tmp_path):
+    run_file, _ = recorded_sweep
+    # a solve of a system with no parameters, into the same directory, for the fields only it has
+    x, y = bertini.variables(['x', 'y'])
+    plain = bertini.System().add_variable_group([x, y]).add_function(x**2 + y**2 - 1).add_function(x - y)
+    plain_result = bertini.solve(plain, directory=str(tmp_path), mptype='double', show_progress=False)
+    plain_run_file = tmp_path / 'runs' / plain_result.run_id[:2] / (plain_result.run_id + '.jsonl')
+
+    # nothing of bertini from here on: the files and the standard library
+    description = json.loads((tmp_path / 'LINES.json').read_text())
+    assert description['schema'] == 'b2rec/2'
+    for one_run_file in (Path(run_file), plain_run_file):
+        lines = [json.loads(line) for line in one_run_file.read_text().splitlines()]
+        assert lines[0]['lines_described_in'] == 'LINES.json'
+        paths_file = one_run_file.with_name(one_run_file.name.replace('.jsonl', '.paths.jsonl'))
+        paths_lines = [json.loads(line) for line in paths_file.read_text().splitlines()]
+        for line in lines + paths_lines[:1]:
+            described = description[line['kind']]['fields']
+            for field in line:
+                assert field == 'kind' or field in described, (line['kind'], field)
+        described = description['paths_file_row']['fields']
+        for field in paths_lines[0]['fields']:
+            stage = field.split('.')[0]
+            assert field in described or stage + '.*' in described, field
 
 
 def test_a_solve_from_a_recorded_runs_solutions_files_no_start_points(tmp_path):

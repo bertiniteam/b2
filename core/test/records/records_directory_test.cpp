@@ -87,6 +87,16 @@ BOOST_AUTO_TEST_CASE(construction_writes_the_self_documenting_readme)
     BOOST_CHECK(text.find("free to delete") != std::string::npos);
     BOOST_CHECK(fs::is_directory(dir / "runs"));
     BOOST_CHECK(!fs::exists(dir / "results"));
+    BOOST_CHECK(text.find(bertini::records::LinesDescriptionFileName) != std::string::npos);
+
+    // what every line of a run's file says, once for the directory, in plain JSON
+    std::ifstream lines_file(dir / bertini::records::LinesDescriptionFileName);
+    std::string const lines_text((std::istreambuf_iterator<char>(lines_file)), std::istreambuf_iterator<char>());
+    auto const lines = json::parse(lines_text).as_object();
+    BOOST_CHECK_EQUAL(std::string(lines.at("schema").as_string()), "b2rec/2");
+    for (char const* kind : {"header", "path_table", "midpath", "answers", "target", "fields", "paths_file_row"})
+        BOOST_CHECK_MESSAGE(lines.contains(kind), "the description has no " << kind);
+    BOOST_CHECK(lines.at("header").as_object().at("fields").as_object().contains("lines_described_in"));
 }
 
 BOOST_AUTO_TEST_CASE(definitions_are_idempotent_and_self_verifying)
@@ -118,6 +128,13 @@ BOOST_AUTO_TEST_CASE(definitions_are_idempotent_and_self_verifying)
     BOOST_CHECK(fs::exists(dir / "definitions" / "givens" / lid.substr(0, 2)
                            / ("given-cli_input-" + lid + ".txt")));
     BOOST_CHECK_EQUAL(out.GetDefinition(lid), "my input file");
+    // a file of start points holds a run's whole set of them, and its name says so
+    auto const sid = out.PutDefinition("{\"points\":[]}", "start_points");
+    BOOST_CHECK(fs::exists(dir / "definitions" / "start_points" / sid.substr(0, 2)
+                           / ("start_points-" + sid + ".json")));
+    auto const hid = out.PutDefinition("{\"family\":{}}", "parameter_homotopies");
+    BOOST_CHECK(fs::exists(dir / "definitions" / "parameter_homotopies" / hid.substr(0, 2)
+                           / ("parameter_homotopy-" + hid + ".json")));
     // ids resolve without the kind: readers follow bare ids from the records
     BOOST_CHECK_EQUAL(out.GetDefinition(ext), "a rendering");
 }

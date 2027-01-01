@@ -947,17 +947,6 @@ def test_retrack_leaves_the_session_and_the_directory_alone(ambient_records):
     assert sorted((p, p.stat().st_size) for p in ambient_records.rglob('*') if p.is_file()) == before
 
 
-def test_the_endgames_samples_are_recorded_and_recalled(ambient_records):
-    first = pb.solve(circle_line(), seed=42).paths.metadata
-    again = pb.solve(circle_line(), seed=42)
-    assert again.num_paths_recalled == 2
-    for a, b in zip(first, again.paths.metadata):
-        assert len(a.endgame.samples) >= 2
-        assert a.endgame.sample_times == b.endgame.sample_times
-        assert all((np.asarray(p) == np.asarray(q)).all()
-                   for p, q in zip(a.endgame.samples, b.endgame.samples))
-
-
 def test_retrack_says_what_is_missing(tmp_path):
     d = tmp_path / 'records'
     r = pb.solve(circle_line(), seed=42, directory=str(d))

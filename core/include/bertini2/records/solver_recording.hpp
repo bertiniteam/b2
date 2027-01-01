@@ -155,46 +155,6 @@ Vec<ComplexT> DecodePoint(boost::json::array const& coords)
     return out;
 }
 
-/// \brief Encode a list of points, each as EncodePoint does.
-template <typename ComplexT>
-boost::json::array EncodePoints(SampCont<ComplexT> const& points)
-{
-    boost::json::array out;
-    for (auto const& p : points)
-        out.push_back(EncodePoint(p));
-    return out;
-}
-
-/// \brief Decode a list of points written by EncodePoints.
-template <typename ComplexT>
-SampCont<ComplexT> DecodePoints(boost::json::array const& points)
-{
-    SampCont<ComplexT> out;
-    for (auto const& p : points)
-        out.push_back(DecodePoint<ComplexT>(p.as_array()));
-    return out;
-}
-
-/// \brief Encode a list of times, each as EncodeComplexScalar does.
-template <typename ComplexT>
-boost::json::array EncodeTimes(TimeCont<ComplexT> const& times)
-{
-    boost::json::array out;
-    for (auto const& t : times)
-        out.push_back(EncodeComplexScalar(t));
-    return out;
-}
-
-/// \brief Decode a list of times written by EncodeTimes.
-template <typename ComplexT>
-TimeCont<ComplexT> DecodeTimes(boost::json::array const& times)
-{
-    TimeCont<ComplexT> out;
-    for (auto const& t : times)
-        out.push_back(DecodeComplexScalar<ComplexT>(t.as_array()));
-    return out;
-}
-
 /**
 \brief A run's start points as the text of a `start_points` definition.
 

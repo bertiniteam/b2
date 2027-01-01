@@ -184,6 +184,9 @@ was measured at its endpoint.
 One of these for a path, whatever the endgame did inside: a Cauchy endgame's every circle and its
 whole descent in time are this one run, and the step counts here are totals over every call it made
 of the tracker.
+
+It holds what the endgame concluded, not what it passed through: its samples of the approach are
+heard by an observer (`SampleSequenceCollector`), as a track's steps are (ADR-0126's amendment).
 */
 template<typename ComplexT>
 struct EndgameMetaData
@@ -244,13 +247,6 @@ struct EndgameMetaData
     unsigned precision_digits = 0;  ///< Working precision (digits) the endgame finished this endpoint in; 0, which no precision is, when the endgame did not succeed.
     unsigned accuracy_digits = 0;   ///< Trustworthy digit count, from the convergence agreement.  Also 0 when the endgame did not succeed: precision_digits tells the two apart.
 
-    /// The endgame's last samples of the path on its way to the target, oldest first, for every path
-    /// that reached the endgame, converged or not.  Each is at the precision it was computed in, in
-    /// the solver's internal coordinates.  They are the approach itself -- the Cauchy endgame's are
-    /// the points where its circles start, not the circles -- and cannot be recomputed from the endpoint.
-    SampCont<ComplexT> samples;
-    TimeCont<ComplexT> sample_times;  ///< The time of each of samples.
-
     ComplexT latest_time_used;  ///< The latest time the endgame reached: its end time when it succeeded, the tracker's time when it stopped otherwise.
     /// Where the tracker was when the endgame gave up, in the tracker's internal coordinates; empty
     /// for an endgame that succeeded and for one never begun.  On a Cauchy endgame the point may lie
@@ -291,8 +287,6 @@ struct EndgameMetaData
             && singular_values_user_coords.size() == other.singular_values_user_coords.size()
             && (singular_values_user_coords.size() == 0
                 || (singular_values_user_coords.array() == other.singular_values_user_coords.array()).all())
-            && samples == other.samples
-            && sample_times == other.sample_times
             && latest_path_point.size() == other.latest_path_point.size()
             && (latest_path_point.size() == 0
                 || (latest_path_point.array() == other.latest_path_point.array()).all());
@@ -320,8 +314,6 @@ std::ostream& operator<<(std::ostream& out, EndgameMetaData<NumT> const& meta)
     out << std::endl;
     out << "precision_digits = " << meta.precision_digits << std::endl;
     out << "accuracy_digits = " << meta.accuracy_digits << std::endl;
-    for (std::size_t ii = 0; ii < meta.samples.size(); ++ii)
-        out << "sample at " << meta.sample_times[ii] << " = " << meta.samples[ii].transpose() << std::endl;
     out << "latest_time_used = " << meta.latest_time_used << std::endl;
     out << "latest_path_point = " << meta.latest_path_point.transpose() << std::endl;
     out << "num_successful_steps = " << meta.num_successful_steps << std::endl;

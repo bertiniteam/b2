@@ -304,8 +304,6 @@ _DATAFRAME_COLUMNS_FROM_METADATA = (
     ('num_failed_steps', 'num_failed_steps'),
     ('latest_path_point', 'latest_path_point'),
     ('wall_clock_limit_seconds', 'pre_endgame.wall_clock_limit_seconds'),
-    ('endgame_samples', 'endgame.samples'),
-    ('endgame_sample_times', 'endgame.sample_times'),
     ('error_message', 'error_message'),
 )
 

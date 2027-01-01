@@ -98,18 +98,6 @@ bool IsSameBitForBit(Vec<T> const& a, Vec<T> const& b)
     return true;
 }
 
-/// \brief Whether two sequences (of points or of times) have the same length and the same entries bit for bit.
-template <typename T>
-bool IsSameBitForBit(std::deque<T> const& a, std::deque<T> const& b)
-{
-    if (a.size() != b.size())
-        return false;
-    for (std::size_t ii = 0; ii < a.size(); ++ii)
-        if (!IsSameBitForBit(a[ii], b[ii]))
-            return false;
-    return true;
-}
-
 /// \brief Whether two optional cycle numbers are the same.
 inline bool IsSameBitForBit(std::optional<unsigned> const& a, std::optional<unsigned> const& b) { return a == b; }
 
@@ -168,8 +156,6 @@ void CheckSameInEveryField(std::string const& where, algorithm::EndgameMetaData<
     CheckFieldIsSame(where, "endgame.cycle_number", a.cycle_number, b.cycle_number);
     CheckFieldIsSame(where, "endgame.precision_digits", a.precision_digits, b.precision_digits);
     CheckFieldIsSame(where, "endgame.accuracy_digits", a.accuracy_digits, b.accuracy_digits);
-    CheckFieldIsSame(where, "endgame.samples", a.samples, b.samples);
-    CheckFieldIsSame(where, "endgame.sample_times", a.sample_times, b.sample_times);
     CheckFieldIsSame(where, "endgame.latest_time_used", a.latest_time_used, b.latest_time_used);
     CheckFieldIsSame(where, "endgame.latest_path_point", a.latest_path_point, b.latest_path_point);
     CheckFieldIsSame(where, "endgame.num_successful_steps", a.num_successful_steps, b.num_successful_steps);

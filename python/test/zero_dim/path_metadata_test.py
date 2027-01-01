@@ -227,8 +227,6 @@ def test_each_column_holds_what_its_name_says():
             'num_failed_steps': m.pre_endgame.num_failed_steps + m.endgame.num_failed_steps,
             'latest_path_point': ended_it.latest_path_point,
             'wall_clock_limit_seconds': m.pre_endgame.wall_clock_limit_seconds,
-            'endgame_samples': m.endgame.samples,
-            'endgame_sample_times': m.endgame.sample_times,
             'error_message': m.error_message,
         }
         for column, value in expected.items():

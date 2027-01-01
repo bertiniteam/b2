@@ -78,8 +78,8 @@ void ExportZDAMP();
 
 // A stage of a path's metadata has the exact text form the whole path's metadata has, to_json and
 // from_json, so that a stage held alone pickles and copies through it as the whole does: its
-// writable fields leave out the read-only ones (the samples, the singular values, the point a
-// failed run stopped at), and a pickle through them would silently drop those.
+// writable fields leave out the read-only ones (the singular values, the point a failed run
+// stopped at), and a pickle through them would silently drop those.
 constexpr char const* kStageToJsonDoc =
     "The stage as exact JSON text: the object it has in the to_json text of the whole path's "
     "metadata, every field, doubles as exact decimals, multiprecision values at their own precision.  "
@@ -260,25 +260,6 @@ void ExposeEndgameMetaData(std::string const& class_name){
         "How many digits of this endpoint are trustworthy (a digit count), from the convergence "
         "agreement: floor(-log10(accuracy_estimate_internal_coords)), clamped to [0, precision_digits].  Read with "
         "precision_digits as 'computed in N digits, good to M of them'.")
-    .add_property("samples",
-        +[](MDT const& m){
-            boost::python::list out;
-            for (auto const& p : m.samples)
-                out.append(bertini::Vec<NumT>(p));
-            return out;
-        },
-        "The endgame's last samples of the path on its way to the target, oldest first, in the "
-        "solver's internal coordinates: a list of points, whose times are sample_times.  Every "
-        "path that reached the endgame has them, whether it converged or not, under any number of "
-        "threads.  For the Cauchy endgame they are the points its circles start from.")
-    .add_property("sample_times",
-        +[](MDT const& m){
-            boost::python::list out;
-            for (auto const& t : m.sample_times)
-                out.append(t);
-            return out;
-        },
-        "The time each of the samples was taken at.")
     .def_readwrite("latest_time_used",&MDT::latest_time_used,
         "The latest time the endgame reached: its end time when it succeeded (at or near the target), "
         "the tracker's time when it stopped otherwise -- read with latest_path_point.")

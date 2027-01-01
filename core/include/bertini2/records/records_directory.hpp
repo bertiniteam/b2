@@ -65,10 +65,16 @@ namespace records {
 /// format this build writes and reads: a directory written in another is refused when it is opened.
 constexpr char RecordSchemaVersion[] = "b2rec/2";
 
+/// \brief The name of the file at the top of a records directory that says, in words, what every kind
+/// of line of a run's file and every field of each means (WhatEachLineOfARunsFileSays).  It is written
+/// when the directory is made, and the header of every run's file names it in `lines_described_in`.
+constexpr char LinesDescriptionFileName[] = "LINES.json";
+
 /**
 \brief One structured records directory: definitions/ + history/ + runs/ + derived views.
 
-Construction ensures the directory skeleton and its self-documenting README.txt exist.
+Construction ensures the directory skeleton, its self-documenting README.txt and the description of
+the lines of a run's file (LinesDescriptionFileName) exist.
 One RecordsDirectory instance = one writing session = one history file at a time (claimed
 exclusively on first append, and claimed afresh if that file is deleted while the
 instance lives).  Through Shared(), one session spans the whole process.
@@ -78,7 +84,8 @@ class RecordsDirectory
 public:
     /**
     \brief Open (creating if needed) the records directory at `root`, writing the
-    self-documenting README.txt on first creation.
+    self-documenting README.txt and the description of the lines of a run's file
+    (LinesDescriptionFileName) on first creation.
 
     \param root The directory root (need not exist yet).
     \throws InvalidArgument when the directory was written in another record format: its

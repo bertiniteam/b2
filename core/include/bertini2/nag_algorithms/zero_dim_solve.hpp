@@ -5639,10 +5639,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     result_.solutions_post_endgame_[soln_ind].resize(0);
 
                 endgame_metadata.success_code = eg_success;
-                // whatever the outcome: how a path that failed was approaching is the evidence
-                endgame.CopyLatestSamples(endgame_metadata.samples, endgame_metadata.sample_times);
-                for (auto& sample : endgame_metadata.samples)
-                    on_common_patch(sample);
                 StampWhereTheStageGotTo(endgame_metadata, ctx.tracker, eg_success,
                                         eg_success == SuccessCode::Success ? endgame.LatestTime()
                                                                            : ctx.tracker.CurrentTime(),
@@ -5961,8 +5957,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 r.cycle_number      = endgame_metadata.cycle_number;
                 r.precision_digits = endgame_metadata.precision_digits;
                 r.accuracy_digits  = endgame_metadata.accuracy_digits;
-                r.endgame_samples      = endgame_metadata.samples;
-                r.endgame_sample_times = endgame_metadata.sample_times;
                 r.wall_clock_limit_seconds = pre_endgame.wall_clock_limit_seconds;
                 r.path_time_seconds = smd.time_seconds;
 
@@ -6037,8 +6031,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 endgame_metadata.cycle_number = r.cycle_number;
                 endgame_metadata.precision_digits = r.precision_digits;
                 endgame_metadata.accuracy_digits = r.accuracy_digits;
-                endgame_metadata.samples = r.endgame_samples;
-                endgame_metadata.sample_times = r.endgame_sample_times;
                 endgame_metadata.latest_time_used = r.endgame_latest_time_used;
                 endgame_metadata.latest_path_point = r.endgame_latest_path_point;
                 endgame_metadata.num_successful_steps = r.endgame_num_successful_steps;
@@ -6907,7 +6899,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             /**
             \brief The first line of this run's file: what the file is, what was asked, who wrote it,
-            and what a reader of the paths file needs beside it.
+            what a reader of the paths file needs beside it, and the file of the directory that says
+            what every line means (`lines_described_in`).
 
             For a solve that is not of a family's parameter homotopy it also names the system the
             endpoints are judged against (`tracked_target`); a solve of a parameter homotopy has a
@@ -6931,9 +6924,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // endpoint to the user's coordinates
                 if (!parameter_homotopy_)
                     header["tracked_target"] = TargetSystem().ContentDigest().Hex();
-                // what every kind of line in the file, and every field, means, so that the file
-                // explains itself to a reader without bertini2
-                header["lines"] = records::WhatEachLineOfARunsFileSays();
+                // the file at the top of the directory that says what every kind of line in the
+                // file, and every field, means, written once for the directory
+                header["lines_described_in"] = records::LinesDescriptionFileName;
                 return header;
             }
 

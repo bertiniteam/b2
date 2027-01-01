@@ -351,6 +351,9 @@ BOOST_AUTO_TEST_CASE(a_path_given_settings_for_its_endgame_runs_its_endgame_with
 {
     auto const made = MakeSolver(1);
     auto& solver = *made;
+    // what each path's endgame passed through is heard by an observer
+    using CollectorT = endgame::SampleSequenceCollector<endgame::EndgameSelector<TrackerT>::PSEG>;
+    auto const samples = solver.ObservePaths<CollectorT>("samples");
     auto const as_before = solver.Solve();
 
     // five sample points for path 1 where the solver's endgame takes three, and for path 2
@@ -370,9 +373,14 @@ BOOST_AUTO_TEST_CASE(a_path_given_settings_for_its_endgame_runs_its_endgame_with
     auto const& sampled_more = result_zd.Paths()[1].Metadata();
     BOOST_CHECK(sampled_more.pre_endgame == as_before.Paths()[1].Metadata().pre_endgame);
     BOOST_CHECK(sampled_more.endgame.success_code == SuccessCode::Success);
-    // the endgame hands back the samples of its last approximation: two more of them
-    BOOST_CHECK_EQUAL(sampled_more.endgame.samples.size(),
-                      as_before.Paths()[1].Metadata().endgame.samples.size() + 2);
+    // the endgame approximates from a window of five samples where it took three: it computes two
+    // more samples than it makes approximations
+    auto const samples_beyond_approximations = [&samples](ResultT const& r)
+    {
+        auto const& collector = r.Paths()[1].Get(samples);
+        return collector.NumSamples() - collector.approximations.size();
+    };
+    BOOST_CHECK_EQUAL(samples_beyond_approximations(result_zd), samples_beyond_approximations(as_before) + 2);
 
     auto const& small = result_zd.Paths()[2].Metadata();
     BOOST_CHECK(small.pre_endgame == as_before.Paths()[2].Metadata().pre_endgame);

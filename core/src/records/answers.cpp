@@ -90,7 +90,7 @@ boost::json::object WhatEachLineOfARunsFileSays()
                                  "number at its full digits; a complex number as [real, imaginary, digits].";
     return {
         {"numbers", a_number},
-        {"header", Kind("the first line: what the file is, the ask, who wrote it, and what every line says", {
+        {"header", Kind("the first line: what the file is, the ask, and who wrote it", {
             {"schema", "the record format"},
             {"run", "the run id: the first 16 hex digits of the SHA-256 of the ask's compact JSON text"},
             {"ask", "what was asked: the operation, everything its work runs with, and the seed"},
@@ -98,7 +98,7 @@ boost::json::object WhatEachLineOfARunsFileSays()
             {"variables", "the names of the solver's coordinates, in order"},
             {"variables_user", "the names of the user's coordinates, in order: a solution's point is in these"},
             {"tracked_target", "for a solve that is not of a family's parameter homotopy, the digest of the system the endpoints are judged against"},
-            {"lines", "this description"}})},
+            {"lines_described_in", "the file at the top of the records directory that says what every kind of line and every field means: this description"}})},
         {"gamma", Kind("gamma of a solve of a family's parameter homotopy", {
             {"as_stated", "none, random, or the stated number's canonical text"},
             {"value", "the number the solve used, as its canonical text"},
@@ -123,6 +123,7 @@ boost::json::object WhatEachLineOfARunsFileSays()
             {"first_path", "the index of the path of the first row"},
             {"rows", "one row for each path, the entries of the columns"}})},
         {"midpath", Kind("the crossing check at the endgame boundary", {
+            {"run", "the run id"},
             {"passed", "whether no crossing was left"},
             {"num_crossings_detected", "how many paths the first check flagged"},
             {"num_resolve_attempts", "how many rounds of tracking again there were"},
@@ -131,6 +132,7 @@ boost::json::object WhatEachLineOfARunsFileSays()
             {"num_times_tracked_again", "pairs [path, how many times it was tracked again]"},
             {"crossing_unresolved", "the paths the last check still found"}})},
         {"answers", Kind("the start of the answers, written when every path has finished and the checks have run; the last answers count", {
+            {"run", "the run id"},
             {"thresholds", "the thresholds the verdicts used: the tolerance the endpoints were computed to, and the postprocessing settings"},
             {"num_paths", "how many paths the run has"},
             {"num_path_rows", "how many rows the paths file had when these answers were written: later rows are not answered by them"},
@@ -146,11 +148,18 @@ boost::json::object WhatEachLineOfARunsFileSays()
                           "path order) and representative (the path whose endpoint is the point)"},
             {"paths_with_no_solution", "by how they ended: infinite and failed as lists of paths, nonsolution as groups of paths that "
                                        "ended at one point, each group's first path its representative"}})},
+        {"fields", Kind("the first line of the paths file: what its rows are", {
+            {"schema", "the record format"},
+            {"run", "the run id"},
+            {"rows", "path, for a row of each path of a solve"},
+            {"fields", "the names of the fields of a row, in the order a row holds their values"}})},
         {"paths_file_row", Kind("a row of the paths file: what one path computed by itself, the values in the order the file's first line names them", {
             {"path_index", "the path's index"},
             {"status", "success, diverged or failed"},
             {"boundary_point", "the point at the endgame boundary, in the solver's coordinates"},
             {"endpoint", "the endpoint, in the solver's coordinates"},
+            {"time_seconds", "the path's wall-clock time"},
+            {"error_message", "the text of the arithmetic error that ended the path, empty otherwise"},
             {"pre_endgame.*", "every field of the track to the endgame boundary"},
             {"endgame.*", "every field of the endgame"}})}};
 }

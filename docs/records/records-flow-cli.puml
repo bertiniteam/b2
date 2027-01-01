@@ -38,6 +38,7 @@ Solver -> Dir : auto-declare finite solutions\n(kind="result")
 note over Dir
   **the directory, readable with NO software:**
   README.txt      what this is (self-documenting, record schema b2rec/2)
+  LINES.json      what every line and field of a run's files means
   runs/           two JSONL files per run: the run's file
                   and the paths file, a row for each path
   INDEX.txt       one line per run, written only on request

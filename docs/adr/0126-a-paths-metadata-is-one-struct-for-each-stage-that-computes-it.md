@@ -66,3 +66,9 @@ Further consequences:
 
 - Do not put a fact that needs another path into `EndpointMetaData`, and do not move the endpoint's facts back into `SolutionMetaData`.
 - Do not give completeness a second definition; a new reader of it calls `IsComplete`.
+
+## Amendment (2027-01-01): the endgame's struct holds what the endgame concluded, not what it passed through
+
+`EndgameMetaData` held the endgame's last samples of the approach, `samples` and `sample_times`, and they went with every path into results, between threads and processes (`parallel::FullPathResult`), into the metadata's JSON text and into each path's row in the records.  They are what the endgame passed through, as the steps of a track are what the track passed through, and the steps were in no result or record: an observer hears them.  In a record they were most of a row.  So the two fields are gone from the struct, from `FullPathResult`, from `b2meta/2` (edited in place: no release has written it) and from the row, and Python's `path.metadata.endgame.samples`, `sample_times` and the data frame's `endgame_samples` and `endgame_sample_times` are gone with them, with no alias.  A caller who needs the samples observes the paths with `SampleSequenceCollector` (Python `solver.observe_paths(solver.observer_types.SampleSequenceCollector, name=...)`), which is unchanged.  Nothing a path computes changed.
+
+- Do not put what a stage passed through (samples, steps, the points of a Cauchy circle) into a stage's struct.  A stage's struct holds what the stage concluded and the counts and facts of how it got there.

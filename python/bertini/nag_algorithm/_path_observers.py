@@ -333,8 +333,9 @@ class EndgameTrack:
     @property
     def metadata(self):
         """What the endgame computed and what was measured at its endpoint: how it ended, the condition
-        numbers, the cycle number, the accuracy, the samples and the rest, an ``EndgameMetaData``.
-        The same object as ``path.metadata.endgame``."""
+        numbers, the cycle number, the accuracy and the rest, an ``EndgameMetaData``.  The same
+        object as ``path.metadata.endgame``.  The samples it passed through are heard by an observer,
+        ``SampleSequenceCollector``."""
         return self._result.path_metadata()[self.index].endgame
 
     def __repr__(self):

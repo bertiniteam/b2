@@ -261,6 +261,8 @@ Records directory contents
 Nothing here needs bertini to read — three stores, separated by concern::
 
    README.txt      what this is, and the record format (b2rec/2) — self-contained
+   LINES.json      in words, what every kind of line of a run's files holds and what
+                   every field means; written once, and named by every run's header
    INDEX.txt       one line per run: when, what, how many paths, how many solutions.
                    Written only when you ask, by bertini.records.refresh_index()
    history/        WHAT WAS ASKED, WHEN: run headers, saved results, annotations —
@@ -268,9 +270,8 @@ Nothing here needs bertini to read — three stores, separated by concern::
                    referring into the other two stores by id
    runs/           WHAT WAS COMPUTED: two files per run.  The run's file, <run>.jsonl,
                    holds the ask and the answers: a header saying what was asked and
-                   by whom, and in words what every line and field of the file means;
-                   then what each path runs with (for a parameter homotopy: gamma, each
-                   distinct set of parameter values, each homotopy some path has; for
+                   by whom; then what each path runs with (for a parameter homotopy:
+                   gamma, each distinct set of parameter values, each homotopy some path has; for
                    every solve: the path table); then the answers: the outcome of the
                    crossing check, a line with the thresholds and the counts of paths
                    by how they ended, and one line for each target with its solutions,
@@ -285,8 +286,8 @@ Nothing here needs bertini to read — three stores, separated by concern::
                    homotopies actually tracked), parameter_homotopies/ (a family's
                    parameter homotopy with no values, filed once however many members
                    a sweep solves), configs/ (JSON), start_points/ (the distinct points
-                   each run's paths start from, each once, unless they are an earlier
-                   run's solutions), givens/ (your data, byte-exact)
+                   each run's paths start from, each once, a file for each set, unless
+                   they are an earlier run's solutions), givens/ (your data, byte-exact)
 
 A run's answers are plain JSON, so a few lines of Python's ``json`` read them without bertini:
 the last ``answers`` line says how many ``target`` lines follow it, and each target line names its

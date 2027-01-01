@@ -76,7 +76,6 @@ def test_metadata_pickles_and_copies_whole(mptype):
     metadata = _metadata(mptype)
     assert any(len(m.endgame.singular_values_internal_coords) for m in metadata)
     assert any(len(m.endgame.singular_values_user_coords) for m in metadata)
-    assert any(len(m.endgame.samples) for m in metadata)
     for m in metadata:
         for metadata_loaded in (pickle.loads(pickle.dumps(m)), copy.copy(m), copy.deepcopy(m)):
             _same(metadata_loaded, m)
@@ -86,7 +85,6 @@ def test_metadata_pickles_and_copies_whole(mptype):
 def test_the_solves_here_give_every_read_only_field_something_to_lose(mptype):
     """The stage tests below would pass on empty fields; these solves fill them."""
     succeeded, abandoned = _metadata(mptype), _metadata(mptype, max_num_steps=3)
-    assert any(len(m.endgame.samples) for m in succeeded)
     assert any(len(m.endgame.singular_values_internal_coords) for m in succeeded)
     assert any(len(m.endgame.singular_values_user_coords) for m in succeeded)
     assert all(len(m.pre_endgame.latest_path_point) for m in abandoned)

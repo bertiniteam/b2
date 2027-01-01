@@ -34,6 +34,7 @@ homotopy identical, so recalled and computed results are directly comparable.
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <regex>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -192,7 +193,10 @@ BOOST_AUTO_TEST_CASE(recording_solve_then_full_recall)
     BOOST_CHECK_EQUAL(std::string(run_file[2].at("kind").as_string()), "midpath");
     BOOST_CHECK_EQUAL(std::string(run_file[3].at("kind").as_string()), "answers");
     BOOST_CHECK_EQUAL(std::string(run_file[4].at("kind").as_string()), "target");
-    BOOST_CHECK(header.at("lines").as_object().contains("answers"));
+    // what every line means is said once for the directory, in the file the header names
+    BOOST_CHECK(!header.contains("lines"));
+    BOOST_CHECK_EQUAL(std::string(header.at("lines_described_in").as_string()), records::LinesDescriptionFileName);
+    BOOST_CHECK(fs::exists(dir / records::LinesDescriptionFileName));
     BOOST_CHECK_EQUAL(boost::json::value_to<std::size_t>(run_file[3].at("num_solutions")), fresh_result.Solutions().size());
     BOOST_CHECK(!run_file[4].contains("parameter_values"));   // a system with no parameters
 
@@ -915,6 +919,10 @@ BOOST_AUTO_TEST_CASE(what_computed_an_answer_is_part_of_the_ask)
     zd.DefaultSetup();
     BOOST_CHECK_EQUAL(std::string(zd.RecordsAsk().at("computed_by").as_string()),
                       records::ReleaseLine() + "/" + std::to_string(records::BehaviorNumber));
+    // the release being worked toward, with no dev part: no build has the VERSION file's dev number
+    BOOST_CHECK_MESSAGE(std::regex_match(records::ReleaseLine(), std::regex("[0-9]+\\.[0-9]+\\.[0-9]+")),
+                        "the release line is " << records::ReleaseLine());
+    BOOST_CHECK_EQUAL(records::ProducerVersion().rfind(records::ReleaseLine(), 0), 0u);
 }
 
 BOOST_AUTO_TEST_CASE(the_path_truncation_threshold_is_part_of_the_ask)
@@ -1416,9 +1424,11 @@ BOOST_AUTO_TEST_CASE(a_path_row_holds_the_stages_the_path_computed_by_itself)
                               "pre_endgame.success_code", "pre_endgame.success_code_number",
                               "pre_endgame.num_successful_steps", "pre_endgame.final_precision",
                               "pre_endgame.last_used_stepsize", "pre_endgame.latest_path_point",
-                              "endgame.success_code", "endgame.cycle_number", "endgame.samples",
-                              "endgame.sample_times", "endgame.time_seconds"})
+                              "endgame.success_code", "endgame.cycle_number", "endgame.time_seconds"})
         BOOST_CHECK_MESSAGE(names.count(field) == 1, "a row has no field " << field);
+    // what a stage passed through is an observer's matter, not a row's
+    BOOST_CHECK_EQUAL(names.count("endgame.samples"), 0u);
+    BOOST_CHECK_EQUAL(names.count("endgame.sample_times"), 0u);
     for (auto const& name : names)
     {
         BOOST_CHECK_MESSAGE(name.rfind("midpath.", 0) != 0 && name.rfind("endpoint.", 0) != 0
@@ -1536,9 +1546,9 @@ BOOST_AUTO_TEST_CASE(a_path_row_holds_a_cycle_number_only_when_the_endgame_estim
 BOOST_AUTO_TEST_CASE(a_path_row_that_lacks_a_field_is_refused)
 {
     auto row = RowAsTheFileHoldsIt(algorithm::ZeroDimMetaData<complex_dbl>{});
-    row.erase("endgame.samples");
+    row.erase("endgame.cycle_number");
     BOOST_CHECK_EXCEPTION(records::DecodePathRow<complex_dbl>(row), ParseError,
-                          [](ParseError const& e){ return std::string(e.what()).find("samples") != std::string::npos; });
+                          [](ParseError const& e){ return std::string(e.what()).find("cycle_number") != std::string::npos; });
 }
 
 // The same result travels between ranks of a distributed solve; its cycle number, or the absence

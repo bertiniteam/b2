@@ -310,8 +310,6 @@ boost::json::object EncodeEndgameMetaData(algorithm::EndgameMetaData<ComplexT> c
         out["cycle_number"] = nullptr;
     out["precision_digits"] = static_cast<std::uint64_t>(m.precision_digits);
     out["accuracy_digits"] = static_cast<std::uint64_t>(m.accuracy_digits);
-    out["samples"] = EncodePoints(m.samples);
-    out["sample_times"] = EncodeTimes(m.sample_times);
     out["latest_time_used"] = EncodeComplexScalar(m.latest_time_used);
     out["latest_path_point"] = EncodePoint(m.latest_path_point);
     out["num_successful_steps"] = static_cast<std::uint64_t>(m.num_successful_steps);
@@ -349,8 +347,6 @@ algorithm::EndgameMetaData<ComplexT> DecodeEndgameMetaData(boost::json::object c
         m.cycle_number = static_cast<unsigned>(fields.Number("cycle_number"));
     m.precision_digits = static_cast<unsigned>(fields.Number("precision_digits"));
     m.accuracy_digits = static_cast<unsigned>(fields.Number("accuracy_digits"));
-    m.samples = DecodePoints<ComplexT>(fields.Array("samples"));
-    m.sample_times = DecodeTimes<ComplexT>(fields.Array("sample_times"));
     m.latest_time_used = DecodeComplexScalar<ComplexT>(fields.Array("latest_time_used"));
     m.latest_path_point = DecodePoint<ComplexT>(fields.Array("latest_path_point"));
     m.num_successful_steps = static_cast<unsigned>(fields.Number("num_successful_steps"));
