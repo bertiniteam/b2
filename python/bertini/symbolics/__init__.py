@@ -28,6 +28,8 @@ directly here, with no ``.symbol`` / ``.operator`` / ``.root`` sub-levels:
 * operator node types -- :class:`Sum`, :class:`Mult`, :class:`Power`, :class:`Sqrt`, ... (for
   inspecting/walking expression trees)
 * roots -- :class:`NamedExpression`
+* determinants -- :func:`determinant`, :func:`minors` and :class:`MinorExpander`, for matrices of
+  expressions (the first two are also ``bertini.determinant`` and ``bertini.minors``)
 
 plus :func:`variables` and :class:`VariableGroup`, and the elementary functions :func:`sin`,
 :func:`cos`, :func:`tan`, :func:`asin`, :func:`acos`, :func:`atan`, :func:`exp`, :func:`log` and
@@ -43,6 +45,9 @@ from bertini._pybertini.function_tree import *          # noqa: F401,F403  (sin,
 from bertini._pybertini.function_tree.symbol import *   # noqa: F401,F403  (Variable, Complex, E, Pi, ...)
 from bertini._pybertini.function_tree.operator import * # noqa: F401,F403  (Sum, Mult, Power, ...)
 from bertini._pybertini.function_tree.root import *     # noqa: F401,F403  (NamedExpression, ...)
+# determinants and minors of matrices of expressions (ADR-0131): the documented Python functions
+# over the native ones the star import brought in
+from bertini._calculus import determinant, minors        # noqa: F401
 
 # The top-level `import *` dragged the C++ sub-submodule objects in as names (symbol/operator/root);
 # drop them so this namespace stays flat.  `AbstractNode` stays public -- it is the base every node

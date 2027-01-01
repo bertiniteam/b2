@@ -39,6 +39,7 @@
 #include "stop_request_export.hpp"   // ExportStopRequest()
 #include "newton_refine_export.hpp"  // ExportNewtonRefine()
 #include "krawczyk_export.hpp"       // ExportKrawczyk()
+#include "determinant_export.hpp"    // ExportDeterminants()
 #include "bertini2/fast_allocator.hpp"  // InstallFastAllocator()
 
 namespace bertini { namespace python {
@@ -125,6 +126,7 @@ namespace bertini
                 ExportSymbols();
                 ExportOperators();
                 ExportRoots();
+                ExportDeterminants();
                 OwnEveryNodeItself();
 
                 boost::python::def("gather_variables",

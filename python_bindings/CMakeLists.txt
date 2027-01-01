@@ -150,6 +150,7 @@ set(PYBERTINI_HEADERS
     include/symbol_export.hpp
     include/operator_export.hpp
     include/root_export.hpp
+    include/determinant_export.hpp
     include/system_export.hpp
     include/tracker_export.hpp
     include/endgame_export.hpp
@@ -190,6 +191,7 @@ set(PYBERTINI_SOURCES
     src/symbol_export.cpp
     src/operator_export.cpp
     src/root_export.cpp
+    src/determinant_export.cpp
     src/system_export.cpp
     src/parser_export.cpp
     src/generic_observable.cpp

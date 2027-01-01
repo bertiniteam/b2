@@ -52,6 +52,7 @@
 
 #include "bertini2/detail/sha256.hpp"
 #include "bertini2/function_tree.hpp"
+#include "bertini2/function_tree/node_matrix.hpp"
 #include "bertini2/function_tree/reintern.hpp"
 #include "bertini2/function_tree/canonical_decoding.hpp"
 #include "bertini2/system/patch.hpp"
@@ -73,20 +74,6 @@ namespace bertini {
 
     class Slice;  // system/slice.hpp -- a thin wrapper over a LinearFormsBlock; System::Slices()
                   // recovers them from a slice-derived system without binding the block variant.
-
-    /**
-    \brief A matrix of expression-tree nodes (the *symbolic* Jacobian), stored row-major.
-
-    Unlike the numeric `Mat<T>` Jacobian, this carries the partial-derivative expressions
-    themselves (one `Node` per entry).  `entries` has `rows*cols` elements in row-major order
-    (`entries[i*cols + j]` is row i, column j).  See `SymbolicJacobian`.
-    */
-    struct NodeMatrix
-    {
-        std::vector<std::shared_ptr<node::Node>> entries; ///< row-major, length rows*cols
-        size_t rows = 0; ///< the number of rows (functions)
-        size_t cols = 0; ///< the number of columns (variables)
-    };
 
     /**
     \brief The symbolic Jacobian of a list of functions w.r.t. a list of variables.

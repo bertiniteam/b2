@@ -170,6 +170,8 @@ set(function_tree_headers
     include/bertini2/function_tree/gather.hpp
     include/bertini2/function_tree/forward_declares.hpp
     include/bertini2/function_tree/simplify.hpp
+    include/bertini2/function_tree/node_matrix.hpp
+    include/bertini2/function_tree/determinant.hpp
     include/bertini2/function_tree/operators/operator.hpp
     include/bertini2/function_tree/symbols/symbol.hpp
     include/bertini2/function_tree/symbols/variable.hpp
@@ -199,6 +201,8 @@ set(functiontreeinclude_HEADERS
     include/bertini2/function_tree/canonical_encoding.hpp
     include/bertini2/function_tree/canonical_decoding.hpp
     include/bertini2/function_tree/reintern.hpp
+    include/bertini2/function_tree/node_matrix.hpp
+    include/bertini2/function_tree/determinant.hpp
 )
 
 set(functiontree_operators_HEADERS
@@ -393,6 +397,7 @@ set(function_tree_sources
     src/function_tree/canonical_encoding.cpp
     src/function_tree/canonical_decoding.cpp
     src/function_tree/reintern.cpp
+    src/function_tree/determinant.cpp
     src/function_tree/operators/arithmetic.cpp
     src/function_tree/operators/trig.cpp
     src/function_tree/operators/operator.cpp
@@ -1038,6 +1043,7 @@ endif()
         test/symbolics/interning_test.cpp
         test/symbolics/node_serialization_test.cpp
         test/symbolics/eval_expression_test.cpp
+        test/symbolics/determinant_test.cpp
         test/symbolics/named_expression_test.cpp
     )
 
