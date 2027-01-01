@@ -43,7 +43,7 @@ path table names the earlier run and each path's solution of it, and files no po
 the earlier run's answers hold them.  Raw arrays work too: they are archived as a **given**, and
 provenance bottoms out at the data you supplied.  To chain from a run recorded in
 *another session* — or by the command-line ``bertini2`` — read its solutions with
-:func:`bertini.recorded_endpoints`; they come back as the solutions of that run, each with its
+:func:`bertini.recorded_solutions`; they come back as the solutions of that run, each with its
 index, and a solve from them is the same ask as a solve from the result itself.
 
 Reading a chain back

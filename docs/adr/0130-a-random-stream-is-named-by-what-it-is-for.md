@@ -49,6 +49,8 @@ A `ZeroDimSolver` drew its patch, its start system's coefficients and gamma when
 
 Comparisons that held because the homotopy was fixed at construction now need one seed: two solves that are asked different things (other settings, settings for some paths) derive two seeds and build two homotopies, so a test that compares a path between them runs both under one `ScopedSolveSeed`.
 
+In Python a caller states the seed of a solver's solve with `solver.solve(seed=k)`, every solver and every form of its solve, which runs the solve inside `ScopedSolveSeed(k)` as `bertini.solve(system, seed=k)` does: one spelling with one meaning, and `bertini.random._ScopedSolveSeed` stays private.  That is how solves asked different things share a homotopy: under one stated seed a `ZeroDimSolver`'s solves build one start system, one gamma and one patch, and a `HomotopySolver`'s solves of a parameter homotopy draw one random gamma.  With `communicator=` every rank states the same seed.
+
 
 ## Consequences
 
@@ -60,7 +62,7 @@ Comparisons that held because the homotopy was fixed at construction now need on
 - Do not let recording change what is asked.  A slot of the ask that is present only when the solve is recorded breaks recall of an unrecorded script and the same bits on and off.
 - Do not derive a seed on a rank that is not the manager of a group.
 - Do not compute a stream key anywhere but `PathRandomStreamKey`, and do not let a result forget its keys: a later solve from its solutions needs them.
-- A sweep that wants one gamma for every member states it (`Gamma::Value`, Python `gamma=`).  A sweep written as a loop with a random gamma draws one per member, the same for a member whatever the order.
+- A sweep that wants one gamma for every member states it (`Gamma::Value`, Python `gamma=`), or states one seed for every solve (Python `solve(seed=k)`).  A sweep written as a loop with a random gamma draws one per member, the same for a member whatever the order.
 - Do not put anything about the build (its version, its release line, `BehaviorNumber`, its commit) into the text the seed is derived from.  Then a new build gives a solve other random numbers though nothing it computes changed; `computed_by` belongs in the ask alone.
 - Retrack of a run whose start points carried keys reads each path's key from the run's path table (`b2rec/2`), and gives it to the path.
 - A solver draws nothing when it is constructed.  Do not draw a `ZeroDimSolver`'s patch, start system or gamma before its solve's seed is derived, and do not draw one of them from the thread's stream as it happens to be: each has a stream of its own, keyed by the seed.

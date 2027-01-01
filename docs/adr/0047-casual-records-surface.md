@@ -91,3 +91,7 @@ Grown since the original decision, same principles:
 ## Amendment (2027-01-01)
 
 With `b2rec/2` (ADR-0131, `docs/records/b2rec-2.md`) the solutions are in each run's answers.  `save` of a recorded result declares `{"solutions_of_run": run}`, and of some of its solutions `{"run", "solution"}` points, copying no coordinate; `load` reads them from the run's answers; `bertini.solve` declares its solutions by naming the run.  `recorded_endpoints(run)` gives the run's solutions as its answers say them, each with its run, index and key, so a solve from them is the same ask as a solve from the result and recalls it.  `bertini.records.runs` is `bertini.recorded_solves`, with `family=` and `is_complete`.
+
+## Second amendment (2027-01-01)
+
+An endpoint is what one path computed and a solution is a distinct point one or more paths ended at, so each has its reader.  `bertini.recorded_solutions(run)` gives the run's solutions as its answers say them, as `recorded_endpoints(run)` with its default did, and raises `ValueError` for a run with no answers.  `bertini.recorded_endpoints(run, status=...)` gives the endpoint of each path that ended as `status` says, never grouped, whatever the status.

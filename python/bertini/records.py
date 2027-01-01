@@ -298,7 +298,7 @@ class Solution(Point):
     @property
     def index(self):
         """The solution's place in ``result.solutions``, or for a solution read from a run's answers
-        (:func:`bertini.recorded_endpoints`) its place among that run's solutions; ``None`` for any
+        (:func:`bertini.recorded_solutions`) its place among that run's solutions; ``None`` for any
         other point."""
         return self._index
 
@@ -344,9 +344,9 @@ class Solution(Point):
     def parameters(self):
         """The values of the parameters the solution goes with, as a dict keyed by the parameters:
         a solution is a solution of one member of the family, the target of the paths that ended
-        at it.  For an endpoint of a recorded solve of a family's parameter homotopy
-        (:func:`bertini.recorded_endpoints`), the values at its path's target.  ``None`` for any
-        other point."""
+        at it.  For a solution or an endpoint of a recorded solve of a family's parameter homotopy
+        (:func:`bertini.recorded_solutions`, :func:`bertini.recorded_endpoints`), the values at its
+        paths' target.  ``None`` for any other point."""
         if self._recorded_parameters is not None:
             return self._recorded_parameters
         if self._representative_path is None or self._result is None:
@@ -1096,8 +1096,9 @@ def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, 
         The seed the solve runs under.  ``solve(sys, seed=42)`` means the same homotopy --
         the same gamma, start points, and patch -- forever, on every machine, and the master
         seed (:func:`bertini.random.set_random_seed`) and the random state are as they were
-        afterwards.  Omitted: the solve derives its seed from the master seed and what it is
-        asked (the system, the kind of start system and the settings), and from nothing else,
+        afterwards.  ``bertini.solve(system, seed=k)`` and a solver's ``solve(seed=k)`` are one
+        spelling with one meaning.  Omitted: the solve derives its seed from the master seed and
+        what it is asked (the system, the kind of start system and the settings), and from nothing else,
         and draws its start system, gamma and patch from streams of that seed when it solves.
         So the seed recorded in the run's ask reproduces the run alone, two systems solved in
         either order each get the seed they would get in the other, and the same system solved
@@ -1129,7 +1130,6 @@ def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, 
         the run id when recorded -- a claim ticket, safe to drop.
     """
     from bertini import nag_algorithm as _nag
-    from bertini import random as _random
 
     # precision= is an integer number of digits, the solver's (the default precision is left as
     # it is); mptype= is the precision model.  A string precision is the deprecated old model
@@ -1138,13 +1138,10 @@ def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, 
 
     # the solver draws nothing when it is made: its solve derives its seed, unless one is given,
     # and draws what comes from the seed then
-    if seed is None:
-        return _build_and_solve(system, directory, mptype, digits, endgame, show_progress)
-    with _random._ScopedSolveSeed(int(seed)):
-        return _build_and_solve(system, directory, mptype, digits, endgame, show_progress)
+    return _build_and_solve(system, directory, mptype, digits, endgame, show_progress, seed)
 
 
-def _build_and_solve(system, directory, mptype, digits, endgame, show_progress):
+def _build_and_solve(system, directory, mptype, digits, endgame, show_progress, seed):
     """What :func:`solve` does: build the solver, record when asked, solve, and declare the
     solutions of a recorded solve."""
     from bertini import nag_algorithm as _nag
@@ -1172,7 +1169,7 @@ def _build_and_solve(system, directory, mptype, digits, endgame, show_progress):
     # A bare solve() already returns a ZeroDimResult built from the solver's own records state
     # (the solver records itself); the free function differs only in the setup + recall
     # orchestration above and the auto-declare below.  Same result type either way.
-    result = zd.solve(show_progress=show_progress)
+    result = zd.solve(show_progress=show_progress, seed=seed)
     if result.directory is not None:
         # top-level solves declare their deliverable, "what were my solutions?", by naming the run:
         # its answers hold the solutions
@@ -1457,60 +1454,86 @@ class _UserCoordinates:
                                                        self._headers[run]['ask']['tracker'] == 'double'))
 
 
-def recorded_endpoints(run, directory=None, status='success'):
-    """The recorded endpoints of a run, as points with provenance.
+def _values_of_each_path_of_a_recorded_run(directory, run, headers):
+    """For a run of a family's parameter homotopy, the values each path ended at and the place of
+    each path's target among the run's targets, as two lists with an entry for each path; for any
+    other run, ``(None, None)``."""
+    if 'parameter_homotopy' not in headers.get(str(run), {}).get('ask', {}):
+        return None, None
+    from bertini._pybertini.records import _recorded_parameter_homotopy_run
+    _, _, values_of_each_path, places_of_each_target = _recorded_parameter_homotopy_run(_directory(directory), str(run))
+    return values_of_each_path, places_of_each_target
 
-    Works on ANY run in the directory -- including runs written by the command-line
-    ``bertini2`` or on another machine: this reads the plain records, no solver object
-    needed.  The points are in USER coordinates and carry ``{'run', 'index'}`` provenance, the run
-    and the path that ended there, so they chain directly: a recording solver given them,
-    ``solver.solve(recorded_endpoints(run_id), ...)``, refers each new path back to the run.
 
-    With the default ``status='success'``, the points are the run's solutions, as its answers say
-    them, in order of index: each a :class:`Solution` with what a solution of the result has, its
-    run and its ``index`` among the run's solutions, the random stream key of its representative
-    path, and the values of its member.  A solve started from them is the same ask as a solve
-    started from the result's own solutions, and recalls it.  A run with no answers (it did not
-    finish) gives instead the endpoint of each path that ended in success, with no index.
+def recorded_solutions(run, directory=None):
+    """The solutions of a recorded run, as its answers say them.
 
-    Any other ``status`` filters the recorded paths by their verdict (``'diverged'``,
-    ``'failed'``; ``None`` for every tracked path -- audits want all three populations), and gives
-    the endpoint of each, taken to the user's coordinates with the run's system as a solve takes
-    it: endpoints, one for each path, not grouped into solutions.
+    Works on ANY run in the directory -- including runs written by the command-line ``bertini2``
+    or on another machine: this reads the plain records, no solver object needed.  The solutions
+    come in order of index, each a :class:`Solution` in the user's coordinates with what a solution
+    of the result has: its run, its ``index`` among the run's solutions, ``{'run', 'index'}``
+    provenance naming its representative path, and that path's random stream key.  A solve
+    started from them, ``solver.solve(recorded_solutions(run), ...)``, is the same ask as a solve
+    started from the result's own solutions, and recalls it.
 
-    For a solve of a family's parameter homotopy each point is a solution of the member its path
-    ended on, and carries that member's values as a solution of a result does
+    For a solve of a family's parameter homotopy each solution is a solution of the member its
+    paths ended on, and carries that member's values as a solution of a result does
     (:attr:`Solution.parameters`), so a solve from these points needs no ``start_parameters=``:
-    ``solver.solve(recorded_endpoints(run), target_parameters=...)``.
+    ``solver.solve(recorded_solutions(run), target_parameters=...)``.
+
+    Raises ``ValueError`` for a run with no answers, one that did not finish: its paths' endpoints
+    are in :func:`recorded_endpoints`.
     """
-    from bertini.multiprec import complex_mp
+    from bertini._pybertini.records import _recorded_point
     root = _Path(directory if directory is not None else records_dir())
     records = _scan_results(directory, run=run)
     headers = _run_headers(records)
+    answers = _answers(root, run)
+    if answers is None:
+        raise ValueError(f"run {run} has no answers, so it has no solutions to read: it did not finish.  "
+                         f"recorded_endpoints({str(run)!r}) gives the endpoints of its paths")
+    values_of_each_path, places_of_each_target = _values_of_each_path_of_a_recorded_run(directory, run, headers)
+    lines = _jsonl(_run_file(root, str(run)))
+    keys = _path_table_column(lines, 'random_stream_key')
+    is_double = headers[str(run)]['ask']['tracker'] == 'double'
+    solutions = []
+    for said in _solutions_in(answers):
+        representative = int(said['representative'])
+        solution = Solution(_recorded_point(_json.dumps(said['point']), is_double),
+                            provenance={'run': str(run), 'index': representative})
+        solution._index = int(said['index'])
+        solution._recorded_run = str(run)
+        solution._recorded_key = keys[representative] if keys is not None else representative
+        if values_of_each_path is not None:
+            solution._recorded_parameters = values_of_each_path[representative]
+            solution._recorded_target = (str(run), places_of_each_target[representative])
+        solutions.append(solution)
+    return solutions
+
+
+def recorded_endpoints(run, directory=None, status='success'):
+    """The recorded endpoints of a run's paths, as points with provenance.
+
+    Works on ANY run in the directory -- including runs written by the command-line
+    ``bertini2`` or on another machine: this reads the plain records, no solver object
+    needed.  An endpoint is what one path computed, so these are one for each path that ended as
+    ``status`` says, in order of path, never grouped into solutions (those are
+    :func:`recorded_solutions`).  ``status`` filters the recorded paths by their verdict:
+    ``'success'`` (the default), ``'diverged'``, ``'failed'``, or ``None`` for every tracked path
+    -- audits want all three populations.  Each endpoint is taken to the user's coordinates with
+    the run's system as a solve takes it, and carries ``{'run', 'index'}`` provenance, the run and
+    the path that ended there, so the points chain: a recording solver given them,
+    ``solver.solve(recorded_endpoints(run_id), ...)``, refers each new path back to its path.
+
+    For a solve of a family's parameter homotopy each endpoint carries the values of the member
+    its path ended on (:attr:`Solution.parameters`), so a solve from these points needs no
+    ``start_parameters=``.
+    """
+    from bertini.multiprec import complex_mp
+    records = _scan_results(directory, run=run)
+    headers = _run_headers(records)
     in_user_coordinates = _UserCoordinates(directory, headers)
-    values_of_each_path = places_of_each_target = None
-    if 'parameter_homotopy' in headers.get(str(run), {}).get('ask', {}):
-        from bertini._pybertini.records import _recorded_parameter_homotopy_run
-        _, _, values_of_each_path, places_of_each_target = _recorded_parameter_homotopy_run(_directory(directory), str(run))
-    answers = _answers(root, run) if status == 'success' else None
-    if answers is not None:
-        from bertini._pybertini.records import _recorded_point
-        lines = _jsonl(_run_file(root, str(run)))
-        keys = _path_table_column(lines, 'random_stream_key')
-        is_double = headers[str(run)]['ask']['tracker'] == 'double'
-        points = []
-        for said in _solutions_in(answers):
-            representative = int(said['representative'])
-            point = Solution(_recorded_point(_json.dumps(said['point']), is_double),
-                             provenance={'run': str(run), 'index': representative})
-            point._index = int(said['index'])
-            point._recorded_run = str(run)
-            point._recorded_key = keys[representative] if keys is not None else representative
-            if values_of_each_path is not None:
-                point._recorded_parameters = values_of_each_path[representative]
-                point._recorded_target = (str(run), places_of_each_target[representative])
-            points.append(point)
-        return points
+    values_of_each_path, places_of_each_target = _values_of_each_path_of_a_recorded_run(directory, run, headers)
     tracks = {}
     for rec in records:
         if rec.get('kind') in _POINT_KINDS:

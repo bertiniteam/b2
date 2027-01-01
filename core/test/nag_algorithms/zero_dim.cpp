@@ -3269,7 +3269,7 @@ BOOST_AUTO_TEST_CASE(square_system_solves_without_randomization)
 
     auto zd = bertini::algorithm::ZeroDimSolver<AMPTracker, System>(sys);
     bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
-    BOOST_CHECK(!zd.WasRandomized());
+    BOOST_CHECK(!zd.IsRandomized());
     auto const result = zd.Solve();
     BOOST_CHECK_EQUAL(NumPathsThatEndedAtASolution(result), 2u);
 }
@@ -3292,7 +3292,7 @@ BOOST_AUTO_TEST_CASE(overdetermined_system_is_squared_and_filtered)
 
     auto zd = bertini::algorithm::ZeroDimSolver<AMPTracker, System>(sys);
     bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
-    BOOST_CHECK(zd.WasRandomized());
+    BOOST_CHECK(zd.IsRandomized());
     auto const result = zd.Solve();
 
     // the randomized (square) system had MORE endpoints than genuine solutions ...

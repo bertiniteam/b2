@@ -209,14 +209,15 @@ written by the command-line ``bertini2``:
    True
    start_label
 
-``recorded_endpoints`` reads any run's solutions straight from its answers — no solver
+``recorded_solutions`` reads any run's solutions straight from its answers — no solver
 object, any session, any machine — as points that chain directly.  Each has the index it has
 among the run's solutions, so a solve from them is the same ask as a solve from the result
-itself, and is recalled:
+itself, and is recalled.  ``recorded_endpoints`` reads the endpoint of each path instead, never
+grouped into solutions:
 
 .. testcode::
 
-   cold = pb.recorded_endpoints(circle.run_id, directory=where)
+   cold = pb.recorded_solutions(circle.run_id, directory=where)
    print(len(cold), cold[0].provenance['run'] == circle.run_id, [p.index for p in cold])
 
 .. testoutput::

@@ -22,7 +22,7 @@ def square_system():
     solver = ZeroDimSolver(sys, mptype='adaptive')
     result = solver.solve()
 
-    assert solver.was_randomized() is False    # already square -- nothing to do
+    assert solver.is_randomized() is False     # already square -- nothing to do
     assert len(result.solutions) == 2
 
     return result
@@ -38,7 +38,7 @@ def over_determined_system():
     sys.add_function(x*y - 1)
 
     solver = ZeroDimSolver(sys, mptype='adaptive')
-    assert solver.was_randomized() is True     # ZeroDimSolver squared it up for you
+    assert solver.is_randomized() is True      # ZeroDimSolver squares it up for you
     result = solver.solve()
 
     n_all = len(result.paths)                  # the squared system's full path count

@@ -176,13 +176,13 @@ def _eigen_system(A):
     return sys
 
 
-def _cyclic5_path_by_path(comm=None, settings_per_path=None):
+def _cyclic5_path_by_path(comm=None, settings_per_path=None, seed=None):
     pb.random.set_random_seed(20261005)
     solver = ZeroDimSolver(_cyclic_system(5))
     if comm is not None:
-        result = solver.solve(communicator=comm, settings_per_path=settings_per_path)
+        result = solver.solve(communicator=comm, settings_per_path=settings_per_path, seed=seed)
     else:
-        result = solver.solve(settings_per_path=settings_per_path)
+        result = solver.solve(settings_per_path=settings_per_path, seed=seed)
     if not pb.parallel.is_manager():
         return None
     return [([] if point is None else [repr(c) for c in point],
@@ -205,6 +205,18 @@ def test_distributed_solve_is_bit_identical_to_serial():
             assert a == b, 'path {} differs between the serial and the distributed solve'.format(index)
 
 
+def test_a_distributed_solve_with_a_stated_seed_is_bit_identical_to_the_serial_one():
+    """Every rank states the same seed, and the solve on the group gives each path the bits of the
+    serial solve under that seed."""
+    comm = MPI.COMM_WORLD
+    serial = _cyclic5_path_by_path(seed=977)
+    distributed = _cyclic5_path_by_path(comm if comm.Get_size() > 1 else None, seed=977)
+    if pb.parallel.is_manager():
+        assert len(serial) == len(distributed) == 120
+        for index, (a, b) in enumerate(zip(serial, distributed)):
+            assert a == b, 'path {} differs between the serial and the distributed solve'.format(index)
+
+
 def test_a_distributed_solve_with_settings_for_some_paths_is_bit_identical_to_serial():
     """Every rank is given the same settings for some paths, and a path given settings comes back
     as a serial solve computes it, whichever rank ran it: every third path with the Cauchy endgame,
@@ -215,10 +227,9 @@ def test_a_distributed_solve_with_settings_for_some_paths_is_bit_identical_to_se
         ({'stepping': {'initial_step_size': '1/50', 'max_step_size': '1/50'}}, range(40, 50))]
     # the solve with settings for some paths and the one without are different asks, each with a
     # seed of its own, so the paths are compared under one seed given to both
-    with pb.random._ScopedSolveSeed(20261005):
-        plain = _cyclic5_path_by_path()
-        serial = _cyclic5_path_by_path(settings_per_path=settings_per_path)
-        distributed = _cyclic5_path_by_path(comm if comm.Get_size() > 1 else None, settings_per_path)
+    plain = _cyclic5_path_by_path(seed=20261005)
+    serial = _cyclic5_path_by_path(settings_per_path=settings_per_path, seed=20261005)
+    distributed = _cyclic5_path_by_path(comm if comm.Get_size() > 1 else None, settings_per_path, seed=20261005)
     if pb.parallel.is_manager():
         assert len(serial) == len(distributed) == 120
         for index, (a, b) in enumerate(zip(serial, distributed)):

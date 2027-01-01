@@ -43,15 +43,17 @@ def _two_conics():
             .add_function(x**2 + 3*x*y - 2*y - 7).add_function(y**2 + x*y - 4*x - 11))
 
 
+# The tests compare solves that are asked different things, which would derive seeds of their own,
+# and a ZeroDimSolver builds its homotopy from its solve's seed: each compared solve states this
+# seed, so they have one homotopy, and a path the settings do not reach is the same path.
+SEED = 20261231
+
+
 @pytest.fixture
 def solver():
-    """A solver of the two conics whose solves all run under one stated seed.  The tests compare
-    solves that are asked different things, which would derive seeds of their own, and a
-    ZeroDimSolver builds its homotopy from its solve's seed: under one seed they have one homotopy,
-    and a path the settings do not reach is the same path."""
+    """A solver of the two conics."""
     bertini.random.set_random_seed(20261231)
-    with bertini.random._ScopedSolveSeed(20261231):
-        yield bertini.ZeroDimSolver(_two_conics())
+    return bertini.ZeroDimSolver(_two_conics())
 
 
 def _same_point(one, other):
@@ -137,12 +139,12 @@ def test_during_endgame_copies_and_pickles(solver):
 
 
 def test_stepping_for_the_endgame_takes_effect_at_the_boundary_and_not_before(solver):
-    as_before = solver.solve(show_progress=False)
+    as_before = solver.solve(show_progress=False, seed=SEED)
     digest_before = solver.settings_digest()
 
     solver.set_settings({'during_endgame': {'stepping': {'initial_step_size': '1/200', 'max_step_size': '1/200'}}})
     assert solver.settings_digest() != digest_before
-    with_small_steps = solver.solve(show_progress=False)
+    with_small_steps = solver.solve(show_progress=False, seed=SEED)
     assert with_small_steps.run_id != as_before.run_id
     for before, after in zip(as_before.paths, with_small_steps.paths):
         assert _same_track_to_the_boundary(after, before)
@@ -151,17 +153,18 @@ def test_stepping_for_the_endgame_takes_effect_at_the_boundary_and_not_before(so
     # for one solve only
     solver.set_settings({'during_endgame': {'stepping': None}})
     assert solver.settings_digest() == digest_before
-    once = solver.solve(show_progress=False, settings={'during_endgame': {'stepping': {'max_step_size': '1/200'}}})
+    once = solver.solve(show_progress=False, seed=SEED,
+                        settings={'during_endgame': {'stepping': {'max_step_size': '1/200'}}})
     assert solver.get_config('during_endgame').stepping is None
     assert once.run_id != as_before.run_id
-    assert all(_same_path(a, b) for a, b in zip(as_before.paths, solver.solve(show_progress=False).paths))
+    assert all(_same_path(a, b) for a, b in zip(as_before.paths, solver.solve(show_progress=False, seed=SEED).paths))
 
 
 # ---- settings_per_path -----------------------------------------------------------------------
 
 def test_paths_given_settings_run_with_them_and_the_others_do_not(solver):
-    as_before = solver.solve(show_progress=False)
-    result = solver.solve(show_progress=False, settings_per_path=[
+    as_before = solver.solve(show_progress=False, seed=SEED)
+    result = solver.solve(show_progress=False, seed=SEED, settings_per_path=[
         ({'stepping': {'initial_step_size': '1/200', 'max_step_size': '1/200'}}, [0, 3]),
         ({'tracker': {'max_path_wall_clock_duration': 1e-9}}, [2])])
 
@@ -178,13 +181,13 @@ def test_paths_given_settings_run_with_them_and_the_others_do_not(solver):
 
     # they were that solve's only
     assert _is(solver.get_config('stepping').max_step_size, Fraction(1, 10))
-    assert all(_same_path(a, b) for a, b in zip(as_before.paths, solver.solve(show_progress=False).paths))
+    assert all(_same_path(a, b) for a, b in zip(as_before.paths, solver.solve(show_progress=False, seed=SEED).paths))
 
 
 def test_which_paths_may_be_a_function_of_the_index(solver):
-    all_cauchy = solver.solve(show_progress=False, settings={'zero_dim': {'endgame': 'cauchy'}})
-    all_power_series = solver.solve(show_progress=False)
-    mixed = solver.solve(show_progress=False,
+    all_cauchy = solver.solve(show_progress=False, seed=SEED, settings={'zero_dim': {'endgame': 'cauchy'}})
+    all_power_series = solver.solve(show_progress=False, seed=SEED)
+    mixed = solver.solve(show_progress=False, seed=SEED,
                          settings_per_path=[({'zero_dim': {'endgame': 'cauchy'}}, lambda index: index % 2 == 1)])
     for index in (0, 2):
         assert _same_path(mixed.paths[index], all_power_series.paths[index])
@@ -196,7 +199,7 @@ def test_which_paths_may_be_a_function_of_the_index(solver):
 def test_a_path_may_be_given_the_endgame_off_and_settings_for_its_endgame(solver):
     # what a power-series endgame passed through is heard by an observer
     solver.observe_paths(solver.observer_types.SampleSequenceCollector, name='samples', paths=[0, 2])
-    result = solver.solve(show_progress=False, settings_per_path=[
+    result = solver.solve(show_progress=False, seed=SEED, settings_per_path=[
         ({'zero_dim': {'endgame': 'none'}}, [1]),
         ({'endgame': {'num_sample_points': 5}, 'during_endgame': {'predictor': Predictor.Euler}}, [2])])
     assert result.paths[1].metadata.endgame.cycle_number is None

@@ -26,8 +26,7 @@ def _solve(scale, endgame='powerseries', seed=2):
                           y - pb.to_symbolic(2) * x])
     solver = ZeroDimSolver(system, endgame=endgame)
     solver.update(max_norm=1e8)          # the roots are finite; keep the security ceiling above them
-    with pb.random._ScopedSolveSeed(seed):
-        result = solver.solve(show_progress=False)
+    result = solver.solve(show_progress=False, seed=seed)
     metadata = list(result.paths.metadata)
     assert [str(m.endgame.success_code) for m in metadata] == ['Success', 'Success']
     return result, metadata

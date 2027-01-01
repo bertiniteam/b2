@@ -105,7 +105,8 @@ std::string RecordRefinement(RecordsDirectory& out, System const& S, Vec<Complex
     table.start_points_came_from = {{"kind", "point_refs"}, {"refs", boost::json::array{start_ref}}};
     bool const never_asked = out.EnsureRunFile(run,
         {{"kind", "header"}, {"schema", RecordSchemaVersion}, {"run", run}, {"ask", ask},
-         {"producer", ProducerInfo()}, {"variables", variables}, {"variables_user", user_variables}},
+         {"producer", ProducerInfo()}, {"variables", variables}, {"variables_user", user_variables},
+         {"lines_described_in", LinesDescriptionFileName}},
         PathTableLines(table));
     if (!never_asked && out.HasRun(run))
         return run;

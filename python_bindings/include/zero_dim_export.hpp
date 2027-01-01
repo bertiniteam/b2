@@ -1165,10 +1165,10 @@ void ExportZeroDimSpecific(std::string const& class_name){
         "solve would derive, or under the seed a live ScopedSolveSeed gives: what retrack checks against the "
         "homotopy a recorded run's ask names.")
     // ZeroDimSolver-specific (the engine HomotopySolver has no system to square up):
-    .def("was_randomized", &ZeroDimT::WasRandomized,
-        "True if the supplied system was over-determined and was squared up by randomization "
-        "(so the extraneous solutions the squaring introduces have been filtered out of "
-        "finite_solutions).  False for a square system.")
+    .def("is_randomized", &ZeroDimT::IsRandomized,
+        "True if the supplied system is over-determined and is squared up by randomization "
+        "(so the extraneous solutions the squaring introduces are filtered out of a solve's "
+        "solutions).  False for a square system.  It answers before any solve.")
     .def("randomization_matrix", &ZeroDimT::RandomizationMatrix, return_value_policy<copy_const_reference>(),
         "The exact n x N coefficient matrix used to square up an over-determined system "
         "(empty if the system was already square).")

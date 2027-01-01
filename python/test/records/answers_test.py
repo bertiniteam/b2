@@ -96,11 +96,15 @@ def test_the_description_of_the_lines_says_every_kind_and_field_a_runs_files_hav
     plain = bertini.System().add_variable_group([x, y]).add_function(x**2 + y**2 - 1).add_function(x - y)
     plain_result = bertini.solve(plain, directory=str(tmp_path), mptype='double', show_progress=False)
     plain_run_file = tmp_path / 'runs' / plain_result.run_id[:2] / (plain_result.run_id + '.jsonl')
+    # and a refinement of a point near one of its solutions, whose one row has fields of its own
+    refined = bertini.newton_refine(plain, [0.7, 0.7], tolerance=1e-25, directory=str(tmp_path))
+    refinement_run_file = tmp_path / 'runs' / refined.run_id[:2] / (refined.run_id + '.jsonl')
 
     # nothing of bertini from here on: the files and the standard library
     description = json.loads((tmp_path / 'LINES.json').read_text())
     assert description['schema'] == 'b2rec/2'
-    for one_run_file in (Path(run_file), plain_run_file):
+    row_described_in = {'path': 'paths_file_row', 'refine': 'refinement_row'}
+    for one_run_file in (Path(run_file), plain_run_file, refinement_run_file):
         lines = [json.loads(line) for line in one_run_file.read_text().splitlines()]
         assert lines[0]['lines_described_in'] == 'LINES.json'
         paths_file = one_run_file.with_name(one_run_file.name.replace('.jsonl', '.paths.jsonl'))
@@ -109,7 +113,7 @@ def test_the_description_of_the_lines_says_every_kind_and_field_a_runs_files_hav
             described = description[line['kind']]['fields']
             for field in line:
                 assert field == 'kind' or field in described, (line['kind'], field)
-        described = description['paths_file_row']['fields']
+        described = description[row_described_in[paths_lines[0]['rows']]]['fields']
         for field in paths_lines[0]['fields']:
             stage = field.split('.')[0]
             assert field in described or stage + '.*' in described, field
@@ -218,9 +222,9 @@ def test_a_chain_asked_again_in_another_order_is_recalled(tmp_path):
     bertini.random.set_random_seed(35)
     solver = _solver(family)
     solver.record_to(str(tmp_path))
-    asked_again = [solver.solve(bertini.recorded_endpoints(chain[1].run_id, directory=str(tmp_path)),
+    asked_again = [solver.solve(bertini.recorded_solutions(chain[1].run_id, directory=str(tmp_path)),
                                 target_parameters={s: 25}),
-                   solver.solve(bertini.recorded_endpoints(chain[0].run_id, directory=str(tmp_path)),
+                   solver.solve(bertini.recorded_solutions(chain[0].run_id, directory=str(tmp_path)),
                                 target_parameters={s: 16}),
                    first_link(solver)]
     for again, original in zip(asked_again, reversed(chain)):

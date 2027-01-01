@@ -482,15 +482,28 @@ def _settings_for_some_paths(solver, settings_per_path, num_paths):
 
 
 def _solve_and_return_the_result(solver, run_native, settings, show_progress, communicator,
-                                 settings_per_path=None, num_paths=0):
+                                 settings_per_path=None, num_paths=0, seed=None):
     """Run one solve and return its :class:`~bertini.records.ZeroDimResult`: the part every solve of
     every solver shares.
 
     ``settings`` are given to the solver for this solve and taken back afterwards, whatever
     happens, a config name the solver does not have included.  ``settings_per_path`` are read with
     the solve's settings in force, and ``run_native`` is called with the entries made from them.
-    An error, or Ctrl-C, keeps what the paths had computed in ``solver.partial_result``.
+    With a ``seed`` the solve runs inside the scope of that seed and derives none.  An error, or
+    Ctrl-C, keeps what the paths had computed in ``solver.partial_result``.
     """
+    if seed is None:
+        return _solve_under_the_seed_in_force(solver, run_native, settings, show_progress, communicator,
+                                              settings_per_path, num_paths)
+    from bertini import random as _random
+    with _random._ScopedSolveSeed(int(seed)):
+        return _solve_under_the_seed_in_force(solver, run_native, settings, show_progress, communicator,
+                                              settings_per_path, num_paths)
+
+
+def _solve_under_the_seed_in_force(solver, run_native, settings, show_progress, communicator,
+                                   settings_per_path, num_paths):
+    """What :func:`_solve_and_return_the_result` does once the seed is settled."""
     from bertini.records import ZeroDimResult
     from bertini._progress import watching
 
@@ -579,16 +592,27 @@ _SOLVE_SHARED_PARAMETERS = """
     show_progress : bool, optional
         Report how far the solve has got.  On by default; it draws nothing unless the solve runs
         past a few seconds and stderr is a terminal.  Pass ``False`` to be certain of silence.
+    seed : int, optional
+        The seed this solve runs under.  ``solver.solve(seed=k)`` and ``bertini.solve(system,
+        seed=k)`` are one spelling with one meaning: the solve runs under exactly that seed and
+        derives none, and the master seed (:func:`bertini.random.set_random_seed`) and the random
+        state are as they were afterwards.  Omitted, the solve derives its seed from the master
+        seed and what it is asked, its settings included, so a solve with other settings is
+        another run that draws its own random numbers.  Solves asked different things under one
+        stated seed draw the same: a ``ZeroDimSolver``'s solves have one start system, one gamma
+        and one patch, a ``HomotopySolver``'s one random gamma, and a path with the same key the
+        same random streams.  That is how two solves with different settings are compared path
+        for path.  With ``communicator``, every rank gives the same seed.
 """
 
 
-def _zero_dim_solve(self, communicator=None, settings=None, show_progress=True, settings_per_path=None):
+def _zero_dim_solve(self, communicator=None, settings=None, show_progress=True, settings_per_path=None, seed=None):
     # the number of paths is asked only when it is needed: counting them builds the start system of
     # the solve the solver would run now, and a solve with other settings builds its own
     num_paths = self._num_start_points() if settings_per_path and not _are_bound_entries(settings_per_path) else 0
     return _solve_and_return_the_result(
         self, lambda for_some_paths: self._solve(communicator, for_some_paths), settings, show_progress,
-        communicator, settings_per_path, num_paths)
+        communicator, settings_per_path, num_paths, seed)
 
 
 _zero_dim_solve.__name__ = 'solve'
@@ -599,7 +623,7 @@ _zero_dim_solve.__doc__ = """Solve the system: a path from each point of the sta
 
 
 def _homotopy_solve(self, start_points, *, start_parameters=None, target_parameters=None,
-                    settings=None, settings_per_path=None, communicator=None, show_progress=True):
+                    settings=None, settings_per_path=None, communicator=None, show_progress=True, seed=None):
     entries, indices, run_id, values_of_the_result, keys = _the_start(start_points)
     points = _coerce_start_points(entries)
     digits = getattr(self, '_digits_of_its_start_points', None)
@@ -645,7 +669,7 @@ def _homotopy_solve(self, start_points, *, start_parameters=None, target_paramet
     from bertini.records import _record_where_the_paths_start
     _record_where_the_paths_start(self, entries, points)
     return _solve_and_return_the_result(self, run_native, settings, show_progress, communicator,
-                                        settings_per_path, len(points))
+                                        settings_per_path, len(points), seed)
 
 
 _homotopy_solve.__name__ = 'solve'
@@ -663,8 +687,9 @@ _homotopy_solve.__doc__ = """Track a path from each start point, and classify wh
     member of a sweep has its own random gamma, the same whatever order the sweep takes; the same
     solve asked twice under one master seed is the same run, recalled, resumed or computed again to
     the same bits; a solve from some of another's start points has that solve's gamma, and each
-    path the bits it had there; and another master seed gives another run.  A sweep that wants one gamma for every member states it:
-    ``bertini.parameter_homotopy(family, gamma=g)``.
+    path the bits it had there; and another master seed gives another run.  A sweep that wants one
+    gamma for every member states it, ``bertini.parameter_homotopy(family, gamma=g)``, or states
+    one seed for every solve, ``solver.solve(..., seed=k)``, which draws one random gamma for all.
 
     **Each path with its own start and target.**  When ``start_parameters`` or
     ``target_parameters`` is a list, it has one entry for each start point, in order, and path
@@ -745,7 +770,7 @@ def _the_start(start_points):
         return (entries, [s.index for s in entries], bound.run_id(), bound._parameters(), keys_of(bound, entries))
     if entries and all(isinstance(p, Solution) and p._recorded_run is not None for p in entries) \
             and len({p._recorded_run for p in entries}) == 1:
-        # solutions read from one run's answers (recorded_endpoints): each knows its index and its
+        # solutions read from one run's answers (recorded_solutions): each knows its index and its
         # key there, as a solution of the result does, so the start is said as it would be from the
         # result itself
         values = None
@@ -1001,7 +1026,10 @@ def ZeroDimSolver(system, *, endgame='powerseries', mptype='adaptive', startsyst
     what it is asked (the system, the start system and the settings), and builds its start system,
     gamma and patch from streams of that seed; a solver that solves again under the same seed keeps
     what it built.  So two solvers of one system under one master seed are one run, and a recorded
-    solve files the system and nothing the seed makes again.
+    solve files the system and nothing the seed makes again.  Solves asked different things, one
+    with other settings for example, derive different seeds and build different homotopies;
+    ``solve(seed=k)`` states one seed for each of them, and then they have one start system, one
+    gamma and one patch.
 
     Parameters
     ----------
@@ -1018,9 +1046,13 @@ def ZeroDimSolver(system, *, endgame='powerseries', mptype='adaptive', startsyst
         default precision.  Either way the default precision is left as it is.  A *string* here is
         the deprecated old spelling of ``mptype`` and warns.
     startsystem : ``'infer'`` (default -- choose from the variable-group structure, matching the
-        C++ blackbox), or force it with ``'binomial'`` / ``'linearproduct'`` / ``'mhom'``.  To run from a homotopy you
-        built yourself with given start points, use :class:`HomotopySolver` / :func:`straight_line_homotopy`
-        instead (their construction needs the homotopy and start points, not just a system).
+        C++ blackbox), or one of the three kinds, each with a short and a long spelling:
+        ``'binomial'`` or ``'total_degree_binomial'``, ``'linearproduct'`` or
+        ``'total_degree_linear_product'``, and ``'mhom'`` or ``'mhomogeneous'``.  The long
+        spelling is what a run's record says (its ask's ``start_system``), and either spelling
+        makes the same solver.  To run from a homotopy you built yourself with given start
+        points, use :class:`HomotopySolver` / :func:`straight_line_homotopy` instead (their
+        construction needs the homotopy and start points, not just a system).
 
     Returns a solver; ``.solve()`` returns the result, and the result has the solutions, as for any
     zero-dim solver.

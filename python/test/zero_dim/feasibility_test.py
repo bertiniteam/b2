@@ -22,7 +22,7 @@ def test_square_system_is_not_randomized():
     sys.add_function(x * x + y * y - 1)
     sys.add_function(x - y)
     solver = ZeroDimSolver(sys, mptype='adaptive')
-    assert solver.was_randomized() is False
+    assert solver.is_randomized() is False
     result = solver.solve()
     assert len(result.solutions) == 2
 
@@ -37,7 +37,7 @@ def test_overdetermined_system_is_squared_and_filtered():
     # genuine common solutions: (1, 1) and (-1, -1)
 
     solver = ZeroDimSolver(sys, mptype='adaptive')
-    assert solver.was_randomized() is True
+    assert solver.is_randomized() is True
     result = solver.solve()
 
     # the randomized (square) system has MORE endpoints than genuine solutions ...

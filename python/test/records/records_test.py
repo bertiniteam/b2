@@ -701,8 +701,8 @@ def test_depth_4_provenance_walk(tmp_path):
     assert runs_walked == [r.run_id for r in reversed(results)]   # depth 4
     assert trail[-1]['kind'] == 'start_label'                     # the beginning
 
-    # recorded_endpoints reads the records cold (no solver object): chains from ANY run
-    cold = pb.recorded_endpoints(results[1].run_id, directory=d)
+    # recorded_solutions reads the records cold (no solver object): chains from ANY run
+    cold = pb.recorded_solutions(results[1].run_id, directory=d)
     assert len(cold) == 2
     assert {c.provenance['index'] for c in cold} == {0, 1}
     # each is a solution as the run's answers say it, with its run, its index and its path's key, so a
@@ -1159,16 +1159,16 @@ def test_a_refinement_records_nothing_unless_asked(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize('mptype', ['double', 'adaptive'])
-def test_recorded_endpoints_are_the_results_own_read_as_the_records_write_them(tmp_path, mptype):
-    """recorded_endpoints gives the run's solutions as its answers hold them: the result's own, to
-    the last digit, each with its index and its provenance.  Asked for every path, it gives each
-    path's endpoint, which a path's row holds in the solver's coordinates, taken to the user's
+def test_recorded_solutions_and_endpoints_are_the_results_own_read_as_the_records_write_them(tmp_path, mptype):
+    """recorded_solutions gives the run's solutions as its answers hold them: the result's own, to
+    the last digit, each with its index and its provenance.  recorded_endpoints gives each path's
+    endpoint, which a path's row holds in the solver's coordinates, taken to the user's
     coordinates as the solve does: each coordinate of the result's own endpoint, written as the
     records write a number and read back."""
     from bertini.multiprec import complex_mp
     d = str(tmp_path / 'records')
     result = pb.solve(circle_line(), seed=42, directory=d, mptype=mptype)
-    solutions = pb.recorded_endpoints(result.run_id, directory=d)
+    solutions = pb.recorded_solutions(result.run_id, directory=d)
     assert len(solutions) == len(result.solutions) == 2
     for point, solution in zip(solutions, result.solutions):
         assert point.index == solution.index and point.provenance == solution.provenance
@@ -1196,7 +1196,8 @@ def test_a_records_directory_of_another_format_is_refused(tmp_path):
                                   'record of numerical algebraic geometry computations (polynomial-system solves by\n'
                                   'homotopy continuation).  Written by bertini2 (record schema b2rec/1; full spec:\n')
     for read in (lambda: pb.tracks(directory=d), lambda: pb.recorded_solves(directory=d), lambda: pb.load(directory=d),
-                 lambda: pb.crossing_checks(directory=d), lambda: pb.recorded_endpoints('abcd', directory=d)):
+                 lambda: pb.crossing_checks(directory=d), lambda: pb.recorded_endpoints('abcd', directory=d),
+                 lambda: pb.recorded_solutions('abcd', directory=d)):
         with pytest.raises(pb.InvalidArgument, match='b2rec/1.*3.x and 4.x'):
             read()
     with pytest.raises(pb.InvalidArgument, match='b2rec/1'):

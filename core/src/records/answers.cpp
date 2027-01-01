@@ -93,7 +93,7 @@ boost::json::object WhatEachLineOfARunsFileSays()
         {"header", Kind("the first line: what the file is, the ask, and who wrote it", {
             {"schema", "the record format"},
             {"run", "the run id: the first 16 hex digits of the SHA-256 of the ask's compact JSON text"},
-            {"ask", "what was asked: the operation, everything its work runs with, and the seed"},
+            {"ask", "what was asked: the operation, everything its work runs with, and for a solve the seed"},
             {"producer", "the software that wrote the file"},
             {"variables", "the names of the solver's coordinates, in order"},
             {"variables_user", "the names of the user's coordinates, in order: a solution's point is in these"},
@@ -152,8 +152,19 @@ boost::json::object WhatEachLineOfARunsFileSays()
         {"fields", Kind("the first line of the paths file: what its rows are", {
             {"schema", "the record format"},
             {"run", "the run id"},
-            {"rows", "path, for a row of each path of a solve"},
+            {"rows", "path, for a row of each path of a solve, or refine, for the one row of a refinement"},
             {"fields", "the names of the fields of a row, in the order a row holds their values"}})},
+        {"refinement_row", Kind("the one row of a refinement's paths file: what Newton's method, or Gauss-Newton's on an overdetermined system, computed from the one start point, the values in the order the file's first line names them", {
+            {"path_index", "0, the refinement's one path"},
+            {"status", "success, diverged or failed"},
+            {"success_code", "how the refinement ended, by its fixed name"},
+            {"success_code_number", "the same, as its number"},
+            {"endpoint", "the refined point, in the solver's coordinates"},
+            {"endpoint_user", "the refined point, in the user's coordinates"},
+            {"step_norms", "the size of every step, in order"},
+            {"accuracy_estimate_user_coords", "the size of the last step, but never less than the working precision can show; -1 when no step was taken"},
+            {"precision_digits", "the digits every step was computed at"},
+            {"function_residual", "the infinity norm of the system's functions at the refined point"}})},
         {"paths_file_row", Kind("a row of the paths file: what one path computed by itself, the values in the order the file's first line names them", {
             {"path_index", "the path's index"},
             {"status", "success, diverged or failed"},

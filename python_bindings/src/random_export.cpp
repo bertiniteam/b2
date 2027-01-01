@@ -159,7 +159,7 @@ void ExportRandom(){
     def("_seed_for_a_solve", &bertini::SeedForASolve,
         (arg("digest_of_what_is_asked")),
         "The seed a solve runs under, from the master seed and the digest of what it is asked, and nothing else.  "
-        "bertini.solve uses it before it builds its solver.");
+        "Every solve derives its seed with it, unless it was given one.");
     class_<ScopedSolveSeedForPython, boost::noncopyable>("_ScopedSolveSeed",
         "A context manager: inside it, solves run under exactly the seed it was given and derive none, and "
         "afterwards the master seed and the thread's draw stream are as they were.  It holds for "

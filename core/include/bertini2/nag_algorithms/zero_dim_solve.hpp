@@ -7549,7 +7549,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             }
 
             /// \brief Whether the supplied system is over-determined, and squared up by randomization.
-            bool WasRandomized() const { return this->is_over_determined_; }
+            bool IsRandomized() const { return this->is_over_determined_; }
             /// \brief The randomization matrix that squares the target up, of the solve in progress or of the
             /// solve it would run now (empty if the system is already square).
             Mat<complex_mp> const& RandomizationMatrix() const

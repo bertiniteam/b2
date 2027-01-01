@@ -5,23 +5,16 @@
 
    import bertini
    bertini.random.set_random_seed(20261231)
-   # every solve of this page runs under one seed, as the text says
-   one_seed = bertini.random._ScopedSolveSeed(20261231)
-   one_seed.__enter__()
-
-.. testcleanup:: *
-
-   one_seed.__exit__(None, None, None)
 
 A solver's settings are for every path of every solve, from the start time to the target time.
 Two things can be said more finely.  The tracker can be given other settings from the endgame
 boundary on, and some paths of one solve can be given settings of their own.
 
 A solve derives its seed from the master seed and what it is asked, its settings included, and
-draws its start system, gamma and patch from that seed; so two solves with different settings
-track along different homotopies.  To compare a path between solves with different settings, the
-examples on this page run every solve under one seed, as ``bertini.solve(system, seed=...)`` does
-for one solve.
+draws its start system, gamma and patch from that seed, so two solves with different settings
+track along different homotopies.  Solves asked different things under one stated seed track along
+one homotopy, so each solve on this page that is compared with another states the seed,
+``solver.solve(seed=seed)``.
 
 The examples use two conics, which meet in four points.
 
@@ -32,7 +25,8 @@ The examples use two conics, which meet in four points.
              .add_function(x**2 + 3*x*y - 2*y - 7)
              .add_function(y**2 + x*y - 4*x - 11))
    solver = bertini.ZeroDimSolver(system)
-   as_before = solver.solve()
+   seed = 20261231
+   as_before = solver.solve(seed=seed)
    print(len(as_before.solutions))
 
 .. testoutput::
@@ -63,7 +57,7 @@ of that name with those fields changed, so one field can be named and the rest s
 
    solver.set_settings({'during_endgame': {'stepping': {'initial_step_size': '1/200',
                                                         'max_step_size': '1/200'}}})
-   with_small_steps = solver.solve()
+   with_small_steps = solver.solve(seed=seed)
 
    for before, after in zip(as_before.paths, with_small_steps.paths):
        same_to_the_boundary = after.metadata.pre_endgame == before.metadata.pre_endgame
@@ -117,7 +111,7 @@ the form ``settings=`` takes, and the paths they are for.
 
 .. testcode::
 
-   result = solver.solve(settings_per_path=[
+   result = solver.solve(seed=seed, settings_per_path=[
        ({'stepping': {'initial_step_size': '1/200', 'max_step_size': '1/200'}}, [0, 3])])
 
    for path, before in zip(result.paths, as_before.paths):
@@ -185,7 +179,7 @@ them, asked again, is the first run again.
 .. testcode::
 
    print(result.run_id != as_before.run_id)
-   print(solver.solve().run_id == as_before.run_id)
+   print(solver.solve(seed=seed).run_id == as_before.run_id)
 
 .. testoutput::
 

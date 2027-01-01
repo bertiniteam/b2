@@ -40,7 +40,7 @@ There are two intersection points, :math:`\pm(1/\sqrt2,\, 1/\sqrt2)`:
 
 .. testcode::
 
-    assert solver.was_randomized() is False    # already square -- nothing to do
+    assert solver.is_randomized() is False     # already square -- nothing to do
     assert len(result.solutions) == 2
 
 An over-determined system: extra equations, extraneous solutions filtered out
@@ -66,7 +66,7 @@ Three equations in two variables, whose only common solutions are :math:`(1, 1)`
     sys.add_function(x*y - 1)
 
     solver = ZeroDimSolver(sys, mptype='adaptive')
-    assert solver.was_randomized() is True     # ZeroDimSolver squared it up for you
+    assert solver.is_randomized() is True      # ZeroDimSolver squares it up for you
     result = solver.solve()
 
 The squared system has more paths than there are genuine solutions (the extras end at points that

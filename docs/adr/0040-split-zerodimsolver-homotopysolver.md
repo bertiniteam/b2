@@ -65,7 +65,7 @@ not depend on `ZeroDimSolver`.
     at-infinity); they are excluded from the finite/real/singular accessors, surfaced by
     `Nonsolutions()`, and counted in `SolveReport.num_nonsolutions`. `is_nonsolution` is load-bearing
     for the regeneration cascade, which must identify and discard nonsolutions. Exposed as
-    `was_randomized()` / `randomization_matrix()`.
+    `is_randomized()` / `randomization_matrix()`.
   - `RankCheck` rejects a square-by-count-but-positive-dimensional target via a generic-point
     Jacobian rank test.
 
