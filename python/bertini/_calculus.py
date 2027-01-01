@@ -24,9 +24,11 @@
 import numpy as _np
 
 from bertini._pybertini import system as _pybsys
+from bertini._pybertini import function_tree as _pybft
 from bertini._pybertini.function_tree import AbstractNode as _AbstractNode
+from bertini import _coefficients
 
-__all__ = ['jacobian']
+__all__ = ['jacobian', 'determinant', 'minors']
 
 
 def jacobian(functions, variables):
@@ -66,3 +68,79 @@ def jacobian(functions, variables):
     if arr.ndim != 2:   # empty function list collapses to 1-D; restore the (m, n) shape
         arr = arr.reshape(len(functions), len(variables))
     return arr
+
+
+def _rows_of(matrix, what):
+    """``matrix`` as a list of rows, refusing what is not two-dimensional."""
+    if isinstance(matrix, _AbstractNode):
+        raise TypeError(f"{what} takes a matrix of expressions (a list of rows, or a 2-D numpy "
+                        "object array), not a single expression")
+    if isinstance(matrix, _np.ndarray) and matrix.ndim != 2:
+        raise ValueError(f"{what} takes a 2-D matrix; this array has {matrix.ndim} dimensions")
+    # an exact number becomes its exact node, and a float is refused, as everywhere an
+    # expression is built (ADR-0105)
+    where = f"as an entry of the matrix given to {what}"
+    rows = []
+    for row in matrix:
+        if isinstance(row, _AbstractNode) or not hasattr(row, '__iter__') or isinstance(row, str):
+            raise ValueError(f"{what} takes a 2-D matrix, a sequence of rows; one row is {row!r}")
+        rows.append([_coefficients._to_symbolic(entry, where) for entry in row])
+    return rows
+
+
+def determinant(matrix):
+    """The determinant of a square matrix of expressions, as an expression.
+
+    Built from the expressions themselves, never by evaluating, so every entry is used exactly
+    and evaluating the result at any precision computes the determinant at that precision.  The
+    expansion is Laplace's, along the row or column with the most literal zeros, with every minor
+    computed once, so a dense k x k determinant costs about k 2^(k-1) products rather than k!, and
+    sub-minors are shared with every other determinant or minor built from the same entries
+    (ADR-0131).
+
+    Parameters
+    ----------
+    matrix : list of rows, or 2-D numpy object array
+        A square matrix of expressions, such as :func:`bertini.jacobian` or
+        :meth:`bertini.System.symbolic_jacobian` returns.  An exact number (an ``int``, a
+        ``fractions.Fraction``, an exact string) is taken as its exact node; a float is refused.
+
+    Returns
+    -------
+    node
+        The determinant; the integer 0 when the matrix is singular by its pattern of literal
+        zeros.
+
+    Examples
+    --------
+    >>> import bertini
+    >>> x, y = bertini.variables(['x', 'y'])
+    >>> bertini.determinant([[x, y], [y, x]])
+    x**2-y**2
+    """
+    return _pybft.determinant(_rows_of(matrix, 'determinant'))
+
+
+def minors(matrix, size):
+    """Every ``size`` x ``size`` minor of a matrix of expressions that is not identically zero.
+
+    The minors share every sub-minor they have in common (see :func:`determinant`).  For many
+    calls on one matrix, a :class:`bertini.symbolics.MinorExpander` keeps what it has built
+    between them.
+
+    Parameters
+    ----------
+    matrix : list of rows, or 2-D numpy object array
+        A matrix of expressions, such as :func:`bertini.jacobian` returns, with exact numbers
+        taken as their nodes as in :func:`determinant`.
+    size : int
+        The size of the minors.
+
+    Returns
+    -------
+    list of (tuple, tuple, node)
+        ``(rows, cols, minor)`` for each minor, row subsets in lexicographic order and column
+        subsets in lexicographic order within each.  A minor that is zero by the pattern of
+        literal zeros, or whose expansion cancels to the integer 0, is left out.
+    """
+    return _pybft.minors(_rows_of(matrix, 'minors'), int(size))

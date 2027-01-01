@@ -216,6 +216,26 @@ BOOST_AUTO_TEST_CASE(a_minor_that_cancels_is_the_literal_zero_and_is_left_out)
         BOOST_CHECK(!(minor.cols == std::vector<size_t>{0, 1}));
 }
 
+BOOST_AUTO_TEST_CASE(a_negation_becomes_the_sign_of_its_term)
+{
+    // [[x, -y], [y, x]] is x*x + y*y: the negation on the entry and the cofactor's sign cancel in
+    // the sum's flag, and no term is a product with a negation in it.
+    auto x = Variable::Make("x"), y = Variable::Make("y");
+    auto det = bertini::node::Determinant(Matrix(2, 2, {x, bertini::node::NegateOperator::Make(y),
+                                                        y, x}));
+    auto sum = std::dynamic_pointer_cast<bertini::node::SumOperator>(det);
+    BOOST_REQUIRE(sum);
+    for (size_t ii = 0; ii < sum->Operands().size(); ++ii)
+    {
+        BOOST_CHECK(sum->GetSigns()[ii]);
+        auto const& term = sum->Operands()[ii];
+        BOOST_CHECK(!std::dynamic_pointer_cast<bertini::node::NegateOperator>(term));
+        if (auto product = std::dynamic_pointer_cast<bertini::node::MultOperator>(term))
+            for (auto const& factor : product->Operands())
+                BOOST_CHECK(!std::dynamic_pointer_cast<bertini::node::NegateOperator>(factor));
+    }
+}
+
 BOOST_AUTO_TEST_CASE(exact_entries_give_an_exact_determinant)
 {
     auto det = bertini::node::Determinant(Matrix(2, 2, {Rational::Make(1, 2, 0, 1), Rational::Make(1, 3, 0, 1),
@@ -271,20 +291,20 @@ BOOST_AUTO_TEST_CASE(what_is_not_a_minor_is_refused)
 {
     auto m = Variables(2, 3);
     MinorExpander expander(m.matrix);
-    BOOST_CHECK_THROW(expander.Determinant(), std::invalid_argument);
-    BOOST_CHECK_THROW(expander.Minor({0, 1}, {0}), std::invalid_argument);
-    BOOST_CHECK_THROW(expander.Minor({1, 0}, {0, 1}), std::invalid_argument);
-    BOOST_CHECK_THROW(expander.Minor({0, 0}, {0, 1}), std::invalid_argument);
-    BOOST_CHECK_THROW(expander.Minor({0, 2}, {0, 1}), std::invalid_argument);
-    BOOST_CHECK_THROW(expander.Minor({0, 1}, {1, 3}), std::invalid_argument);
+    BOOST_CHECK_THROW(expander.Determinant(), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(expander.Minor({0, 1}, {0}), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(expander.Minor({1, 0}, {0, 1}), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(expander.Minor({0, 0}, {0, 1}), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(expander.Minor({0, 2}, {0, 1}), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(expander.Minor({0, 1}, {1, 3}), bertini::InvalidArgument);
     BOOST_CHECK(expander.Minor({}, {})->IsLiteralOne());
 
     auto short_of_entries = m.matrix;
     short_of_entries.entries.pop_back();
-    BOOST_CHECK_THROW(MinorExpander{short_of_entries}, std::invalid_argument);
+    BOOST_CHECK_THROW(MinorExpander{short_of_entries}, bertini::InvalidArgument);
     auto with_a_hole = m.matrix;
     with_a_hole.entries[4] = nullptr;
-    BOOST_CHECK_THROW(MinorExpander{with_a_hole}, std::invalid_argument);
+    BOOST_CHECK_THROW(MinorExpander{with_a_hole}, bertini::InvalidArgument);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

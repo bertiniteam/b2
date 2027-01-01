@@ -106,7 +106,7 @@ from .system import Patch
 from .tracking import (AMPTracker, DoublePrecisionTracker, MultiplePrecisionTracker,
                        SuccessCode, Predictor)
 
-from ._calculus import jacobian
+from ._calculus import jacobian, determinant, minors
 from ._randomize import randomize
 from ._refine import newton_refine, NewtonRefineResult
 from ._refine import _tracker_newton_refine as _tr
@@ -205,7 +205,7 @@ from . import operators
 # "a list of strings defining what symbols in a module will be exported when from <module> import * is used on the module"
 __all__ = ['solve','save','load','annotate','solutions_of','provenance','recording','records_dir','runs','tracks','crossing_checks','provenance_graph','plot_chain','Solution','SolveResult','ZeroDimResult','records',
            'Variable','variables','gather_variables','VariableGroup','Named','system','System','Patch',
-           'jacobian','randomize','linalg','random_matrix','random_vector','random_real','random_complex','to_symbolic',
+           'jacobian','determinant','minors','randomize','linalg','random_matrix','random_vector','random_real','random_complex','to_symbolic',
            'complex_mp','real_mp','int_mp','rational_mp',
            'complex_iv_mp','real_iv_mp','interval',
            'nag_algorithm','default_precision','max_precision_allowed','DOUBLE_PRECISION_DIGITS','precision','at_precision','max_precision','is_distinct_up_to','norm_inf','relative_distance',

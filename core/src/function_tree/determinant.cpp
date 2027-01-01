@@ -24,7 +24,7 @@
 #include "bertini2/function_tree/determinant.hpp"
 
 #include <limits>
-#include <stdexcept>
+#include "bertini2/common/error.hpp"
 #include <string>
 #include <utility>
 
@@ -67,6 +67,19 @@ namespace {
         return false;
     }
 
+    // Strip the negations off a node, flipping `positive` once for each: a cofactor's sign rides
+    // on the sum's flag, so -1 * M is the term M subtracted, not a product with a negation in it.
+    // (A derivative writes the derivative of -z as the negation of 1.)
+    std::shared_ptr<Node> WithoutNegation(std::shared_ptr<Node> n, bool& positive)
+    {
+        while (auto as_negation = std::dynamic_pointer_cast<NegateOperator>(n))
+        {
+            n = as_negation->Operand();
+            positive = !positive;
+        }
+        return n;
+    }
+
     std::vector<size_t> FirstSubset(size_t k)
     {
         std::vector<size_t> subset(k);
@@ -90,17 +103,17 @@ size_t MinorExpander::KeyHash::operator()(Key const& key) const
 MinorExpander::MinorExpander(NodeMatrix matrix) : matrix_(std::move(matrix))
 {
     if (matrix_.entries.size() != matrix_.rows * matrix_.cols)
-        throw std::invalid_argument("MinorExpander: a " + std::to_string(matrix_.rows) + " x "
+        throw InvalidArgument("MinorExpander: a " + std::to_string(matrix_.rows) + " x "
             + std::to_string(matrix_.cols) + " matrix needs " + std::to_string(matrix_.rows * matrix_.cols)
             + " entries, and was given " + std::to_string(matrix_.entries.size()));
     if (matrix_.rows > std::numeric_limits<std::uint32_t>::max()
         || matrix_.cols > std::numeric_limits<std::uint32_t>::max())
-        throw std::invalid_argument("MinorExpander: the matrix has too many rows or columns");
+        throw InvalidArgument("MinorExpander: the matrix has too many rows or columns");
     zero_.resize(matrix_.entries.size());
     for (size_t ii = 0; ii < matrix_.entries.size(); ++ii)
     {
         if (!matrix_.entries[ii])
-            throw std::invalid_argument("MinorExpander: entry (" + std::to_string(ii / matrix_.cols)
+            throw InvalidArgument("MinorExpander: entry (" + std::to_string(ii / matrix_.cols)
                 + ", " + std::to_string(ii % matrix_.cols) + ") of the matrix is not a node");
         zero_[ii] = matrix_.entries[ii]->IsLiteralZero();
     }
@@ -110,13 +123,13 @@ MinorExpander::MinorExpander(NodeMatrix matrix) : matrix_(std::move(matrix))
 std::shared_ptr<Node> MinorExpander::Minor(std::vector<size_t> const& rows, std::vector<size_t> const& cols)
 {
     if (rows.size() != cols.size())
-        throw std::invalid_argument("MinorExpander::Minor: a minor needs as many rows as columns (got "
+        throw InvalidArgument("MinorExpander::Minor: a minor needs as many rows as columns (got "
             + std::to_string(rows.size()) + " rows, " + std::to_string(cols.size()) + " columns)");
     if (!IncreasingBelow(rows, matrix_.rows))
-        throw std::invalid_argument("MinorExpander::Minor: the rows must be increasing and below "
+        throw InvalidArgument("MinorExpander::Minor: the rows must be increasing and below "
             + std::to_string(matrix_.rows));
     if (!IncreasingBelow(cols, matrix_.cols))
-        throw std::invalid_argument("MinorExpander::Minor: the columns must be increasing and below "
+        throw InvalidArgument("MinorExpander::Minor: the columns must be increasing and below "
             + std::to_string(matrix_.cols));
     if (rows.empty())
         return One();
@@ -195,9 +208,12 @@ std::shared_ptr<Node> MinorExpander::MinorOf(Key const& key)
             if (sub_minor->IsLiteralZero())
                 continue;
             ++products_;
-            // the sign of the cofactor rides on the sum's own flag, not a negation node
-            terms.emplace_back(SimplifiedMult({{matrix_(row(i), col(j)), true}, {sub_minor, true}}),
-                               (i + j) % 2 == 0);
+            // the sign of the cofactor, and of any negation on the entry or the sub-minor, rides
+            // on the sum's own flag, not on a negation node
+            bool positive = (i + j) % 2 == 0;
+            auto entry = WithoutNegation(matrix_(row(i), col(j)), positive);
+            sub_minor = WithoutNegation(sub_minor, positive);
+            terms.emplace_back(SimplifiedMult({{entry, true}, {sub_minor, true}}), positive);
         }
         result = terms.empty() ? Zero() : SimplifiedSum(terms);
     }
@@ -210,7 +226,7 @@ std::shared_ptr<Node> MinorExpander::MinorOf(Key const& key)
 std::shared_ptr<Node> MinorExpander::Determinant()
 {
     if (matrix_.rows != matrix_.cols)
-        throw std::invalid_argument("Determinant: a determinant needs a square matrix (got "
+        throw InvalidArgument("Determinant: a determinant needs a square matrix (got "
             + std::to_string(matrix_.rows) + " x " + std::to_string(matrix_.cols) + ")");
     auto all = FirstSubset(matrix_.rows);
     return Minor(all, all);

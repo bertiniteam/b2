@@ -81,7 +81,7 @@ namespace node {
         /**
         \brief An expander for the minors of a matrix.
         \param matrix The matrix; every entry must be a node.
-        \throws std::invalid_argument if the entries do not fill rows x cols, or one is null.
+        \throws InvalidArgument if the entries do not fill rows x cols, or one is null.
         */
         explicit MinorExpander(NodeMatrix matrix);
 
@@ -100,7 +100,7 @@ namespace node {
         \param cols The columns, strictly increasing, as many as the rows.
         \return The minor; the literal zero if it is zero by the pattern of zeros, and 1 for
         the empty submatrix.
-        \throws std::invalid_argument if the indices are not increasing, are out of range, or
+        \throws InvalidArgument if the indices are not increasing, are out of range, or
         the two lists differ in length.
         */
         std::shared_ptr<Node> Minor(std::vector<size_t> const& rows, std::vector<size_t> const& cols);
@@ -108,7 +108,7 @@ namespace node {
         /**
         \brief The determinant of the whole matrix.
         \return The determinant; the literal zero if it is zero by the pattern of zeros.
-        \throws std::invalid_argument if the matrix is not square.
+        \throws InvalidArgument if the matrix is not square.
         */
         std::shared_ptr<Node> Determinant();
 
@@ -160,7 +160,7 @@ namespace node {
     \brief The determinant of a square matrix of expression nodes, as an expression.
     \param matrix The matrix.
     \return The determinant; the literal zero if it is zero by the pattern of zeros.
-    \throws std::invalid_argument if the matrix is not square.
+    \throws InvalidArgument if the matrix is not square.
     */
     std::shared_ptr<Node> Determinant(NodeMatrix const& matrix);
 
