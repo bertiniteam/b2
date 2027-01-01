@@ -120,8 +120,8 @@ boost::json::object HomotopyLine(std::size_t place, std::size_t start_values, st
 struct PathTable
 {
     std::size_t num_paths = 0;                        ///< How many paths the run has.
-    std::string start_points;                         ///< The definition under `start_points/` that holds the run's distinct start points, each once; empty when they are the solutions of an earlier run.
-    boost::json::object start_points_came_from;       ///< Where the start points came from: `{"kind":"start_label"}`, `{"kind":"given_ref","given":...}`, `{"kind":"point_refs","refs":[...]}`, or `{"kind":"solutions_of_a_run","run":...}`, the solutions of an earlier run, in its answers.
+    std::string start_points;                         ///< The definition under `start_points/` that holds the run's distinct start points, each once; empty when they are the points of the start system the ask builds again, or the solutions of an earlier run.
+    boost::json::object start_points_came_from;       ///< Where the start points came from: `{"kind":"start_system"}`, the points of the start system a ZeroDimSolver builds again from the ask, `{"kind":"start_label"}`, `{"kind":"given_ref","given":...}`, `{"kind":"point_refs","refs":[...]}`, or `{"kind":"solutions_of_a_run","run":...}`, the solutions of an earlier run, in its answers.
     bool is_of_a_parameter_homotopy = false;          ///< Whether the run is a solve of a family's parameter homotopy, whose table has a column of homotopies.
     std::vector<std::size_t> start_point_of_path;     ///< Each path's start point: its place among the run's start points, or for the solutions of an earlier run its solution's index there; empty when path `i` starts at point `i`.
     std::vector<std::size_t> homotopy_of_path;        ///< Each path's homotopy, its place among the run's homotopies; empty when every path runs on homotopy 0.
@@ -177,7 +177,8 @@ solve was given.
 \param target The system the points are start points for, as LoadStartPoints takes it.
 \return The start points.
 \throws InvalidArgument when the start points are an earlier run's solutions and that run's file, or
-its answers, is not in the directory.
+its answers, is not in the directory; and when they are the points of the start system a ZeroDimSolver
+builds again from the ask, which are filed nowhere.
 */
 std::shared_ptr<start_system::UserStartSystem> LoadStartPointsOfARun(RecordsDirectory const& directory,
                                                                      PathTable const& table, System const& target);

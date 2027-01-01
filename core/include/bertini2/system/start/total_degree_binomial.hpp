@@ -49,6 +49,9 @@ namespace bertini
         class TotalDegreeBinomial : public StartSystem
         {
         public:
+            /// The kind of start system, as a solve's ask and its records write it.
+            static constexpr std::string_view kind = "total_degree_binomial";
+
             TotalDegreeBinomial() = default;
             virtual ~TotalDegreeBinomial() = default;
 

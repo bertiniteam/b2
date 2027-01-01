@@ -165,7 +165,8 @@ void ExportRecords()
         "A point a run recorded in the solver's coordinates (a path row's `endpoint`, as JSON text), "
         "taken to the user's coordinates with the system's variable structure, and written as the "
         "records write a point.  `is_double` says whether the run computed in double precision "
-        "(its ask's tracker is 'double').  The system is the run header's `tracked_target`.");
+        "(its ask's tracker is 'double').  The system is the run's target homogenized, for a "
+        "zero-dimensional solve of a system, or the run header's `tracked_target`.");
 
     def("_recorded_point",
         +[](std::string const& point_json, bool is_double) -> boost::python::object {

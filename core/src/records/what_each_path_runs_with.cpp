@@ -345,6 +345,10 @@ std::shared_ptr<start_system::UserStartSystem> SolutionsOfARunAsGiven(RecordsDir
 std::shared_ptr<start_system::UserStartSystem> LoadStartPointsOfARun(RecordsDirectory const& directory,
                                                                      PathTable const& table, System const& target)
 {
+    if (auto const* kind = table.start_points_came_from.if_contains("kind"); kind && kind->is_string() && kind->get_string() == "start_system")
+        throw InvalidArgument("the paths of this run start at the points of the start system its ask builds again, and "
+                              "none is filed: track it again with a ZeroDimSolver made from its target, its kind of "
+                              "start system and its settings, under its seed");
     auto const earlier_run = RunWhoseSolutionsAreTheStartPoints(table);
     if (!earlier_run)
         return LoadStartPoints(directory, table.start_points, target);

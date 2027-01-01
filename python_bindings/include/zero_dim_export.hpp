@@ -784,7 +784,7 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
     .def("target_system",
         +[](AlgoT& self) -> decltype(self.TargetSystem()) { return self.TargetSystem(); },
         return_internal_reference<>(),
-        "get the prepared target system: the homogenized, auto-patched clone of the system you supplied.  its patch is the one internal-coordinate solutions lie on; use its dehomogenize_point/homogenize_point/variable_ordering to move between representations.")
+        "get the prepared target system: for a ZeroDimSolver, the homogenized, auto-patched clone of the system you supplied, of the solve this solver would run now (built under the seed that solve would derive, with the patch that solve uses).  its patch is the one internal-coordinate solutions lie on; use its dehomogenize_point/homogenize_point/variable_ordering to move between representations.")
     .def("default_point_match_tolerance", &AlgoT::DefaultPointMatchTolerance,
         "the default relative tolerance a result's solution_at_point uses when it is given none: the solver's "
         "final_tolerance (the accuracy each endpoint is computed to).  Since it matches against the "
@@ -1157,7 +1157,13 @@ void ExportZeroDimSpecific(std::string const& class_name){
         "was_interrupted).")
     .def("_num_start_points",
         +[](ZeroDimT const& self) { return self.StartSystem().NumStartPoints(); },
-        "The number of start points of the start system this solver built: the number of paths of its solves.")
+        "The number of start points of the start system of the solve this solver would run now: the number of "
+        "paths of its solves.")
+    .def("_digest_of_the_homotopy",
+        +[](ZeroDimT const& self) { return self.Homotopy().ContentDigest().Hex(); },
+        "The content digest of the homotopy of the solve this solver would run now, built under the seed that "
+        "solve would derive, or under the seed a live ScopedSolveSeed gives: what retrack checks against the "
+        "homotopy a recorded run's ask names.")
     // ZeroDimSolver-specific (the engine HomotopySolver has no system to square up):
     .def("was_randomized", &ZeroDimT::WasRandomized,
         "True if the supplied system was over-determined and was squared up by randomization "

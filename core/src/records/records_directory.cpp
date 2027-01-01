@@ -107,8 +107,10 @@ LAYOUT -- three stores, separated by concern:
                 The filename carries the FULL digest (never concatenate) and the kind;
                 the two-hex folder exists purely so no directory grows unbounded; the
                 extension is honest (.json for JSON, .txt for text).  Kinds:
-                  systems/  the exact polynomial systems -- targets AND the homotopies
-                            actually tracked -- as JSON: {"schema", "digest",
+                  systems/  the exact polynomial systems -- the targets, and the homotopies
+                            a caller built and gave a solve (a zero-dimensional solve of a
+                            system files its target alone: it builds its homotopy again
+                            from the target and the seed) -- as JSON: {"schema", "digest",
                             "system", "encoding"}.  The "system" value has fields for
                             the parts (variable groups, path variable, functions,
                             patches).  The encoding is bertini2's canonical form
@@ -137,8 +139,10 @@ RECORD FORMAT (schema b2rec/2) -- every history line is one JSON object:
   kind="run"        a solve: `ask` (what was requested: the systems or the parameter
                     homotopy and its values by digest, the config digest, the seed),
                     `run` (this run's id), `when`, `num_paths`, `run_file` and
-                    `paths_file` (where its record is), and `start_points` (the
-                    definition holding the points its paths start from).
+                    `paths_file` (where its record is), and `start_system` (the kind of
+                    start system a zero-dimensional solve of a system built), or
+                    `start_points` (the definition holding the points its paths start
+                    from), or `start_points_are_solutions_of` (an earlier run).
                     `target_digest` is the solved system's content digest (for a
                     solve of a parameter homotopy, `family_digest` the family's);
                     the definitions/systems/ file with that id holds the system's
@@ -157,15 +161,17 @@ Coordinates are [real, imaginary, digits] with the numbers as decimal strings at
 precision.  A run's file says, before its first path runs, gamma, each distinct set
 of parameter values, each homotopy some path has, and its path table, which says each
 path's start point, homotopy and random stream key, and where the start points came from
-(`start_points_came_from`): a start_label (the start system's point of the same
-index), a given_ref {given} (the points the user supplied), point_refs {refs}, one
-{run, index} for each path, into an ancestor run's endpoints, or solutions_of_a_run
-{run}, an earlier run's solutions, each path's by its index in that run's answers.
-The distinct start points are filed once under definitions/start_points/, unless they
-are an earlier run's solutions.  Readers
+(`start_points_came_from`): a start_system (the point of the same index of the start
+system the run's ask builds again from its target and seed), a start_label (the start
+system's point of the same index, filed), a given_ref {given} (the points the user
+supplied), point_refs {refs}, one {run, index} for each path, into an ancestor run's
+endpoints, or solutions_of_a_run {run}, an earlier run's solutions, each path's by its
+index in that run's answers.  The distinct start points are filed once under
+definitions/start_points/, unless they are the start system's of a start_system or an
+earlier run's solutions.  Readers
 preserve records of kinds they do not recognize.  Chains of runs are walkable: follow
-the start points back until a start_label or a given -- that is the complete
-provenance of any point recorded here.
+the start points back until a start_system, a start_label or a given -- that is the
+complete provenance of any point recorded here.
 )";
 
     // A records directory of another format says so in its README.txt, near the top; one of

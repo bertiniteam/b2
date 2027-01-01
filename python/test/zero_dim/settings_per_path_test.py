@@ -45,8 +45,13 @@ def _two_conics():
 
 @pytest.fixture
 def solver():
+    """A solver of the two conics whose solves all run under one stated seed.  The tests compare
+    solves that are asked different things, which would derive seeds of their own, and a
+    ZeroDimSolver builds its homotopy from its solve's seed: under one seed they have one homotopy,
+    and a path the settings do not reach is the same path."""
     bertini.random.set_random_seed(20261231)
-    return bertini.ZeroDimSolver(_two_conics())
+    with bertini.random._ScopedSolveSeed(20261231):
+        yield bertini.ZeroDimSolver(_two_conics())
 
 
 def _same_point(one, other):

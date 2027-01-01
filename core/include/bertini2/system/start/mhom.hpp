@@ -44,6 +44,9 @@ namespace bertini
         class MHomogeneous : public StartSystem
         {
         public:
+            /// The kind of start system, as a solve's ask and its records write it.
+            static constexpr std::string_view kind = "mhomogeneous";
+
             MHomogeneous() = default;
             virtual ~MHomogeneous() = default;
 

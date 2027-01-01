@@ -69,6 +69,9 @@ constexpr uint64_t kDomainPath    = 0x9a7400000000ULL;  // "path"    -- per-path
 constexpr uint64_t kDomainEndgame = 0xe9d9a3e00000ULL;  // "endgame" -- per-path endgame streams
 constexpr uint64_t kDomainWorker  = 0x107ce000000ULL;   // "worker"  -- per-rank child seeds (MPI)
 constexpr uint64_t kDomainSolve   = 0x501e000000000ULL; // "solve"   -- the seeds of solves (SeedForASolve)
+constexpr uint64_t kDomainPatch         = 0x9a7c4000000ULL;  // "patch"         -- the patch of a zero-dim solve's target
+constexpr uint64_t kDomainStartSystem   = 0x57a7500000ULL;   // "start system"  -- the start system's coefficients
+constexpr uint64_t kDomainRandomization = 0x7a4d0000000ULL;  // "randomization" -- the matrix that squares up a target
 
 // Whether a ScopedSolveSeed lives.
 std::atomic<bool> g_is_a_scoped_solve_seed_alive{false};
@@ -137,6 +140,21 @@ void ReseedThisThreadForTheEndgame(uint64_t stream_key)
     // per-path endgame stream: domain = endgame, index = stream_key.  Its own domain keeps it apart
     // from the path's tracking stream of the same key.
     records::ThreadDrawStream().Reseed(static_cast<uint64_t>(GetGlobalSeed()), kDomainEndgame, stream_key);
+}
+
+void ReseedThisThreadForThePatch()
+{
+    records::ThreadDrawStream().Reseed(static_cast<uint64_t>(GetGlobalSeed()), kDomainPatch, 0);
+}
+
+void ReseedThisThreadForTheStartSystem()
+{
+    records::ThreadDrawStream().Reseed(static_cast<uint64_t>(GetGlobalSeed()), kDomainStartSystem, 0);
+}
+
+void ReseedThisThreadForTheRandomization()
+{
+    records::ThreadDrawStream().Reseed(static_cast<uint64_t>(GetGlobalSeed()), kDomainRandomization, 0);
 }
 
 // Derive a distinct, deterministic child seed for a worker rank, from the master seed.  The manager

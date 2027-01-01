@@ -473,6 +473,27 @@ cycle numbers for you, in C++.  It is the way to have the samples: a path's meta
 endgame concluded, not what it passed through, as it says how many steps a track took and not the
 steps, and no record keeps them.
 
+A recorded run gives them again: :func:`bertini.records.retrack` tracks chosen paths of it once
+more, from its records alone, with an observer on each, and they hear what they would have heard
+in the first solve, bit for bit:
+
+.. testcode::
+
+    import tempfile
+    where = tempfile.mkdtemp()
+    bertini.recording(True)             # this one solve is recorded, to be tracked again
+    recorded = bertini.solve(sys, seed=3, directory=where, show_progress=False)
+    bertini.recording(False)
+
+    again = bertini.records.retrack(recorded.run_id, directory=where, paths=[2],
+                                    observe_paths={'samples': 'SampleSequenceCollector'})
+    samples = again.paths[2].observers.samples
+    print(samples.num_samples() > 0, len(samples.path_times()) == len(samples.path_samples()))
+
+.. testoutput::
+
+    True True
+
 Some paths, and observers you do not keep
 -----------------------------------------
 

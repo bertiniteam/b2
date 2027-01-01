@@ -63,6 +63,7 @@
 #include "bertini2/io/json_writer.hpp"
 #include <set>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 
 #include "bertini2/common/numerical_error.hpp"
@@ -2242,19 +2243,36 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             // The solver keeps its homotopy and its target for as long as it lives: one solver
             // serves many solves.  Where the paths start is not the solver's: each solve is given
             // its start points, and they are the solver's only while that solve runs.
-            // ZeroDimSolver, which builds a start system of its own, is the exception.
+            // ZeroDimSolver, which builds a start system of its own, is the exception: it builds its
+            // systems when it solves, and when an accessor asks for them before a solve
+            // (BuildTheSystemsOfTheSolveItWouldRunNow), so where its paths start is set from a
+            // const accessor too, and is mutable.
         protected:
             std::shared_ptr<const SystemType> target_system_;         ///< The system the paths end on.
             std::shared_ptr<const SystemType> homotopy_;              ///< The homotopy the paths are tracked along.
-            const StartSystemBaseT*           start_system_ = nullptr; ///< Where the paths start: the start points of the solve in progress, or ZeroDimSolver's own start system.
+            mutable const StartSystemBaseT*   start_system_ = nullptr; ///< Where the paths start: the start points of the solve in progress, or ZeroDimSolver's own start system once built.
 
             /// \brief Take \p start as where the paths start, and count its points.
             /// \param start The start system; it must outlive the solve.
-            void StartFrom(StartSystemBaseT const& start)
+            void StartFrom(StartSystemBaseT const& start) const
             {
                 start_system_     = &start;
                 num_start_points_ = start.NumStartPoints();
             }
+
+            /**
+            \brief For a solver that builds its systems when it solves (ZeroDimSolver): outside a solve,
+            build those of the solve it would run now, under the seed that solve would derive, unless
+            they are built under that seed already.  Every accessor of the systems calls it first.
+            A solver given its homotopy builds nothing, and this does nothing.
+            */
+            virtual void BuildTheSystemsOfTheSolveItWouldRunNow() const {}
+
+            /**
+            \brief The kind of start system this solver builds when it solves, as its ask says it.
+            \return The kind (a start system's `kind`); empty for a solver given its homotopy.
+            */
+            virtual std::optional<std::string> StartSystemItBuilds() const { return std::nullopt; }
 
             /// \brief Gives a solve its start points, and takes them back when the solve ends.
             struct StartsFromForOneSolve
@@ -2627,15 +2645,16 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             /**
             \brief Draw what a solve draws from its seed before its paths: a random gamma for a solve of
             a family's parameter homotopy, and, in a solve that gives each path its own start and target,
-            the auto adaptive-precision bounds of each of its homotopies.
+            the auto adaptive-precision bounds of each of its homotopies.  A ZeroDimSolver builds its
+            target, start system and homotopy here.
 
             Called once the solve runs under its seed (ADR-0130), and on a group of processes by the
             manager alone, which then sends the homotopy to the other ranks.
             */
-            void DrawWhatComesFromTheSeed()
+            virtual void DrawWhatComesFromTheSeed()
             {
                 if (!parameter_homotopy_)
-                    return;     // the homotopy, with its gamma, was made when the solver was
+                    return;     // a homotopy given as a system was made, with its gamma, by the caller
                 auto& homotopy = *parameter_homotopy_;
                 gamma_of_the_homotopy_ = GammaForThisSolve(homotopy);
                 if (values_per_path_)
@@ -2689,23 +2708,28 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             }
 
         public:
-            /// \return The target system being solved.
-            const SystemType&       TargetSystem() const { return *target_system_; }
+            // A ZeroDimSolver builds its systems when it solves.  Outside a solve, each accessor below
+            // gives those of the solve it would run now: built, under the seed that solve would derive,
+            // when first asked for, and kept until the seed differs.
+
+            /// \return The target system being solved: for a ZeroDimSolver, the target as it tracks it (squared up, homogenized, patched).
+            const SystemType&       TargetSystem() const { BuildTheSystemsOfTheSolveItWouldRunNow(); return *target_system_; }
             /// \return Whether this solver tracks a family's parameter homotopy, whose solves say the values at their start and target.
             bool IsForAParameterHomotopy() const { return parameter_homotopy_ != nullptr; }
             /// \return Whether the solver has a start system now: during a solve, and for ZeroDimSolver always.
-            bool HasStartSystem() const { return start_system_ != nullptr; }
+            bool HasStartSystem() const { BuildTheSystemsOfTheSolveItWouldRunNow(); return start_system_ != nullptr; }
             /// \return Where the paths start.  Outside a solve only ZeroDimSolver has one.
             /// \throws InvalidOperation if there is none.
             const StartSystemBaseT& StartSystem()  const
             {
+                BuildTheSystemsOfTheSolveItWouldRunNow();
                 if (!start_system_)
                     throw InvalidOperation("this solver has no start points now: each solve is given its own, "
                                            "and they are the solver's only while that solve runs");
                 return *start_system_;
             }
             /// \return The homotopy.
-            const SystemType&       Homotopy()     const { return *homotopy_; }
+            const SystemType&       Homotopy()     const { BuildTheSystemsOfTheSolveItWouldRunNow(); return *homotopy_; }
 
 
 
@@ -2910,14 +2934,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 BeginResult();
                 KeepsPartialResultOnError const keep_on_error{*this, group.IsManager()};
 
-                // Each rank built its homotopy independently in the constructor -- with its OWN
-                // random patch, start-system coefficients, and gamma -- so a given path index would
-                // mean a different path on each worker, and the manager would gather a scrambled,
-                // mostly-wrong solution set.  Make rank 0 the single authoritative source: broadcast
-                // its actual target system, start system, and homotopy to every rank.  These are all
-                // exact (rational coefficients + integer/rational patch), so serialization carries
-                // them bit-for-bit -- there is no per-rank re-derivation that could drift, and the
-                // distributed homotopy is identical to rank 0's serial one.  The manager derives the
+                // Every rank tracks along one homotopy, the manager's: a ZeroDimSolver's manager builds
+                // its target, start system and homotopy under the solve's seed and broadcasts them to
+                // every rank.  These are all exact (rational coefficients + integer/rational patch),
+                // so serialization carries them bit-for-bit, and the distributed homotopy is
+                // identical to a serial solve's.  The manager derives the
                 // solve's seed (ADR-0130) and every rank runs under it, so a random gamma and every
                 // path's streams are the ones a serial solve draws; the ranks derive none.  Each path's
                 // random stream key goes to every rank too, as the start points do.
@@ -3266,7 +3287,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             void DefaultTrackerSetup()
             {
-                tracker_.SetSystem(Homotopy());
+                // the homotopy the tracker has now, built or not: setting the tracker up builds nothing
+                tracker_.SetSystem(*homotopy_);
                 // default stepping, Newton and precision settings; the predictor and the truncation
                 // threshold as they are, so that one chosen survives DefaultSetup; and the tracking
                 // tolerance the solver starts each path with
@@ -3285,7 +3307,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // default precision for multiple), so the solver's says the precision in effect.
                 if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
                 {
-                    Config::Set(PrecisionConfig(Homotopy()));
+                    Config::Set(PrecisionConfig(*homotopy_));
                     tracker_.PrecisionSetup(this->template Get<PrecisionConfig>());
                 }
                 else
@@ -3732,17 +3754,17 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 BeginResult();
                 KeepsPartialResultOnError const keep_on_error{*this, true};
 
-                PreSolveChecks();
-
                 // The solve runs under its own seed, derived from the master seed and what is asked
                 // (ADR-0130), unless a ScopedSolveSeed says which; then what comes from the seed is
-                // drawn, before the auto bounds, the ask and the run id (PreSolveSetup).
+                // drawn (a ZeroDimSolver builds its systems), before the checks, which count the
+                // paths, and before the auto bounds, the ask and the run id (PreSolveSetup).
                 SettleTheFixedPrecision();
                 std::optional<ScopedSolveSeed> under_the_solves_seed;
                 if (!IsAScopedSolveSeedAlive())
                     under_the_solves_seed.emplace(SeedOfThisSolve());
                 DrawWhatComesFromTheSeed();
 
+                PreSolveChecks();
                 PreSolveSetup();
 
                 // the whole-solve wall-clock budget, counted from here; none unless asked for
@@ -4187,18 +4209,35 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             {
                 if constexpr (!tracking::TrackerTraits<TrackerType>::IsAdaptivePrec)
                 {
-                    auto const fp = this->template Get<PrecisionConfig>();
                     // Double validates (its PrecisionSetup throws on any precision other than 16);
                     // fixed-multiple adopts the value into precision_.
-                    tracker_.PrecisionSetup(fp);
-                    if constexpr (!std::is_same<BaseComplexT, complex_dbl>::value)
-                        if (fp.precision != 0)
-                        {
-                            ZeroDimConf zdc = this->template Get<ZeroDimConf>();
-                            zdc.initial_precision = fp.precision;  // -> thread + start-point precision
-                            this->template Set<ZeroDimConf>(zdc);
-                        }
+                    tracker_.PrecisionSetup(this->template Get<PrecisionConfig>());
+                    auto const settled = ZeroDimConfigAsASolveSettlesIt();
+                    if (settled.initial_precision != this->template Get<ZeroDimConf>().initial_precision)
+                        this->template Set<ZeroDimConf>(settled);
                 }
+            }
+
+            /**
+            \brief The zero-dim config as SettleTheFixedPrecision leaves it: at fixed multiple precision with
+            a precision given, its initial precision is that precision (the thread's and the start points').
+
+            The settings text says this config, so the text, and what is asked, are the same before a
+            solve settles the precision as during the solve: a ZeroDimSolver asked for its systems before
+            a solve builds them under the seed the solve derives.
+            \return The config.
+            */
+            ZeroDimConf ZeroDimConfigAsASolveSettlesIt() const
+            {
+                ZeroDimConf zdc = this->template Get<ZeroDimConf>();
+                if constexpr (!tracking::TrackerTraits<TrackerType>::IsAdaptivePrec
+                              && !std::is_same<BaseComplexT, complex_dbl>::value)
+                {
+                    auto const fp = this->template Get<PrecisionConfig>();
+                    if (fp.precision != 0)
+                        zdc.initial_precision = fp.precision;
+                }
+                return zdc;
             }
 
             /// \brief The id of an ask: the first 16 hex digits of the SHA-256 of its JSON text.
@@ -4258,6 +4297,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 return keys.empty() ? static_cast<uint64_t>(soln_ind) : keys[static_cast<std::size_t>(soln_ind)];
             }
 
+        protected:
             /**
             \brief The seed this solve runs under: the one SeedForASolve derives from the master seed
             and what is asked (WhatIsAsked); while a ScopedSolveSeed lives, the global seed as it is.
@@ -4269,6 +4309,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     return GetGlobalSeed();
                 return SeedForASolve(detail::Sha256(boost::json::serialize(WhatIsAsked())).Hex());
             }
+
+        private:
 
             /// \brief The SHA-256, as hex, of the text of the paths' random stream keys, one to a line in path order.
             /// \return The digest; meaningful only when the solve was given keys.
@@ -6149,8 +6191,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             /// \brief How many paths there are to answer: the start system's start point count.
             ///
             /// Known once PreSolveSetup has run, which is before the first path event, so a
-            /// watcher can size itself from the AlgorithmStarted event.  Zero before that.
-            unsigned long long NumPaths() const { return num_start_points_; }
+            /// watcher can size itself from the AlgorithmStarted event.  Zero before that, except for
+            /// a ZeroDimSolver, which counts the points of the start system of the solve it would run now.
+            unsigned long long NumPaths() const { BuildTheSystemsOfTheSolveItWouldRunNow(); return num_start_points_; }
 
             /**
             \brief What may be said when asking for an observer on each path, besides its type and name.
@@ -6332,7 +6375,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             void SetPathsToTrack(std::vector<SolnIndT> indices)
             {
                 auto asked_for = std::set<SolnIndT>(indices.begin(), indices.end());
-                if (start_system_)
+                if (HasStartSystem())
                     RequirePathsExist(asked_for);
                 paths_to_track_ = std::move(asked_for);
             }
@@ -6425,7 +6468,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             {
                 std::ostringstream text;
                 text << records::ConfigEncodingVersion << "\n"
-                     << records::CanonicalEncoding(this->template Get<ZeroDimConf>()) << "\n"
+                     << records::CanonicalEncoding(ZeroDimConfigAsASolveSettlesIt()) << "\n"
                      << records::CanonicalEncoding(this->template Get<Tolerances>()) << "\n"
                      << records::CanonicalEncoding(this->template Get<AutoRetrack>()) << "\n"
                      << records::CanonicalEncoding(this->template Get<PostProcessing>()) << "\n"
@@ -6454,7 +6497,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             BehaviorNumber of this build (records::ComputedBy), so a record of another build is not
             recalled (#420); `gamma_value`, for a solve of a family's parameter homotopy with a gamma,
             the number the solve used, drawn or stated, as its canonical text
-            (ExactNumber::CanonicalText); `start`, what the start points are (the run and the
+            (ExactNumber::CanonicalText); `homotopy`, for a ZeroDimSolver, the content digest of the
+            homotopy it built from the seed, so that a solve built again from the ask can be checked
+            against it; `start`, what the start points are (the run and the
             indices they were taken from, else a digest of the points), when they were given from
             outside; `random_stream_keys`, the digest of the paths' keys, when keys were assigned;
             and `seed`, the seed the solve ran under.
@@ -6472,6 +6517,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 ask["computed_by"] = records::ComputedBy();
                 if (auto const value = GammaValueOfThisSolve())
                     ask["gamma_value"] = value->CanonicalText();
+                // the homotopy a ZeroDimSolver built from the seed: redundant with the seed, and there
+                // so that a solve built again from the ask can be checked against it
+                if (StartSystemItBuilds())
+                    ask["homotopy"] = Homotopy().ContentDigest().Hex();
                 // start points from outside are identity: the run and the indices they were taken
                 // from, else the points themselves.  Without it, two solves of one homotopy from
                 // different given points were one ask, and the second was answered with the first's
@@ -6514,11 +6563,13 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             (ParameterHomotopy::ParameterizedHomotopyDigest), `gamma`, gamma as stated (`none`,
             `random`, or the stated number's canonical text), and the start and target values by the
             digests of their canonical texts (`start_values`, `target_values`), or for a solve that
-            gives each path its own values `values_of_each_path`; for a ZeroDimSolver and a homotopy
-            given as a system, whose homotopy and gamma were made with the solver, `target` and
-            `homotopy`, content digests; then `config`, and `settings_per_path` when some path was
-            given settings.  No slot holds a digest of a homotopy with its values, which holds a random
-            gamma drawn from the seed; nothing about the build that computes it is in it
+            gives each path its own values `values_of_each_path`; for a ZeroDimSolver, which builds its
+            homotopy from the seed when it solves, `target`, the content digest of the system as the
+            caller gave it, and `start_system`, the kind of start system it builds; for a homotopy
+            given as a system, whose homotopy and gamma the caller made, `target` and `homotopy`,
+            content digests; then `config`, and `settings_per_path` when some path was given settings.
+            No slot holds a digest of a homotopy drawn from the seed, with a random gamma or a start
+            system's coefficients; nothing about the build that computes it is in it
             (`computed_by` is in the ask alone), so a new build or release gives a solve the same
             random numbers; and the start points and their keys are not in it, so a solve from some
             of another's start points runs under the same seed, and every path to a target is a path
@@ -6549,6 +6600,12 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         asked["start_values"] = homotopy.StartParameters().ContentDigest().Hex();
                         asked["target_values"] = homotopy.TargetParameters().ContentDigest().Hex();
                     }
+                }
+                else if (auto const start_system = StartSystemItBuilds())
+                {
+                    // the homotopy comes from the seed, so it is in the ask and not here
+                    asked["target"] = RecordsTargetSystem().ContentDigest().Hex();
+                    asked["start_system"] = *start_system;
                 }
                 else
                 {
@@ -6592,9 +6649,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 auto const ask = RecordsAsk();
                 records_run_id_ = result_.run_id_;   // RunId(ask), worked out in PreSolveSetup
 
-                // Where the paths start.  When every start point is a solution of one earlier run whose
-                // answers are in this directory, the path table names that run and each path's
-                // solution of it, and no point is filed.  Otherwise the distinct start points are
+                // Where the paths start.  For a ZeroDimSolver, at the points of the start system it
+                // built, which the ask makes again, so no point is filed.  When every start point is a
+                // solution of one earlier run whose answers are in this directory, the path table names
+                // that run and each path's solution of it, and no point is filed.  Otherwise the distinct start points are
                 // filed, each once, before the run's file names them, and the path table gives each
                 // path its point; and where they came from: points somebody gave us bare are a given,
                 // points the start system made are named by their index, and points the caller took
@@ -6604,7 +6662,15 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 bool cites_start_points = false;
                 auto const as_solutions = StartPointsAsSolutionsOfAnEarlierRun();
                 std::optional<std::string> earlier_run;
-                if (as_solutions)
+                // (unless the caller declared where they came from, which are then filed as declared)
+                auto const start_system_it_builds = records_start_refs_.empty() ? StartSystemItBuilds() : std::nullopt;
+                if (start_system_it_builds)
+                {
+                    // the points of the start system the solver built from the target and the seed,
+                    // which the ask holds: path i starts at its point i, made again, and none is filed
+                    table.start_points_came_from = {{"kind", "start_system"}};
+                }
+                else if (as_solutions)
                 {
                     earlier_run = std::string(as_solutions->at("run").as_string());
                     table.start_points_came_from = *as_solutions;
@@ -6707,7 +6773,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     header["variables_user"] = std::move(user_variable_names);
                 }
                 header["num_paths"] = static_cast<std::int64_t>(num_start_points_);
-                if (earlier_run)
+                if (start_system_it_builds)
+                    header["start_system"] = *start_system_it_builds;
+                else if (earlier_run)
                     header["start_points_are_solutions_of"] = *earlier_run;
                 else
                     header["start_points"] = table.start_points;
@@ -6725,11 +6793,12 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
             /**
             \brief For a solve that is not of a family's parameter homotopy: file the systems it was
-            asked about and tracked, and say them in the history's run line.
+            asked about and tracked, and say them in the history's run line.  A ZeroDimSolver files the
+            target alone, once, since it builds everything else from the target and the seed.
 
             \param ask The ask.
-            \param header The history's run line, which gains `target_digest`, `tracked_target` and,
-            at adaptive precision, `adaptive_precision_bounds`.
+            \param header The history's run line, which gains `target_digest`, at adaptive precision
+            `adaptive_precision_bounds`, and for a homotopy given as a system `tracked_target`.
             */
             void ArchiveTheSystemsOfThisSolve(boost::json::object const& ask, boost::json::object& header)
             {
@@ -6753,17 +6822,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 };
                 std::string const target_digest_hex(ask.at("target").as_string());
                 archive_system(RecordsTargetSystem(), target_digest_hex);
-                // the homotopy ACTUALLY TRACKED is archived too: its exact coefficients
-                // (gamma, start-system constants, blend structure) are what the paths
-                // followed, and for user homotopies (chained solves, the engine driven
-                // directly) the archived encoding is the ONLY complete record -- no
-                // seed can rebuild a homotopy constructed before this solve began.
-                archive_system(Homotopy(), std::string(ask.at("homotopy").as_string()));
-                // the target as the solver used it -- squared, homogenized, patched -- judges
-                // the endpoints (residual, finiteness), so a re-track needs that one.  For the
-                // bare engine it is the target already stored.
-                auto const tracked_target_digest_hex = TargetSystem().ContentDigest().Hex();
-                archive_system(TargetSystem(), tracked_target_digest_hex);
                 // the field holds a DIGEST -- dereferencing it to the definitions/
                 // file is the reader's job (its id equals this digest)
                 header["target_digest"] = target_digest_hex;
@@ -6772,6 +6830,19 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // follow from the homotopy and the seed, which the ask holds.
                 if (auto const bounds = BoundsAsJson(result_.adaptive_precision_bounds_used_); !bounds.is_null())
                     header["adaptive_precision_bounds"] = bounds;
+                // A ZeroDimSolver built its homotopy and the target it tracked from the target, the
+                // kind of start system and the seed, which the ask holds, so neither is filed: a
+                // re-track builds them again (ADR-0131).
+                if (StartSystemItBuilds())
+                    return;
+                // A homotopy given as a system is archived: its exact coefficients (gamma,
+                // start-system constants, blend structure) are what the paths followed, and no seed
+                // can rebuild a homotopy constructed before this solve began.
+                archive_system(Homotopy(), std::string(ask.at("homotopy").as_string()));
+                // the target as the solver used it judges the endpoints (residual, finiteness), so a
+                // re-track needs that one.  For the bare engine it is the target already stored.
+                auto const tracked_target_digest_hex = TargetSystem().ContentDigest().Hex();
+                archive_system(TargetSystem(), tracked_target_digest_hex);
                 // what it takes to track this run again, beside the ask's homotopy, config, seed
                 header["tracked_target"] = tracked_target_digest_hex;
             }
@@ -6902,9 +6973,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             what a reader of the paths file needs beside it, and the file of the directory that says
             what every line means (`lines_described_in`).
 
-            For a solve that is not of a family's parameter homotopy it also names the system the
-            endpoints are judged against (`tracked_target`); a solve of a parameter homotopy has a
-            member for each target, which its homotopies say.
+            For a ZeroDimSolver it also says the kind of start system (`start_system`); for a homotopy
+            given as a system, the system the endpoints are judged against (`tracked_target`); a solve
+            of a parameter homotopy has a member for each target, which its homotopies say.
 
             \param ask The ask.
             \return The header.
@@ -6920,9 +6991,13 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 auto [variable_names, user_variable_names] = VariableNamesForTheRecords();
                 header["variables"] = std::move(variable_names);
                 header["variables_user"] = std::move(user_variable_names);
-                // the system the endpoints are judged against, whose variable structure takes an
-                // endpoint to the user's coordinates
-                if (!parameter_homotopy_)
+                // for a ZeroDimSolver the kind of start system, in words: the target it tracked is built
+                // again from the ask, and the target's own variable structure, homogenized, takes an
+                // endpoint to the user's coordinates.  For a homotopy given as a system, the system the
+                // endpoints are judged against, whose variable structure does.
+                if (auto const start_system = StartSystemItBuilds())
+                    header["start_system"] = *start_system;
+                else if (!parameter_homotopy_)
                     header["tracked_target"] = TargetSystem().ContentDigest().Hex();
                 // the file at the top of the directory that says what every kind of line in the
                 // file, and every field, means, written once for the directory
@@ -7199,7 +7274,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 code = SuccessCode::ExternallyTerminated;
             }
 
-            unsigned long long num_start_points_ = 0;  ///< The number of paths: the start points of the solve in progress or last begun (ZeroDimSolver: of its own start system).
+            mutable unsigned long long num_start_points_ = 0;  ///< The number of paths: the start points of the solve in progress or last begun (ZeroDimSolver: of the start system it built last).
             unsigned num_retrack_escalations_ = 0;  ///< How many times this solve has tightened its settings to track crossed paths again (EscalateRetrackSettings).
             SettingsPerPath settings_per_path_;     ///< The settings some paths of the solve in progress run with, without the entries that name no path; empty between solves.
             std::map<SolnIndT, std::vector<std::size_t>> settings_entries_by_path_;  ///< For a path with settings of its own, the entries of settings_per_path_ that name it, in order.
@@ -7237,13 +7312,16 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
         namespace zero_dim_detail {
 
         /**
-        \brief Owns and builds the target / start system / homotopy for a zero-dim solve.
+        \brief Owns the target, start system and homotopy of a zero-dim solve, and checks the target.
 
         Constructed as the FIRST base of ZeroDimSolver -- before the HomotopySolver engine base, which
-        holds references into these systems -- so the homotopy is fully formed before the engine reads
-        it.  This holds the system-building half of the algorithm, plus the feasibility / rank checks the
-        algorithm owns.  Members carry an `owned_` prefix so they do not collide with the engine base's
-        reference members.
+        shares the target and the homotopy -- so the objects exist before the engine reads them.  It
+        checks the target as the caller gave it and draws nothing: the target the solve tracks (squared
+        up, homogenized, patched), the start system, gamma and the homotopy are built when a solve
+        runs, under its seed (ZeroDimSolver::BuildUnderTheSeed), and assigned in place into the objects
+        the engine shares.  Until the first build those two objects hold copies of the target as given,
+        with which the engine's tracker is set up.  Members carry an `owned_` prefix so they do not
+        collide with the engine base's members.
         */
         template<typename SystemType>
         struct OwnedHomotopy
@@ -7251,63 +7329,66 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             using StartSystemBaseT = bertini::start_system::StartSystem;                  ///< The start-system base type.
             using FactoryT = bertini::start_system::StartSystemFactory<SystemType>;       ///< The start-system factory type.
 
-            /// \brief Build and own the target, start system, and homotopy from a target system and factory.
+            /**
+            \brief Keep the target, the factory and the path variable's name, and check the target.
+            \param target The system to solve.
+            \param factory Builds the start system from the prepared target.
+            \param path_variable_name The name the path variable takes, unless a variable of the target has it.
+            */
             OwnedHomotopy(SystemType const& target, FactoryT factory, std::string const& path_variable_name)
-             : user_target_(Clone(target)), owned_target_(std::make_shared<SystemType>(Clone(target))), owned_factory_(std::move(factory))
+             : user_target_(Clone(target)),
+               owned_target_(std::make_shared<SystemType>(Clone(target))),
+               owned_homotopy_(std::make_shared<SystemType>(Clone(target))),
+               owned_factory_(std::move(factory)),
+               path_variable_name_(path_variable_name),
+               stream_before_construction_(records::ThreadDrawStream())
             {
-                ConsistencyCheck();              // feasibility (no path var; not under-constrained; polynomial)
-                SquareUp();                      // randomize an over-determined system down to square
-                RankCheck();                     // square, but can isolated solutions even exist?
-                PrepareTarget(*owned_target_);   // homogenize + auto-patch the (now square) target
-                owned_start_    = owned_factory_(*owned_target_);                        // start system over the prepared target
-                // Treat the configured name as a BASE: mangle it only if it would collide with a
-                // user variable, so the injected path variable can never overlap a user symbol.
-                // The gamma trick: drawn here, as the builder would draw Gamma::Random(), and kept,
-                // so that a result can say which gamma its homotopy had.
-                owned_gamma_ = Gamma::Value(ExactNumber(bertini::multiprecision::RandomUnit(MaxPrecisionAllowed())));
-                owned_homotopy_ = std::make_shared<SystemType>(
-                    MakeStraightLineHomotopy(*owned_target_, *owned_start_, owned_gamma_,
-                                             UniquePathVariableName(*owned_target_, path_variable_name)));
+                ConsistencyCheck();     // feasibility (no path var; not under-constrained; polynomial)
+                RankCheck();            // can isolated solutions exist at all?
+                // an over-determined target is squared up by randomization when the systems are built,
+                // and the original is kept to discard the extraneous solutions the squaring brings
+                is_over_determined_ = user_target_.NumTotalFunctions()
+                                      > user_target_.NumVariables() - user_target_.NumHomVariableGroups();
+                if (is_over_determined_)
+                    original_natural_target_ = Clone(user_target_);
+                user_target_.Seal();    // never changed again, and its digest, which every ask holds, is kept
             }
 
-            /// \return The built (cloned, prepared) target system.
-            SystemType const&       BuiltTarget()   const { return *owned_target_;   }
             /// \return The target exactly as the USER supplied it: pristine -- never
             /// squared, homogenized, or patched.  The records name THIS system as the
-            /// ask's target (you asked about your system; the prepared one actually
-            /// tracked lives, complete, inside the archived homotopy).
+            /// ask's target, and everything else is built from it and the seed.
             SystemType const&       UserTarget()    const { return user_target_;    }
-            /// \return The built start system.
-            StartSystemBaseT const& BuiltStart()    const { return *owned_start_;   }
-            /// \return The built homotopy.
-            SystemType const&       BuiltHomotopy() const { return *owned_homotopy_; }
-            /// \return The built target, to share with the engine that tracks toward it.
+            /// \return The target as the solve tracks it, to share with the engine that tracks toward it.
             std::shared_ptr<const SystemType> SharedTarget()   const { return owned_target_;   }
-            /// \return The built homotopy, to share with the engine that tracks along it.
+            /// \return The homotopy, to share with the engine that tracks along it.
             std::shared_ptr<const SystemType> SharedHomotopy() const { return owned_homotopy_; }
 
         protected:
-            SystemType                        user_target_;     ///< The target exactly as supplied (pristine; the records' target identity).
-            std::shared_ptr<SystemType>       owned_target_;    ///< The built (cloned, prepared) target system, shared with the engine.
-            std::shared_ptr<StartSystemBaseT> owned_start_;     ///< The owned start system.
-            std::shared_ptr<SystemType>       owned_homotopy_;  ///< The built homotopy, shared with the engine.
-            Gamma                             owned_gamma_ = Gamma::None();  ///< The gamma drawn for the built homotopy.
-            FactoryT                          owned_factory_;   ///< The start-system factory used to build the start system.
+            SystemType                        user_target_;     ///< The target exactly as supplied, sealed: what a solve is asked about.
+            std::shared_ptr<SystemType>       owned_target_;    ///< The target as the solve tracks it, shared with the engine and built in place.
+            std::shared_ptr<SystemType>       owned_homotopy_;  ///< The homotopy, shared with the engine and built in place.
+            FactoryT                          owned_factory_;   ///< Builds the start system from the prepared target.
+            std::string                       path_variable_name_;  ///< The name the path variable takes, unless a variable of the target has it.
+            records::DrawStream               stream_before_construction_;  ///< The thread's draw stream when construction began, put back when it ends.
 
-            // When the user's system was over-determined, SquareUp randomizes it down to square for
-            // tracking and keeps the ORIGINAL (natural, un-homogenized) system here so ZeroDimSolver
-            // can discard the extraneous solutions the squaring introduces.  was_randomized_ gates
-            // that filter; randomization_matrix_ records the (exact) coefficient matrix used.
-            bool                  was_randomized_ = false;       ///< Whether an over-determined target was squared up by randomization.
+            // what is built under a seed, when a solve runs or an accessor asks for it before a solve
+            mutable std::shared_ptr<StartSystemBaseT> owned_start_;          ///< The start system, built under built_under_seed_.
+            mutable Gamma                             owned_gamma_ = Gamma::None();  ///< The gamma of the homotopy, drawn under built_under_seed_.
+            mutable Mat<complex_mp>                   randomization_matrix_; ///< The exact coefficient matrix that squared up an over-determined target, drawn under built_under_seed_.
+            mutable std::optional<unsigned long>      built_under_seed_;     ///< The seed the systems were built under; empty before the first build.
+
+            // When the user's system is over-determined, it is randomized down to square for tracking,
+            // and the ORIGINAL (natural, un-homogenized) system is kept here so ZeroDimSolver can
+            // discard the extraneous solutions the squaring introduces.
+            bool                  is_over_determined_ = false;   ///< Whether the target has more functions than its dimension, and is squared up by randomization.
             SystemType            original_natural_target_;      ///< The original (natural, un-homogenized) target, kept to discard extraneous solutions.
-            Mat<complex_mp>       randomization_matrix_;         ///< The exact coefficient matrix used to square up the system.
 
             /**
             \brief Reject targets that cannot have isolated solutions for structural reasons.
             */
             void ConsistencyCheck() const
             {
-                if (owned_target_->HavePathVariable())
+                if (user_target_.HavePathVariable())
                     throw UnsuitableSystem("unable to perform zero dim solve on target system -- has path variable, use a HomotopySolver instead.");
 
                 // A square zero-dim system needs one equation per dimension.  Each projective
@@ -7316,52 +7397,36 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // variables.  Subtract that free scale per projective group before comparing.  An
                 // UNDER-determined system has a positive-dimensional solution set, so no isolated
                 // solutions to compute -- raise a helpful error rather than tracking garbage.
-                if (owned_target_->NumVariables() - owned_target_->NumHomVariableGroups() > owned_target_->NumTotalFunctions())
+                if (user_target_.NumVariables() - user_target_.NumHomVariableGroups() > user_target_.NumTotalFunctions())
                     throw UnsuitableSystem("unable to perform zero dim solve on target system -- it is under-determined (fewer equations than variables), so its solution set is positive-dimensional, not zero-dimensional.  ZeroDimSolver computes isolated solutions only; add equations, or use a positive-dimensional method.");
 
-                if (!owned_target_->IsPolynomial())
+                if (!user_target_.IsPolynomial())
                     throw UnsuitableSystem("unable to perform zero dim solve on target system -- system is non-polynomial, use a HomotopySolver instead.");
             }
 
             /**
-            \brief If the target is over-determined (more equations than the affine dimension), replace
-            it with n generic combinations (System::Randomize) so a start system can track it.  The
-            randomized system's isolated solutions contain the original's plus extraneous ones; the
-            original system is kept (original_natural_target_) so ZeroDimSolver can filter those out.
-            */
-            void SquareUp()
-            {
-                auto const dimension = owned_target_->NumVariables() - owned_target_->NumHomVariableGroups();
-                if (owned_target_->NumTotalFunctions() <= dimension)
-                    return; // already square (or under-determined, which ConsistencyCheck already rejected)
-
-                original_natural_target_ = Clone(*owned_target_);  // keep the original N-function system
-                *owned_target_           = owned_target_->Randomize();
-                randomization_matrix_    = owned_target_->RandomizationMatrix();
-                was_randomized_          = true;
-            }
-
-            /**
-            \brief Reject a square target whose solution set is still positive-dimensional.
+            \brief Reject a target with at least as many equations as variables whose solution set is
+            still positive-dimensional.
 
             ConsistencyCheck only counts equations; a system can be square yet positive-dimensional
-            (e.g. a repeated equation).  At a generic point a zero-dimensional system has a full-rank
-            n x n Jacobian, so a rank-deficient Jacobian there means no isolated solutions.  Runs only
-            when the (natural, pre-homogenize) system is square; projective/structured inputs whose
-            Jacobian is not n x n are left to ConsistencyCheck.
+            (e.g. a repeated equation).  At a generic point the Jacobian of a zero-dimensional system
+            has full column rank n, so a smaller rank there means no isolated solutions.  An
+            over-determined target is checked as it is, before it is squared up: generic combinations of
+            its equations have a Jacobian of the same rank.  Runs only when the (natural, pre-homogenize)
+            system has no projective variable group and at least as many equations as variables; other
+            inputs are left to ConsistencyCheck.
             */
             void RankCheck() const
             {
-                if (owned_target_->HavePathVariable())
-                    return;
-                auto const n = static_cast<Eigen::Index>(owned_target_->NumVariables());
-                if (static_cast<Eigen::Index>(owned_target_->NumTotalFunctions()) != n || n == 0)
-                    return; // not a square map: ConsistencyCheck governs feasibility here
+                auto const n = static_cast<Eigen::Index>(user_target_.NumVariables());
+                if (user_target_.NumHomVariableGroups() != 0 || static_cast<Eigen::Index>(user_target_.NumTotalFunctions()) < n || n == 0)
+                    return; // projective, or fewer equations: ConsistencyCheck governs feasibility here
 
                 // a generic complex sample point: a zero-dimensional variety misses it almost surely,
-                // where the Jacobian attains its generic (full) rank.
+                // where the Jacobian attains its generic (full) rank.  Eigen draws it, from no stream of
+                // a solve's.
                 Vec<complex_dbl> pt = Vec<complex_dbl>::Random(n);
-                Mat<complex_dbl> J  = owned_target_->template Jacobian<complex_dbl>(pt);
+                Mat<complex_dbl> J  = user_target_.template Jacobian<complex_dbl>(pt);
                 Eigen::FullPivLU<Mat<complex_dbl>> lu(J);
                 lu.setThreshold(1e-10);
                 if (lu.rank() < n)
@@ -7383,11 +7448,20 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
         /**
         \brief The zero-dimensional solve algorithm.
 
-        Owns its systems: it clones the user's target, homogenizes/patches it, builds a start system
-        (via the injected factory) and a homotopy, then drives the continuation engine.  It IS-A
-        HomotopySolver -- the engine machinery (tracking, endgame, crossing resolution, classification,
-        reporting) is reused, not duplicated -- with an OwnedHomotopy base supplying the systems the
-        engine references.
+        Owns its systems: it keeps a copy of the user's target, and when it solves it squares the
+        target up if it is over-determined, homogenizes and patches it, builds a start system (via the
+        injected factory), draws gamma and builds the homotopy, all from streams of the solve's seed
+        (ADR-0130), then drives the continuation engine.  It draws nothing when it is constructed.  It
+        IS-A HomotopySolver -- the engine machinery (tracking, endgame, crossing resolution,
+        classification, reporting) is reused, not duplicated -- with an OwnedHomotopy base holding the
+        systems the engine shares.
+
+        What is asked of its solve is the target as the user gave it, the kind of start system and the
+        settings, so the same ask under the same master seed is the same run with the same homotopy,
+        and its record files nothing that can be made again from them (ADR-0131).  Outside a solve the
+        accessors of the systems (TargetSystem, StartSystem, Homotopy, NumPaths, GammaOfTheHomotopy,
+        RandomizationMatrix) give those of the solve it would run now, built under the seed that solve
+        would derive; what is built is kept, with its seed, and built again only when the seed differs.
         */
         template<typename TrackerType, typename SystemType>
         struct ZeroDimSolver :
@@ -7399,20 +7473,20 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             using FactoryT = typename OwnedT::FactoryT;  ///< The start-system factory type.
 
             /**
-            Build the start system + homotopy from `target`, then construct the engine over them.
-            Base initialization order is declaration order: OwnedHomotopy (which builds) runs before
-            the HomotopySolver engine (which references the freshly built systems).  The factory
-            defaults to TotalDegreeBinomial (the interim default start system).
+            Keep `target` and the factory, and construct the engine over the objects the systems will be
+            built into.  Base initialization order is declaration order: OwnedHomotopy runs before the
+            HomotopySolver engine, which shares its objects.  The factory defaults to TotalDegreeBinomial
+            (the interim default start system).  Nothing is drawn: the thread's draw stream is where it was.
             */
             ZeroDimSolver(SystemType const& target,
                           FactoryT factory = bertini::start_system::MakeStartFactory<bertini::start_system::TotalDegreeBinomial, SystemType>())
              : OwnedT(target, std::move(factory), ZeroDimConfig{}.path_variable_name),
                EngineT(OwnedT::SharedHomotopy(), OwnedT::SharedTarget())
             {
-                this->StartFrom(OwnedT::BuiltStart());
-                this->start_told_.is_known = true;   // the start system it built has no parameters, and none move
-                this->start_told_.system_digest = OwnedT::BuiltStart().ContentDigest().Hex();
-                this->start_of_this_solve_ = this->start_told_;
+                this->start_told_.is_known = true;   // the start system it builds has no parameters, and none move
+                // the engine's tracker drew a direction when it was given a system, which every path
+                // draws again when it starts: a solver draws nothing when it is constructed
+                records::ThreadDrawStream() = this->stream_before_construction_;
             }
 
             /**
@@ -7427,6 +7501,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             */
             ZeroDimResult<typename EngineT::BaseComplexT> Solve(SettingsPerPath const& settings_per_path = {})
             {
+                SolvingForOneSolve const solving{*this};
                 return this->SolveFromTheStartSystem(settings_per_path);
             }
 
@@ -7442,6 +7517,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             ZeroDimResult<typename EngineT::BaseComplexT> RunParallel(parallel::ProcessGroup& group,
                                                                       SettingsPerPath const& settings_per_path = {})
             {
+                SolvingForOneSolve const solving{*this};
                 return this->SolveOnGroupFromTheStartSystem(group, settings_per_path);
             }
 
@@ -7465,15 +7541,125 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             SystemType const& RecordsTargetSystem() const override { return OwnedT::UserTarget(); }
 
             /// \brief The gamma this solver drew for the homotopy it built.
-            /// \return The gamma.
-            std::optional<Gamma> GammaOfTheHomotopy() const override { return this->owned_gamma_; }
+            /// \return The gamma of the solve in progress, or of the solve it would run now.
+            std::optional<Gamma> GammaOfTheHomotopy() const override
+            {
+                BuildTheSystemsOfTheSolveItWouldRunNow();
+                return this->owned_gamma_;
+            }
 
-            /// \brief Whether the supplied system was over-determined and squared-up by randomization.
-            bool WasRandomized() const { return this->was_randomized_; }
-            /// \brief The randomization matrix used to square up (empty if the system was already square).
-            Mat<complex_mp> const& RandomizationMatrix() const { return this->randomization_matrix_; }
+            /// \brief Whether the supplied system is over-determined, and squared up by randomization.
+            bool WasRandomized() const { return this->is_over_determined_; }
+            /// \brief The randomization matrix that squares the target up, of the solve in progress or of the
+            /// solve it would run now (empty if the system is already square).
+            Mat<complex_mp> const& RandomizationMatrix() const
+            {
+                BuildTheSystemsOfTheSolveItWouldRunNow();
+                return this->randomization_matrix_;
+            }
 
         protected:
+            /// \brief Marks the solve in progress, so that the accessors give its systems and build none.
+            struct SolvingForOneSolve
+            {
+                ZeroDimSolver& solver_;   ///< The solver that is solving.
+                /// \brief The solve is beginning.
+                /// \param solver The solver.
+                explicit SolvingForOneSolve(ZeroDimSolver& solver) : solver_(solver) { solver_.is_solving_.value = true; }
+                /// \brief The solve is over.
+                ~SolvingForOneSolve() { solver_.is_solving_.value = false; }
+
+                SolvingForOneSolve(SolvingForOneSolve const&) = delete;
+                SolvingForOneSolve& operator=(SolvingForOneSolve const&) = delete;
+            };
+
+            /// \brief Whether a solve is in progress: atomic, since a watcher on another thread may read
+            /// the count of paths during a solve.  A solver copied or moved from another is not solving.
+            struct IsSolving
+            {
+                std::atomic<bool> value{false};   ///< Whether a solve is in progress.
+                IsSolving() = default;
+                /// \brief A copied solver is not solving.
+                IsSolving(IsSolving const&) noexcept {}
+                /// \brief A copied solver is not solving.
+                /// \return This.
+                IsSolving& operator=(IsSolving const&) noexcept { value = false; return *this; }
+            };
+            IsSolving is_solving_;   ///< Whether a solve is in progress.
+
+            /// \return The kind of start system this solver builds, as its ask says it.
+            std::optional<std::string> StartSystemItBuilds() const override { return this->owned_factory_.kind; }
+
+            /// \brief Outside a solve, build the systems of the solve it would run now, under the seed
+            /// that solve would derive, unless they are built under it already.
+            void BuildTheSystemsOfTheSolveItWouldRunNow() const override
+            {
+                if (is_solving_.value)
+                    return;
+                BuildUnderTheSeed(this->SeedOfThisSolve());
+            }
+
+            /**
+            \brief A solve runs under its seed now: build its systems, unless they are built under this
+            seed already, and give the engine and its tracker what was built.
+            */
+            void DrawWhatComesFromTheSeed() override
+            {
+                BuildUnderTheSeed(GetGlobalSeed());
+                this->start_told_.system_digest = this->owned_start_->ContentDigest().Hex();
+                this->start_of_this_solve_ = this->start_told_;
+                this->tracker_.SetSystem(*this->homotopy_);
+            }
+
+            /**
+            \brief Build the target the solve tracks, the start system, gamma and the homotopy under
+            \p seed, unless they are built under it already (then nothing is done, and nothing compiled).
+
+            Each kind of number is drawn from a stream of its own, keyed by \p seed: the matrix that
+            squares up an over-determined target (ReseedThisThreadForTheRandomization), the patch
+            (ReseedThisThreadForThePatch), the start system's coefficients
+            (ReseedThisThreadForTheStartSystem) and gamma (the stream a random gamma of a parameter
+            homotopy is drawn from).  So what is built depends on the target, the kind of start system
+            and the seed, and on nothing drawn before.  The target and the homotopy are assigned into
+            the objects the engine shares; the start system is a new object.  The thread's random
+            state is as it was afterwards.
+
+            \param seed The seed of the solve.
+            */
+            void BuildUnderTheSeed(unsigned long seed) const
+            {
+                if (this->built_under_seed_ == seed)
+                    return;
+                ScopedSolveSeed const under_the_seed(seed);
+
+                SystemType target = Clone(this->user_target_);
+                Mat<complex_mp> randomization;
+                if (this->is_over_determined_)
+                {
+                    ReseedThisThreadForTheRandomization();
+                    target = target.Randomize();
+                    randomization = target.RandomizationMatrix();
+                }
+                ReseedThisThreadForThePatch();
+                OwnedT::PrepareTarget(target);
+                ReseedThisThreadForTheStartSystem();
+                auto start = this->owned_factory_(target);
+                ReseedThisThread(EngineT::stream_key_of_the_gamma_);
+                auto const gamma = Gamma::Value(ExactNumber(bertini::multiprecision::RandomUnit(MaxPrecisionAllowed())));
+                // the configured name is a BASE: mangled only if it would collide with a user variable,
+                // so the path variable can never be one of the user's
+                auto homotopy = MakeStraightLineHomotopy(target, *start, gamma,
+                                                         UniquePathVariableName(target, this->path_variable_name_));
+
+                *this->owned_target_ = std::move(target);
+                *this->owned_homotopy_ = std::move(homotopy);
+                this->owned_start_ = std::move(start);
+                this->owned_gamma_ = gamma;
+                this->randomization_matrix_ = std::move(randomization);
+                this->built_under_seed_ = seed;
+                this->StartFrom(*this->owned_start_);
+            }
+
             /**
             \brief After the engine classifies the endpoints, discard the extraneous solutions that
             squaring an over-determined system introduces.
@@ -7490,7 +7676,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             {
                 EngineT::PostEGAction();   // PostProcessEndgame: finite, real, the solutions, multiplicity, singular
 
-                if (!this->was_randomized_)
+                if (!this->is_over_determined_)
                     return;
 
                 // genuine roots satisfy the original system to ~solve accuracy; spurious ones miss it
@@ -7520,9 +7706,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 }
             }
 
-            // Broadcast rank 0's authoritative systems to every rank; the caller (the group solve)
+            // Broadcast the systems the manager built to every rank; the caller (the group solve)
             // then gives the tracker the homotopy again.
-            /// \brief Before a distributed solve, broadcast rank 0's target, start system and homotopy to every rank of \p group.
+            /// \brief Before a distributed solve, broadcast the target, start system and homotopy the manager built to every rank of \p group.
             /// \param group The processes that run the solve.
             void DistributeSystems(parallel::ProcessGroup& group) override
             {
@@ -7533,6 +7719,14 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 group.Broadcast(this->owned_start_);
                 group.Broadcast(*this->owned_homotopy_);
                 this->StartFrom(*this->owned_start_);   // the broadcast replaced the start system
+                if (!group.IsManager())
+                {
+                    // a worker was given the systems, and built none: its gamma and randomization are
+                    // not of them, so an accessor after the solve builds them again under its seed
+                    this->built_under_seed_.reset();
+                    this->start_told_.system_digest = this->owned_start_->ContentDigest().Hex();
+                    this->start_of_this_solve_ = this->start_told_;
+                }
             }
         };
 

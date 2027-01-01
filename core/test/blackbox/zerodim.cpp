@@ -168,13 +168,16 @@ BOOST_AUTO_TEST_CASE(inferred_mhom_builds_an_mhomogeneous_zerodim,
     // After the de-templating refactor the start system is held polymorphically -- it is no
     // longer part of the ZeroDim type -- so MHom and TotalDegreeLinearProduct solves are the SAME type and
     // cannot be told apart by dynamic_cast.  Verify the choice behaviorally instead: building
-    // the inferred (MHom) solver succeeds on this two-variable-group system, whereas forcing
-    // TotalDegreeLinearProduct throws, because its start system requires a single affine variable group.
-    BOOST_CHECK_NO_THROW(blackbox::MakeZeroDim(rt, sys));
+    // the inferred (MHom) solver and solving with it succeed on this two-variable-group system,
+    // whereas forcing TotalDegreeLinearProduct throws, because its start system requires a single
+    // affine variable group.  A solver builds its start system when it solves (ADR-0130), so the
+    // refusal comes from the solve.
+    BOOST_CHECK_NO_THROW(blackbox::MakeZeroDim(rt, sys)->Run());
 
     blackbox::ZeroDimRT rt_forced_td = rt;
     rt_forced_td.start = blackbox::type::Start::TotalDegreeLinearProduct;
-    BOOST_CHECK_THROW(blackbox::MakeZeroDim(rt_forced_td, sys), std::runtime_error);
+    auto const forced = blackbox::MakeZeroDim(rt_forced_td, sys);
+    BOOST_CHECK_THROW(forced->Run(), std::runtime_error);
 }
 
 BOOST_AUTO_TEST_SUITE_END() // end the start_system_inference sub-suite

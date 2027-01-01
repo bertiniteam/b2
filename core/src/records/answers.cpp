@@ -97,7 +97,8 @@ boost::json::object WhatEachLineOfARunsFileSays()
             {"producer", "the software that wrote the file"},
             {"variables", "the names of the solver's coordinates, in order"},
             {"variables_user", "the names of the user's coordinates, in order: a solution's point is in these"},
-            {"tracked_target", "for a solve that is not of a family's parameter homotopy, the digest of the system the endpoints are judged against"},
+            {"start_system", "for a zero-dimensional solve of a system, the kind of start system it built: the target it tracked, the start system and the homotopy are built again from the ask's target, this kind and its seed, and none is filed"},
+            {"tracked_target", "for a solve of a homotopy given as a system, the digest of the system the endpoints are judged against"},
             {"lines_described_in", "the file at the top of the records directory that says what every kind of line and every field means: this description"}})},
         {"gamma", Kind("gamma of a solve of a family's parameter homotopy", {
             {"as_stated", "none, random, or the stated number's canonical text"},
@@ -115,7 +116,7 @@ boost::json::object WhatEachLineOfARunsFileSays()
         {"path_table", Kind("what each path runs with: its start point, its homotopy and its random stream key", {
             {"num_paths", "how many paths the run has"},
             {"start_points", "the definition under definitions/start_points/ holding the distinct start points, when the points are filed"},
-            {"start_points_came_from", "start_label (the start system's points), given_ref (points the user gave), point_refs (one reference for each path), or solutions_of_a_run (the solutions of an earlier run, in its answers; with digits when its doubles were given as multiprecision numbers of that many digits)"},
+            {"start_points_came_from", "start_system (the points of the start system the ask builds again, none filed), start_label (the start system's points, filed), given_ref (points the user gave), point_refs (one reference for each path), or solutions_of_a_run (the solutions of an earlier run, in its answers; with digits when its doubles were given as multiprecision numbers of that many digits)"},
             {"columns", "the entries of a row: start_point (its place among the start points, or its solution's index), homotopy, random_stream_key"},
             {"every_path", "when present, the whole table: each column as one number for every path, or index for each path's own index"},
             {"num_pieces", "otherwise, how many path_table_piece lines follow"}})},

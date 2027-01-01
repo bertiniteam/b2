@@ -16,9 +16,9 @@ from bertini import ZeroDimSolver
 ENDGAMES = ['powerseries', 'cauchy']
 
 
-def _solve(scale, endgame='powerseries', seed=1):
-    """``x^2 = scale^2, y = 2x``: roots at ``(+-scale, +-2 scale)``."""
-    pb.random.set_random_seed(seed)
+def _solve(scale, endgame='powerseries', seed=2):
+    """``x^2 = scale^2, y = 2x``: roots at ``(+-scale, +-2 scale)``, solved under the seed ``seed``
+    itself, so that the problem at every scale has the same patch and start system."""
     x, y = pb.variables(['x', 'y'])
     system = pb.System()
     system.add_variable_group([x, y])
@@ -26,7 +26,8 @@ def _solve(scale, endgame='powerseries', seed=1):
                           y - pb.to_symbolic(2) * x])
     solver = ZeroDimSolver(system, endgame=endgame)
     solver.update(max_norm=1e8)          # the roots are finite; keep the security ceiling above them
-    result = solver.solve(show_progress=False)
+    with pb.random._ScopedSolveSeed(seed):
+        result = solver.solve(show_progress=False)
     metadata = list(result.paths.metadata)
     assert [str(m.endgame.success_code) for m in metadata] == ['Success', 'Success']
     return result, metadata

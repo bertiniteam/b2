@@ -577,7 +577,7 @@ class ZeroDimResult:
     ``len(result.paths)`` each say what they count.
 
     >>> import bertini
-    >>> _ = bertini.random.set_random_seed(7)
+    >>> _ = bertini.random.set_random_seed(2)
     >>> x, y = bertini.variables(['x', 'y'])
     >>> system = bertini.System()
     >>> _ = system.add_variable_group([x, y])
@@ -595,10 +595,10 @@ class ZeroDimResult:
     >>> result.paths
     <6 paths>
     >>> result.paths.infinite
-    <3 infinite paths: indices 0, 1, 5>
+    <3 infinite paths: indices 0, 2, 4>
     >>> double_root = result.solutions.singular[0]
     >>> double_root.paths
-    <2 paths ending at solution 1: indices 3, 4>
+    <2 paths ending at solution 1: indices 3, 5>
     >>> double_root.paths[1].solution.index == double_root.index
     True
 
@@ -1095,14 +1095,16 @@ def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, 
     seed : int, optional
         The seed the solve runs under.  ``solve(sys, seed=42)`` means the same homotopy --
         the same gamma, start points, and patch -- forever, on every machine, and the master
-        seed (:func:`bertini.random.set_random_seed`) is as it was afterwards.  Omitted: the
-        seed is derived from the master seed and what is asked (the system, the precision
-        model, the digits and the endgame), and from nothing else.  So the seed recorded in the
-        run's ask reproduces the run alone, two systems solved in either order each get the seed
-        they would get in the other, and the same system solved twice under one master seed is
-        the same run: recalled when it was recorded, resumed when it did not finish, and computed
-        again to the same bits when it was not recorded.  For an independent run, set another
-        master seed.
+        seed (:func:`bertini.random.set_random_seed`) and the random state are as they were
+        afterwards.  Omitted: the solve derives its seed from the master seed and what it is
+        asked (the system, the kind of start system and the settings), and from nothing else,
+        and draws its start system, gamma and patch from streams of that seed when it solves.
+        So the seed recorded in the run's ask reproduces the run alone, two systems solved in
+        either order each get the seed they would get in the other, and the same system solved
+        twice under one master seed is the same run: recalled when it was recorded, resumed when
+        it did not finish, and computed again to the same bits when it was not recorded.  For an
+        independent run, set another master seed.  A recorded run files the system once, and
+        nothing the seed makes again: no homotopy and no start points.
     directory : str, optional
         Record this solve here, whether or not recording is on for the process
         (``recording(False)`` still wins).  Default: the ambient directory if recording is
@@ -1134,29 +1136,17 @@ def solve(system, seed=None, directory=None, mptype='adaptive', precision=None, 
     # alias (warns).
     mptype, digits = _nag._precision_model(mptype, precision)
 
+    # the solver draws nothing when it is made: its solve derives its seed, unless one is given,
+    # and draws what comes from the seed then
     if seed is None:
-        seed = _seed_for_the_solve_of(system, mptype, digits, endgame)
-    # the solver draws its start system and gamma when it is made, so it is made and solved
-    # under the one seed, and the master seed is as it was afterwards
+        return _build_and_solve(system, directory, mptype, digits, endgame, show_progress)
     with _random._ScopedSolveSeed(int(seed)):
-        return _solve_under_the_seed(system, directory, mptype, digits, endgame, show_progress)
+        return _build_and_solve(system, directory, mptype, digits, endgame, show_progress)
 
 
-def _seed_for_the_solve_of(system, mptype, digits, endgame):
-    """The seed of a ``bertini.solve`` given no seed: from the master seed and what is known before
-    its solver is made (the system's content digest, the precision model, the digits, the endgame),
-    and from nothing else (ADR-0130)."""
-    import hashlib
-    from bertini import random as _random
-    what_is_asked = _json.dumps({'op': 'bertini.solve', 'system': system.content_digest(), 'mptype': str(mptype),
-                                 'digits': digits, 'endgame': str(endgame)}, sort_keys=True)
-    digest = hashlib.sha256(what_is_asked.encode()).hexdigest()
-    return _random._seed_for_a_solve(digest)
-
-
-def _solve_under_the_seed(system, directory, mptype, digits, endgame, show_progress):
-    """What :func:`solve` does once it runs under its seed: build the solver, record when asked,
-    solve, and declare the solutions of a recorded solve."""
+def _build_and_solve(system, directory, mptype, digits, endgame, show_progress):
+    """What :func:`solve` does: build the solver, record when asked, solve, and declare the
+    solutions of a recorded solve."""
     from bertini import nag_algorithm as _nag
     where = _where(directory)
     try:
@@ -1351,7 +1341,8 @@ def _path_table_column(lines, name):
 
 def _where_each_path_starts(root, lines):
     """Where each path of a run starts, as a function of the path's index, from the lines of the run's
-    file: the start system's point of the same index (a ``start_label``), a point the user gave (a
+    file: the start system's point of the same index (a ``start_system``, whose points the run's ask
+    builds again, or a ``start_label``; either is named a ``start_label`` here), a point the user gave (a
     ``given_ref`` with the point's place among the points filed), or an earlier run's endpoint (a
     ``point_ref``, with the path's ``index`` there, and for a solution of that run its ``solution``,
     read from that run's answers)."""
@@ -1426,10 +1417,12 @@ def _run_headers(records):
 
 
 class _UserCoordinates:
-    """Takes a path row's endpoint to the user's coordinates, as a solve does, with the system its
-    run's header names, or for a solve of a family's parameter homotopy with the family as its
-    homotopy prepared it, whose variables every member shares; a refinement's row holds its
-    endpoint in the user's coordinates already."""
+    """Takes a path row's endpoint to the user's coordinates, as a solve does: for a zero-dimensional
+    solve of a system, with the variable structure of the run's target homogenized (the patch is not
+    needed to dehomogenize); for a solve of a homotopy given as a system, with the system its run's
+    header names; for a solve of a family's parameter homotopy, with the family as its homotopy
+    prepared it, whose variables every member shares.  A refinement's row holds its endpoint in the
+    user's coordinates already."""
 
     def __init__(self, directory, headers):
         self._directory = directory
@@ -1440,7 +1433,11 @@ class _UserCoordinates:
         """The system whose variables take the run's endpoints to the user's coordinates."""
         if run not in self._systems:
             header = self._headers[run]
-            if 'tracked_target' in header:
+            if 'start_system' in header:
+                homogenized = load_system(header['ask']['target'], self._directory).clone()
+                homogenized.homogenize()
+                self._systems[run] = homogenized
+            elif 'tracked_target' in header:
                 self._systems[run] = load_system(header['tracked_target'], self._directory)
             else:
                 from bertini._pybertini.records import _recorded_parameter_homotopy_run
@@ -1915,11 +1912,12 @@ def annotate(point, key, value, directory=None):
 def load_system(digest, directory=None):
     """Load a system or homotopy the archive stored, by its content digest.
 
-    Every recording solve that is not of a family's parameter homotopy files the system it was
-    asked about and the homotopy it tracked under ``definitions/systems/``, each as its exact
-    canonical encoding (a solve of a parameter homotopy files the homotopy once, with no values,
-    under ``definitions/parameter_homotopies/``, and its values in the run's file).  This rebuilds one
-    of them: ``load_system(result.target_digest)`` or, for any :class:`~bertini.System`,
+    A recording zero-dimensional solve of a system files the system it was asked about under
+    ``definitions/systems/``, once however often it is solved, as its exact canonical encoding,
+    and nothing it builds from it and the seed; a solve of a homotopy given as a system files the
+    homotopy and the target it tracked there too; a solve of a parameter homotopy files the
+    homotopy once, with no values, under ``definitions/parameter_homotopies/``, and its values in
+    the run's file.  This rebuilds one of them: ``load_system(result.target_digest)`` or, for any :class:`~bertini.System`,
     ``load_system(sys.content_digest())``.  The rebuilt system's ``content_digest()`` equals
     the digest asked for -- that equality is checked, and is the proof it is the archived
     object.
@@ -2043,10 +2041,12 @@ def _recorded_settings_for_some_paths(solver, entries):
 
 
 def _solver_for_run(run, directory):
-    """The solver that tracks a recorded run again, the records directory, the seed to do it under,
-    and the settings some of its paths ran with, as the entries a solve takes.  For a solve of a
-    family's parameter homotopy the solver is one of that homotopy, made again from its definition;
-    for any other, one of the homotopy and the target the run filed."""
+    """The solver that tracks a recorded run again, the records directory, the run's ask, and the
+    settings some of its paths ran with, as the entries a solve takes.  For a zero-dimensional solve
+    of a system the solver is a ZeroDimSolver made again from the target the run filed and the kind
+    of start system and settings its ask says; for a solve of a family's parameter homotopy, one of
+    that homotopy, made again from its definition; for any other, one of the homotopy and the target
+    the run filed."""
     from bertini._pybertini import nag_algorithms as _native
     from bertini._pybertini.records import load_system as _load_system, _recorded_parameter_homotopy_run
     from bertini import nag_algorithm as _nag
@@ -2061,14 +2061,20 @@ def _solver_for_run(run, directory):
     if header.get('op') == 'refine':
         raise ValueError('run %s is a refinement, not a solve: load_system(ask["system"]) and '
                          'newton_refine repeat it' % run)
-    if not header.get('start_points') and not header.get('start_points_are_solutions_of'):
+    if not (header.get('start_system') or header.get('start_points') or header.get('start_points_are_solutions_of')):
         raise ValueError('run %s was recorded before start points were kept, so it cannot be '
                          'tracked again from its records' % run)
 
     ask, writer = header['ask'], _directory(root)
     # the endgame is a setting, which the recorded settings below give the solver
     solver_class = getattr(_native, _nag._HOMOTOPY_SOLVER_CLASSES[ask['tracker']])
-    if 'parameter_homotopy' in ask:
+    if 'start_system' in ask:
+        target = _load_system(writer, ask['target'])
+        precision = {'double': 'DoublePrecision', 'multiple': 'FixedMultiplePrecision',
+                     'adaptive': 'AdaptivePrecision'}[ask['tracker']]
+        factory = _native.start_system_factory(getattr(_native.StartSystemType, ask['start_system']))
+        solver = getattr(_native, 'ZeroDimSolver' + precision)(target, factory)
+    elif 'parameter_homotopy' in ask:
         homotopy = _recorded_parameter_homotopy_run(writer, run)[0]
         solver = _nag._HomotopySolverHolder(solver_class(homotopy), homotopy)
     else:
@@ -2084,19 +2090,27 @@ def _solver_for_run(run, directory):
     if 'settings_per_path' in ask:
         for_some_paths = _recorded_settings_for_some_paths(
             solver, _json.loads(writer.get_definition(ask['settings_per_path']))['settings_per_path'])
-    return solver, writer, int(ask['seed']), for_some_paths
+    return solver, writer, ask, for_some_paths
 
 
-def retrack(run, paths=None, directory=None, observers=(), show_progress=False):
+def retrack(run, paths=None, directory=None, observers=(), observe_paths=None, show_progress=False):
     """Track a recorded run again, from its records alone.
 
-    The homotopy, start points, settings and seed all come from the directory, so this works in
-    another session or on another machine, without the script that made the run.  Every path is
-    really tracked, never recalled, which makes this the way to watch one with an observer, or to
-    check an old answer.  Nothing is recorded.
+    The settings and the seed come from the directory, and so do the systems: for a
+    zero-dimensional solve of a system, the target, from which the solve builds its start system,
+    gamma and patch again under the recorded seed, and the start points are that start system's;
+    for a solve of a homotopy, the homotopy, with the start points the run filed or names.  So this
+    works in another session or on another machine, without the script that made the run.  Every
+    path is really tracked, never recalled, which makes this the way to watch one with an observer,
+    or to check an old answer.  Nothing is recorded.
 
     A path does not depend on the others, so the version of bertini that recorded a run gets the
-    same numbers again, on the same kind of machine.
+    same numbers again, on the same kind of machine.  What a path's observers hear is what they
+    would have heard in the recorded solve: the samples of its endgame, for instance, given a
+    ``SampleSequenceCollector``::
+
+        again = bertini.records.retrack(run, paths=[3, 7], observe_paths={'samples': 'SampleSequenceCollector'})
+        again.paths[3].observers.samples
 
     Parameters
     ----------
@@ -2109,7 +2123,14 @@ def retrack(run, paths=None, directory=None, observers=(), show_progress=False):
     directory : path-like, optional
         The records directory; defaults to the ambient one (:func:`records_dir`).
     observers : iterable, optional
-        Observers to attach to the solver before it runs.
+        Observers to attach to the solver before it runs: observers of the solve, such as a
+        progress watcher.
+    observe_paths : dict, optional
+        An observer on each path tracked, as the solver's ``observe_paths`` asks for one: each
+        entry is ``name: what``, the ``name`` the observer appears under in
+        ``result.paths[i].observers`` and ``what`` the class or the function of no arguments that
+        makes it.  Since the solver is made here, ``what`` may also be the name of one of its
+        ``observer_types``, such as ``'SampleSequenceCollector'``.
     show_progress : bool
         Report how far the solve has got.
 
@@ -2129,7 +2150,8 @@ def retrack(run, paths=None, directory=None, observers=(), show_progress=False):
         When the run's paths start at the solutions of an earlier run, whose file, with its
         answers, is not in the directory: the message names that run.
     RuntimeError
-        When this version of bertini cannot reproduce the run's settings or systems.
+        When this version of bertini cannot reproduce the run's settings or systems: among them,
+        when the homotopy a zero-dimensional solve builds again is not the one its ask names.
     """
     from bertini import random as _random
 
@@ -2140,22 +2162,33 @@ def retrack(run, paths=None, directory=None, observers=(), show_progress=False):
         if not paths:
             raise ValueError('retrack: paths= names no path')
 
-    state = _random.get_random_state()               # building a solver draws, too
+    state = _random.get_random_state()               # setting a solver up draws, too
     ambient = _os.environ.get('BERTINI_RECORDS_DIR')
     _os.environ['BERTINI_RECORDS_DIR'] = 'none'      # the solver would attach the ambient directory
     try:
         run_id = str(getattr(run, 'run_id', run))
-        solver, writer, seed, for_some_paths = _solver_for_run(run_id, directory)
-        if paths is not None:
-            solver.set_paths_to_track(paths)
-        for observer in observers:
-            solver.add_observer(observer)
-        # under exactly the recorded seed, which the solve does not derive again, so a random gamma
-        # is drawn again as it was; each path with its start point, values and key from the run's
-        # file, and with the settings some of its paths ran with
-        with _random._ScopedSolveSeed(seed):
-            return solver._solve_as_recorded(writer, run_id, show_progress=show_progress,
-                                             for_some_paths=for_some_paths)
+        solver, writer, ask, for_some_paths = _solver_for_run(run_id, directory)
+        # under exactly the recorded seed, which the solve does not derive again, so what comes from
+        # the seed is drawn again as it was; each path with its start point, values and key from the
+        # run's file, and with the settings some of its paths ran with
+        with _random._ScopedSolveSeed(int(ask['seed'])):
+            if paths is not None:
+                solver.set_paths_to_track(paths)
+            for observer in observers:
+                solver.add_observer(observer)
+            for name, what in (observe_paths or {}).items():
+                if isinstance(what, str):
+                    what = getattr(solver.observer_types, what)
+                solver.observe_paths(what, name=name, paths=paths)
+            if 'start_system' not in ask:
+                return solver._solve_as_recorded(writer, run_id, show_progress=show_progress,
+                                                 for_some_paths=for_some_paths)
+            built = solver._digest_of_the_homotopy()
+            if built != ask['homotopy']:
+                raise RuntimeError("run %s cannot be tracked again by this version of bertini: the homotopy it "
+                                   "builds again from the run's target, start system and seed has the digest %s, "
+                                   "and the run's ask names %s" % (run_id, built, ask['homotopy']))
+            return solver.solve(settings_per_path=for_some_paths or None, show_progress=show_progress)
     finally:
         _random.set_random_state(state)
         if ambient is None:

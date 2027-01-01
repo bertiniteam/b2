@@ -22,16 +22,19 @@
 /**
 \file test/nag_algorithms/random_streams.cpp  Tests that a random stream is named by what it is for
 (ADR-0130): a solve's seed comes from the master seed and what is asked, and a path's streams from
-that seed and the path's key, which its start point carries.
+that seed and the path's key, which its start point carries; and a ZeroDimSolver draws its patch,
+start system and gamma when it solves, from streams of the solve's seed.
 */
 
 #include "bertini2/nag_algorithms/zero_dim_solve.hpp"
 #include "bertini2/endgames.hpp"
 #include "bertini2/system/parameter_homotopy.hpp"
 #include "bertini2/records/records_directory.hpp"
+#include "bertini2/system/start_systems.hpp"
 #include <boost/test/unit_test.hpp>
 #include <filesystem>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 #include "test/utility/scratch_dir.hpp"
@@ -400,6 +403,249 @@ BOOST_AUTO_TEST_CASE(keys_may_repeat_and_a_wrong_number_of_keys_is_refused)
     BOOST_CHECK_THROW(solver->Solve(algorithm::StartSet<complex_mp>{ {one}, {}, {}, roots.At(1),
                                                                      {std::numeric_limits<std::uint64_t>::max()} }, roots.At(4)),
                       InvalidArgument);
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+
+// {x^2 + 3xy - 2y - 7, y^2 + xy - 4x - 11}, x and y in one variable group: four paths of a
+// total-degree start system.
+System TwoConicsInOneGroup()
+{
+    auto x = node::Variable::Make("x");
+    auto y = node::Variable::Make("y");
+    System sys;
+    sys.AddFunction(pow(x, 2) + 3*x*y - 2*y - 7);
+    sys.AddFunction(pow(y, 2) + x*y - 4*x - 11);
+    sys.AddVariableGroup(VariableGroup{x, y});
+    return sys;
+}
+
+// {xy - 2, x + y - 3}, x and y each in a group of its own: two paths of a multihomogeneous start system.
+System ALineAndAHyperbolaInTwoGroups()
+{
+    auto x = node::Variable::Make("x");
+    auto y = node::Variable::Make("y");
+    System sys;
+    sys.AddFunction(x*y - 2);
+    sys.AddFunction(x + y - 3);
+    sys.AddVariableGroup(VariableGroup{x});
+    sys.AddVariableGroup(VariableGroup{y});
+    return sys;
+}
+
+// A kind of start system, with a system it builds for.
+struct KindOfStartSystem
+{
+    std::string name;                                          ///< The kind, as the ask says it.
+    start_system::StartSystemFactory<System> factory;         ///< Builds it.
+    System target;                                             ///< A system it builds for.
+};
+
+std::vector<KindOfStartSystem> EveryKindOfStartSystem()
+{
+    return {{"total_degree_binomial", start_system::MakeStartFactory<start_system::TotalDegreeBinomial>(), TwoConicsInOneGroup()},
+            {"total_degree_linear_product", start_system::MakeStartFactory<start_system::TotalDegreeLinearProduct>(), TwoConicsInOneGroup()},
+            {"mhomogeneous", start_system::MakeStartFactory<start_system::MHomogeneous>(), ALineAndAHyperbolaInTwoGroups()}};
+}
+
+// A ZeroDimSolver of a kind of start system, with the power-series endgame, on two threads.
+template<typename TrackerT>
+std::unique_ptr<algorithm::ZeroDimSolver<TrackerT, System>> MakeZeroDimSolver(KindOfStartSystem const& kind)
+{
+    auto solver = std::make_unique<algorithm::ZeroDimSolver<TrackerT, System>>(kind.target, kind.factory);
+    testing::SelectTheEndgame(*solver, Endgame::PowerSeries);
+    auto zero_dim = solver->template Get<algorithm::ZeroDimConfig>();
+    zero_dim.num_threads = 2;
+    solver->Set(zero_dim);
+    return solver;
+}
+
+// The homotopy digest in the ask of a recorded run.
+std::string HomotopyInTheRecordedAsk(records::RecordsDirectory const& records, std::string const& run_id)
+{
+    for (auto const& line : records.RunFile(run_id))
+        if (std::string(line.at("kind").as_string()) == "header")
+            return std::string(line.at("ask").at("homotopy").as_string());
+    BOOST_FAIL("the run has no header");
+    return {};
+}
+
+// The number of files under a folder of a records directory, and 0 when it is not there.
+std::size_t NumFilesUnder(std::filesystem::path const& folder)
+{
+    if (!std::filesystem::exists(folder))
+        return 0;
+    std::size_t count = 0;
+    for (auto const& entry : std::filesystem::recursive_directory_iterator(folder))
+        if (entry.is_regular_file())
+            ++count;
+    return count;
+}
+
+
+BOOST_AUTO_TEST_SUITE(a_zero_dim_solver_draws_when_it_solves)
+
+// Constructing a ZeroDimSolver draws nothing: the thread's random state is where it was, for every
+// kind of start system and precision.
+BOOST_AUTO_TEST_CASE(constructing_a_zero_dim_solver_leaves_the_draw_stream_where_it_was)
+{
+    SetGlobalSeed(101);
+    bertini::multiprecision::RandomUnit();   // somewhere along the stream
+    for (auto const& kind : EveryKindOfStartSystem())
+        BOOST_TEST_CONTEXT(kind.name)
+        {
+            auto const before = GetRandomState();
+            algorithm::ZeroDimSolver<tracking::DoublePrecisionTracker, System> in_double(kind.target, kind.factory);
+            BOOST_CHECK(GetRandomState() == before);
+            algorithm::ZeroDimSolver<tracking::AMPTracker, System> adaptive(kind.target, kind.factory);
+            BOOST_CHECK(GetRandomState() == before);
+            algorithm::ZeroDimSolver<tracking::MultiplePrecisionTracker, System> multiple(kind.target, kind.factory);
+            BOOST_CHECK(GetRandomState() == before);
+        }
+}
+
+// Two solvers of one system under one master seed are the same run with the same bits, in
+// whichever order they are made and solved.
+BOOST_AUTO_TEST_CASE(two_solvers_of_one_system_give_the_same_run_in_either_order)
+{
+    for (auto const& kind : EveryKindOfStartSystem())
+        BOOST_TEST_CONTEXT(kind.name)
+        {
+            SetGlobalSeed(103);
+            auto const first = MakeZeroDimSolver<tracking::AMPTracker>(kind);
+            auto const second = MakeZeroDimSolver<tracking::AMPTracker>(kind);
+            auto const of_the_first = first->Solve();
+            auto const of_the_second = second->Solve();
+            BOOST_CHECK_EQUAL(of_the_first.RunId(), of_the_second.RunId());
+            BOOST_CHECK(AreTheSameResult(of_the_first, of_the_second));
+
+            SetGlobalSeed(103);
+            auto const made_later = MakeZeroDimSolver<tracking::AMPTracker>(kind);
+            auto const made_sooner = MakeZeroDimSolver<tracking::AMPTracker>(kind);
+            auto const of_the_later = made_later->Solve();
+            auto const of_the_sooner = made_sooner->Solve();
+            BOOST_CHECK_EQUAL(of_the_later.RunId(), of_the_first.RunId());
+            BOOST_CHECK(AreTheSameResult(of_the_later, of_the_first));
+            BOOST_CHECK(AreTheSameResult(of_the_sooner, of_the_first));
+        }
+}
+
+// Ten solves of one system under ten master seeds file the system once and no start points.
+BOOST_AUTO_TEST_CASE(ten_recorded_solves_of_one_system_file_it_once_and_no_start_points)
+{
+    auto const directory = FreshRecords("ten_solves_of_one_system");
+    auto const records = std::make_shared<records::RecordsDirectory>(directory);
+    auto const kind = EveryKindOfStartSystem().front();
+    std::set<std::string> run_ids;
+    for (unsigned long master_seed = 1; master_seed <= 10; ++master_seed)
+    {
+        SetGlobalSeed(master_seed);
+        auto const solver = MakeZeroDimSolver<tracking::DoublePrecisionTracker>(kind);
+        solver->RecordTo(records);
+        run_ids.insert(solver->Solve().RunId());
+    }
+    BOOST_CHECK_EQUAL(run_ids.size(), 10u);
+    BOOST_CHECK_EQUAL(NumFilesUnder(directory / "definitions" / "systems"), 1u);
+    BOOST_CHECK_EQUAL(NumFilesUnder(directory / "definitions" / "start_points"), 0u);
+}
+
+// A solver that solves twice under one seed builds its systems once: the start system it solves
+// from is the same object.  Under another seed it builds them again.
+BOOST_AUTO_TEST_CASE(a_solver_that_solves_twice_under_one_seed_builds_its_systems_once)
+{
+    auto const solver = MakeZeroDimSolver<tracking::DoublePrecisionTracker>(EveryKindOfStartSystem().front());
+    SetGlobalSeed(107);
+    auto const first = solver->Solve();
+    auto const* start_of_the_first = &solver->StartSystem();
+    auto const second = solver->Solve();
+    BOOST_CHECK_EQUAL(&solver->StartSystem(), start_of_the_first);
+    BOOST_CHECK_EQUAL(first.RunId(), second.RunId());
+    BOOST_CHECK(AreTheSameResult(first, second));
+
+    SetGlobalSeed(109);
+    auto const under_another = solver->Solve();
+    BOOST_CHECK(&solver->StartSystem() != start_of_the_first);
+    BOOST_CHECK_NE(under_another.RunId(), first.RunId());
+    BOOST_CHECK(under_another.StartSystemDigest() != first.StartSystemDigest());
+}
+
+// Before a solve the accessors give the systems of the solve the solver would run now: the
+// homotopy the solve then tracks and names in its ask, and the start system it starts from.
+BOOST_AUTO_TEST_CASE(the_accessors_before_a_solve_give_the_systems_the_solve_uses)
+{
+    auto const records = std::make_shared<records::RecordsDirectory>(FreshRecords("accessors_before_a_solve"));
+    for (auto const& kind : EveryKindOfStartSystem())
+        BOOST_TEST_CONTEXT(kind.name)
+        {
+            SetGlobalSeed(113);
+            auto const solver = MakeZeroDimSolver<tracking::AMPTracker>(kind);
+            solver->RecordTo(records);
+            auto const homotopy_before = solver->Homotopy().ContentDigest().Hex();
+            auto const start_before = solver->StartSystem().ContentDigest().Hex();
+            auto const num_paths_before = solver->NumPaths();
+            auto const result = solver->Solve();
+            BOOST_CHECK_EQUAL(HomotopyInTheRecordedAsk(*records, result.RunId()), homotopy_before);
+            BOOST_CHECK_EQUAL(result.StartSystemDigest(), start_before);
+            BOOST_CHECK_EQUAL(result.NumPaths(), num_paths_before);
+            BOOST_CHECK_EQUAL(solver->Homotopy().ContentDigest().Hex(), homotopy_before);
+        }
+}
+
+// A ZeroDimSolver made again from the target, the kind of start system and the settings, solving
+// under the seed of a recorded run, builds the homotopy the ask names and gives the run's bits.
+template<typename TrackerT>
+void CheckASolverMadeAgainGivesTheRunAgain()
+{
+    auto const records = std::make_shared<records::RecordsDirectory>(FreshRecords("made_again"));
+    for (auto const& kind : EveryKindOfStartSystem())
+        BOOST_TEST_CONTEXT(kind.name)
+        {
+            SetGlobalSeed(127);
+            auto const solver = MakeZeroDimSolver<TrackerT>(kind);
+            solver->RecordTo(records);
+            auto const recorded = solver->Solve();
+            auto const seed = SeedInTheRecordedAsk(*records, recorded.RunId());
+
+            SetGlobalSeed(131);
+            auto const again = MakeZeroDimSolver<TrackerT>(kind);
+            ScopedSolveSeed const under_the_recorded_seed(seed);
+            auto const tracked_again = again->Solve();
+            BOOST_CHECK_EQUAL(again->Homotopy().ContentDigest().Hex(), HomotopyInTheRecordedAsk(*records, recorded.RunId()));
+            BOOST_CHECK_EQUAL(tracked_again.RunId(), recorded.RunId());
+            BOOST_CHECK(AreTheSameResult(tracked_again, recorded));
+        }
+}
+
+BOOST_AUTO_TEST_CASE(a_solver_made_again_under_a_recorded_seed_gives_the_run_again_in_double)
+{
+    CheckASolverMadeAgainGivesTheRunAgain<tracking::DoublePrecisionTracker>();
+}
+
+BOOST_AUTO_TEST_CASE(a_solver_made_again_under_a_recorded_seed_gives_the_run_again_at_adaptive_precision)
+{
+    CheckASolverMadeAgainGivesTheRunAgain<tracking::AMPTracker>();
+}
+
+// The patch, the start system's coefficients and gamma each come from a stream of their own, keyed by
+// the seed, so what was drawn from the thread's stream before the build moves nothing it draws.
+BOOST_AUTO_TEST_CASE(what_a_solver_builds_depends_on_the_seed_and_not_on_what_was_drawn_before)
+{
+    auto const kind = EveryKindOfStartSystem().front();
+    auto const solver = MakeZeroDimSolver<tracking::DoublePrecisionTracker>(kind);
+    std::string homotopy_one, homotopy_two;
+    {
+        ScopedSolveSeed const under(137);
+        homotopy_one = solver->Homotopy().ContentDigest().Hex();
+    }
+    auto const other = MakeZeroDimSolver<tracking::DoublePrecisionTracker>(kind);
+    {
+        ScopedSolveSeed const under(137);
+        for (int ii = 0; ii < 5; ++ii)
+            bertini::multiprecision::RandomUnit();   // draws before the build move nothing it draws
+        homotopy_two = other->Homotopy().ContentDigest().Hex();
+    }
+    BOOST_CHECK_EQUAL(homotopy_one, homotopy_two);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

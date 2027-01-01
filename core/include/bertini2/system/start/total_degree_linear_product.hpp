@@ -60,6 +60,9 @@ namespace bertini
         class TotalDegreeLinearProduct : public StartSystem
         {
         public:
+            /// The kind of start system, as a solve's ask and its records write it.
+            static constexpr std::string_view kind = "total_degree_linear_product";
+
             TotalDegreeLinearProduct() = default;
             virtual ~TotalDegreeLinearProduct() = default;
 

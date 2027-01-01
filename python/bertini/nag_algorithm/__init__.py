@@ -583,9 +583,12 @@ _SOLVE_SHARED_PARAMETERS = """
 
 
 def _zero_dim_solve(self, communicator=None, settings=None, show_progress=True, settings_per_path=None):
+    # the number of paths is asked only when it is needed: counting them builds the start system of
+    # the solve the solver would run now, and a solve with other settings builds its own
+    num_paths = self._num_start_points() if settings_per_path and not _are_bound_entries(settings_per_path) else 0
     return _solve_and_return_the_result(
         self, lambda for_some_paths: self._solve(communicator, for_some_paths), settings, show_progress,
-        communicator, settings_per_path, self._num_start_points())
+        communicator, settings_per_path, num_paths)
 
 
 _zero_dim_solve.__name__ = 'solve'
@@ -993,6 +996,12 @@ def ZeroDimSolver(system, *, endgame='powerseries', mptype='adaptive', startsyst
     before solving -- either as a dict (``ZeroDimSolver(sys, settings={'final_tolerance': 1e-13})``)
     or by keyword (``ZeroDimSolver(sys, final_tolerance=1e-13)``).  For one solve only, give configs to
     ``solve(settings=...)``.
+
+    The solver draws nothing when it is made.  Each solve derives its seed from the master seed and
+    what it is asked (the system, the start system and the settings), and builds its start system,
+    gamma and patch from streams of that seed; a solver that solves again under the same seed keeps
+    what it built.  So two solvers of one system under one master seed are one run, and a recorded
+    solve files the system and nothing the seed makes again.
 
     Parameters
     ----------

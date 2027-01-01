@@ -106,6 +106,30 @@ namespace bertini
     void ReseedThisThreadForTheEndgame(uint64_t stream_key);
 
     /**
+    \brief Reseed this thread's draw stream for the patch of the target a zero-dimensional solve
+    builds, from the global seed.
+
+    A ZeroDimSolver builds its target, start system and homotopy when it solves, under the solve's
+    seed (ADR-0130), and draws each kind of number from a stream of its own: the patch from this one,
+    the start system's coefficients from ReseedThisThreadForTheStartSystem's, and the matrix that
+    squares up an over-determined target from ReseedThisThreadForTheRandomization's.  Each stream is
+    told apart from every other by a tag, so what one draws does not move what another draws.
+    */
+    void ReseedThisThreadForThePatch();
+
+    /**
+    \brief Reseed this thread's draw stream for the coefficients of the start system a
+    zero-dimensional solve builds, from the global seed (see ReseedThisThreadForThePatch).
+    */
+    void ReseedThisThreadForTheStartSystem();
+
+    /**
+    \brief Reseed this thread's draw stream for the matrix that squares up the over-determined
+    target of a zero-dimensional solve, from the global seed (see ReseedThisThreadForThePatch).
+    */
+    void ReseedThisThreadForTheRandomization();
+
+    /**
     Derive a distinct, deterministic child seed for a worker rank from the global (master) seed.
     The MPI manager computes one per worker and hands it over; the worker calls SetGlobalSeed(child),
     giving every process its own non-overlapping deterministic stream -- all reproducible from the one
@@ -148,8 +172,10 @@ namespace bertini
     was chosen, and the thread's draw stream.
 
     A solve derives its seed (SeedForASolve) unless one lives.  `retrack` runs a recorded solve
-    again under its recorded seed inside one, and Python's `bertini.solve` builds its solver and
-    solves inside one, since the solver draws its start system and gamma when it is made.
+    again under its recorded seed inside one, and Python's `bertini.solve(system, seed=k)` solves
+    inside one.  A ZeroDimSolver builds its start system, gamma and patch under the seed of the solve
+    it runs (or would run, when an accessor asks before a solve), so inside a scope it builds them
+    under the scope's seed.
 
     Scopes nest in the plain way: an inner scope wins until it ends, and then the outer one holds
     again.  Make and end them on one thread, in the order of a stack.

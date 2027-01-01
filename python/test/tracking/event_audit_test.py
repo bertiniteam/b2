@@ -196,7 +196,7 @@ def test_a_corrector_that_does_not_converge_says_so(mptype):
     system.add_variable_group(pb.VariableGroup([x]))
     system.add_function(x * x + 1)
 
-    pb.random.set_random_seed(125425)
+    pb.random.set_random_seed(14)      # a seed whose paths have a step whose corrector runs out of iterations
     solver = ZeroDimSolver(system, mptype=mptype, num_threads=1)
     solver.observe_paths(pb.EventLog, name='log')
     result = solver.solve(show_progress=False)

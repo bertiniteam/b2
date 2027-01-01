@@ -70,7 +70,7 @@ def postprocess_endgame(result, settings=None):
     Examples
     --------
     >>> import bertini
-    >>> _ = bertini.random.set_random_seed(7)
+    >>> _ = bertini.random.set_random_seed(2)
     >>> x, y = bertini.variables(['x', 'y'])
     >>> system = bertini.System()
     >>> _ = system.add_variable_group([x, y])

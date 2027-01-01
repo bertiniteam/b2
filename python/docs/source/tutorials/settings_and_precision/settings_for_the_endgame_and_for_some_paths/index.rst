@@ -5,10 +5,23 @@
 
    import bertini
    bertini.random.set_random_seed(20261231)
+   # every solve of this page runs under one seed, as the text says
+   one_seed = bertini.random._ScopedSolveSeed(20261231)
+   one_seed.__enter__()
+
+.. testcleanup:: *
+
+   one_seed.__exit__(None, None, None)
 
 A solver's settings are for every path of every solve, from the start time to the target time.
 Two things can be said more finely.  The tracker can be given other settings from the endgame
 boundary on, and some paths of one solve can be given settings of their own.
+
+A solve derives its seed from the master seed and what it is asked, its settings included, and
+draws its start system, gamma and patch from that seed; so two solves with different settings
+track along different homotopies.  To compare a path between solves with different settings, the
+examples on this page run every solve under one seed, as ``bertini.solve(system, seed=...)`` does
+for one solve.
 
 The examples use two conics, which meet in four points.
 

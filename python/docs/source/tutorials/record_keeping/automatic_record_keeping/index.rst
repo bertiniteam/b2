@@ -162,8 +162,11 @@ Seeds are identities
 
 ``seed=42`` means the *same homotopy* — the same gamma, start points, and patch —
 forever, on every machine.  A seed you liked is a run you can reproduce, share, and
-resume.  Omit the seed and a fresh one is drawn (and recorded, so even accidental runs
-are reproducible afterward).
+resume.  Omit the seed and the solve derives one from the master seed and what it is asked
+(and records it, so even accidental runs are reproducible afterward).  The solver draws its
+start system, gamma and patch from streams of the seed when it solves, so the record files
+your system once, however often it is solved, and nothing the seed makes again: no homotopy
+and no start points.
 
 Chains: provenance all the way back
 -----------------------------------
@@ -236,8 +239,9 @@ Tracking a recorded run again
 
 Solving again *recalls* the answers.  To really track the paths again -- to watch one with an
 observer, or to check an old answer -- use :func:`bertini.records.retrack`.  It needs only the
-directory, not the script that made the run: the homotopy, start points, settings and seed are
-all in the records.
+directory, not the script that made the run: the system, the kind of start system, the settings
+and the seed are in the records, and the solve builds its start system, gamma and patch again
+from them, checking the homotopy it builds against the one the run's ask names.
 
 .. testcode::
 
@@ -250,8 +254,9 @@ all in the records.
    recalled 0 of 2
    True
 
-``paths=[1]`` tracks only that path, and ``observers=[...]`` attaches observers first.  Nothing
-is recorded.
+``paths=[1]`` tracks only that path, ``observers=[...]`` attaches observers of the solve first,
+and ``observe_paths={'samples': 'SampleSequenceCollector'}`` gives each path tracked an observer of
+its own, as ``solver.observe_paths`` does.  Nothing is recorded.
 
 A complete runnable chain lives in ``python/examples/chained_homotopies.py``.
 
@@ -282,12 +287,14 @@ Nothing here needs bertini to read — three stores, separated by concern::
                    field
    definitions/    WHAT THINGS ARE: the inputs, grouped by kind and named by their
                    digest -- systems/ (JSON embedding the exact canonical encoding,
-                   whose sha256 IS the system's identity digest; targets and the
-                   homotopies actually tracked), parameter_homotopies/ (a family's
-                   parameter homotopy with no values, filed once however many members
-                   a sweep solves), configs/ (JSON), start_points/ (the distinct points
-                   each run's paths start from, each once, a file for each set, unless
-                   they are an earlier run's solutions), givens/ (your data, byte-exact)
+                   whose sha256 IS the system's identity digest; the systems you
+                   solved, each once, and the homotopies you built and solved),
+                   parameter_homotopies/ (a family's parameter homotopy with no values,
+                   filed once however many members a sweep solves), configs/ (JSON),
+                   start_points/ (the distinct points each run's paths start from, each
+                   once, a file for each set, unless they are the start system's of a
+                   solve of a system, which the seed makes again, or an earlier run's
+                   solutions), givens/ (your data, byte-exact)
 
 A run's answers are plain JSON, so a few lines of Python's ``json`` read them without bertini:
 the last ``answers`` line says how many ``target`` lines follow it, and each target line names its

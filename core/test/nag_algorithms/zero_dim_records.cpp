@@ -148,16 +148,16 @@ BOOST_AUTO_TEST_CASE(recording_solve_then_full_recall)
             // make two asks about the same system look like different targets)
             BOOST_CHECK_EQUAL(parts.at("functions").as_array().size(), 2u);
             BOOST_CHECK_EQUAL(parts.at("is_patched").as_bool(), false);
-            // the homotopy ACTUALLY TRACKED is archived too, self-verifying the same
-            // way -- its exact coefficients (gamma, start constants) are what the
-            // paths followed; no seed can rebuild a user homotopy, only the encoding
-            auto const homotopy_id = std::string(rec.at("ask").as_object().at("homotopy").as_string());
+            // the homotopy the solver built from the seed is named in the ask, and not filed: the
+            // target, the kind of start system and the seed build it again (ADR-0131)
+            auto const& ask = rec.at("ask").as_object();
+            auto const homotopy_id = std::string(ask.at("homotopy").as_string());
             BOOST_CHECK(homotopy_id != target_id);   // the blend is its own system
-            auto const hstored = boost::json::parse(a.Records()->GetDefinition(homotopy_id)).as_object();
-            BOOST_CHECK_EQUAL(bertini::detail::Sha256(
-                std::string(hstored.at("encoding").as_string())).Hex(), homotopy_id);
-            // unlike the target, the tracked homotopy HAS a path variable
-            BOOST_CHECK(!hstored.at("system").as_object().at("path_variable").is_null());
+            BOOST_CHECK(!a.Records()->HasDefinition(homotopy_id, "systems"));
+            BOOST_CHECK_EQUAL(std::string(ask.at("start_system").as_string()), "total_degree_binomial");
+            BOOST_CHECK_EQUAL(std::string(rec.at("start_system").as_string()), "total_degree_binomial");
+            BOOST_CHECK(!rec.contains("tracked_target"));
+            BOOST_CHECK(!rec.contains("start_points"));
             // history REFERS to the run's two files; the paths live there
             auto const run_id = std::string(rec.at("run").as_string());
             BOOST_CHECK_EQUAL(std::string(rec.at("run_file").as_string()),
@@ -184,11 +184,16 @@ BOOST_AUTO_TEST_CASE(recording_solve_then_full_recall)
     BOOST_CHECK_EQUAL(std::string(header.at("producer").as_object().at("name").as_string()), "bertini2");
     BOOST_CHECK_EQUAL(header.at("variables_user").as_array().size(), 2u);
     BOOST_CHECK_EQUAL(header.at("variables").as_array().size(), 3u);   // homogenized
-    BOOST_CHECK(header.contains("tracked_target"));
-    // a ZeroDimSolver's path i starts at its start system's point i: the table is one line
+    BOOST_CHECK(!header.contains("tracked_target"));
+    BOOST_CHECK_EQUAL(std::string(header.at("start_system").as_string()), "total_degree_binomial");
+    // a ZeroDimSolver's path i starts at its start system's point i, which is made again and not
+    // filed: the table is one line, and names no start points
     auto const& table = run_file[1];
     BOOST_CHECK_EQUAL(std::string(table.at("kind").as_string()), "path_table");
-    BOOST_CHECK_EQUAL(std::string(table.at("start_points_came_from").as_object().at("kind").as_string()), "start_label");
+    BOOST_CHECK_EQUAL(std::string(table.at("start_points_came_from").as_object().at("kind").as_string()), "start_system");
+    BOOST_CHECK(!table.contains("start_points"));
+    // the definitions hold the target and the settings, and nothing else
+    BOOST_CHECK(!fs::exists(dir / "definitions" / "start_points"));
     BOOST_CHECK_EQUAL(boost::json::serialize(table.at("every_path")), R"({"start_point":"index"})");
     BOOST_CHECK_EQUAL(std::string(run_file[2].at("kind").as_string()), "midpath");
     BOOST_CHECK_EQUAL(std::string(run_file[3].at("kind").as_string()), "answers");
@@ -1250,9 +1255,10 @@ BOOST_AUTO_TEST_CASE(sliced_system_records_and_recalls)
     BOOST_CHECK_EQUAL(recalled_result.RunId(), fresh_result.RunId());
 }
 
-// The archive is reloadable: the system and the homotopy a solve recorded come back from the
-// directory by digest, with the digest itself as the proof they are the archived objects.
-BOOST_AUTO_TEST_CASE(archived_system_and_homotopy_reload_by_digest)
+// The archive is reloadable: the system a solve recorded comes back from the directory by digest,
+// with the digest itself as the proof it is the archived object, and the homotopy, which is not
+// filed, is built again from it under the ask's seed with the digest the ask holds.
+BOOST_AUTO_TEST_CASE(archived_target_reloads_by_digest_and_the_homotopy_is_built_again_from_it)
 {
     auto const dir = FreshDir("reload");
 
@@ -1265,11 +1271,13 @@ BOOST_AUTO_TEST_CASE(archived_system_and_homotopy_reload_by_digest)
     zd.Solve();
 
     std::string target_id, homotopy_id;
+    unsigned long seed = 0;
     for (auto const& rec : zd.Records()->Scan())
         if (std::string(rec.at("kind").as_string()) == "run")
         {
             target_id = std::string(rec.at("target_digest").as_string());
             homotopy_id = std::string(rec.at("ask").as_object().at("homotopy").as_string());
+            seed = boost::json::value_to<unsigned long>(rec.at("ask").as_object().at("seed"));
         }
     BOOST_REQUIRE(!target_id.empty());
     BOOST_REQUIRE(!homotopy_id.empty());
@@ -1279,10 +1287,18 @@ BOOST_AUTO_TEST_CASE(archived_system_and_homotopy_reload_by_digest)
     BOOST_CHECK_EQUAL(target->ContentDigest().Hex(), target_id);
     BOOST_CHECK_EQUAL(target->NumNaturalFunctions(), 2u);
 
-    auto homotopy = records::LoadSystem(*zd.Records(), homotopy_id);
-    BOOST_CHECK_EQUAL(homotopy->ContentDigest().Hex(), homotopy_id);
-    BOOST_CHECK(homotopy->HavePathVariable());
-    BOOST_CHECK_EQUAL(homotopy->NumTotalFunctions(), homotopy->NumVariables());   // square: it was tracked
+    // the homotopy came from the seed, and is not filed: a solver of the filed target with the same
+    // start system and settings builds it again under the ask's seed
+    BOOST_CHECK(!zd.Records()->HasDefinition(homotopy_id, "systems"));
+    {
+        ZD again(*target);
+        testing::SelectTheEndgame(again, algorithm::Endgame::Cauchy);
+        again.DefaultSetup();
+        ScopedSolveSeed const under_the_asks_seed(seed);
+        BOOST_CHECK_EQUAL(again.Homotopy().ContentDigest().Hex(), homotopy_id);
+        BOOST_CHECK(again.Homotopy().HavePathVariable());
+        BOOST_CHECK_EQUAL(again.Homotopy().NumTotalFunctions(), again.Homotopy().NumVariables());   // square: it is tracked
+    }
 
     // loading is interning: the same digest twice is one object
     BOOST_CHECK(records::LoadSystem(*zd.Records(), target_id) == target);
@@ -1389,7 +1405,7 @@ BOOST_AUTO_TEST_CASE(start_provenance_is_recorded_for_the_solve_it_was_declared_
     solver.Set(tracker_settings);
     auto const later = solver.Solve();
     BOOST_REQUIRE_NE(later.RunId(), declared.RunId());
-    BOOST_CHECK_EQUAL(CameFrom(later.RunId()), "start_label");
+    BOOST_CHECK_EQUAL(CameFrom(later.RunId()), "start_system");
 
     // one reference short of the paths
     refs.pop_back();

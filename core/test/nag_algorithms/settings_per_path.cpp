@@ -92,6 +92,12 @@ double EndpointDistance(ResultT const& one, ResultT const& other, std::size_t pa
                                 - other.Paths()[path_index].Endpoint()).template lpNorm<Eigen::Infinity>());
 }
 
+// The seed the solves of a test that compares solves with other settings run under.  Solves asked
+// different things derive seeds of their own, and a ZeroDimSolver builds its homotopy from its
+// solve's seed (ADR-0130), so such solves are compared under one stated seed: then they have one
+// homotopy, and a path the settings do not reach is the same path.
+constexpr unsigned long SeedOfTheComparedSolves = 20261231;
+
 // Stepping settings whose steps are at most one two-hundredth.
 tracking::SteppingConfig SmallSteps()
 {
@@ -106,6 +112,7 @@ BOOST_AUTO_TEST_SUITE(settings_during_endgame)
 
 BOOST_AUTO_TEST_CASE(stepping_given_for_the_endgame_takes_effect_at_the_boundary_and_not_before)
 {
+    ScopedSolveSeed const under_one_seed(SeedOfTheComparedSolves);
     auto const made = MakeSolver(1);
     auto& solver = *made;
     auto const as_before = solver.Solve();
@@ -131,6 +138,7 @@ BOOST_AUTO_TEST_CASE(stepping_given_for_the_endgame_takes_effect_at_the_boundary
 
 BOOST_AUTO_TEST_CASE(a_predictor_given_for_the_endgame_takes_effect_at_the_boundary_and_not_before)
 {
+    ScopedSolveSeed const under_one_seed(SeedOfTheComparedSolves);
     auto const made = MakeSolver(1);
     auto& solver = *made;
     auto const as_before = solver.Solve();
@@ -242,6 +250,7 @@ BOOST_AUTO_TEST_SUITE(settings_per_path)
 
 BOOST_AUTO_TEST_CASE(a_path_given_a_wall_clock_budget_is_cut_by_it_and_the_other_paths_are_as_they_were)
 {
+    ScopedSolveSeed const under_one_seed(SeedOfTheComparedSolves);
     for (unsigned num_threads : {1u, 4u})
     {
         auto const made = MakeSolver(num_threads);
@@ -277,6 +286,7 @@ BOOST_AUTO_TEST_CASE(a_path_given_a_wall_clock_budget_is_cut_by_it_and_the_other
 
 BOOST_AUTO_TEST_CASE(a_path_given_stepping_of_its_own_tracks_with_it)
 {
+    ScopedSolveSeed const under_one_seed(SeedOfTheComparedSolves);
     for (unsigned num_threads : {1u, 4u})
     {
         auto const made = MakeSolver(num_threads);
@@ -304,6 +314,7 @@ BOOST_AUTO_TEST_CASE(a_path_given_stepping_of_its_own_tracks_with_it)
 
 BOOST_AUTO_TEST_CASE(a_path_given_an_endgame_is_the_path_of_a_solve_that_runs_that_endgame)
 {
+    ScopedSolveSeed const under_one_seed(SeedOfTheComparedSolves);
     for (unsigned num_threads : {1u, 4u})
     {
         auto const made = MakeSolver(num_threads);
@@ -349,6 +360,7 @@ BOOST_AUTO_TEST_CASE(a_path_given_an_endgame_is_the_path_of_a_solve_that_runs_th
 
 BOOST_AUTO_TEST_CASE(a_path_given_settings_for_its_endgame_runs_its_endgame_with_them)
 {
+    ScopedSolveSeed const under_one_seed(SeedOfTheComparedSolves);
     auto const made = MakeSolver(1);
     auto& solver = *made;
     // what each path's endgame passed through is heard by an observer

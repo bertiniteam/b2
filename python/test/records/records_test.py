@@ -287,8 +287,9 @@ def test_killed_seedless_session_reruns_skip_ahead(tmp_path):
 
 
 def test_tracked_homotopy_is_archived_and_self_verifies(tmp_path):
-    """The homotopy actually tracked is archived beside the target -- for a user-built
-    (chained) homotopy the archived encoding is the ONLY complete record of it."""
+    """The homotopy a caller built and solved is archived beside the target -- for a user-built
+    (chained) homotopy the archived encoding is the ONLY complete record of it.  The homotopy a
+    plain solve built from its seed is not: it is built again from the target and the seed."""
     import hashlib
     from bertini.nag_algorithm import straight_line_homotopy
 
@@ -297,7 +298,10 @@ def test_tracked_homotopy_is_archived_and_self_verifies(tmp_path):
     target = circle_line_r(3)
     solved_from(straight_line_homotopy(target, circle_line_r(2), gamma='random'), prior, directory=str(d))
 
-    for header in _run_headers(d):
+    plain, given = [h for h in _run_headers(d) if 'start_system' in h], [h for h in _run_headers(d) if 'start_system' not in h]
+    assert len(plain) == 1 and len(given) == 1
+    assert not pb.records._directory(d).has_definition(plain[0]['ask']['homotopy'])
+    for header in given:
         for key in ('target', 'homotopy'):
             digest = header['ask'][key]
             shard = d / 'definitions' / 'systems' / digest[:2]
@@ -328,9 +332,9 @@ def test_seeded_session_of_bare_solves_replays_exactly(ambient_records):
     script()
     systems = sorted(f.name for f in d.glob('definitions/systems/*/*.json'))
     runs = sorted(f.name for f in d.glob('runs/*/*.jsonl'))
-    # 2 distinct user targets, and per solve (a fresh gamma and patch each) the prepared
-    # target and the homotopy; each run is two files
-    assert len(systems) == 8 and len(runs) == 6
+    # the 2 distinct user targets and nothing the seed makes again; the third solve asks what the
+    # first asked, so it is that run, recalled: 2 runs, each two files
+    assert len(systems) == 2 and len(runs) == 4
 
     script()                              # the rerun: nothing new but the narration
     assert sorted(f.name for f in d.glob('definitions/systems/*/*.json')) == systems
@@ -338,7 +342,7 @@ def test_seeded_session_of_bare_solves_replays_exactly(ambient_records):
     recalls = [rec for j in d.glob('history/*.jsonl')
                for rec in map(json.loads, j.read_text().splitlines())
                if rec.get('kind') == 'recall']
-    assert len(recalls) == 3 and all(r['num_computed'] == 0 for r in recalls)
+    assert len(recalls) == 1 + 3 and all(r['num_computed'] == 0 for r in recalls)
 
 
 def test_recall_events_narrate_reasks(tmp_path):
@@ -957,9 +961,145 @@ def test_retrack_says_what_is_missing(tmp_path):
     with pytest.raises((IndexError, RuntimeError)):
         pb.records.retrack(r, paths=[99])
     for journal in (d / 'history').glob('*.jsonl'):          # as an earlier version wrote it
-        journal.write_text(journal.read_text().replace('"start_points"', '"unknown"'))
+        journal.write_text(journal.read_text().replace('"start_system"', '"unknown"'))
     with pytest.raises(ValueError, match='before start points were kept'):
         pb.records.retrack(r)
+
+
+def _files_under(folder):
+    """The files under a folder of a records directory, and none when it is not there."""
+    return [p for p in folder.rglob('*') if p.is_file()] if folder.is_dir() else []
+
+
+def test_a_plain_solve_files_its_system_once_and_nothing_the_seed_makes_again(tmp_path):
+    """Ten solves of one system under ten master seeds: ten runs, one system filed, no homotopy,
+    no tracked target and no start points.  The run's header and path table say the start system."""
+    d = tmp_path / 'records'
+    runs = set()
+    for master_seed in range(1, 11):
+        pb.random.set_random_seed(master_seed)
+        runs.add(pb.solve(circle_line(), directory=str(d), show_progress=False).run_id)
+    assert len(runs) == 10
+    assert len(_files_under(d / 'definitions' / 'systems')) == 1
+    assert _files_under(d / 'definitions' / 'start_points') == []
+    for header in _run_headers(d):
+        assert header['start_system'] == 'total_degree_binomial' == header['ask']['start_system']
+        assert 'tracked_target' not in header and 'start_points' not in header
+        lines = pb.records._jsonl(pb.records._run_file(d, header['run']))
+        assert 'tracked_target' not in lines[0] and lines[0]['start_system'] == 'total_degree_binomial'
+        table = next(line for line in lines if line['kind'] == 'path_table')
+        assert table['start_points_came_from'] == {'kind': 'start_system'}
+
+
+def test_a_solve_given_a_seed_leaves_the_random_state_as_it_found_it(tmp_path):
+    pb.random.set_random_seed(5)
+    pb.random.random_real()
+    state = pb.random.get_random_state()
+    first = pb.solve(circle_line(), seed=77, show_progress=False)
+    assert pb.random.get_random_state() == state
+    assert pb.solve(circle_line(), seed=77, show_progress=False).run_id == first.run_id
+
+
+def test_the_readers_take_a_plain_solves_endpoints_to_the_users_coordinates(tmp_path):
+    """With no tracked target filed, the readers dehomogenize with the target's own variable
+    structure, as the solve did."""
+    d = tmp_path / 'records'
+    result = pb.solve(circle_line(), seed=42, directory=str(d), show_progress=False)
+    every_path = pb.records.recorded_endpoints(result.run_id, directory=d, status=None)
+    assert len(every_path) == len(result.paths)
+    for point, path in zip(every_path, result.paths):
+        assert np.allclose(np.asarray(point, dtype=complex), np.asarray(path.endpoint, dtype=complex), rtol=0, atol=1e-12)
+    tracks = pb.records.tracks(result.run_id, directory=d, coordinates=True)
+    assert len(tracks) == len(result.paths)
+
+
+@pytest.mark.parametrize('startsystem', ['binomial', 'linearproduct', 'mhom'])
+@pytest.mark.parametrize('mptype', ['double', 'adaptive'])
+def test_a_plain_run_tracks_again_bit_for_bit_for_each_kind_of_start_system(tmp_path, startsystem, mptype):
+    d = tmp_path / 'records'
+    pb.random.set_random_seed(20270101)
+    solver = pb.ZeroDimSolver(circle_line(), mptype=mptype, startsystem=startsystem)
+    solver.record_to(str(d))
+    result = solver.solve(show_progress=False)
+    header, = _run_headers(d)
+    assert header['ask']['start_system'] == {'binomial': 'total_degree_binomial', 'linearproduct': 'total_degree_linear_product',
+                                             'mhom': 'mhomogeneous'}[startsystem]
+    pb.random.set_random_seed(1)                               # the master seed has nothing to do with it
+    again = pb.records.retrack(result.run_id, directory=d)
+    assert _exact_endpoints(again) == _exact_endpoints(result)
+    assert [p.metadata.pre_endgame.num_successful_steps for p in again.paths] \
+        == [p.metadata.pre_endgame.num_successful_steps for p in result.paths]
+
+
+def test_retrack_refuses_a_plain_run_whose_records_were_changed(tmp_path):
+    """A filed target that does not reproduce its digest is refused when it is loaded; a seed
+    changed in the history builds a homotopy other than the one the ask names, which is refused
+    in a sentence."""
+    d = tmp_path / 'records'
+    result = pb.solve(circle_line(), seed=42, directory=str(d), show_progress=False)
+
+    journals = list((d / 'history').glob('*.jsonl'))
+    texts = [journal.read_text() for journal in journals]
+    for journal, text in zip(journals, texts):
+        journal.write_text(text.replace('"seed":42', '"seed":43'))
+    with pytest.raises(RuntimeError, match='builds again'):
+        pb.records.retrack(result.run_id, directory=d)
+    for journal, text in zip(journals, texts):
+        journal.write_text(text)
+
+    # the file of the target holds another system
+    target_file, = _files_under(d / 'definitions' / 'systems')
+    pb.solve(circle_line_r(2), seed=42, directory=str(tmp_path / 'another'), show_progress=False)
+    another, = _files_under(tmp_path / 'another' / 'definitions' / 'systems')
+    target_file.write_text(another.read_text())
+    with pytest.raises(RuntimeError):
+        pb.records.retrack(result.run_id, directory=d)
+
+
+def _samples_heard(result, paths):
+    """What each of the paths' sample collectors heard, as exact text."""
+    return {index: ([[repr(complex(c)) for c in sample] for sample in result.paths[index].observers.samples.path_samples()],
+                    [repr(complex(t)) for t in result.paths[index].observers.samples.path_times()])
+            for index in paths}
+
+
+@pytest.mark.parametrize('mptype', ['double', 'adaptive'])
+def test_retrack_gives_chosen_paths_of_a_plain_run_their_samples_again(tmp_path, mptype):
+    d = tmp_path / 'records'
+    pb.random.set_random_seed(20270102)
+    solver = pb.ZeroDimSolver(circle_line(), mptype=mptype)
+    solver.record_to(str(d))
+    solver.observe_paths(solver.observer_types.SampleSequenceCollector, name='samples')
+    result = solver.solve(show_progress=False)
+    chosen = [1]
+    again = pb.records.retrack(result.run_id, directory=d, paths=chosen,
+                               observe_paths={'samples': 'SampleSequenceCollector'})
+    heard = _samples_heard(result, chosen)
+    assert heard[1][0]                                         # the endgame sampled
+    assert _samples_heard(again, chosen) == heard
+
+
+@pytest.mark.parametrize('mptype', ['double', 'adaptive'])
+def test_retrack_gives_chosen_paths_of_a_parameter_homotopy_run_their_samples_again(tmp_path, mptype):
+    s = Variable('s')
+    x, y = Variable('x'), Variable('y')
+    family = System()
+    family.add_variable_group(VariableGroup([x, y]))
+    family.add_parameter(s)
+    family.add_functions([x**2 + y**2 - s, x - y])
+    d = tmp_path / 'records'
+    pb.random.set_random_seed(20270103)
+    generic = pb.solve(family.specialize(s=2), seed=7, show_progress=False)
+    solver = pb.HomotopySolver(pb.parameter_homotopy(family, gamma='random'), mptype=mptype)
+    solver.record_to(str(d))
+    solver.observe_paths(solver.observer_types.SampleSequenceCollector, name='samples')
+    result = solver.solve(generic, target_parameters={s: 5}, show_progress=False)
+    chosen = [0]
+    again = pb.records.retrack(result.run_id, directory=d, paths=chosen,
+                               observe_paths={'samples': solver.observer_types.SampleSequenceCollector})
+    heard = _samples_heard(result, chosen)
+    assert heard[0][0]
+    assert _samples_heard(again, chosen) == heard
 
 
 # --- refinements are recorded too (#503) --------------------------------------------------
