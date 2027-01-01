@@ -127,7 +127,7 @@ PathByPath Solve(MakeSystem make_system, unsigned long seed, bertini::parallel::
     Solver zd(sys);
     zd.DefaultSetup();
     if (!records.empty() && (!group || group->IsManager()))
-        zd.RecordTo(bertini::records::OutputDirectory::Shared(records));
+        zd.RecordTo(bertini::records::RecordsDirectory::Shared(records));
     auto const result = group ? zd.RunParallel(*group) : zd.Solve();   // a worker's is empty
     return ReadPathByPath(result);
 }
@@ -292,7 +292,7 @@ BOOST_AUTO_TEST_CASE(two_groups_record_into_one_directory)
     if (world.IsManager())
     {
         unsigned runs = 0;
-        for (auto const& rec : bertini::records::OutputDirectory(dir).Scan())
+        for (auto const& rec : bertini::records::RecordsDirectory(dir).Scan())
             if (std::string(rec.at("kind").as_string()) == "run")
                 ++runs;
         BOOST_CHECK_EQUAL(runs, 2u);

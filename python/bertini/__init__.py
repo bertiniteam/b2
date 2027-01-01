@@ -124,7 +124,7 @@ from .random import random_vector, random_real, random_complex
 # exact numbers (and arrays of them) into nodes; floats refused (ADR-0105)
 from ._coefficients import to_symbolic
 
-# the casual records surface: solve / save / load over the structured output directory
+# the casual records surface: solve / save / load over the structured records directory
 from .records import (solve, save, load, annotate, recorded_endpoints, provenance,
                       recording, records_dir, runs, tracks, crossing_checks,
                       provenance_graph, plot_chain, Point, Solution, ZeroDimResult, StartReference)

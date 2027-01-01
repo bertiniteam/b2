@@ -22,7 +22,7 @@
 /**
 \file refinement_recording.hpp
 
-\brief Recording the refinement of a point (NewtonRefine) in the structured output directory.
+\brief Recording the refinement of a point (NewtonRefine) in the structured records directory.
 
 A refinement is a run with one point, so what is known about paths holds for it: its point is
 referenced as {run, 0}, a solve started from that point links back to it, and it links back to
@@ -40,7 +40,7 @@ on an overdetermined system, so the ask has no seed; its method says which of th
 
 #include "bertini2/io/json_writer.hpp"
 #include "bertini2/nag_algorithms/newton_refine.hpp"
-#include "bertini2/records/output_directory.hpp"
+#include "bertini2/records/records_directory.hpp"
 #include "bertini2/records/producer.hpp"
 #include "bertini2/records/solver_recording.hpp"
 
@@ -62,7 +62,7 @@ namespace records {
 \return The run id.  Asking the same again records nothing new, and returns the same id.
 */
 template <typename ComplexT>
-std::string RecordRefinement(OutputDirectory& out, System const& S, Vec<ComplexT> const& start,
+std::string RecordRefinement(RecordsDirectory& out, System const& S, Vec<ComplexT> const& start,
                              NumErrorT tolerance, unsigned max_iterations, ComplexT const& time,
                              algorithm::NewtonRefineResult<ComplexT> const& result,
                              boost::json::object start_ref = {})

@@ -1,17 +1,17 @@
 //This file is part of Bertini 2.
 //
-//output_directory_test.cpp is free software: you can redistribute it and/or modify
+//records_directory_test.cpp is free software: you can redistribute it and/or modify
 //it under the terms of the GNU General Public License as published by
 //the Free Software Foundation, either version 3 of the License, or
 //(at your option) any later version.
 //
-//output_directory_test.cpp is distributed in the hope that it will be useful,
+//records_directory_test.cpp is distributed in the hope that it will be useful,
 //but WITHOUT ANY WARRANTY; without even the implied warranty of
 //MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 //GNU General Public License for more details.
 //
 //You should have received a copy of the GNU General Public License
-//along with output_directory_test.cpp.  If not, see <http://www.gnu.org/licenses/>.
+//along with records_directory_test.cpp.  If not, see <http://www.gnu.org/licenses/>.
 //
 // Copyright(C) Bertini2 Development Team
 //
@@ -20,7 +20,7 @@
 // additional terms in the b2/licenses/ directory.
 
 /**
-\file Tests for the C++ structured output directory (b2rec/1, ADR-0045): ports of
+\file Tests for the C++ structured records directory (b2rec/1, ADR-0045): ports of
 the Python pilot's ledger tests, plus the cross-implementation bridge — this suite
 WRITES an example directory (into the ctest working directory) that the Python
 prototype's cross-impl test reads, and READS one the prototype writes when present.
@@ -41,7 +41,7 @@ prototype's cross-impl test reads, and READS one the prototype writes when prese
 #include <boost/json.hpp>
 
 #include "bertini2/common/error.hpp"
-#include "bertini2/records/output_directory.hpp"
+#include "bertini2/records/records_directory.hpp"
 #include "bertini2/detail/sha256.hpp"
 #include "bertini2/io/json_writer.hpp"
 
@@ -59,9 +59,9 @@ prototype's cross-impl test reads, and READS one the prototype writes when prese
 
 // This file's helpers and tests, in a namespace of their own so that test files can share a
 // translation unit (unity batches, ADR-0106).
-namespace output_directory_test_tests {
+namespace records_directory_test_tests {
 
-using bertini::records::OutputDirectory;
+using bertini::records::RecordsDirectory;
 namespace json = boost::json;
 namespace fs = std::filesystem;
 
@@ -74,12 +74,12 @@ fs::path FreshDir(std::string const& name)
 }
 
 
-BOOST_AUTO_TEST_SUITE(output_directory)
+BOOST_AUTO_TEST_SUITE(records_directory)
 
 BOOST_AUTO_TEST_CASE(construction_writes_the_self_documenting_readme)
 {
     auto dir = FreshDir("readme");
-    OutputDirectory out(dir);
+    RecordsDirectory out(dir);
     BOOST_CHECK(fs::exists(dir / "README.txt"));
     std::ifstream readme(dir / "README.txt");
     std::string text((std::istreambuf_iterator<char>(readme)), std::istreambuf_iterator<char>());
@@ -90,7 +90,7 @@ BOOST_AUTO_TEST_CASE(construction_writes_the_self_documenting_readme)
 BOOST_AUTO_TEST_CASE(definitions_are_idempotent_and_self_verifying)
 {
     auto const dir = FreshDir("defs");
-    OutputDirectory out(dir);
+    RecordsDirectory out(dir);
     auto const id1 = out.PutDefinition("hello records", "givens");
     auto const id2 = out.PutDefinition("hello records", "givens");
     BOOST_CHECK_EQUAL(id1, id2);
@@ -123,7 +123,7 @@ BOOST_AUTO_TEST_CASE(definitions_are_idempotent_and_self_verifying)
 BOOST_AUTO_TEST_CASE(append_scan_round_trips_in_one_date_named_session_file)
 {
     auto dir = FreshDir("journal");
-    OutputDirectory out(dir);
+    RecordsDirectory out(dir);
     out.Append({{"kind", "run"}, {"run", "runA"}, {"num_paths", 1}});
     out.Append({{"kind", "track"}, {"run", "runA"}, {"index", 0}, {"status", "success"}});
 
@@ -147,7 +147,7 @@ BOOST_AUTO_TEST_CASE(append_scan_round_trips_in_one_date_named_session_file)
 BOOST_AUTO_TEST_CASE(torn_final_line_is_tolerated_torn_interior_is_not)
 {
     auto dir = FreshDir("torn");
-    OutputDirectory out(dir);
+    RecordsDirectory out(dir);
     out.Append({{"kind", "run"}, {"run", "runB"}});
     // simulate a kill mid-append
     fs::path journal;
@@ -162,7 +162,7 @@ BOOST_AUTO_TEST_CASE(torn_final_line_is_tolerated_torn_interior_is_not)
 
     // a torn INTERIOR line is real corruption
     auto dir2 = FreshDir("torn_interior");
-    OutputDirectory out2(dir2);
+    RecordsDirectory out2(dir2);
     {
         std::ofstream bad(dir2 / "history" / "20200101_000000-pid1.jsonl");
         bad << "{\"kind\": \"run\"\n{\"kind\": \"track\", \"index\": 0}\n";
@@ -172,7 +172,7 @@ BOOST_AUTO_TEST_CASE(torn_final_line_is_tolerated_torn_interior_is_not)
 
 BOOST_AUTO_TEST_CASE(unknown_record_kinds_are_preserved)
 {
-    OutputDirectory out(FreshDir("openvocab"));
+    RecordsDirectory out(FreshDir("openvocab"));
     out.Append({{"kind", "regen_start"}, {"level", 3}, {"whatever", "future"}});
     auto const records = out.Scan();
     BOOST_REQUIRE_EQUAL(records.size(), 1u);
@@ -186,7 +186,7 @@ BOOST_AUTO_TEST_CASE(unknown_record_kinds_are_preserved)
 BOOST_AUTO_TEST_CASE(results_files_are_per_run_self_describing_and_torn_tolerant)
 {
     auto const dir = FreshDir("results_store");
-    OutputDirectory out(dir);
+    RecordsDirectory out(dir);
 
     out.EnsureResultsFile("abc123", {{"kind", "results_header"}, {"run", "abc123"}});
     out.EnsureResultsFile("abc123", {{"kind", "results_header"}, {"run", "DUPLICATE"}});  // idempotent
@@ -225,7 +225,7 @@ BOOST_AUTO_TEST_CASE(results_files_are_per_run_self_describing_and_torn_tolerant
 BOOST_AUTO_TEST_CASE(index_renders_from_history_and_results)
 {
     auto dir = FreshDir("views");
-    OutputDirectory out(dir);
+    RecordsDirectory out(dir);
     auto const target_id = out.PutDefinition(
         "function f;\nvariable_group x, y;\nf = x^2+4*y^2-4;\n", "systems");
 
@@ -258,16 +258,16 @@ BOOST_AUTO_TEST_CASE(shared_is_one_instance_per_path_per_process)
     // a sweep attaching the ambient records to thousands of solvers must share ONE
     // writer (one session history file), not exhaust the per-second claim namespace
     auto dir = FreshDir("shared");
-    auto a = OutputDirectory::Shared(dir);
-    auto b = OutputDirectory::Shared(dir);
+    auto a = RecordsDirectory::Shared(dir);
+    auto b = RecordsDirectory::Shared(dir);
     BOOST_CHECK_EQUAL(a.get(), b.get());
 
-    auto other = OutputDirectory::Shared(FreshDir("shared_other"));
+    auto other = RecordsDirectory::Shared(FreshDir("shared_other"));
     BOOST_CHECK(a.get() != other.get());
 
     // many attaches, one session file
     for (int i = 0; i < 100; ++i)
-        OutputDirectory::Shared(dir)->Append({{"kind", "probe"}, {"i", i}});
+        RecordsDirectory::Shared(dir)->Append({{"kind", "probe"}, {"i", i}});
     std::size_t session_files = 0;
     for (auto const& entry : fs::directory_iterator(dir / "history"))
         if (entry.path().extension() == ".jsonl")
@@ -277,7 +277,7 @@ BOOST_AUTO_TEST_CASE(shared_is_one_instance_per_path_per_process)
     // held for the life of the process: releasing every reference keeps the instance
     auto const* const held = a.get();
     a.reset(); b.reset();
-    BOOST_CHECK_EQUAL(OutputDirectory::Shared(dir).get(), held);
+    BOOST_CHECK_EQUAL(RecordsDirectory::Shared(dir).get(), held);
 }
 
 
@@ -300,34 +300,34 @@ BOOST_AUTO_TEST_CASE(a_sweep_that_releases_between_solves_keeps_one_session)
     auto const dir = FreshDir("sweep_releases");
     for (int solve = 0; solve < 30; ++solve)
     {
-        auto records = OutputDirectory::Shared(dir);
+        auto records = RecordsDirectory::Shared(dir);
         records->Append({{"kind", "probe"}, {"solve", solve}});
     }
     BOOST_CHECK_EQUAL(SessionFileCount(dir), 1u);
-    BOOST_CHECK_EQUAL(OutputDirectory::Shared(dir)->Scan().size(), 30u);
+    BOOST_CHECK_EQUAL(RecordsDirectory::Shared(dir)->Scan().size(), 30u);
 }
 
 BOOST_AUTO_TEST_CASE(a_relative_directory_is_one_session_from_its_first_solve)
 {
-    // the default ambient directory is the RELATIVE path "bertini_output", which does not
+    // the default ambient directory is the RELATIVE path "bertini_records", which does not
     // exist until the first solve creates it.  weakly_canonical leaves such a path as it
-    // is, so the first attach was keyed "bertini_output" and every later one by the
+    // is, so the first attach was keyed "bertini_records" and every later one by the
     // absolute path: the first solve of every process got a session file to itself.
     auto const cwd = FreshDir("relative_cwd");
     fs::create_directories(cwd);
     bertini::test::ScopedCurrentPath in_cwd(cwd);
     auto const restore = in_cwd.Previous();
 
-    OutputDirectory::Shared("relative_records")->Append({{"kind", "probe"}, {"n", 1}});
-    OutputDirectory::Shared("relative_records")->Append({{"kind", "probe"}, {"n", 2}});
+    RecordsDirectory::Shared("relative_records")->Append({{"kind", "probe"}, {"n", 1}});
+    RecordsDirectory::Shared("relative_records")->Append({{"kind", "probe"}, {"n", 2}});
     BOOST_CHECK_EQUAL(SessionFileCount(cwd / "relative_records"), 1u);
-    BOOST_CHECK(OutputDirectory::Shared("relative_records")->Root().is_absolute());
+    BOOST_CHECK(RecordsDirectory::Shared("relative_records")->Root().is_absolute());
 
     // the instance keeps its absolute path: a later chdir does not move its writes
-    auto const held = OutputDirectory::Shared("relative_records");
+    auto const held = RecordsDirectory::Shared("relative_records");
     in_cwd.Restore();
     held->Append({{"kind", "probe"}, {"n", 3}});
-    BOOST_CHECK_EQUAL(OutputDirectory::Shared(cwd / "relative_records").get(), held.get());
+    BOOST_CHECK_EQUAL(RecordsDirectory::Shared(cwd / "relative_records").get(), held.get());
     BOOST_CHECK_EQUAL(held->Scan().size(), 3u);
     BOOST_CHECK(!fs::exists(restore / "relative_records"));
 }
@@ -341,7 +341,7 @@ BOOST_AUTO_TEST_CASE(many_directories_hold_no_idle_file_handles)
     int const dirs = 300;   // past macOS's default limit of 256 open files
     for (int i = 0; i < dirs; ++i)
     {
-        auto out = OutputDirectory::Shared(FreshDir("many_dirs_" + std::to_string(i)));
+        auto out = RecordsDirectory::Shared(FreshDir("many_dirs_" + std::to_string(i)));
         out->Append({{"kind", "probe"}, {"i", i}});
         out->EnsureResultsFile(run, {{"kind", "results_header"}, {"run", run}});
         out->AppendResult(run, {{"kind", "path"}, {"run", run}, {"index", 0}});
@@ -361,7 +361,7 @@ BOOST_AUTO_TEST_CASE(many_directories_hold_no_idle_file_handles)
 
     // and each directory still got exactly its own records
     {
-        auto const out = OutputDirectory::Shared(bertini::test::ScratchRoot() / "b2_outdir_test_many_dirs_7");
+        auto const out = RecordsDirectory::Shared(bertini::test::ScratchRoot() / "b2_outdir_test_many_dirs_7");
         BOOST_CHECK_EQUAL(out->Scan().size(), 1u);
         BOOST_CHECK_EQUAL(out->Results(run).size(), 2u);
     }
@@ -373,11 +373,11 @@ BOOST_AUTO_TEST_CASE(a_finished_directory_can_be_deleted_while_the_process_lives
 {
     // Windows refuses to delete an open file.  Once the last solver using a directory lets
     // go, its files must be closed -- not at the next attach, which may never come -- or a
-    // user cannot delete bertini_output until the process exits
+    // user cannot delete bertini_records until the process exits
     auto const dir = FreshDir("finished");
     auto const run = std::string("abc123");
     {
-        auto const out = OutputDirectory::Shared(dir);
+        auto const out = RecordsDirectory::Shared(dir);
         out->Append({{"kind", "probe"}, {"n", 1}});
         out->EnsureResultsFile(run, {{"kind", "results_header"}, {"run", run}});
         out->AppendResult(run, {{"kind", "path"}, {"run", run}, {"index", 0}});
@@ -403,12 +403,12 @@ BOOST_AUTO_TEST_CASE(a_finished_directory_can_be_deleted_while_the_process_lives
 BOOST_AUTO_TEST_CASE(shared_replaces_an_instance_whose_directory_was_deleted)
 {
     // the directory is deleted between solves (as FreshDir does, and as a user clearing
-    // bertini_output does): the next attach must start over in a fresh skeleton
+    // bertini_records does): the next attach must start over in a fresh skeleton
     auto const dir = FreshDir("deleted_dir");
-    OutputDirectory::Shared(dir)->Append({{"kind", "probe"}, {"n", 1}});
+    RecordsDirectory::Shared(dir)->Append({{"kind", "probe"}, {"n", 1}});
 
     fs::remove_all(dir);
-    auto const second = OutputDirectory::Shared(dir);
+    auto const second = RecordsDirectory::Shared(dir);
     BOOST_CHECK(fs::exists(dir / "README.txt"));
     second->Append({{"kind", "probe"}, {"n", 2}});
 
@@ -424,7 +424,7 @@ BOOST_AUTO_TEST_CASE(a_deleted_session_file_is_claimed_afresh)
     // on Windows the situation cannot arise, and the deletion below would fail
 #ifndef _WIN32
     auto const dir = FreshDir("deleted_session");
-    auto const out = OutputDirectory::Shared(dir);
+    auto const out = RecordsDirectory::Shared(dir);
     out->Append({{"kind", "probe"}, {"n", 1}});
     for (auto const& entry : fs::directory_iterator(dir / "history"))
         fs::remove(entry.path());
@@ -443,7 +443,7 @@ BOOST_AUTO_TEST_CASE(results_files_stay_correct_past_the_open_file_cap)
     // a process-lifetime instance writes many runs; it keeps a bounded number of results
     // files open and reopens on demand, so every run's file must stay whole
     auto const dir = FreshDir("many_runs");
-    auto const out = OutputDirectory::Shared(dir);
+    auto const out = RecordsDirectory::Shared(dir);
     auto const run_id = [](int i) {
         char buf[16];
         std::snprintf(buf, sizeof buf, "%06x", i);
@@ -481,7 +481,7 @@ BOOST_AUTO_TEST_CASE(hostile_ids_kinds_and_labels_are_refused)
     // these strings become filesystem paths: a hostile or buggy caller must not be
     // able to write outside definitions/ or smuggle separators into filenames
     auto const dir = FreshDir("hostile");
-    OutputDirectory out(dir);
+    RecordsDirectory out(dir);
     BOOST_CHECK_THROW(out.PutDefinition("x", "systems", "../../evil"), bertini::InvalidArgument);
     BOOST_CHECK_THROW(out.PutDefinition("x", "systems", std::string(64, 'Z')), bertini::InvalidArgument);
     BOOST_CHECK_THROW(out.PutDefinition("x", "../escape"), bertini::InvalidArgument);
@@ -501,7 +501,7 @@ BOOST_AUTO_TEST_CASE(doubles_render_consistently_everywhere)
     // annotation values, results files, and history lines all use the same shortest
     // round-trip decimal form as the config views -- never uppercase-scientific
     auto dir = FreshDir("doubles");
-    OutputDirectory out(dir);
+    RecordsDirectory out(dir);
     out.Append({{"kind", "run"}, {"run", "aa11"}, {"num_paths", 1}});
     out.AppendResult("aa11", {{"kind", "path"}, {"run", "aa11"}, {"index", 0},
                 {"status", "success"}, {"residual", 1e-05},
@@ -539,7 +539,7 @@ BOOST_AUTO_TEST_CASE(concurrent_appends_from_many_threads_all_land)
     // a Shared() instance may be written from several threads (ambient recording in
     // a threaded sweep): every record lands, none torn, one session file
     auto dir = FreshDir("threads");
-    auto out = OutputDirectory::Shared(dir);
+    auto out = RecordsDirectory::Shared(dir);
     constexpr int kThreads = 8, kEach = 50;
     std::vector<std::thread> workers;
     for (int t = 0; t < kThreads; ++t)
@@ -563,7 +563,7 @@ BOOST_AUTO_TEST_CASE(views_survive_dangling_and_garbage_references)
     // and an annotation on a point that was never recorded: views must render
     // something, never throw, never crash
     auto dir = FreshDir("dangling");
-    OutputDirectory out(dir);
+    RecordsDirectory out(dir);
     out.Append({{"kind", "run"}, {"run", "r1"}, {"num_paths", 1},
                 {"target_digest", std::string(64, '0')}});   // no such definition
     out.Append({{"kind", "result"}, {"name", "ghost"}, {"when", "now"},
@@ -614,7 +614,7 @@ BOOST_AUTO_TEST_CASE(ambient_records_path_resolution)
 BOOST_AUTO_TEST_CASE(has_run_follows_the_history_as_it_changes)
 {
     auto const dir = FreshDir("has_run");
-    OutputDirectory out(dir);
+    RecordsDirectory out(dir);
     BOOST_CHECK(!out.HasRun("aa11"));
     out.Append({{"kind", "run"}, {"run", "aa11"}});
     BOOST_CHECK(out.HasRun("aa11"));
@@ -647,7 +647,7 @@ BOOST_AUTO_TEST_CASE(has_run_follows_the_history_as_it_changes)
 BOOST_AUTO_TEST_CASE(writers_of_the_same_definition_do_not_collide)
 {
     auto const dir = FreshDir("same_definition");
-    OutputDirectory(dir).Describe();                     // the skeleton exists before the race
+    RecordsDirectory(dir).Describe();                     // the skeleton exists before the race
     std::atomic<int> failures{0};
     std::mutex first_mutex;
     std::string first;                                   // where the first failure happened
@@ -666,7 +666,7 @@ BOOST_AUTO_TEST_CASE(writers_of_the_same_definition_do_not_collide)
                 char const* stage = "opening the directory";
                 try
                 {
-                    OutputDirectory out(dir);
+                    RecordsDirectory out(dir);
                     stage = "storing";
                     auto const id = out.PutDefinition(content, "givens");
                     stage = "reading back";
@@ -704,7 +704,7 @@ BOOST_AUTO_TEST_CASE(a_definition_reads_while_a_renamer_holds_it)
     // opened for DELETE, and for a moment after the name appears that handle is still open.
     // A read in that moment must succeed: here the moment is held open on purpose.
     auto const dir = FreshDir("held_by_renamer");
-    OutputDirectory out(dir);
+    RecordsDirectory out(dir);
     std::string const content = "definition held by a renamer";
     auto const id = out.PutDefinition(content, "givens");
     auto const path = OnlyDefinitionFile(dir, id);
@@ -725,7 +725,7 @@ BOOST_AUTO_TEST_CASE(a_definition_read_waits_out_a_program_holding_it)
 {
     // a scanner may open a new file with no sharing at all, for a moment; the reader waits
     auto const dir = FreshDir("held_exclusively");
-    OutputDirectory out(dir);
+    RecordsDirectory out(dir);
     std::string const content = "definition held exclusively";
     auto const id = out.PutDefinition(content, "givens");
     HANDLE const held = ::CreateFileW(OnlyDefinitionFile(dir, id).c_str(), GENERIC_READ, 0,
@@ -762,7 +762,7 @@ BOOST_AUTO_TEST_CASE(a_nested_product_renders_in_bounded_text)
 
 BOOST_AUTO_TEST_CASE(annotate_convenience_appends_annotation_records)
 {
-    OutputDirectory out(FreshDir("annotate"));
+    RecordsDirectory out(FreshDir("annotate"));
     out.Annotate("abc123", 0, "projection", json::value(1.5));
     out.Annotate("abc123", 0, "projection", json::value(2.5));   // newest wins downstream
     auto const records = out.Scan();
@@ -774,4 +774,4 @@ BOOST_AUTO_TEST_CASE(annotate_convenience_appends_annotation_records)
 
 BOOST_AUTO_TEST_SUITE_END()
 
-} // namespace output_directory_test_tests
+} // namespace records_directory_test_tests

@@ -166,7 +166,7 @@ std::string CanonicalSettingsPerPathText(algorithm::SettingsPerPath const& setti
 
 /**
 \brief Render a solve's canonical per-path settings text as pretty JSON, for archiving in a
-structured output directory.
+structured records directory.
 
 \param canonical_text What CanonicalSettingsPerPathText gave.
 \param digest_hex The SHA-256 of that text, recorded alongside.
@@ -209,7 +209,7 @@ detail::Digest256 SettingsDigest(ConfigTs const&... configs)
 
 /**
 \brief Render one or more canonical config encodings as pretty JSON, for archiving in a
-structured output directory.
+structured records directory.
 
 The DIGEST contract stays on the canonical text (`b2cfgenc/<n>`); this JSON view is
 derived from it mechanically -- exact values preserved as strings -- because JSON is the

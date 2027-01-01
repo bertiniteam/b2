@@ -50,7 +50,7 @@
 #include "bertini2/system/start/user_start_system.hpp"   // start_system::UserStartSystem: start points given as they are
 #include "bertini2/system/parameter_homotopy.hpp"
 #include "bertini2/parallel.hpp"
-#include "bertini2/records/output_directory.hpp"
+#include "bertini2/records/records_directory.hpp"
 #include "bertini2/records/producer.hpp"
 #include "bertini2/records/solver_recording.hpp"
 #include "bertini2/records/config_encoding.hpp"
@@ -177,7 +177,7 @@ struct AnyZeroDim : public virtual AnyAlgorithm
     virtual void WriteRawSolutions(std::ostream& out, AnyZeroDimResult const& result)         const = 0;
     /// \brief Apply configuration settings parsed from a classic-input config string.
     virtual void ApplyParsedConfigs(std::string const& config_str) = 0;
-    /// \brief Attach a structured output directory at \p path (records + resume; ADR-0046).
+    /// \brief Attach a structured records directory at \p path (records + resume; ADR-0046).
     /// Default no-op so non-recording derivers are unaffected; HomotopySolver overrides.
     virtual void RecordToPath(std::string const& /*path*/) {}
     /// \brief Append one raw record (a JSON object as text) to the attached directory;
@@ -2106,7 +2106,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             struct NotRecordedForOneSolve
             {
                 HomotopySolver& solver_;                                  ///< The solver that is solving.
-                std::shared_ptr<records::OutputDirectory> set_aside_;     ///< The solver's directory, to give back.
+                std::shared_ptr<records::RecordsDirectory> set_aside_;     ///< The solver's directory, to give back.
 
                 /// \brief The solve is beginning: \p solver records nothing.
                 /// \param solver The solver.
@@ -5446,27 +5446,27 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
         ////////////////////
         //
-        //  the structured output directory seam (records; ADR-0046)
+        //  the structured records directory seam (records; ADR-0046)
         //
         //////////////////
 
         public:
 
             /**
-            \brief Attach a structured output directory: this solve records to (and
+            \brief Attach a structured records directory: this solve records to (and
             memoizes/resumes from) it.  Null detaches.  See ADR-0046.
             */
-            void RecordTo(std::shared_ptr<records::OutputDirectory> directory)
+            void RecordTo(std::shared_ptr<records::RecordsDirectory> directory)
             {
                 records_ = std::move(directory);
             }
 
-            /// \brief Attach an output directory by path (the AnyZeroDim polymorphic hook).
+            /// \brief Attach a records directory by path (the AnyZeroDim polymorphic hook).
             /// Uses the process-shared instance for the path: one session history file
             /// per directory per process, however many solvers attach.
             void RecordToPath(std::string const& path) override
             {
-                RecordTo(records::OutputDirectory::Shared(path));
+                RecordTo(records::RecordsDirectory::Shared(path));
             }
 
             /**
@@ -5521,8 +5521,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 records_->Append(result);
             }
 
-            /// \brief The attached output directory (null when not recording).
-            std::shared_ptr<records::OutputDirectory> const& Records() const { return records_; }
+            /// \brief The attached records directory (null when not recording).
+            std::shared_ptr<records::RecordsDirectory> const& Records() const { return records_; }
 
             /// \brief How many paths there are to answer: the start system's start point count.
             ///
@@ -5735,7 +5735,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             }
 
             /**
-            \brief Attach the ambient output directory (manager rank only; workers never
+            \brief Attach the ambient records directory (manager rank only; workers never
             touch the records).
 
             Recording is OPT-IN for every solver, the CLI and `bertini.solve` alike
@@ -5748,7 +5748,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 if (records_ || is_solving_without_records_)
                     return;
                 if (auto const dir = records::AmbientRecordsPath())
-                    records_ = records::OutputDirectory::Shared(*dir);
+                    records_ = records::RecordsDirectory::Shared(*dir);
             }
 
             /**
@@ -6288,7 +6288,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
         //  private data members
         ///////
 
-            std::shared_ptr<records::OutputDirectory> records_;  ///< The attached output directory (null = not recording).
+            std::shared_ptr<records::RecordsDirectory> records_;  ///< The attached records directory (null = not recording).
             bool is_solving_without_records_ = false;  ///< True during a solve that is not recorded, whatever was asked for (NotRecordedForOneSolve).
             std::string records_run_id_;      ///< This solve's run id in the records (ask hash prefix).
             std::vector<boost::json::object> records_start_refs_;  ///< Per-path start provenance (point_ref/given_ref); empty = canonical start labels.

@@ -63,7 +63,7 @@ class Entity:
 
     def __init__(self, kind, qualname, path, lineno, has_doc, params, docstring):
         self.kind = kind            # 'module' | 'class' | 'function' | 'method'
-        self.qualname = qualname    # e.g. "records.OutputDirectory.rebuild"
+        self.qualname = qualname    # e.g. "records.RecordsDirectory.rebuild"
         self.path = path            # repo-relative source path
         self.lineno = lineno        # 1-based line of the def (0 for a module)
         self.has_doc = has_doc      # bool: a non-empty docstring is present

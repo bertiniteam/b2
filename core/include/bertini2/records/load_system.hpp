@@ -37,7 +37,7 @@ system is the archived one, byte for byte in its identity, or the load fails.
 #include <memory>
 #include <string>
 
-#include "bertini2/records/output_directory.hpp"
+#include "bertini2/records/records_directory.hpp"
 #include "bertini2/system/system.hpp"
 #include "bertini2/system/start/user_start_system.hpp"
 
@@ -69,7 +69,7 @@ Throws std::runtime_error if no definition has that id, if the encoding cannot b
 rebuilt system's digest differs from `digest_hex` -- the document was altered, or the
 encoding no longer means what it meant when it was written.
 */
-std::shared_ptr<const System> LoadSystem(OutputDirectory const& directory, std::string const& digest_hex);
+std::shared_ptr<const System> LoadSystem(RecordsDirectory const& directory, std::string const& digest_hex);
 
 /**
 \brief A start system serving the start points a run recorded.
@@ -82,7 +82,7 @@ std::shared_ptr<const System> LoadSystem(OutputDirectory const& directory, std::
 
 Throws std::runtime_error if there is no such definition or it is not a list of points.
 */
-std::shared_ptr<start_system::UserStartSystem> LoadStartPoints(OutputDirectory const& directory, std::string const& id,
+std::shared_ptr<start_system::UserStartSystem> LoadStartPoints(RecordsDirectory const& directory, std::string const& id,
                                                     System const& target);
 
 } // namespace records

@@ -14,7 +14,7 @@
 // Bertini2 is provided with permitted additional terms in the b2/licenses/ directory.
 
 /** \file records_export.cpp
-\brief The `records` submodule: bindings for the structured output directory.
+\brief The `records` submodule: bindings for the structured records directory.
 
 The directory format is plain text (that is the point: docs/records/b2rec-1.md),
 so Python READS it with json/pandas, no bindings needed.  These bindings exist for
@@ -26,26 +26,26 @@ of bertini2 produce byte-identical structure.
 #include <boost/json.hpp>
 
 #include "records_export.hpp"
-#include <bertini2/records/output_directory.hpp>
+#include <bertini2/records/records_directory.hpp>
 #include <bertini2/records/load_system.hpp>
 
 namespace bertini { namespace python {
 
 namespace {
 
-    std::shared_ptr<records::OutputDirectory> MakeDirectory(std::string const& path)
+    std::shared_ptr<records::RecordsDirectory> MakeDirectory(std::string const& path)
     {
         // the process-shared instance: one session history file per directory per
-        // process, however many OutputDirectory objects Python constructs
-        return records::OutputDirectory::Shared(path);
+        // process, however many RecordsDirectory objects Python constructs
+        return records::RecordsDirectory::Shared(path);
     }
 
-    void AppendJson(records::OutputDirectory& self, std::string const& record_json)
+    void AppendJson(records::RecordsDirectory& self, std::string const& record_json)
     {
         self.Append(boost::json::parse(record_json).as_object());
     }
 
-    std::string PutDefinitionWrapper(records::OutputDirectory& self,
+    std::string PutDefinitionWrapper(records::RecordsDirectory& self,
                                      std::string const& content, std::string const& kind,
                                      std::string const& external_id, std::string const& label)
     {
@@ -55,14 +55,14 @@ namespace {
                                   label);
     }
 
-    void AnnotateJson(records::OutputDirectory& self, std::string const& run_id,
+    void AnnotateJson(records::RecordsDirectory& self, std::string const& run_id,
                       long long index, std::string const& key, std::string const& value_json)
     {
         self.Annotate(run_id, static_cast<std::int64_t>(index), key,
                       boost::json::parse(value_json));
     }
 
-    std::string RootString(records::OutputDirectory const& self)
+    std::string RootString(records::RecordsDirectory const& self)
     {
         return self.Root().string();
     }
@@ -81,14 +81,14 @@ void ExportRecords()
 
     scope new_submodule_scope = new_submodule;
     new_submodule_scope.attr("__doc__") =
-        "The structured output directory (record schema b2rec/1): durable, plain-text "
+        "The structured records directory (record schema b2rec/1): durable, plain-text "
         "records of computations.  READ it with json/pandas -- no bertini required; these "
         "bindings are for WRITING through the single C++ implementation.";
 
-    class_<records::OutputDirectory, std::shared_ptr<records::OutputDirectory>, boost::noncopyable>
-        ("OutputDirectory", no_init)
+    class_<records::RecordsDirectory, std::shared_ptr<records::RecordsDirectory>, boost::noncopyable>
+        ("RecordsDirectory", no_init)
         .def("__init__", make_constructor(&MakeDirectory),
-            "Open (creating if needed) the structured output directory at the given path, "
+            "Open (creating if needed) the structured records directory at the given path, "
             "writing its self-documenting README.txt on first creation.")
         .def("root", &RootString, (arg("self")), "The directory's root path.")
         .def("append", &AppendJson, (arg("self"), arg("record_json")),
@@ -105,7 +105,7 @@ void ExportRecords()
             "({run, index}) with the given key and JSON-encoded value.  Newest wins "
             "per (point, key); readers merge annotations beside the point they describe.")
         .def("results",
-            +[](records::OutputDirectory const& self, std::string const& run_id) {
+            +[](records::RecordsDirectory const& self, std::string const& run_id) {
                 boost::python::list out;
                 for (auto const& rec : self.Results(run_id))
                     out.append(boost::json::serialize(rec));
@@ -114,15 +114,15 @@ void ExportRecords()
             (arg("self"), arg("run_id")),
             "Every record in the run's results file (header line included), each as a "
             "JSON string.  Empty when nothing is recorded for that run.")
-        .def("refresh_index", &records::OutputDirectory::RefreshIndex, (arg("self")),
+        .def("refresh_index", &records::RecordsDirectory::RefreshIndex, (arg("self")),
             "(Re)write INDEX.txt: one line per run.  Reads the whole directory; no solve does this.")
-        .def("describe", &records::OutputDirectory::Describe, (arg("self")),
+        .def("describe", &records::RecordsDirectory::Describe, (arg("self")),
             "One human line: how much is here.")
-        .def("get_definition", &records::OutputDirectory::GetDefinition, (arg("self"), arg("id")),
+        .def("get_definition", &records::RecordsDirectory::GetDefinition, (arg("self"), arg("id")),
             "The stored definition document with the given id (the content of the file under "
             "definitions/), as a string.  Raises RuntimeError if there is no such definition.")
         .def("has_definition",
-            static_cast<bool (records::OutputDirectory::*)(std::string const&) const>(&records::OutputDirectory::HasDefinition),
+            static_cast<bool (records::RecordsDirectory::*)(std::string const&) const>(&records::RecordsDirectory::HasDefinition),
             (arg("self"), arg("id")),
             "Whether a definition with the given id is stored.")
         ;
@@ -135,7 +135,7 @@ void ExportRecords()
         "run header's `start_points` field.  Raises RuntimeError when there is no such definition.");
 
     def("load_system",
-        +[](records::OutputDirectory const& directory, std::string const& digest_hex) {
+        +[](records::RecordsDirectory const& directory, std::string const& digest_hex) {
             // the representative is sealed; a non-const handle is safe in the same sense the
             // C++ const is (structural mutators raise) -- see intern_system
             return std::const_pointer_cast<System>(records::LoadSystem(directory, digest_hex));

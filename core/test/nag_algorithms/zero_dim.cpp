@@ -32,7 +32,7 @@
 #include "bertini2/nag_algorithms/output.hpp"
 #include "bertini2/trackers/observers.hpp"
 #include "bertini2/trackers/events.hpp"
-#include "bertini2/records/output_directory.hpp"
+#include "bertini2/records/records_directory.hpp"
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
@@ -1931,7 +1931,7 @@ BOOST_AUTO_TEST_CASE(a_path_the_whole_solve_budget_cuts_reads_as_interrupted_in_
 
             auto const directory = bertini::test::ScratchRoot() / ("b2_whole_solve_budget_records_" + std::to_string(num_threads));
             std::filesystem::remove_all(directory);
-            zd.RecordTo(std::make_shared<records::OutputDirectory>(directory));
+            zd.RecordTo(std::make_shared<records::RecordsDirectory>(directory));
 
             auto const result = zd.Solve();
             BOOST_CHECK(result.WasStoppedEarly());
@@ -2194,7 +2194,7 @@ BOOST_AUTO_TEST_CASE(clean_solve_reports_no_crossings)
 // within 1/10 of the flat root 1 at t = 9/10 -- exactly where one Euler step of size 1/10 from
 // t = 1 lands -- so with a loose tolerance the curved path jumps onto the flat one.  Holds the
 // solver and what its Solve() returned, configured with the given number of crossed-path
-// re-track attempts, and optionally recording to the given output directory.
+// re-track attempts, and optionally recording to the given records directory.
 struct PlantedCrossing
 {
     using TrackerT = bertini::tracking::DoublePrecisionTracker;
@@ -2207,7 +2207,7 @@ struct PlantedCrossing
     SolverT::ResultT result;   ///< What the solver's solve returned.
 
     explicit PlantedCrossing(unsigned resolve_attempts,
-                             std::shared_ptr<bertini::records::OutputDirectory> records = nullptr,
+                             std::shared_ptr<bertini::records::RecordsDirectory> records = nullptr,
                              std::function<void(SolverT&)> before_solving = nullptr)
     {
         using namespace bertini;
@@ -2406,7 +2406,7 @@ bool RecordSaysCrossingUnresolved(boost::json::object const& rec)
 BOOST_AUTO_TEST_CASE(an_unresolved_crossing_is_written_into_the_path_record)
 {
     auto const dir = FreshCrossingRecords("flagged");
-    PlantedCrossing detect_only(0, std::make_shared<bertini::records::OutputDirectory>(dir));
+    PlantedCrossing detect_only(0, std::make_shared<bertini::records::RecordsDirectory>(dir));
 
     auto const& report = detect_only.result.MidpathReport();
     BOOST_REQUIRE(!report.passed);
@@ -2431,7 +2431,7 @@ BOOST_AUTO_TEST_CASE(an_unresolved_crossing_is_written_into_the_path_record)
 BOOST_AUTO_TEST_CASE(the_crossing_check_itself_is_recorded_once_per_run)
 {
     auto const dir = FreshCrossingRecords("report");
-    PlantedCrossing detect_only(0, std::make_shared<bertini::records::OutputDirectory>(dir));
+    PlantedCrossing detect_only(0, std::make_shared<bertini::records::RecordsDirectory>(dir));
 
     auto const& report = detect_only.result.MidpathReport();
     std::vector<boost::json::object> midpath;
@@ -2458,10 +2458,10 @@ BOOST_AUTO_TEST_CASE(the_crossing_check_itself_is_recorded_once_per_run)
 BOOST_AUTO_TEST_CASE(a_recalled_path_remembers_that_its_crossing_was_never_resolved)
 {
     auto const dir = FreshCrossingRecords("recall");
-    PlantedCrossing first(0, std::make_shared<bertini::records::OutputDirectory>(dir));
+    PlantedCrossing first(0, std::make_shared<bertini::records::RecordsDirectory>(dir));
     BOOST_REQUIRE(!first.result.MidpathReport().passed);
 
-    PlantedCrossing again(0, std::make_shared<bertini::records::OutputDirectory>(dir));
+    PlantedCrossing again(0, std::make_shared<bertini::records::RecordsDirectory>(dir));
     BOOST_REQUIRE_EQUAL(again.result.RunId(), first.result.RunId());   // the same ask
     BOOST_REQUIRE(again.result.NumPathsRecalled() > 0u);
 
@@ -2502,7 +2502,7 @@ struct GivenStartSolve
         start  = std::make_unique<start_system::UserStartSystem>(target, start_points);
         solver = std::make_unique<SolverT>(H, target);
         solver->DefaultSetup();
-        solver->RecordTo(std::make_shared<records::OutputDirectory>(dir));
+        solver->RecordTo(std::make_shared<records::RecordsDirectory>(dir));
         result = solver->Solve(*start);
     }
 
@@ -2581,7 +2581,7 @@ BOOST_AUTO_TEST_CASE(a_clean_solve_records_a_crossing_check_that_passed)
                   decltype(sys)>(sys);
     bertini::testing::SelectTheEndgame(zd, bertini::algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
-    zd.RecordTo(std::make_shared<records::OutputDirectory>(dir));
+    zd.RecordTo(std::make_shared<records::RecordsDirectory>(dir));
     auto const result = zd.Solve();
 
     BOOST_REQUIRE(result.MidpathReport().passed);

@@ -44,7 +44,7 @@ homotopy identical, so recalled and computed results are directly comparable.
 
 #include "bertini2/nag_algorithms/zero_dim_solve.hpp"
 #include "bertini2/system/start_systems.hpp"
-#include "bertini2/records/output_directory.hpp"
+#include "bertini2/records/records_directory.hpp"
 #include "bertini2/records/load_system.hpp"
 #include "bertini2/records/producer.hpp"
 #include "bertini2/records/solver_recording.hpp"
@@ -100,7 +100,7 @@ BOOST_AUTO_TEST_CASE(recording_solve_then_full_recall)
     ZD a(sys_a);
     testing::SelectTheEndgame(a, algorithm::Endgame::Cauchy);
     a.DefaultSetup();
-    a.RecordTo(std::make_shared<records::OutputDirectory>(dir));
+    a.RecordTo(std::make_shared<records::RecordsDirectory>(dir));
     auto const fresh_result = a.Solve();
     BOOST_CHECK_EQUAL(fresh_result.NumPathsRecalled(), 0u);
 
@@ -190,7 +190,7 @@ BOOST_AUTO_TEST_CASE(recording_solve_then_full_recall)
     ZD b(sys_b);
     testing::SelectTheEndgame(b, algorithm::Endgame::Cauchy);
     b.DefaultSetup();
-    b.RecordTo(std::make_shared<records::OutputDirectory>(dir));
+    b.RecordTo(std::make_shared<records::RecordsDirectory>(dir));
     auto const recalled_result = b.Solve();
     BOOST_CHECK_EQUAL(recalled_result.NumPathsRecalled(), 4u);
 
@@ -228,7 +228,7 @@ BOOST_AUTO_TEST_CASE(recall_false_forces_a_fresh_retrack)
     ZD a(sys_a);
     testing::SelectTheEndgame(a, algorithm::Endgame::Cauchy);
     a.DefaultSetup();
-    a.RecordTo(std::make_shared<records::OutputDirectory>(dir));
+    a.RecordTo(std::make_shared<records::RecordsDirectory>(dir));
     auto const fresh_result = a.Solve();
     BOOST_CHECK_EQUAL(fresh_result.NumPathsRecalled(), 0u);
 
@@ -238,7 +238,7 @@ BOOST_AUTO_TEST_CASE(recall_false_forces_a_fresh_retrack)
     ZD b(sys_b);
     testing::SelectTheEndgame(b, algorithm::Endgame::Cauchy);
     b.DefaultSetup();
-    b.RecordTo(std::make_shared<records::OutputDirectory>(dir));
+    b.RecordTo(std::make_shared<records::RecordsDirectory>(dir));
     auto const recalled_result = b.Solve();
     BOOST_CHECK_EQUAL(recalled_result.NumPathsRecalled(), 4u);
 
@@ -251,7 +251,7 @@ BOOST_AUTO_TEST_CASE(recall_false_forces_a_fresh_retrack)
     auto cfg = c.Get<algorithm::RecordsConfig>();
     cfg.recall = algorithm::RecallPolicy::Nothing;
     c.Set(cfg);
-    c.RecordTo(std::make_shared<records::OutputDirectory>(dir));
+    c.RecordTo(std::make_shared<records::RecordsDirectory>(dir));
     auto const retracked_result = c.Solve();
     BOOST_CHECK_EQUAL(retracked_result.NumPathsRecalled(), 0u);
     BOOST_CHECK_EQUAL(retracked_result.Report().num_finite_solutions, 4u);
@@ -267,13 +267,13 @@ BOOST_AUTO_TEST_CASE(partial_directory_resumes_computing_only_the_missing)
     ZD full(sys_full);
     testing::SelectTheEndgame(full, algorithm::Endgame::Cauchy);
     full.DefaultSetup();
-    full.RecordTo(std::make_shared<records::OutputDirectory>(full_dir));
+    full.RecordTo(std::make_shared<records::RecordsDirectory>(full_dir));
     auto const uninterrupted_result = full.Solve();
 
     // build the partial directory: the run header + only paths 0 and 2 of the payload
     // store (a crash after two of four paths, in effect)
     {
-        records::OutputDirectory partial(partial_dir);
+        records::RecordsDirectory partial(partial_dir);
         auto const run_id = uninterrupted_result.RunId();
         for (auto const& rec : full.Records()->Scan())
             if (std::string(rec.at("kind").as_string()) == "run")
@@ -307,7 +307,7 @@ BOOST_AUTO_TEST_CASE(partial_directory_resumes_computing_only_the_missing)
     ZD resumed(sys_resumed);
     testing::SelectTheEndgame(resumed, algorithm::Endgame::Cauchy);
     resumed.DefaultSetup();
-    resumed.RecordTo(std::make_shared<records::OutputDirectory>(partial_dir));
+    resumed.RecordTo(std::make_shared<records::RecordsDirectory>(partial_dir));
     auto const resumed_result = resumed.Solve();
     BOOST_CHECK_EQUAL(resumed_result.NumPathsRecalled(), 2u);
 
@@ -336,7 +336,7 @@ BOOST_AUTO_TEST_CASE(partial_directory_resumes_computing_only_the_missing)
     ZD again(sys_again);
     testing::SelectTheEndgame(again, algorithm::Endgame::Cauchy);
     again.DefaultSetup();
-    again.RecordTo(std::make_shared<records::OutputDirectory>(partial_dir));
+    again.RecordTo(std::make_shared<records::RecordsDirectory>(partial_dir));
     auto const fully_recalled_result = again.Solve();
     BOOST_CHECK_EQUAL(fully_recalled_result.NumPathsRecalled(), 4u);
 }
@@ -352,7 +352,7 @@ BOOST_AUTO_TEST_CASE(a_path_that_was_not_selected_is_not_recorded_and_is_tracked
     ZD restricted(sys_restricted);
     testing::SelectTheEndgame(restricted, algorithm::Endgame::Cauchy);
     restricted.DefaultSetup();
-    restricted.RecordTo(std::make_shared<records::OutputDirectory>(dir));
+    restricted.RecordTo(std::make_shared<records::RecordsDirectory>(dir));
     restricted.SetPathsToTrack({1});
     auto const restricted_result = restricted.Solve();
     BOOST_CHECK_EQUAL(restricted_result.NumPathsRecalled(), 0u);
@@ -369,7 +369,7 @@ BOOST_AUTO_TEST_CASE(a_path_that_was_not_selected_is_not_recorded_and_is_tracked
     ZD full(sys_full);
     testing::SelectTheEndgame(full, algorithm::Endgame::Cauchy);
     full.DefaultSetup();
-    full.RecordTo(std::make_shared<records::OutputDirectory>(dir));
+    full.RecordTo(std::make_shared<records::RecordsDirectory>(dir));
     auto const full_result = full.Solve();
     BOOST_CHECK_EQUAL(full_result.NumPathsRecalled(), 1u);
     for (auto const& path : full_result.Paths())
@@ -408,7 +408,7 @@ BOOST_AUTO_TEST_CASE(a_solve_that_recalls_paths_announces_how_many_before_it_tra
     ZD restricted(sys_restricted);
     testing::SelectTheEndgame(restricted, algorithm::Endgame::Cauchy);
     restricted.DefaultSetup();
-    restricted.RecordTo(std::make_shared<records::OutputDirectory>(dir));
+    restricted.RecordTo(std::make_shared<records::RecordsDirectory>(dir));
     restricted.SetPathsToTrack({1});                  // records one path of the four
     RecallAndCompletionListener nothing_recalled;
     restricted.AddObserver(nothing_recalled);
@@ -421,7 +421,7 @@ BOOST_AUTO_TEST_CASE(a_solve_that_recalls_paths_announces_how_many_before_it_tra
     ZD full(sys_full);
     testing::SelectTheEndgame(full, algorithm::Endgame::Cauchy);
     full.DefaultSetup();
-    full.RecordTo(std::make_shared<records::OutputDirectory>(dir));
+    full.RecordTo(std::make_shared<records::RecordsDirectory>(dir));
     RecallAndCompletionListener partly_recalled;
     full.AddObserver(partly_recalled);
     auto const result = full.Solve();
@@ -440,7 +440,7 @@ BOOST_AUTO_TEST_CASE(different_seed_is_a_different_ask)
     ZD a(sys_a);
     testing::SelectTheEndgame(a, algorithm::Endgame::Cauchy);
     a.DefaultSetup();
-    a.RecordTo(std::make_shared<records::OutputDirectory>(dir));
+    a.RecordTo(std::make_shared<records::RecordsDirectory>(dir));
     a.Solve();
 
     SetGlobalSeed(43);   // different homotopy instance: nothing to recall
@@ -448,7 +448,7 @@ BOOST_AUTO_TEST_CASE(different_seed_is_a_different_ask)
     ZD b(sys_b);
     testing::SelectTheEndgame(b, algorithm::Endgame::Cauchy);
     b.DefaultSetup();
-    b.RecordTo(std::make_shared<records::OutputDirectory>(dir));
+    b.RecordTo(std::make_shared<records::RecordsDirectory>(dir));
     auto const result = b.Solve();
     BOOST_CHECK_EQUAL(result.NumPathsRecalled(), 0u);
 
@@ -500,7 +500,7 @@ BOOST_AUTO_TEST_CASE(at_infinity_paths_are_success_or_diverged_never_failed)
     ZD zd(sys);
     testing::SelectTheEndgame(zd, algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
-    zd.RecordTo(std::make_shared<records::OutputDirectory>(dir));
+    zd.RecordTo(std::make_shared<records::RecordsDirectory>(dir));
     auto const fresh_result = zd.Solve();
 
     unsigned paths = 0, successes = 0, diverged = 0, failed = 0;
@@ -533,7 +533,7 @@ BOOST_AUTO_TEST_CASE(at_infinity_paths_are_success_or_diverged_never_failed)
     ZD again(sys_again);
     testing::SelectTheEndgame(again, algorithm::Endgame::Cauchy);
     again.DefaultSetup();
-    again.RecordTo(std::make_shared<records::OutputDirectory>(dir));
+    again.RecordTo(std::make_shared<records::RecordsDirectory>(dir));
     auto const recalled_result = again.Solve();
     BOOST_CHECK_EQUAL(recalled_result.NumPathsRecalled(), 4u);
 }
@@ -559,7 +559,7 @@ BOOST_AUTO_TEST_CASE(an_abandoned_path_is_recorded_with_where_it_got_to_and_reca
     stepping.max_num_steps = 3;
     stepping.max_step_size = mpq_rational(1, 2);
     a.template Set<tracking::SteppingConfig>(stepping);
-    a.RecordTo(std::make_shared<records::OutputDirectory>(dir));
+    a.RecordTo(std::make_shared<records::RecordsDirectory>(dir));
     auto const fresh_result = a.Solve();
 
     auto const num_vars = static_cast<std::size_t>(a.Homotopy().NumVariables());
@@ -583,7 +583,7 @@ BOOST_AUTO_TEST_CASE(an_abandoned_path_is_recorded_with_where_it_got_to_and_reca
     testing::SelectTheEndgame(b, algorithm::Endgame::Cauchy);
     b.DefaultSetup();
     b.template Set<tracking::SteppingConfig>(stepping);
-    b.RecordTo(std::make_shared<records::OutputDirectory>(dir));
+    b.RecordTo(std::make_shared<records::RecordsDirectory>(dir));
     auto const recalled_result = b.Solve();
     BOOST_CHECK_EQUAL(recalled_result.NumPathsRecalled(), 4u);
 
@@ -630,7 +630,7 @@ BOOST_AUTO_TEST_CASE(recall_policy_decides_whether_an_abandonment_stands_in_for_
         auto rc = zd->Get<algorithm::RecordsConfig>();
         rc.recall = policy;
         zd->Set(rc);
-        zd->RecordTo(std::make_shared<records::OutputDirectory>(dir));
+        zd->RecordTo(std::make_shared<records::RecordsDirectory>(dir));
         auto result = zd->Solve();
         return Solved{ std::move(zd), std::move(result) };
     };
@@ -912,7 +912,7 @@ BOOST_AUTO_TEST_CASE(a_solve_leaves_the_session_as_it_found_it)
     ZD b(sys_b);
     testing::SelectTheEndgame(b, algorithm::Endgame::Cauchy);
     b.DefaultSetup();
-    b.RecordTo(std::make_shared<records::OutputDirectory>(dir));
+    b.RecordTo(std::make_shared<records::RecordsDirectory>(dir));
     auto const precision_before = DefaultPrecision();
     b.Solve();
     BOOST_CHECK_EQUAL(DefaultPrecision(), precision_before);
@@ -924,7 +924,7 @@ BOOST_AUTO_TEST_CASE(a_solve_leaves_the_session_as_it_found_it)
     ZD c(sys_c);
     testing::SelectTheEndgame(c, algorithm::Endgame::Cauchy);
     c.DefaultSetup();
-    c.RecordTo(std::make_shared<records::OutputDirectory>(dir));
+    c.RecordTo(std::make_shared<records::RecordsDirectory>(dir));
     auto const result = c.Solve();
     BOOST_CHECK_EQUAL(result.NumPathsRecalled(), 4u);
     BOOST_CHECK_EQUAL(DefaultPrecision(), precision_before);
@@ -989,7 +989,7 @@ BOOST_AUTO_TEST_CASE(a_new_solve_does_not_read_the_history_or_build_the_index)
         ZD zd(sys);
         testing::SelectTheEndgame(zd, algorithm::Endgame::Cauchy);
         zd.DefaultSetup();
-        zd.RecordTo(records::OutputDirectory::Shared(dir));
+        zd.RecordTo(records::RecordsDirectory::Shared(dir));
         auto const result = zd.Solve();
         return result.NumPathsRecalled();
     };
@@ -1012,7 +1012,7 @@ BOOST_AUTO_TEST_CASE(a_run_killed_before_its_header_gets_one_on_rerun)
         ZD zd(sys);
         testing::SelectTheEndgame(zd, algorithm::Endgame::Cauchy);
         zd.DefaultSetup();
-        zd.RecordTo(std::make_shared<records::OutputDirectory>(dir));
+        zd.RecordTo(std::make_shared<records::RecordsDirectory>(dir));
         auto const result = zd.Solve();
         return result.NumPathsRecalled();
     };
@@ -1021,13 +1021,13 @@ BOOST_AUTO_TEST_CASE(a_run_killed_before_its_header_gets_one_on_rerun)
         fs::remove(entry.path());
     BOOST_CHECK_EQUAL(solve(), 4u);
     unsigned headers = 0;
-    for (auto const& rec : records::OutputDirectory(dir).Scan())
+    for (auto const& rec : records::RecordsDirectory(dir).Scan())
         headers += rec.at("kind").as_string() == "run";
     BOOST_CHECK_EQUAL(headers, 1u);
 }
 
 // finds the run header in a directory's records
-boost::json::object RunHeader(records::OutputDirectory const& out)
+boost::json::object RunHeader(records::RecordsDirectory const& out)
 {
     for (auto const& rec : out.Scan())
         if (std::string(rec.at("kind").as_string()) == "run")
@@ -1058,7 +1058,7 @@ BOOST_AUTO_TEST_CASE(randomized_system_records_and_recalls)
     ZD a(squared_a);
     testing::SelectTheEndgame(a, algorithm::Endgame::Cauchy);
     a.DefaultSetup();
-    a.RecordTo(records::OutputDirectory::Shared(dir));
+    a.RecordTo(records::RecordsDirectory::Shared(dir));
     auto const fresh_result = a.Solve();
     BOOST_CHECK_EQUAL(fresh_result.NumPathsRecalled(), 0u);
 
@@ -1082,7 +1082,7 @@ BOOST_AUTO_TEST_CASE(randomized_system_records_and_recalls)
     ZD b(squared_b);
     testing::SelectTheEndgame(b, algorithm::Endgame::Cauchy);
     b.DefaultSetup();
-    b.RecordTo(records::OutputDirectory::Shared(dir));
+    b.RecordTo(records::RecordsDirectory::Shared(dir));
     auto const recalled_result = b.Solve();
     BOOST_CHECK_EQUAL(recalled_result.NumPathsRecalled(), 4u);   // randomized square: degrees {2,2}
     BOOST_CHECK_EQUAL(recalled_result.RunId(), fresh_result.RunId());
@@ -1093,7 +1093,7 @@ BOOST_AUTO_TEST_CASE(randomized_system_records_and_recalls)
     ZD c(squared_c);
     testing::SelectTheEndgame(c, algorithm::Endgame::Cauchy);
     c.DefaultSetup();
-    c.RecordTo(records::OutputDirectory::Shared(dir));
+    c.RecordTo(records::RecordsDirectory::Shared(dir));
     auto const other_seed_result = c.Solve();
     BOOST_CHECK_EQUAL(other_seed_result.NumPathsRecalled(), 0u);
     BOOST_CHECK_NE(other_seed_result.RunId(), fresh_result.RunId());
@@ -1126,7 +1126,7 @@ BOOST_AUTO_TEST_CASE(sliced_system_records_and_recalls)
     ZD a(sliced_a);
     testing::SelectTheEndgame(a, algorithm::Endgame::Cauchy);
     a.DefaultSetup();
-    a.RecordTo(records::OutputDirectory::Shared(dir));
+    a.RecordTo(records::RecordsDirectory::Shared(dir));
     auto const fresh_result = a.Solve();
     BOOST_CHECK_EQUAL(fresh_result.NumPathsRecalled(), 0u);
 
@@ -1148,7 +1148,7 @@ BOOST_AUTO_TEST_CASE(sliced_system_records_and_recalls)
     ZD b(sliced_b);
     testing::SelectTheEndgame(b, algorithm::Endgame::Cauchy);
     b.DefaultSetup();
-    b.RecordTo(records::OutputDirectory::Shared(dir));
+    b.RecordTo(records::RecordsDirectory::Shared(dir));
     auto const recalled_result = b.Solve();
     BOOST_CHECK_EQUAL(recalled_result.NumPathsRecalled(), 2u);   // degrees {2,1,1}: two paths
     BOOST_CHECK_EQUAL(recalled_result.RunId(), fresh_result.RunId());
@@ -1165,7 +1165,7 @@ BOOST_AUTO_TEST_CASE(archived_system_and_homotopy_reload_by_digest)
     ZD zd(sys);
     testing::SelectTheEndgame(zd, algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
-    zd.RecordTo(std::make_shared<records::OutputDirectory>(dir));
+    zd.RecordTo(std::make_shared<records::RecordsDirectory>(dir));
     zd.Solve();
 
     std::string target_id, homotopy_id;

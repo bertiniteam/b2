@@ -27,7 +27,7 @@
 
 #pragma once
 
-#include <bertini2/records/output_directory.hpp>
+#include <bertini2/records/records_directory.hpp>
 
 #include "python_common.hpp"
 #include "configured_visitor.hpp"
@@ -656,10 +656,10 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
         "A copy of what the paths that finished computed, when an error ended the last solve.")
     .def("record_to",
         +[](AlgoT& self, std::string const& directory){
-            self.RecordTo(bertini::records::OutputDirectory::Shared(directory));
+            self.RecordTo(bertini::records::RecordsDirectory::Shared(directory));
         },
         (boost::python::arg("self"), boost::python::arg("directory")),
-        "Attach a structured output directory at the given path: this solve records every "
+        "Attach a structured records directory at the given path: this solve records every "
         "path as it completes (durable, plain-text, see the directory's README.txt) and "
         "consults the records before computing -- an identical ask (same system, settings, "
         "seed) recalls from the records instead of re-tracking, so a crashed solve resumes "
@@ -674,7 +674,7 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
             return boost::python::object(self.Records()->Root().string());
         },
         (boost::python::arg("self")),
-        "The attached output directory's path, or None when not recording.")
+        "The attached records directory's path, or None when not recording.")
     .def("settings_digest",
         +[](AlgoT const& self){ return self.SettingsDigestHex(); },
         (boost::python::arg("self")),

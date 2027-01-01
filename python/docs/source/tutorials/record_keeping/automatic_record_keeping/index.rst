@@ -2,7 +2,7 @@ Automatic record keeping
 ========================
 
 With recording turned on, every solve in Bertini 2
-writes to a structured output directory: a durable, plain-text record of
+writes to a structured records directory: a durable, plain-text record of
 what was computed — which system, which settings, which seed, and every path's endpoint
 with its provenance.  You are free to delete it (the only consequence is recomputing),
 free to ``grep`` it, and free to read it in ten years with no bertini installed: the
@@ -43,7 +43,7 @@ process -- :func:`bertini.solve`, :class:`~bertini.ZeroDimSolver` and
    import bertini as pb
    print(pb.recording())   # ask the current state
 
-   pb.recording(True)      # solves now record, into ./bertini_output
+   pb.recording(True)      # solves now record, into ./bertini_records
    print(pb.recording())
 
 .. testoutput::
@@ -66,7 +66,7 @@ After ``bertini.recording(False)``, none of those three records anything until
 
 The command line program, ``bertini2``, has the environment variable as its switch::
 
-   BERTINI_RECORDS_DIR=bertini_output bertini2 input
+   BERTINI_RECORDS_DIR=bertini_records bertini2 input
 
 **With recording off there is nothing to resume from.**  Turn it on before a computation you
 would not want to repeat.

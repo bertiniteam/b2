@@ -24,7 +24,7 @@
 
 \brief Render a System's structure as JSON: named fields for its parts.
 
-This is the *presentation* view of a system for the structured output directory --
+This is the *presentation* view of a system for the structured records directory --
 variable groups, path variable, functions, patches -- machine-parseable with one
 `json.load`.  Classic (Bertini 1) syntax is deliberately NOT used here: classic is an
 input/compatibility format for replicating results in that software, and it cannot

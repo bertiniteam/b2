@@ -12,7 +12,7 @@ This script builds a small chain, then reads its own records back with the navig
 tools -- the runs and tracks as pandas DataFrames, the provenance as a networkx graph,
 and the whole chain drawn left to right::
 
-    python chained_homotopies.py                       # writes ./bertini_output
+    python chained_homotopies.py                       # writes ./bertini_records
     python chained_homotopies.py --plot chain.png      # also draw the progression
 
 The family here is deliberately tiny but NOT all sunshine: its first solve has four

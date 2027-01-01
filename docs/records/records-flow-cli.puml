@@ -1,12 +1,12 @@
 @startuml records-flow-cli
-title The structured output directory: the CLI's path to it
+title The structured records directory: the CLI's path to it
 
 skinparam defaultFontSize 12
 
 actor User
 participant "bertini2 (CLI)" as CLI
 participant "ZeroDim solver\n(the emission seam)" as Solver
-database "output directory\n(named by BERTINI_RECORDS_DIR)" as Dir
+database "records directory\n(named by BERTINI_RECORDS_DIR)" as Dir
 
 User -> CLI : BERTINI_RECORDS_DIR=dir bertini2 input
 note right of CLI

@@ -34,7 +34,7 @@ an instruction to that solver and still records.
 **A new ask does a fixed amount of work in the directory.**
 - Creating a run's results file, with an exclusive create, already says whether anybody asked
   this before.  Only when the file was there is the history consulted, and
-  `OutputDirectory::HasRun` reads only what the history gained since it last looked.
+  `RecordsDirectory::HasRun` reads only what the history gained since it last looked.
 - `INDEX.txt` is written when somebody asks (`refresh_index`), never by a solve.
 - Systems and configs are looked up by the one filename they could have, and rendered only
   when absent.

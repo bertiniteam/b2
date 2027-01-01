@@ -158,7 +158,7 @@ set(detail_headers
     include/bertini2/detail/sha256.hpp
     include/bertini2/records/config_encoding.hpp
     include/bertini2/records/derive.hpp
-    include/bertini2/records/output_directory.hpp
+    include/bertini2/records/records_directory.hpp
     include/bertini2/records/load_system.hpp
     include/bertini2/records/refinement_recording.hpp
     include/bertini2/records/draw_functions.hpp
@@ -384,7 +384,7 @@ set(basics_sources
     src/detail/sha256.cpp
     src/records/config_encoding.cpp
     src/records/derive.cpp
-    src/records/output_directory.cpp
+    src/records/records_directory.cpp
     src/records/load_system.cpp
     src/records/producer.cpp
     src/records/stored_files.cpp
@@ -521,7 +521,7 @@ if(WIN32)
   target_compile_definitions(bertini2 PUBLIC "HAVE_SNPRINTF")
 endif()
 
-# Boost.JSON is used header-only (records/output_directory.cpp includes <boost/json/src.hpp>), so
+# Boost.JSON is used header-only (records/records_directory.cpp includes <boost/json/src.hpp>), so
 # no boost_json library is linked.  Without this, Boost's auto-linking on Windows asks the linker
 # for boost_json.lib by name in every translation unit that includes <boost/json.hpp>, and the link
 # fails wherever the linker does not happen to search a folder holding one.
@@ -1083,7 +1083,7 @@ endif()
         test/records/config_digest_test.cpp
         test/records/encoding_registry_test.cpp
         test/records/seeded_randomness_test.cpp
-        test/records/output_directory_test.cpp
+        test/records/records_directory_test.cpp
     )
 
     b2_add_test_executable(test_blackbox SOURCES

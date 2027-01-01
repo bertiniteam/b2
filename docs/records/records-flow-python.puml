@@ -1,12 +1,12 @@
 @startuml records-flow-python
-title The structured output directory: Pythonland's path to it
+title The structured records directory: Pythonland's path to it
 
 skinparam defaultFontSize 12
 
 actor User
 participant "bertini.solve()\nsave / annotate" as PB
 participant "ZeroDimSolver /\nHomotopySolver\n(the emission seam)" as Solver
-database "output directory\n(./bertini_output, or\ndirectory= / records_dir())" as Dir
+database "records directory\n(./bertini_records, or\ndirectory= / records_dir())" as Dir
 participant "navigation tools\n(read plain files;\nno solver objects)" as Nav
 
 User -> PB : recording(True)\nr1 = solve(sys, seed=42)

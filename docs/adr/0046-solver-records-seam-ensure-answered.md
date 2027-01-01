@@ -11,7 +11,7 @@ resume, and a completed no-op rerun are the same code path (resume is memoizatio
 a mode), for both faces of bertini2 (CLI and Python) and all three topologies (serial,
 threaded, MPI).  Rungs 1–3 supplied the pieces: config digests (ADR-0043) make the ask
 identity computable; seed-rooted randomness (ADR-0044) makes the rebuilt homotopy
-identical so recorded endpoints are valid on rerun; the OutputDirectory (ADR-0045) is
+identical so recorded endpoints are valid on rerun; the RecordsDirectory (ADR-0045) is
 the storage.
 
 ## Decision

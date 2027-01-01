@@ -38,7 +38,7 @@ unclear — the pair is **save/load**).
     (`BERTINI_RECORDS_DIR`, else `./bertini_output`).
   - Bindings: solver-level `record_to(path)` / `records_run_id()` /
     `num_paths_recalled()` / `records_path()` / `refresh_results()` on every solver
-    (ZDVisitor), and a minimal `_pybertini.records.OutputDirectory` for WRITING through
+    (ZDVisitor), and a minimal `_pybertini.records.RecordsDirectory` for WRITING through
     the single C++ implementation (reading is plain json — the point of the format).
 - **CLI**: records are on by default — `bertini2` writes `bertini_output` beside the
   b1-compatible files, `BERTINI_RECORDS_DIR` overrides, manager rank only, via a new

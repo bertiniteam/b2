@@ -1,17 +1,17 @@
 //This file is part of Bertini 2.
 //
-//output_directory.hpp is free software: you can redistribute it and/or modify
+//records_directory.hpp is free software: you can redistribute it and/or modify
 //it under the terms of the GNU General Public License as published by
 //the Free Software Foundation, either version 3 of the License, or
 //(at your option) any later version.
 //
-//output_directory.hpp is distributed in the hope that it will be useful,
+//records_directory.hpp is distributed in the hope that it will be useful,
 //but WITHOUT ANY WARRANTY; without even the implied warranty of
 //MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 //GNU General Public License for more details.
 //
 //You should have received a copy of the GNU General Public License
-//along with output_directory.hpp.  If not, see <http://www.gnu.org/licenses/>.
+//along with records_directory.hpp.  If not, see <http://www.gnu.org/licenses/>.
 //
 // Copyright(C) Bertini2 Development Team
 //
@@ -20,9 +20,9 @@
 // additional terms in the b2/licenses/ directory.
 
 /**
-\file output_directory.hpp
+\file records_directory.hpp
 
-\brief The structured output directory: durable, self-documenting records of
+\brief The structured records directory: durable, self-documenting records of
 computations (`b2rec/1`; ADR-0045; the arc's rung 3).
 
 Plain files are the source of truth, interactable without special software.  The three
@@ -63,22 +63,22 @@ namespace records {
 constexpr char RecordSchemaVersion[] = "b2rec/1";
 
 /**
-\brief One structured output directory: definitions/ + history/ + derived views.
+\brief One structured records directory: definitions/ + history/ + derived views.
 
 Construction ensures the directory skeleton and its self-documenting README.txt exist.
-One OutputDirectory instance = one writing session = one history file at a time (claimed
+One RecordsDirectory instance = one writing session = one history file at a time (claimed
 exclusively on first append, and claimed afresh if that file is deleted while the
 instance lives).  Through Shared(), one session spans the whole process.
 */
-class OutputDirectory
+class RecordsDirectory
 {
 public:
-    /// \brief Open (creating if needed) the output directory at `root`, writing the
+    /// \brief Open (creating if needed) the records directory at `root`, writing the
     /// self-documenting README.txt on first creation.
-    explicit OutputDirectory(std::filesystem::path root);
+    explicit RecordsDirectory(std::filesystem::path root);
 
     /**
-    \brief The process-shared OutputDirectory at `root`: one instance -- hence one
+    \brief The process-shared RecordsDirectory at `root`: one instance -- hence one
     session history file -- per directory per process, however many solvers attach.
 
     Each instance claims its own session history file on first append, so anything
@@ -105,7 +105,7 @@ public:
     \param root The directory root (need not exist yet).
     \return A lease on the shared instance for this path in this process.
     */
-    static std::shared_ptr<OutputDirectory> Shared(std::filesystem::path const& root);
+    static std::shared_ptr<RecordsDirectory> Shared(std::filesystem::path const& root);
 
     /// \brief The directory's root path.
     std::filesystem::path const& Root() const { return root_; }

@@ -1,4 +1,4 @@
-# ADR-0045: The structured output directory — record schema b2rec/1 and the C++ OutputDirectory
+# ADR-0045: The structured output directory — record schema b2rec/1 and the C++ RecordsDirectory
 
 **Status:** Accepted; superseded in part by ADR-0091 (`INDEX.txt` refreshed by solves)
 **Date:** 2026-07-03
@@ -41,8 +41,8 @@ them a specification and a core implementation.
   are derived, rebuildable views.  Record kinds: `run`, `track`, `result`,
   `annotation`, `given`; readers MUST tolerate a torn final line, MUST treat torn
   interior lines as corruption, and MUST preserve unknown kinds.
-- **`bertini::records::OutputDirectory`**
-  (`core/include/bertini2/records/output_directory.hpp`) implements it: definitions
+- **`bertini::records::RecordsDirectory`**
+  (`core/include/bertini2/records/records_directory.hpp`) implements it: definitions
   put/get, session-journal append (flush per record: a walltime kill loses at most the
   line in flight), tolerant scan, and the derived-view renderers (INDEX; results.json
   for code AND eyes: pretty-printed, with a "runs" section referring to the

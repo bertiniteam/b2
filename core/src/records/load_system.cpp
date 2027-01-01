@@ -56,7 +56,7 @@ std::string EncodingOfSystemDefinition(std::string const& definition_json)
     return std::string(encoding->get_string());
 }
 
-std::shared_ptr<const System> LoadSystem(OutputDirectory const& directory, std::string const& digest_hex)
+std::shared_ptr<const System> LoadSystem(RecordsDirectory const& directory, std::string const& digest_hex)
 {
     auto const document = directory.GetDefinition(digest_hex);
     auto rebuilt = std::make_shared<System>(System::FromCanonicalEncoding(EncodingOfSystemDefinition(document)));
@@ -81,7 +81,7 @@ namespace {
 
 } // unnamed namespace
 
-std::shared_ptr<start_system::UserStartSystem> LoadStartPoints(OutputDirectory const& directory, std::string const& id,
+std::shared_ptr<start_system::UserStartSystem> LoadStartPoints(RecordsDirectory const& directory, std::string const& id,
                                                     System const& target)
 {
     auto const text = directory.GetDefinition(id);

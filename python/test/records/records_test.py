@@ -403,7 +403,7 @@ def test_nameless_save(tmp_path):
 
 
 def test_ambient_directory_resolution(tmp_path, monkeypatch):
-    assert pb.records_dir() == 'bertini_output'             # where records would go ...
+    assert pb.records_dir() == 'bertini_records'            # where records would go ...
     assert pb.recording() is False                          # ... if anybody asked for them
     monkeypatch.setenv('BERTINI_RECORDS_DIR', str(tmp_path / 'ambient'))
     assert pb.records_dir() == str(tmp_path / 'ambient')
@@ -426,12 +426,12 @@ def test_nothing_is_recorded_unless_asked(tmp_path, monkeypatch):
     assert list(tmp_path.iterdir()) == []
 
 
-def test_recording_true_records_into_bertini_output(tmp_path, monkeypatch):
+def test_recording_true_records_into_bertini_records(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     pb.recording(True)
     assert pb.recording() is True
     pb.solve(circle_line(), seed=42)
-    assert (tmp_path / 'bertini_output' / 'history').is_dir()
+    assert (tmp_path / 'bertini_records' / 'history').is_dir()
     assert pb.solve(circle_line(), seed=42).num_paths_recalled == 2
 
 

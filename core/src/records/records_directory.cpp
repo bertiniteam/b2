@@ -1,17 +1,17 @@
 //This file is part of Bertini 2.
 //
-//output_directory.cpp is free software: you can redistribute it and/or modify
+//records_directory.cpp is free software: you can redistribute it and/or modify
 //it under the terms of the GNU General Public License as published by
 //the Free Software Foundation, either version 3 of the License, or
 //(at your option) any later version.
 //
-//output_directory.cpp is distributed in the hope that it will be useful,
+//records_directory.cpp is distributed in the hope that it will be useful,
 //but WITHOUT ANY WARRANTY; without even the implied warranty of
 //MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 //GNU General Public License for more details.
 //
 //You should have received a copy of the GNU General Public License
-//along with output_directory.cpp.  If not, see <http://www.gnu.org/licenses/>.
+//along with records_directory.cpp.  If not, see <http://www.gnu.org/licenses/>.
 //
 // Copyright(C) Bertini2 Development Team
 //
@@ -20,16 +20,16 @@
 // additional terms in the b2/licenses/ directory.
 
 /**
-\file output_directory.cpp
+\file records_directory.cpp
 
-\brief The structured output directory implementation (b2rec/1, ADR-0045).
+\brief The structured records directory implementation (b2rec/1, ADR-0045).
 Boost.JSON is used header-only (src.hpp included here, exactly once in the library) so
 no new link component is required on any platform.
 */
 
 #include <boost/json/src.hpp>   // header-only Boost.JSON: this TU provides the impl
 
-#include "bertini2/records/output_directory.hpp"
+#include "bertini2/records/records_directory.hpp"
 #include "bertini2/common/error.hpp"
 #include "stored_files.hpp"
 
@@ -62,7 +62,7 @@ namespace json = boost::json;
 namespace {
 
     constexpr char kReadme[] =
-R"(This directory is a structured output directory: the durable, self-contained
+R"(This directory is a structured records directory: the durable, self-contained
 record of numerical algebraic geometry computations (polynomial-system solves by
 homotopy continuation).  Written by bertini2 (record schema b2rec/1; full spec:
 docs/records/b2rec-1.md in the bertini2 repository -- but this file suffices).
@@ -326,14 +326,14 @@ that is the complete provenance of any point recorded here.
         // losing the race to an equal definition is success: the same bytes are in place
         if (std::filesystem::exists(target))
             return false;
-        throw std::filesystem::filesystem_error("OutputDirectory: cannot store a definition",
+        throw std::filesystem::filesystem_error("RecordsDirectory: cannot store a definition",
                                                 tmp, target, ec);
     }
 
 } // unnamed namespace
 
 
-OutputDirectory::OutputDirectory(std::filesystem::path root)
+RecordsDirectory::RecordsDirectory(std::filesystem::path root)
     : root_(std::move(root)), pid_(CurrentPid())
 {
     std::filesystem::create_directories(root_ / "definitions");
@@ -348,7 +348,7 @@ OutputDirectory::OutputDirectory(std::filesystem::path root)
 }
 
 
-std::shared_ptr<OutputDirectory> OutputDirectory::Shared(std::filesystem::path const& root)
+std::shared_ptr<RecordsDirectory> RecordsDirectory::Shared(std::filesystem::path const& root)
 {
     // The instance is held strongly: a sweep's solvers attach and release one after another,
     // and a weakly held instance died between them, claiming a new session file per solve
@@ -358,14 +358,14 @@ std::shared_ptr<OutputDirectory> OutputDirectory::Shared(std::filesystem::path c
     // to must hold none -- not only until the next solve attaches.
     struct Entry
     {
-        std::shared_ptr<OutputDirectory> instance;  // lives as long as the process
-        std::weak_ptr<OutputDirectory> lease;       // alive while anyone is using the instance
+        std::shared_ptr<RecordsDirectory> instance;  // lives as long as the process
+        std::weak_ptr<RecordsDirectory> lease;       // alive while anyone is using the instance
     };
     static std::mutex table_mutex;
     static std::map<std::filesystem::path, Entry> table;
 
     // absolute first: weakly_canonical leaves a relative path none of whose parts exist
-    // as it is, so the default "bertini_output" keyed one way before its first solve
+    // as it is, so the default "bertini_records" keyed one way before its first solve
     // created it and another way after, and the first solve got a session to itself.
     // The instance keeps the absolute path too, so a later chdir cannot move its writes.
     std::error_code ec;
@@ -397,12 +397,12 @@ std::shared_ptr<OutputDirectory> OutputDirectory::Shared(std::filesystem::path c
             return live;
     }
     else
-        entry.instance = std::make_shared<OutputDirectory>(where);
+        entry.instance = std::make_shared<RecordsDirectory>(where);
 
     // a fresh lease: it keeps the instance alive, and its last release closes the files
     auto instance = entry.instance;
-    std::shared_ptr<OutputDirectory> lease(instance.get(),
-        [instance](OutputDirectory* self) { self->ReleaseFiles(); });
+    std::shared_ptr<RecordsDirectory> lease(instance.get(),
+        [instance](RecordsDirectory* self) { self->ReleaseFiles(); });
     entry.lease = lease;
     return lease;
 }
@@ -484,7 +484,7 @@ namespace {
 
 } // unnamed namespace
 
-std::filesystem::path OutputDirectory::DefinitionPath(std::string const& kind,
+std::filesystem::path RecordsDirectory::DefinitionPath(std::string const& kind,
                                                       std::string const& id,
                                                       std::string const& label) const
 {
@@ -499,7 +499,7 @@ std::filesystem::path OutputDirectory::DefinitionPath(std::string const& kind,
            // extension appended at write time
 }
 
-std::optional<std::filesystem::path> OutputDirectory::FindDefinition(std::string const& id) const
+std::optional<std::filesystem::path> RecordsDirectory::FindDefinition(std::string const& id) const
 {
     // records carry bare ids; kind and extension are presentation.  Resolution: the
     // unique file under definitions/<kind>/<first 2 hex>/ named <kind>-<id>.<ext>.
@@ -534,18 +534,18 @@ std::optional<std::filesystem::path> OutputDirectory::FindDefinition(std::string
     return std::nullopt;
 }
 
-std::string OutputDirectory::PutDefinition(std::string const& content, std::string const& kind,
+std::string RecordsDirectory::PutDefinition(std::string const& content, std::string const& kind,
                                            std::optional<std::string> external_id,
                                            std::string const& label)
 {
     if (!ValidPathWord(kind, false))
-        throw InvalidArgument("OutputDirectory: definition kind must be a lowercase "
+        throw InvalidArgument("RecordsDirectory: definition kind must be a lowercase "
                                     "word ([a-z0-9_]+), got '" + kind + "'");
     if (!ValidPathWord(label, true))
-        throw InvalidArgument("OutputDirectory: definition label must be a lowercase "
+        throw InvalidArgument("RecordsDirectory: definition label must be a lowercase "
                                     "word ([a-z0-9_]*), got '" + label + "'");
     if (external_id && !ValidDefinitionId(*external_id))
-        throw InvalidArgument("OutputDirectory: external definition id must be 64 "
+        throw InvalidArgument("RecordsDirectory: external definition id must be 64 "
                                     "lowercase hex characters, got '" + *external_id + "'");
     std::string const id = external_id ? *external_id : detail::Sha256(content).Hex();
     // idempotent: content-addressed writes never conflict.  An unlabelled definition is looked
@@ -562,7 +562,7 @@ std::string OutputDirectory::PutDefinition(std::string const& content, std::stri
         std::error_code ec;
         std::filesystem::create_directories(path.parent_path(), ec);
         if (ec && !std::filesystem::is_directory(path.parent_path()))
-            throw std::filesystem::filesystem_error("OutputDirectory: cannot make a definitions folder",
+            throw std::filesystem::filesystem_error("RecordsDirectory: cannot make a definitions folder",
                                                     path.parent_path(), ec);
     }
     // the temporary's name is this writer's alone: with a shared one, two writers of the same
@@ -578,33 +578,33 @@ std::string OutputDirectory::PutDefinition(std::string const& content, std::stri
         {
             std::error_code ignored;
             std::filesystem::remove(tmp, ignored);
-            throw Error("OutputDirectory: cannot write the definition file " + tmp.string());
+            throw Error("RecordsDirectory: cannot write the definition file " + tmp.string());
         }
     }
     RenameIntoPlace(tmp, path);
     return id;
 }
 
-std::string OutputDirectory::GetDefinition(std::string const& id) const
+std::string RecordsDirectory::GetDefinition(std::string const& id) const
 {
     auto const path = FindDefinition(id);
     if (!path)
-        throw InvalidArgument("OutputDirectory: no definition with id " + id);
+        throw InvalidArgument("RecordsDirectory: no definition with id " + id);
     // a writer of the same definition may be moving its copy onto this name now (#596)
     try { return ReadStoredFile(*path); }
     catch (std::filesystem::filesystem_error const& e)
     {
-        throw Error("OutputDirectory: cannot read the definition at " + path->string()
+        throw Error("RecordsDirectory: cannot read the definition at " + path->string()
                     + ": " + e.code().message());
     }
 }
 
-bool OutputDirectory::HasDefinition(std::string const& id) const
+bool RecordsDirectory::HasDefinition(std::string const& id) const
 {
     return FindDefinition(id).has_value();
 }
 
-bool OutputDirectory::HasDefinition(std::string const& id, std::string const& kind) const
+bool RecordsDirectory::HasDefinition(std::string const& id, std::string const& kind) const
 {
     if (!ValidDefinitionId(id) || !ValidPathWord(kind, false))
         return false;
@@ -621,7 +621,7 @@ bool OutputDirectory::HasDefinition(std::string const& id, std::string const& ki
 
 // ---- history ----
 
-void OutputDirectory::EnsureSessionFile()
+void RecordsDirectory::EnsureSessionFile()
 {
     if (!session_path_.empty())
     {
@@ -654,10 +654,10 @@ void OutputDirectory::EnsureSessionFile()
         }
         suffix = std::string(1, c);
     }
-    throw Error("OutputDirectory: could not claim a session history file");
+    throw Error("RecordsDirectory: could not claim a session history file");
 }
 
-void OutputDirectory::Annotate(std::string const& run_id, std::int64_t index,
+void RecordsDirectory::Annotate(std::string const& run_id, std::int64_t index,
                                std::string const& key, boost::json::value const& value)
 {
     Append({{"kind", "annotation"},
@@ -666,7 +666,7 @@ void OutputDirectory::Annotate(std::string const& run_id, std::int64_t index,
             {"value", value}});
 }
 
-void OutputDirectory::Append(json::object const& record)
+void RecordsDirectory::Append(json::object const& record)
 {
     std::lock_guard<std::mutex> lock(append_mutex_);
     EnsureSessionFile();
@@ -705,7 +705,7 @@ namespace {
 
 } // unnamed namespace
 
-std::vector<json::object> OutputDirectory::Scan() const
+std::vector<json::object> RecordsDirectory::Scan() const
 {
     std::vector<json::object> records;
     std::vector<std::filesystem::path> files;
@@ -719,7 +719,7 @@ std::vector<json::object> OutputDirectory::Scan() const
     return records;
 }
 
-bool OutputDirectory::HasRun(std::string const& run_id)
+bool RecordsDirectory::HasRun(std::string const& run_id)
 {
     std::lock_guard<std::mutex> lock(append_mutex_);
     auto const history = root_ / "history";
@@ -787,16 +787,16 @@ namespace {
 
 } // unnamed namespace
 
-std::filesystem::path OutputDirectory::ResultsPath(std::string const& run_id) const
+std::filesystem::path RecordsDirectory::ResultsPath(std::string const& run_id) const
 {
     // sharded like definitions/: two hex chars so no directory grows unbounded
     return root_ / "results" / run_id.substr(0, 2) / (run_id + ".jsonl");
 }
 
-bool OutputDirectory::EnsureResultsFile(std::string const& run_id, json::object const& header)
+bool RecordsDirectory::EnsureResultsFile(std::string const& run_id, json::object const& header)
 {
     if (!ValidRunId(run_id))
-        throw InvalidArgument("OutputDirectory: invalid run id '" + run_id + "'");
+        throw InvalidArgument("RecordsDirectory: invalid run id '" + run_id + "'");
     std::lock_guard<std::mutex> lock(append_mutex_);
     auto const path = ResultsPath(run_id);
     std::filesystem::create_directories(path.parent_path());
@@ -812,10 +812,10 @@ bool OutputDirectory::EnsureResultsFile(std::string const& run_id, json::object 
     return false;
 }
 
-void OutputDirectory::AppendResult(std::string const& run_id, json::object const& record)
+void RecordsDirectory::AppendResult(std::string const& run_id, json::object const& record)
 {
     if (!ValidRunId(run_id))
-        throw InvalidArgument("OutputDirectory: invalid run id '" + run_id + "'");
+        throw InvalidArgument("RecordsDirectory: invalid run id '" + run_id + "'");
     std::lock_guard<std::mutex> lock(append_mutex_);
     auto const path = ResultsPath(run_id);
     auto open = results_streams_.find(run_id);
@@ -840,14 +840,14 @@ void OutputDirectory::AppendResult(std::string const& run_id, json::object const
     stream.flush();
 }
 
-void OutputDirectory::ReleaseFiles()
+void RecordsDirectory::ReleaseFiles()
 {
     std::lock_guard<std::mutex> lock(append_mutex_);
     session_.close();              // session_path_ is kept: the claim survives the handle
     results_streams_.clear();
 }
 
-std::vector<json::object> OutputDirectory::Results(std::string const& run_id) const
+std::vector<json::object> RecordsDirectory::Results(std::string const& run_id) const
 {
     std::vector<json::object> records;
     if (!ValidRunId(run_id))
@@ -861,7 +861,7 @@ std::vector<json::object> OutputDirectory::Results(std::string const& run_id) co
 
 // ---- derived views ----
 
-void OutputDirectory::RefreshIndex() const
+void RecordsDirectory::RefreshIndex() const
 {
     auto const records = Scan();
 
@@ -959,7 +959,7 @@ void OutputDirectory::RefreshIndex() const
 }
 
 
-std::string OutputDirectory::Describe() const
+std::string RecordsDirectory::Describe() const
 {
     long history_files = 0;
     for (auto const& entry : std::filesystem::directory_iterator(root_ / "history"))

@@ -1,6 +1,6 @@
-# The structured output directory: record format `b2rec/1`
+# The structured records directory: record format `b2rec/1`
 
-*The 30-year contract for bertini2's durable records (the structured-output-directory
+*The 30-year contract for bertini2's durable records (the structured-records-directory
 arc; ADR-0045).  This document plus a directory is a complete, interpretable artifact —
 no software required.  A copy of the essentials travels inside every directory as its
 `README.txt`.*
@@ -8,7 +8,7 @@ no software required.  A copy of the essentials travels inside every directory a
 ## Layout
 
 ```
-<output directory>/
+<records directory>/
   README.txt      what this is + this spec's essentials, self-contained
   INDEX.txt       one line per run: when, what, how many paths done (only on request)
   history/        WHAT WAS ASKED, WHEN: run headers, declared results,
@@ -25,7 +25,7 @@ no software required.  A copy of the essentials travels inside every directory a
 `history/`, `results/`, and `definitions/` are the **source of truth** -- three stores,
 separated by concern; `README.txt` and `INDEX.txt` are derived, rebuildable views.
 `INDEX.txt` is written only when somebody asks for it (`bertini.records.refresh_index()`, or
-`OutputDirectory::RefreshIndex()`), never by a solve, and may be absent or out of date; its
+`RecordsDirectory::RefreshIndex()`), never by a solve, and may be absent or out of date; its
 first line says when it was written.  The directory is fully self-contained: deleting it can never break anything anywhere; the
 sole consequence is forgetting (worst case: recomputing).
 

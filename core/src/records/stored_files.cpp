@@ -87,7 +87,7 @@ std::string ReadStoredFile(std::filesystem::path const& path)
         auto const error = ::GetLastError();
         if (!HeldByAnother(error) || std::chrono::steady_clock::now() >= deadline)
             throw std::filesystem::filesystem_error(
-                "OutputDirectory: cannot read the definition", path,
+                "RecordsDirectory: cannot read the definition", path,
                 std::error_code(static_cast<int>(error), std::system_category()));
         std::this_thread::sleep_for(pause);
         pause = std::min(pause * 2, std::chrono::milliseconds(100));
@@ -100,7 +100,7 @@ std::string ReadStoredFile(std::filesystem::path const& path)
         DWORD got = 0;
         if (!::ReadFile(handle, buffer, sizeof buffer, &got, nullptr))
             throw std::filesystem::filesystem_error(
-                "OutputDirectory: cannot read the definition", path,
+                "RecordsDirectory: cannot read the definition", path,
                 std::error_code(static_cast<int>(::GetLastError()), std::system_category()));
         if (got == 0)
             return contents;
@@ -116,13 +116,13 @@ std::string ReadStoredFile(std::filesystem::path const& path)
     std::ifstream in(path, std::ios::binary);
     if (!in)
         throw std::filesystem::filesystem_error(
-            "OutputDirectory: cannot read the definition", path,
+            "RecordsDirectory: cannot read the definition", path,
             std::error_code(errno, std::generic_category()));
     std::ostringstream contents;
     contents << in.rdbuf();
     if (in.bad())
         throw std::filesystem::filesystem_error(
-            "OutputDirectory: cannot read the definition", path,
+            "RecordsDirectory: cannot read the definition", path,
             std::make_error_code(std::errc::io_error));
     return contents.str();
 }

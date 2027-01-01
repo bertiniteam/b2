@@ -11,12 +11,12 @@
 #
 #  See <http://www.gnu.org/licenses/> for a copy of the license, as well as COPYING.
 
-"""The casual face of the structured output directory: ``solve``, ``save``, ``load``.
+"""The casual face of the structured records directory: ``solve``, ``save``, ``load``.
 
 Recording is opt-in.  Once it is on, every solve writes durable, plain-text records of what
 was computed (the directory explains itself: see its README.txt), and consults them before
 computing -- so rerunning a script is instant if done, resuming if crashed, fresh if new.
-``recording(True)`` turns it on, into ``./bertini_output``; ``records_dir(path)`` and the
+``recording(True)`` turns it on, into ``./bertini_records``; ``records_dir(path)`` and the
 ``BERTINI_RECORDS_DIR`` environment variable turn it on and name the directory.
 
     import bertini as pb
@@ -47,7 +47,7 @@ __all__ = ['solve', 'save', 'load', 'recording', 'records_dir', 'refresh_index',
 
 # --- the ambient directory -----------------------------------------------------------
 
-_DEFAULT_DIRECTORY = 'bertini_output'
+_DEFAULT_DIRECTORY = 'bertini_records'
 
 _ambient = None             # the directory records_dir() was given, or None
 
@@ -75,7 +75,7 @@ def recording(on=None):
     Call with no argument to ask the current state.
 
     For the command line, the switch is the environment:
-    ``BERTINI_RECORDS_DIR=bertini_output bertini2 input`` records.
+    ``BERTINI_RECORDS_DIR=bertini_records bertini2 input`` records.
     """
     global _switched_off
     if on is not None:
@@ -94,7 +94,7 @@ def records_dir(path=None):
     ``recording(True)``.
 
     Without a path, returns where records go, or would go if recording were turned on: the
-    path set earlier, else ``BERTINI_RECORDS_DIR``, else ``bertini_output``.  Asking turns
+    path set earlier, else ``BERTINI_RECORDS_DIR``, else ``bertini_records``.  Asking turns
     nothing on; ``recording()`` says whether it is on.
     """
     global _ambient
@@ -144,9 +144,9 @@ _POINT_KINDS = ('path', 'refine')
 
 
 def _directory(path=None):
-    """The bound OutputDirectory writer (the single C++ implementation) at `path`."""
-    from bertini._pybertini.records import OutputDirectory
-    return OutputDirectory(str(path if path is not None else records_dir()))
+    """The bound RecordsDirectory writer (the single C++ implementation) at `path`."""
+    from bertini._pybertini.records import RecordsDirectory
+    return RecordsDirectory(str(path if path is not None else records_dir()))
 
 
 # --- points: coordinates that remember where they came from ---------------------------
