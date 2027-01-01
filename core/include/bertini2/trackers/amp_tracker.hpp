@@ -1077,11 +1077,12 @@ namespace bertini{
                     max_stepsize = current_stepsize_; // not enough successes in a row: disallow stepsize increase
 
                 const unsigned N = Get<NewtonConfig>().max_num_newton_iterations;
+                const unsigned predictor_order = predictor_.Order();
                 const unsigned curr_digits = current_precision_;
                 const unsigned extra = ExtraDigitsBeforePrecisionDecrease(curr_digits);
 
                 // rule B, step-credited (credit the smallest allowed step = the most credit)
-                int digits_B = StepCreditedDigitsB(double(B_RHS<ComplexT>()), predictor_order_ + 1.0, N, min_stepsize);
+                int digits_B = StepCreditedDigitsB(double(B_RHS<ComplexT>()), predictor_order + 1.0, N, min_stepsize);
                 int digits_C = static_cast<int>(DigitsC<ComplexT>());
                 int digits_stepsize = static_cast<int>(MinDigitsForStepsizeInterval(min_stepsize, max_stepsize, abs(current_time_ - endtime_)));
 
@@ -1113,7 +1114,7 @@ namespace bertini{
                                 max_precision, max_stepsize,
                                 DigitsB<ComplexT>(), // RAW digits_B (=P0) for the stepsize relation, per B1 minimize_cost
                                 N,
-                                predictor_order_);
+                                predictor_order);
                 } catch (std::exception const& e) {
                     if (!IsNumericalError(e))
                         throw;
@@ -1223,7 +1224,8 @@ namespace bertini{
                     // This keeps a small step (large size_proportion in the roundoff regime) from forcing
                     // precision up by itself; genuine ill-conditioning still escalates via D / rules A,C.
                     const unsigned N = Get<NewtonConfig>().max_num_newton_iterations;
-                    int digits_B_credited = StepCreditedDigitsB(double(digits_B), predictor_order_ + 1.0, N, min_stepsize);
+                    const unsigned predictor_order = predictor_.Order();
+                    int digits_B_credited = StepCreditedDigitsB(double(digits_B), predictor_order + 1.0, N, min_stepsize);
                     if (digits_B_credited < 0)
                         digits_B_credited = 0;
 
@@ -1240,7 +1242,7 @@ namespace bertini{
                                 Get<PrecConf>().maximum_precision, max_stepsize,
                                 digits_B,
                                 N,
-                                predictor_order_);
+                                predictor_order);
                     } catch (std::exception const& e) {
                         if (!IsNumericalError(e))
                             throw;

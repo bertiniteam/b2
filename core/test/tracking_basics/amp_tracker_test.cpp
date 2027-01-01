@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <chrono>
 #include <functional>
+#include <new>
 #include <random>
 #include <set>
 #include <vector>
@@ -1422,6 +1423,192 @@ BOOST_AUTO_TEST_CASE(a_track_does_not_depend_on_the_track_before_it)
                     BOOST_CHECK_GT(first_ever.precision, 16u);
                 CheckIdentical(after_another, first_ever);
             }
+        }
+    }
+}
+
+
+// The precision, the time and the point after each successful step.
+struct StepRecorder : public bertini::Observer<bertini::tracking::AMPTracker>
+{
+    using Emitter = bertini::tracking::TrackerTraits<bertini::tracking::AMPTracker>::EventEmitterType;
+
+    std::vector<unsigned> precisions; ///< The working precision after each successful step.
+    std::vector<bertini::complex_mp> times; ///< The time after each successful step.
+    std::vector<Vec<bertini::complex_mp>> points; ///< The point after each successful step.
+    bertini::SuccessCode code = bertini::SuccessCode::NeverStarted; ///< How the track ended, set by whoever tracked.
+
+    bertini::ObserveResult Observe(bertini::AnyEvent const& e) override
+    {
+        if (auto p = dynamic_cast<const bertini::tracking::SuccessfulStep<Emitter>*>(&e))
+        {
+            precisions.push_back(p->Get().Precision());
+            times.push_back(p->Get().CurrentTime());
+            points.push_back(p->Get().CurrentPoint());
+        }
+        return bertini::ObserveResult::KeepObserving;
+    }
+};
+
+// Checks that two tracks took the same steps: the same precision at each, and the same time
+// and point, bit for bit and precision for precision.
+void CheckSameSteps(StepRecorder const& a, StepRecorder const& b)
+{
+    BOOST_REQUIRE_EQUAL(a.precisions.size(), b.precisions.size());
+    for (std::size_t step = 0; step < a.precisions.size(); ++step)
+    {
+        BOOST_TEST_CONTEXT("step " << step)
+        {
+            BOOST_CHECK_EQUAL(a.precisions[step], b.precisions[step]);
+            BOOST_CHECK_EQUAL(bertini::Precision(a.times[step]), bertini::Precision(b.times[step]));
+            BOOST_CHECK(a.times[step] == b.times[step]);
+            BOOST_REQUIRE_EQUAL(a.points[step].size(), b.points[step].size());
+            for (Eigen::Index ii = 0; ii < a.points[step].size(); ++ii)
+            {
+                BOOST_CHECK_EQUAL(bertini::Precision(a.points[step](ii)), bertini::Precision(b.points[step](ii)));
+                BOOST_CHECK(a.points[step](ii) == b.points[step](ii));
+            }
+        }
+    }
+}
+
+// The cyclic 4-roots system, homogenized and patched, joined by a straight line to a binomial
+// start system.  Its solutions form curves, so its paths end at singular points, where the
+// adaptive precision rule chooses precisions by criterion B, which reads the order of the
+// predictor.
+struct CyclicFourHomotopy
+{
+    System target;
+    bertini::start_system::TotalDegreeBinomial start;
+    System homotopy;
+
+    CyclicFourHomotopy()
+    {
+        DefaultPrecision(30);
+        // the streams ReseedThisThread gives are derived from the global seed
+        bertini::SetGlobalSeed(20270101);
+        bertini::ReseedThisThread(0);
+        std::vector<Var> const x{ Variable::Make("x0"), Variable::Make("x1"),
+                                  Variable::Make("x2"), Variable::Make("x3") };
+        target.AddVariableGroup(VariableGroup{ x[0], x[1], x[2], x[3] });
+        for (unsigned length = 1; length < 4; ++length)
+        {
+            std::shared_ptr<bertini::node::Node> function;
+            for (unsigned first = 0; first < 4; ++first)
+            {
+                std::shared_ptr<bertini::node::Node> product = x[first];
+                for (unsigned k = 1; k < length; ++k)
+                    product = product * x[(first + k) % 4];
+                function = function ? function + product : product;
+            }
+            target.AddFunction(function);
+        }
+        target.AddFunction(x[0] * x[1] * x[2] * x[3] - 1);
+        target.Homogenize();
+        target.AutoPatch();
+
+        start = bertini::start_system::TotalDegreeBinomial(target);
+        start.Homogenize();
+        homotopy = bertini::MakeStraightLineHomotopy(target, start,
+                       bertini::Gamma::Value(bertini::ExactNumber(bertini::complex_mp("0.6", "0.8"))), "t");
+    }
+};
+
+// An adaptive tracker built in memory in which every byte was set to a given value first, so
+// that a member its constructor does not write holds that value rather than whatever the
+// memory held before.  Set up with RKF45, the default predictor.
+class TrackerInFilledMemory
+{
+public:
+    TrackerInFilledMemory(System const& sys, double tracking_tolerance, unsigned char fill)
+        : storage_(::operator new(sizeof(bertini::tracking::AMPTracker), Alignment()))
+    {
+        using namespace bertini::tracking;
+        // Through a volatile pointer: a compiler may drop plain stores to memory that an object's
+        // constructor is about to take over, since the object's life has not begun.
+        auto* const bytes = static_cast<unsigned char volatile*>(storage_);
+        for (std::size_t ii = 0; ii < sizeof(AMPTracker); ++ii)
+            bytes[ii] = fill;
+        DefaultPrecision(30);
+        bertini::ReseedThisThread(20261005);
+        tracker_ = new (storage_) AMPTracker(sys);
+        tracker_->Setup(Predictor::RKF45, tracking_tolerance, 1e5, SteppingConfig(), NewtonConfig());
+        tracker_->PrecisionSetup(AMPConfigFrom(sys));
+    }
+
+    ~TrackerInFilledMemory()
+    {
+        tracker_->~AMPTracker();
+        ::operator delete(storage_, Alignment());
+    }
+
+    TrackerInFilledMemory(TrackerInFilledMemory const&) = delete;
+    TrackerInFilledMemory& operator=(TrackerInFilledMemory const&) = delete;
+
+    bertini::tracking::AMPTracker& Get() { return *tracker_; }
+
+private:
+    static std::align_val_t Alignment() { return std::align_val_t(alignof(bertini::tracking::AMPTracker)); }
+
+    void* storage_;
+    bertini::tracking::AMPTracker* tracker_ = nullptr;
+};
+
+
+/**
+A track does not depend on the memory its tracker was built in.
+
+The precision rule reads the order of the predictor.  It was once copied into a member of the
+tracker that was written only when the predictor was changed, so a tracker built with the
+default predictor, RKF45, and set up with it read whatever its memory held: zero in fresh
+memory, anything in reused memory.  Two identical solves in one process then left double
+precision for 20 digits in one and 30 in the other, at the same step of the same path.  Here
+one path is tracked by trackers built in memory filled with different bytes, and compared step
+by step with a tracker that was given another predictor before RKF45.  With the order read as
+zero, this path leaves double for 30 digits rather than 20.
+*/
+BOOST_AUTO_TEST_CASE(a_track_does_not_depend_on_the_memory_its_tracker_was_built_in)
+{
+    using namespace bertini::tracking;
+    CyclicFourHomotopy const h;
+    double const tracking_tolerance = 1e-8;
+
+    auto TrackAndRecord = [&h](AMPTracker& tracker, unsigned start_index)
+    {
+        auto recorder = std::make_shared<StepRecorder>();
+        tracker.AddObserver(recorder);
+        DefaultPrecision(16);   // the start point is in double, as the solver's are
+        auto const start_point = h.start.StartPoint<mpfr>(start_index);
+        Vec<mpfr> endpoint;
+        recorder->code = tracker.TrackPath(endpoint, mpfr(1), mpfr(0), start_point);
+        tracker.RemoveObserver(*recorder);
+        return recorder;
+    };
+
+    DefaultPrecision(30);
+    bertini::ReseedThisThread(20261005);
+    AMPTracker given_another_predictor_first(h.homotopy);
+    given_another_predictor_first.SetPredictor(Predictor::Euler);
+    given_another_predictor_first.Setup(Predictor::RKF45, tracking_tolerance, 1e5, SteppingConfig(), NewtonConfig());
+    given_another_predictor_first.PrecisionSetup(AMPConfigFrom(h.homotopy));
+
+    std::vector<unsigned char> const fills{0x00, 0xFF, 0x5A};
+    std::vector<std::unique_ptr<TrackerInFilledMemory>> built;
+    for (auto const fill : fills)
+        built.push_back(std::make_unique<TrackerInFilledMemory>(h.homotopy, tracking_tolerance, fill));
+
+    // a path on which the order of the predictor decides a precision
+    unsigned const start_index = 6;
+    auto const reference = TrackAndRecord(given_another_predictor_first, start_index);
+    BOOST_REQUIRE(!reference->precisions.empty());
+    BOOST_CHECK_GT(*std::max_element(reference->precisions.begin(), reference->precisions.end()), 16u);
+    for (std::size_t which = 0; which < fills.size(); ++which)
+    {
+        BOOST_TEST_CONTEXT("memory filled with " << static_cast<unsigned>(fills[which]))
+        {
+            auto const record = TrackAndRecord(built[which]->Get(), start_index);
+            BOOST_CHECK(record->code == reference->code);
+            CheckSameSteps(*record, *reference);
         }
     }
 }

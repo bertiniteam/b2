@@ -513,8 +513,10 @@ namespace bertini{
             Called at the top of every path -- late enough to catch a setting written by any
             route, and cheap enough not to matter, since each check is a comparison and the
             rebuild happens only on a real change.  The predictor object is the one piece of
-            derived state left; the digit count the AMP precision rule wants is simply computed
-            where it is used.
+            derived state left.  The digit count and the predictor's order that the AMP precision
+            rule wants are read where they are used, never copied into a member here: the
+            predictor of a tracker built with the default choice is never rebuilt, so such a
+            member would never be written and would hold whatever its memory held.
             */
             void SyncSettings() const
             {
@@ -522,7 +524,6 @@ namespace bertini{
                 if (predictor_.PredictorMethod() == wanted)
                     return;
                 predictor_.PredictorMethod(wanted);
-                predictor_order_ = predictor_.Order();
             }
 
 
@@ -934,7 +935,6 @@ namespace bertini{
             // They are mutable for the same reason as the state members above: they
             // hold scratch space mutated during the logically-const TrackPath.
             mutable predict::ExplicitRKPredictor predictor_; ///< The predictor to use while tracking.
-            mutable unsigned predictor_order_; ///< The order of the predictor -- one less than the error estimate order.  Derived from the setting by SyncPredictor, not written when the setting is.
 
             mutable correct::NewtonCorrector corrector_;  ///< The Newton corrector used to refine predicted points.
 
