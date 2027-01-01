@@ -30,6 +30,7 @@
 #include <optional>
 
 #include "bertini2/mpfr_extensions.hpp"
+#include "bertini2/num_traits.hpp"
 #include "bertini2/common/error.hpp"
 #include "bertini2/eigen_extensions.hpp"
 #include "bertini2/system/system.hpp"
@@ -82,16 +83,17 @@ namespace tracking{
     condition_number_estimate, size_proportion, error_estimate, norm_delta_z) into one
     struct.  Not every field is written by every step: size_proportion/error_estimate are
     predictor-only (and error_estimate only for embedded methods); norm_delta_z is
-    corrector-only.  Unwritten fields keep their default of 0.
+    corrector-only.  A field no step has written is NaN (NotComputed), never 0, which would read
+    as a perfectly conditioned Jacobian or a converged Newton step.
     */
     struct StepMetadata
     {
-        NumErrorT norm_J = 0;                    ///< ||J|| (Frobenius) at the step.
-        NumErrorT norm_J_inverse = 0;            ///< estimate of ||J^{-1}|| via the condition probe.
-        NumErrorT condition_number_estimate = 0; ///< norm_J * norm_J_inverse (refreshed per frequency_of_CN_estimation).
-        NumErrorT size_proportion = 0;           ///< AMP "a" (predictor only).
-        NumErrorT error_estimate = 0;            ///< embedded-method error estimate (predictor, embedded only).
-        NumErrorT norm_delta_z = 0;              ///< ||latest Newton step|| (corrector only).
+        NumErrorT norm_J = NotComputed<NumErrorT>();                    ///< ||J|| (Frobenius) at the step.  NaN until a predictor or corrector computes it.
+        NumErrorT norm_J_inverse = NotComputed<NumErrorT>();            ///< estimate of ||J^{-1}|| via the condition probe.  NaN until a predictor or corrector computes it.
+        NumErrorT condition_number_estimate = NotComputed<NumErrorT>(); ///< norm_J * norm_J_inverse (refreshed per frequency_of_CN_estimation).  NaN until a predictor or corrector computes it.
+        NumErrorT size_proportion = NotComputed<NumErrorT>();           ///< AMP "a" (predictor only).  NaN until an adaptive-precision prediction computes it.
+        NumErrorT error_estimate = NotComputed<NumErrorT>();            ///< embedded-method error estimate (predictor, embedded only).  NaN until an adaptive-precision prediction by an embedded method computes it.
+        NumErrorT norm_delta_z = NotComputed<NumErrorT>();              ///< ||latest Newton step|| (corrector only).  NaN until a corrector computes it.
     };
 
 

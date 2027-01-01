@@ -496,6 +496,10 @@ namespace bertini {
             std::vector<Vec<complex_dbl>> const& Points() const { return points_; }
 
             /// \brief The tracker's latest condition number estimate at each recorded point.
+            ///
+            /// NaN where the track had computed none: at the start of a track of a fixed-precision
+            /// tracker, which computes its first in its first step.  The adaptive tracker computes
+            /// one when it refines the start point, before the track starts.
             std::vector<double> const& ConditionNumbers() const { return condition_numbers_; }
 
             /// \brief The tracker's precision at each recorded point, in digits.
@@ -555,7 +559,7 @@ namespace bertini {
             std::vector<complex_dbl> tracker_times_;  ///< The tracker's own time at each recorded point.
             std::vector<complex_dbl> log_polar_centers_; ///< The log-polar center at each recorded point, NaN where the tracker's time is t.
             std::vector<Vec<complex_dbl>> points_;    ///< Each recorded point.
-            std::vector<double> condition_numbers_;   ///< The condition number estimate at each recorded point.
+            std::vector<double> condition_numbers_;   ///< The condition number estimate at each recorded point, NaN where the track had computed none.
             std::vector<unsigned> precisions_;        ///< The precision at each recorded point.
             std::vector<double> stepsizes_;           ///< The step size at each recorded point.
         };

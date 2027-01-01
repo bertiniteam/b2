@@ -58,36 +58,6 @@ namespace bertini {
 namespace algorithm {
 
 /**
-\brief A real number of a path's metadata that was not computed: NaN.
-
-A value that was not computed is NaN, never 0 or a negative number, so that no comparison with a
-tolerance passes for it: `residual < tolerance` is false for NaN and true for 0.
-
-\tparam RealT The real number type of the field.
-\return A quiet NaN.
-*/
-template<typename RealT>
-RealT NotComputed()
-{
-    return std::numeric_limits<RealT>::quiet_NaN();
-}
-
-/**
-\brief Whether two values of a real field of a path's metadata are the same: equal, or both not
-computed.  NaN is not equal to itself, so `==` alone would call two paths that computed nothing different.
-
-\param a One value.
-\param b The other.
-\return Whether they are the same.
-*/
-template<typename RealT>
-bool IsSameValueOrBothNotComputed(RealT const& a, RealT const& b)
-{
-    using std::isnan;
-    return a == b || (isnan(a) && isnan(b));
-}
-
-/**
 \brief What one run of a tracker did: a plain track, or the track of a zero-dimensional solve's
 path from its start to the endgame boundary.
 

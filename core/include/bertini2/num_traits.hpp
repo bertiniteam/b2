@@ -35,6 +35,7 @@ The bertini::NumTraits struct provides NumDigits and NumFuzzyDigits functions.
 #include "bertini2/common/error.hpp"
 #include <complex>
 #include <cmath>
+#include <limits>
 #include <type_traits>
 #include "bertini2/mpfr_complex.hpp"
 #include "bertini2/random.hpp"
@@ -48,6 +49,38 @@ namespace bertini
     /// parameters can spell this alias instead of a bare double without any header adding a new
     /// include -- keeping recompilation frequency and scope unchanged.
     using NumErrorT = double;
+
+    /**
+    \brief A real number that was not computed: NaN.
+
+    A value that was not computed is NaN, never 0 or a negative number, so that no comparison with a
+    tolerance passes for it: `residual < tolerance` is false for NaN and true for 0.  A path's
+    metadata and a tracker's latest step both use it.
+
+    \tparam RealT The real number type of the field.
+    \return A quiet NaN.
+    */
+    template<typename RealT>
+    RealT NotComputed()
+    {
+        return std::numeric_limits<RealT>::quiet_NaN();
+    }
+
+    /**
+    \brief Whether two values of a real field that may not have been computed are the same: equal,
+    or both not computed.  NaN is not equal to itself, so `==` alone would call two paths that
+    computed nothing different.
+
+    \param a One value.
+    \param b The other.
+    \return Whether they are the same.
+    */
+    template<typename RealT>
+    bool IsSameValueOrBothNotComputed(RealT const& a, RealT const& b)
+    {
+        using std::isnan;
+        return a == b || (isnan(a) && isnan(b));
+    }
 
     /// \brief Get a random complex number of unit modulus, in number type T.
     template<typename T>

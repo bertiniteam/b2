@@ -207,7 +207,9 @@ def _make_path_observers(obs_mod):
 
         def diagnostics(self):
             """``|t|``, condition number, precision and step size at each recorded point: float,
-            shape ``(n_steps, 4)``, the columns named by :attr:`DIAGNOSTIC_COLUMNS`."""
+            shape ``(n_steps, 4)``, the columns named by :attr:`DIAGNOSTIC_COLUMNS`.  The condition
+            number is NaN where the track had computed none: at the start of each track of a
+            fixed-precision tracker."""
             import numpy as np
             return np.asarray(super().diagnostics(), dtype=float)
 
