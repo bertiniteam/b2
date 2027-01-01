@@ -22,23 +22,19 @@
 /**
 \file solver_recording.hpp
 
-\brief FullPathResult <-> track-record serialization (b2rec/1; the arc's rung 4).
-
-The whole-path result (parallel/path_result.hpp) is the manager-side unit of completed
-work in every topology (serial / threaded / MPI): StoreFullPathResult is the single
-installation point.  So a track record IS a serialized FullPathResult, and recall is
-decoding one and replaying it through the same installer -- recalled solver state is
-identical to computed state BY CONSTRUCTION.
+\brief The exact encodings of numbers, points and success codes that the records use (b2rec/2).
 
 Scalar encodings are exact and human-readable: doubles as %.17g decimal (round-trips
 bit-exactly per IEEE-754), multiprecision values as full-precision decimal strings plus
-their precision.  Points are the treasure -- they stay readable.
+their precision.  Points are the treasure -- they stay readable.  A path's row is made from
+these by records/path_metadata_json.hpp.
 */
 
 #pragma once
 
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -46,7 +42,8 @@ their precision.  Points are the treasure -- they stay readable.
 #include <boost/json.hpp>
 
 #include "bertini2/num_traits.hpp"
-#include "bertini2/parallel/path_result.hpp"
+#include "bertini2/eigen_extensions.hpp"
+#include "bertini2/common/config.hpp"   // SuccessCode (needs Vec<T> and <deque> first)
 
 namespace bertini {
 namespace records {
@@ -193,7 +190,7 @@ std::string StartPointsAsJson(std::vector<Vec<ComplexT>> const& points)
 \brief The fixed canonical name of a tracker/endgame SuccessCode, for the records.
 
 Integer enum values could renumber across versions; the NAME is the durable,
-read-without-bertini rendering, recorded beside the integer in every track record.
+read-without-bertini rendering, recorded beside the integer in every path row.
 
 \param code The success code to name.
 \return Its fixed string name (never the numeric value).
@@ -246,208 +243,6 @@ inline std::string CoarsePathStatus(SuccessCode code)
     if (code == SuccessCode::GoingToInfinity || code == SuccessCode::SecurityMaxNormReached)
         return "diverged";
     return "failed";
-}
-
-/**
-\brief Serialize one whole-path result as a b2rec/1 track record body.
-
-Field names mirror parallel::FullPathResult.  SuccessCodes are recorded as integers
-(their values are part of the b2rec contract) AND by canonical name (the durable,
-read-without-bertini rendering).  The caller adds "kind"/"run"/"index"/"status"/"start".
-*/
-template <typename ComplexT>
-boost::json::object EncodeFullPathResult(parallel::FullPathResult<ComplexT> const& r)
-{
-    boost::json::object out;
-    out["pre_endgame_success_code"] = static_cast<std::int64_t>(r.pre_endgame_success_code);
-    out["pre_endgame_success_code_name"] = CanonicalName(r.pre_endgame_success_code);
-    out["boundary_point"] = EncodePoint(r.boundary_point);
-    out["boundary_stepsize"] = EncodeRealScalar(r.boundary_stepsize);
-    out["boundary_precision"] = static_cast<std::int64_t>(r.boundary_precision);
-    out["endgame_success_code"] = static_cast<std::int64_t>(r.endgame_success_code);
-    out["endgame_success_code_name"] = CanonicalName(r.endgame_success_code);
-    out["endpoint"] = EncodePoint(r.solution);
-    out["function_residual"] = ExactDoubleText(r.function_residual);
-    out["condition_number_internal_coords"] = ExactDoubleText(r.condition_number_internal_coords);
-    out["condition_number_user_coords"] = ExactDoubleText(r.condition_number_user_coords);
-    {
-        boost::json::array sv;
-        for (Eigen::Index i = 0; i < r.singular_values_user_coords.size(); ++i)
-            sv.push_back(boost::json::value(ExactDoubleText(r.singular_values_user_coords(i))));
-        out["singular_values_user_coords"] = std::move(sv);
-    }
-    {
-        boost::json::array sv;
-        for (Eigen::Index i = 0; i < r.singular_values_internal_coords.size(); ++i)
-            sv.push_back(boost::json::value(ExactDoubleText(r.singular_values_internal_coords(i))));
-        out["singular_values_internal_coords"] = std::move(sv);
-    }
-    out["newton_residual"] = ExactDoubleText(r.newton_residual);
-    out["final_time_used"] = EncodeComplexScalar(r.latest_time_used);
-    out["accuracy_estimate_internal_coords"] = ExactDoubleText(r.accuracy_estimate_internal_coords);
-    out["accuracy_estimate_user_coords"] = ExactDoubleText(r.accuracy_estimate_user_coords);
-    if (r.cycle_number)
-        out["cycle_number"] = static_cast<std::int64_t>(*r.cycle_number);
-    else
-        out["cycle_number"] = nullptr;
-    out["precision_digits"] = static_cast<std::int64_t>(r.precision_digits);
-    out["accuracy_digits"] = static_cast<std::int64_t>(r.accuracy_digits);
-    out["precision_changed"] = r.precision_changed;
-    out["time_of_first_prec_increase"] = EncodeComplexScalar(r.time_of_first_prec_increase);
-    out["max_precision_used"] = static_cast<std::int64_t>(r.max_precision_used);
-    out["path_time_seconds"] = ExactDoubleText(r.path_time_seconds);
-    // where the path got to: the step tally always, the point only when the path did not
-    // succeed (a successful path's point is `endpoint`)
-    out["num_successful_steps"] = static_cast<std::int64_t>(r.num_successful_steps);
-    out["num_failed_steps"] = static_cast<std::int64_t>(r.num_failed_steps);
-    if (r.latest_path_point.size() > 0)
-        out["latest_path_point"] = EncodePoint(r.latest_path_point);
-    // the approach to the endpoint, for a path that reached the endgame
-    if (!r.endgame_samples.empty())
-    {
-        out["endgame_samples"] = EncodePoints(r.endgame_samples);
-        out["endgame_sample_times"] = EncodeTimes(r.endgame_sample_times);
-    }
-    // the wall-clock budget the path ran under, when there was one: what a later run compares
-    // its own patience against before reusing an abandonment
-    if (r.wall_clock_limit_seconds > 0)
-        out["wall_clock_limit_seconds"] = ExactDoubleText(r.wall_clock_limit_seconds);
-    // the crossing verdict, written only when the library could NOT vouch for the endpoint.
-    // Absent means clean -- which is also what every record written before this field existed
-    // meant, since a store from then has no way to say otherwise.
-    if (r.crossing_unresolved)
-        out["crossing_unresolved"] = true;
-    // what went wrong, on a path that ended as NumericalError
-    if (!r.error_message.empty())
-        out["error_message"] = r.error_message;
-    return out;
-}
-
-/// \brief Reconstruct a whole-path result from a track record (the recall half).
-template <typename ComplexT>
-parallel::FullPathResult<ComplexT> DecodeFullPathResult(boost::json::object const& rec,
-                                                        std::size_t path_index)
-{
-    using RealT = typename parallel::FullPathResult<ComplexT>::RealT;
-    parallel::FullPathResult<ComplexT> r;
-    r.path_index = path_index;
-    r.pre_endgame_success_code =
-        static_cast<SuccessCode>(rec.at("pre_endgame_success_code").as_int64());
-    r.boundary_point = DecodePoint<ComplexT>(rec.at("boundary_point").as_array());
-    if constexpr (std::is_same<RealT, double>::value)
-        r.boundary_stepsize = DoubleFromText(std::string(rec.at("boundary_stepsize").as_string()));
-    else
-        r.boundary_stepsize = RealT(std::string(rec.at("boundary_stepsize").as_string()));
-    r.boundary_precision = static_cast<unsigned>(rec.at("boundary_precision").as_int64());
-    r.endgame_success_code = static_cast<SuccessCode>(rec.at("endgame_success_code").as_int64());
-    r.solution = DecodePoint<ComplexT>(rec.at("endpoint").as_array());
-    r.function_residual = DoubleFromText(std::string(rec.at("function_residual").as_string()));
-    // the internal measures were recorded under the bare keys `condition_number` and
-    // `singular_values` until they were named for their coordinates (ADR-0110); a record written
-    // before reads under the keys it was written with (and holds what was measured then, on the
-    // random patch)
-    r.condition_number_internal_coords = DoubleFromText(std::string(
-        (rec.if_contains("condition_number_internal_coords")
-            ? rec.at("condition_number_internal_coords")
-            : rec.at("condition_number")).as_string()));
-    // records written before it was measured lack it: not computed
-    if (auto const* c = rec.if_contains("condition_number_user_coords"))
-        r.condition_number_user_coords = DoubleFromText(std::string(c->as_string()));
-    if (auto const* sv = rec.if_contains("singular_values_user_coords"))
-    {
-        auto const& arr = sv->as_array();
-        r.singular_values_user_coords.resize(static_cast<Eigen::Index>(arr.size()));
-        for (std::size_t i = 0; i < arr.size(); ++i)
-            r.singular_values_user_coords(static_cast<Eigen::Index>(i)) = DoubleFromText(std::string(arr[i].as_string()));
-    }
-    // records written before the spectrum was archived simply lack it
-    auto const* sv = rec.if_contains("singular_values_internal_coords");
-    if (!sv)
-        sv = rec.if_contains("singular_values");
-    if (sv)
-    {
-        auto const& arr = sv->as_array();
-        r.singular_values_internal_coords.resize(static_cast<Eigen::Index>(arr.size()));
-        for (std::size_t i = 0; i < arr.size(); ++i)
-            r.singular_values_internal_coords(static_cast<Eigen::Index>(i)) = DoubleFromText(std::string(arr[i].as_string()));
-    }
-    r.newton_residual = DoubleFromText(std::string(rec.at("newton_residual").as_string()));
-    r.latest_time_used = DecodeComplexScalar<ComplexT>(rec.at("final_time_used").as_array());
-    // the internal estimate was recorded under the bare key `accuracy_estimate` until the
-    // field was named for its coordinates (ADR-0069); a record written before that reads the
-    // same, under the key it was written with
-    r.accuracy_estimate_internal_coords = DoubleFromText(std::string(
-        (rec.if_contains("accuracy_estimate_internal_coords")
-            ? rec.at("accuracy_estimate_internal_coords")
-            : rec.at("accuracy_estimate")).as_string()));
-    r.accuracy_estimate_user_coords =
-        DoubleFromText(std::string(rec.at("accuracy_estimate_user_coords").as_string()));
-    // Records before 5.0 kept the cycle number under `cycle_num`, and wrote 0 for a path whose
-    // endgame estimated none (b2#536).  A cycle number is at least 1, so that 0 reads as none.
-    if (auto const* c = rec.if_contains("cycle_number"))
-        r.cycle_number = c->is_null() ? std::nullopt
-                                      : std::optional<unsigned>(static_cast<unsigned>(c->as_int64()));
-    else
-    {
-        auto const old = static_cast<unsigned>(rec.at("cycle_num").as_int64());
-        r.cycle_number = old == 0 ? std::nullopt : std::optional<unsigned>(old);
-    }
-    r.precision_digits = static_cast<unsigned>(rec.at("precision_digits").as_int64());
-    r.accuracy_digits = static_cast<unsigned>(rec.at("accuracy_digits").as_int64());
-    r.precision_changed = rec.at("precision_changed").as_bool();
-    r.time_of_first_prec_increase =
-        DecodeComplexScalar<ComplexT>(rec.at("time_of_first_prec_increase").as_array());
-    r.max_precision_used = static_cast<unsigned>(rec.at("max_precision_used").as_int64());
-    r.path_time_seconds = DoubleFromText(std::string(rec.at("path_time_seconds").as_string()));
-    // records written before paths were stamped with where they got to simply lack these
-    if (auto const* v = rec.if_contains("num_successful_steps"))
-        r.num_successful_steps = static_cast<unsigned>(v->as_int64());
-    if (auto const* v = rec.if_contains("num_failed_steps"))
-        r.num_failed_steps = static_cast<unsigned>(v->as_int64());
-    if (auto const* v = rec.if_contains("latest_path_point"))
-        r.latest_path_point = DecodePoint<ComplexT>(v->as_array());
-    if (auto const* v = rec.if_contains("endgame_samples"))
-    {
-        r.endgame_samples = DecodePoints<ComplexT>(v->as_array());
-        r.endgame_sample_times = DecodeTimes<ComplexT>(rec.at("endgame_sample_times").as_array());
-    }
-    if (auto const* v = rec.if_contains("wall_clock_limit_seconds"))
-        r.wall_clock_limit_seconds = DoubleFromText(std::string(v->as_string()));
-    if (auto const* v = rec.if_contains("crossing_unresolved"))
-        r.crossing_unresolved = v->as_bool();
-    if (auto const* v = rec.if_contains("error_message"))
-        r.error_message = std::string(v->as_string());
-
-    // A record keeps the whole path's step counts, precision facts, latest time and latest point,
-    // not each stage's.  A recalled path's are given to the stage the path ended in: the track to
-    // the endgame boundary, for a path whose track did not succeed, and the endgame otherwise.  So
-    // the whole path's numbers read back as they were recorded, and a recalled path's stages say
-    // no more than the record does.
-    if (r.pre_endgame_success_code == SuccessCode::Success)
-    {
-        r.endgame_num_successful_steps = r.num_successful_steps;
-        r.endgame_num_failed_steps = r.num_failed_steps;
-        r.endgame_precision_changed = r.precision_changed;
-        r.endgame_time_of_first_prec_increase = r.time_of_first_prec_increase;
-        r.endgame_max_precision_used = r.max_precision_used;
-        r.endgame_latest_time_used = r.latest_time_used;
-        r.endgame_latest_path_point = r.latest_path_point;
-    }
-    else
-    {
-        r.pre_endgame_num_successful_steps = r.num_successful_steps;
-        r.pre_endgame_num_failed_steps = r.num_failed_steps;
-        r.pre_endgame_precision_changed = r.precision_changed;
-        r.pre_endgame_time_of_first_prec_increase = r.time_of_first_prec_increase;
-        r.pre_endgame_max_precision_used = r.max_precision_used;
-        r.pre_endgame_latest_time_used = r.latest_time_used;
-        r.pre_endgame_latest_path_point = r.latest_path_point;
-        // The whole path's time of the first increase is the endgame's when the track's precision
-        // did not change; the endgame did not run, but a time is read only beside a change of
-        // precision, and with the recorded one here it reads back exactly as it was written.
-        r.endgame_time_of_first_prec_increase = r.time_of_first_prec_increase;
-    }
-    return r;
 }
 
 } // namespace records

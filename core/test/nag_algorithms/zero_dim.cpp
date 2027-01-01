@@ -44,6 +44,7 @@
 #include <set>
 #include <thread>
 #include <typeindex>
+#include "test/utility/recalled_equals_computed.hpp"
 #include "test/utility/scratch_dir.hpp"
 #include "test/utility/select_endgame.hpp"
 
@@ -1949,15 +1950,15 @@ BOOST_AUTO_TEST_CASE(a_path_the_whole_solve_budget_cuts_reads_as_interrupted_in_
                 }
             }
 
-            // the record of path 0 says what its metadata says
+            // the row of path 0 says what its metadata says
             bool found_the_record = false;
-            for (auto const& record : zd.Records()->Results(result.RunId()))
+            for (auto const& row : zd.Records()->PathRows(result.RunId()))
             {
-                if (std::string(record.at("kind").as_string()) != "path" || record.at("index").as_int64() != 0)
+                if (row.at("path_index").to_number<std::int64_t>() != 0)
                     continue;
                 found_the_record = true;
-                BOOST_CHECK_EQUAL(std::string(record.at("pre_endgame_success_code_name").as_string()), "ExternallyTerminated");
-                BOOST_CHECK_EQUAL(record.at("pre_endgame_success_code").as_int64(),
+                BOOST_CHECK_EQUAL(std::string(row.at("pre_endgame.success_code").as_string()), "ExternallyTerminated");
+                BOOST_CHECK_EQUAL(row.at("pre_endgame.success_code_number").to_number<std::int64_t>(),
                                   static_cast<std::int64_t>(paths[0].Metadata().pre_endgame.success_code));
             }
             BOOST_CHECK(found_the_record);
@@ -2379,31 +2380,31 @@ std::filesystem::path FreshCrossingRecords(std::string const& name)
     return path;
 }
 
-// The last record written for each path index -- the rule every reader of the store follows, and
-// the one that lets a verdict reached after the fact supersede the report the path filed itself.
-std::map<std::size_t, boost::json::object> NewestPathRecords(
-    std::vector<boost::json::object> const& results)
+// The midpath lines of a run's file, oldest first.
+std::vector<boost::json::object> MidpathLines(bertini::records::RecordsDirectory const& records, std::string const& run_id)
 {
-    std::map<std::size_t, boost::json::object> newest;
-    for (auto const& rec : results)
-        if (std::string(rec.at("kind").as_string()) == "path")
-            newest[static_cast<std::size_t>(rec.at("index").as_int64())] = rec;
-    return newest;
+    std::vector<boost::json::object> lines;
+    for (auto const& line : records.RunFile(run_id))
+        if (std::string(line.at("kind").as_string()) == "midpath")
+            lines.push_back(line);
+    return lines;
 }
 
-bool RecordSaysCrossingUnresolved(boost::json::object const& rec)
+// The indices a midpath line lists under \p field.
+std::set<std::size_t> IndicesInTheLine(boost::json::object const& line, char const* field)
 {
-    auto const* v = rec.if_contains("crossing_unresolved");
-    return v && v->as_bool();
+    std::set<std::size_t> indices;
+    for (auto const& i : line.at(field).as_array())
+        indices.insert(static_cast<std::size_t>(i.to_number<std::int64_t>()));
+    return indices;
 }
 
 
 
-// b2#365: the crossing verdict reaches the STORE, not just the live solver.  The check can only
-// reach a verdict once every path is at the boundary, which is after each path filed its own
-// record -- so a flagged path is reported a second time, and the last record for an index is the
-// one that counts.
-BOOST_AUTO_TEST_CASE(an_unresolved_crossing_is_written_into_the_path_record)
+// b2#365: the crossing verdict reaches the record, not just the live solver.  The check can only
+// reach a verdict once every path is at the boundary, which is after each path wrote its row, so
+// the verdict is in the run's file, in the midpath line, and no path is written twice.
+BOOST_AUTO_TEST_CASE(an_unresolved_crossing_is_written_into_the_midpath_line)
 {
     auto const dir = FreshCrossingRecords("flagged");
     PlantedCrossing detect_only(0, std::make_shared<bertini::records::RecordsDirectory>(dir));
@@ -2413,16 +2414,19 @@ BOOST_AUTO_TEST_CASE(an_unresolved_crossing_is_written_into_the_path_record)
     BOOST_REQUIRE(report.num_crossings_detected > 0u);
     std::set<std::size_t> crossed(report.crossed_path_indices.begin(), report.crossed_path_indices.end());
 
-    auto const results = detect_only.solver->Records()->Results(detect_only.result.RunId());
-    auto const newest  = NewestPathRecords(results);
-    BOOST_REQUIRE_EQUAL(newest.size(), detect_only.result.Paths().size());
-    for (auto const& [index, rec] : newest)
-        BOOST_CHECK_EQUAL(RecordSaysCrossingUnresolved(rec), crossed.count(index) > 0);
+    auto const& records = *detect_only.solver->Records();
+    auto const midpath = MidpathLines(records, detect_only.result.RunId());
+    BOOST_REQUIRE_EQUAL(midpath.size(), 1u);
+    BOOST_CHECK(IndicesInTheLine(midpath.front(), "crossing_unresolved") == crossed);
+    BOOST_CHECK(IndicesInTheLine(midpath.front(), "crossing_detected") == crossed);
 
-    // a flagged path still tracked without incident, so its coarse status is unchanged: the flag
-    // is the only thing in the record that says the endpoint cannot be vouched for
-    for (auto const& index : crossed)
-        BOOST_CHECK_EQUAL(std::string(newest.at(index).at("status").as_string()), "success");
+    // each path has one row, and a flagged path still tracked without incident, so its coarse
+    // status is unchanged: the midpath line is what says the endpoint cannot be vouched for
+    auto const rows = records.PathRows(detect_only.result.RunId());
+    BOOST_REQUIRE_EQUAL(rows.size(), detect_only.result.Paths().size());
+    for (auto const& row : rows)
+        if (crossed.count(static_cast<std::size_t>(row.at("path_index").to_number<std::int64_t>())))
+            BOOST_CHECK_EQUAL(std::string(row.at("status").as_string()), "success");
 }
 
 
@@ -2434,10 +2438,7 @@ BOOST_AUTO_TEST_CASE(the_crossing_check_itself_is_recorded_once_per_run)
     PlantedCrossing detect_only(0, std::make_shared<bertini::records::RecordsDirectory>(dir));
 
     auto const& report = detect_only.result.MidpathReport();
-    std::vector<boost::json::object> midpath;
-    for (auto const& rec : detect_only.solver->Records()->Results(detect_only.result.RunId()))
-        if (std::string(rec.at("kind").as_string()) == "midpath")
-            midpath.push_back(rec);
+    auto const midpath = MidpathLines(*detect_only.solver->Records(), detect_only.result.RunId());
 
     BOOST_REQUIRE_EQUAL(midpath.size(), 1u);
     BOOST_CHECK_EQUAL(midpath.front().at("passed").as_bool(), report.passed);
@@ -2450,11 +2451,9 @@ BOOST_AUTO_TEST_CASE(the_crossing_check_itself_is_recorded_once_per_run)
 }
 
 
-// b2#365: a run answered from the store is no more trusting than the run that computed it.  End to
-// end, and deliberately not sharp about WHICH mechanism delivers it: recall restores the flag from
-// the record (zero_dim_records' round-trip test pins that half on its own), and the crossing check
-// then runs again on the recalled boundary points and reaches the same verdict.  Both must hold,
-// and this fails if either stops holding.
+// b2#365: a run answered from the record is no more trusting than the run that computed it, and
+// is the same in every field: a solve that recalls every path reads the check's outcome from the
+// midpath line, and compares no pair of paths.
 BOOST_AUTO_TEST_CASE(a_recalled_path_remembers_that_its_crossing_was_never_resolved)
 {
     auto const dir = FreshCrossingRecords("recall");
@@ -2465,12 +2464,35 @@ BOOST_AUTO_TEST_CASE(a_recalled_path_remembers_that_its_crossing_was_never_resol
     bertini::SetGlobalSeed(2027);   // the same script again: the same seed, so the same ask (ADR-0130)
     PlantedCrossing again(0, std::make_shared<bertini::records::RecordsDirectory>(dir));
     BOOST_REQUIRE_EQUAL(again.result.RunId(), first.result.RunId());   // the same ask
-    BOOST_REQUIRE(again.result.NumPathsRecalled() > 0u);
+    BOOST_REQUIRE_EQUAL(again.result.NumPathsRecalled(), again.result.Paths().size());
 
-    BOOST_REQUIRE_EQUAL(again.result.Paths().size(), first.result.Paths().size());
-    for (auto const& path : again.result.Paths())
-        BOOST_CHECK_EQUAL(path.Metadata().midpath.crossing_unresolved,
-                          first.result.Paths()[path.Index()].Metadata().midpath.crossing_unresolved);
+    bertini::test::CheckRecalledEqualsComputed(first.result, again.result);
+    BOOST_CHECK_EQUAL(MidpathLines(*again.solver->Records(), again.result.RunId()).size(), 1u);   // nothing new was found
+}
+
+
+// A path tracked again after a crossing is recalled as the solve that computed it left it: the row
+// of its last attempt, and the check's findings (which paths crossed, how often each was tracked
+// again, that the crossing was resolved) from the midpath line.
+BOOST_AUTO_TEST_CASE(a_path_tracked_again_after_a_crossing_is_recalled_as_it_was_computed)
+{
+    auto const dir = FreshCrossingRecords("recall_resolved");
+    bertini::SetGlobalSeed(2027);
+    PlantedCrossing first(2, std::make_shared<bertini::records::RecordsDirectory>(dir));
+    BOOST_REQUIRE(first.result.MidpathReport().num_resolve_attempts > 0u);
+    bool some_path_was_tracked_again = false;
+    for (auto const& metadata : first.result.PathMetadata())
+        some_path_was_tracked_again = some_path_was_tracked_again || metadata.midpath.num_times_tracked_again > 0;
+    BOOST_REQUIRE(some_path_was_tracked_again);
+
+    bertini::SetGlobalSeed(2027);
+    PlantedCrossing again(2, std::make_shared<bertini::records::RecordsDirectory>(dir));
+    BOOST_REQUIRE_EQUAL(again.result.RunId(), first.result.RunId());
+    BOOST_REQUIRE_EQUAL(again.result.NumPathsRecalled(), again.result.Paths().size());
+
+    bertini::test::CheckRecalledEqualsComputed(first.result, again.result);
+    // the path tracked again has a row for each attempt, and the last counts
+    BOOST_CHECK_GT(again.solver->Records()->PathRows(again.result.RunId()).size(), again.result.Paths().size());
 }
 
 
@@ -2590,23 +2612,14 @@ BOOST_AUTO_TEST_CASE(a_clean_solve_records_a_crossing_check_that_passed)
 
     BOOST_REQUIRE(result.MidpathReport().passed);
 
-    auto const results = zd.Records()->Results(result.RunId());
-    unsigned num_midpath = 0;
-    for (auto const& rec : results)
-        if (std::string(rec.at("kind").as_string()) == "midpath")
-        {
-            ++num_midpath;
-            BOOST_CHECK(rec.at("passed").as_bool());
-            BOOST_CHECK_EQUAL(rec.at("num_crossings_detected").as_int64(), 0);
-        }
-    BOOST_CHECK_EQUAL(num_midpath, 1u);
+    auto const midpath = MidpathLines(*zd.Records(), result.RunId());
+    BOOST_REQUIRE_EQUAL(midpath.size(), 1u);
+    BOOST_CHECK(midpath.front().at("passed").as_bool());
+    BOOST_CHECK_EQUAL(midpath.front().at("num_crossings_detected").as_int64(), 0);
+    BOOST_CHECK(midpath.front().at("crossing_unresolved").as_array().empty());
 
-    // and no path is reported twice, since no path needed amending
-    for (auto const& [index, rec] : NewestPathRecords(results))
-    {
-        (void)index;
-        BOOST_CHECK(!RecordSaysCrossingUnresolved(rec));
-    }
+    // and no path is written twice, since none was tracked again
+    BOOST_CHECK_EQUAL(zd.Records()->PathRows(result.RunId()).size(), result.Paths().size());
 }
 
 

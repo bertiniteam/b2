@@ -54,6 +54,7 @@
 #include "bertini2/records/records_directory.hpp"
 #include "bertini2/records/producer.hpp"
 #include "bertini2/records/solver_recording.hpp"
+#include "bertini2/records/path_metadata_json.hpp"
 #include "bertini2/records/config_encoding.hpp"
 #include "bertini2/io/classic_writer.hpp"
 #include "bertini2/io/json_writer.hpp"
@@ -2784,12 +2785,17 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     // they know whether to run again (and escalate their settings first), or to throw.
                     // The check compares paths with each other, so it needs all of them.
                     bool passed = true;
+                    bool is_midpath_outcome_recalled = false;
                     std::vector<CrossedPath> crossed;
                     MidpathFindings findings(result_.path_metadata_.size());
                     result_.midpath_report_ = MidpathCheckReport{};
                     try
                     {
+                        // a solve that recalled every path and whose check is on record reads
+                        // what the check found, and compares no pair of paths
                         if (!error.happened && paths_to_track_.empty())
+                            is_midpath_outcome_recalled = RecallMidpathOutcome();
+                        if (!error.happened && paths_to_track_.empty() && !is_midpath_outcome_recalled)
                         {
                             crossed = CheckForPathCrossings();
                             passed = crossed.empty();
@@ -2854,19 +2860,17 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         throw Error(message);
                     }
 
-                    result_.midpath_report_.num_resolve_attempts = num_resolve_attempts;
-                    result_.midpath_report_.passed = passed;
-                    if (paths_to_track_.empty())
+                    if (!is_midpath_outcome_recalled)
                     {
-                        GiveEachPathItsMidpathMetaData(findings, crossed, passed);
-                        RecordMidpathOutcome();
+                        result_.midpath_report_.num_resolve_attempts = num_resolve_attempts;
+                        result_.midpath_report_.passed = passed;
+                        if (paths_to_track_.empty())
+                        {
+                            GiveEachPathItsMidpathMetaData(findings, crossed, passed);
+                            RecordMidpathOutcome();
+                        }
                     }
-                    if (!passed)
-                        std::cerr << "warning: " << result_.midpath_report_.num_crossings_detected
-                                  << " path crossing(s) detected at the endgame boundary remained unresolved "
-                                  << "after " << num_resolve_attempts << " re-track attempt(s); "
-                                  << "the affected solutions may be wrong.  Consider a higher-order predictor "
-                                  << "or a tighter tracking tolerance.  See MidpathReport()." << std::endl;
+                    WarnOfUnresolvedCrossings();
 
                     PostEGAction();
 
@@ -3559,8 +3563,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                                 break;          // ExecuteOnePath would no-op; this just stops asking
                             auto observers = ExecuteOnePath(MemberDuringEGContext(), idx, start_points[idx]);
                             // the serial path installs results directly (no StoreFullPathResult),
-                            // so emit its record here
-                            RecordCompletedPath(PackFullPathResult(idx));
+                            // so it writes the path's row here
+                            RecordCompletedPath(idx);
                             StorePathObservers(idx, std::move(observers));
                         }
                     }
@@ -3586,11 +3590,16 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 {
                     try
                     {
-                        RunMidpathResolution([this, &start_points](SolnIndT idx){
-                            auto observers = ExecuteOnePath(MemberDuringEGContext(), idx, start_points[idx]);
-                            RecordCompletedPath(PackFullPathResult(idx));   // a re-track appends a fresh record (last wins)
-                            StorePathObservers(idx, std::move(observers));
-                        });
+                        // a solve that recalled every path and whose check is on record reads
+                        // what the check found, and compares no pair of paths
+                        if (RecallMidpathOutcome())
+                            WarnOfUnresolvedCrossings();
+                        else
+                            RunMidpathResolution([this, &start_points](SolnIndT idx){
+                                auto observers = ExecuteOnePath(MemberDuringEGContext(), idx, start_points[idx]);
+                                RecordCompletedPath(idx);   // a re-track appends a fresh row (the last counts)
+                                StorePathObservers(idx, std::move(observers));
+                            });
                     }
                     catch (...)
                     {
@@ -5025,11 +5034,17 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 result_.midpath_report_.passed = passed;
                 GiveEachPathItsMidpathMetaData(findings, crossed, passed);
                 RecordMidpathOutcome();
+                WarnOfUnresolvedCrossings();
+            }
 
-                if (!passed)
-                    std::cerr << "warning: " << result_.midpath_report_.num_crossings_detected
+            /// \brief Warn, on the standard error, when the midpath check of this solve left crossings unresolved; nothing otherwise.
+            void WarnOfUnresolvedCrossings() const
+            {
+                auto const& report = result_.midpath_report_;
+                if (!report.passed)
+                    std::cerr << "warning: " << report.num_crossings_detected
                               << " path crossing(s) detected at the endgame boundary remained unresolved "
-                              << "after " << num_resolve_attempts << " re-track attempt(s); "
+                              << "after " << report.num_resolve_attempts << " re-track attempt(s); "
                               << "the affected solutions may be wrong.  Consider a higher-order predictor "
                               << "or a tighter tracking tolerance.  See MidpathReport()." << std::endl;
             }
@@ -5104,45 +5119,106 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             }
 
             /**
-            \brief Write the endgame-boundary crossing check's outcome into the records.
+            \brief Write the endgame-boundary crossing check's outcome into the run's file.
 
-            Two records, because the verdict arrives after the paths it is about.  A path record is
-            emitted the moment that path finishes -- which is what makes a killed run's store worth
-            having -- but whether a path CROSSED another is only decidable once every path has
-            reached the boundary and the check has run.  So a flagged path is reported a second
-            time, with the flag: the store is append-only and both recall and every reader keep the
-            last record per index, the same mechanism a crossed-path re-track already relies on.
-            Deferring the first emission until the check was done would be the tidier-looking fix
-            and the wrong one -- it would mean a run that dies during tracking records nothing.
+            One `midpath` line, written on every recording solve whose check ran, pass or fail, so a
+            directory can answer "did this run's check pass, and how hard did it try" directly, and so
+            silence means the check did not run (a solve cut short skips it) rather than a clean bill
+            of health.  It holds the report and what the check found about each path, the paths whose
+            crossing stayed unresolved among them: a path's row is written the moment the path
+            finishes, which is what makes a killed run's record worth having, and whether a path
+            crossed another is decidable only once every path has reached the boundary.
 
-            Beside them goes one run-level `midpath` record carrying the report itself, written on
-            every recording solve whose check ran, pass or fail, so a directory can answer "did this
-            run's check pass, and how hard did it try" directly, and so silence means the check did
-            not run (a solve cut short skips it) rather than a clean bill of health.
-
-            \see GiveEachPathItsMidpathMetaData, RecordCompletedPath
+            \see GiveEachPathItsMidpathMetaData, RecallMidpathOutcome
             */
             void RecordMidpathOutcome()
             {
                 if (!records_ || recalling_ || records_run_id_.empty())
                     return;
 
-                boost::json::array crossed;
-                for (auto const i : result_.midpath_report_.crossed_path_indices)
-                    crossed.push_back(boost::json::value(static_cast<std::int64_t>(i)));
-                records_->AppendResult(records_run_id_,
+                auto const indices = [](auto const& values)
+                {
+                    boost::json::array out;
+                    for (auto const i : values)
+                        out.push_back(boost::json::value(static_cast<std::int64_t>(i)));
+                    return out;
+                };
+                std::vector<SolnIndT> detected, unresolved;
+                boost::json::array tracked_again;
+                for (SolnIndT idx = 0; idx < result_.path_metadata_.size(); ++idx)
+                {
+                    auto const& midpath = result_.path_metadata_[idx].midpath;
+                    if (midpath.crossing_detected)
+                        detected.push_back(idx);
+                    if (midpath.crossing_unresolved)
+                        unresolved.push_back(idx);
+                    if (midpath.num_times_tracked_again > 0)
+                        tracked_again.push_back(boost::json::array{static_cast<std::int64_t>(idx),
+                                                                   static_cast<std::int64_t>(midpath.num_times_tracked_again)});
+                }
+                auto const& report = result_.midpath_report_;
+                records_->AppendToRunFile(records_run_id_,
                     {{"kind", "midpath"},
                      {"run", records_run_id_},
-                     {"passed", result_.midpath_report_.passed},
-                     {"num_crossings_detected",
-                      static_cast<std::int64_t>(result_.midpath_report_.num_crossings_detected)},
-                     {"num_resolve_attempts",
-                      static_cast<std::int64_t>(result_.midpath_report_.num_resolve_attempts)},
-                     {"crossed_path_indices", std::move(crossed)}});
+                     {"passed", report.passed},
+                     {"num_crossings_detected", static_cast<std::int64_t>(report.num_crossings_detected)},
+                     {"num_resolve_attempts", static_cast<std::int64_t>(report.num_resolve_attempts)},
+                     {"crossed_path_indices", indices(report.crossed_path_indices)},
+                     {"crossing_detected", indices(detected)},
+                     {"num_times_tracked_again", std::move(tracked_again)},
+                     {"crossing_unresolved", indices(unresolved)}});
+            }
 
-                for (SolnIndT idx = 0; idx < result_.path_metadata_.size(); ++idx)
-                    if (result_.path_metadata_[idx].midpath.crossing_unresolved)
-                        RecordCompletedPath(PackFullPathResult(idx));
+            /**
+            \brief Give this solve the midpath check's outcome its run's file holds, when every path was
+            recalled.
+
+            A solve that recalled every path computed nothing, so what its check would find is what the
+            check of the run found, re-tracks included: the report and each path's MidpathMetaData are
+            read from the run's last `midpath` line, and no pair of paths is compared.  A solve that
+            computed some of its paths, or whose run has no such line (it was cut short before the
+            check), runs the check.
+
+            \return Whether the outcome was read.
+            */
+            bool RecallMidpathOutcome()
+            {
+                if (!records_ || records_run_id_.empty() || num_start_points_ == 0
+                    || result_.num_recalled_ != num_start_points_)
+                    return false;
+                std::optional<boost::json::object> outcome;
+                for (auto const& line : records_->RunFile(records_run_id_))
+                    if (auto const* kind = line.if_contains("kind"); kind && kind->is_string() && kind->get_string() == "midpath")
+                        outcome = line;
+                if (!outcome)
+                    return false;
+
+                auto const count = [](boost::json::value const& v){ return static_cast<unsigned>(v.to_number<std::int64_t>()); };
+                auto const path = [this](boost::json::value const& v) -> MidpathMetaData&
+                {
+                    auto const idx = static_cast<SolnIndT>(v.to_number<std::int64_t>());
+                    if (idx >= result_.path_metadata_.size())
+                        throw ParseError("the midpath line of run " + records_run_id_ + " names path "
+                                         + std::to_string(idx) + ", which the run does not have");
+                    return result_.path_metadata_[idx].midpath;
+                };
+                auto& report = result_.midpath_report_;
+                report = MidpathCheckReport{};
+                report.passed = outcome->at("passed").as_bool();
+                report.num_crossings_detected = count(outcome->at("num_crossings_detected"));
+                report.num_resolve_attempts = count(outcome->at("num_resolve_attempts"));
+                for (auto const& i : outcome->at("crossed_path_indices").as_array())
+                    report.crossed_path_indices.push_back(static_cast<unsigned long long>(i.to_number<std::int64_t>()));
+
+                for (auto& metadata : result_.path_metadata_)
+                    metadata.midpath = MidpathMetaData{};
+                for (auto const& i : outcome->at("crossing_detected").as_array())
+                    path(i).crossing_detected = true;
+                for (auto const& pair : outcome->at("num_times_tracked_again").as_array())
+                    path(pair.as_array().at(0)).num_times_tracked_again = count(pair.as_array().at(1));
+                for (auto const& i : outcome->at("crossing_unresolved").as_array())
+                    path(i).crossing_unresolved = true;
+                return true;
             }
 
             /**
@@ -5502,19 +5578,35 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             /// \return The packed whole-path result.
             parallel::FullPathResult<BaseComplexT> PackFullPathResult(SolnIndT idx) const
             {
-                auto const& smd = result_.path_metadata_[idx];
+                return PathResultFromMetaData(idx, result_.path_metadata_[idx],
+                                              result_.points_at_endgame_boundary_[idx], result_.solutions_post_endgame_[idx]);
+            }
+
+            /**
+            \brief One whole path's result, made from what the path computed by itself.
+
+            \param idx The path's index.
+            \param smd The path's metadata; its `midpath`, `endpoint` and `solution` are not read.
+            \param boundary_point The point at the endgame boundary.
+            \param solution The endpoint, in the solver's coordinates.
+            \return The result StoreFullPathResult installs.
+            */
+            static parallel::FullPathResult<BaseComplexT> PathResultFromMetaData(SolnIndT idx, ZeroDimMetaData<BaseComplexT> const& smd,
+                                                                                 Vec<BaseComplexT> const& boundary_point,
+                                                                                 Vec<BaseComplexT> const& solution)
+            {
                 auto const& pre_endgame = smd.pre_endgame;
                 auto const& endgame_metadata = smd.endgame;
 
                 parallel::FullPathResult<BaseComplexT> r;
                 r.path_index          = idx;
                 r.pre_endgame_success_code = pre_endgame.success_code;
-                r.boundary_point      = result_.points_at_endgame_boundary_[idx];
+                r.boundary_point      = boundary_point;
                 r.boundary_stepsize   = pre_endgame.last_used_stepsize;
                 r.boundary_precision  = pre_endgame.final_precision;
 
                 r.endgame_success_code   = endgame_metadata.success_code;
-                r.solution    = result_.solutions_post_endgame_[idx];
+                r.solution    = solution;
                 r.function_residual = endgame_metadata.function_residual;
                 r.condition_number_internal_coords  = endgame_metadata.condition_number_internal_coords;
                 r.condition_number_user_coords = endgame_metadata.condition_number_user_coords;
@@ -5529,18 +5621,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 r.endgame_samples      = endgame_metadata.samples;
                 r.endgame_sample_times = endgame_metadata.sample_times;
                 r.wall_clock_limit_seconds = pre_endgame.wall_clock_limit_seconds;
-
-                // the whole path's numbers, which the record keeps
-                r.latest_time_used   = smd.LatestTimeUsed();
-                r.precision_changed = smd.PrecisionChanged();
-                r.time_of_first_prec_increase = smd.TimeOfFirstPrecIncrease();
-                r.max_precision_used = smd.MaxPrecisionUsed();
                 r.path_time_seconds = smd.time_seconds;
-                r.num_successful_steps = smd.NumSuccessfulSteps();
-                r.num_failed_steps     = smd.NumFailedSteps();
-                r.latest_path_point    = smd.LatestPathPoint();
 
-                // and each stage's own
+                // each stage's own numbers
                 r.pre_endgame_num_successful_steps = pre_endgame.num_successful_steps;
                 r.pre_endgame_num_failed_steps = pre_endgame.num_failed_steps;
                 r.pre_endgame_precision_changed = pre_endgame.precision_changed;
@@ -5557,12 +5640,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 r.endgame_latest_time_used = endgame_metadata.latest_time_used;
                 r.endgame_latest_path_point = endgame_metadata.latest_path_point;
                 r.endgame_time_seconds = endgame_metadata.time_seconds;
-
-                // Always false while paths are being tracked -- GiveEachPathItsMidpathMetaData runs after
-                // the last resolve round -- so a re-track never carries an earlier round's verdict
-                // back out.  It is set here for the amending record that reports a flagged path
-                // once the check is finally over.
-                r.crossing_unresolved = smd.midpath.crossing_unresolved;
                 r.error_message = smd.error_message;
                 return r;
             }
@@ -5600,10 +5677,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 pre_endgame.time_seconds = r.pre_endgame_time_seconds;
                 pre_endgame.wall_clock_limit_seconds = r.wall_clock_limit_seconds;
 
-                // a recalled path brings its archived crossing verdict back with it; a freshly
-                // tracked one carries false, which is what a path mid-solve is
+                // what the midpath check finds is given to every path once the check is over
                 smd.midpath = MidpathMetaData{};
-                smd.midpath.crossing_unresolved = r.crossing_unresolved;
 
                 auto& endgame_metadata = smd.endgame;
                 endgame_metadata = EndgameMetaData<BaseComplexT>{};
@@ -5631,8 +5706,8 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 endgame_metadata.time_seconds = r.endgame_time_seconds;
 
                 // the records seam (ADR-0046): every topology installs completed paths here on
-                // the main/manager thread, so emission is single-writer by construction
-                RecordCompletedPath(r);
+                // the main/manager thread, so the paths file has one writer by construction
+                RecordCompletedPath(idx);
             }
 
 
@@ -6156,35 +6231,38 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 auto const ask = RecordsAsk();
                 records_run_id_ = result_.run_id_;   // RunId(ask), worked out in PreSolveSetup
 
-                // the run's results file (the payload store) is created BEFORE anything
-                // refers to it: line 1 is its self-description, so a wandering results
-                // file says what run and ask it answers.  Idempotent on resume.
-                bool const never_asked = records_->EnsureResultsFile(records_run_id_,
-                    {{"kind", "results_header"},
+                // points somebody gave us are filed before the run's file names them; points the
+                // start system made are named by their index, and points the caller took from
+                // earlier runs by the references the caller declared
+                bool const cites_start_points = records_start_refs_.empty()
+                                                && !StartSystem().GivenStartIdentity().empty();
+                std::string start_points_id;
+                if (cites_start_points)
+                    start_points_id = records_->PutDefinition(records::StartPointsAsJson(start_points),
+                                                              "start_points");
+
+                // the run's two files are made BEFORE anything refers to them: the run's file
+                // begins with its header, so a wandering file says what run and ask it answers,
+                // and the paths file with the names of the fields of its rows.  Idempotent on resume.
+                bool const never_asked = records_->EnsureRunFile(records_run_id_, RunFileHeader(ask, start_points_id));
+                records_->EnsurePathsFile(records_run_id_,
+                    {{"kind", "fields"},
                      {"schema", records::RecordSchemaVersion},
                      {"run", records_run_id_},
-                     {"ask", ask}});
+                     {"rows", "path"},
+                     {"fields", records::PathRowFields<BaseComplexT>()}});
 
-                // A results file nobody had made means a new ask, so the history is not read
+                // A run's file nobody had made means a new ask, so the history is not read
                 // at all.  When the file was there the run header usually is too, but a kill
                 // between the two leaves the file alone, and then the header is still owed.
                 // The recall event narrating a re-ask lands after recall runs
                 // (RecallRecordedPaths knows the counts).
                 records_run_resumed_ = !never_asked && records_->HasRun(records_run_id_);
-
-                // points somebody gave us are cited by every path's record, so their id is
-                // wanted on a re-ask too; points the start system made are cited by label
-                bool const cites_start_points = records_start_refs_.empty()
-                                                && !StartSystem().GivenStartIdentity().empty();
-                records_given_id_.clear();
-                std::string start_points_id;
-                if (!records_run_resumed_ || cites_start_points)
-                    start_points_id = records_->PutDefinition(records::StartPointsAsJson(start_points),
-                                                              "start_points");
-                if (cites_start_points)
-                    records_given_id_ = start_points_id;
                 if (records_run_resumed_)
                     return;
+                if (!cites_start_points)
+                    start_points_id = records_->PutDefinition(records::StartPointsAsJson(start_points),
+                                                              "start_points");
 
                 // the archived system is a JSON document (like the configs): a
                 // structured "system" parts view (variable groups, functions, ...) and
@@ -6246,24 +6324,10 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // the field holds a DIGEST -- dereferencing it to the definitions/
                 // file is the reader's job (its id equals this digest)
                 header["target_digest"] = target_digest_hex;
-                // the INTERNAL variable ordering, so views can label endpoint coordinates
-                // truthfully (homogenized points have more coordinates than the user's
-                // rendering declares)
                 {
-                    boost::json::array variable_names, user_variable_names;
-                    auto const& homogenizers = TargetSystem().HomogenizingVariables();
-                    for (auto const& v : TargetSystem().Variables())
-                    {
-                        variable_names.push_back(boost::json::value(v->name()));
-                        bool const is_homogenizer = std::find(homogenizers.begin(),
-                            homogenizers.end(), v) != homogenizers.end();
-                        if (!is_homogenizer)
-                            user_variable_names.push_back(boost::json::value(v->name()));
-                    }
-                    header["variables"] = variable_names;
-                    // the USER's variables, in dehomogenized-point order: labels for
-                    // the endpoint_user coordinates on track records
-                    header["variables_user"] = user_variable_names;
+                    auto [variable_names, user_variable_names] = VariableNamesForTheRecords();
+                    header["variables"] = std::move(variable_names);
+                    header["variables_user"] = std::move(user_variable_names);
                 }
                 // (the settings digest lives in ask.config; deref is the reader's job)
                 header["num_paths"] = static_cast<std::int64_t>(num_start_points_);
@@ -6297,9 +6361,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         keys.emplace_back(key);
                     header["random_stream_keys"] = std::move(keys);
                 }
-                // where this run's computed paths live: history refers, results/ holds
-                header["results_file"] = "results/" + records_run_id_.substr(0, 2)
-                                         + "/" + records_run_id_ + ".jsonl";
+                // where this run's record is: history refers, runs/ holds
+                header["run_file"] = records::RecordsDirectory::RunFileName(records_run_id_);
+                header["paths_file"] = records::RecordsDirectory::PathsFileName(records_run_id_);
                 records_->Append(header);
                 if (cites_start_points)
                     records_->Append({{"kind", "given"},
@@ -6307,6 +6371,71 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                                       {"role", "start_points"},
                                       {"run", records_run_id_},
                                       {"when", records::TimeStampNow()}});
+            }
+
+            /**
+            \brief The names of the target's variables, in the solver's coordinates and in the user's.
+
+            The solver's order labels an endpoint's coordinates truthfully (a homogenized point has
+            more coordinates than the user's variables); the user's, in dehomogenized-point order,
+            labels the endpoint in the user's coordinates.
+
+            \return The solver's names, then the user's.
+            */
+            std::pair<boost::json::array, boost::json::array> VariableNamesForTheRecords() const
+            {
+                boost::json::array variable_names, user_variable_names;
+                auto const& homogenizers = TargetSystem().HomogenizingVariables();
+                for (auto const& v : TargetSystem().Variables())
+                {
+                    variable_names.push_back(boost::json::value(v->name()));
+                    bool const is_homogenizer = std::find(homogenizers.begin(),
+                        homogenizers.end(), v) != homogenizers.end();
+                    if (!is_homogenizer)
+                        user_variable_names.push_back(boost::json::value(v->name()));
+                }
+                return {std::move(variable_names), std::move(user_variable_names)};
+            }
+
+            /**
+            \brief The first line of this run's file: what the file is, what was asked, who wrote it,
+            and what a reader of the paths file needs beside it.
+
+            \param ask The ask.
+            \param given_start_points_id The definition holding the start points the caller gave as
+            bare points; empty when the start system made them or the caller declared where they
+            came from.
+            \return The header.
+            */
+            boost::json::object RunFileHeader(boost::json::object const& ask, std::string const& given_start_points_id) const
+            {
+                boost::json::object header;
+                header["kind"] = "header";
+                header["schema"] = records::RecordSchemaVersion;
+                header["run"] = records_run_id_;
+                header["ask"] = ask;
+                header["producer"] = records::ProducerInfo();
+                auto [variable_names, user_variable_names] = VariableNamesForTheRecords();
+                header["variables"] = std::move(variable_names);
+                header["variables_user"] = std::move(user_variable_names);
+                // the system the endpoints are judged against, whose variable structure takes an
+                // endpoint to the user's coordinates
+                header["tracked_target"] = TargetSystem().ContentDigest().Hex();
+                // where each path's start point came from: the start system's points by their
+                // index, the caller's bare points by their index in the definition filed for them,
+                // or the references the caller declared, one for each path
+                if (!records_start_refs_.empty())
+                {
+                    boost::json::array refs;
+                    for (auto const& ref : records_start_refs_)
+                        refs.push_back(ref);
+                    header["start_point_of_each_path"] = {{"kind", "point_refs"}, {"refs", std::move(refs)}};
+                }
+                else if (!given_start_points_id.empty())
+                    header["start_point_of_each_path"] = {{"kind", "given_ref"}, {"given", given_start_points_id}};
+                else
+                    header["start_point_of_each_path"] = {{"kind", "start_label"}};
+                return header;
             }
 
             /// \brief Drop the paths SetPathsToTrack did not ask for (nothing, when it asked for all).
@@ -6354,19 +6483,19 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             machine; across machines the comparison is a heuristic, which is why the stamp
             (steps, precision, time reached) travels with the record too.
 
-            \param r The decoded record.
+            \param metadata The recorded path's metadata.
             \param current_limit This run's per-path wall-clock limit in seconds (0 = none).
             \return Whether the record is reusable.
             */
-            static bool AbandonmentIsReusable(parallel::FullPathResult<BaseComplexT> const& r, double current_limit)
+            static bool AbandonmentIsReusable(ZeroDimMetaData<BaseComplexT> const& metadata, double current_limit)
             {
                 auto const is = [&](SuccessCode c){
-                    return r.pre_endgame_success_code == c || r.endgame_success_code == c; };
+                    return metadata.pre_endgame.success_code == c || metadata.endgame.success_code == c; };
                 if (is(SuccessCode::ExternallyTerminated))
                     return false;
+                auto const recorded_limit = metadata.pre_endgame.wall_clock_limit_seconds;
                 if (is(SuccessCode::WallClockLimitReached))
-                    return current_limit > 0 && r.wall_clock_limit_seconds > 0
-                           && current_limit <= r.wall_clock_limit_seconds;
+                    return current_limit > 0 && recorded_limit > 0 && current_limit <= recorded_limit;
                 return true;
             }
 
@@ -6374,21 +6503,16 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             \brief Recall recorded paths into the solver's state and return the indices
             still to compute.
 
-            Each recorded path is decoded to a FullPathResult and replayed through
-            StoreFullPathResult -- recalled state is identical to computed state by
-            construction (boundary data included, so the midpath check works on resume).
+            Each path's last row is read back and replayed through StoreFullPathResult --
+            recalled state is identical to computed state by construction (boundary data
+            included, so the midpath check works on resume).
             */
             std::vector<SolnIndT> RecallRecordedPaths(std::vector<SolnIndT> const& all_indices)
             {
-                std::map<std::size_t, boost::json::object> recorded;   // last record per index wins
-                for (auto const& rec : records_->Results(records_run_id_))
-                {
-                    auto const* k = rec.if_contains("kind");
-                    if (!k || !k->is_string() || k->get_string() != "path")
-                        continue;
-                    if (auto const* idx = rec.if_contains("index"); idx && idx->is_int64())
-                        recorded[static_cast<std::size_t>(idx->as_int64())] = rec;
-                }
+                std::map<std::size_t, boost::json::object> recorded;   // the last row for an index counts
+                for (auto const& row : records_->PathRows(records_run_id_))
+                    if (auto const* idx = row.if_contains("path_index"); idx && idx->is_number())
+                        recorded[static_cast<std::size_t>(idx->to_number<std::int64_t>())] = row;
 
                 auto const policy = this->template Get<RecordsConfig>().recall;
                 result_.num_recalled_ = 0;
@@ -6403,7 +6527,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                         continue;
                     }
 
-                    auto decoded = records::DecodeFullPathResult<BaseComplexT>(found->second, idx);
+                    auto const decoded = records::DecodePathRow<BaseComplexT>(found->second);
 
                     // The rule for reusing a record: a path record is reusable when the run
                     // that would reuse it asks no more of that path than the run that produced
@@ -6420,13 +6544,13 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     // the store still says what happened; it is simply not mistaken for a
                     // conclusion.
                     if (policy == RecallPolicy::Completed
-                        && !AbandonmentIsReusable(decoded, SettingsThePathRunsWith(idx).tracker.max_path_wall_clock_duration))
+                        && !AbandonmentIsReusable(decoded.metadata, SettingsThePathRunsWith(idx).tracker.max_path_wall_clock_duration))
                     {
                         missing.push_back(idx);
                         continue;
                     }
 
-                    StoreFullPathResult(std::move(decoded));
+                    StoreFullPathResult(PathResultFromMetaData(idx, decoded.metadata, decoded.boundary_point, decoded.endpoint));
                     ++result_.num_recalled_;
                 }
                 recalling_ = false;
@@ -6493,14 +6617,17 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             }
 
             /**
-            \brief Emit the path record for one completed path into the run's results
-            file (called from StoreFullPathResult on the main/manager thread; no-op
+            \brief Write one completed path's row into the run's paths file (called from
+            StoreFullPathResult on the main/manager thread, and by the serial flow; no-op
             while recalling or when not recording).
 
-            The record carries the endpoint AND its per-path metadata together -- the
-            data and its facts are one thing (history holds only what was asked, when).
+            The row holds what the path computed by itself, stage by stage: the point at the endgame
+            boundary, the endpoint in the solver's coordinates, and the metadata of the track to the
+            boundary and of the endgame (records::EncodePathRow).
+
+            \param idx The path's index.
             */
-            void RecordCompletedPath(parallel::FullPathResult<BaseComplexT> const& r)
+            void RecordCompletedPath(SolnIndT idx)
             {
                 if (!records_ || recalling_ || records_run_id_.empty())
                     return;
@@ -6511,30 +6638,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // solve was cut short -- which is better than thousands of identical rows
                 // saying we did not get to it.  A path we DID begin and then abandoned is a
                 // different thing entirely and is recorded, with how far it got.
-                if (r.pre_endgame_success_code == SuccessCode::NeverStarted)
+                auto const& metadata = result_.path_metadata_[idx];
+                if (metadata.pre_endgame.success_code == SuccessCode::NeverStarted)
                     return;
-                auto record = records::EncodeFullPathResult(r);
-                record["kind"] = "path";
-                record["run"] = records_run_id_;
-                record["index"] = static_cast<std::int64_t>(r.path_index);
-                // success / diverged / failed -- a truncation near infinity is a verdict,
-                // not a failure (the SummarizeSolve bucketing, PR #46, now in the records)
-                record["status"] = records::CoarsePathStatus(r.endgame_success_code);
-                // the endpoint in USER coordinates too: audits read results in the
-                // variables the user wrote, not the internal homogenized ones
-                if (r.solution.size() != 0)
-                    record["endpoint_user"] = records::EncodePoint(
-                        this->TargetSystem().DehomogenizePoint(r.solution));
-                // a chained/given start carries its true provenance; otherwise the
-                // canonical start-system label (provenance bottoms out here)
-                auto const index = static_cast<std::int64_t>(r.path_index);
-                if (r.path_index < records_start_refs_.size())
-                    record["start"] = records_start_refs_[r.path_index];
-                else if (!records_given_id_.empty())
-                    record["start"] = {{"kind", "given_ref"}, {"given", records_given_id_}, {"index", index}};
-                else
-                    record["start"] = {{"kind", "start_label"}, {"index", index}};
-                records_->AppendResult(records_run_id_, record);
+                records_->AppendPathRow(records_run_id_,
+                    records::EncodePathRow(metadata, result_.points_at_endgame_boundary_[idx], result_.solutions_post_endgame_[idx]));
             }
 
 
@@ -6550,7 +6658,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             bool is_solving_without_records_ = false;  ///< True during a solve that is not recorded, whatever was asked for (NotRecordedForOneSolve).
             std::string records_run_id_;      ///< This solve's run id in the records (ask hash prefix).
             std::vector<boost::json::object> records_start_refs_;  ///< Per-path start provenance (point_ref/given_ref); empty = canonical start labels.
-            std::string records_given_id_;    ///< The definition holding this run's given start points; empty when the start system made them or the caller declared refs.
             std::set<SolnIndT> paths_to_track_;  ///< The paths SetPathsToTrack asked for; empty = all.
             bool recalling_ = false;          ///< True while replaying recorded paths (suppresses re-emission).
             bool records_run_resumed_ = false; ///< True when this ask's run header pre-existed (a re-ask: emit a recall event).

@@ -227,15 +227,18 @@ Records directory contents
 
 Nothing here needs bertini to read — three stores, separated by concern::
 
-   README.txt      what this is, and the record format — self-contained
+   README.txt      what this is, and the record format (b2rec/2) — self-contained
    INDEX.txt       one line per run: when, what, how many paths.  Written only when you
                    ask, by bertini.records.refresh_index()
    history/        WHAT WAS ASKED, WHEN: run headers, saved results, annotations —
                    one JSON object per line (grep / jq / pandas), every line small,
                    referring into the other two stores by id
-   results/        WHAT WAS COMPUTED: one file per run, a self-description header
-                   line then one line per tracked path — endpoint coordinates and
-                   the path's metadata (verdict, cycle number, timings) together
+   runs/           WHAT WAS COMPUTED: two files per run.  The run's file, <run>.jsonl,
+                   begins with a header saying what was asked and by whom, then holds
+                   the outcome of the crossing check.  The paths file, <run>.paths.jsonl,
+                   names the fields of a row on its first line, then has one row per
+                   tracked path: its status, where it reached the endgame, its endpoint,
+                   and the metadata of its track and its endgame, field by field
    definitions/    WHAT THINGS ARE: the inputs, grouped by kind and named by their
                    digest -- systems/ (JSON embedding the exact canonical encoding,
                    whose sha256 IS the system's identity digest; targets and the
@@ -259,4 +262,6 @@ are the subject of :doc:`../chained_homotopies/index`.
 
 The solver objects expose the same machinery —
 ``solver.record_to(path)``, and a result's ``num_paths_recalled`` and ``run_id``
-— and the full record schema is documented in ``docs/records/b2rec-1.md``.
+— and the full record schema is documented in ``docs/records/b2rec-2.md``.  A directory written
+in the earlier format, ``b2rec/1``, is refused with a sentence saying so; bertini2 3.x and 4.x
+read it.

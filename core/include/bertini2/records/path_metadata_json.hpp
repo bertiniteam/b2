@@ -22,16 +22,24 @@
 /**
 \file path_metadata_json.hpp
 
-\brief A path's metadata as exact JSON, and back (bertiniteam/b2#521).
+\brief A path's metadata as exact JSON, and back (bertiniteam/b2#521), and a path's row in the
+records (`b2rec/2`).
 
 Every field of algorithm::ZeroDimMetaData is written, stage by stage: the path's own fields at the
 top, and each stage's under its name, `pre_endgame`, `midpath`, `endgame`, `endpoint` and `solution`.  The
-scalar encodings are those of the track records (solver_recording.hpp): a double as its exact
+scalar encodings are those of the records (solver_recording.hpp): a double as its exact
 decimal, a multiprecision value as full-precision decimal with its precision, a success code by its
-fixed name.  Reading the text back gives metadata equal to the written one in every field, the
+fixed name and its number.  Reading the text back gives metadata equal to the written one in every field, the
 times in seconds included, so a program that keeps solutions between runs keeps what b2 knew about
 them.  The text names its format, `b2meta/2`, and its numeric type, and a reader refuses any other;
 `b2meta/1`, the format of the metadata before it was split by stage, is not read.
+
+A path's row in a run's paths file is made by the same encoder: the stages the path computed by
+itself, the track to the endgame boundary and the endgame, with each field named by its stage and
+its name (`pre_endgame.num_successful_steps`), beside the path's index, its coarse status, the
+point at the endgame boundary and the endpoint in the solver's coordinates.  The paths file's
+first line names the fields (PathRowFields), and each row is the values alone, in that order
+(EncodePathRow); DecodePathRow reads one back.
 */
 
 #pragma once
@@ -42,7 +50,7 @@ them.  The text names its format, `b2meta/2`, and its numeric type, and a reader
 
 #include <boost/json.hpp>
 
-#include "bertini2/nag_algorithms/zero_dim_solve.hpp"
+#include "bertini2/nag_algorithms/zero_dim_metadata.hpp"
 #include "bertini2/common/error.hpp"
 #include "bertini2/records/solver_recording.hpp"
 
@@ -205,6 +213,7 @@ boost::json::object EncodeTrackMetaData(algorithm::TrackMetaData<ComplexT> const
 {
     boost::json::object out;
     out["success_code"] = CanonicalName(m.success_code);
+    out["success_code_number"] = static_cast<std::int64_t>(m.success_code);
     out["num_successful_steps"] = static_cast<std::uint64_t>(m.num_successful_steps);
     out["num_failed_steps"] = static_cast<std::uint64_t>(m.num_failed_steps);
     out["precision_changed"] = m.precision_changed;
@@ -286,6 +295,7 @@ boost::json::object EncodeEndgameMetaData(algorithm::EndgameMetaData<ComplexT> c
 {
     boost::json::object out;
     out["success_code"] = CanonicalName(m.success_code);
+    out["success_code_number"] = static_cast<std::int64_t>(m.success_code);
     out["condition_number_internal_coords"] = ExactDoubleText(m.condition_number_internal_coords);
     out["condition_number_user_coords"] = ExactDoubleText(m.condition_number_user_coords);
     out["singular_values_user_coords"] = EncodeDoubles(m.singular_values_user_coords);
@@ -506,6 +516,135 @@ algorithm::ZeroDimMetaData<ComplexT> ZeroDimMetaDataFromJson(std::string const& 
         throw ParseError(std::string("not a ") + ZeroDimMetaDataFormat
                                     + " path metadata text: not a JSON object");
     return DecodeZeroDimMetaData<ComplexT>(value.as_object());
+}
+
+/**
+\brief What one path's row in a run's paths file holds, read back.
+
+The stages the path computed by itself are in `metadata`: its index, its time, its error message,
+`pre_endgame` and `endgame`.  The stages that need the other paths (`midpath`, `solution`) and the
+one a postprocessor judges (`endpoint`) are as a default-constructed ZeroDimMetaData has them: a
+recalled path gets them as a computed one does.
+*/
+template <typename ComplexT>
+struct RecordedPath
+{
+    algorithm::ZeroDimMetaData<ComplexT> metadata;  ///< The path's metadata: every field the row holds, and the others as made.
+    Vec<ComplexT> boundary_point;                   ///< The point at the endgame boundary.
+    Vec<ComplexT> endpoint;                         ///< The endpoint, in the solver's coordinates; empty when the path has none.
+};
+
+/// \brief The stages a path's row holds, by the names the whole path's metadata gives them.
+constexpr char const* kStagesInAPathRow[] = {"pre_endgame", "endgame"};
+
+/**
+\brief A path's row as a JSON object: each field under its name, in the order of the row.
+
+The path's own fields and its stages' come from EncodeZeroDimMetaData, so the row and the
+metadata's text are written by one encoder; a stage's field is named `<stage>.<field>`.
+
+\param m The path's metadata.
+\param boundary_point The point at the endgame boundary.
+\param endpoint The endpoint, in the solver's coordinates.
+\return The object.
+*/
+template <typename ComplexT>
+boost::json::object PathRowAsObject(algorithm::ZeroDimMetaData<ComplexT> const& m,
+                                    Vec<ComplexT> const& boundary_point, Vec<ComplexT> const& endpoint)
+{
+    auto const whole = EncodeZeroDimMetaData(m);
+    boost::json::object out;
+    out["path_index"] = whole.at("path_index");
+    out["status"] = CoarsePathStatus(m.endgame.success_code);
+    out["boundary_point"] = EncodePoint(boundary_point);
+    out["endpoint"] = EncodePoint(endpoint);
+    out["time_seconds"] = whole.at("time_seconds");
+    out["error_message"] = whole.at("error_message");
+    for (auto const* stage : kStagesInAPathRow)
+        for (auto const& field : whole.at(stage).as_object())
+            out[std::string(stage) + "." + std::string(field.key())] = field.value();
+    return out;
+}
+
+/**
+\brief The names of the fields of a path's row, in order: what a run's paths file says on its first
+line.
+
+\return The names.
+*/
+template <typename ComplexT>
+boost::json::array PathRowFields()
+{
+    boost::json::array names;
+    for (auto const& field : PathRowAsObject(algorithm::ZeroDimMetaData<ComplexT>{}, Vec<ComplexT>{}, Vec<ComplexT>{}))
+        names.emplace_back(field.key());
+    return names;
+}
+
+/**
+\brief One path's row: the values of the fields PathRowFields names, in that order.
+
+\param m The path's metadata.  Its `midpath`, `endpoint` and `solution` are not written.
+\param boundary_point The point at the endgame boundary.
+\param endpoint The endpoint, in the solver's coordinates.
+\return The row.
+*/
+template <typename ComplexT>
+boost::json::array EncodePathRow(algorithm::ZeroDimMetaData<ComplexT> const& m,
+                                 Vec<ComplexT> const& boundary_point, Vec<ComplexT> const& endpoint)
+{
+    boost::json::array row;
+    for (auto const& field : PathRowAsObject(m, boundary_point, endpoint))
+        row.push_back(field.value());
+    return row;
+}
+
+/**
+\brief What a path's row holds, read back exactly.
+
+\param row The row, each value under the name its paths file gives it (RecordsDirectory::PathRows).
+\return The path, equal in every field the row holds to the one that was written.
+\throws ParseError if a field is missing or holds a value of the wrong kind.
+*/
+template <typename ComplexT>
+RecordedPath<ComplexT> DecodePathRow(boost::json::object const& row)
+{
+    MetaDataFields const fields(row, "path row");
+    boost::json::object whole;
+    whole["format"] = ZeroDimMetaDataFormat;
+    whole["numeric_type"] = NumericTypeName<ComplexT>();
+    whole["path_index"] = fields.Field("path_index");
+    whole["time_seconds"] = fields.Field("time_seconds");
+    whole["error_message"] = fields.Field("error_message");
+    for (auto const* stage : kStagesInAPathRow)
+    {
+        auto const prefix = std::string(stage) + ".";
+        boost::json::object of_the_stage;
+        for (auto const& field : row)
+            if (field.key().starts_with(prefix))
+                of_the_stage[field.key().substr(prefix.size())] = field.value();
+        whole[stage] = std::move(of_the_stage);
+    }
+    whole["midpath"] = EncodeMidpathMetaData(algorithm::MidpathMetaData{});
+    whole["endpoint"] = EncodeEndpointMetaData(algorithm::EndpointMetaData{});
+    whole["solution"] = EncodeSolutionMetaData(algorithm::SolutionMetaData{});
+
+    RecordedPath<ComplexT> path;
+    path.metadata = DecodeZeroDimMetaData<ComplexT>(whole);
+    try
+    {
+        path.boundary_point = DecodePoint<ComplexT>(fields.Array("boundary_point"));
+        path.endpoint = DecodePoint<ComplexT>(fields.Array("endpoint"));
+    }
+    catch (ParseError const&)
+    {
+        throw;
+    }
+    catch (std::exception const& e)
+    {
+        throw ParseError(std::string("a path row has a point of the wrong kind: ") + e.what());
+    }
+    return path;
 }
 
 /**

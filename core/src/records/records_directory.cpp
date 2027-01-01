@@ -22,7 +22,7 @@
 /**
 \file records_directory.cpp
 
-\brief The structured records directory implementation (b2rec/1, ADR-0045).
+\brief The structured records directory implementation (b2rec/2, ADR-0045).
 Boost.JSON is used header-only (src.hpp included here, exactly once in the library) so
 no new link component is required on any platform.
 */
@@ -62,10 +62,10 @@ namespace json = boost::json;
 namespace {
 
     constexpr char kReadme[] =
-R"(This directory is a structured records directory: the durable, self-contained
-record of numerical algebraic geometry computations (polynomial-system solves by
-homotopy continuation).  Written by bertini2 (record schema b2rec/1; full spec:
-docs/records/b2rec-1.md in the bertini2 repository -- but this file suffices).
+R"(This directory is a structured records directory (record schema b2rec/2): the durable,
+self-contained record of numerical algebraic geometry computations (polynomial-system
+solves by homotopy continuation).  Written by bertini2 (full spec: docs/records/b2rec-2.md
+in the bertini2 repository -- but this file suffices).
 It needs no software to read, and you are free to delete it -- the only consequence
 is recomputing.
 
@@ -75,15 +75,23 @@ LAYOUT -- three stores, separated by concern:
                 (one process), named by date.  Every line is small; the data it speaks of lives in
                 the other two stores, referred to by id.  Read with eyes, grep, jq,
                 or pandas.read_json(..., lines=True).
-  results/      WHAT WAS COMPUTED: one append-only JSONL file per run, at
-                    results/<2 hex>/<run id>.jsonl
-                Line 1 is a self-description header {"kind":"results_header", "run",
-                "ask"} -- a wandering file says what it is.  Then one line per
-                completed path: {"kind":"path", "index", "status", endpoint
-                coordinates in full precision, and its per-path metadata (verdict
-                names, cycle number, timings)} -- the data and its facts travel
-                together.  Paths append as they complete, so a partially-computed
-                run reads honestly: what is here is done.
+  runs/         WHAT WAS COMPUTED: two append-only JSONL files per run, at
+                    runs/<2 hex>/<run id>.jsonl         the run's file
+                    runs/<2 hex>/<run id>.paths.jsonl   the paths file
+                The run's file begins with a header {"kind":"header", "run", "ask",
+                "producer", "variables", "variables_user", ...} -- a wandering file says
+                what it is -- and then holds the outcome of the run's checks (a
+                {"kind":"midpath"} line: the crossing check at the endgame boundary).
+                The paths file begins with {"kind":"fields", "fields": [...]}, the
+                names of the fields of a row, and then holds one row per completed path:
+                a JSON array of the values alone, in that order.  A row is what the path
+                computed by itself, stage by stage: its index and status, the point at
+                the endgame boundary, the endpoint in the solver's coordinates, and the
+                track to the boundary and the endgame, each field named by its stage
+                ("pre_endgame.num_successful_steps", "endgame.cycle_number").  Paths
+                append as they complete, so a partially-computed run reads honestly:
+                what is here is done.  A path tracked again appends a new row, and the
+                last row for an index is the one that counts.
   definitions/  WHAT THINGS ARE: content-addressed inputs, filed as
                     definitions/<kind>/<2 hex>/<kind>[-<role>]-<digest>.<ext>
                 e.g.  definitions/systems/03/system-03958a...7f.json
@@ -108,11 +116,11 @@ LAYOUT -- three stores, separated by concern:
                 bertini.records.refresh_index()): one line per run -- when, what was
                 solved, how many paths done, as of the time on its first line.
 
-RECORD FORMAT (schema b2rec/1) -- every history line is one JSON object:
+RECORD FORMAT (schema b2rec/2) -- every history line is one JSON object:
   kind="run"        a solve: `ask` (what was requested: target system digest +
                     homotopy digest + config digest + seed), `run` (this run's id),
-                    `when`, `num_paths`, `results_file` (where its computed paths
-                    live), and `start_points` (the definition holding the points
+                    `when`, `num_paths`, `run_file` and `paths_file` (where its
+                    record is), and `start_points` (the definition holding the points
                     its paths start from).  `target_digest` is the solved
                     system's content digest; the definitions/systems/ file with that
                     id holds the system's parts and its canonical encoding
@@ -125,16 +133,55 @@ RECORD FORMAT (schema b2rec/1) -- every history line is one JSON object:
   kind="annotation" metadata attached to a point: `point` {run, index}, `key`, `value`.
   kind="given"      externally supplied data: `source` (definition id) -- provenance
                     bottoms out honestly at the boundary of what was computed here.
-And every results/ line: kind="results_header" (line 1), then kind="path" -- one
-continued path: `index`, `status` (success / diverged / failed), `endpoint` and
-`endpoint_user` (coordinates as [real, imaginary] decimal-string pairs, full
-precision), per-path metadata, and `start` (its provenance: a start_label, a
-point_ref {run, index} into an ancestor run's endpoint, or a given_ref {given, index}
-into points the user supplied).
-Readers preserve records of kinds they do not recognize.  Chains of runs are walkable:
-follow path records' `start` references backward until a start_label or a given --
-that is the complete provenance of any point recorded here.
+Coordinates are [real, imaginary, digits] with the numbers as decimal strings at full
+precision.  The run's header says where each path's start point came from
+(`start_point_of_each_path`): a start_label (the start system's point of the same
+index), a given_ref {given} (the points the user supplied, by index), or point_refs
+{refs}, one {run, index} for each path, into an ancestor run's endpoints.  Readers
+preserve records of kinds they do not recognize.  Chains of runs are walkable: follow
+the start points back until a start_label or a given -- that is the complete
+provenance of any point recorded here.
 )";
+
+    // A records directory of another format says so in its README.txt, near the top; one of
+    // b2rec/1 whose README was deleted still has its results/ folder.  Reading a few hundred
+    // bytes costs the same however much the directory holds (ADR-0091).
+    std::optional<std::string> FormatOfTheDirectory(std::filesystem::path const& root)
+    {
+        std::ifstream readme(root / "README.txt", std::ios::binary);
+        if (readme)
+        {
+            std::string head(512, '\0');
+            readme.read(&head[0], static_cast<std::streamsize>(head.size()));
+            head.resize(static_cast<std::size_t>(readme.gcount()));
+            auto const at = head.find("record schema b2rec/");
+            if (at != std::string::npos)
+            {
+                auto const begin = at + std::string("record schema ").size();
+                auto end = begin + std::string("b2rec/").size();
+                while (end < head.size() && head[end] >= '0' && head[end] <= '9')
+                    ++end;
+                return head.substr(begin, end - begin);
+            }
+        }
+        if (std::filesystem::is_directory(root / "results"))
+            return std::string("b2rec/1");
+        return std::nullopt;
+    }
+
+    void RefuseAnotherFormat(std::filesystem::path const& root)
+    {
+        auto const format = FormatOfTheDirectory(root);
+        if (!format || *format == RecordSchemaVersion)
+            return;
+        if (*format == "b2rec/1")
+            throw InvalidArgument("the records directory " + root.string() + " is in the record format b2rec/1, "
+                                  "which bertini2 3.x and 4.x read and this version does not; read it with one of "
+                                  "those, or record into another directory");
+        throw InvalidArgument("the records directory " + root.string() + " is in the record format " + *format
+                              + ", which this version of bertini2 does not read; this version reads "
+                              + RecordSchemaVersion);
+    }
 
     std::string TimeStamp(char const* fmt)
     {
@@ -336,9 +383,10 @@ that is the complete provenance of any point recorded here.
 RecordsDirectory::RecordsDirectory(std::filesystem::path root)
     : root_(std::move(root)), pid_(CurrentPid())
 {
+    RefuseAnotherFormat(root_);
     std::filesystem::create_directories(root_ / "definitions");
     std::filesystem::create_directories(root_ / "history");
-    std::filesystem::create_directories(root_ / "results");
+    std::filesystem::create_directories(root_ / "runs");
     auto const readme = root_ / "README.txt";
     if (!std::filesystem::exists(readme))
     {
@@ -388,16 +436,19 @@ std::shared_ptr<RecordsDirectory> RecordsDirectory::Shared(std::filesystem::path
             ++it;
     }
 
-    auto& entry = table[key];
-    bool const reusable = entry.instance && entry.instance->pid_ == CurrentPid()
-                          && std::filesystem::is_directory(entry.instance->root_ / "history");
+    auto const found = table.find(key);
+    bool const reusable = found != table.end() && found->second.instance
+                          && found->second.instance->pid_ == CurrentPid()
+                          && std::filesystem::is_directory(found->second.instance->root_ / "history");
     if (reusable)
     {
-        if (auto live = entry.lease.lock())
+        if (auto live = found->second.lease.lock())
             return live;
     }
-    else
-        entry.instance = std::make_shared<RecordsDirectory>(where);
+    // a directory of another format is refused here, before it has an entry
+    auto made = reusable ? found->second.instance : std::make_shared<RecordsDirectory>(where);
+    auto& entry = table[key];
+    entry.instance = std::move(made);
 
     // a fresh lease: it keeps the instance alive, and its last release closes the files
     auto instance = entry.instance;
@@ -686,9 +737,9 @@ void RecordsDirectory::Append(json::object const& record)
 
 namespace {
 
-    // The one JSONL reader, shared by history and results files: a torn FINAL line is
-    // skipped (the crash-mid-append case), a torn interior line throws (real corruption).
-    void ScanJsonlInto(std::filesystem::path const& path, std::vector<json::object>& records)
+    // The one JSONL reader, shared by history files and the files of runs: a torn FINAL line
+    // is skipped (the crash-mid-append case), a torn interior line throws (real corruption).
+    void ScanJsonlValuesInto(std::filesystem::path const& path, std::vector<json::value>& values)
     {
         std::ifstream in(path);
         std::vector<std::string> lines;
@@ -707,7 +758,20 @@ namespace {
                 throw ParseError("corrupt records file " + path.string()
                     + " at line " + std::to_string(ii + 1));
             }
-            records.push_back(parsed.as_object());
+            values.push_back(std::move(parsed));
+        }
+    }
+
+    // ... of a file whose every line is an object (a history file, a run's file)
+    void ScanJsonlInto(std::filesystem::path const& path, std::vector<json::object>& records)
+    {
+        std::vector<json::value> values;
+        ScanJsonlValuesInto(path, values);
+        for (auto& v : values)
+        {
+            if (!v.is_object())
+                throw ParseError("records file " + path.string() + " has a line that is not a JSON object");
+            records.push_back(std::move(v.get_object()));
         }
     }
 
@@ -777,12 +841,12 @@ bool RecordsDirectory::HasRun(std::string const& run_id)
 }
 
 
-// ---- results (per-run payload files) ----
+// ---- runs (each run's file and paths file) ----
 
 namespace {
 
     // run ids are hex (a prefix of the ask's SHA-256).  Anything else is refused: the
-    // id becomes a filesystem path, and a hostile record must not write outside results/.
+    // id becomes a filesystem path, and a hostile record must not write outside runs/.
     bool ValidRunId(std::string const& id)
     {
         if (id.size() < 2 || id.size() > 64)
@@ -793,77 +857,137 @@ namespace {
         return true;
     }
 
+    void RequireValidRunId(std::string const& run_id)
+    {
+        if (!ValidRunId(run_id))
+            throw InvalidArgument("RecordsDirectory: invalid run id '" + run_id + "'");
+    }
+
 } // unnamed namespace
 
-std::filesystem::path RecordsDirectory::ResultsPath(std::string const& run_id) const
+// sharded like definitions/: two hex chars so no directory grows unbounded
+std::string RecordsDirectory::RunFileName(std::string const& run_id)
 {
-    // sharded like definitions/: two hex chars so no directory grows unbounded
-    return root_ / "results" / run_id.substr(0, 2) / (run_id + ".jsonl");
+    return "runs/" + run_id.substr(0, 2) + "/" + run_id + ".jsonl";
 }
 
-bool RecordsDirectory::EnsureResultsFile(std::string const& run_id, json::object const& header)
+std::string RecordsDirectory::PathsFileName(std::string const& run_id)
 {
-    if (!ValidRunId(run_id))
-        throw InvalidArgument("RecordsDirectory: invalid run id '" + run_id + "'");
+    return "runs/" + run_id.substr(0, 2) + "/" + run_id + ".paths.jsonl";
+}
+
+bool RecordsDirectory::CreateWithFirstLine(std::filesystem::path const& path, std::string const& line)
+{
     std::lock_guard<std::mutex> lock(append_mutex_);
-    auto const path = ResultsPath(run_id);
     std::filesystem::create_directories(path.parent_path());
-    // exclusive create: exactly one writer (across processes) writes the header line
+    // exclusive create: exactly one writer (across processes) writes the first line
     if (std::FILE* claimed = std::fopen(path.string().c_str(), "wx"))
     {
         std::fclose(claimed);
         std::ofstream out(path, std::ios::app);
-        out << SerializeReadable(header) << "\n";
+        out << line << "\n";
         out.flush();
         return true;
     }
     return false;
 }
 
-void RecordsDirectory::AppendResult(std::string const& run_id, json::object const& record)
+void RecordsDirectory::AppendLine(std::filesystem::path const& path, std::string const& line)
 {
-    if (!ValidRunId(run_id))
-        throw InvalidArgument("RecordsDirectory: invalid run id '" + run_id + "'");
     std::lock_guard<std::mutex> lock(append_mutex_);
-    auto const path = ResultsPath(run_id);
-    auto open = results_streams_.find(run_id);
-    if (open != results_streams_.end() && !std::filesystem::exists(path))
+    auto open = run_streams_.find(path);
+    if (open != run_streams_.end() && !std::filesystem::exists(path))
     {
         // deleted under a live instance: reopen rather than write into the unlinked file
-        results_streams_.erase(open);
-        open = results_streams_.end();
+        run_streams_.erase(open);
+        open = run_streams_.end();
     }
-    if (open == results_streams_.end())
+    if (open == run_streams_.end())
     {
         // this instance lives as long as the process, so it must not hold a handle per
         // run ever written; every stream is append-mode and flushed, so closing them all
-        // loses nothing, and each reopens on its next record
-        if (results_streams_.size() >= kMaxOpenResultsFiles)
-            results_streams_.clear();
+        // loses nothing, and each reopens on its next line
+        if (run_streams_.size() >= kMaxOpenRunFiles)
+            run_streams_.clear();
         std::filesystem::create_directories(path.parent_path());
-        open = results_streams_.emplace(run_id, std::ofstream(path, std::ios::app)).first;
+        open = run_streams_.emplace(path, std::ofstream(path, std::ios::app)).first;
     }
     auto& stream = open->second;
-    stream << SerializeReadable(record) << "\n";
+    stream << line << "\n";
     stream.flush();
+}
+
+bool RecordsDirectory::EnsureRunFile(std::string const& run_id, json::object const& header)
+{
+    RequireValidRunId(run_id);
+    return CreateWithFirstLine(root_ / RunFileName(run_id), SerializeReadable(header));
+}
+
+void RecordsDirectory::AppendToRunFile(std::string const& run_id, json::object const& line)
+{
+    RequireValidRunId(run_id);
+    AppendLine(root_ / RunFileName(run_id), SerializeReadable(line));
+}
+
+std::vector<json::object> RecordsDirectory::RunFile(std::string const& run_id) const
+{
+    std::vector<json::object> lines;
+    if (!ValidRunId(run_id))
+        return lines;
+    auto const path = root_ / RunFileName(run_id);
+    if (std::filesystem::exists(path))
+        ScanJsonlInto(path, lines);
+    return lines;
+}
+
+void RecordsDirectory::EnsurePathsFile(std::string const& run_id, json::object const& fields_line)
+{
+    RequireValidRunId(run_id);
+    CreateWithFirstLine(root_ / PathsFileName(run_id), SerializeReadable(fields_line));
+}
+
+void RecordsDirectory::AppendPathRow(std::string const& run_id, json::array const& row)
+{
+    RequireValidRunId(run_id);
+    AppendLine(root_ / PathsFileName(run_id), SerializeReadable(row));
+}
+
+std::vector<json::object> RecordsDirectory::PathRows(std::string const& run_id) const
+{
+    std::vector<json::object> rows;
+    if (!ValidRunId(run_id))
+        return rows;
+    auto const path = root_ / PathsFileName(run_id);
+    if (!std::filesystem::exists(path))
+        return rows;
+
+    std::vector<json::value> lines;
+    ScanJsonlValuesInto(path, lines);
+    if (lines.empty())
+        return rows;
+    auto const* fields = lines.front().is_object() ? lines.front().get_object().if_contains("fields") : nullptr;
+    if (!fields || !fields->is_array())
+        throw ParseError("the paths file " + path.string() + " does not begin with the names of its fields");
+    auto const& names = fields->get_array();
+    for (std::size_t ii = 1; ii < lines.size(); ++ii)
+    {
+        if (!lines[ii].is_array() || lines[ii].get_array().size() != names.size())
+            throw ParseError("the paths file " + path.string() + " has a row at line " + std::to_string(ii + 1)
+                             + " that does not hold one value for each of its fields");
+        auto const& values = lines[ii].get_array();
+        json::object row;
+        for (std::size_t jj = 0; jj < names.size(); ++jj)
+            row[names[jj].as_string()] = values[jj];
+        rows.push_back(std::move(row));
+    }
+    return rows;
 }
 
 void RecordsDirectory::ReleaseFiles()
 {
     std::lock_guard<std::mutex> lock(append_mutex_);
     session_.close();              // session_path_ is kept: the claim survives the handle
-    results_streams_.clear();
-}
-
-std::vector<json::object> RecordsDirectory::Results(std::string const& run_id) const
-{
-    std::vector<json::object> records;
-    if (!ValidRunId(run_id))
-        return records;
-    auto const path = ResultsPath(run_id);
-    if (std::filesystem::exists(path))
-        ScanJsonlInto(path, records);
-    return records;
+    run_streams_.clear();
 }
 
 
@@ -875,28 +999,35 @@ void RecordsDirectory::RefreshIndex() const
 
     std::ostringstream out;
     out << "what has been solved here as of " << TimeStampNow()
-        << " (newest last; paths in results/, details in history/):\n\n";
+        << " (newest last; paths in runs/, details in history/):\n\n";
     for (auto const& r : records)
     {
         if (GetString(r, "kind") != "run")
             continue;
         auto const run_id = GetString(r, "run", "?");
-        // paths done / failed, from the run's results file (the payload store).
-        // Counted RAW -- lines and a byte pattern, never a JSON parse: this view
-        // refreshes per solve, and a 300-million-path run must not be re-parsed to
-        // render one INDEX line.  The pattern matches the compact serialization this
-        // class itself writes; a torn tail undercounts by at most one (a view may).
+        // paths done / failed, from the run's paths file.  Counted RAW -- lines and a
+        // byte pattern, never a JSON parse: a 300-million-path run must not be re-parsed
+        // to render one INDEX line.  Every line after the first is a row, whose first value
+        // is the path's index and whose second is its status.  A torn tail undercounts by at
+        // most one (a view may).
         auto counts = std::make_pair(0L, 0L);
         if (ValidRunId(run_id))
-            if (std::ifstream in(ResultsPath(run_id)); in)
+            if (std::ifstream in(root_ / PathsFileName(run_id)); in)
+            {
+                bool is_first_line = true;
                 for (std::string line; std::getline(in, line); )
                 {
-                    if (line.find("\"kind\":\"path\"") == std::string::npos)
+                    if (is_first_line || line.empty())
+                    {
+                        is_first_line = false;
                         continue;
+                    }
                     ++counts.first;
-                    if (line.find("\"status\":\"failed\"") != std::string::npos)
+                    auto const second_value = line.find(',');
+                    if (second_value != std::string::npos && line.compare(second_value + 1, 8, "\"failed\"") == 0)
                         ++counts.second;
                 }
+            }
         std::string num_paths = "?";
         if (auto const* np = r.if_contains("num_paths"); np && np->is_int64())
             num_paths = std::to_string(np->get_int64());
@@ -978,13 +1109,14 @@ std::string RecordsDirectory::Describe() const
         if (entry.is_regular_file())
             ++definitions;
     long run_files = 0;
-    if (std::filesystem::exists(root_ / "results"))
-        for (auto const& entry : std::filesystem::recursive_directory_iterator(root_ / "results"))
-            if (entry.is_regular_file() && entry.path().extension() == ".jsonl")
+    if (std::filesystem::exists(root_ / "runs"))
+        for (auto const& entry : std::filesystem::recursive_directory_iterator(root_ / "runs"))
+            if (entry.is_regular_file() && entry.path().extension() == ".jsonl"
+                && entry.path().stem().extension() != ".paths")
                 ++run_files;
     std::ostringstream out;
     out << Scan().size() << " records in " << history_files << " history file(s), "
-        << run_files << " run results file(s), "
+        << run_files << " run(s), "
         << definitions << " definition(s), at " << std::filesystem::absolute(root_).string();
     return out.str();
 }

@@ -20,7 +20,7 @@
 // additional terms in the b2/licenses/ directory.
 
 /**
-\file Tests for the C++ structured records directory (b2rec/1, ADR-0045): ports of
+\file Tests for the C++ structured records directory (b2rec/2, ADR-0045): ports of
 the Python pilot's ledger tests, plus the cross-implementation bridge — this suite
 WRITES an example directory (into the ctest working directory) that the Python
 prototype's cross-impl test reads, and READS one the prototype writes when present.
@@ -83,8 +83,10 @@ BOOST_AUTO_TEST_CASE(construction_writes_the_self_documenting_readme)
     BOOST_CHECK(fs::exists(dir / "README.txt"));
     std::ifstream readme(dir / "README.txt");
     std::string text((std::istreambuf_iterator<char>(readme)), std::istreambuf_iterator<char>());
-    BOOST_CHECK(text.find("b2rec/1") != std::string::npos);
+    BOOST_CHECK(text.find("record schema b2rec/2") != std::string::npos);
     BOOST_CHECK(text.find("free to delete") != std::string::npos);
+    BOOST_CHECK(fs::is_directory(dir / "runs"));
+    BOOST_CHECK(!fs::exists(dir / "results"));
 }
 
 BOOST_AUTO_TEST_CASE(definitions_are_idempotent_and_self_verifying)
@@ -180,63 +182,151 @@ BOOST_AUTO_TEST_CASE(unknown_record_kinds_are_preserved)
     BOOST_CHECK_EQUAL(records[0].at("level").as_int64(), 3);
 }
 
-// The three truth stores separate concerns: history says what was asked, results/
-// holds the computed paths (one file per run, header line first), definitions/ holds
-// the inputs.  This exercises the results store's whole contract.
-BOOST_AUTO_TEST_CASE(results_files_are_per_run_self_describing_and_torn_tolerant)
+// The line that begins a paths file in these tests: rows of two fields.
+json::object TwoFields(std::string const& run)
 {
-    auto const dir = FreshDir("results_store");
-    RecordsDirectory out(dir);
-
-    out.EnsureResultsFile("abc123", {{"kind", "results_header"}, {"run", "abc123"}});
-    out.EnsureResultsFile("abc123", {{"kind", "results_header"}, {"run", "DUPLICATE"}});  // idempotent
-    out.AppendResult("abc123", {{"kind", "path"}, {"run", "abc123"}, {"index", 0},
-                                {"status", "success"}});
-    out.AppendResult("abc123", {{"kind", "path"}, {"run", "abc123"}, {"index", 1},
-                                {"status", "diverged"}});
-
-    // sharded like definitions/: results/<2 hex>/<run id>.jsonl
-    auto const path = dir / "results" / "ab" / "abc123.jsonl";
-    BOOST_REQUIRE(fs::exists(path));
-
-    auto const records = out.Results("abc123");
-    BOOST_REQUIRE_EQUAL(records.size(), 3u);
-    BOOST_CHECK_EQUAL(std::string(records[0].at("kind").as_string()), "results_header");
-    BOOST_CHECK_EQUAL(std::string(records[0].at("run").as_string()), "abc123");  // first header won
-    BOOST_CHECK_EQUAL(records[1].at("index").as_int64(), 0);
-    BOOST_CHECK_EQUAL(std::string(records[2].at("status").as_string()), "diverged");
-
-    // a torn final line (kill mid-append) is invisible to replay
-    {
-        std::ofstream torn(path, std::ios::app);
-        torn << "{\"kind\": \"path\", \"ind";
-    }
-    BOOST_CHECK_EQUAL(out.Results("abc123").size(), 3u);
-
-    // nothing recorded for a run reads as empty, not an error
-    BOOST_CHECK(out.Results("beef00").empty());
-
-    // hostile run ids are refused outright: they become filesystem paths
-    BOOST_CHECK_THROW(out.AppendResult("../../evil", {{"kind", "path"}}), bertini::InvalidArgument);
-    BOOST_CHECK_THROW(out.EnsureResultsFile("ABC123", {}), bertini::InvalidArgument);  // not lowercase hex
-    BOOST_CHECK(out.Results("../../../etc/passwd").empty());
+    return {{"kind", "fields"}, {"run", run}, {"rows", "path"}, {"fields", json::array{"path_index", "status"}}};
 }
 
-BOOST_AUTO_TEST_CASE(index_renders_from_history_and_results)
+// The three truth stores separate concerns: history says what was asked, runs/ holds
+// each run's record (the run's file, header first, and the paths file, the names of its
+// fields first), definitions/ holds the inputs.  This exercises the runs store's whole contract.
+BOOST_AUTO_TEST_CASE(a_run_is_two_self_describing_torn_tolerant_files)
+{
+    auto const dir = FreshDir("runs_store");
+    RecordsDirectory out(dir);
+
+    BOOST_CHECK(out.EnsureRunFile("abc123", {{"kind", "header"}, {"run", "abc123"}}));
+    BOOST_CHECK(!out.EnsureRunFile("abc123", {{"kind", "header"}, {"run", "DUPLICATE"}}));  // idempotent
+    out.AppendToRunFile("abc123", {{"kind", "midpath"}, {"run", "abc123"}, {"passed", true}});
+    out.EnsurePathsFile("abc123", TwoFields("abc123"));
+    out.EnsurePathsFile("abc123", {{"kind", "fields"}, {"fields", json::array{"other"}}});  // idempotent
+    out.AppendPathRow("abc123", json::array{0, "success"});
+    out.AppendPathRow("abc123", json::array{1, "diverged"});
+
+    // sharded like definitions/: runs/<2 hex>/<run id>.jsonl and .paths.jsonl, named in one place
+    BOOST_CHECK_EQUAL(RecordsDirectory::RunFileName("abc123"), "runs/ab/abc123.jsonl");
+    BOOST_CHECK_EQUAL(RecordsDirectory::PathsFileName("abc123"), "runs/ab/abc123.paths.jsonl");
+    auto const run_path = dir / "runs" / "ab" / "abc123.jsonl";
+    auto const paths_path = dir / "runs" / "ab" / "abc123.paths.jsonl";
+    BOOST_REQUIRE(fs::exists(run_path));
+    BOOST_REQUIRE(fs::exists(paths_path));
+    BOOST_CHECK(!fs::exists(dir / "results"));
+
+    auto const lines = out.RunFile("abc123");
+    BOOST_REQUIRE_EQUAL(lines.size(), 2u);
+    BOOST_CHECK_EQUAL(std::string(lines[0].at("kind").as_string()), "header");
+    BOOST_CHECK_EQUAL(std::string(lines[0].at("run").as_string()), "abc123");  // first header won
+    BOOST_CHECK_EQUAL(std::string(lines[1].at("kind").as_string()), "midpath");
+
+    // a row is the values alone, read back under the names the first line gives
+    auto const rows = out.PathRows("abc123");
+    BOOST_REQUIRE_EQUAL(rows.size(), 2u);
+    BOOST_CHECK_EQUAL(rows[0].at("path_index").as_int64(), 0);
+    BOOST_CHECK_EQUAL(std::string(rows[1].at("status").as_string()), "diverged");
+    {
+        std::ifstream in(paths_path);
+        std::string first, second;
+        std::getline(in, first);
+        std::getline(in, second);
+        BOOST_CHECK_EQUAL(second, "[0,\"success\"]");
+    }
+
+    // a torn final line (kill mid-append) in either file is invisible to replay
+    {
+        std::ofstream torn(run_path, std::ios::app);
+        torn << "{\"kind\": \"midpath\", \"pas";
+    }
+    {
+        std::ofstream torn(paths_path, std::ios::app);
+        torn << "[2, \"succ";
+    }
+    BOOST_CHECK_EQUAL(out.RunFile("abc123").size(), 2u);
+    BOOST_CHECK_EQUAL(out.PathRows("abc123").size(), 2u);
+
+    // nothing recorded for a run reads as empty, not an error
+    BOOST_CHECK(out.RunFile("beef00").empty());
+    BOOST_CHECK(out.PathRows("beef00").empty());
+
+    // hostile run ids are refused outright: they become filesystem paths
+    BOOST_CHECK_THROW(out.AppendToRunFile("../../evil", {{"kind", "midpath"}}), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(out.AppendPathRow("../../evil", json::array{0}), bertini::InvalidArgument);
+    BOOST_CHECK_THROW(out.EnsureRunFile("ABC123", {}), bertini::InvalidArgument);  // not lowercase hex
+    BOOST_CHECK_THROW(out.EnsurePathsFile("ABC123", {}), bertini::InvalidArgument);
+    BOOST_CHECK(out.RunFile("../../../etc/passwd").empty());
+    BOOST_CHECK(out.PathRows("../../../etc/passwd").empty());
+}
+
+// A row that does not hold one value for each field, or a paths file that does not begin with
+// its fields, is refused: the names and the values would not match.
+BOOST_AUTO_TEST_CASE(a_paths_file_whose_rows_do_not_match_its_fields_is_refused)
+{
+    RecordsDirectory out(FreshDir("rows_that_do_not_match"));
+    out.EnsurePathsFile("abc123", TwoFields("abc123"));
+    out.AppendPathRow("abc123", json::array{0, "success", "and one more"});
+    out.AppendPathRow("abc123", json::array{1, "success"});
+    BOOST_CHECK_THROW(out.PathRows("abc123"), bertini::ParseError);
+
+    out.EnsurePathsFile("abc124", {{"kind", "fields"}});
+    out.AppendPathRow("abc124", json::array{0, "success"});
+    BOOST_CHECK_THROW(out.PathRows("abc124"), bertini::ParseError);
+}
+
+// A directory written in the record format b2rec/1 is refused, for writing and for reading, with a
+// sentence that names the versions that read it; one that says nothing of its format is new.
+BOOST_AUTO_TEST_CASE(a_directory_of_another_record_format_is_refused)
+{
+    auto const by_its_readme = FreshDir("b2rec1_readme");
+    fs::create_directories(by_its_readme);
+    std::ofstream(by_its_readme / "README.txt")
+        << "This directory is a structured records directory: the durable, self-contained\n"
+           "record of numerical algebraic geometry computations (polynomial-system solves by\n"
+           "homotopy continuation).  Written by bertini2 (record schema b2rec/1; full spec:\n";
+    BOOST_CHECK_EXCEPTION(RecordsDirectory{by_its_readme}, bertini::InvalidArgument,
+        [](bertini::InvalidArgument const& e){
+            std::string const what = e.what();
+            return what.find("b2rec/1") != std::string::npos && what.find("3.x and 4.x") != std::string::npos;
+        });
+    BOOST_CHECK_THROW(RecordsDirectory::Shared(by_its_readme), bertini::InvalidArgument);
+    BOOST_CHECK(!fs::exists(by_its_readme / "runs"));   // nothing was written into it
+
+    // a b2rec/1 directory whose README was deleted still has its results/ folder
+    auto const by_its_results = FreshDir("b2rec1_results");
+    fs::create_directories(by_its_results / "results");
+    BOOST_CHECK_THROW(RecordsDirectory{by_its_results}, bertini::InvalidArgument);
+
+    // a format this build does not know is refused too
+    auto const newer = FreshDir("b2rec9");
+    fs::create_directories(newer);
+    std::ofstream(newer / "README.txt") << "a structured records directory (record schema b2rec/9): ...\n";
+    BOOST_CHECK_THROW(RecordsDirectory{newer}, bertini::InvalidArgument);
+
+    // an existing folder that says nothing of its format is new, and becomes b2rec/2
+    auto const plain = FreshDir("plain_folder");
+    fs::create_directories(plain / "definitions");
+    BOOST_CHECK_NO_THROW(RecordsDirectory{plain});
+    BOOST_CHECK_NO_THROW(RecordsDirectory{plain});   // and opens again
+    std::ifstream readme(plain / "README.txt");
+    std::string first_line;
+    std::getline(readme, first_line);
+    BOOST_CHECK(first_line.find("record schema b2rec/2") != std::string::npos);
+}
+
+BOOST_AUTO_TEST_CASE(index_renders_from_history_and_runs)
 {
     auto dir = FreshDir("views");
     RecordsDirectory out(dir);
     auto const target_id = out.PutDefinition(
         "function f;\nvariable_group x, y;\nf = x^2+4*y^2-4;\n", "systems");
 
-    out.EnsureResultsFile("abc123", {{"kind", "results_header"}, {"run", "abc123"}});
-    out.AppendResult("abc123", {{"kind", "path"}, {"run", "abc123"}, {"index", 0},
-                {"status", "success"},
-                {"endpoint", json::array{json::array{"1.5", "0"}, json::array{"-0.66", "0"}}}});
-    out.Append({{"kind", "run"}, {"schema", "b2rec/1"}, {"when", "2026-07-03 10:00"},
+    out.EnsureRunFile("abc123", {{"kind", "header"}, {"run", "abc123"}});
+    out.EnsurePathsFile("abc123", TwoFields("abc123"));
+    out.AppendPathRow("abc123", json::array{0, "success"});
+    out.AppendPathRow("abc123", json::array{1, "failed"});
+    out.Append({{"kind", "run"}, {"schema", "b2rec/2"}, {"when", "2026-07-03 10:00"},
                 {"run", "abc123"}, {"op", "solve"}, {"target_digest", target_id},
                 {"target_rendering", "function f;\nvariable_group x, y;\nf = x^2+4*y^2-4;\n"},
-                {"num_paths", 1}});
+                {"num_paths", 2}});
 
     // recording a run does not build the view; asking for it does (ADR-0091)
     BOOST_CHECK(!fs::exists(dir / "INDEX.txt"));
@@ -246,7 +336,7 @@ BOOST_AUTO_TEST_CASE(index_renders_from_history_and_results)
     std::string index_text((std::istreambuf_iterator<char>(index)), std::istreambuf_iterator<char>());
     BOOST_CHECK(index_text.find("x^2+4*y^2-4") != std::string::npos);
     BOOST_CHECK(index_text.find("abc123") != std::string::npos);
-    BOOST_CHECK(index_text.find("1/1 paths done") != std::string::npos);  // counted from results/
+    BOOST_CHECK(index_text.find("2/2 paths done (1 failed)") != std::string::npos);  // counted from the paths file
 
     // the retired monolith views never come back
     BOOST_CHECK(!fs::exists(dir / "results.json"));
@@ -343,8 +433,9 @@ BOOST_AUTO_TEST_CASE(many_directories_hold_no_idle_file_handles)
     {
         auto out = RecordsDirectory::Shared(FreshDir("many_dirs_" + std::to_string(i)));
         out->Append({{"kind", "probe"}, {"i", i}});
-        out->EnsureResultsFile(run, {{"kind", "results_header"}, {"run", run}});
-        out->AppendResult(run, {{"kind", "path"}, {"run", run}, {"index", 0}});
+        out->EnsureRunFile(run, {{"kind", "header"}, {"run", run}});
+        out->EnsurePathsFile(run, TwoFields(run));
+        out->AppendPathRow(run, json::array{0, "success"});
     }   // each lease ends here, closing that directory's files
 
 #ifdef __linux__
@@ -363,7 +454,8 @@ BOOST_AUTO_TEST_CASE(many_directories_hold_no_idle_file_handles)
     {
         auto const out = RecordsDirectory::Shared(bertini::test::ScratchRoot() / "b2_outdir_test_many_dirs_7");
         BOOST_CHECK_EQUAL(out->Scan().size(), 1u);
-        BOOST_CHECK_EQUAL(out->Results(run).size(), 2u);
+        BOOST_CHECK_EQUAL(out->RunFile(run).size(), 1u);
+        BOOST_CHECK_EQUAL(out->PathRows(run).size(), 1u);
     }
     for (int i = 0; i < dirs; ++i)
         fs::remove_all(bertini::test::ScratchRoot() / ("b2_outdir_test_many_dirs_" + std::to_string(i)));
@@ -379,8 +471,10 @@ BOOST_AUTO_TEST_CASE(a_finished_directory_can_be_deleted_while_the_process_lives
     {
         auto const out = RecordsDirectory::Shared(dir);
         out->Append({{"kind", "probe"}, {"n", 1}});
-        out->EnsureResultsFile(run, {{"kind", "results_header"}, {"run", run}});
-        out->AppendResult(run, {{"kind", "path"}, {"run", run}, {"index", 0}});
+        out->EnsureRunFile(run, {{"kind", "header"}, {"run", run}});
+        out->AppendToRunFile(run, {{"kind", "midpath"}, {"run", run}});
+        out->EnsurePathsFile(run, TwoFields(run));
+        out->AppendPathRow(run, json::array{0, "success"});
     }
 #ifdef __linux__
     // POSIX would delete open files anyway, so here the proof is that none are open
@@ -438,10 +532,10 @@ BOOST_AUTO_TEST_CASE(a_deleted_session_file_is_claimed_afresh)
 #endif
 }
 
-BOOST_AUTO_TEST_CASE(results_files_stay_correct_past_the_open_file_cap)
+BOOST_AUTO_TEST_CASE(files_of_runs_stay_correct_past_the_open_file_cap)
 {
-    // a process-lifetime instance writes many runs; it keeps a bounded number of results
-    // files open and reopens on demand, so every run's file must stay whole
+    // a process-lifetime instance writes many runs; it keeps a bounded number of files of
+    // runs open and reopens on demand, so every run's files must stay whole
     auto const dir = FreshDir("many_runs");
     auto const out = RecordsDirectory::Shared(dir);
     auto const run_id = [](int i) {
@@ -452,15 +546,19 @@ BOOST_AUTO_TEST_CASE(results_files_stay_correct_past_the_open_file_cap)
     int const runs = 40;
     for (int i = 0; i < runs; ++i)
     {
-        out->EnsureResultsFile(run_id(i), {{"kind", "results_header"}, {"run", run_id(i)}});
-        out->AppendResult(run_id(i), {{"kind", "path"}, {"run", run_id(i)}, {"index", 0}});
+        out->EnsureRunFile(run_id(i), {{"kind", "header"}, {"run", run_id(i)}});
+        out->EnsurePathsFile(run_id(i), TwoFields(run_id(i)));
+        out->AppendPathRow(run_id(i), json::array{0, "success"});
+        out->AppendToRunFile(run_id(i), {{"kind", "midpath"}, {"run", run_id(i)}});
     }
     // back to the first run, long since closed by the cap
-    out->AppendResult(run_id(0), {{"kind", "path"}, {"run", run_id(0)}, {"index", 1}});
+    out->AppendPathRow(run_id(0), json::array{1, "success"});
 
-    BOOST_CHECK_EQUAL(out->Results(run_id(0)).size(), 3u);
+    BOOST_CHECK_EQUAL(out->PathRows(run_id(0)).size(), 2u);
+    for (int i = 0; i < runs; ++i)
+        BOOST_CHECK_EQUAL(out->RunFile(run_id(i)).size(), 2u);
     for (int i = 1; i < runs; ++i)
-        BOOST_CHECK_EQUAL(out->Results(run_id(i)).size(), 2u);
+        BOOST_CHECK_EQUAL(out->PathRows(run_id(i)).size(), 1u);
 
 #ifdef __linux__
     // and it really does not hold one handle per run
@@ -472,7 +570,7 @@ BOOST_AUTO_TEST_CASE(results_files_stay_correct_past_the_open_file_cap)
         if (!ec && target.string().find("b2_outdir_test_many_runs") != std::string::npos)
             ++open_results;
     }
-    BOOST_CHECK_LE(open_results, 17u);   // the capped results files, plus the session file
+    BOOST_CHECK_LE(open_results, 17u);   // the capped files of runs, plus the session file
 #endif
 }
 
@@ -498,14 +596,14 @@ BOOST_AUTO_TEST_CASE(hostile_ids_kinds_and_labels_are_refused)
 
 BOOST_AUTO_TEST_CASE(doubles_render_consistently_everywhere)
 {
-    // annotation values, results files, and history lines all use the same shortest
+    // annotation values, the files of runs, and history lines all use the same shortest
     // round-trip decimal form as the config views -- never uppercase-scientific
     auto dir = FreshDir("doubles");
     RecordsDirectory out(dir);
     out.Append({{"kind", "run"}, {"run", "aa11"}, {"num_paths", 1}});
-    out.AppendResult("aa11", {{"kind", "path"}, {"run", "aa11"}, {"index", 0},
-                {"status", "success"}, {"residual", 1e-05},
-                {"endpoint", json::array{json::array{"0.5", "0"}}}});
+    out.EnsureRunFile("aa11", {{"kind", "header"}, {"run", "aa11"}});
+    out.AppendToRunFile("aa11", {{"kind", "midpath"}, {"run", "aa11"}, {"residual", 1e-05},
+                                 {"endpoint", json::array{json::array{"0.5", "0"}}}});
     out.Annotate("aa11", 0, "projection", json::value(0.5));
     out.Annotate("aa11", 0, "tolerance", json::value(1e-05));
 
@@ -513,7 +611,7 @@ BOOST_AUTO_TEST_CASE(doubles_render_consistently_everywhere)
         std::ifstream in(p);
         return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     };
-    auto const results_text = read(dir / "results" / "aa" / "aa11.jsonl");
+    auto const results_text = read(dir / RecordsDirectory::RunFileName("aa11"));
     BOOST_CHECK(results_text.find("0.5") != std::string::npos);
     BOOST_CHECK(results_text.find("1e-05") != std::string::npos);
     BOOST_CHECK(results_text.find("5E-1") == std::string::npos);
@@ -529,7 +627,7 @@ BOOST_AUTO_TEST_CASE(doubles_render_consistently_everywhere)
     for (auto const& rec : out.Scan())
         if (rec.if_contains("key") && rec.at("key").as_string() == "tolerance")
             BOOST_CHECK_EQUAL(rec.at("value").as_double(), 1e-05);
-    for (auto const& rec : out.Results("aa11"))
+    for (auto const& rec : out.RunFile("aa11"))
         if (rec.if_contains("residual"))
             BOOST_CHECK_EQUAL(rec.at("residual").as_double(), 1e-05);
 }

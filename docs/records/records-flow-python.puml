@@ -21,15 +21,15 @@ group ensure-answered
   Solver -> Dir : scan for this ask
   Solver -> Solver : hydrate what is recorded,\ncompute the rest
 end
-Solver -> Dir : run header + definitions\n+ one track record per path
+Solver -> Dir : run header + definitions\n+ the run's file + a row per path in the paths file
 PB -> Dir : auto-declare "solutions [run ...]"
 PB --> User : SolveResult\n(Solutions carry provenance {run, index})
 
 User -> Solver : solver = HomotopySolver(H)\nr2 = solver.solve(r1)
 note right of Solver
-  a CHAIN: track records carry
+  a CHAIN: the run's header carries
   {'kind':'point_ref','run','index'}
-  back into r1 -- walkable to the
+  for each path back into r1 -- walkable to the
   beginning.  Raw arrays instead of
   r1 become a GIVEN (provenance
   bottoms out honestly at your data).
@@ -42,6 +42,6 @@ User -> PB : annotate(sol, 'projection', 1.5)\nsave('my favorites', r2)
 PB -> Dir : annotation + result records
 
 User -> Nav : runs() / tracks()  [pandas DataFrames]\nprovenance_graph()  [networkx DiGraph]\nplot_chain()  [left-to-right lineage view]\nsolutions_of(run) / provenance(point) / load(name)
-Nav -> Dir : read history/ + results/\n(any run: this session, another machine,\nor CLI-written -- same files)
+Nav -> Dir : read history/ + runs/\n(any run: this session, another machine,\nor CLI-written -- same files)
 Nav --> User : the audit:\nevery path's verdict, every point's lineage
 @enduml

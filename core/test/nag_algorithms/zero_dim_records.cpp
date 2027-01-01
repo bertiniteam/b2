@@ -52,7 +52,10 @@ homotopy identical, so recalled and computed results are directly comparable.
 #include "bertini2/records/path_metadata_json.hpp"
 #include <cmath>
 
+#include <boost/mpl/vector.hpp>
+
 #include "test/utility/encoding_registry.hpp"
+#include "test/utility/recalled_equals_computed.hpp"
 #include "test/utility/scratch_dir.hpp"
 #include "test/utility/select_endgame.hpp"
 
@@ -154,31 +157,45 @@ BOOST_AUTO_TEST_CASE(recording_solve_then_full_recall)
                 std::string(hstored.at("encoding").as_string())).Hex(), homotopy_id);
             // unlike the target, the tracked homotopy HAS a path variable
             BOOST_CHECK(!hstored.at("system").as_object().at("path_variable").is_null());
-            // history REFERS to the payload store; the paths live there
-            BOOST_CHECK_EQUAL(std::string(rec.at("results_file").as_string()),
-                              "results/" + std::string(rec.at("run").as_string()).substr(0, 2)
-                              + "/" + std::string(rec.at("run").as_string()) + ".jsonl");
+            // history REFERS to the run's two files; the paths live there
+            auto const run_id = std::string(rec.at("run").as_string());
+            BOOST_CHECK_EQUAL(std::string(rec.at("run_file").as_string()),
+                              "runs/" + run_id.substr(0, 2) + "/" + run_id + ".jsonl");
+            BOOST_CHECK_EQUAL(std::string(rec.at("paths_file").as_string()),
+                              "runs/" + run_id.substr(0, 2) + "/" + run_id + ".paths.jsonl");
+            BOOST_CHECK(fs::exists(dir / std::string(rec.at("run_file").as_string())));
+            BOOST_CHECK(fs::exists(dir / std::string(rec.at("paths_file").as_string())));
+            BOOST_CHECK(!rec.contains("results_file"));
         }
     }
     BOOST_CHECK_EQUAL(runs, 1u);
+    BOOST_CHECK(!fs::exists(dir / "results"));
 
-    // the payload store: line 1 self-describes the run (a wandering file says what it
-    // is), then one path record per completed path, metadata and endpoint together
-    unsigned tracks = 0;
-    auto const payloads = a.Records()->Results(fresh_result.RunId());
-    BOOST_REQUIRE(!payloads.empty());
-    BOOST_CHECK_EQUAL(std::string(payloads.front().at("kind").as_string()), "results_header");
-    BOOST_CHECK_EQUAL(std::string(payloads.front().at("run").as_string()), fresh_result.RunId());
-    BOOST_CHECK(payloads.front().at("ask").as_object().contains("seed"));
-    for (auto const& rec : payloads)
-        if (std::string(rec.at("kind").as_string()) == "path")
-        {
-            ++tracks;
-            BOOST_CHECK_EQUAL(std::string(rec.at("status").as_string()), "success");
-            BOOST_CHECK(rec.contains("endgame_success_code_name"));
-            BOOST_CHECK(rec.contains("endpoint"));
-        }
-    BOOST_CHECK_EQUAL(tracks, 4u);
+    // the run's file: line 1 is its header (a wandering file says what it is), then the
+    // outcome of the midpath check
+    auto const run_file = a.Records()->RunFile(fresh_result.RunId());
+    BOOST_REQUIRE_EQUAL(run_file.size(), 2u);
+    auto const& header = run_file.front();
+    BOOST_CHECK_EQUAL(std::string(header.at("kind").as_string()), "header");
+    BOOST_CHECK_EQUAL(std::string(header.at("schema").as_string()), "b2rec/2");
+    BOOST_CHECK_EQUAL(std::string(header.at("run").as_string()), fresh_result.RunId());
+    BOOST_CHECK(header.at("ask").as_object().contains("seed"));
+    BOOST_CHECK_EQUAL(std::string(header.at("producer").as_object().at("name").as_string()), "bertini2");
+    BOOST_CHECK_EQUAL(header.at("variables_user").as_array().size(), 2u);
+    BOOST_CHECK_EQUAL(header.at("variables").as_array().size(), 3u);   // homogenized
+    BOOST_CHECK_EQUAL(std::string(header.at("start_point_of_each_path").as_object().at("kind").as_string()), "start_label");
+    BOOST_CHECK_EQUAL(std::string(run_file.back().at("kind").as_string()), "midpath");
+
+    // the paths file: one row per completed path, what the path computed stage by stage
+    auto const rows = a.Records()->PathRows(fresh_result.RunId());
+    BOOST_CHECK_EQUAL(rows.size(), 4u);
+    for (auto const& row : rows)
+    {
+        BOOST_CHECK_EQUAL(std::string(row.at("status").as_string()), "success");
+        BOOST_CHECK_EQUAL(std::string(row.at("endgame.success_code").as_string()), "Success");
+        BOOST_CHECK(!row.at("endpoint").as_array().empty());
+        BOOST_CHECK(!row.contains("endpoint_user"));
+    }
 
     // a fresh solve narrates via its run header alone: no recall event yet
     for (auto const& rec : a.Records()->Scan())
@@ -270,24 +287,26 @@ BOOST_AUTO_TEST_CASE(partial_directory_resumes_computing_only_the_missing)
     full.RecordTo(std::make_shared<records::RecordsDirectory>(full_dir));
     auto const uninterrupted_result = full.Solve();
 
-    // build the partial directory: the run header + only paths 0 and 2 of the payload
-    // store (a crash after two of four paths, in effect)
+    // build the partial directory: the run header + only the rows of paths 0 and 2 (a crash
+    // after two of four paths, in effect)
     {
         records::RecordsDirectory partial(partial_dir);
         auto const run_id = uninterrupted_result.RunId();
         for (auto const& rec : full.Records()->Scan())
             if (std::string(rec.at("kind").as_string()) == "run")
                 partial.Append(rec);
-        for (auto const& rec : full.Records()->Results(run_id))
+        partial.EnsureRunFile(run_id, full.Records()->RunFile(run_id).front());
+        partial.EnsurePathsFile(run_id, {{"kind", "fields"}, {"schema", records::RecordSchemaVersion}, {"run", run_id},
+                                         {"rows", "path"}, {"fields", records::PathRowFields<complex_dbl>()}});
+        for (auto const& row : full.Records()->PathRows(run_id))
         {
-            auto const kind = std::string(rec.at("kind").as_string());
-            if (kind == "results_header")
-                partial.EnsureResultsFile(run_id, rec);
-            else if (kind == "path")
+            auto const idx = row.at("path_index").to_number<std::int64_t>();
+            if (idx == 0 || idx == 2)
             {
-                auto const idx = rec.at("index").as_int64();
-                if (idx == 0 || idx == 2)
-                    partial.AppendResult(run_id, rec);
+                boost::json::array values;
+                for (auto const& field : row)
+                    values.push_back(field.value());
+                partial.AppendPathRow(run_id, values);
             }
         }
         // the target definition rides along too
@@ -358,11 +377,7 @@ BOOST_AUTO_TEST_CASE(a_path_that_was_not_selected_is_not_recorded_and_is_tracked
     BOOST_CHECK_EQUAL(restricted_result.NumPathsRecalled(), 0u);
     BOOST_CHECK(restricted_result.Paths()[0].Metadata().pre_endgame.success_code == SuccessCode::NotSelected);
 
-    unsigned num_recorded_paths = 0;
-    for (auto const& rec : restricted.Records()->Results(restricted_result.RunId()))
-        if (std::string(rec.at("kind").as_string()) == "path")
-            ++num_recorded_paths;
-    BOOST_CHECK_EQUAL(num_recorded_paths, 1u);
+    BOOST_CHECK_EQUAL(restricted.Records()->PathRows(restricted_result.RunId()).size(), 1u);
 
     SetGlobalSeed(42);
     auto sys_full = TwoQuadrics();
@@ -504,18 +519,20 @@ BOOST_AUTO_TEST_CASE(at_infinity_paths_are_success_or_diverged_never_failed)
     auto const fresh_result = zd.Solve();
 
     unsigned paths = 0, successes = 0, diverged = 0, failed = 0;
-    for (auto const& rec : zd.Records()->Results(fresh_result.RunId()))
+    for (auto const& row : zd.Records()->PathRows(fresh_result.RunId()))
     {
-        if (std::string(rec.at("kind").as_string()) != "path")
-            continue;
         ++paths;
-        auto const status = std::string(rec.at("status").as_string());
+        auto const status = std::string(row.at("status").as_string());
         if (status == "success") ++successes;
         if (status == "diverged") ++diverged;
         if (status == "failed") ++failed;
         // the durable rendering: code NAMES beside the integers
-        BOOST_CHECK(rec.contains("endgame_success_code_name"));
-        BOOST_CHECK(rec.contains("pre_endgame_success_code_name"));
+        for (auto const* stage : {"pre_endgame", "endgame"})
+        {
+            auto const name = std::string(row.at(std::string(stage) + ".success_code").as_string());
+            auto const number = row.at(std::string(stage) + ".success_code_number").to_number<std::int64_t>();
+            BOOST_CHECK_EQUAL(name, records::CanonicalName(static_cast<SuccessCode>(number)));
+        }
     }
     BOOST_CHECK_EQUAL(paths, 4u);            // every total-degree path is recorded
     BOOST_CHECK_EQUAL(failed, 0u);           // none FAILED -- the load-bearing invariant
@@ -564,16 +581,16 @@ BOOST_AUTO_TEST_CASE(an_abandoned_path_is_recorded_with_where_it_got_to_and_reca
 
     auto const num_vars = static_cast<std::size_t>(a.Homotopy().NumVariables());
     unsigned paths = 0;
-    for (auto const& rec : a.Records()->Results(fresh_result.RunId()))
+    for (auto const& row : a.Records()->PathRows(fresh_result.RunId()))
     {
-        if (std::string(rec.at("kind").as_string()) != "path")
-            continue;
         ++paths;
-        BOOST_CHECK_EQUAL(std::string(rec.at("status").as_string()), "failed");
-        BOOST_CHECK_EQUAL(rec.at("num_successful_steps").as_int64() + rec.at("num_failed_steps").as_int64(), 3);
-        BOOST_REQUIRE(rec.contains("latest_path_point"));
-        BOOST_CHECK_EQUAL(rec.at("latest_path_point").as_array().size(), num_vars);
-        BOOST_CHECK(rec.at("endpoint").as_array().empty());   // no solution, and not a stale one
+        BOOST_CHECK_EQUAL(std::string(row.at("status").as_string()), "failed");
+        // the steps and the point are the track's: the path never reached the endgame
+        BOOST_CHECK_EQUAL(row.at("pre_endgame.num_successful_steps").to_number<std::int64_t>()
+                          + row.at("pre_endgame.num_failed_steps").to_number<std::int64_t>(), 3);
+        BOOST_CHECK_EQUAL(row.at("pre_endgame.latest_path_point").as_array().size(), num_vars);
+        BOOST_CHECK(row.at("endgame.latest_path_point").as_array().empty());
+        BOOST_CHECK(row.at("endpoint").as_array().empty());   // no solution, and not a stale one
     }
     BOOST_CHECK_EQUAL(paths, 4u);
 
@@ -644,13 +661,12 @@ BOOST_AUTO_TEST_CASE(recall_policy_decides_whether_an_abandonment_stands_in_for_
     auto a = solve(1e-9, algorithm::RecallPolicy::Completed);
     BOOST_CHECK_EQUAL(a.result.NumPathsRecalled(), 0u);
     BOOST_CHECK_EQUAL(abandoned(a.result), 4u);
-    for (auto const& rec : a.solver->Records()->Results(a.result.RunId()))
-        if (std::string(rec.at("kind").as_string()) == "path")
-        {
-            BOOST_CHECK_EQUAL(std::string(rec.at("pre_endgame_success_code_name").as_string()), "WallClockLimitReached");
-            BOOST_REQUIRE(rec.contains("wall_clock_limit_seconds"));
-            BOOST_CHECK(rec.contains("latest_path_point"));
-        }
+    for (auto const& row : a.solver->Records()->PathRows(a.result.RunId()))
+    {
+        BOOST_CHECK_EQUAL(std::string(row.at("pre_endgame.success_code").as_string()), "WallClockLimitReached");
+        BOOST_CHECK_EQUAL(records::DoubleFromText(std::string(row.at("pre_endgame.wall_clock_limit_seconds").as_string())), 1e-9);
+        BOOST_CHECK(!row.at("pre_endgame.latest_path_point").as_array().empty());
+    }
 
     auto b = solve(1e-9, algorithm::RecallPolicy::Completed);   // same patience: reused
     BOOST_CHECK_EQUAL(b.result.NumPathsRecalled(), 4u);
@@ -877,14 +893,15 @@ BOOST_AUTO_TEST_CASE(ambient_records_attach_from_the_environment)
     BOOST_REQUIRE(zd.Records() != nullptr);
     BOOST_CHECK(fs::exists(dir / "README.txt"));
     BOOST_CHECK_EQUAL(zd.Records()->Scan().size(), 2u);   // history: 1 run + 1 auto-declared result
-    // the paths live in the payload store: header + 4 path records + the crossing check's verdict.
-    // Counted by kind rather than in total, so a new payload kind does not read as a broken solve.
+    // the run's file holds its header and the crossing check's verdict, counted by kind rather
+    // than in total, so a new kind of line does not read as a broken solve; the paths file, a
+    // row for each of the 4 paths
     std::map<std::string, unsigned> by_kind;
-    for (auto const& rec : zd.Records()->Results(result.RunId()))
-        ++by_kind[std::string(rec.at("kind").as_string())];
-    BOOST_CHECK_EQUAL(by_kind["results_header"], 1u);
-    BOOST_CHECK_EQUAL(by_kind["path"], 4u);
+    for (auto const& line : zd.Records()->RunFile(result.RunId()))
+        ++by_kind[std::string(line.at("kind").as_string())];
+    BOOST_CHECK_EQUAL(by_kind["header"], 1u);
     BOOST_CHECK_EQUAL(by_kind["midpath"], 1u);
+    BOOST_CHECK_EQUAL(zd.Records()->PathRows(result.RunId()).size(), 4u);
 }
 
 // A solve leaves the session as it found it: the ambient default precision and the
@@ -1199,89 +1216,89 @@ BOOST_AUTO_TEST_CASE(archived_system_and_homotopy_reload_by_digest)
 }
 
 
-// b2#365: the crossing verdict survives the trip through a record.  This is the half of the
-// question that a whole solve cannot ask sharply -- a recalled run re-runs the check and would
-// reach the same verdict on its own -- so ask it of the encoder and decoder directly.
-BOOST_AUTO_TEST_CASE(the_crossing_verdict_round_trips_through_a_path_record)
+// A path's row, as the paths file holds it: the names its first line gives, zipped with the values.
+boost::json::object RowAsTheFileHoldsIt(algorithm::ZeroDimMetaData<complex_dbl> const& m)
 {
-    parallel::FullPathResult<complex_dbl> flagged;
-    flagged.path_index = 7;
-    flagged.solution = Vec<complex_dbl>::Zero(1);
-    flagged.boundary_point = Vec<complex_dbl>::Zero(1);
-    flagged.crossing_unresolved = true;
-
-    auto const encoded = records::EncodeFullPathResult(flagged);
-    BOOST_REQUIRE(encoded.if_contains("crossing_unresolved"));
-    BOOST_CHECK(encoded.at("crossing_unresolved").as_bool());
-    BOOST_CHECK(records::DecodeFullPathResult<complex_dbl>(encoded, 7).crossing_unresolved);
-
-    // a clean path says nothing, so the field's absence keeps meaning what it meant in every
-    // record written before the field existed: nothing is known against this path
-    parallel::FullPathResult<complex_dbl> clean = flagged;
-    clean.crossing_unresolved = false;
-    auto const clean_encoded = records::EncodeFullPathResult(clean);
-    BOOST_CHECK(!clean_encoded.if_contains("crossing_unresolved"));
-    BOOST_CHECK(!records::DecodeFullPathResult<complex_dbl>(clean_encoded, 7).crossing_unresolved);
+    auto const names = records::PathRowFields<complex_dbl>();
+    Vec<complex_dbl> const point = Vec<complex_dbl>::Zero(1);
+    auto const values = records::EncodePathRow(m, point, point);
+    BOOST_REQUIRE_EQUAL(names.size(), values.size());
+    boost::json::object row;
+    for (std::size_t ii = 0; ii < names.size(); ++ii)
+        row[names[ii].as_string()] = values[ii];
+    return row;
 }
 
-// ADR-0069: each accuracy estimate is recorded under a key that names its coordinates, and a
-// record written while the internal one was still called plain `accuracy_estimate` reads the same.
+// A path's row holds what the path computed by itself, each field named by its stage, and nothing
+// that needs the other paths or is worked out from the row: the midpath check's findings are in the
+// run's file, and the endpoint's verdicts, the grouping into solutions and the endpoint in the user's
+// coordinates are found again as a computed path's are.
+BOOST_AUTO_TEST_CASE(a_path_row_holds_the_stages_the_path_computed_by_itself)
+{
+    std::set<std::string> names;
+    for (auto const& name : records::PathRowFields<complex_dbl>())
+        names.insert(std::string(name.as_string()));
+    for (auto const* field : {"path_index", "status", "boundary_point", "endpoint", "time_seconds", "error_message",
+                              "pre_endgame.success_code", "pre_endgame.success_code_number",
+                              "pre_endgame.num_successful_steps", "pre_endgame.final_precision",
+                              "pre_endgame.last_used_stepsize", "pre_endgame.latest_path_point",
+                              "endgame.success_code", "endgame.cycle_number", "endgame.samples",
+                              "endgame.sample_times", "endgame.time_seconds"})
+        BOOST_CHECK_MESSAGE(names.count(field) == 1, "a row has no field " << field);
+    for (auto const& name : names)
+    {
+        BOOST_CHECK_MESSAGE(name.rfind("midpath.", 0) != 0 && name.rfind("endpoint.", 0) != 0
+                            && name.rfind("solution.", 0) != 0, "a row has the field " << name);
+        BOOST_CHECK_NE(name, "endpoint_user");
+        BOOST_CHECK_NE(name, "final_time_used");
+        BOOST_CHECK_NE(name, "crossing_unresolved");
+    }
+    // the same names for either number type
+    BOOST_CHECK(records::PathRowFields<complex_dbl>() == records::PathRowFields<complex_mp>());
+}
+
+// ADR-0069: each accuracy estimate is recorded under a name that says its coordinates.
 BOOST_AUTO_TEST_CASE(the_accuracy_estimates_are_recorded_under_names_that_say_their_coordinates)
 {
-    parallel::FullPathResult<complex_dbl> result;
-    result.path_index = 3;
-    result.solution = Vec<complex_dbl>::Zero(1);
-    result.boundary_point = Vec<complex_dbl>::Zero(1);
-    result.accuracy_estimate_internal_coords = 3.5e-12;
-    result.accuracy_estimate_user_coords = 7.25e-8;
+    algorithm::ZeroDimMetaData<complex_dbl> m;
+    m.path_index = 3;
+    m.endgame.accuracy_estimate_internal_coords = 3.5e-12;
+    m.endgame.accuracy_estimate_user_coords = 7.25e-8;
 
-    auto const encoded = records::EncodeFullPathResult(result);
-    BOOST_REQUIRE(encoded.if_contains("accuracy_estimate_internal_coords"));
-    BOOST_REQUIRE(encoded.if_contains("accuracy_estimate_user_coords"));
-    BOOST_CHECK(!encoded.if_contains("accuracy_estimate"));         // the bare key is not written
+    auto const row = RowAsTheFileHoldsIt(m);
+    BOOST_REQUIRE(row.if_contains("endgame.accuracy_estimate_internal_coords"));
+    BOOST_REQUIRE(row.if_contains("endgame.accuracy_estimate_user_coords"));
+    BOOST_CHECK(!row.if_contains("endgame.accuracy_estimate"));         // the bare name is not written
 
-    auto const decoded = records::DecodeFullPathResult<complex_dbl>(encoded, 3);
-    BOOST_CHECK_EQUAL(decoded.accuracy_estimate_internal_coords, 3.5e-12);
-    BOOST_CHECK_EQUAL(decoded.accuracy_estimate_user_coords, 7.25e-8);
-
-    // an earlier record: the same value, under the key it was written with
-    auto earlier = encoded;
-    boost::json::value const internal_coords = earlier.at("accuracy_estimate_internal_coords");   // a copy: the insert below reallocates the object
-    earlier["accuracy_estimate"] = internal_coords;
-    earlier.erase("accuracy_estimate_internal_coords");
-    auto const from_earlier = records::DecodeFullPathResult<complex_dbl>(earlier, 3);
-    BOOST_CHECK_EQUAL(from_earlier.accuracy_estimate_internal_coords, 3.5e-12);
-    BOOST_CHECK_EQUAL(from_earlier.accuracy_estimate_user_coords, 7.25e-8);
+    auto const decoded = records::DecodePathRow<complex_dbl>(row).metadata;
+    BOOST_CHECK_EQUAL(decoded.endgame.accuracy_estimate_internal_coords, 3.5e-12);
+    BOOST_CHECK_EQUAL(decoded.endgame.accuracy_estimate_user_coords, 7.25e-8);
 }
 
-// b2#536: a path record holds a cycle number only when the endgame estimated one, and a record
-// written before 5.0, which kept it under `cycle_num` with 0 for none, reads the same way.
-BOOST_AUTO_TEST_CASE(a_path_record_holds_a_cycle_number_only_when_the_endgame_estimated_one)
+// b2#536: a path's row holds a cycle number only when the endgame estimated one.
+BOOST_AUTO_TEST_CASE(a_path_row_holds_a_cycle_number_only_when_the_endgame_estimated_one)
 {
-    parallel::FullPathResult<complex_dbl> result;
-    result.path_index = 3;
-    result.solution = Vec<complex_dbl>::Zero(1);
-    result.boundary_point = Vec<complex_dbl>::Zero(1);
+    algorithm::ZeroDimMetaData<complex_dbl> m;
+    m.path_index = 3;
 
-    result.cycle_number = 3;
-    auto const with_one = records::EncodeFullPathResult(result);
-    BOOST_CHECK(!with_one.if_contains("cycle_num"));               // the old key is not written
-    BOOST_CHECK(records::DecodeFullPathResult<complex_dbl>(with_one, 3).cycle_number == 3u);
+    m.endgame.cycle_number = 3;
+    auto const with_one = RowAsTheFileHoldsIt(m);
+    BOOST_CHECK_EQUAL(with_one.at("endgame.cycle_number").to_number<std::int64_t>(), 3);
+    BOOST_CHECK(records::DecodePathRow<complex_dbl>(with_one).metadata.endgame.cycle_number == 3u);
 
-    result.cycle_number = std::nullopt;
-    auto const with_none = records::EncodeFullPathResult(result);
-    BOOST_REQUIRE(with_none.if_contains("cycle_number"));
-    BOOST_CHECK(with_none.at("cycle_number").is_null());
-    BOOST_CHECK(!records::DecodeFullPathResult<complex_dbl>(with_none, 3).cycle_number);
+    m.endgame.cycle_number = std::nullopt;
+    auto const with_none = RowAsTheFileHoldsIt(m);
+    BOOST_CHECK(with_none.at("endgame.cycle_number").is_null());
+    BOOST_CHECK(!records::DecodePathRow<complex_dbl>(with_none).metadata.endgame.cycle_number);
+}
 
-    auto earlier = [&with_none](std::int64_t old_value) {
-        auto record = with_none;
-        record.erase("cycle_number");
-        record["cycle_num"] = old_value;
-        return records::DecodeFullPathResult<complex_dbl>(record, 3).cycle_number;
-    };
-    BOOST_CHECK(!earlier(0));
-    BOOST_CHECK(earlier(2) == 2u);
+// A row that lacks a field is refused, with a message that names it.
+BOOST_AUTO_TEST_CASE(a_path_row_that_lacks_a_field_is_refused)
+{
+    auto row = RowAsTheFileHoldsIt(algorithm::ZeroDimMetaData<complex_dbl>{});
+    row.erase("endgame.samples");
+    BOOST_CHECK_EXCEPTION(records::DecodePathRow<complex_dbl>(row), ParseError,
+                          [](ParseError const& e){ return std::string(e.what()).find("samples") != std::string::npos; });
 }
 
 // The same result travels between ranks of a distributed solve; its cycle number, or the absence
@@ -1306,6 +1323,96 @@ BOOST_AUTO_TEST_CASE(a_path_result_carries_its_cycle_number_or_its_absence_betwe
             in >> received;
         }
         BOOST_CHECK(received.cycle_number == sent);
+    }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+
+// ---- a recalled solve gives back what was computed, bit for bit ----
+
+BOOST_AUTO_TEST_SUITE(a_recalled_solve_equals_the_computed_one, * boost::unit_test::label("ambient_threads"))
+
+// {x*y - 1, x^2 - 1}: two finite roots, and two paths that go to infinity
+System TwoFiniteRootsAndTwoAtInfinity()
+{
+    auto x = Variable::Make("x");
+    auto y = Variable::Make("y");
+    System sys;
+    sys.AddFunction(x * y - 1);
+    sys.AddFunction(pow(x, 2) - 1);
+    sys.AddVariableGroup(VariableGroup{x, y});
+    return sys;
+}
+
+/**
+A solve asked twice of one records directory: the first computes every path, the second recalls
+every one.  Its paths succeed, diverge and fail: the endgames abandon a path whose size passes 100,
+which the two paths to infinity do, and path 0 is given three steps, too few to reach the endgame
+boundary.
+*/
+template <typename TrackerT>
+struct SolvedAndRecalled
+{
+    using SolverT = algorithm::ZeroDimSolver<TrackerT, System>;   ///< The solver.
+
+    typename SolverT::ResultT computed;   ///< What the first solve returned.
+    typename SolverT::ResultT recalled;   ///< What the second returned.
+
+    SolvedAndRecalled(fs::path const& dir, algorithm::Endgame endgame)
+    {
+        auto solve = [&]
+        {
+            SetGlobalSeed(2027);   // the same script again: the same seed, so the same ask (ADR-0130)
+            auto sys = TwoFiniteRootsAndTwoAtInfinity();
+            SolverT zd(sys);
+            testing::SelectTheEndgame(zd, endgame);
+            zd.DefaultSetup();
+            auto security = zd.template Get<endgame::SecurityConfig>();
+            security.max_norm = 100;
+            zd.Set(security);
+            zd.RecordTo(std::make_shared<records::RecordsDirectory>(dir));
+
+            algorithm::SettingsForSomePaths too_few_steps;
+            too_few_steps.paths = {0};
+            auto stepping = zd.template Get<tracking::SteppingConfig>();
+            stepping.max_num_steps = 3;
+            stepping.max_step_size = mpq_rational(1, 2);
+            too_few_steps.stepping = stepping;
+            return zd.Solve({too_few_steps});
+        };
+        computed = solve();
+        recalled = solve();
+    }
+};
+
+using TrackersToRecord = boost::mpl::vector<tracking::DoublePrecisionTracker, tracking::AMPTracker>;
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(every_field_of_every_path_reads_back_as_it_was_computed, TrackerT, TrackersToRecord)
+{
+    for (auto const endgame : {algorithm::Endgame::PowerSeries, algorithm::Endgame::Cauchy, algorithm::Endgame::None})
+    {
+        BOOST_TEST_CONTEXT("endgame " << static_cast<int>(endgame))
+        {
+            auto const dir = FreshDir(std::string("recalled_equals_computed_")
+                                      + (tracking::TrackerTraits<TrackerT>::IsAdaptivePrec ? "adaptive_" : "double_")
+                                      + std::to_string(static_cast<int>(endgame)));
+            SolvedAndRecalled<TrackerT> solved(dir, endgame);
+            BOOST_REQUIRE_EQUAL(solved.computed.NumPathsRecalled(), 0u);
+            BOOST_REQUIRE_EQUAL(solved.recalled.NumPathsRecalled(), 4u);
+            BOOST_REQUIRE_EQUAL(solved.recalled.RunId(), solved.computed.RunId());
+
+            // the paths end each of the three ways
+            std::map<std::string, unsigned> by_status;
+            for (auto const& metadata : solved.computed.PathMetadata())
+                ++by_status[records::CoarsePathStatus(metadata.endgame.success_code)];
+            BOOST_CHECK_GE(by_status["success"], 1u);
+            BOOST_CHECK_GE(by_status["failed"], 1u);
+            if (endgame != algorithm::Endgame::None)   // the endgame that is off watches no size
+                BOOST_CHECK_GE(by_status["diverged"], 1u);
+
+            test::CheckRecalledEqualsComputed(solved.computed, solved.recalled);
+        }
     }
 }
 

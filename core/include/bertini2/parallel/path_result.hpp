@@ -102,10 +102,10 @@ the pre-endgame tracking and the endgame, so this bundles the boundary data (nee
 midpath/crossing check) together with the final solution and all endgame metadata.  The work item
 that produces it is a StartPointTask (path index + rank 0's start point).
 
-Its fields are those of a path record (records/solver_recording.hpp): where a path has a number for
-each stage and the record keeps one for the whole path, the field holds the whole path's.  The
-stages' own numbers, which the manager needs for its metadata to equal the worker's, follow them;
-a record does not keep them.
+It holds what the path computed by itself: the track to the endgame boundary and the endgame, each
+stage's numbers its own, as a path's row in the records holds them (records/path_metadata_json.hpp).
+What needs the other paths (the midpath check, the grouping into solutions) is found by the manager
+once every path is in.
 */
 template<typename ComplexT>
 struct FullPathResult
@@ -130,37 +130,22 @@ struct FullPathResult
     Vec<double>   singular_values_user_coords;  ///< Singular values of the Jacobian in the user's coordinates at the final solution, largest first; empty when not computed.
     Vec<double>   singular_values_internal_coords;  ///< Singular values of the target functions' Jacobian at the final solution's unit representative, largest first (the spectrum behind condition_number_internal_coords).
     double        newton_residual                = 0;  ///< Final Newton residual.
-    ComplexT      latest_time_used;  ///< The latest time the path reached: the endgame's once the track to the boundary succeeded, that track's otherwise.
     double        accuracy_estimate_internal_coords = 0;  ///< Estimated accuracy in the solver's internal coordinates (homogenized, on the patch).
     double        accuracy_estimate_user_coords  = 0;  ///< Estimated accuracy in the user's coordinates.
     std::optional<unsigned> cycle_number;  ///< The cycle number the endgame estimated at the endpoint; empty when the endgame did not succeed.
     unsigned      precision_digits             = 0;   ///< Digits the endgame finished in (= solution point's precision).
     unsigned      accuracy_digits              = 0;   ///< Trustworthy digit count, from the convergence agreement.
 
-    // precision metadata (spans the whole path)
-    bool          precision_changed              = false;  ///< Whether precision changed during the path.
-    ComplexT      time_of_first_prec_increase;  ///< The time of the first precision increase (if any).
-    unsigned      max_precision_used             = 0;  ///< The highest precision used over the whole path.
-
     // wall-clock time to execute the whole path (pre-endgame + endgame), in seconds
     double        path_time_seconds              = 0;  ///< Wall-clock seconds to execute the whole path.
 
-    // where the path got to (the stamp every path carries; the point only when it did not succeed)
-    unsigned      num_successful_steps           = 0;  ///< Successful predictor-corrector steps over the whole path.
-    unsigned      num_failed_steps               = 0;  ///< Failed predictor-corrector steps over the whole path.
-    Vec<ComplexT> latest_path_point;  ///< The last point the tracker reached on a path that did not succeed; empty otherwise.
     SampCont<ComplexT> endgame_samples;       ///< The endgame's last samples of the approach, oldest first; empty when the path never reached the endgame.
     TimeCont<ComplexT> endgame_sample_times;  ///< The time of each of endgame_samples.
     double        wall_clock_limit_seconds       = 0;  ///< The per-path wall-clock budget in force when the path ran, seconds; 0 = none.
 
-    // the endgame-boundary crossing verdict.  Unlike everything above it, this is not known when
-    // the path finishes -- whether a path crossed another is only decidable once every path has
-    // reached the boundary -- so the manager writes it afterwards and the path is reported again.
-    bool          crossing_unresolved            = false;  ///< Whether a crossing involving this path was detected at the endgame boundary and never resolved, so its endpoint cannot be vouched for.
-
     std::string   error_message;  ///< The message of the numerical error that ended this path; empty unless a success code is NumericalError.
 
-    // The stages' own numbers, beside the whole path's above, which a record keeps in their place.
+    // each stage's own numbers
     unsigned      pre_endgame_num_successful_steps    = 0;  ///< Successful predictor-corrector steps of the track to the endgame boundary.
     unsigned      pre_endgame_num_failed_steps        = 0;  ///< Failed predictor-corrector steps of the track to the endgame boundary.
     bool          pre_endgame_precision_changed       = false;  ///< Whether precision increased during the track to the endgame boundary.
@@ -202,7 +187,6 @@ struct FullPathResult
         ar & singular_values_internal_coords;
         ar & singular_values_user_coords;
         ar & newton_residual;
-        ar & latest_time_used;
         ar & accuracy_estimate_internal_coords;
         ar & accuracy_estimate_user_coords;
         {
@@ -217,17 +201,10 @@ struct FullPathResult
         }
         ar & precision_digits;
         ar & accuracy_digits;
-        ar & precision_changed;
-        ar & time_of_first_prec_increase;
-        ar & max_precision_used;
         ar & path_time_seconds;
-        ar & num_successful_steps;
-        ar & num_failed_steps;
-        ar & latest_path_point;
         ar & endgame_samples;
         ar & endgame_sample_times;
         ar & wall_clock_limit_seconds;
-        ar & crossing_unresolved;
         ar & error_message;
         ar & pre_endgame_num_successful_steps;
         ar & pre_endgame_num_failed_steps;

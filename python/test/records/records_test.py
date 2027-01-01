@@ -327,14 +327,14 @@ def test_seeded_session_of_bare_solves_replays_exactly(ambient_records):
 
     script()
     systems = sorted(f.name for f in d.glob('definitions/systems/*/*.json'))
-    results = sorted(f.name for f in d.glob('results/*/*.jsonl'))
+    runs = sorted(f.name for f in d.glob('runs/*/*.jsonl'))
     # 2 distinct user targets, and per solve (a fresh gamma and patch each) the prepared
-    # target and the homotopy
-    assert len(systems) == 8 and len(results) == 3
+    # target and the homotopy; each run is two files
+    assert len(systems) == 8 and len(runs) == 6
 
     script()                              # the rerun: nothing new but the narration
     assert sorted(f.name for f in d.glob('definitions/systems/*/*.json')) == systems
-    assert sorted(f.name for f in d.glob('results/*/*.jsonl')) == results
+    assert sorted(f.name for f in d.glob('runs/*/*.jsonl')) == runs
     recalls = [rec for j in d.glob('history/*.jsonl')
                for rec in map(json.loads, j.read_text().splitlines())
                if rec.get('kind') == 'recall']
@@ -386,12 +386,21 @@ def test_records_are_plain_json(tmp_path):
     assert 'run' in kinds and 'result' in kinds
     assert 'track' not in kinds and 'path' not in kinds
 
-    # the computed paths live in results/<2 hex>/<run>.jsonl: header line then paths
-    (results_file,) = (d / 'results').glob('*/*.jsonl')
-    payload_kinds = [json.loads(line)['kind']
-                     for line in results_file.read_text().splitlines() if line.strip()]
-    assert payload_kinds[0] == 'results_header'
-    assert payload_kinds.count('path') == 2
+    # the run's record is two files in runs/<2 hex>/: the run's file, header line first, and the
+    # paths file, the names of the fields first and then a row for each path
+    assert not (d / 'results').exists()
+    (run_file,) = [p for p in (d / 'runs').glob('*/*.jsonl') if not p.name.endswith('.paths.jsonl')]
+    (paths_file,) = (d / 'runs').glob('*/*.paths.jsonl')
+    assert paths_file.name == run_file.name[:-len('.jsonl')] + '.paths.jsonl'
+    run_kinds = [json.loads(line)['kind'] for line in run_file.read_text().splitlines() if line.strip()]
+    assert run_kinds == ['header', 'midpath']
+    fields, *rows = [json.loads(line) for line in paths_file.read_text().splitlines() if line.strip()]
+    assert fields['kind'] == 'fields' and fields['fields'][:2] == ['path_index', 'status']
+    assert len(rows) == 2 and all(len(row) == len(fields['fields']) for row in rows)
+    # a run's history line names both files
+    (run_line,) = [json.loads(line) for j in (d / 'history').glob('*.jsonl')
+                   for line in j.read_text().splitlines() if json.loads(line).get('kind') == 'run']
+    assert (d / run_line['run_file']) == run_file and (d / run_line['paths_file']) == paths_file
 
 
 def test_nameless_save(tmp_path):
@@ -456,7 +465,7 @@ def test_records_dir_is_the_ambient_switch_for_bare_solvers(tmp_path):
     solver = pb.ZeroDimSolver(circle_line(), mptype='adaptive')
     solver.solve()                                          # bare solver, no directory named
     assert (d / 'history').exists()
-    assert list((d / 'results').glob('*/*.jsonl'))          # the paths landed too
+    assert list((d / 'runs').glob('*/*.paths.jsonl'))       # the paths landed too
 
     # off holds until recording(True), which picks up the directory set in between
     pb.recording(False)
@@ -597,12 +606,11 @@ def test_chained_solve_records_point_refs(tmp_path):
     assert len(r2.solutions) == 2
     assert {abs(round(complex(s[0]).real, 10)) for s in r2.solutions} == {round(2 ** 0.5, 10)}
 
-    results_file = (tmp_path / 'records' / 'results' / r2.run_id[:2]
-                    / (r2.run_id + '.jsonl'))
-    starts = [rec['start'] for rec in map(json.loads, results_file.read_text().splitlines())
-              if rec.get('kind') == 'path']
-    assert starts and all(
-        st['kind'] == 'point_ref' and st['run'] == r1.run_id for st in starts)
+    run_file = tmp_path / 'records' / 'runs' / r2.run_id[:2] / (r2.run_id + '.jsonl')
+    header = json.loads(run_file.read_text().splitlines()[0])
+    starts = header['start_point_of_each_path']
+    assert starts['kind'] == 'point_refs' and len(starts['refs']) == 2
+    assert all(st['kind'] == 'point_ref' and st['run'] == r1.run_id for st in starts['refs'])
 
 
 def test_chained_solve_recalls_on_rerun(tmp_path):
@@ -647,13 +655,13 @@ def test_raw_start_points_become_a_given(tmp_path):
             rec = json.loads(line)
             if rec.get('kind') == 'given':
                 givens.append(rec)
-    results_file = (tmp_path / 'records' / 'results' / r.run_id[:2]
-                    / (r.run_id + '.jsonl'))
-    starts = [rec['start'] for rec in map(json.loads, results_file.read_text().splitlines())
-              if rec.get('kind') == 'path']
+    run_file = tmp_path / 'records' / 'runs' / r.run_id[:2] / (r.run_id + '.jsonl')
+    starts = json.loads(run_file.read_text().splitlines()[0])['start_point_of_each_path']
     assert len(givens) == 1 and givens[0]['role'] == 'start_points'
-    assert all(st['kind'] == 'given_ref' and st['given'] == givens[0]['source']
-               for st in starts)
+    assert starts == {'kind': 'given_ref', 'given': givens[0]['source']}
+    # a reader gives each path its index in the given
+    paths = [rec for rec in pb.records._scan_results(d, run=r.run_id) if rec['kind'] == 'path']
+    assert sorted(p['start']['index'] for p in paths) == [0, 1]
     assert givens[0]['run'] == r.run_id
     # the given's definition is plain json, coordinates readable without bertini, filed by kind
     # with the FULL digest in the filename and an honest extension
@@ -969,7 +977,7 @@ def test_a_refinement_is_recorded_and_belongs_to_the_chain(ambient_records):
 
     (rec,) = [x for x in pb.records._scan_results(run=r.run_id) if x['kind'] == 'refine']
     assert [float(s) for s in rec['step_norms']] == r.step_norms
-    assert rec['success_code_name'] == 'Success' and rec['precision_digits'] == r.precision
+    assert rec['success_code'] == 'Success' and rec['precision_digits'] == r.precision
     header = next(x for x in pb.records._scan_history() if x.get('run') == r.run_id)
     assert header['op'] == 'refine' and 'seed' not in header['ask']
     assert header['ask']['method'] == 'newton'
@@ -1010,6 +1018,45 @@ def test_a_refinement_records_nothing_unless_asked(tmp_path, monkeypatch):
     assert list(tmp_path.iterdir()) == []
     r = pb.newton_refine(circle_line(), [0.7, 0.7], tolerance=1e-25, directory=str(tmp_path / 'd'))
     assert pb.provenance(r.point, directory=tmp_path / 'd')[-1]['kind'] == 'given_ref'
+
+
+@pytest.mark.parametrize('mptype', ['double', 'adaptive'])
+def test_recorded_endpoints_are_the_results_own_read_as_the_records_write_them(tmp_path, mptype):
+    """A path's row holds its endpoint in the solver's coordinates.  recorded_endpoints takes it to
+    the user's coordinates as the solve does, and gives the points it gave when the row held the
+    endpoint in the user's coordinates: each coordinate of the result's own endpoint, written as
+    the records write a number and read back."""
+    from bertini.multiprec import complex_mp
+    d = str(tmp_path / 'records')
+    result = pb.solve(circle_line(), seed=42, directory=d, mptype=mptype)
+    recorded = pb.recorded_endpoints(result.run_id, directory=d)
+    assert len(recorded) == len(result.paths) == 2
+
+    def as_the_records_write_it(z):
+        if mptype == 'double':
+            return complex_mp('%.17g' % z.real, '%.17g' % z.imag)
+        return complex_mp(repr(z.real), repr(z.imag))
+
+    for point in recorded:
+        own = result.paths[point.provenance['index']].endpoint
+        assert [as_the_records_write_it(z) for z in own] == list(point)
+
+
+def test_a_records_directory_of_another_format_is_refused(tmp_path):
+    """A b2rec/1 directory is neither read nor written, with a sentence that names the versions that
+    read it."""
+    d = tmp_path / 'old_records'
+    (d / 'results' / 'ab').mkdir(parents=True)
+    (d / 'README.txt').write_text('This directory is a structured records directory: the durable, self-contained\n'
+                                  'record of numerical algebraic geometry computations (polynomial-system solves by\n'
+                                  'homotopy continuation).  Written by bertini2 (record schema b2rec/1; full spec:\n')
+    for read in (lambda: pb.tracks(directory=d), lambda: pb.runs(directory=d), lambda: pb.load(directory=d),
+                 lambda: pb.crossing_checks(directory=d), lambda: pb.recorded_endpoints('abcd', directory=d)):
+        with pytest.raises(pb.InvalidArgument, match='b2rec/1.*3.x and 4.x'):
+            read()
+    with pytest.raises(pb.InvalidArgument, match='b2rec/1'):
+        pb.solve(circle_line(), seed=42, directory=str(d))
+    assert not (d / 'runs').exists()
 
 
 def test_a_solution_at_another_precision_is_the_same_solution(ambient_records):

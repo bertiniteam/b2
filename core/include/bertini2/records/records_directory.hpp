@@ -23,18 +23,20 @@
 \file records_directory.hpp
 
 \brief The structured records directory: durable, self-documenting records of
-computations (`b2rec/1`; ADR-0045; the arc's rung 3).
+computations (`b2rec/2`; ADR-0045; the arc's rung 3).
 
 Plain files are the source of truth, interactable without special software.  The three
 truth stores separate concerns: `definitions/` holds the INPUTS by content address
-(atomic + idempotent writes; no locks exist or are needed); `results/` holds the
-OUTPUTS -- one append-only JSONL file per run, a self-description header line then one
-line per completed path, everything recall needs; `history/` is the narrative of WHAT
+(atomic + idempotent writes; no locks exist or are needed); `runs/` holds each run's
+record in two append-only JSONL files, the run's file (its header, then the outcome of its
+checks) and its paths file (the names of the fields of a row, then one row per completed
+path), everything recall needs; `history/` is the narrative of WHAT
 WAS ASKED, WHEN -- run headers, result declarations, annotations -- every line small,
 referring into the other two stores by id (one date-named file per writing session,
 one writer per file, torn-final-line tolerant).  README / INDEX are derived,
-rebuildable text views (INDEX is written only on request).  The format contract lives in docs/records/b2rec-1.md and
-travels inside every directory as its README.txt.
+rebuildable text views (INDEX is written only on request).  The format contract lives in docs/records/b2rec-2.md and
+travels inside every directory as its README.txt.  A directory written in another record
+format is refused when it is opened.
 */
 
 #pragma once
@@ -59,11 +61,12 @@ namespace bertini {
 namespace records {
 
 /// \brief The record-format version tag written on run headers; see
-/// docs/records/b2rec-1.md.  Bump on any change to record shapes or conventions.
-constexpr char RecordSchemaVersion[] = "b2rec/1";
+/// docs/records/b2rec-2.md.  Bump on any change to record shapes or conventions.  It is the
+/// format this build writes and reads: a directory written in another is refused when it is opened.
+constexpr char RecordSchemaVersion[] = "b2rec/2";
 
 /**
-\brief One structured records directory: definitions/ + history/ + derived views.
+\brief One structured records directory: definitions/ + history/ + runs/ + derived views.
 
 Construction ensures the directory skeleton and its self-documenting README.txt exist.
 One RecordsDirectory instance = one writing session = one history file at a time (claimed
@@ -73,8 +76,16 @@ instance lives).  Through Shared(), one session spans the whole process.
 class RecordsDirectory
 {
 public:
-    /// \brief Open (creating if needed) the records directory at `root`, writing the
-    /// self-documenting README.txt on first creation.
+    /**
+    \brief Open (creating if needed) the records directory at `root`, writing the
+    self-documenting README.txt on first creation.
+
+    \param root The directory root (need not exist yet).
+    \throws InvalidArgument when the directory was written in another record format: its
+    README.txt names another, or it has the `results/` folder of `b2rec/1`.  A directory that
+    holds nothing saying its format is new.  Telling costs the same however much the directory
+    holds (ADR-0091).
+    */
     explicit RecordsDirectory(std::filesystem::path root);
 
     /**
@@ -200,47 +211,100 @@ public:
     */
     std::vector<boost::json::object> Scan() const;
 
-    // ---- results (per-run append-only JSONL payload files; truth) ----
+    // ---- runs (each run's two append-only JSONL files; truth) ----
 
     /**
-    \brief Ensure the run's results file exists, with its self-description header as
-    line 1: `{"kind":"results_header","schema",...,"run","ask"}`.
+    \brief Where a run's file is, relative to the directory's root: `runs/<2 hex>/<run id>.jsonl`.
 
-    The file lives at `results/<2 hex>/<run id>.jsonl` (sharded like definitions/).
+    The one place the name is made; the history's `run` line names it.
+
+    \param run_id The run id.
+    \return The relative path, with forward slashes.
+    */
+    static std::string RunFileName(std::string const& run_id);
+
+    /**
+    \brief Where a run's paths file is, relative to the directory's root:
+    `runs/<2 hex>/<run id>.paths.jsonl`.
+
+    The one place the name is made; the history's `run` line names it.
+
+    \param run_id The run id.
+    \return The relative path, with forward slashes.
+    */
+    static std::string PathsFileName(std::string const& run_id);
+
+    /**
+    \brief Ensure the run's file exists, with its header as line 1.
+
     Creation is exclusive-create, so concurrent writers race benignly: exactly one
     writes the header.  Idempotent -- an existing file (a resumed run) is untouched.
     Written BEFORE the history run header that refers to it, so a reference never
     dangles.
 
     \param run_id The run id (lowercase hex; anything else is refused -- it becomes a path).
-    \param header The self-description object written as line 1.
+    \param header The header, written as line 1.
     \return True when this call created the file: nobody has asked this before.
     */
-    bool EnsureResultsFile(std::string const& run_id, boost::json::object const& header);
+    bool EnsureRunFile(std::string const& run_id, boost::json::object const& header);
 
     /**
-    \brief Append one payload record to the run's results file (flushed per record, so
-    a kill loses at most the line in flight).
+    \brief Append one line to the run's file (flushed per line, so a kill loses at most the
+    line in flight).
 
-    Tracked paths append `{"kind":"path","run","index","status",...}` lines carrying
-    the endpoint AND its per-path metadata -- the treasure travels with its facts.  The
-    kind vocabulary is open: future operations may append other payload kinds.
+    The kinds of line are an open vocabulary: a zero-dimensional solve appends its `midpath`
+    line after the header.
 
-    \param run_id The run whose file receives the record.
-    \param record The payload record.
+    \param run_id The run whose file receives the line.
+    \param line The line.
     */
-    void AppendResult(std::string const& run_id, boost::json::object const& record);
+    void AppendToRunFile(std::string const& run_id, boost::json::object const& line);
 
     /**
-    \brief Every record in the run's results file, header line included, in order.
+    \brief Every line of the run's file, header included, in order.
 
     Same tolerance rules as Scan: a torn final line is skipped, a torn interior line
     throws.  An absent file (nothing recorded for this run) is an empty vector.
 
     \param run_id The run to read.
-    \return The records, oldest first; entry 0 is normally the results_header.
+    \return The lines, oldest first; entry 0 is the header.
     */
-    std::vector<boost::json::object> Results(std::string const& run_id) const;
+    std::vector<boost::json::object> RunFile(std::string const& run_id) const;
+
+    /**
+    \brief Ensure the run's paths file exists, with the line that names the fields of its
+    rows as line 1.
+
+    Exclusive-create, as EnsureRunFile; an existing file is untouched.
+
+    \param run_id The run id.
+    \param fields_line Line 1: an object whose `fields` member lists the names of the fields
+    of a row, in order.
+    */
+    void EnsurePathsFile(std::string const& run_id, boost::json::object const& fields_line);
+
+    /**
+    \brief Append one row to the run's paths file: the values of the fields its first line
+    names, in that order (flushed per row).
+
+    \param run_id The run whose paths file receives the row.
+    \param row The row.
+    */
+    void AppendPathRow(std::string const& run_id, boost::json::array const& row);
+
+    /**
+    \brief Every row of the run's paths file, in order, each as an object whose keys are the
+    names the file's first line gives its fields.
+
+    A torn final line is skipped and a torn interior line throws, as in Scan.  An absent file
+    is an empty vector.  Several rows may have one path's index: the last one counts.
+
+    \param run_id The run to read.
+    \return The rows, oldest first.
+    \throws ParseError when the first line names no fields, or a row has another number of
+    values than there are fields.
+    */
+    std::vector<boost::json::object> PathRows(std::string const& run_id) const;
 
     // ---- derived views (rebuildable at will) ----
 
@@ -257,10 +321,11 @@ private:
     std::filesystem::path DefinitionPath(std::string const& kind, std::string const& id,
                                          std::string const& label) const;
     std::optional<std::filesystem::path> FindDefinition(std::string const& id) const;
-    std::filesystem::path ResultsPath(std::string const& run_id) const;
     void EnsureSessionFile();
+    bool CreateWithFirstLine(std::filesystem::path const& path, std::string const& line);
+    void AppendLine(std::filesystem::path const& path, std::string const& line);
 
-    /// \brief Close every open file (the session file and the results files) while keeping
+    /// \brief Close every open file (the session file and the files of runs) while keeping
     /// the session's claim: the next record reopens the same session file.  Called when
     /// the last holder of a lease handed out by Shared() lets go.
     void ReleaseFiles();
@@ -272,12 +337,12 @@ private:
     std::mutex append_mutex_;           ///< Serializes appends: a Shared() instance may be written from several threads.
     std::map<std::filesystem::path, std::uintmax_t> history_read_;  ///< How many bytes of each history file HasRun() has read.
     std::set<std::string> runs_seen_;   ///< The run headers HasRun() found in those bytes.
-    std::map<std::string, std::ofstream> results_streams_;  ///< Open per-run results files, keyed by run id; at most kMaxOpenResultsFiles, reopened on demand.
+    std::map<std::filesystem::path, std::ofstream> run_streams_;  ///< Open files of runs (run files and paths files), keyed by path; at most kMaxOpenRunFiles, reopened on demand.
 
-    /// \brief How many per-run results files an instance keeps open at once.  A Shared()
+    /// \brief How many files of runs an instance keeps open at once.  A Shared()
     /// instance lives as long as the process, so a sweep of thousands of runs must not
     /// hold a file handle for each.
-    static constexpr std::size_t kMaxOpenResultsFiles = 16;
+    static constexpr std::size_t kMaxOpenRunFiles = 16;
 };
 
 /**

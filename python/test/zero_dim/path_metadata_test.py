@@ -157,14 +157,6 @@ def test_the_totals_of_a_path_are_those_of_its_two_tracks():
         assert m.precision_changed == (m.pre_endgame.precision_changed or m.endgame.precision_changed)
 
 
-def test_a_path_record_from_before_5_0_reads_its_cycle_number_the_same_way():
-    from bertini.records import _recorded_cycle_number
-    assert _recorded_cycle_number({'cycle_number': 3}) == 3
-    assert _recorded_cycle_number({'cycle_number': None}) is None
-    assert _recorded_cycle_number({'cycle_num': 2}) == 2       # written before 5.0
-    assert _recorded_cycle_number({'cycle_num': 0}) is None    # its 0 meant none
-
-
 def test_the_dataframe_has_the_columns_the_list_names():
     pd = pytest.importorskip('pandas')
     result = _solve_with_paths_to_infinity('cauchy')

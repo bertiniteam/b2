@@ -124,13 +124,13 @@ std::filesystem::path FreshRecords(std::string const& name)
     return path;
 }
 
-// The seed in the ask of a recorded run, as its results file's first line holds it.
+// The seed in the ask of a recorded run, as its run's file's first line holds it.
 unsigned long SeedInTheRecordedAsk(records::RecordsDirectory const& records, std::string const& run_id)
 {
-    for (auto const& line : records.Results(run_id))
-        if (std::string(line.at("kind").as_string()) == "results_header")
+    for (auto const& line : records.RunFile(run_id))
+        if (std::string(line.at("kind").as_string()) == "header")
             return static_cast<unsigned long>(line.at("ask").at("seed").as_int64());
-    BOOST_FAIL("the run has no results header");
+    BOOST_FAIL("the run has no header");
     return 0;
 }
 

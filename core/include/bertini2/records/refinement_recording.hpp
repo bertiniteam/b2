@@ -57,8 +57,9 @@ namespace records {
 \param max_iterations The iteration limit asked for.
 \param time The path-variable value (recorded only when the system has a path variable).
 \param result What NewtonRefine returned for these arguments.
-\param start_ref Where `start` came from, as a path record's `start` says it; empty when it came
-       from outside the records, and then the filed start point is cited.
+\param start_ref Where `start` came from, as one reference of a run header's
+       `start_point_of_each_path` says it ({"kind": "point_ref", "run", "index"}); empty when it
+       came from outside the records, and then the filed start point is cited.
 \return The run id.  Asking the same again records nothing new, and returns the same id.
 */
 template <typename ComplexT>
@@ -82,26 +83,6 @@ std::string RecordRefinement(RecordsDirectory& out, System const& S, Vec<Complex
     ask["max_iterations"] = static_cast<std::int64_t>(max_iterations);
     auto const run = detail::Sha256(boost::json::serialize(ask)).Hex().substr(0, 16);
 
-    bool const never_asked = out.EnsureResultsFile(run,
-        {{"kind", "results_header"}, {"schema", RecordSchemaVersion}, {"run", run}, {"ask", ask}});
-    if (!never_asked && out.HasRun(run))
-        return run;
-
-    if (!out.HasDefinition(system_digest, "systems"))
-        out.PutDefinition(SystemEncodingAsJson(S.CanonicalEncodingText(), system_digest, io::SystemPartsJson(S)),
-                          "systems", system_digest);
-    auto const start_id = out.PutDefinition(start_text, "start_points");
-    if (start_ref.empty())
-        start_ref = {{"kind", "given_ref"}, {"given", start_id}, {"index", 0}};
-
-    boost::json::object record;
-    record["kind"] = "refine";
-    record["run"] = run;
-    record["index"] = 0;
-    record["status"] = CoarsePathStatus(result.code);
-    record["success_code"] = static_cast<std::int64_t>(result.code);
-    record["success_code_name"] = CanonicalName(result.code);
-    record["endpoint"] = EncodePoint(result.point);
     boost::json::array variables, user_variables;
     auto const& homogenizers = S.HomogenizingVariables();
     for (auto const& v : S.Variables())
@@ -110,16 +91,47 @@ std::string RecordRefinement(RecordsDirectory& out, System const& S, Vec<Complex
         if (std::find(homogenizers.begin(), homogenizers.end(), v) == homogenizers.end())
             user_variables.push_back(boost::json::value(v->name()));
     }
-    record["endpoint_user"] = EncodePoint(homogenizers.empty() ? result.point : S.DehomogenizePoint(result.point));
+
+    // the start point is filed before the run's file names it
+    auto const start_id = out.PutDefinition(start_text, "start_points");
+    if (start_ref.empty())
+        start_ref = {{"kind", "given_ref"}, {"given", start_id}, {"index", 0}};
+
+    bool const never_asked = out.EnsureRunFile(run,
+        {{"kind", "header"}, {"schema", RecordSchemaVersion}, {"run", run}, {"ask", ask},
+         {"producer", ProducerInfo()}, {"variables", variables}, {"variables_user", user_variables},
+         {"start_point_of_each_path", {{"kind", "point_refs"}, {"refs", boost::json::array{start_ref}}}}});
+    if (!never_asked && out.HasRun(run))
+        return run;
+
+    if (!out.HasDefinition(system_digest, "systems"))
+        out.PutDefinition(SystemEncodingAsJson(S.CanonicalEncodingText(), system_digest, io::SystemPartsJson(S)),
+                          "systems", system_digest);
+
+    // the refinement's one row: what it computed, and its endpoint in the user's coordinates
+    boost::json::object row;
+    row["path_index"] = 0;
+    row["status"] = CoarsePathStatus(result.code);
+    row["success_code"] = CanonicalName(result.code);
+    row["success_code_number"] = static_cast<std::int64_t>(result.code);
+    row["endpoint"] = EncodePoint(result.point);
+    row["endpoint_user"] = EncodePoint(homogenizers.empty() ? result.point : S.DehomogenizePoint(result.point));
     boost::json::array steps;
     for (auto const s : result.step_norms)
         steps.push_back(boost::json::value(ExactDoubleText(s)));
-    record["step_norms"] = steps;
-    record["accuracy_estimate_user_coords"] = ExactDoubleText(result.achieved);
-    record["precision_digits"] = static_cast<std::int64_t>(result.precision);
-    record["function_residual"] = ExactDoubleText(result.function_residual);
-    record["start"] = start_ref;
-    out.AppendResult(run, record);
+    row["step_norms"] = steps;
+    row["accuracy_estimate_user_coords"] = ExactDoubleText(result.achieved);
+    row["precision_digits"] = static_cast<std::int64_t>(result.precision);
+    row["function_residual"] = ExactDoubleText(result.function_residual);
+    boost::json::array fields, values;
+    for (auto const& field : row)
+    {
+        fields.emplace_back(field.key());
+        values.push_back(field.value());
+    }
+    out.EnsurePathsFile(run, {{"kind", "fields"}, {"schema", RecordSchemaVersion}, {"run", run},
+                              {"rows", "refine"}, {"fields", fields}});
+    out.AppendPathRow(run, values);
 
     out.Append({{"kind", "run"},
                 {"schema", RecordSchemaVersion},
@@ -133,7 +145,8 @@ std::string RecordRefinement(RecordsDirectory& out, System const& S, Vec<Complex
                 {"variables_user", user_variables},
                 {"num_paths", 1},
                 {"start_points", start_id},
-                {"results_file", "results/" + run.substr(0, 2) + "/" + run + ".jsonl"}});
+                {"run_file", RecordsDirectory::RunFileName(run)},
+                {"paths_file", RecordsDirectory::PathsFileName(run)}});
     return run;
 }
 

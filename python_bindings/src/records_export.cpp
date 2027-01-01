@@ -16,7 +16,7 @@
 /** \file records_export.cpp
 \brief The `records` submodule: bindings for the structured records directory.
 
-The directory format is plain text (that is the point: docs/records/b2rec-1.md),
+The directory format is plain text (that is the point: docs/records/b2rec-2.md),
 so Python READS it with json/pandas, no bindings needed.  These bindings exist for
 WRITING through the one C++ implementation -- session-journal appends (one writer per
 file), content-addressed definitions, and the derived-view renderers -- so both faces
@@ -28,6 +28,8 @@ of bertini2 produce byte-identical structure.
 #include "records_export.hpp"
 #include <bertini2/records/records_directory.hpp>
 #include <bertini2/records/load_system.hpp>
+#include <bertini2/records/solver_recording.hpp>
+#include <bertini2/system/system.hpp>
 
 namespace bertini { namespace python {
 
@@ -81,7 +83,7 @@ void ExportRecords()
 
     scope new_submodule_scope = new_submodule;
     new_submodule_scope.attr("__doc__") =
-        "The structured records directory (record schema b2rec/1): durable, plain-text "
+        "The structured records directory (record schema b2rec/2): durable, plain-text "
         "records of computations.  READ it with json/pandas -- no bertini required; these "
         "bindings are for WRITING through the single C++ implementation.";
 
@@ -89,7 +91,8 @@ void ExportRecords()
         ("RecordsDirectory", no_init)
         .def("__init__", make_constructor(&MakeDirectory),
             "Open (creating if needed) the structured records directory at the given path, "
-            "writing its self-documenting README.txt on first creation.")
+            "writing its self-documenting README.txt on first creation.  Raises InvalidArgument "
+            "when the directory was written in another record format.")
         .def("root", &RootString, (arg("self")), "The directory's root path.")
         .def("append", &AppendJson, (arg("self"), arg("record_json")),
             "Append one record (a JSON object as a string) to this session's history file.  "
@@ -104,16 +107,27 @@ void ExportRecords()
             "Attach metadata to a recorded point: appends an annotation record for "
             "({run, index}) with the given key and JSON-encoded value.  Newest wins "
             "per (point, key); readers merge annotations beside the point they describe.")
-        .def("results",
+        .def("run_file",
             +[](records::RecordsDirectory const& self, std::string const& run_id) {
                 boost::python::list out;
-                for (auto const& rec : self.Results(run_id))
-                    out.append(boost::json::serialize(rec));
+                for (auto const& line : self.RunFile(run_id))
+                    out.append(boost::json::serialize(line));
                 return out;
             },
             (arg("self"), arg("run_id")),
-            "Every record in the run's results file (header line included), each as a "
-            "JSON string.  Empty when nothing is recorded for that run.")
+            "Every line of the run's file (its header first), each as a JSON string.  Empty when "
+            "nothing is recorded for that run.")
+        .def("path_rows",
+            +[](records::RecordsDirectory const& self, std::string const& run_id) {
+                boost::python::list out;
+                for (auto const& row : self.PathRows(run_id))
+                    out.append(boost::json::serialize(row));
+                return out;
+            },
+            (arg("self"), arg("run_id")),
+            "Every row of the run's paths file, each as a JSON string of an object whose keys are "
+            "the names the file's first line gives its fields.  Empty when nothing is recorded for "
+            "that run.")
         .def("refresh_index", &records::RecordsDirectory::RefreshIndex, (arg("self")),
             "(Re)write INDEX.txt: one line per run.  Reads the whole directory; no solve does this.")
         .def("describe", &records::RecordsDirectory::Describe, (arg("self")),
@@ -133,6 +147,23 @@ void ExportRecords()
         (arg("directory"), arg("id"), arg("target")),
         "A UserStartSystem serving the start points a run recorded, digit for digit: `id` is the "
         "run header's `start_points` field.  Raises RuntimeError when there is no such definition.");
+
+    def("dehomogenize_recorded_point",
+        +[](System const& system, std::string const& point_json, bool is_double) {
+            // as a solve takes its endpoints to the user's coordinates, and as the records write
+            // a point: so the text is what a solve would have written
+            auto const point = boost::json::parse(point_json).as_array();
+            if (is_double)
+                return boost::json::serialize(records::EncodePoint(
+                    system.DehomogenizePoint(records::DecodePoint<complex_dbl>(point))));
+            return boost::json::serialize(records::EncodePoint(
+                system.DehomogenizePoint(records::DecodePoint<complex_mp>(point))));
+        },
+        (arg("system"), arg("point_json"), arg("is_double")),
+        "A point a run recorded in the solver's coordinates (a path row's `endpoint`, as JSON text), "
+        "taken to the user's coordinates with the system's variable structure, and written as the "
+        "records write a point.  `is_double` says whether the run computed in double precision "
+        "(its ask's tracker is 'double').  The system is the run header's `tracked_target`.");
 
     def("load_system",
         +[](records::RecordsDirectory const& directory, std::string const& digest_hex) {

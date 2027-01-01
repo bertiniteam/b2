@@ -26,20 +26,24 @@ computing -- so rerunning a script is instant if done, resuming if crashed, fres
     pb.load("my favorites")               # back, in any later session
 
 Reading the records never requires bertini: JSON lines throughout -- ``history/``
-(what was asked, when), ``results/`` (one file per run: the computed paths and their
-metadata), ``definitions/`` (the exact inputs, content-addressed).  Power users keep
-the full solver-object API; these three verbs are sugar over it.
+(what was asked, when), ``runs/`` (two files per run: the run's file, with its header and
+the outcome of its checks, and its paths file, with a row for each computed path),
+``definitions/`` (the exact inputs, content-addressed).  The record format is ``b2rec/2``;
+a directory written in another is refused.  Power users keep the full solver-object API;
+these three verbs are sugar over it.
 """
 
 import json as _json
 import operator as _operator
 import os as _os
+import re as _re
 import time as _time
 from pathlib import Path as _Path
 
 import numpy as _np
 
-from ._pybertini import NotSupported as _NotSupported, UnsuitableSystem as _UnsuitableSystem
+from ._pybertini import (InvalidArgument as _InvalidArgument, NotSupported as _NotSupported,
+                         UnsuitableSystem as _UnsuitableSystem)
 
 __all__ = ['solve', 'save', 'load', 'recording', 'records_dir', 'refresh_index', 'retrack',
            'Point', 'Solution', 'Solutions', 'ZeroDimResult']
@@ -1180,7 +1184,7 @@ def save(*args, description='', directory=None):
     A :class:`ZeroDimResult` (or anything with ``.run_id`` and ``.solutions``) is declared
     as results with full provenance; any JSON-able value (dict, list, number, string) is
     recorded inline.  The declaration lands in ``history/`` (the points themselves
-    live in ``results/``, referred to by {run, index}).  A nameless ``save(thing)``
+    live in ``runs/``, referred to by {run, index}).  A nameless ``save(thing)``
     is auto-named by timestamp; re-saving a name replaces it (newest wins).
 
     Saving is itself a request to write, so it works with recording off.  A solve that was
@@ -1212,47 +1216,148 @@ def save(*args, description='', directory=None):
     return name
 
 
+_RECORD_FORMAT = 'b2rec/2'
+
+
+def _check_record_format(root):
+    """Refuse a records directory written in another record format, as the C++ directory does.
+
+    Its README.txt names its format near the top; a ``b2rec/1`` directory whose README was deleted
+    still has its ``results/`` folder.  A directory that says nothing of its format is new.
+    """
+    root = _Path(root)
+    found = None
+    try:
+        with open(root / 'README.txt', 'rb') as readme:
+            head = readme.read(512).decode('utf-8', 'replace')
+        match = _re.search(r'record schema (b2rec/[0-9]+)', head)
+        found = match.group(1) if match else None
+    except OSError:
+        pass
+    if found is None and (root / 'results').is_dir():
+        found = 'b2rec/1'
+    if found is None or found == _RECORD_FORMAT:
+        return
+    if found == 'b2rec/1':
+        raise _InvalidArgument('the records directory %s is in the record format b2rec/1, which bertini2 3.x '
+                               'and 4.x read and this version does not; read it with one of those, or record '
+                               'into another directory' % root)
+    raise _InvalidArgument('the records directory %s is in the record format %s, which this version of '
+                           'bertini2 does not read; this version reads %s' % (root, found, _RECORD_FORMAT))
+
+
+def _run_file(root, run):
+    """Where a run's file is: ``runs/<2 hex>/<run>.jsonl`` (the one place Python makes the name)."""
+    return _Path(root) / 'runs' / run[:2] / (run + '.jsonl')
+
+
+def _paths_file(root, run):
+    """Where a run's paths file is: ``runs/<2 hex>/<run>.paths.jsonl`` (the one place Python makes the name)."""
+    return _Path(root) / 'runs' / run[:2] / (run + '.paths.jsonl')
+
+
+def _jsonl(path):
+    """Every line of a JSON-lines file, parsed; a torn final line from a killed writer is skipped."""
+    values = []
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            values.append(_json.loads(line))
+        except ValueError:
+            continue    # a torn final line from a killed writer
+    return values
+
+
 def _scan_history(directory=None):
     """Every record in the directory's history, in journal order (plain-json read)."""
-    root = _Path(directory if directory is not None else records_dir()) / 'history'
+    root = _Path(directory if directory is not None else records_dir())
+    _check_record_format(root)
     records = []
-    if root.is_dir():
-        for journal in sorted(root.glob('*.jsonl')):
-            for line in journal.read_text().splitlines():
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    records.append(_json.loads(line))
-                except ValueError:
-                    continue    # a torn final line from a killed writer
+    if (root / 'history').is_dir():
+        for journal in sorted((root / 'history').glob('*.jsonl')):
+            records.extend(_jsonl(journal))
     return records
+
+
+def _start_point_of_path(header, index):
+    """Where a path's start point came from, as the run's header says it: the start system's point
+    of the same index (a ``start_label``), a point the user gave (a ``given_ref``), or an earlier
+    run's endpoint (a ``point_ref``)."""
+    starts = header.get('start_point_of_each_path', {'kind': 'start_label'})
+    if starts.get('kind') == 'point_refs' and index < len(starts.get('refs', ())):
+        return starts['refs'][index]
+    if starts.get('kind') == 'given_ref':
+        return {'kind': 'given_ref', 'given': starts['given'], 'index': index}
+    return {'kind': 'start_label', 'index': index}
 
 
 def _scan_results(directory=None, run=None):
-    """Every record in the directory's results files (plain-json read).
+    """Every record of the directory's runs (plain-json read).
 
-    ``run=`` reads just that run's file (``results/<2 hex>/<run>.jsonl``).  Header
-    lines (kind ``results_header``) are included; callers filter by kind.
+    ``run=`` reads just that run's two files (``runs/<2 hex>/<run>.jsonl`` and
+    ``<run>.paths.jsonl``).  The lines of a run's file come as they are (kinds ``header`` and
+    ``midpath``), and each row of its paths file as a dict of its fields, by the names the paths
+    file's first line gives them, with ``kind`` (``path``, or ``refine`` for a refinement), ``run``
+    and ``start`` (where the path's start point came from, from the run's header) beside them.
+    Callers filter by kind.
     """
-    root = _Path(directory if directory is not None else records_dir()) / 'results'
+    root = _Path(directory if directory is not None else records_dir())
+    _check_record_format(root)
     if run is not None:
         run = str(run)
-        path = root / run[:2] / (run + '.jsonl')
-        files = [path] if path.exists() else []
+        run_files = [_run_file(root, run)] if _run_file(root, run).exists() else []
     else:
-        files = sorted(root.glob('*/*.jsonl')) if root.is_dir() else []
+        run_files = (sorted(p for p in (root / 'runs').glob('*/*.jsonl') if not p.name.endswith('.paths.jsonl'))
+                     if (root / 'runs').is_dir() else [])
     records = []
-    for path in files:
-        for line in path.read_text().splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                records.append(_json.loads(line))
-            except ValueError:
-                continue    # a torn final line from a killed writer
+    for path in run_files:
+        run_id = path.name[:-len('.jsonl')]
+        lines = _jsonl(path)
+        records.extend(lines)
+        header = next((line for line in lines if line.get('kind') == 'header'), {})
+        paths_file = _paths_file(root, run_id)
+        rows = _jsonl(paths_file) if paths_file.exists() else []
+        if not rows:
+            continue
+        fields, kind = rows[0].get('fields', []), rows[0].get('rows', 'path')
+        for values in rows[1:]:
+            row = {'kind': kind, 'run': run_id}
+            row.update(zip(fields, values))
+            row['start'] = _start_point_of_path(header, int(row['path_index']))
+            records.append(row)
     return records
+
+
+def _run_headers(records):
+    """The header of each run among records from :func:`_scan_results`, by run id."""
+    return {str(rec['run']): rec for rec in records if rec.get('kind') == 'header'}
+
+
+class _UserCoordinates:
+    """Takes a path row's endpoint to the user's coordinates, as a solve does, with the system its
+    run's header names; a refinement's row holds its endpoint in the user's coordinates already."""
+
+    def __init__(self, directory, headers):
+        self._directory = directory
+        self._headers = headers
+        self._systems = {}
+
+    def __call__(self, row):
+        """The row's endpoint in the user's coordinates, as the records write a point; empty when
+        the path has no endpoint."""
+        if 'endpoint_user' in row:
+            return row['endpoint_user']
+        if not row.get('endpoint'):
+            return []
+        from bertini._pybertini.records import dehomogenize_recorded_point
+        header = self._headers[str(row['run'])]
+        digest = header['tracked_target']
+        if digest not in self._systems:
+            self._systems[digest] = load_system(digest, self._directory)
+        return _json.loads(dehomogenize_recorded_point(self._systems[digest], _json.dumps(row['endpoint']),
+                                                       header['ask']['tracker'] == 'double'))
 
 
 def recorded_endpoints(run, directory=None, status='success'):
@@ -1260,25 +1365,28 @@ def recorded_endpoints(run, directory=None, status='success'):
 
     Works on ANY run in the directory -- including runs written by the command-line
     ``bertini2`` or on another machine: this reads the plain records, no solver object
-    needed.  The points are in USER coordinates, exact to the recorded precision, and
-    carry ``{'run', 'index'}`` provenance, so they chain directly: a recording solver given them,
-    ``solver.solve(recorded_endpoints(run_id), ...)``, refers each new path back to the run.  They are
-    endpoints, one for each recorded path: nothing here groups them into solutions.
+    needed.  The points are in USER coordinates, taken there from the recorded endpoint with the
+    run's system as a solve takes them, and carry ``{'run', 'index'}`` provenance, so they chain
+    directly: a recording solver given them, ``solver.solve(recorded_endpoints(run_id), ...)``,
+    refers each new path back to the run.  They are endpoints, one for each recorded path: nothing
+    here groups them into solutions.
 
     ``status`` filters by recorded verdict (``'success'`` default; pass ``None`` for
     every tracked path -- audits want all three populations).
     """
     from bertini.multiprec import complex_mp
+    records = _scan_results(directory, run=run)
+    in_user_coordinates = _UserCoordinates(directory, _run_headers(records))
     tracks = {}
-    for rec in _scan_results(directory, run=run):
-        if rec.get('kind') in _POINT_KINDS and 'index' in rec:
-            tracks[int(rec['index'])] = rec      # newest wins per index
+    for rec in records:
+        if rec.get('kind') in _POINT_KINDS:
+            tracks[int(rec['path_index'])] = rec      # the last row for an index counts
     points = []
     for index in sorted(tracks):
         rec = tracks[index]
         if status is not None and rec.get('status') != status:
             continue
-        endpoint = rec.get('endpoint_user') or rec.get('endpoint')
+        endpoint = in_user_coordinates(rec)
         if not endpoint:
             continue
         coords = _np.array([complex_mp(str(c[0]), str(c[1])) for c in endpoint],
@@ -1300,8 +1408,8 @@ def provenance(point, directory=None):
         raise ValueError("provenance needs a point with {'run', 'index'}")
     tracks = {}
     for rec in _scan_results(directory):
-        if rec.get('kind') in _POINT_KINDS and 'run' in rec and 'index' in rec:
-            tracks[(str(rec['run']), int(rec['index']))] = rec
+        if rec.get('kind') in _POINT_KINDS:
+            tracks[(str(rec['run']), int(rec['path_index']))] = rec
     hops = []
     current = {'run': str(ref['run']), 'index': int(ref['index'])}
     while True:
@@ -1363,20 +1471,8 @@ def runs(directory=None):
     return pd.DataFrame(rows)
 
 
-def _recorded_cycle_number(rec):
-    """A path record's cycle number, or None when its endgame estimated none.
-
-    Records before 5.0 kept it under ``cycle_num`` and wrote 0 for none; a cycle number is at
-    least 1, so that 0 reads as None (b2#536).
-    """
-    if 'cycle_number' in rec:
-        return rec['cycle_number']
-    old = rec.get('cycle_num')
-    return old if old else None
-
-
 def tracks(run=None, directory=None, coordinates=False):
-    """One row per tracked path (newest record per (run, index)), as a DataFrame.
+    """One row per tracked path (the last row of each (run, index)), as a DataFrame.
 
     Columns: ``run``, ``index``, ``status``, ``outcome`` (the endgame verdict's name),
     ``crossing_unresolved``, ``start_kind``, ``start_run``, ``start_index``,
@@ -1385,20 +1481,27 @@ def tracks(run=None, directory=None, coordinates=False):
     ``cycle_number`` is None for a path whose endgame estimated none: one that did not succeed.
 
     ``crossing_unresolved`` is True for a path whose crossing at the endgame boundary the
-    solver detected and could not resolve; its ``status`` and ``outcome`` still read as
-    success, because the path tracked fine -- what the solver cannot vouch for is that it
-    ended where it started out heading.  Those are the rows to distrust.
+    solver detected and could not resolve, as the run's last midpath line says; its ``status``
+    and ``outcome`` still read as success, because the path tracked fine -- what the solver
+    cannot vouch for is that it ended where it started out heading.  Those are the rows to
+    distrust.
 
     ``coordinates=False`` (the default) keeps endpoints OUT of the table -- they are
     most of the bytes, and a million-path audit usually wants the statuses, not the
-    numbers.  ``coordinates=True`` adds an ``endpoint_user`` column of complex tuples.
+    numbers.  ``coordinates=True`` adds an ``endpoint_user`` column of complex tuples: each
+    recorded endpoint taken to the user's coordinates with the run's system, as a solve takes it.
     """
     import pandas as pd
+    records = _scan_results(directory, run=run)
     newest = {}
-    for rec in _scan_results(directory, run=run):
-        if rec.get('kind') != 'path' or 'run' not in rec or 'index' not in rec:
+    unresolved = {}
+    for rec in records:
+        if rec.get('kind') == 'midpath':
+            unresolved[str(rec['run'])] = set(int(i) for i in rec.get('crossing_unresolved', ()))
+        if rec.get('kind') != 'path':
             continue
-        newest[(rec['run'], int(rec['index']))] = rec
+        newest[(rec['run'], int(rec['path_index']))] = rec
+    in_user_coordinates = _UserCoordinates(directory, _run_headers(records)) if coordinates else None
     rows = []
     for (run_id, index), rec in sorted(newest.items()):
         start = rec.get('start', {})
@@ -1406,21 +1509,18 @@ def tracks(run=None, directory=None, coordinates=False):
             'run': run_id,
             'index': index,
             'status': rec.get('status'),
-            'outcome': rec.get('endgame_success_code_name'),
-            # absent means the check vouched for this path, which is also what a record
-            # written before the verdict was archived can honestly claim
-            'crossing_unresolved': bool(rec.get('crossing_unresolved', False)),
+            'outcome': rec.get('endgame.success_code'),
+            # a run cut short before its check has no midpath line, and nothing against any path
+            'crossing_unresolved': index in unresolved.get(str(run_id), ()),
             'start_kind': start.get('kind'),
             'start_run': start.get('run'),
             'start_index': start.get('index'),
-            'cycle_number': _recorded_cycle_number(rec),
-            'path_time_seconds': (float(rec['path_time_seconds'])
-                                  if 'path_time_seconds' in rec else None),
+            'cycle_number': rec.get('endgame.cycle_number'),
+            'path_time_seconds': float(rec['time_seconds']),
         }
         if coordinates:
-            endpoint = rec.get('endpoint_user') or rec.get('endpoint') or []
             row['endpoint_user'] = tuple(complex(float(c[0]), float(c[1]))
-                                         for c in endpoint)
+                                         for c in in_user_coordinates(rec))
         rows.append(row)
     frame = pd.DataFrame(rows)
     if 'cycle_number' in frame.columns:
@@ -1480,12 +1580,12 @@ def provenance_graph(directory=None, runs=None):
     wanted = set(runs) if runs is not None else None
     graph = nx.DiGraph()
     for rec in _scan_results(directory):
-        if rec.get('kind') not in _POINT_KINDS or 'run' not in rec or 'index' not in rec:
+        if rec.get('kind') not in _POINT_KINDS:
             continue
         run_id = str(rec['run'])
         if wanted is not None and run_id not in wanted:
             continue
-        index = int(rec['index'])
+        index = int(rec['path_index'])
         endpoint = (run_id, index)
         graph.add_node(endpoint, run=run_id, index=index, status=rec.get('status'))
         start = rec.get('start', {})
@@ -1869,8 +1969,10 @@ def load(name=None, directory=None):
     ``load("my favorites")`` returns that result (its points, annotations, provenance,
     or its inline value); ``load()`` returns the whole dict of everything saved, by
     name.  Reads the plain records -- declarations and annotations from ``history/``,
-    the referenced points from ``results/`` -- so this works in any later session, on
-    any producer's directory, and the same files are readable without bertini at all.
+    the referenced points from ``runs/`` -- so this works in any later session, on
+    any producer's directory, and the same files are readable without bertini at all.  A
+    point's coordinates are in the user's variables, taken there from the recorded endpoint
+    with the run's system as a solve takes them.
     """
     runs_by_id = {}
     declared = {}
@@ -1886,15 +1988,19 @@ def load(name=None, directory=None):
             where = (str(pt.get('run')), int(pt.get('index', -1)))
             annotations.setdefault(where, {})[rec.get('key')] = rec.get('value')
 
-    paths = {}          # (run, index) -> newest payload record, loaded per run on demand
+    paths = {}          # (run, index) -> the last row, loaded per run on demand
     loaded_runs = set()
+    headers = {}
+    in_user_coordinates = _UserCoordinates(directory, headers)
 
     def _payload(run_id, index):
         if run_id not in loaded_runs:
             loaded_runs.add(run_id)
-            for rec in _scan_results(directory, run=run_id):
-                if rec.get('kind') in _POINT_KINDS and 'index' in rec:
-                    paths[(run_id, int(rec['index']))] = rec
+            records = _scan_results(directory, run=run_id)
+            headers.update(_run_headers(records))
+            for rec in records:
+                if rec.get('kind') in _POINT_KINDS:
+                    paths[(run_id, int(rec['path_index']))] = rec
         return paths.get((run_id, index))
 
     def _entry(rec):
@@ -1915,13 +2021,13 @@ def load(name=None, directory=None):
             # the recorded verdict, verbatim: success / diverged / failed -- a
             # diverged (truncated-near-infinity) path is an answer, not a failure
             point['status'] = payload.get('status', 'success')
-            outcome = payload.get('endgame_success_code_name') or payload.get('success_code_name')
+            outcome = payload.get('endgame.success_code') or payload.get('success_code')
             if outcome:
                 point['outcome'] = outcome
-            # prefer the endpoint in USER coordinates (with the user's variable
-            # names, from the run header); fall back to the internal endpoint
-            endpoint = payload.get('endpoint_user') or payload.get('endpoint') or []
-            names_key = 'variables_user' if 'endpoint_user' in payload else 'variables'
+            # the endpoint in USER coordinates, with the user's variable names from the run
+            # header; a path with no endpoint has no coordinates
+            endpoint = payload['endpoint_user'] if own else in_user_coordinates(payload)
+            names_key = 'variables_user'
             var_names = (runs_by_id.get(run_id) or {}).get(names_key, [])
             if len(var_names) != len(endpoint):
                 var_names = []
