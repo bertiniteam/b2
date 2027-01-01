@@ -195,6 +195,10 @@ namespace bertini{
                 corrector_(sys)
             {
                 SetPredictor(predict::DefaultPredictor());
+                // the step sizes a fresh tracker holds, as Setup gives them: for the double-precision
+                // tracker they are doubles, which nothing else writes before they are read (b2#699)
+                current_stepsize_ = BaseRealT(FirstStepSize());
+                next_stepsize_ = current_stepsize_;
             }
 
 
@@ -796,6 +800,21 @@ namespace bertini{
                 num_successful_steps_taken_ = 0;
                 num_failed_steps_taken_ = 0;
                 num_consecutive_failed_steps_ = 0;
+            }
+
+            /**
+            \brief Forget the latest step of the track before: a track that has taken no step has no
+            step increment and no step metadata.
+
+            Every TrackerLoopInitialization calls this before it sends Initializing, so that what an
+            observer reads at the start of a track is the track's own (ADR-0071): the step increment
+            is 0, and each field of the step metadata has the default of 0 that StepMetadata gives a
+            field no step has written.
+            */
+            void ForgetTheLatestStep() const
+            {
+                last_step_ = StepMetadata{};
+                delta_t_ = ComplexT(0);
             }
 
 

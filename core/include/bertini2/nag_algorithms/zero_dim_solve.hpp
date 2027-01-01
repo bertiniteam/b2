@@ -2092,6 +2092,25 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 SettingsPerPathForOneSolve& operator=(SettingsPerPathForOneSolve const&) = delete;
             };
 
+            /**
+            \brief Keeps the start provenance declared for a solve (SetRecordedStartProvenance) for
+            that solve alone: it is forgotten when the solve ends, however the solve ends, so a
+            later solve records only what is declared for it (b2#699).
+            */
+            struct StartProvenanceForOneSolve
+            {
+                HomotopySolver& solver_;   ///< The solver that is solving.
+
+                /// \brief Keep what was declared for the solve that is beginning.
+                /// \param solver The solver.
+                explicit StartProvenanceForOneSolve(HomotopySolver& solver) : solver_(solver) {}
+                /// \brief The solve is over: no start provenance is declared.
+                ~StartProvenanceForOneSolve() { solver_.records_start_refs_.clear(); }
+
+                StartProvenanceForOneSolve(StartProvenanceForOneSolve const&) = delete;
+                StartProvenanceForOneSolve& operator=(StartProvenanceForOneSolve const&) = delete;
+            };
+
             /// \brief What a solve that gives each path its own start and target keeps while it runs.
             struct ValuesPerPath
             {
@@ -2631,6 +2650,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 using Task   = parallel::StartPointTask<BaseComplexT>;
 
                 SettingsPerPathForOneSolve const with_settings{*this, settings_per_path};
+                StartProvenanceForOneSolve const with_start_provenance{*this};
 
                 // before anything is sent: an observer that is stored with its path has to be able
                 // to travel from the rank that runs the path, and every rank must ask for the same
@@ -3447,6 +3467,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             ZeroDimResult<BaseComplexT> SolveFromTheStartSystem(SettingsPerPath const& settings_per_path = {})
             {
                 SettingsPerPathForOneSolve const with_settings{*this, settings_per_path};
+                StartProvenanceForOneSolve const with_start_provenance{*this};
 
                 // Reproducibility: clear this thread's mpfr constant cache (pi, etc.) at the solve
                 // boundary.  mpfr caches transcendental constants at the precision last requested; the
@@ -3479,7 +3500,7 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 PreSolveSetup();
 
                 // the whole-solve wall-clock budget, counted from here; none unless asked for
-                solve_deadline_.reset();
+                // (PreSolveSetup began the solve with none)
                 if (auto const limit = this->template Get<ZeroDimConf>().max_solve_wall_clock_duration; limit > 0)
                     solve_deadline_ = std::chrono::steady_clock::now()
                         + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(limit));
@@ -3851,6 +3872,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 // Emptied, not only sized: a path this solve does not reach must not show what an
                 // earlier solve found for it.
                 result_.path_metadata_.assign(num_as_size_t, ZeroDimMetaDataT{});
+                // every path is named by its index, the paths this solve never begins too
+                for (SolnIndT ii = 0; ii < num_as_size_t; ++ii)
+                    result_.path_metadata_[ii].path_index = ii;
                 result_.points_at_endgame_boundary_.assign(num_as_size_t, Vec<BaseComplexT>{});
                 result_.solutions_post_endgame_.assign(num_as_size_t, Vec<BaseComplexT>{});
                 result_.path_observers_.assign(num_as_size_t, {});
@@ -3873,6 +3897,18 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                 WorkOutAutoBoundsForThisSolve();
 
                 num_retrack_escalations_ = 0;
+
+                // No solve reads a deadline an earlier solve left: every solve begins with none, and
+                // the serial solve sets its own whole-solve budget after this (b2#699).  Whether a
+                // solve on a group of processes applies that budget is b2#701.
+                solve_deadline_.reset();
+
+                // the start provenance is one reference for each path, or none
+                if (!records_start_refs_.empty() && records_start_refs_.size() != num_start_points_)
+                    throw InvalidArgument("the start provenance declared for this solve has "
+                        + std::to_string(records_start_refs_.size()) + " references, and the solve has "
+                        + std::to_string(num_start_points_) + " paths: declare one reference for each "
+                        "path, or none");
 
                 // Default the start-point precision to the initial ambient precision.  A caller can
                 // override it via SetStartPointPrecision (e.g. to carry a higher precision forward
@@ -6003,7 +6039,9 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
             from the start set (the run and indices they came from, else the points), so it
             is the same whether the solve is recorded or not.
 
-            Call before Solve() (and before RecordsAsk()/EnsureRunRecorded()).
+            Call before Solve() (and before RecordsAsk()/EnsureRunRecorded()).  What is declared
+            is for the next solve alone, which forgets it when it ends, and that solve refuses a
+            number of references other than its number of paths.
 
             \param refs One provenance object per start point, in path-index order.
             */
@@ -6586,7 +6624,11 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
 
                 auto const policy = this->template Get<RecordsConfig>().recall;
                 result_.num_recalled_ = 0;
+                // Recalling until the recall ends, however it ends: a row that cannot be read
+                // throws, and a flag left set would keep every later solve of this solver from
+                // recording its paths (b2#699).
                 recalling_ = true;
+                struct StopsRecalling { bool& is_recalling; ~StopsRecalling(){ is_recalling = false; } } stops_recalling{recalling_};
                 std::vector<SolnIndT> missing;
                 for (auto const idx : all_indices)
                 {
@@ -6623,7 +6665,6 @@ run the endgame, classify the endpoints, report.  See the forward-declare doc ab
                     StoreFullPathResult(PathResultFromMetaData(idx, decoded.metadata, decoded.boundary_point, decoded.endpoint));
                     ++result_.num_recalled_;
                 }
-                recalling_ = false;
 
                 // the narrative stays complete: a recalled ask WAS asked.  One small
                 // history line per re-ask -- when, how much came from the store, how

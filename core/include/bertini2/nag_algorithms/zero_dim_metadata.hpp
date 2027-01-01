@@ -58,6 +58,36 @@ namespace bertini {
 namespace algorithm {
 
 /**
+\brief A real number of a path's metadata that was not computed: NaN.
+
+A value that was not computed is NaN, never 0 or a negative number, so that no comparison with a
+tolerance passes for it: `residual < tolerance` is false for NaN and true for 0.
+
+\tparam RealT The real number type of the field.
+\return A quiet NaN.
+*/
+template<typename RealT>
+RealT NotComputed()
+{
+    return std::numeric_limits<RealT>::quiet_NaN();
+}
+
+/**
+\brief Whether two values of a real field of a path's metadata are the same: equal, or both not
+computed.  NaN is not equal to itself, so `==` alone would call two paths that computed nothing different.
+
+\param a One value.
+\param b The other.
+\return Whether they are the same.
+*/
+template<typename RealT>
+bool IsSameValueOrBothNotComputed(RealT const& a, RealT const& b)
+{
+    using std::isnan;
+    return a == b || (isnan(a) && isnan(b));
+}
+
+/**
 \brief What one run of a tracker did: a plain track, or the track of a zero-dimensional solve's
 path from its start to the endgame boundary.
 
@@ -83,7 +113,7 @@ struct TrackMetaData
     /// stayed in double has an endpoint whose own precision no longer says what was in use.  An
     /// endgame that continues from this run resumes at this precision.
     unsigned final_precision = DoublePrecision();
-    RealT last_used_stepsize;  ///< The last step size the run used.  An endgame that continues from this run begins with it.
+    RealT last_used_stepsize = NotComputed<RealT>();  ///< The last step size the run used.  An endgame that continues from this run begins with it.  NaN for a run never started.
 
     ComplexT latest_time_used;  ///< The latest time the run reached: its end time when it succeeded, the tracker's time when it stopped otherwise.
     /// Where the tracker was when it gave up: the last point reached, in the tracker's internal
@@ -109,7 +139,7 @@ struct TrackMetaData
             && time_of_first_prec_increase == other.time_of_first_prec_increase
             && max_precision_used == other.max_precision_used
             && final_precision == other.final_precision
-            && last_used_stepsize == other.last_used_stepsize
+            && IsSameValueOrBothNotComputed(last_used_stepsize, other.last_used_stepsize)
             && latest_time_used == other.latest_time_used
             && wall_clock_limit_seconds == other.wall_clock_limit_seconds
             && latest_path_point.size() == other.latest_path_point.size()
@@ -194,7 +224,8 @@ struct EndgameMetaData
     /// solver's internal coordinates (the quantity `condition_number_threshold` is specified
     /// against).  For a patched system it is measured on the conjugate patch at the endpoint, so no
     /// patch enters it: max(s_1, 1) / min(s_n, 1), s = `singular_values_internal_coords` (b2#645, ADR-0110).
-    NumErrorT condition_number_internal_coords;
+    /// NaN for an endpoint whose endgame did not succeed, where it is not computed.
+    NumErrorT condition_number_internal_coords = NotComputed<NumErrorT>();
     /// Spectral-norm condition number of the user's functions' Jacobian with respect to the user's
     /// own variables, at the user's point (System::JacobianInUserCoordinates): the first of
     /// `singular_values_user_coords` over the last (b2#653).  It says how distorted that Jacobian is
@@ -202,7 +233,7 @@ struct EndgameMetaData
     /// Jacobian that shrinks evenly reads well conditioned, and one equation in one variable always
     /// reads 1.  Whether a solution is singular is not decided from it.  NaN for an endpoint at
     /// infinity, where the user's coordinates do not exist, and for one whose endgame did not succeed.
-    NumErrorT condition_number_user_coords = std::numeric_limits<NumErrorT>::quiet_NaN();
+    NumErrorT condition_number_user_coords = NotComputed<NumErrorT>();
     /// The singular values of System::JacobianInUserCoordinates at the endpoint, largest first, at
     /// the endpoint's own precision (b2#653): the raw material for any measure in the user's
     /// coordinates -- the last alone bounds the error of the point you receive per unit of residual,
@@ -217,8 +248,8 @@ struct EndgameMetaData
     /// root (b2#409).  Empty when the endgame did not succeed.
     Vec<NumErrorT> singular_values_internal_coords;
 
-    NumErrorT newton_residual;    ///< The latest Newton residual.
-    NumErrorT function_residual;  ///< The latest function residual.
+    NumErrorT newton_residual = NotComputed<NumErrorT>();    ///< The latest Newton residual.  NaN when the endgame did not succeed, where it is not computed.
+    NumErrorT function_residual = NotComputed<NumErrorT>();  ///< The latest function residual.  NaN when the endgame did not succeed, where it is not computed.
 
     // Two accuracy estimates, and each says in its NAME which coordinates it is in (ADR-0069).
     // Both are the distance between the endgame's last two approximations of the root.  The
@@ -226,8 +257,8 @@ struct EndgameMetaData
     // error in the units of the caller's own variables; divided by max(1, size of the solution)
     // it is what the endgame's convergence test compares against final_tolerance (ADR-0084).  There is deliberately no field named plain
     // `accuracy_estimate`: a reader takes that to be in their own coordinates, and it was not.
-    NumErrorT accuracy_estimate_internal_coords;  ///< Distance between the endgame's last two approximations, in the solver's internal coordinates (homogenized, on the patch).  It does not grow with the scale of the solution, and it is not the accuracy of the point you receive.
-    NumErrorT accuracy_estimate_user_coords;      ///< Distance between the endgame's last two approximations after each is dehomogenized: the absolute error in the units of the user's variables.  For a finite solution, at most final_tolerance * max(1, size of the solution).
+    NumErrorT accuracy_estimate_internal_coords = NotComputed<NumErrorT>();  ///< Distance between the endgame's last two approximations, in the solver's internal coordinates (homogenized, on the patch).  It does not grow with the scale of the solution, and it is not the accuracy of the point you receive.  NaN when the endgame did not succeed, where it is not computed.
+    NumErrorT accuracy_estimate_user_coords = NotComputed<NumErrorT>();      ///< Distance between the endgame's last two approximations after each is dehomogenized: the absolute error in the units of the user's variables.  For a finite solution, at most final_tolerance * max(1, size of the solution).  NaN when the endgame did not succeed, where it is not computed.
 
     /// The cycle number the endgame estimated at the endpoint, at least 1; empty when the endgame
     /// did not succeed, so that it estimated none (b2#536), and for the endgame that is off.
@@ -240,8 +271,8 @@ struct EndgameMetaData
     // agreement in the user's coordinates: floor(-log10(the endgame's ConvergenceError())), clamped to
     // [0, precision_digits].  Read together:
     // "computed in precision_digits digits, good to accuracy_digits of them."
-    unsigned precision_digits = 0;  ///< Working precision (digits) the endgame finished this endpoint in.
-    unsigned accuracy_digits = 0;   ///< Trustworthy digit count, from the convergence agreement.
+    unsigned precision_digits = 0;  ///< Working precision (digits) the endgame finished this endpoint in; 0, which no precision is, when the endgame did not succeed.
+    unsigned accuracy_digits = 0;   ///< Trustworthy digit count, from the convergence agreement.  Also 0 when the endgame did not succeed: precision_digits tells the two apart.
 
     /// The endgame's last samples of the path on its way to the target, oldest first, for every path
     /// that reached the endgame, converged or not.  Each is at the precision it was computed in, in
@@ -269,13 +300,12 @@ struct EndgameMetaData
     bool operator==(EndgameMetaData<ComplexT> const& other) const
     {
         return success_code == other.success_code
-            && condition_number_internal_coords == other.condition_number_internal_coords
-            && (condition_number_user_coords == other.condition_number_user_coords
-                || (std::isnan(condition_number_user_coords) && std::isnan(other.condition_number_user_coords)))
-            && newton_residual == other.newton_residual
-            && function_residual == other.function_residual
-            && accuracy_estimate_internal_coords == other.accuracy_estimate_internal_coords
-            && accuracy_estimate_user_coords == other.accuracy_estimate_user_coords
+            && IsSameValueOrBothNotComputed(condition_number_internal_coords, other.condition_number_internal_coords)
+            && IsSameValueOrBothNotComputed(condition_number_user_coords, other.condition_number_user_coords)
+            && IsSameValueOrBothNotComputed(newton_residual, other.newton_residual)
+            && IsSameValueOrBothNotComputed(function_residual, other.function_residual)
+            && IsSameValueOrBothNotComputed(accuracy_estimate_internal_coords, other.accuracy_estimate_internal_coords)
+            && IsSameValueOrBothNotComputed(accuracy_estimate_user_coords, other.accuracy_estimate_user_coords)
             && cycle_number == other.cycle_number
             && precision_digits == other.precision_digits
             && accuracy_digits == other.accuracy_digits
@@ -424,8 +454,10 @@ struct ZeroDimMetaData
     using SolnIndT = typename SolnCont<ComplexT>::size_type;  ///< Index type for paths.
 
     /// The path's index: the position of its start point.  There is no separate solution number:
-    /// every result is stored at its path's index however the results arrive (b2#543).
-    SolnIndT path_index;
+    /// every result is stored at its path's index however the results arrive (b2#543).  A solve
+    /// gives every path its index when it begins; metadata no solve made holds the largest value of
+    /// the type, which no path has.
+    SolnIndT path_index = std::numeric_limits<SolnIndT>::max();
 
     TrackMetaData<ComplexT>   pre_endgame;  ///< The track from the start to the endgame boundary.
     MidpathMetaData           midpath;      ///< What the midpath check found about that track.

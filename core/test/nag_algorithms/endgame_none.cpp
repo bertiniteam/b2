@@ -29,6 +29,8 @@ refusal of a step budget that cannot reach, and that an endpoint at infinity has
 #include "bertini2/records/config_encoding.hpp"
 #include "bertini2/system/precon.hpp"
 #include <boost/test/unit_test.hpp>
+#include <limits>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -309,6 +311,128 @@ BOOST_AUTO_TEST_CASE(with_the_endgame_off_the_leg_to_the_target_time_is_checked_
     BOOST_CHECK_MESSAGE(refusal.find("the target time from the endgame boundary") != std::string::npos
                         && refusal.find("at least 9 steps") != std::string::npos,
                         "the refusal was: " << refusal);
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+
+// x in x^2 = 1 + t: one nonsingular path, from sqrt(11/10) at t = 1/10 to 1 at t = 0.
+System OneNonsingularPath()
+{
+    auto x = node::Variable::Make("x");
+    auto t = node::Variable::Make("t");
+    System sys;
+    sys.AddFunction(pow(x, 2) - 1 - t);
+    sys.AddVariableGroup(VariableGroup{x});
+    sys.AddPathVariable(t);
+    return sys;
+}
+
+// An endgame of type EndgameT, on a tracker of OneNonsingularPath set up for it, with its boundary
+// at t = 1/10 and its target at t = 0.  Made at 30 digits.
+template<typename EndgameT>
+struct EndgameOnOnePath
+{
+    using TrackerT = typename EndgameT::TrackerType;
+    using BCT = typename tracking::TrackerTraits<TrackerT>::BaseComplexT;
+
+    System sys;
+    std::unique_ptr<TrackerT> tracker;
+    std::unique_ptr<EndgameT> endgame;
+    Vec<BCT> boundary_point;
+    BCT boundary_time;
+    BCT target_time;
+
+    EndgameOnOnePath()
+    {
+        DefaultPrecision(30);
+        SetGlobalSeed(20270101);
+        sys = OneNonsingularPath();
+        tracker = std::make_unique<TrackerT>(sys);
+        tracker->Setup(tracking::Predictor::RKF45, 1e-6, 1e5, tracking::SteppingConfig(), tracking::NewtonConfig());
+        if constexpr (tracking::TrackerTraits<TrackerT>::IsAdaptivePrec)
+            tracker->PrecisionSetup(tracking::AMPConfigFrom(sys));
+        endgame = std::make_unique<EndgameT>(*tracker);
+        using std::sqrt;
+        boundary_point.resize(1);
+        boundary_point << sqrt(BCT(11) / BCT(10));
+        boundary_time = BCT(1) / BCT(10);
+        target_time = BCT(0);
+        endgame->SetBoundaryTime(boundary_time);
+        endgame->SetTargetTime(target_time);
+    }
+};
+
+// Runs the endgame through Run and through the function Run calls, with this thread's precision
+// at a value no path uses, and checks each run leaves it there.
+template<typename EndgameT>
+void CheckRunsLeaveTheThreadPrecision(std::string const& which)
+{
+    EndgameOnOnePath<EndgameT> on;
+    unsigned const found_at = 77;
+    const ScopedThreadPrecision restore_after_the_test;
+    BOOST_TEST_CONTEXT(which)
+    {
+        ThreadPrecision(found_at);
+        BOOST_CHECK(on.endgame->Run(on.boundary_point) == SuccessCode::Success);
+        BOOST_CHECK_EQUAL(ThreadPrecision(), found_at);
+
+        ThreadPrecision(found_at);
+        SuccessCode code;
+        if constexpr (tracking::TrackerTraits<typename EndgameT::TrackerType>::IsAdaptivePrec)
+            code = on.endgame->template RunImplAMP<>(on.boundary_time, on.boundary_point, on.target_time);
+        else
+            code = on.endgame->RunImpl(on.boundary_time, on.boundary_point, on.target_time);
+        BOOST_CHECK(code == SuccessCode::Success);
+        BOOST_CHECK_EQUAL(ThreadPrecision(), found_at);
+    }
+}
+
+BOOST_AUTO_TEST_SUITE(an_endgame_run_leaves_the_thread_precision_as_it_found_it)
+
+/**
+A run of an endgame, through Run or through the function Run calls, leaves this thread's precision
+as it found it (ADR-0111, b2#699).  The endgame that is off and the power series endgame set the
+thread's precision to the start point's when a run began, and the adaptive drivers of the power
+series and Cauchy endgames as they escalate, and only Run put it back.
+*/
+BOOST_AUTO_TEST_CASE(each_endgame_puts_the_thread_precision_back)
+{
+    using AMP = tracking::AMPTracker;
+    using MP = tracking::MultiplePrecisionTracker;
+    CheckRunsLeaveTheThreadPrecision<endgame::EndgameSelector<AMP>::NoEndgame>("adaptive, endgame off");
+    CheckRunsLeaveTheThreadPrecision<endgame::EndgameSelector<AMP>::PSEG>("adaptive, power series");
+    CheckRunsLeaveTheThreadPrecision<endgame::EndgameSelector<AMP>::Cauchy>("adaptive, Cauchy");
+    // A multiple-precision tracker tracks only at the thread's precision, which the Cauchy endgame
+    // does not set, so it is run at a precision a path uses and is not here.
+    CheckRunsLeaveTheThreadPrecision<endgame::EndgameSelector<MP>::NoEndgame>("multiple precision, endgame off");
+    CheckRunsLeaveTheThreadPrecision<endgame::EndgameSelector<MP>::PSEG>("multiple precision, power series");
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+
+BOOST_AUTO_TEST_SUITE(the_power_series_endgame_reports_the_bound_of_its_latest_run)
+
+/**
+The power series endgame's bound on the cycle number is the latest run's, and 0 when that run
+computed none (b2#699).  It was never initialized, and a run that failed before its first estimate
+of the cycle number left the bound of the run before.
+*/
+BOOST_AUTO_TEST_CASE(a_run_that_estimates_no_cycle_number_reports_no_bound)
+{
+    using PSEG = endgame::EndgameSelector<tracking::MultiplePrecisionTracker>::PSEG;
+    EndgameOnOnePath<PSEG> on;
+    BOOST_CHECK_EQUAL(on.endgame->UpperBoundOnCycleNumber(), 0u);
+
+    BOOST_REQUIRE(on.endgame->Run(on.boundary_point) == SuccessCode::Success);
+    BOOST_REQUIRE_GE(on.endgame->UpperBoundOnCycleNumber(), 1u);
+
+    // a start point no step can be taken from: the run fails before it estimates a cycle number
+    Vec<complex_mp> nowhere(1);
+    nowhere << complex_mp(std::numeric_limits<double>::quiet_NaN());
+    BOOST_REQUIRE(on.endgame->Run(nowhere) != SuccessCode::Success);
+    BOOST_CHECK_EQUAL(on.endgame->UpperBoundOnCycleNumber(), 0u);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -716,7 +716,7 @@ namespace bertini{
                          );
                 #endif
 
-                NotifyObservers(Initializing<AMPTracker,complex_mp>(*this,start_time, end_time, start_point));
+                this->ForgetTheLatestStep();
                 ThreadPrecision(initial_precision_);
                 // set up the master current time and the current step size
 
@@ -755,6 +755,10 @@ namespace bertini{
                 Precision(initial_precision_);
 
                 ResetCounters();
+
+                // sent once the tracker holds this track's start, so an observer reads nothing of the
+                // track before, and before the refinement, whose changes of precision are the track's
+                NotifyObservers(Initializing<AMPTracker,complex_mp>(*this,start_time, end_time, start_point));
 
                 auto initial_refinement_code = InitialRefinement();
 

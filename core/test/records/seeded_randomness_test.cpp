@@ -28,6 +28,7 @@ draw reproducibility.
 */
 
 #include <iostream>
+#include <new>
 #include <sstream>
 
 #include <boost/test/unit_test.hpp>
@@ -464,6 +465,36 @@ BOOST_AUTO_TEST_CASE(a_state_goes_through_text_and_binary_archives)
         in >> from_binary;
     }
     BOOST_CHECK(from_binary == state);
+}
+
+/**
+A stream that has drawn nothing reads the same, as text and to ==, whatever the memory it was made
+in held (b2#699): its block of bytes is zeros.  The block had no initializer, and both read it.
+Made here in memory whose every byte was set first, through a volatile pointer, since a compiler
+may drop plain stores to memory a constructor is about to take over.
+*/
+BOOST_AUTO_TEST_CASE(a_stream_that_has_drawn_nothing_does_not_depend_on_its_memory)
+{
+    auto StreamInMemoryFilledWith = [](unsigned char fill, void* storage)
+    {
+        auto* const bytes = static_cast<unsigned char volatile*>(storage);
+        for (std::size_t ii = 0; ii < sizeof(records::DrawStream); ++ii)
+            bytes[ii] = fill;
+        return new (storage) records::DrawStream;
+    };
+    auto const alignment = std::align_val_t(alignof(records::DrawStream));
+    void* const storage_a = ::operator new(sizeof(records::DrawStream), alignment);
+    void* const storage_b = ::operator new(sizeof(records::DrawStream), alignment);
+    auto* const a = StreamInMemoryFilledWith(0x00, storage_a);
+    auto* const b = StreamInMemoryFilledWith(0xA5, storage_b);
+
+    BOOST_CHECK(*a == *b);
+    BOOST_CHECK_EQUAL(a->ToText(), b->ToText());
+
+    a->~DrawStream();
+    b->~DrawStream();
+    ::operator delete(storage_a, alignment);
+    ::operator delete(storage_b, alignment);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

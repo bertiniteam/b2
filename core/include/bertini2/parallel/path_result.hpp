@@ -118,20 +118,20 @@ struct FullPathResult
     // boundary (pre-endgame) data
     SuccessCode   pre_endgame_success_code    = SuccessCode::NeverStarted;  ///< Outcome of pre-endgame tracking to the boundary.
     Vec<ComplexT> boundary_point;  ///< The space point at the endgame boundary.
-    RealT         boundary_stepsize      = RealT(0);  ///< The step size at the endgame boundary.
+    RealT         boundary_stepsize      = std::numeric_limits<RealT>::quiet_NaN();  ///< The step size at the endgame boundary; NaN for a path never started.
     unsigned      boundary_precision     = DoublePrecision();  ///< The precision at the endgame boundary.
 
     // endgame data
     SuccessCode   endgame_success_code        = SuccessCode::NeverStarted;  ///< Outcome of the endgame.
     Vec<ComplexT> solution;  ///< The solution point (final endpoint of the path).
-    double        function_residual              = 0;  ///< Residual of the system at the final solution.
-    double        condition_number_internal_coords               = 0;  ///< Spectral condition number at the final solution, in the solver's internal coordinates, on the conjugate patch.
+    double        function_residual              = std::numeric_limits<double>::quiet_NaN();  ///< Residual of the system at the final solution; NaN when not computed.
+    double        condition_number_internal_coords = std::numeric_limits<double>::quiet_NaN();  ///< Spectral condition number at the final solution, in the solver's internal coordinates, on the conjugate patch; NaN when not computed.
     double        condition_number_user_coords   = std::numeric_limits<double>::quiet_NaN();  ///< Spectral condition number at the final solution in the user's coordinates; NaN when not computed.
     Vec<double>   singular_values_user_coords;  ///< Singular values of the Jacobian in the user's coordinates at the final solution, largest first; empty when not computed.
     Vec<double>   singular_values_internal_coords;  ///< Singular values of the target functions' Jacobian at the final solution's unit representative, largest first (the spectrum behind condition_number_internal_coords).
-    double        newton_residual                = 0;  ///< Final Newton residual.
-    double        accuracy_estimate_internal_coords = 0;  ///< Estimated accuracy in the solver's internal coordinates (homogenized, on the patch).
-    double        accuracy_estimate_user_coords  = 0;  ///< Estimated accuracy in the user's coordinates.
+    double        newton_residual                = std::numeric_limits<double>::quiet_NaN();  ///< Final Newton residual; NaN when not computed.
+    double        accuracy_estimate_internal_coords = std::numeric_limits<double>::quiet_NaN();  ///< Estimated accuracy in the solver's internal coordinates (homogenized, on the patch); NaN when not computed.
+    double        accuracy_estimate_user_coords  = std::numeric_limits<double>::quiet_NaN();  ///< Estimated accuracy in the user's coordinates; NaN when not computed.
     std::optional<unsigned> cycle_number;  ///< The cycle number the endgame estimated at the endpoint; empty when the endgame did not succeed.
     unsigned      precision_digits             = 0;   ///< Digits the endgame finished in (= solution point's precision).
     unsigned      accuracy_digits              = 0;   ///< Trustworthy digit count, from the convergence agreement.
@@ -167,28 +167,35 @@ struct FullPathResult
     template<class Archive>
     void serialize(Archive& ar, unsigned const)
     {
+        // A double that may be NaN, which says "not computed", travels as its bit pattern: a text
+        // archive writes NaN and cannot read it back.  A multiprecision number travels as its text,
+        // which reads NaN back.
+        auto const as_its_bits = [&ar](double& value)
+        {
+            std::uint64_t bits = 0;
+            std::memcpy(&bits, &value, sizeof bits);
+            ar & bits;
+            std::memcpy(&value, &bits, sizeof bits);
+        };
+
         ar & path_index;
         ar & pre_endgame_success_code;
         ar & boundary_point;
-        ar & boundary_stepsize;
+        if constexpr (std::is_same<RealT, double>::value)
+            as_its_bits(boundary_stepsize);
+        else
+            ar & boundary_stepsize;
         ar & boundary_precision;
         ar & endgame_success_code;
         ar & solution;
-        ar & function_residual;
-        ar & condition_number_internal_coords;
-        {
-            // as its bit pattern: a text archive writes NaN, this field's "not computed", and
-            // cannot read it back
-            std::uint64_t bits = 0;
-            std::memcpy(&bits, &condition_number_user_coords, sizeof bits);
-            ar & bits;
-            std::memcpy(&condition_number_user_coords, &bits, sizeof bits);
-        }
+        as_its_bits(function_residual);
+        as_its_bits(condition_number_internal_coords);
+        as_its_bits(condition_number_user_coords);
         ar & singular_values_internal_coords;
         ar & singular_values_user_coords;
-        ar & newton_residual;
-        ar & accuracy_estimate_internal_coords;
-        ar & accuracy_estimate_user_coords;
+        as_its_bits(newton_residual);
+        as_its_bits(accuracy_estimate_internal_coords);
+        as_its_bits(accuracy_estimate_user_coords);
         {
             // an optional travels as whether it holds a value, then the value
             bool has_cycle_number = cycle_number.has_value();

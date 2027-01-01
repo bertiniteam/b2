@@ -21,6 +21,7 @@
 
 #include <boost/test/unit_test.hpp>
 #include <algorithm>
+#include <new>
 #include "bertini2/system/start_systems.hpp"
 #include "bertini2/trackers/fixed_precision_tracker.hpp"
 #include "bertini2/trackers/observers.hpp"
@@ -700,6 +701,44 @@ BOOST_AUTO_TEST_CASE(a_fixed_precision_tracker_grows_its_step_after_successes)
         double const largest = *std::max_element(steps.begin(), steps.end());
         BOOST_CHECK_CLOSE(largest, 0.1, 1e-9);
     }
+}
+
+
+/**
+A fresh double-precision tracker holds the first step size of its settings, whatever the memory it
+was built in held (b2#699).  Its step sizes are doubles, which no constructor wrote, so a fresh
+tracker reported whatever was in the memory, and a first track with the step size kept from "the
+track before" stepped from it.  Built here in memory whose every byte was set first, through a
+volatile pointer, since a compiler may drop plain stores to memory a constructor is about to take over.
+*/
+BOOST_AUTO_TEST_CASE(a_fresh_double_tracker_holds_the_first_step_size_of_its_settings)
+{
+    using bertini::tracking::DoublePrecisionTracker;
+    Var x = Variable::Make("x");
+    Var t = Variable::Make("t");
+    System sys;
+    sys.AddFunction(x - t);
+    sys.AddVariableGroup(VariableGroup{x});
+    sys.AddPathVariable(t);
+
+    auto const alignment = std::align_val_t(alignof(DoublePrecisionTracker));
+    void* const storage = ::operator new(sizeof(DoublePrecisionTracker), alignment);
+    auto* const bytes = static_cast<unsigned char volatile*>(storage);
+    for (std::size_t ii = 0; ii < sizeof(DoublePrecisionTracker); ++ii)
+        bytes[ii] = 0x5A;
+    auto* const tracker = new (storage) DoublePrecisionTracker(sys);
+
+    double const first_step = static_cast<double>(tracker->FirstStepSize());
+    BOOST_CHECK_EQUAL(tracker->CurrentStepsize(), first_step);
+
+    // a first track that keeps the step size it holds steps from it
+    tracker->ReinitializeInitialStepSize(false);
+    Vec<complex_dbl> start(1), end_point;
+    start << complex_dbl(1);
+    BOOST_CHECK(tracker->TrackPath(end_point, complex_dbl(1), complex_dbl(0), start) == bertini::SuccessCode::Success);
+
+    tracker->~DoublePrecisionTracker();
+    ::operator delete(storage, alignment);
 }
 
 

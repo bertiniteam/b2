@@ -1277,6 +1277,109 @@ BOOST_AUTO_TEST_CASE(archived_system_and_homotopy_reload_by_digest)
 }
 
 
+/**
+A recall that throws leaves the solver recording (b2#699).  A row that cannot be read ends the
+recall with an error, and the flag that tells the recording seam not to write the rows it is
+replaying stayed set.  No solve read it so far, since every recorded solve recalls first and
+the recall sets the flag afresh; the recall now clears it however it ends, and this checks that
+a later solve of the solver records its paths.
+*/
+BOOST_AUTO_TEST_CASE(a_recall_that_throws_does_not_stop_the_recording_of_later_solves)
+{
+    auto const full_dir = FreshDir("recall_that_throws_full");
+    auto const broken_dir = FreshDir("recall_that_throws_broken");
+
+    SetGlobalSeed(42);
+    auto sys_full = TwoQuadrics();
+    ZD full(sys_full);
+    testing::SelectTheEndgame(full, algorithm::Endgame::Cauchy);
+    full.DefaultSetup();
+    full.RecordTo(std::make_shared<records::RecordsDirectory>(full_dir));
+    auto const full_result = full.Solve();
+    auto const run_id = full_result.RunId();
+
+    // the same run in another directory, with one row that cannot be read: a number where a
+    // field holds a name
+    {
+        records::RecordsDirectory broken(broken_dir);
+        for (auto const& rec : full.Records()->Scan())
+            if (std::string(rec.at("kind").as_string()) == "run")
+                broken.Append(rec);
+        broken.EnsureRunFile(run_id, full.Records()->RunFile(run_id).front());
+        broken.EnsurePathsFile(run_id, {{"kind", "fields"}, {"schema", records::RecordSchemaVersion}, {"run", run_id},
+                                        {"rows", "path"}, {"fields", records::PathRowFields<complex_dbl>()}});
+        for (auto const& row : full.Records()->PathRows(run_id))
+        {
+            boost::json::array values;
+            for (auto const& field : row)
+                values.push_back(field.key() == "endgame.success_code" && row.at("path_index").to_number<std::int64_t>() == 1
+                                     ? boost::json::value(17) : field.value());
+            broken.AppendPathRow(run_id, values);
+        }
+    }
+
+    SetGlobalSeed(42);
+    auto sys = TwoQuadrics();
+    ZD solver(sys);
+    testing::SelectTheEndgame(solver, algorithm::Endgame::Cauchy);
+    solver.DefaultSetup();
+    solver.RecordTo(std::make_shared<records::RecordsDirectory>(broken_dir));
+    BOOST_REQUIRE_THROW(solver.Solve(), ParseError);
+
+    // another ask of the same solver: its paths are recorded
+    auto tracker_settings = solver.Get<tracking::TrackerConfig>();
+    tracker_settings.path_truncation_threshold = 1e6;
+    solver.Set(tracker_settings);
+    auto const later = solver.Solve();
+    BOOST_REQUIRE_NE(later.RunId(), run_id);
+    BOOST_CHECK_EQUAL(solver.Records()->PathRows(later.RunId()).size(), 4u);
+}
+
+/**
+The start provenance declared for one solve is recorded for that solve alone, and a count other
+than the number of paths is refused (b2#699).  It was kept on the solver, so every later solve
+recorded the references declared for the first.
+*/
+BOOST_AUTO_TEST_CASE(start_provenance_is_recorded_for_the_solve_it_was_declared_for_alone)
+{
+    auto const dir = FreshDir("start_provenance_for_one_solve");
+    SetGlobalSeed(42);
+    auto sys = TwoQuadrics();
+    ZD solver(sys);
+    testing::SelectTheEndgame(solver, algorithm::Endgame::Cauchy);
+    solver.DefaultSetup();
+    solver.RecordTo(std::make_shared<records::RecordsDirectory>(dir));
+
+    auto CameFrom = [&solver](std::string const& run_id)
+    {
+        for (auto const& line : solver.Records()->RunFile(run_id))
+            if (std::string(line.at("kind").as_string()) == "path_table")
+                return std::string(line.at("start_points_came_from").as_object().at("kind").as_string());
+        return std::string("no path table");
+    };
+
+    std::vector<boost::json::object> refs;
+    for (std::int64_t ii = 0; ii < 4; ++ii)
+        refs.push_back({{"kind", "point_ref"}, {"run", "an earlier run"}, {"index", ii}});
+    solver.SetRecordedStartProvenance(refs);
+    auto const declared = solver.Solve();
+    BOOST_CHECK_EQUAL(CameFrom(declared.RunId()), "point_refs");
+
+    // a later solve, of another ask, declared nothing
+    auto tracker_settings = solver.Get<tracking::TrackerConfig>();
+    tracker_settings.path_truncation_threshold = 1e6;
+    solver.Set(tracker_settings);
+    auto const later = solver.Solve();
+    BOOST_REQUIRE_NE(later.RunId(), declared.RunId());
+    BOOST_CHECK_EQUAL(CameFrom(later.RunId()), "start_label");
+
+    // one reference short of the paths
+    refs.pop_back();
+    solver.SetRecordedStartProvenance(refs);
+    BOOST_CHECK_THROW(solver.Solve(), InvalidArgument);
+}
+
+
 // A path's row, as the paths file holds it: the names its first line gives, zipped with the values.
 boost::json::object RowAsTheFileHoldsIt(algorithm::ZeroDimMetaData<complex_dbl> const& m)
 {
@@ -1753,6 +1856,127 @@ BOOST_AUTO_TEST_CASE(text_that_is_not_such_metadata_is_refused)
     BOOST_CHECK_THROW(records::ZeroDimMetaDataFromJson<complex_dbl>(
                           with_in("endgame", "success_code", "Succeeded")),
                       bertini::ParseError);
+}
+
+
+// Checks that every real field of a path's metadata that was not computed is NaN.
+template <typename ComplexT>
+void CheckNothingIsComputed(algorithm::ZeroDimMetaData<ComplexT> const& m)
+{
+    using std::isnan;
+    BOOST_CHECK(isnan(m.pre_endgame.last_used_stepsize));
+    BOOST_CHECK(isnan(m.endgame.condition_number_internal_coords));
+    BOOST_CHECK(isnan(m.endgame.condition_number_user_coords));
+    BOOST_CHECK(isnan(m.endgame.newton_residual));
+    BOOST_CHECK(isnan(m.endgame.function_residual));
+    BOOST_CHECK(isnan(m.endgame.accuracy_estimate_internal_coords));
+    BOOST_CHECK(isnan(m.endgame.accuracy_estimate_user_coords));
+}
+
+// Metadata no path wrote reads back from its text, from a path's row and from what a rank sends,
+// NaN for NaN and equal to itself.
+template <typename ComplexT>
+void CheckNotComputedReadsBack(std::string const& which)
+{
+    BOOST_TEST_CONTEXT(which)
+    {
+        algorithm::ZeroDimMetaData<ComplexT> m;
+        m.path_index = 2;
+        CheckNothingIsComputed(m);
+        BOOST_CHECK(m == m);
+
+        auto const from_text = records::ZeroDimMetaDataFromJson<ComplexT>(records::ZeroDimMetaDataToJson(m));
+        CheckNothingIsComputed(from_text);
+        BOOST_CHECK(from_text == m);
+
+        auto const names = records::PathRowFields<ComplexT>();
+        Vec<ComplexT> const point = Vec<ComplexT>::Zero(1);
+        auto const values = records::EncodePathRow(m, point, point);
+        BOOST_REQUIRE_EQUAL(names.size(), values.size());
+        boost::json::object row;
+        for (std::size_t ii = 0; ii < names.size(); ++ii)
+            row[names[ii].as_string()] = values[ii];
+        auto const from_row = records::DecodePathRow<ComplexT>(row).metadata;
+        CheckNothingIsComputed(from_row);
+        BOOST_CHECK(from_row == m);
+        BOOST_CHECK_EQUAL(bertini::Precision(from_row.pre_endgame.last_used_stepsize),
+                          bertini::Precision(m.pre_endgame.last_used_stepsize));
+
+        parallel::FullPathResult<ComplexT> sent;
+        std::stringstream wire;
+        {
+            boost::archive::text_oarchive out(wire);
+            out << sent;
+        }
+        parallel::FullPathResult<ComplexT> received;
+        received.function_residual = received.newton_residual = received.condition_number_internal_coords = 1;
+        received.accuracy_estimate_internal_coords = received.accuracy_estimate_user_coords = 1;
+        received.boundary_stepsize = 1;
+        {
+            boost::archive::text_iarchive in(wire);
+            in >> received;
+        }
+        using std::isnan;
+        BOOST_CHECK(isnan(received.boundary_stepsize));
+        BOOST_CHECK(isnan(received.function_residual));
+        BOOST_CHECK(isnan(received.condition_number_internal_coords));
+        BOOST_CHECK(isnan(received.newton_residual));
+        BOOST_CHECK(isnan(received.accuracy_estimate_internal_coords));
+        BOOST_CHECK(isnan(received.accuracy_estimate_user_coords));
+    }
+}
+
+/**
+A value a path's metadata holds that was not computed is NaN, never 0, and it reads back as NaN:
+from the metadata's text, from a path's row, in double and in multiple precision, and from what a
+rank of a solve on a group sends; and two metadata that computed nothing are equal (b2#699).
+*/
+BOOST_AUTO_TEST_CASE(a_value_that_was_not_computed_is_nan_and_reads_back_as_nan)
+{
+    CheckNotComputedReadsBack<complex_dbl>("double precision");
+    DefaultPrecision(30);
+    CheckNotComputedReadsBack<complex_mp>("multiple precision");
+}
+
+/**
+A path whose endgame did not succeed reports NaN for its residuals, its accuracy estimates and its
+condition numbers, which it did not compute (b2#699).  It reported 0 for all but the condition
+number in the user's coordinates, and a residual of 0 reads as a perfect one.
+*/
+BOOST_AUTO_TEST_CASE(a_path_whose_endgame_failed_reports_nan_for_what_it_did_not_compute)
+{
+    DefaultPrecision(30);
+    SetGlobalSeed(42);
+    auto x = Variable::Make("x");
+    auto y = Variable::Make("y");
+    System singular;       // a double root at (1, 1), and roots at infinity
+    singular.AddFunction(pow(x - 1, 2) * (x + 2));
+    singular.AddFunction(x * y - 1);
+    singular.AddVariableGroup(VariableGroup{x, y});
+    ZD solver(singular);
+    testing::SelectTheEndgame(solver, algorithm::Endgame::PowerSeries);
+    solver.DefaultSetup();
+    auto const result = solver.Solve();
+
+    unsigned num_failed = 0;
+    for (auto const& path : result.Paths())
+    {
+        auto const& m = path.Metadata();
+        if (m.endgame.success_code == SuccessCode::Success)
+            continue;
+        ++num_failed;
+        BOOST_TEST_CONTEXT("path " << path.Index())
+        {
+            using std::isnan;
+            BOOST_CHECK(isnan(m.endgame.condition_number_internal_coords));
+            BOOST_CHECK(isnan(m.endgame.condition_number_user_coords));
+            BOOST_CHECK(isnan(m.endgame.newton_residual));
+            BOOST_CHECK(isnan(m.endgame.function_residual));
+            BOOST_CHECK(isnan(m.endgame.accuracy_estimate_internal_coords));
+            BOOST_CHECK(isnan(m.endgame.accuracy_estimate_user_coords));
+        }
+    }
+    BOOST_CHECK_GT(num_failed, 0u);   // the premise
 }
 
 BOOST_AUTO_TEST_SUITE_END()

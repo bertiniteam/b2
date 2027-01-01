@@ -191,9 +191,10 @@ protected:
     using ConfigsAsTuple = typename Configs::ToTuple;  ///< The configuration structs as a tuple.
 
     /**
-    \brief State variable representing a computed upper bound on the cycle number.
+    \brief State variable representing a computed upper bound on the cycle number.  A computed bound
+    is at least 1, and 0 says that this run has computed none: a run begins with 0 (ResetCycleNumberSearch).
     */
-    mutable unsigned upper_bound_on_cycle_number_;
+    mutable unsigned upper_bound_on_cycle_number_ = 0;
 
     bool search_every_cycle_number_ = false; ///< Whether this path's cycle number was found to need the whole range.
     unsigned rounds_past_cycle_number_limit_ = 0; ///< How often this path converged while a cycle number past the limit fitted better.
@@ -265,7 +266,7 @@ protected:
 
 public:
 
-    /// \return The computed upper bound on the cycle number.
+    /// \return The upper bound on the cycle number computed by the latest run; 0 if that run computed none.
     auto UpperBoundOnCycleNumber() const { return upper_bound_on_cycle_number_;}
 
 
@@ -597,6 +598,7 @@ public:
     {
         search_every_cycle_number_ = false;
         rounds_past_cycle_number_limit_ = 0;
+        upper_bound_on_cycle_number_ = 0;
     }
 
 
@@ -943,7 +945,10 @@ public:
             throw InvalidArgument(err_msg.str());
         }
 
-        // thread-local only: the endgame may run on a std::thread worker.
+        // thread-local only: the endgame may run on a std::thread worker.  The run works at the
+        // start point's precision, and its caller, Run or any other, gets its own back however the
+        // run ends.
+        const ScopedThreadPrecision restore_thread_precision;
         ThreadPrecision(Precision(start_point));
 
         using RealT = typename Eigen::NumTraits<ComplexT>::Real;
@@ -1079,6 +1084,10 @@ public:
             err_msg << "number of variables in start point for PSEG, " << start_point.size() << ", must match the number of variables in the system, " << this->GetSystem().NumVariables();
             throw InvalidArgument(err_msg.str());
         }
+
+        // The run sets the thread's precision as it escalates; its caller, Run or any other, gets
+        // its own back however the run ends.
+        const ScopedThreadPrecision restore_thread_precision;
 
         this->adaptive_numeric_type_active_ = true;
         struct Disarmer { bool& flag; ~Disarmer(){ flag = false; } } disarm{this->adaptive_numeric_type_active_};

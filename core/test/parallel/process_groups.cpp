@@ -195,6 +195,36 @@ BOOST_AUTO_TEST_CASE(a_solve_on_the_world_matches_its_serial_solve)
 }
 
 /**
+A solve on a group of processes reads no deadline an earlier solve of the same solver left (b2#699).
+After a serial solve whose whole-solve budget ran out before its first path, the same solver, with
+no budget, solves on the world and begins every path.  The deadline was set only by the serial
+solve and cleared by nothing, so every path of the solve on the world was never started.
+*/
+BOOST_AUTO_TEST_CASE(a_solve_on_the_world_reads_no_deadline_an_earlier_solve_left)
+{
+    auto& world = bertini::parallel::World();
+    bertini::SetGlobalSeed(20270101);
+    auto sys = TwoCubics();
+    Solver zd(sys);
+    zd.DefaultSetup();
+
+    auto settings = zd.Get<bertini::algorithm::ZeroDimConfig>();
+    settings.max_solve_wall_clock_duration = 1e-9;
+    zd.Set(settings);
+    auto const out_of_time = zd.Solve();
+    BOOST_CHECK_EQUAL(out_of_time.NumPathsNeverStarted(), out_of_time.Paths().size());
+
+    settings.max_solve_wall_clock_duration = 0;
+    zd.Set(settings);
+    auto const on_the_world = zd.RunParallel(world);
+    if (world.IsManager())
+    {
+        BOOST_CHECK_EQUAL(on_the_world.NumPathsNeverStarted(), 0u);
+        BOOST_CHECK(!on_the_world.WasStoppedEarly());
+    }
+}
+
+/**
 A solve on the whole world in which some paths have settings of their own (another endgame for
 two of them, smaller steps for a third) is bit-identical to that solve on one process.  Every rank
 is given the same settings.

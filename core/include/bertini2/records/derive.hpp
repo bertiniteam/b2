@@ -131,7 +131,7 @@ private:
 
     detail::Digest256 key_;      ///< The stream key (hash of version, master, domain, index).
     std::uint64_t counter_ = 0;  ///< The block counter.
-    unsigned char block_[32];    ///< The current block of stream bytes.
+    unsigned char block_[32] = {};  ///< The current block of stream bytes; zeros in a stream that has drawn none.
     unsigned offset_ = 32;       ///< Consumption offset into block_ (32 = exhausted).
     bool seeded_ = false;        ///< Whether Reseed (or entropy self-seeding) has run.
 };

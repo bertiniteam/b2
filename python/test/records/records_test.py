@@ -17,6 +17,7 @@ and ensure-answered recall.  Correctness of the seam lives in C++
 (test_nag_algorithms/zero_dim_records); these pin the Python feel."""
 
 import json
+import math
 import os
 
 import numpy as np
@@ -801,9 +802,15 @@ def test_chained_deficient_target_paths_never_junk_success(tmp_path):
     d = str(tmp_path / 'records')
     r1 = pb.solve(A, seed=42, directory=d)
     r2 = solved_from(straight_line_homotopy(B, A, gamma='random'), r1, seed=42, directory=d)
-    for m in r2.paths.metadata:
+    successful = [m for m in r2.paths.metadata if m.endgame.success_code == pb.SuccessCode.Success]
+    assert successful
+    for m in successful:
         # a path recorded successful must actually sit on a root
         assert float(m.endgame.function_residual) < 1e-6
+    for m in r2.paths.metadata:
+        # a path whose endgame failed computed no residual, and says so
+        if m.endgame.success_code != pb.SuccessCode.Success:
+            assert math.isnan(float(m.endgame.function_residual))
 
 
 def test_archived_system_reloads_by_digest(tmp_path):

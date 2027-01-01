@@ -1594,6 +1594,10 @@ public:
             throw InvalidArgument(err_msg.str());
         }
 
+        // The run sets the thread's precision as it escalates; its caller, Run or any other, gets
+        // its own back however the run ends.
+        const ScopedThreadPrecision restore_thread_precision;
+
         // Arm the escalation hooks in the shared phase methods (CircleTrack / AdvanceTime / refine);
         // disarm on every exit path.
         this->adaptive_numeric_type_active_ = true;

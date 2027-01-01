@@ -716,7 +716,8 @@ void ZDVisitor<AlgoT>::visit(PyClass& cl) const
         "with one reference object per path ({'kind':'point_ref','run':...,'index':...} for "
         "a chain from a prior run, {'kind':'given_ref','given':...,'index':...} for external "
         "data).  They are written in the paths' records; the ask names the start points from "
-        "the start set itself, recorded or not.  Call before solve().")
+        "the start set itself, recorded or not.  Call before solve(): the declaration is for the "
+        "next solve alone, which refuses a number of references other than its number of paths.")
     .def("_observe_paths",
         +[](AlgoT& self, boost::python::object make, std::string const& name, boost::python::object paths,
             bool store, boost::python::object on_path_complete, boost::python::object write, boost::python::object read) -> void

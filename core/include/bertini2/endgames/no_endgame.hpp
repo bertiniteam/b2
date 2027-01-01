@@ -148,7 +148,10 @@ public:
             throw InvalidArgument(err_msg.str());
         }
 
-        // thread-local only: the endgame may run on a std::thread worker.
+        // thread-local only: the endgame may run on a std::thread worker.  The run works at the
+        // start point's precision, and its caller, Run or any other, gets its own back however the
+        // run ends.
+        const ScopedThreadPrecision restore_thread_precision;
         ThreadPrecision(Precision(start_point));
 
         samples_.clear();
