@@ -40,7 +40,8 @@ namespace bertini
 
     enum class SuccessCode
     {
-        /// No tracking was attempted.  This is a DEFAULT, never a verdict: no tracker returns it,
+        /// No tracking was attempted because a stop prevented the path from starting; a path the
+        /// solve was told not to track is NotSelected instead.  This is a DEFAULT, never a verdict: no tracker returns it,
         /// and none may start to, because callers read it as "we never touched this path" and act
         /// on that -- a solve records nothing for such a path, counts it as unreached, and reports
         /// itself cut short.  A path that was attempted and got nowhere has a code that says what
@@ -67,7 +68,7 @@ namespace bertini
         FailedToSelectPrecisionAndStepsize,
         WallClockLimitReached,   ///< The tracker's wall-clock deadline passed between steps; the path was abandoned where it was.
         NumericalError,          ///< Arithmetic on this path raised an error (an overflow, say); its message is kept with the path's metadata.  Append new values AFTER this one: the integers are part of the b2rec record contract.
-
+        NotSelected,             ///< The solve was told not to track this path (SetPathsToTrack), so it was never attempted.  Unlike NeverStarted, no stop kept it from starting.
     };
 
     // NumErrorT (the error/tolerance numeric type) now lives in num_traits.hpp -- the foundational

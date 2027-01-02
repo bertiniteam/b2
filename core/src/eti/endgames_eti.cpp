@@ -23,7 +23,7 @@
 \file endgames_eti.cpp
 
 Explicit instantiation definitions for the closed universe of endgame types:
-{PowerSeries, Cauchy} x {fixed double, fixed multiple, AMP}.  These pair with
+{PowerSeries, Cauchy, NoEndgame} x {fixed double, fixed multiple, AMP}.  These pair with
 the extern template declarations at the bottom of bertini2/endgames.hpp and
 prevent every consumer TU (python bindings, blackbox, tests) from re-emitting
 the entire endgame+tracker instantiation cone.  See ADR-0014.
@@ -47,6 +47,9 @@ template class EndgameBase<PowerSeriesEndgame<AMPEndgame>, AMPEndgame>;
 template class EndgameBase<CauchyEndgame<FixedPrecEndgame<DPT>>, FixedPrecEndgame<DPT>>;
 template class EndgameBase<CauchyEndgame<FixedPrecEndgame<MPT>>, FixedPrecEndgame<MPT>>;
 template class EndgameBase<CauchyEndgame<AMPEndgame>, AMPEndgame>;
+template class EndgameBase<NoEndgame<FixedPrecEndgame<DPT>>, FixedPrecEndgame<DPT>>;
+template class EndgameBase<NoEndgame<FixedPrecEndgame<MPT>>, FixedPrecEndgame<MPT>>;
+template class EndgameBase<NoEndgame<AMPEndgame>, AMPEndgame>;
 
 template class PowerSeriesEndgame<FixedPrecEndgame<DPT>>;
 template class PowerSeriesEndgame<FixedPrecEndgame<MPT>>;
@@ -54,5 +57,8 @@ template class PowerSeriesEndgame<AMPEndgame>;
 template class CauchyEndgame<FixedPrecEndgame<DPT>>;
 template class CauchyEndgame<FixedPrecEndgame<MPT>>;
 template class CauchyEndgame<AMPEndgame>;
+template class NoEndgame<FixedPrecEndgame<DPT>>;
+template class NoEndgame<FixedPrecEndgame<MPT>>;
+template class NoEndgame<AMPEndgame>;
 
 }} // namespaces

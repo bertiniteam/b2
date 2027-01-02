@@ -195,6 +195,10 @@ namespace bertini{
                 corrector_(sys)
             {
                 SetPredictor(predict::DefaultPredictor());
+                // the step sizes a fresh tracker holds, as Setup gives them: for the double-precision
+                // tracker they are doubles, which nothing else writes before they are read (b2#699)
+                current_stepsize_ = BaseRealT(FirstStepSize());
+                next_stepsize_ = current_stepsize_;
             }
 
 
@@ -513,8 +517,10 @@ namespace bertini{
             Called at the top of every path -- late enough to catch a setting written by any
             route, and cheap enough not to matter, since each check is a comparison and the
             rebuild happens only on a real change.  The predictor object is the one piece of
-            derived state left; the digit count the AMP precision rule wants is simply computed
-            where it is used.
+            derived state left.  The digit count and the predictor's order that the AMP precision
+            rule wants are read where they are used, never copied into a member here: the
+            predictor of a tracker built with the default choice is never rebuilt, so such a
+            member would never be written and would hold whatever its memory held.
             */
             void SyncSettings() const
             {
@@ -522,7 +528,6 @@ namespace bertini{
                 if (predictor_.PredictorMethod() == wanted)
                     return;
                 predictor_.PredictorMethod(wanted);
-                predictor_order_ = predictor_.Order();
             }
 
 
@@ -797,6 +802,29 @@ namespace bertini{
                 num_consecutive_failed_steps_ = 0;
             }
 
+            /**
+            \brief Forget the latest step of the track before: a track that has taken no step has no
+            step increment and no step metadata.
+
+            Every TrackerLoopInitialization calls this before it sends Initializing, so that what an
+            observer reads at the start of a track is the track's own (ADR-0071): each field of the
+            step metadata is NaN (NotComputed) and the step increment has a NaN part, as values no
+            step of this track has computed.
+            */
+            void ForgetTheLatestStep() const
+            {
+                last_step_ = StepMetadata{};
+                delta_t_ = StepIncrementNotComputed();
+            }
+
+            /// \brief The step increment before a step has computed one: a complex number with a NaN
+            /// part.  Made from two NaNs; a multiprecision complex keeps the real part's NaN and
+            /// sets the imaginary part to 0, so a reader asks whether either part is NaN.
+            static ComplexT StepIncrementNotComputed()
+            {
+                return ComplexT(NotComputed<RealT>(), NotComputed<RealT>());
+            }
+
 
             /**
             \brief Increment and reset counters after a successful TrackerIteration()
@@ -934,7 +962,6 @@ namespace bertini{
             // They are mutable for the same reason as the state members above: they
             // hold scratch space mutated during the logically-const TrackPath.
             mutable predict::ExplicitRKPredictor predictor_; ///< The predictor to use while tracking.
-            mutable unsigned predictor_order_; ///< The order of the predictor -- one less than the error estimate order.  Derived from the setting by SyncPredictor, not written when the setting is.
 
             mutable correct::NewtonCorrector corrector_;  ///< The Newton corrector used to refine predicted points.
 
@@ -944,7 +971,7 @@ namespace bertini{
 
             mutable ComplexT endtime_; ///< The time we are tracking to.
             mutable ComplexT current_time_; ///< The current time.
-            mutable ComplexT delta_t_; ///< The current delta_t.
+            mutable ComplexT delta_t_ = StepIncrementNotComputed(); ///< The increment in time of the step being taken or the latest step.  It has a NaN part until a step of this track computes it.
             mutable bool step_lands_on_end_ = false; ///< Whether the step being taken lands on endtime_; TrackPath sets it before every step (NextStepReachesEnd).
             mutable RealT current_stepsize_; ///< The current stepsize.
 
@@ -968,7 +995,8 @@ namespace bertini{
 
             /// Metadata from the most recent predict or correct step (norms, condition number,
             /// size proportion, error estimate, norm of the Newton step).  Filled by the
-            /// predictor/corrector via their StepMetadata out-parameter.
+            /// predictor/corrector via their StepMetadata out-parameter.  Each field is NaN until
+            /// a step of this track computes it (ForgetTheLatestStep).
             mutable StepMetadata last_step_;
 
 
@@ -978,6 +1006,7 @@ namespace bertini{
 
 
             /// \brief Get the condition-number estimate from the most recent predict/correct step.
+            /// NaN until a step of this track has computed it.
             NumErrorT LatestConditionNumber() const
             {
                 return this->last_step_.condition_number_estimate;
@@ -985,6 +1014,8 @@ namespace bertini{
 
 
             /// \brief Get the error estimate from the most recent predict/correct step.
+            /// NaN until an adaptive-precision prediction by an embedded method has computed it in
+            /// this track, so always NaN for a fixed-precision tracker, which computes none.
             NumErrorT LatestErrorEstimate() const
             {
                 return this->last_step_.error_estimate;
@@ -992,6 +1023,7 @@ namespace bertini{
 
 
             /// \brief Get the norm of the Newton step from the most recent predict/correct step.
+            /// NaN until a corrector has computed it in this track.
             NumErrorT LatestNormOfStep() const
             {
                 return this->last_step_.norm_delta_z;
@@ -1077,7 +1109,8 @@ namespace bertini{
                 return ToPathTime(current_time_);
             }
 
-            /// \brief Get the current time-step increment (delta t).
+            /// \brief Get the current time-step increment (delta t).  It has a NaN part until a step
+            /// of this track has computed it.
             auto DeltaT() const
             {
                 return delta_t_;

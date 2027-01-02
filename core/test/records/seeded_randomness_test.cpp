@@ -28,6 +28,7 @@ draw reproducibility.
 */
 
 #include <iostream>
+#include <new>
 #include <sstream>
 
 #include <boost/test/unit_test.hpp>
@@ -36,6 +37,7 @@ draw reproducibility.
 #include <boost/archive/text_iarchive.hpp>
 #include <boost/archive/text_oarchive.hpp>
 
+#include "bertini2/common/error.hpp"
 #include "bertini2/records/derive.hpp"
 #include "bertini2/random.hpp"
 #include "bertini2/num_traits.hpp"
@@ -73,7 +75,7 @@ System HomotopyFromTheCurrentState()
     sys.Homogenize();
     sys.AutoPatch();
     start_system::TotalDegreeBinomial start(sys);
-    return MakeHomotopy(sys, start, "t");   // null gamma -> a seeded random gamma
+    return MakeStraightLineHomotopy(sys, start, bertini::Gamma::Random(), "t");   // a seeded random gamma
 }
 
 
@@ -101,107 +103,116 @@ BOOST_AUTO_TEST_CASE(stream_draws_are_the_pinned_contract)
 BOOST_AUTO_TEST_CASE(seeded_session_draws_are_pinned)
 {
     SetGlobalSeed(42);
-    BOOST_CHECK_EQUAL(RandomRat().str(), "14324747069416753937984000168135157906230970132321/36331215644497613286232963764556423811994956822371");
+    BOOST_CHECK_EQUAL(RandomRational().str(), "14324747069416753937984000168135157906230970132321/36331215644497613286232963764556423811994956822371");
     SetGlobalSeed(42);
-    BOOST_CHECK_EQUAL(RandomMp(30).str(), "0.32657335689626739904012359602498");
+    BOOST_CHECK_EQUAL(detail::UnitIntervalMp(30).str(), "0.32657335689626739904012359602498");
 }
 
 // ---- reproducibility semantics ----
 
-// The effective per-solve seed: AdvanceSolveSeed takes the next link of a chain rooted at
-// the master seed, so a seedless solve records a seed that reproduces it STANDALONE instead
-// of a session master that silently under-determines a mid-session run.
-BOOST_AUTO_TEST_CASE(solve_seeds_advance_along_a_chain_from_the_master_seed)
+std::string DigestHex(std::string const& text)
 {
-    SetGlobalSeed(42);
-    auto const s1 = AdvanceSolveSeed();
-    auto const s2 = AdvanceSolveSeed();
-    BOOST_CHECK(s1 != 0u);                       // 0 means "entropy" to a classic input file
-    BOOST_CHECK(s1 != s2);                       // consecutive solves get distinct seeds
-    BOOST_CHECK(s1 <= 0xFFFFFFFFul);             // 32-bit portable (Windows unsigned long)
-    BOOST_CHECK(s2 <= 0xFFFFFFFFul);
-
-    SetGlobalSeed(42);                           // same master =>
-    BOOST_CHECK_EQUAL(AdvanceSolveSeed(), s1);   // the same seeds, in order
-    BOOST_CHECK_EQUAL(AdvanceSolveSeed(), s2);
-
-    // DELIBERATELY independent of the draw streams: a multithreaded solve leaves the
-    // calling thread's stream at a scheduling-dependent position, so the derivation
-    // must not read it -- intervening draws change nothing
-    SetGlobalSeed(42);
-    (void)RandomRat();
-    BOOST_CHECK_EQUAL(AdvanceSolveSeed(), s1);
-
-    SetGlobalSeed(43);                           // different master, different chain
-    BOOST_CHECK(AdvanceSolveSeed() != s1);
+    return detail::Sha256(text).Hex();
 }
 
-// the former name advances the same chain until it is removed in 6.0
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-BOOST_AUTO_TEST_CASE(the_former_name_derive_solve_seed_advances_the_same_chain)
+// A solve's seed is named by what it is for (ADR-0130): the master seed and what is asked, and
+// nothing else, never its place in the session nor how often it was asked.
+BOOST_AUTO_TEST_CASE(a_solves_seed_comes_from_the_master_seed_and_what_is_asked)
 {
+    std::string const asked_a = DigestHex("what one solve is asked");
+    std::string const asked_b = DigestHex("what another solve is asked");
+
     SetGlobalSeed(42);
-    auto const first = AdvanceSolveSeed();
-    auto const second = AdvanceSolveSeed();
-    SetGlobalSeed(42);
-    BOOST_CHECK_EQUAL(DeriveSolveSeed(), first);
-    BOOST_CHECK_EQUAL(AdvanceSolveSeed(), second);
+    auto const a_first = SeedForASolve(asked_a);
+    auto const a_again = SeedForASolve(asked_a);
+    auto const b = SeedForASolve(asked_b);
+    BOOST_CHECK(a_first != 0u);                  // 0 means "entropy" to a classic input file
+    BOOST_CHECK(a_first <= 0xFFFFFFFFul);        // 32-bit portable (Windows unsigned long)
+    BOOST_CHECK_EQUAL(a_first, a_again);         // asked again, the same run
+    BOOST_CHECK(a_first != b);                   // asked something else, another seed
+
+    SetGlobalSeed(42);                           // the same master, in the other order
+    BOOST_CHECK_EQUAL(SeedForASolve(asked_b), b);
+    BOOST_CHECK_EQUAL(SeedForASolve(asked_a), a_first);
+
+    // independent of the draw streams: a threaded solve leaves the calling thread's stream at a
+    // position that depends on the scheduling, so the derivation does not read it
+    (void)RandomRational();
+    BOOST_CHECK_EQUAL(SeedForASolve(asked_a), a_first);
+
+    SetGlobalSeed(43);                           // another master, another seed
+    BOOST_CHECK(SeedForASolve(asked_a) != a_first);
 }
-#pragma GCC diagnostic pop
+
+BOOST_AUTO_TEST_CASE(a_scoped_solve_seed_holds_its_seed_and_puts_everything_back)
+{
+    SetGlobalSeed(21);
+    (void)RandomRational();
+    auto const before = GetRandomState();
+    BOOST_CHECK(!IsAScopedSolveSeedAlive());
+    {
+        ScopedSolveSeed const scope(977);
+        BOOST_CHECK(IsAScopedSolveSeedAlive());
+        BOOST_CHECK_EQUAL(GetGlobalSeed(), 977ul);
+        {
+            ScopedSolveSeed const inner(5);      // an inner scope wins until it ends
+            BOOST_CHECK_EQUAL(GetGlobalSeed(), 5ul);
+        }
+        BOOST_CHECK(IsAScopedSolveSeedAlive());
+        BOOST_CHECK_EQUAL(GetGlobalSeed(), 977ul);
+        (void)RandomRational();
+    }
+    BOOST_CHECK(!IsAScopedSolveSeedAlive());
+    BOOST_CHECK(GetRandomState() == before);
+}
 
 BOOST_AUTO_TEST_CASE(same_seed_same_draws_different_seed_different_draws)
 {
     SetGlobalSeed(42);
-    auto const a1 = RandomRat();
-    auto const a2 = RandomMp(30);
+    auto const a1 = RandomRational();
+    auto const a2 = detail::UnitIntervalMp(30);
 
     SetGlobalSeed(42);
-    BOOST_CHECK_EQUAL(RandomRat(), a1);
-    BOOST_CHECK_EQUAL(RandomMp(30), a2);
+    BOOST_CHECK_EQUAL(RandomRational(), a1);
+    BOOST_CHECK_EQUAL(detail::UnitIntervalMp(30), a2);
 
     SetGlobalSeed(43);
-    BOOST_CHECK(RandomRat() != a1);
+    BOOST_CHECK(RandomRational() != a1);
 }
 
 BOOST_AUTO_TEST_CASE(per_path_streams_are_deterministic_and_domain_separated)
 {
     SetGlobalSeed(42);
     ReseedThisThread(7);
-    auto const path7_draw = RandomMp(30);
+    auto const path7_draw = detail::UnitIntervalMp(30);
 
     ReseedThisThread(7);
-    BOOST_CHECK_EQUAL(RandomMp(30), path7_draw);         // same path, same draws
+    BOOST_CHECK_EQUAL(detail::UnitIntervalMp(30), path7_draw);         // same path, same draws
 
     ReseedThisThread(8);
-    BOOST_CHECK(RandomMp(30) != path7_draw);             // different path stream
+    BOOST_CHECK(detail::UnitIntervalMp(30) != path7_draw);             // different path stream
 
     SetGlobalSeed(42);                                    // the setup stream
-    BOOST_CHECK(RandomMp(30) != path7_draw);             // never collides with a path stream
+    BOOST_CHECK(detail::UnitIntervalMp(30) != path7_draw);             // never collides with a path stream
 }
 
 // ---- issue #294: the friendly factory draws are seeded and real-when-asked ----
 
-// The bounded-modulus factory draws (behind bertini.random_real / random_complex / random_vector)
-// are continuous, seed-reproducible, and -- for the real draw -- genuinely real.  This is the
-// generic-direction tool the notebook wanted, distinct from the quantized orthonormal random_matrix.
-BOOST_AUTO_TEST_CASE(bounded_modulus_factories_are_seeded_and_real_when_asked)
+// The bounded-modulus draws (behind bertini.random's real_bounded_modulus and
+// complex_bounded_modulus) are continuous, seed-reproducible, and -- for the real draw -- of a real
+// type.
+BOOST_AUTO_TEST_CASE(bounded_modulus_draws_are_seeded_and_real_when_asked)
 {
-    using bertini::multiprecision::RandomRealBoundedModulus;
-    using bertini::multiprecision::RandomComplexBoundedModulus;
-
     SetGlobalSeed(42);
-    auto const r1 = RandomRealBoundedModulus();
-    auto const c1 = RandomComplexBoundedModulus();
-
-    BOOST_CHECK_EQUAL(r1.imag(), real_mp(0));            // a real draw is actually real
+    real_mp const r1 = RandomBoundedModulus<real_mp>();   // a real draw is of a real type
+    auto const c1 = RandomBoundedModulus<complex_mp>();
 
     SetGlobalSeed(42);                                   // same seed reproduces the draws, in order
-    BOOST_CHECK_EQUAL(RandomRealBoundedModulus(), r1);
-    BOOST_CHECK_EQUAL(RandomComplexBoundedModulus(), c1);
+    BOOST_CHECK_EQUAL(RandomBoundedModulus<real_mp>(), r1);
+    BOOST_CHECK_EQUAL(RandomBoundedModulus<complex_mp>(), c1);
 
     SetGlobalSeed(43);                                   // a different seed => a different draw
-    BOOST_CHECK(RandomRealBoundedModulus() != r1);       // (not the seed-independent orthonormal footgun)
+    BOOST_CHECK(RandomBoundedModulus<real_mp>() != r1);
 }
 
 // ---- seed 0 (#475, ADR-0072) ----
@@ -212,14 +223,14 @@ BOOST_AUTO_TEST_CASE(seed_zero_is_an_ordinary_seed)
 {
     SetGlobalSeed(0);
     BOOST_CHECK_EQUAL(GetGlobalSeed(), 0ul);
-    auto const r = RandomRat();
-    auto const m = RandomMp(30);
+    auto const r = RandomRational();
+    auto const m = detail::UnitIntervalMp(30);
     auto const digest = SeededHomotopy(0).ContentDigest().Hex();
 
     SetGlobalSeed(0);
     BOOST_CHECK_EQUAL(GetGlobalSeed(), 0ul);
-    BOOST_CHECK_EQUAL(RandomRat(), r);
-    BOOST_CHECK_EQUAL(RandomMp(30), m);
+    BOOST_CHECK_EQUAL(RandomRational(), r);
+    BOOST_CHECK_EQUAL(detail::UnitIntervalMp(30), m);
     BOOST_CHECK_EQUAL(SeededHomotopy(0).ContentDigest().Hex(), digest);
 
     BOOST_CHECK(SeededHomotopy(1).ContentDigest().Hex() != digest);
@@ -230,10 +241,10 @@ BOOST_AUTO_TEST_CASE(a_seed_from_entropy_is_reported_and_reproduces_the_run)
 {
     auto const chosen = SetGlobalSeedFromEntropy();
     BOOST_CHECK_EQUAL(GetGlobalSeed(), chosen);
-    auto const r = RandomRat();
+    auto const r = RandomRational();
 
     SetGlobalSeed(chosen);
-    BOOST_CHECK_EQUAL(RandomRat(), r);
+    BOOST_CHECK_EQUAL(RandomRational(), r);
 }
 
 // The classic input format keeps Bertini 1's meaning: randomseed 0, its default, draws a seed
@@ -283,14 +294,16 @@ BOOST_AUTO_TEST_CASE(seed_42_homotopy_digest_is_pinned_cross_platform)
     std::cout << "[stage] patched:     " << sys.ContentDigest().Hex() << "\n";
     start_system::TotalDegreeBinomial start(sys);
     std::cout << "[stage] td start:    " << start.ContentDigest().Hex() << "\n";
-    auto homotopy = MakeHomotopy(sys, start, "t");
+    auto homotopy = MakeStraightLineHomotopy(sys, start, bertini::Gamma::Random(), "t");
     auto const hex = homotopy.ContentDigest().Hex();
     std::cout << "[stage] homotopy:    " << hex << "\n";
 
     // re-pinned for b2sysenc/3 (the content-key tie-break, ADR-0073), which is edited in place
     // while 5.0.0 is unreleased (ADR-0061), so this moves whenever the encoding does until release;
-    // re-pinned when the parser began building x^2 as the IntegerPower Python builds (#639)
-    char const* const pinned = "d6dc3cea47ac453519d0cf59d470c1d4e0be800cf3edec2f1610b7384cc08278";
+    // re-pinned when the parser began building x^2 as the IntegerPower Python builds (#639);
+    // re-pinned when the encoding's parameter lines became `parameters` and `parametervalues`;
+    // re-pinned when gamma's draw covered the whole circle rather than its first quadrant (#713)
+    char const* const pinned = "bf6dbd2031435796a58d123b94d39fea0c6b5b593dc800a8a5fafd2513ee2820";
     if (hex != pinned)
     {
         std::cout << "[diagnostic] canonical encoding of the mismatching homotopy follows\n"
@@ -303,12 +316,12 @@ BOOST_AUTO_TEST_CASE(seed_42_homotopy_digest_is_pinned_cross_platform)
 
 
 // a mix of every kind of draw: multiprecision numbers, a double, the stream's raw bytes
-// (21 bits, so the position ends partway into a block), and the solve-seed chain
+// (21 bits, so the position ends partway into a block), and the seed of a solve
 std::string DrawsFromHere()
 {
     std::ostringstream out;
-    out << RandomMp(30) << ' ' << records::ThreadDrawStream().Bits(21) << ' '
-        << RandReal() << ' ' << AdvanceSolveSeed() << ' ' << RandomMp(60);
+    out << detail::UnitIntervalMp(30) << ' ' << records::ThreadDrawStream().Bits(21) << ' '
+        << RandomBox<double>() << ' ' << SeedForASolve(DigestHex("asked")) << ' ' << detail::UnitIntervalMp(60);
     return out.str();
 }
 
@@ -320,7 +333,7 @@ BOOST_AUTO_TEST_CASE(a_state_set_again_draws_what_followed_getting_it)
     auto const state = GetRandomState();
     auto const after_getting_it = DrawsFromHere();
 
-    SetGlobalSeed(77);              // another seed, another solve ordinal, other positions
+    SetGlobalSeed(77);              // another seed, other positions
     DrawsFromHere();
     SetRandomState(state);
     BOOST_CHECK_EQUAL(DrawsFromHere(), after_getting_it);
@@ -339,14 +352,13 @@ BOOST_AUTO_TEST_CASE(a_homotopy_built_after_setting_a_state_is_the_one_built_aft
     BOOST_CHECK_EQUAL(HomotopyFromTheCurrentState().ContentDigest().Hex(), after_getting_it);
 }
 
-BOOST_AUTO_TEST_CASE(a_state_holds_the_seed_and_ordinal_and_compares_by_its_fields)
+BOOST_AUTO_TEST_CASE(a_state_holds_the_seed_and_compares_by_its_fields)
 {
     SetGlobalSeed(5);
     DrawsFromHere();
     auto const state = GetRandomState();
     BOOST_CHECK_EQUAL(state.global_seed, 5ul);
     BOOST_CHECK(state.seed_chosen);
-    BOOST_CHECK_EQUAL(state.solve_ordinal, 1u);
     BOOST_CHECK(GetRandomState() == state);
 
     DrawsFromHere();
@@ -354,6 +366,20 @@ BOOST_AUTO_TEST_CASE(a_state_holds_the_seed_and_ordinal_and_compares_by_its_fiel
     auto moved_stream = state;
     moved_stream.draw_stream.Uint64();
     BOOST_CHECK(moved_stream != state);
+}
+
+// a state saved between solves and set again makes the seeds of the solves after it repeat
+BOOST_AUTO_TEST_CASE(a_state_set_again_repeats_the_seeds_of_the_solves_after_it)
+{
+    std::string const asked = DigestHex("asked");
+    SetGlobalSeed(63);
+    auto const saved = RandomState::FromText(GetRandomState().ToText());
+    auto const next_asked = SeedForASolve(asked);
+
+    SetGlobalSeed(64);
+    BOOST_CHECK(SeedForASolve(asked) != next_asked);
+    SetRandomState(saved);
+    BOOST_CHECK_EQUAL(SeedForASolve(asked), next_asked);
 }
 
 BOOST_AUTO_TEST_CASE(a_state_built_field_by_field_draws_as_one_got)
@@ -366,7 +392,6 @@ BOOST_AUTO_TEST_CASE(a_state_built_field_by_field_draws_as_one_got)
     RandomState built;
     built.global_seed = got.global_seed;
     built.seed_chosen = got.seed_chosen;
-    built.solve_ordinal = got.solve_ordinal;
     built.draw_stream = got.draw_stream;
     SetGlobalSeed(12);
     SetRandomState(built);
@@ -379,8 +404,7 @@ BOOST_AUTO_TEST_CASE(a_state_written_as_text_reads_back_equal)
     DrawsFromHere();
     auto const state = GetRandomState();
     auto const text = state.ToText();
-    BOOST_CHECK_EQUAL(text.rfind("b2randstate/1\nglobal_seed 5\nseed_chosen 1\nsolve_ordinal 1\n"
-                                 "draw_stream 1 ", 0), 0u);
+    BOOST_CHECK_EQUAL(text.rfind("b2randstate/1\nglobal_seed 5\nseed_chosen 1\ndraw_stream 1 ", 0), 0u);
     BOOST_CHECK(RandomState::FromText(text) == state);
     BOOST_CHECK_EQUAL(RandomState::FromText(text).ToText(), text);
 }
@@ -397,9 +421,14 @@ BOOST_AUTO_TEST_CASE(a_text_that_is_not_a_state_is_refused)
     auto const at = short_key.find("draw_stream 1 ") + std::string("draw_stream 1 ").size();
     short_key.erase(at, 2);
     std::string no_stream = text.substr(0, text.find("draw_stream"));
+    // the ordinal line of the earlier solve-seed chain, and the counts line that followed it
+    std::string with_an_ordinal = text.substr(0, text.find("draw_stream")) + "solve_ordinal 1\n"
+                                  + text.substr(text.find("draw_stream"));
+    std::string with_counts = text.substr(0, text.find("draw_stream")) + "times_asked 0\n"
+                              + text.substr(text.find("draw_stream"));
 
     for (auto const& bad : {std::string(), std::string("global_seed 9"), other_version, short_key,
-                            no_stream, text + "more\n"})
+                            no_stream, text + "more\n", with_an_ordinal, with_counts})
         BOOST_CHECK_THROW(RandomState::FromText(bad), bertini::ParseError);
 }
 
@@ -432,6 +461,36 @@ BOOST_AUTO_TEST_CASE(a_state_goes_through_text_and_binary_archives)
         in >> from_binary;
     }
     BOOST_CHECK(from_binary == state);
+}
+
+/**
+A stream that has drawn nothing reads the same, as text and to ==, whatever the memory it was made
+in held (b2#699): its block of bytes is zeros.  The block had no initializer, and both read it.
+Made here in memory whose every byte was set first, through a volatile pointer, since a compiler
+may drop plain stores to memory a constructor is about to take over.
+*/
+BOOST_AUTO_TEST_CASE(a_stream_that_has_drawn_nothing_does_not_depend_on_its_memory)
+{
+    auto StreamInMemoryFilledWith = [](unsigned char fill, void* storage)
+    {
+        auto* const bytes = static_cast<unsigned char volatile*>(storage);
+        for (std::size_t ii = 0; ii < sizeof(records::DrawStream); ++ii)
+            bytes[ii] = fill;
+        return new (storage) records::DrawStream;
+    };
+    auto const alignment = std::align_val_t(alignof(records::DrawStream));
+    void* const storage_a = ::operator new(sizeof(records::DrawStream), alignment);
+    void* const storage_b = ::operator new(sizeof(records::DrawStream), alignment);
+    auto* const a = StreamInMemoryFilledWith(0x00, storage_a);
+    auto* const b = StreamInMemoryFilledWith(0xA5, storage_b);
+
+    BOOST_CHECK(*a == *b);
+    BOOST_CHECK_EQUAL(a->ToText(), b->ToText());
+
+    a->~DrawStream();
+    b->~DrawStream();
+    ::operator delete(storage_a, alignment);
+    ::operator delete(storage_b, alignment);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

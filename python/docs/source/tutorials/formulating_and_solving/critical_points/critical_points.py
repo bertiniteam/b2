@@ -21,13 +21,13 @@ from bertini import ZeroDimSolver
 
 
 def main():
-    pb.random.set_random_seed(165)
+    pb.random.seed(165)
     x, y, z = pb.Variable('x'), pb.Variable('y'), pb.Variable('z')
     f = x * (x**2 + y**2 - 1)
     g = z * ((y - 1)**2 + z**2 - 1)
 
     # a random real projection; its gradient row is just its (constant) coefficients
-    pi = pb.random_matrix(1, 3, real=True, orthonormal=False)
+    pi = pb.random.real_bounded_modulus((1, 3))
 
     # --- the three lines that state criticality -------------------------------------------------
     J = pb.jacobian([f, g], [x, y, z])                   # 2 x 3 symbolic Jacobian of the curve
@@ -37,14 +37,14 @@ def main():
     sys = pb.System()
     sys.add(pb.VariableGroup([x, y, z, *v]), f, g)       # curve equations
     sys.add_functions(M @ v)                             # M v = 0   (rank deficiency)
-    sys.add_function((pb.random_matrix(1, 3, symbolic=True) @ v)[0] - 1)   # de-zero patch h.v = 1
+    sys.add_function((pb.random.complex_bounded_modulus((1, 3), symbolic=True) @ v)[0] - 1)   # de-zero patch h.v = 1
 
     solver = ZeroDimSolver(sys, endgame='cauchy', mptype='adaptive', startsystem='binomial')
-    solver.solve()
+    result = solver.solve()
 
     # keep finite (x, y, z) parts
     points = []
-    for s in solver.solutions():
+    for s in result.solutions:
         p = np.array(s)
         xyz = (complex(p[0]), complex(p[1]), complex(p[2]))
         if all(abs(w) < 1e6 for w in xyz):

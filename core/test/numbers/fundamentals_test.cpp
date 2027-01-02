@@ -60,7 +60,7 @@ using bertini::DefaultPrecision;
 
 BOOST_AUTO_TEST_CASE(complex_pow)
 {
-    auto x = bertini::rand_complex();
+    auto x = bertini::RandomBoundedModulus<complex_dbl>();
 
     using bertini::pow;
     BOOST_CHECK_EQUAL(pow(x, 2), x*x);
@@ -73,7 +73,7 @@ BOOST_AUTO_TEST_CASE(complex_pow_on_real_stays_real)
 
     for (int ii=0; ii<100; ++ii)
     {
-        auto x = complex_dbl(bertini::RandReal());
+        auto x = complex_dbl(bertini::RandomBox<double>());
         auto result = pow(x, 2);
         BOOST_CHECK_EQUAL(result, x*x);
         BOOST_CHECK_EQUAL(imag(result), 0);
@@ -270,7 +270,7 @@ BOOST_AUTO_TEST_CASE(RandomMP_default_precision_50)
 {
     using namespace bertini;
     DefaultPrecision(50);
-    auto a = RandomMp(real_mp(-1),real_mp(1));
+    auto a = RandomBox<real_mp>();
     BOOST_CHECK_EQUAL(a.precision(), DefaultPrecision());
     BOOST_CHECK_EQUAL(50, DefaultPrecision());
 }
@@ -279,7 +279,7 @@ BOOST_AUTO_TEST_CASE(RandomMP_default_precision_100)
 {
     using namespace bertini;
     DefaultPrecision(100);
-    auto a = RandomMp(real_mp(-1),real_mp(1));
+    auto a = RandomBox<real_mp>();
     BOOST_CHECK_EQUAL(a.precision(), DefaultPrecision());
     BOOST_CHECK_EQUAL(100, DefaultPrecision());
 }
@@ -289,14 +289,16 @@ BOOST_AUTO_TEST_CASE(RandomMP_nondefault_precision_100)
     using namespace bertini;
     DefaultPrecision(100);
     real_mp a;
-
-    RandomMpAssign(a,500);
+    {
+        ScopedThreadPrecision const at_500(500);
+        a = RandomBox<real_mp>();
+    }
 
     BOOST_CHECK_EQUAL(a.precision(), 500);
     BOOST_CHECK_EQUAL(100, DefaultPrecision());
 }
 
-// The multiprecision RandomMp generator now draws from the single per-thread
+// The multiprecision draws now draw from the single per-thread
 // draw stream shared by every random type, so SetGlobalSeed controls
 // it.  Before this it used a private, unseedable independent_bits_engine.  These
 // tests pin that contract: same seed -> identical mp draws; different seed ->
@@ -309,7 +311,7 @@ BOOST_AUTO_TEST_CASE(RandomMP_honors_global_seed)
     auto draw_five = []{
         std::vector<real_mp> v;
         for (int ii = 0; ii < 5; ++ii)
-            v.push_back(RandomMp(50));
+            v.push_back(RandomBox<real_mp>());
         return v;
     };
 

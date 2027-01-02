@@ -27,8 +27,9 @@ i-th natural function as a function-tree node for *every* block type -- structur
 expanded to nodes on demand.  Regression for issue #263, where ``function(0)`` segfaulted on a
 system built from a slice (a pure LinearFormsBlock, so no PolynomialBlock to dereference).
 
-``system.slices()`` is the companion accessor: it backs out the linear-form slices embedded in
-a system -- the inverse of ``Slice.as_system()``.
+``system.linear_forms_as_slices()`` is the companion accessor: it gives every linear-forms block
+of a system as a Slice, whether the block is a slice of the system or linear rows added as
+equations -- the inverse of ``Slice.as_system()``.
 """
 
 import numpy as np
@@ -141,18 +142,18 @@ def test_function_matches_eval_for_slice_system():
         assert abs(complex(node_val) - complex(from_block[i])) < 1e-12
 
 
-# ---- slices(): back out the slice structure -------------------------------------------------
+# ---- linear_forms_as_slices(): read back every linear-forms block ---------------------------
 
-def test_slices_empty_for_polynomial_system():
+def test_linear_forms_as_slices_is_empty_for_a_polynomial_system():
     x, y = pb.Variable('x'), pb.Variable('y')
     s = pb.System(); s.add_variable_group(_vg(x, y)); s.add_function(x * x - y)
-    assert s.slices() == []
+    assert s.linear_forms_as_slices() == []
 
 
-def test_slices_roundtrips_coefficients():
+def test_linear_forms_as_slices_roundtrips_coefficients():
     x, y = pb.Variable('x'), pb.Variable('y')
     s = pb.Slice.from_coefficients([[2, 3, 1], [1, -1, 4]], [x, y])
-    recovered = s.as_system().slices()
+    recovered = s.as_system().linear_forms_as_slices()
     assert len(recovered) == 1
     orig = np.asarray(s.coefficients())
     back = np.asarray(recovered[0].coefficients())
@@ -161,12 +162,14 @@ def test_slices_roundtrips_coefficients():
                for i in range(orig.shape[0]) for j in range(orig.shape[1]))
 
 
-def test_slices_one_per_linear_forms_block():
-    # a system that mixes a polynomial row and a linear-forms block exposes exactly one slice.
+def test_linear_forms_as_slices_gives_one_per_linear_forms_block():
+    # a system that mixes a polynomial row and a linear-forms block gives exactly one; rows added
+    # as equations are not among the system's slices
     x, y = pb.Variable('x'), pb.Variable('y')
     m = pb.System(); m.add_variable_group(_vg(x, y))
     m.add_function(x * x + y * y - 1)
     m.add_linear(np.array([[2, 1]]), np.array([x, y]), [-1])   # 2x + y - 1
-    slices = m.slices()
-    assert len(slices) == 1
-    assert slices[0].dimension() == 1
+    as_slices = m.linear_forms_as_slices()
+    assert len(as_slices) == 1
+    assert as_slices[0].dimension() == 1
+    assert len(m.slices) == 0

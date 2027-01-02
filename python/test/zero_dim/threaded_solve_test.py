@@ -31,15 +31,14 @@ def _solve_with(num_threads):
     cfg = solver.get_config(pb.nag_algorithm.ZeroDimConfig)
     cfg.num_threads = num_threads
     solver.set_config(cfg)
-    solver.solve()
-    return solver
+    return solver.solve()
 
 
-def _solution_key_set(solver, tol=6):
+def _solution_key_set(result, tol=6):
     """A hashable, order-independent representation of the solution set."""
     keys = set()
-    for v in solver.all_solutions():
-        if len(v) == 0:
+    for v in result.paths.endpoints:
+        if v is None:
             continue
         keys.add(tuple(sorted((round(complex(c).real, tol), round(complex(c).imag, tol))
                               for c in v)))
@@ -58,11 +57,11 @@ def test_num_threads_config_roundtrips():
 @pytest.mark.parametrize("num_threads", [2, 4, 8])
 def test_threaded_matches_serial(num_threads):
     """The whole point: more threads, identical answers."""
-    serial = _solve_with(1)
-    threaded = _solve_with(num_threads)
+    serial_result = _solve_with(1)
+    threaded_result = _solve_with(num_threads)
 
-    assert len(serial.all_solutions()) == 9
-    assert _solution_key_set(threaded) == _solution_key_set(serial)
+    assert len(serial_result.paths.endpoints) == 9
+    assert _solution_key_set(threaded_result) == _solution_key_set(serial_result)
 
 
 def test_lifecycle_observer_fires_under_threads():
@@ -96,9 +95,9 @@ def test_lifecycle_observer_fires_under_threads():
     assert sorted(begins) == list(range(9))     # every index exactly once
 
 
-def test_event_tracker_is_attachable_and_distinct_under_threads():
-    """event.tracker() returns a concrete, attachable tracker; under threads it is NOT the
-    solver's member tracker (it's the thread-local clone)."""
+def test_event_tracker_is_attachable_under_threads():
+    """event.tracker() returns a concrete, attachable tracker (under threads it is a
+    thread-local clone; the solver hands out no tracker of its own to compare it with)."""
     from bertini._pybertini import nag_algorithms as nag
 
     solver = ZeroDimSolver(_two_cubics(), mptype='amp')
@@ -106,8 +105,6 @@ def test_event_tracker_is_attachable_and_distinct_under_threads():
     cfg.num_threads = 4
     solver.set_config(cfg)
 
-    member = solver.get_tracker()
-    saw_member = []
     have_observers_attr = []
 
     class Probe(nag.observers.CustomObserver):
@@ -115,14 +112,11 @@ def test_event_tracker_is_attachable_and_distinct_under_threads():
             if isinstance(e, nag.observers.PathStarted):
                 t = e.tracker()
                 have_observers_attr.append(hasattr(t, "add_observer") and hasattr(t, "observers"))
-                # identity by the underlying C++ object: boost.python compares by pointer
-                saw_member.append(t == member)
 
     solver.add_observer(Probe())
     solver.solve()
 
-    assert all(have_observers_attr)        # the concrete tracker API is present
-    assert not any(saw_member)             # never the member tracker -> a clone
+    assert have_observers_attr and all(have_observers_attr)   # the concrete tracker API is present
 
 
 def _threads_that_ran_paths(num_threads):
@@ -198,9 +192,9 @@ def test_solution_path_collector_under_threads():
     with pytest.warns(DeprecationWarning, match='observe_paths'):
         collector = SolutionPathCollector()
     solver.add_observer(collector)
-    solver.solve()
+    result = solver.solve()
 
-    assert len(solver.all_solutions()) == 9
+    assert len(result.paths.endpoints) == 9
     assert len(collector.series) == 9                          # one per solution path
     assert sorted(p.path_index for p in collector.series) == list(range(9))
     for path in collector.series:

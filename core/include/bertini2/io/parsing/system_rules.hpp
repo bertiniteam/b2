@@ -101,7 +101,6 @@ namespace bertini {
                     declarative_symbols_.add("function",3);
                     declarative_symbols_.add("constant",4);
                     declarative_symbols_.add("parameter",5);
-                    declarative_symbols_.add("implicit_parameter",6);
                     declarative_symbols_.add("pathvariable",7);
                     declarative_symbols_.add("random",8);
                     declarative_symbols_.add("random_real",9);
@@ -159,8 +158,6 @@ namespace bertini {
                       |
                       parameters_ [phx::bind([this](std::vector<std::string> const& names){ this->CollectParameterNames(names); }, _1)]
                       |
-                      implicit_parameters_ [phx::bind(&System::AddImplicitParameters, _val, _1)]
-                      |
                       path_variable_ [phx::bind([this](System& s, Var const& v){ this->AddPathVariableChecked(s, v); }, _val, _1)]
                       |
                       // definition_ before subfunction_: a declared name (function/constant/
@@ -177,7 +174,7 @@ namespace bertini {
 
 
 
-                    variables_.name("variables_"); hom_variable_group_.name("hom_variable_group_"); variable_group_.name("variable_group_"); implicit_parameters_.name("implicit_parameters_");
+                    variables_.name("variables_"); hom_variable_group_.name("hom_variable_group_"); variable_group_.name("variable_group_");
 
 
                     // A keyword is a whole word: `constantly = x;` defines a subfunction, and is not
@@ -190,7 +187,6 @@ namespace bertini {
                     variables_          = keyword("variable") > genericvargp_ > ';';
                     hom_variable_group_ = keyword("hom_variable_group") > genericvargp_ > ';';
                     variable_group_     = keyword("variable_group") > genericvargp_ > ';';
-                    implicit_parameters_ = keyword("implicit_parameter") > genericvargp_ > ';';
 
 
 
@@ -299,7 +295,6 @@ namespace bertini {
                     //          debug(variables_);
                     //          debug(hom_variable_group_);
                     //          debug(variable_group_);
-                    //          debug(implicit_parameters_);
                     //          debug(path_variable_);
                     //
                     //          debug(new_variable_);
@@ -331,7 +326,7 @@ namespace bertini {
                 qi::rule<Iterator, System(), Skipper > root_rule_;
 
 
-                qi::rule<Iterator, VariableGroup(), Skipper > variable_group_, hom_variable_group_, variables_, implicit_parameters_;
+                qi::rule<Iterator, VariableGroup(), Skipper > variable_group_, hom_variable_group_, variables_;
                 qi::rule<Iterator, VariableGroup(), Skipper > genericvargp_;
 
                 qi::rule<Iterator, Var(), Skipper> path_variable_;
@@ -402,9 +397,25 @@ namespace bertini {
                 /// \brief Record the declared constant names.
                 void CollectConstantNames(std::vector<std::string> const& names)
                 { for (auto const& n : names) declared_constant_names_.push_back(n); }
-                /// \brief Record the declared parameter names.
+                /// \brief Record the declared parameter names, and let the lines after the
+                /// declaration mention them.
+                ///
+                /// Bertini 1 uses `parameter p;` in two ways.  With a defining line `p = ...;` (a
+                /// user-defined homotopy) p is a named expression, usually of the path variable.
+                /// With no defining line (its parameter homotopy mode) p is a parameter of the
+                /// system, whose value comes from outside the input.  Which one this is cannot be
+                /// known at the declaration, so the name is bound to a variable at once, and a
+                /// defining line, if one comes, binds it to the named expression in its place.
                 void CollectParameterNames(std::vector<std::string> const& names)
-                { for (auto const& n : names) declared_parameter_names_.push_back(n); }
+                {
+                    for (auto const& n : names)
+                    {
+                        declared_parameter_names_.push_back(n);
+                        auto const variable = Variable::Make(n);
+                        parameter_variables_[n] = variable;
+                        encountered_symbols_.add(n, variable);
+                    }
+                }
 
                 // Bind a declared name to its (immutable) NamedExpression: makes references to the
                 // name resolve, and records the definition for emission to the System.
@@ -412,6 +423,9 @@ namespace bertini {
                 void DefineNamed(std::string const& name, Nd const& expr)
                 {
                     auto ne = node::NamedExpression::Make(expr, name);
+                    // a declared parameter was bound to a variable until this line defined it
+                    if (parameter_variables_.count(name))
+                        encountered_symbols_.remove(name);
                     encountered_symbols_.add(name, ne);
                     definitions_[name] = ne;
                 }
@@ -436,19 +450,23 @@ namespace bertini {
 
                 /// \brief Emit the collected declared functions/constants/parameters to the System.
                 ///
-                /// Every declared name must have been defined.  A name that was declared and never
-                /// defined is reported here, by name and kind: before this the missing definition
-                /// reached `std::map::at` and surfaced as the meaningless `map::at`, which told the
-                /// user nothing about which name they had forgotten (b2#441).
+                /// Every declared function and constant must have been defined.  One that was
+                /// declared and never defined is reported here, by name and kind: before this the
+                /// missing definition reached `std::map::at` and surfaced as the meaningless
+                /// `map::at`, which told the user nothing about which name they had forgotten
+                /// (b2#441).  A declared parameter that was never defined is a parameter of the
+                /// system; one that was defined is a named expression, which the functions that
+                /// mention it already hold, so there is nothing to emit for it.
                 /// \param s The system to emit into.
                 void EmitDeclaredFunctions(System& s) const
                 {
                     for (auto const& n : declared_function_names_)
-                        s.AddFunction(DefinitionOf(n, "function")->EntryNode());
+                        s.AddFunction(Definition(n, "function")->EntryNode());
                     for (auto const& n : declared_constant_names_)
-                        s.AddConstant(DefinitionOf(n, "constant"));
+                        s.AddConstant(Definition(n, "constant"));
                     for (auto const& n : declared_parameter_names_)
-                        s.AddParameter(DefinitionOf(n, "parameter"));
+                        if (!definitions_.count(n))
+                            s.AddParameter(parameter_variables_.at(n));
                 }
 
             private:
@@ -456,7 +474,7 @@ namespace bertini {
                 /// \param name The declared name.
                 /// \param kind What it was declared as, for the message ("function", "constant", "parameter").
                 /// \return The name's definition.
-                std::shared_ptr<node::NamedExpression> const& DefinitionOf(std::string const& name,
+                std::shared_ptr<node::NamedExpression> const& Definition(std::string const& name,
                                                                            std::string const& kind) const
                 {
                     auto const found = definitions_.find(name);
@@ -470,6 +488,7 @@ namespace bertini {
                 bool have_path_variable_declaration_ = false;
                 std::vector<std::string> declared_function_names_, declared_constant_names_, declared_parameter_names_;
                 std::map<std::string, std::shared_ptr<node::NamedExpression>> definitions_;
+                std::map<std::string, Var> parameter_variables_;  ///< the variable each declared parameter's name was bound to at its declaration
             };
 
         } // re: namespace classic

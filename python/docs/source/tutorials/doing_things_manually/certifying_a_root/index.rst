@@ -137,11 +137,11 @@ Hand :func:`bertini.certify` the solutions of a solve and it returns one certifi
     curves.add_variable_group(bertini.VariableGroup([xv, yv]))
     curves.add_functions([xv**2 + yv**2 - 5, xv*yv - 2])
 
-    bertini.random.set_random_seed(1)
+    bertini.random.seed(1)
     solver = bertini.ZeroDimSolver(curves)
-    solver.solve()
+    result = solver.solve()
 
-    certificates = bertini.certify(curves, solver.all_solutions())
+    certificates = bertini.certify(curves, result.solutions)
     print([c.is_certified for c in certificates])
     print([c.is_certified_real for c in certificates])
     print(len(bertini.distinct_certified_roots(certificates)))

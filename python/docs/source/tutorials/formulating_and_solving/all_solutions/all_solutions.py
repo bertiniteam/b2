@@ -1,7 +1,7 @@
 """Finding all the solutions -- Bertini 2 tutorial.
 
 Computes every isolated complex solution of a system with no real solutions,
-and shows the family of solution accessors.
+and shows the result's collections of solutions and paths.
 
 Run:  python all_solutions.py
 """
@@ -26,13 +26,13 @@ def build_system():
 def solve_and_collect(sys):
     """Solve in adaptive precision and collect the finite solutions."""
     solver = ZeroDimSolver(sys, mptype='adaptive')
-    solver.solve()
+    result = solver.solve()
 
-    solns = solver.finite_solutions()      # successful, finite endpoints -- the actual points
+    solns = result.solutions               # the distinct finite solutions -- the actual points
 
     assert len(solns) == 4                 # all four complex solutions
 
-    return solver, solns
+    return result, solns
 
 
 def check_all_complex(solns):
@@ -45,18 +45,18 @@ def check_all_complex(solns):
         assert abs(xv*yv - 1) < 1e-8
 
 
-def accessor_views(solver):
-    """all_solutions() is the whole list; the categories are filtered views of it."""
-    assert len(solver.all_solutions()) == 4          # one per tracked path
-    assert len(solver.finite_solutions()) == 4        # the finite ones
-    assert len(solver.infinite_solutions()) == 0      # the at-infinity ones (is_finite is False)
+def accessor_views(result):
+    """result.paths is every path; the categories are views of it."""
+    assert len(result.paths) == 4                    # one per tracked path
+    assert len(result.solutions) == 4                # the distinct finite solutions
+    assert len(result.paths.infinite) == 0           # the paths that ended at infinity
 
 
 def main():
     sys = build_system()
-    solver, solns = solve_and_collect(sys)
+    result, solns = solve_and_collect(sys)
     check_all_complex(solns)
-    accessor_views(solver)
+    accessor_views(result)
 
 
 if __name__ == '__main__':

@@ -55,6 +55,8 @@
 #include "bertini2/function_tree/reintern.hpp"
 #include "bertini2/function_tree/canonical_decoding.hpp"
 #include "bertini2/system/patch.hpp"
+#include "bertini2/system/parameter_values.hpp"
+#include "bertini2/system/gamma.hpp"
 
 #include "bertini2/system/straight_line_program.hpp"
 #include "bertini2/system/blocks/block.hpp"
@@ -71,7 +73,8 @@ namespace bertini {
 
     namespace node { struct EncodingContext; }  // function_tree/canonical_encoding.hpp (ADR-0042)
 
-    class Slice;  // system/slice.hpp -- a thin wrapper over a LinearFormsBlock; System::Slices()
+    class ParameterHomotopy;  // system/parameter_homotopy.hpp
+    class Slice;  // system/slice.hpp -- a thin wrapper over a LinearFormsBlock; System::LinearFormsAsSlices()
                   // recovers them from a slice-derived system without binding the block variant.
 
     /**
@@ -890,15 +893,41 @@ namespace bertini {
         size_t NumConstants() const;
 
         /**
-         Get the number of explicit parameters in this system
+         \brief Get the number of parameters in this system: the variables that have the parameter role.
+         \return The number of parameters.
          */
         size_t NumParameters() const;
 
+        /**
+         \brief Get the parameters of this system, in the order they were added.
+         \return The variables that have the parameter role.
+         */
+        VariableGroup const& Parameters() const;
 
         /**
-         Get the number of implicit parameters in this system
+         \brief Whether every parameter of this system has a value, its slices included.  A system
+         without parameters or slices answers yes.  A system for which this is false is a family
+         that is not yet a member, and cannot be evaluated.
+         \return Whether the system can be evaluated, as far as its parameters go.
          */
-        size_t NumImplicitParameters() const;
+        bool HasEveryParameterValue() const;
+
+        /**
+         \brief Whether a parameter of this system has a value.
+         \param parameter The parameter.
+         \return Whether it has one.
+         \throws InvalidArgument if the variable is not a parameter of this system.
+         */
+        bool HasParameterValue(Var const& parameter) const;
+
+        /**
+         \brief Get the value of a parameter of this system, held exactly as it was given.
+         \param parameter The parameter.
+         \return Its value.
+         \throws InvalidArgument if the variable is not a parameter of this system.
+         \throws InvalidOperation if the parameter has no value.
+         */
+        ExactNumber const& ParameterValue(Var const& parameter) const;
 
 
 
@@ -1079,29 +1108,77 @@ namespace bertini {
 
 
         /**
-         Add an implicit parameter to the system.  Implicit parameters are advanced by the tracker akin to variable advancement.
+         \brief Give a variable the parameter role in this system.
 
-         \param v The implicit parameter to add.
+         A parameter is a variable the functions may mention that is not solved for: it is an
+         input of the system, given a value by Specialize or SetParameterValues, and it counts as
+         a coefficient for degrees.  A system with parameters is a family of systems, one for each
+         choice of their values.
+
+         A variable has one role in a system: one that is in a variable group, is ungrouped, is a
+         homogenizing variable or is the path variable cannot also be a parameter.
+
+         \param parameter The variable to make a parameter.
+         \throws InvalidArgument if the variable is null, or already has a role in this system.
          */
-        void AddImplicitParameter(Var const& v);
+        void AddParameter(Var const& parameter);
 
 
         /**
-         Add some implicit parameters to the system.  Implicit parameters are advanced by the tracker akin to variable advancement.
-
-         \param v The implicit parameters to add.
+         \brief Give several variables the parameter role in this system.  \see AddParameter
+         \param parameters The variables to make parameters, in order.
+         \throws InvalidArgument if one of them is null, or already has a role in this system; none is added then.
          */
-        void AddImplicitParameters(VariableGroup const& v);
-
-
+        void AddParameters(VariableGroup const& parameters);
 
 
         /**
-         Add an explicit parameter to the system.  Explicit parameters should depend only on the path variable, though this is not checked in this function.
+         \brief A copy of this system with the given parameters given the given values.
 
-         \param F The parameter to add.
+         The parameters stay parameters.  The copy shares this system's compiled program, and has
+         its own values.  Parameters the values do not name keep what they have here, so
+         specializing may be partial, and may be repeated.
+
+         \param values The values to give.
+         \return The specialized system.
+         \throws InvalidArgument if a value is for a variable that is not a parameter of this system.
          */
-        void AddParameter(NE const& F);
+        System Specialize(ParameterValues const& values) const;
+
+
+        /**
+         \brief Give parameters of this system values, in place.  \see Specialize
+
+         This is what a solver does to its own copy of a homotopy before a path.
+
+         \param values The values to give.  Parameters they do not name keep what they have.
+         \throws InvalidArgument if a value is for a variable that is not a parameter of this system.
+         */
+        void SetParameterValues(ParameterValues const& values);
+
+
+        /**
+         \brief Give every parameter of this system a value, in place, in the order of Parameters().
+
+         \param values One value per parameter, each kept as the binary number it is, at its own precision.
+         \throws InvalidArgument if the number of values is not the number of parameters.
+         */
+        void SetParameterValues(Vec<complex_mp> const& values);
+
+
+        /**
+         \brief Take another system's parameters, and their values, into this one.
+
+         What an operation that merges another system's functions into this system's does first
+         (Concatenate, +=): the functions bring the parameters they mention.  A parameter both
+         systems have is kept once.
+
+         \param other The system whose parameters to take.
+         \param operation The name of the operation, for an error message.
+         \throws InvalidArgument if a parameter of the other system has another role in this one,
+                 or if the two systems give one parameter two different values.
+         */
+        void AdoptParametersFrom(System const& other, std::string const& operation);
 
 
 
@@ -1126,19 +1203,124 @@ namespace bertini {
         A block-composed system evaluates its blocks (in the order added) instead of the
         function-tree / SLP functions; blocks contribute the leading "natural" rows, with
         any patch appended after, exactly as for a classic system.
+
+        The block keeps the name it has, if it has one.
+
+        \param b The block.
+        \throws InvalidArgument if the block has a name that another block of this system, or
+                one of its variables, already has.
         */
-        void AddBlock(Block b) { ThrowIfSealed("AddBlock"); blocks_.push_back(std::move(b)); }
+        void AddBlock(Block b);
+
+        /**
+        \brief Append an evaluation block and give it a name.
+
+        \param b The block.
+        \param name Its name in this system; empty for none.
+        \throws InvalidArgument if another block of this system, or one of its variables, has
+                that name already, or if the block is the polynomial block, which has no name.
+        */
+        void AddBlock(Block b, std::string const& name);
+
+        /**
+        \brief Add a slice to this system, with no name.
+
+        Every slice of a system is a parameter of it: the slice given here is its first value,
+        and Specialize or SetParameterValues give it another.  It is reached by its place:
+        `Slices()`.  Linear rows that are equations of the problem, with coefficients that stay,
+        are added as a linear-forms block (`AddBlock`) and are not slices.
+
+        If this system has been homogenized, the slice's constant terms are folded onto the
+        homogenizing variable, as the system's own functions were.
+
+        \param slice The slice, over this system's variables.
+        \throws InvalidArgument if the slice is over another number of variables.
+        \throws NotSupported for a homogenized system with more than one affine variable group.
+        */
+        void AddSlice(Slice const& slice);
+
+        /**
+        \brief Add a slice to this system, and name it.  \see AddSlice(Slice const&)
+
+        \param slice The slice, over this system's variables.
+        \param name Its name in this system; empty for none.
+        \throws InvalidArgument if the slice is over another number of variables, or the name is
+                already the name of a block or a variable of this system.
+        \throws NotSupported for a homogenized system with more than one affine variable group.
+        */
+        void AddSlice(Slice const& slice, std::string const& name);
+
+        /**
+        \brief Add a slice that has no value yet, with no name: a number of linear forms over this
+        system's variables, to be given coefficients by Specialize or SetParameterValues.
+
+        Until it has them the system cannot be evaluated, as with a parameter symbol that has no
+        value.
+
+        \param dimension The number of linear forms; at least one.
+        \throws InvalidArgument if the dimension is zero.
+        \throws NotSupported for a homogenized system with more than one affine variable group.
+        */
+        void AddSliceOfDimension(unsigned dimension);
+
+        /**
+        \brief Add a slice that has no value yet, and name it.  \see AddSliceOfDimension(unsigned)
+
+        \param dimension The number of linear forms; at least one.
+        \param name Its name in this system; empty for none.
+        \throws InvalidArgument if the dimension is zero, or the name is already the name of a
+                block or a variable of this system.
+        \throws NotSupported for a homogenized system with more than one affine variable group.
+        */
+        void AddSliceOfDimension(unsigned dimension, std::string const& name);
+
+        /// \brief How many slices this system has.
+        /// \return The count.
+        size_t NumSlices() const;
+
+        /// \brief This system's slices, in the order they were added.
+        /// \return A handle to each.
+        std::vector<SliceValuedParameter> Slices() const;
+
+        /// \brief The slice with a name.
+        /// \param name The name.
+        /// \return Its handle.
+        /// \throws InvalidArgument if no slice of this system has that name.
+        SliceValuedParameter SliceNamed(std::string const& name) const;
+
+        /// \brief Whether a slice of this system has a value.  One added with `AddSliceOfDimension`
+        /// has none until it is given one.
+        /// \param slice The handle.
+        /// \return Whether it has coefficients.
+        /// \throws InvalidArgument if it is not a slice of this system.
+        bool HasSliceValue(SliceValuedParameter const& slice) const;
+
+        /// \brief The value a slice of this system has now, over this system's variables as the
+        /// user wrote them.
+        /// \param slice The handle.
+        /// \return The slice.
+        /// \throws InvalidArgument if it is not a slice of this system.
+        /// \throws InvalidOperation if it has no value yet.
+        Slice SliceValue(SliceValuedParameter const& slice) const;
+
+        /// \brief Whether one of this system's blocks has a name.
+        /// \param name The name.
+        /// \return Whether a block has it.
+        bool HasBlockNamed(std::string const& name) const;
 
         /// Read-only access to the system's evaluation blocks (in evaluation order).  For
         /// introspection / testing -- e.g. reading a RandomizationBlock's matrix; the variant
         /// itself stays out of the Python surface.
         std::vector<Block> const& Blocks() const { return blocks_; }
 
-        /// \brief Recover the linear-form slices embedded in this system, one per LinearFormsBlock
-        /// (empty if the system has none).  Lets a user back out the slice structure of a system
-        /// built from a slice -- the Python-facing alternative to exposing the Block variant.
+        /// \brief Every linear-forms block of this system as a Slice, one per block, whether the
+        /// block is a slice of the system or linear forms added as equations (empty if the system
+        /// has none).  The way to read such a block's coefficients without the Block variant; for
+        /// the system's slices alone, by handle, see `Slices()` and `SliceValue()`.
         /// Defined in system.cpp (needs the full Slice type).
-        std::vector<Slice> Slices() const;
+        /// \return The slices, over this system's variables, in block order.
+        /// \throws InvalidOperation if one of them is a slice with no value yet.
+        std::vector<Slice> LinearFormsAsSlices() const;
 
         /// Remove the polynomial block (the System's natural functions), leaving any structured
         /// blocks and the variable structure / patch intact.  Used to turn a copy of a System
@@ -1225,6 +1407,60 @@ namespace bertini {
         database references systems (and homotopies) by.
         */
         detail::Digest256 ContentDigest() const;
+
+        /**
+        \brief The digest of this system with its parameters' values left out: the identity of
+        the parameterized system (the family), whichever member this is.
+
+        Two members of one family have the same ParameterizedSystemDigest() and different
+        ContentDigest().  For a system without parameters the two are equal.
+
+        \return SHA-256 of the canonical encoding with no parameter values in it.
+        */
+        detail::Digest256 ParameterizedSystemDigest() const;
+
+        /**
+        \brief The canonical encoding with every parameter value left out: the text
+        ParameterizedSystemDigest() is the SHA-256 of.
+
+        Every parameter symbol's value is `-`, a slice is its shape (`shape R C`), and a moving
+        slice of a homotopy is its shape with no ends and no gamma's value.  Everything else is as
+        in CanonicalEncodingText(), the patch included.
+
+        \return The text.
+        */
+        std::string ParameterizedSystemEncodingText() const;
+
+        /**
+        \brief Rebuild a system from the text ParameterizedSystemEncodingText() writes: the family,
+        with no parameter values.
+
+        Each parameter symbol comes back with no value, as one added with AddParameter has
+        none; each slice comes back as one added with AddSliceOfDimension, with its shape and no
+        value; and each moving slice with its shape, no ends and no gamma's value.  The rebuilt
+        system's ParameterizedSystemDigest() equals the one the text was written from.
+        FromCanonicalEncoding refuses this text when it has a slice, and this function refuses a
+        text with any value in it.
+
+        \param text The text, as ParameterizedSystemEncodingText() produced it.
+        \return The rebuilt system, unsealed and mutable like a freshly parsed one.
+        \throws ParseError, InvalidOperation as FromCanonicalEncoding does, and ParseError for a
+                value in the text.
+        */
+        static System FromParameterizedSystemEncoding(std::string const& text);
+
+        /**
+        \brief Whether this system and another are members of one family: the same parameterized
+        system, whatever values their parameters have, or have not, been given.
+
+        A family and each of its members are in the same family.  Two systems without parameters
+        are in the same family exactly when they are the same system.  The answer comes from what
+        the systems are, not from how they were made: neither holds a reference to the other.
+
+        \param other The other system.
+        \return Whether the two have equal ParameterizedSystemDigest().
+        */
+        bool IsSameFamily(System const& other) const;
 
         /**
         \brief In-process hash derived from ContentDigest() (its first 8 bytes).
@@ -1414,8 +1650,10 @@ namespace bertini {
         path variable.  This system is not changed.  The result is H(x, t(w)), so it is tracked in
         w by any tracker, and its dH/dw is H_t * t'(w), by differentiation of the substituted
         expressions.  Every kind of block is substituted: the functions of a polynomial block, the
-        coefficients of a blend (its operands are autonomous in t); linear-forms,
-        products-of-linears and randomization blocks have no path variable of their own.
+        coefficients of a blend (its operands are autonomous in t), the weights of a parameter
+        homotopy's moving slice; linear-forms, products-of-linears and randomization blocks have no
+        path variable of their own.  A block that depends on t holds that dependence as nodes so
+        that it can be substituted (ADR-0129).
 
         The substitution changes only how time is measured, never the functions of the space
         variables: at a time w the result is the same polynomial in x as this system at t(w).  So
@@ -1464,6 +1702,18 @@ namespace bertini {
          \throws std::runtime_error, if there is a mismatch between the number of homogenizing variables and the number of variable_groups.  This would happen if a system is homogenized, and then more stuff is added to it.
         */
         VariableGroup VariableOrdering() const;
+
+        /**
+        \brief The variables of the user's coordinates, in the order the coordinates of a point in the
+        user's coordinates come in: VariableOrdering without the homogenizing variables.
+
+        A point DehomogenizePoint gives back, and every point a result hands out in the user's
+        coordinates, has one coordinate for each of these, in this order.  It is the same whether or
+        not the system has been homogenized.
+
+        \return The variables, the groups in the order they were added.
+        */
+        VariableGroup UserVariableOrdering() const;
 
 
         /**
@@ -2072,11 +2322,11 @@ namespace bertini {
          \param group_fifo_index The FIFO position of the group to extract (see FIFOIndexOfGroup).
         */
         template<typename T>
-        Vec<T> CoordinatesOfGroup(Vec<T> const& user_point, unsigned group_fifo_index) const
+        Vec<T> CoordinatesRestrictedToGroup(Vec<T> const& user_point, unsigned group_fifo_index) const
         {
             auto const span = SpanOfGroup(group_fifo_index);
             if (span.first + span.second > static_cast<unsigned>(user_point.size()))
-                throw InvalidArgument("CoordinatesOfGroup: point is shorter than the system's variable structure implies");
+                throw InvalidArgument("CoordinatesRestrictedToGroup: point is shorter than the system's variable structure implies");
             return user_point.segment(span.first, span.second);
         }
 
@@ -2085,7 +2335,7 @@ namespace bertini {
          \brief Where one variable group sits in a user-coordinate point: (offset, size).
 
          The FIFO layout of a point in user coordinates -- each group a contiguous slice, in time
-         order.  Shared by CoordinatesOfGroup and by the auxiliary coordinates, so both agree
+         order.  Shared by CoordinatesRestrictedToGroup and by the auxiliary coordinates, so both agree
          about where a group begins without either one re-deriving the layout.
 
          \param group_fifo_index The FIFO position of the group (see FIFOIndexOfGroup).
@@ -2169,7 +2419,14 @@ namespace bertini {
         /**
         Compute an estimate of an upper bound of the absolute values of the coefficients in the system.
 
-        \param num_evaluations The number of times to compute this estimate.  Default is 1.
+        The estimate is the largest absolute value among the functions and the Jacobian at a
+        random point whose coordinates have modulus one.  A system with a path variable is
+        evaluated there at five real times, 1, 3/4, 1/2, 1/4 and 0, and the largest value is
+        used: a homotopy's coefficients change along the path, and a parameter under a gamma
+        leaves the segment between its two values, so the two ends alone can miss the largest.
+        Every parameter must have a value.
+
+        \param num_evaluations The number of random points to do this at.  Default is 1.
         \returns An upper bound on the absolute values of the coefficients.
         */
         template <typename NumT>
@@ -2488,6 +2745,7 @@ namespace bertini {
                         {
                             for (unsigned ii = 0; ii < variable_groups_[affine_group_counter].size(); ++ii)
                                 x_dehomogenized(dehom_index++) = x(hom_index++);
+                            affine_group_counter++;
                         }
                         break;
                     }
@@ -2696,7 +2954,82 @@ namespace bertini {
                 p->SetVariableOrdering(Variables());
                 if (have_path_variable_) p->SetPathVariable(path_variable_);
                 else                     p->ClearPathVariable();
+                p->SetParameters(parameters_);
+                PushParameterValuesToPolyBlock();
             }
+        }
+
+        /// Hand the parameter values to the polynomial block, whose compiled program reads them,
+        /// once every parameter symbol has one.  A slice is not asked about: its coefficients are
+        /// in its own block, which the compiled program does not read.
+        void PushParameterValuesToPolyBlock() const
+        {
+            if (parameters_.empty() || num_parameters_without_a_value_ != 0)
+                return;
+            if (auto* p = PolyBlockPtr())
+                p->SetParameterValues(parameter_values_);
+        }
+
+        /// The role a variable has in this system, in words for an error message; empty if it has none.
+        std::string Role(Var const& v) const;
+
+        /// Where a variable is among the parameters, or NumParameters() if it is not one.
+        size_t ParameterIndex(Var const& v) const;
+
+        /// Refuse a name for a block that a block or a variable of this system already has.
+        void RefuseABlockNameInUse(std::string const& name, std::string const& operation) const;
+
+        /// Refuse to add a variable whose name one of this system's blocks has.
+        void RefuseAVariableNamedAsABlock(Var const& v, std::string const& operation) const;
+
+        /// The linear-forms block that is the slice a handle stands for, or null.
+        blocks::LinearFormsBlock* SliceBlock(SliceValuedParameter const& parameter);
+
+        /// The linear-forms block that is the slice a handle stands for, or null.
+        blocks::LinearFormsBlock const* SliceBlock(SliceValuedParameter const& parameter) const;
+
+        /// A slice's block as this system holds one: as written if the system is not
+        /// homogenized, with the constant terms folded onto the homogenizing variable if it is.
+        blocks::LinearFormsBlock BlockOfASlice(Slice const& slice, std::string const& operation) const;
+
+        /// The variables a slice of this system is written over: the user's.
+        VariableGroup VariablesOfASlice() const;
+
+        /// Take the parameter role from every parameter symbol, with the values they had.  A
+        /// parameter homotopy does this to its copy of a family, whose symbols it replaces.
+        void ForgetParameters();
+
+        /// A slice block's coefficients over the user's variables, the constant terms in the
+        /// trailing column, whether or not this system folded them onto a homogenizing variable.
+        Mat<complex_mp> SliceCoefficientsInUserCoordinates(blocks::LinearFormsBlock const& block) const;
+
+        /// One block's functions as expression nodes, appended to a list.
+        void AppendBlockAsNodes(Block const& block, std::vector<Nd>& out) const;
+
+        /// What Homogenize remembers of the functions as they were written: every function as a
+        /// node, with a placeholder for each row of a slice.  A slice's rows are not remembered,
+        /// since its value changes; NaturalFunctionsInUserCoordinates writes them from the value
+        /// the slice has when it is asked.
+        std::vector<Nd> FunctionsRememberedBeforeHomogenizing() const;
+
+        /// Refuse to evaluate a system one of whose parameters has no value, naming the parameter.
+        void RequireEveryParameterValue() const;
+
+        /// Refuse a system one of whose functions mentions a variable that has no role in it: not
+        /// in a variable group, not ungrouped, not a homogenizing variable, not the path variable
+        /// and not a parameter.  It is not asked when a function is added, since functions and
+        /// variables are added in any order; BlocksOfTheWholeSystem asks it.
+        void RequireEveryVariableHasARole() const;
+
+        /// The blocks, for a function that reads the system as a whole: its degrees, whether it is
+        /// polynomial or homogeneous, differentiating it and so compiling it.  Taking the blocks
+        /// from here is what checks that every variable has a role, so such a function has no
+        /// check of its own to remember.  A function that only adds to or copies the blocks uses
+        /// blocks_ itself.
+        std::vector<Block> const& BlocksOfTheWholeSystem() const
+        {
+            RequireEveryVariableHasARole();
+            return blocks_;
         }
 
         /**
@@ -2779,6 +3112,10 @@ namespace bertini {
         {
             if (std::get<Vec<T> >(current_variable_values_).size() != static_cast<Eigen::Index>(NumVariables()))
                 throw InvalidOperation("no point has been set for this number type: pass the variable values to the evaluation, or call SetVariables first");
+            // every evaluation passes through here, so this is also where a family that is not
+            // yet a member is refused
+            if (num_parameters_without_a_value_ != 0)
+                RequireEveryParameterValue();
         }
 
         /// \brief Refuse to evaluate a block over an interval type it does not evaluate over.
@@ -2786,7 +3123,7 @@ namespace bertini {
         [[noreturn]] static void ThrowBlockNotOverIntervals(B const& b)
         {
             throw NotSupported(std::string("interval evaluation is not yet supported for a ")
-                + blocks::BlockName(b) + " block");
+                + std::string(B::kind) + " block");
         }
 
         /// \brief Whether evaluating block type B over number type T must be refused: T is an
@@ -2857,12 +3194,17 @@ namespace bertini {
         // (randomization / blend) and cross-function node sharing back-reference deterministically
         // within one encoding unit.  The public CanonicalEncodingText() wraps this with a fresh
         // context; the recursion for operand systems passes the same one.  (ADR-0042)
-        void EncodeCanonical(std::ostream& out, node::EncodingContext& ctx) const;
+        // `with_parameter_values` false leaves every parameter's value out, here and in operand
+        // systems: the encoding of the family this system is a member of.
+        void EncodeCanonical(std::ostream& out, node::EncodingContext& ctx, bool with_parameter_values = true) const;
 
         // Read this system's canonical encoding from `cursor` (the inverse of EncodeCanonical,
         // section by section), sharing `ctx` so back-references into operand systems resolve
         // the way the encoder numbered them.  Replaces this system's content wholesale.
-        void DecodeCanonicalFrom(node::DecodingCursor& cursor, node::DecodingContext& ctx);
+        // `is_without_parameter_values` true reads what EncodeCanonical writes with
+        // `with_parameter_values` false, and refuses a value anywhere in it.
+        void DecodeCanonicalFrom(node::DecodingCursor& cursor, node::DecodingContext& ctx,
+                                 bool is_without_parameter_values = false);
 
         // Guard for structural mutators: throws std::logic_error naming `operation` if the
         // system is sealed (ADR-0042).  First line of every structural mutator.
@@ -2886,8 +3228,10 @@ namespace bertini {
         bool have_path_variable_ = false; ///< Whether we have the variable or not.
         Var path_variable_; ///< the single path variable for this system.  Sometimes called time.
 
-        VariableGroup implicit_parameters_; ///< Implicit parameters.  These don't depend on anything, and will be moved from one parameter point to another by the tracker.  They should be algebraically constrained by some equations.
-        std::vector< NE > explicit_parameters_; ///< Explicit parameters.  These should be functions of the path variable only, NOT of other variables.
+        VariableGroup parameters_; ///< The variables that have the parameter role: inputs of the system that are not solved for.
+        std::vector<ExactNumber> parameter_values_; ///< The parameters' values, each held exactly, in the order of parameters_.  An entry is meaningful only where parameter_has_value_ says so.
+        std::vector<char> parameter_has_value_; ///< Whether each parameter has a value, in the order of parameters_ (char, not bool, so it archives as a plain vector).
+        size_t num_parameters_without_a_value_ = 0; ///< How many parameters have no value yet: zero for a system that can be evaluated.
 
         // The polynomial path -- functions_, subfunctions_, constant_subfunctions_, their
         // derivatives, the SLP, and eval_method_ -- has been folded into a
@@ -2917,6 +3261,7 @@ namespace bertini {
 
 
         friend class boost::serialization::access;
+        friend class ParameterHomotopy;   // it builds a homotopy from a family's blocks, and sets its ends
 
         /*definition of serialize function*/
         template<class Archive>
@@ -2933,8 +3278,10 @@ namespace bertini {
             ar & have_path_variable_;
             ar & path_variable_;
 
-            ar & implicit_parameters_;
-            ar & explicit_parameters_;
+            ar & parameters_;
+            ar & parameter_values_;
+            ar & parameter_has_value_;
+            ar & num_parameters_without_a_value_;
 
             ar & patch_;
             ar & is_patched_;
@@ -3008,6 +3355,16 @@ namespace bertini {
     */
     System Concatenate(System sys1, System const& sys2);
 
+    /**
+    \brief The system with the functions of both: \p top's and then \p bottom's.  Its solutions
+    are the common solutions of the two.  \see Concatenate
+
+    \param top The system whose functions come first.
+    \param bottom The system whose functions come second.
+    \return The concatenated system.
+    */
+    System operator&(System const& top, System const& bottom);
+
 
 
     /**
@@ -3027,28 +3384,42 @@ namespace bertini {
     std::string UniquePathVariableName(System const& target, std::string base = "t");
 
     /**
-    \brief Form the gamma-trick straight-line homotopy H = (1-t)*target + gamma*t*start.
+    \brief Form the straight-line homotopy H = (1-t)*target + gamma*t*start, in which every row deforms.
 
-    The path variable `t` (named `path_variable_name`) is added to the returned homotopy, tracked
-    from t=1 (where H is gamma*start, so its roots are start's solutions) down to t=0 (where H is
-    target).  When `start` carries a structured evaluation block (e.g. a products-of-linears start
-    system) it cannot be fused by node arithmetic, so the two systems are combined with a
+    The path variable `t` is added to the returned homotopy, tracked from t=1 (where H is gamma*start, so its roots are start's solutions) down to t=0 (where H is
+    target).  When either system carries a structured evaluation block (e.g. a products-of-linears
+    start system) it cannot be fused by node arithmetic, so the two systems are combined with a
     BlendBlock that evaluates whole Systems; otherwise the node-arithmetic combination is used.
-    This is the same construction the zero-dim solver's CloneGiven policy uses internally; it is
-    exposed so a user-authored start system can be turned into a trackable homotopy for the
-    user-homotopy solve path.
+    This is the construction the zero-dim solver uses for its own start systems.
+
+    To hold some rows as they are and deform only the others, give the held rows as `fixed`: see
+    the other overload.  To move between two members of one family, where only parameter values
+    change, see MakeParameterHomotopyProjectivized and MakeParameterHomotopyAsGiven.
+
+    The path variable is named `t`, or `t_1`, `t_2`, ... when a variable of the target or the start
+    has that name (UniquePathVariableName).  To name it, see the overload that takes a name.
 
     \param target The target system (H at t=0).
     \param start The start system whose solutions seed the homotopy (H at t=1).
-    \param path_variable_name The name to give the homotopy's path variable.  Defaults to empty,
-           meaning "choose a safe name": a collision-free name based on `t` is generated via
-           UniquePathVariableName(target).  Pass a non-empty name to force it (it must not collide
-           with a variable in `target`, or AddPathVariable throws).
-    \param gamma The gamma coefficient (a node).  If null, a random rational gamma is generated.
+    \param gamma Which gamma: `Gamma::None()`, `Gamma::Random()` or `Gamma::Value(g)`.  There is
+           no default.  A random one is drawn here, of modulus one, at the maximum precision.
     */
-    System MakeHomotopy(System const& target, System const& start,
-                        std::string const& path_variable_name = "",
-                        std::shared_ptr<node::Node> const& gamma = nullptr);
+    System MakeStraightLineHomotopy(System const& target, System const& start, Gamma const& gamma);
+
+    /**
+    \brief Form the straight-line homotopy H = (1-t)*target + gamma*t*start, with a path variable of
+    the name given.
+
+    As the overload that chooses the name, in every other way.
+
+    \param target The target system (H at t=0).
+    \param start The start system whose solutions seed the homotopy (H at t=1).
+    \param gamma Which gamma: `Gamma::None()`, `Gamma::Random()` or `Gamma::Value(g)`.
+    \param path_variable_name The name of the homotopy's path variable, used as it is.
+    \throws InvalidArgument if the name is empty, or a variable of the systems has it.
+    */
+    System MakeStraightLineHomotopy(System const& target, System const& start, Gamma const& gamma,
+                                    std::string const& path_variable_name);
 
     /**
     \brief Throw unless two systems describe points the same way, so that combining them is meaningful.
@@ -3064,7 +3435,7 @@ namespace bertini {
     evaluates one of them with its coordinates exchanged, and nothing downstream notices.
     The same goes for combining a projective system with an affine one, or two projective
     systems on different patches.  This is the check that notices, and every operation that
-    combines systems makes it: `Concatenate`, `MakeHomotopy`, `MakeMovingHomotopy`, `+=`.
+    combines systems makes it: `Concatenate`, `MakeStraightLineHomotopy`, `+=`.
 
     A system that declares no variables at all is not checked by those operations: it takes
     the other's variable structure (see AdoptVariableStructure).
@@ -3094,37 +3465,56 @@ namespace bertini {
     void AdoptVariableStructure(System& into, System const& from);
 
     /**
-    \brief Form a homotopy that moves ONLY some rows, leaving the rest fixed and evaluated once.
+    \brief Form the straight-line homotopy that holds the rows of `fixed` and deforms only the others.
 
-    The "regeneration" homotopy: `fixed` holds the equations that do not move (the polynomial system
-    and any static linear slices); `start_moving` and `end_moving` are systems holding just the rows
-    that move, agreeing in function count and variable structure.  The result is
+    `fixed` holds the equations that do not change (a polynomial system, linear rows that stay);
+    `start` and `target` hold just the rows that deform, agreeing in function count and variable
+    structure.  The result is
 
-        H = [ fixed's blocks (unchanged) ;  (1-t)*end_moving + gamma*t*start_moving ]
+        H = [ fixed's blocks (unchanged) ;  (1-t)*target + gamma*t*start ]
 
-    with the moving rows produced by a single `BlendBlock` over `end_moving`/`start_moving` and the
-    fixed rows kept as their own sibling blocks.  Because the fixed blocks are autonomous, they are
-    evaluated exactly once per point and contribute zero to `dH/dt` -- the fixed system is never
-    re-evaluated or scaled by the path coefficient as the moving rows slide.  At t=1 the moving rows
-    are `gamma*start_moving` (so the start points are roots of `fixed` together with `start_moving`),
-    at t=0 they are `end_moving`.
+    with the deforming rows produced by a single `BlendBlock` over `target`/`start` and the fixed
+    rows kept as their own sibling blocks.  The fixed blocks are autonomous: they are evaluated
+    once per point, carry no gamma, and contribute zero to `dH/dt`.  At t=1 the deforming rows are
+    `gamma*start` (so the start points are roots of `fixed` together with `start`), at t=0 they
+    are `target`.
 
-    The fixed rows come first, then the moving rows; build the matching target (for the user-homotopy
-    pipeline) as `fixed` concatenated with `end_moving`, and the start points as the roots of `fixed`
-    together with `start_moving`.
+    The fixed rows come first, then the deforming rows; the system the endpoints solve is `fixed`
+    concatenated with `target`.
 
-    \param fixed The equations that do not move (evaluated once per point).
-    \param start_moving The moving rows at t=1 (their roots, with `fixed`, are the start points).
-    \param end_moving The moving rows at t=0 (the target rows).
-    \param path_variable_name The name to give the homotopy's path variable.  Defaults to empty,
-           meaning "choose a safe name": a collision-free name based on `t` is generated via
-           UniquePathVariableName(fixed).  Pass a non-empty name to force it (it must not collide
-           with a variable in `fixed`, or AddPathVariable throws).
-    \param gamma The gamma coefficient (a node).  If null, a random rational gamma is generated.
+    This is the regeneration step, a product of linears deformed into a polynomial while a slice
+    is held.  To move a slice, or any parameter, between two values, use a parameter homotopy.
+
+    The path variable is named `t`, or `t_1`, `t_2`, ... when a variable of the three systems has
+    that name (UniquePathVariableName).  To name it, see the overload that takes a name.
+
+    \param target The deforming rows at t=0.
+    \param start The deforming rows at t=1 (their roots, with `fixed`, are the start points).
+    \param fixed The equations that do not change.
+    \param gamma Which gamma: `Gamma::None()`, `Gamma::Random()` or `Gamma::Value(g)`.  There is
+           no default.  A random one is drawn here, of modulus one, at the maximum precision.
+    \throws InvalidArgument if a function of `fixed` is also among the deforming rows, or a
+            deforming row is the same at both ends.
     */
-    System MakeMovingHomotopy(System const& fixed, System const& start_moving, System const& end_moving,
-                              std::string const& path_variable_name = "",
-                              std::shared_ptr<node::Node> const& gamma = nullptr);
+    System MakeStraightLineHomotopy(System const& target, System const& start, System const& fixed,
+                                    Gamma const& gamma);
+
+    /**
+    \brief Form the straight-line homotopy that holds the rows of `fixed` and deforms only the
+    others, with a path variable of the name given.
+
+    As the overload that chooses the name, in every other way.
+
+    \param target The deforming rows at t=0.
+    \param start The deforming rows at t=1.
+    \param fixed The equations that do not change.
+    \param gamma Which gamma: `Gamma::None()`, `Gamma::Random()` or `Gamma::Value(g)`.
+    \param path_variable_name The name of the homotopy's path variable, used as it is.
+    \throws InvalidArgument if the name is empty or a variable of the systems has it, if a function
+            of `fixed` is also among the deforming rows, or if a deforming row is the same at both ends.
+    */
+    System MakeStraightLineHomotopy(System const& target, System const& start, System const& fixed,
+                                    Gamma const& gamma, std::string const& path_variable_name);
 
     /**
     \brief Do a deep clone of the system.  This includes the entire structure, variables, etc.  everything.

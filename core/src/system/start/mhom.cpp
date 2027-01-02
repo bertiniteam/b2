@@ -93,9 +93,9 @@ namespace bertini
                         for (Eigen::Index f = 0; f < d; ++f)
                         {
                             for (Eigen::Index k = 0; k < gsize; ++k)
-                                C(f, k) = multiprecision::RandomComplexBoundedModulus();
+                                C(f, k) = RandomBoundedModulus<complex_mp>();
                             C(f, gsize) = projective ? complex_mp(0)
-                                                     : multiprecision::RandomComplexBoundedModulus();
+                                                     : RandomBoundedModulus<complex_mp>();
                         }
                         linear_coeffs_(ii, jj) = std::move(C);
                     }

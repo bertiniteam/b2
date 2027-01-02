@@ -64,127 +64,6 @@ namespace bertini{
     }
 
 
-    // Produce a constant's value directly from its exact recipe --- no function-tree node, no node
-    // evaluation (ADR-0027).  These mirror the number nodes' FreshEval_d / FreshEval_mp exactly
-    // (Integer/Complex/Rational in number.cpp; Pi/E in special_number.cpp) so the compiled program
-    // evaluates bit-for-bit identically to the old node-backed path, at the ambient working
-    // precision (ThreadPrecision).
-    template<>
-    complex_dbl ConstantRecipe::Produce<complex_dbl>() const {
-        switch (kind) {
-            case Kind::Integer:  return complex_dbl(double(int_value), 0);
-            case Kind::Rational: return complex_dbl(double(rat_real), double(rat_imag));
-            case Kind::Complex:    return complex_dbl(float_value);
-            case Kind::Pi:       return complex_dbl(boost::math::constants::pi<double>(), 0);
-            case Kind::E:        return complex_dbl(exp(1.0), 0.0);
-        }
-        throw InternalError("unrecognized ConstantRecipe kind in Produce<complex_dbl>");
-    }
-
-    template<>
-    complex_mp ConstantRecipe::Produce<complex_mp>() const {
-        using boost::multiprecision::mpfr_float;
-        switch (kind) {
-            case Kind::Integer:  return complex_mp(int_value, 0, ThreadPrecision());
-            case Kind::Rational: return complex_mp(real_mp(rat_real, ThreadPrecision()), real_mp(rat_imag, ThreadPrecision()));
-            case Kind::Complex:    return complex_mp(float_value, ThreadPrecision());
-            case Kind::Pi:       return complex_mp(boost::math::constants::pi<real_mp>());
-            case Kind::E:        return complex_mp(real_mp(exp(real_mp(1))));
-        }
-        throw InternalError("unrecognized ConstantRecipe kind in Produce<complex_mp>");
-    }
-
-    // Real companion of Produce (ADR-0034): the real value of a constant whose slot was inferred
-    // NumType::Real.  Only the real part is used; IsReal() guarantees the imaginary part is zero, so
-    // this matches the real part of Produce<complex>() bit-for-bit.
-    template<>
-    real_dbl ConstantRecipe::ProduceReal<real_dbl>() const {
-        switch (kind) {
-            case Kind::Integer:  return double(int_value);
-            case Kind::Rational: return double(rat_real);
-            case Kind::Complex:  return double(float_value.real());
-            case Kind::Pi:       return boost::math::constants::pi<double>();
-            case Kind::E:        return exp(1.0);
-        }
-        throw InternalError("unrecognized ConstantRecipe kind in ProduceReal<real_dbl>");
-    }
-
-    template<>
-    real_mp ConstantRecipe::ProduceReal<real_mp>() const {
-        switch (kind) {
-            case Kind::Integer:  return real_mp(int_value, ThreadPrecision());
-            case Kind::Rational: return real_mp(rat_real, ThreadPrecision());
-            case Kind::Complex:  return real_mp(float_value.real(), ThreadPrecision());
-            case Kind::Pi:       return boost::math::constants::pi<real_mp>();
-            case Kind::E:        return real_mp(exp(real_mp(1)));
-        }
-        throw InternalError("unrecognized ConstantRecipe kind in ProduceReal<real_mp>");
-    }
-
-    // The interval forms ENCLOSE the constant rather than round it.  An integer is a point.  A
-    // Complex literal is the point it is stored as, at its authored precision: the system being
-    // evaluated is the one with the numbers it holds, so the literal is not rounded to the working
-    // precision (its working precision is set, which governs later operations, not its value).  A
-    // rational, Pi and E are enclosed at the working precision.
-    template<>
-    complex_iv_mp ConstantRecipe::Produce<complex_iv_mp>() const {
-        const unsigned digits = ThreadPrecision();
-        switch (kind) {
-            case Kind::Integer: {
-                complex_iv_mp value(int_value);
-                value.working_precision(digits);
-                return value;
-            }
-            case Kind::Rational: return complex_iv_mp(real_iv_mp(rat_real, digits), real_iv_mp(rat_imag, digits));
-            case Kind::Complex: {
-                complex_iv_mp value(float_value);
-                value.working_precision(digits);
-                return value;
-            }
-            case Kind::Pi:       return complex_iv_mp(PiInterval(digits));
-            case Kind::E:        return complex_iv_mp(EInterval(digits));
-        }
-        throw InternalError("unrecognized ConstantRecipe kind in Produce<complex_iv_mp>");
-    }
-
-    template<>
-    real_iv_mp ConstantRecipe::ProduceReal<real_iv_mp>() const {
-        const unsigned digits = ThreadPrecision();
-        switch (kind) {
-            case Kind::Integer: {
-                real_iv_mp value(int_value);
-                value.working_precision(digits);
-                return value;
-            }
-            case Kind::Rational: return real_iv_mp(rat_real, digits);
-            case Kind::Complex: {
-                real_iv_mp value(float_value.real());
-                value.working_precision(digits);
-                return value;
-            }
-            case Kind::Pi:       return PiInterval(digits);
-            case Kind::E:        return EInterval(digits);
-        }
-        throw InternalError("unrecognized ConstantRecipe kind in ProduceReal<real_iv_mp>");
-    }
-
-
-    // The double interval forms enclose the constant too: the multiprecision enclosure, made at
-    // twenty digits, with its ends moved outward to doubles by FLINT.  An integer or a literal a
-    // double holds comes out as that point; anything else as a narrow interval around it.
-    template<>
-    complex_iv_dbl ConstantRecipe::Produce<complex_iv_dbl>() const {
-        const ScopedThreadPrecision enclose_at(20);
-        return complex_iv_dbl(Produce<complex_iv_mp>());
-    }
-
-    template<>
-    real_iv_dbl ConstantRecipe::ProduceReal<real_iv_dbl>() const {
-        const ScopedThreadPrecision enclose_at(20);
-        return real_iv_dbl(ProduceReal<real_iv_mp>());
-    }
-
-
     // the constructor
     StraightLineProgram::StraightLineProgram(System const& sys){
         SLPCompiler compiler;
@@ -201,13 +80,18 @@ namespace bertini{
             auto& cmem = memory_.Get<complex_mp>();
             auto& rmem = memory_.Get<real_mp>();
 
-            // Refill the constants from their exact recipes (no node evaluation) into the bank their
+            // An exact number is produced at the thread's precision, so the thread works at the new
+            // precision while the constants are made: produced at a lower one and then given the
+            // new precision, pi or a rational has only the lower one's digits.
+            const ScopedThreadPrecision precision_while_refilling(new_precision);
+
+            // Refill the constants from the exact numbers (no node evaluation) into the bank their
             // NumType selects, then normalize every slot of both banks to the new precision.
-            for (auto const& c : program_->constant_recipes_){
+            for (auto const& c : program_->constants_){
                 if (program_->slot_numtype_[c.slot] == NumType::Real)
-                    rmem[c.slot] = c.ProduceReal<real_mp>();
+                    rmem[c.slot] = c.number.ProduceReal<real_mp>();
                 else
-                    cmem[c.slot] = c.Produce<complex_mp>();
+                    cmem[c.slot] = c.number.Produce<complex_mp>();
             }
 
             for (auto& n : cmem)
@@ -216,6 +100,13 @@ namespace bertini{
                 bertini::Precision(n, new_precision);
 
             memory_.precision_ = new_precision;
+
+            // The parameter values are derived again from the values as given, after the pass
+            // above: a slot rounded down by an earlier precision does not get its digits back by
+            // being rounded up.
+            for (auto const& p : memory_.parameter_values_)
+                cmem[p.slot] = p.number.AtPrecision(new_precision);
+
             // Every multiprecision slot was just re-rounded, and the constants refilled: outputs
             // computed at the old precision are not the outputs at this one, even where an input
             // re-rounded to the same value.  The interval outputs were enclosures computed at the
@@ -234,14 +125,14 @@ namespace bertini{
     {
         using RealT = typename NumTraits<NumT>::Real;
         constexpr bool is_mp = std::is_same<NumT,complex_mp>::value;
-        for (auto const& c : program_->constant_recipes_){
+        for (auto const& c : program_->constants_){
             if (program_->slot_numtype_[c.slot] == NumType::Real){
-                memory_.Get<RealT>()[c.slot] = c.ProduceReal<RealT>();
+                memory_.Get<RealT>()[c.slot] = c.number.ProduceReal<RealT>();
                 if constexpr (is_mp)
                     bertini::Precision(memory_.Get<RealT>()[c.slot], memory_.precision_);
             }
             else{
-                memory_.Get<NumT>()[c.slot] = c.Produce<NumT>();
+                memory_.Get<NumT>()[c.slot] = c.number.Produce<NumT>();
                 if constexpr (is_mp)
                     bertini::Precision(memory_.Get<NumT>()[c.slot], memory_.precision_);
             }
@@ -251,6 +142,61 @@ namespace bertini{
 
     template void StraightLineProgram::CopyNumbersIntoMemory<complex_dbl>() const;
     template void StraightLineProgram::CopyNumbersIntoMemory<complex_mp>() const;
+
+
+    void StraightLineProgram::CopyParameterValuesIntoMemory() const
+    {
+        // A parameter's slot is in the complex banks whatever its value: the program is shared by
+        // every set of values, so a value that happens to be real cannot make its slot a real one.
+        auto& dbl = memory_.Get<complex_dbl>();
+        auto& mp = memory_.Get<complex_mp>();
+        for (auto const& p : memory_.parameter_values_)
+        {
+            dbl[p.slot] = p.number.Produce<complex_dbl>();
+            mp[p.slot] = p.number.AtPrecision(memory_.precision_);
+        }
+    }
+
+
+    void StraightLineProgram::SetParameterValues(std::vector<ExactNumber> const& values) const
+    {
+        const size_t num_parameters = program_->number_of_.Parameters;
+        if (values.size() != num_parameters)
+            throw InvalidArgument("setting " + std::to_string(values.size()) + " parameter values on a program with "
+                                  + std::to_string(num_parameters) + " parameters");
+
+        // The same values again change nothing, and leave what was computed from them in place.
+        auto& held = memory_.parameter_values_;
+        if (held.size() == num_parameters)
+        {
+            bool same = true;
+            for (size_t ii = 0; ii < num_parameters && same; ++ii)
+                same = held[ii].number.IsIdenticalTo(values[ii]);
+            if (same)
+                return;
+        }
+
+        // new numbers are made at this thread's precision; each value below is then given its own
+        const ScopedThreadPrecision precision_while_copying(memory_.precision_);
+        held.resize(num_parameters);
+        for (size_t ii = 0; ii < num_parameters; ++ii)
+        {
+            held[ii].number = values[ii];
+            held[ii].slot = program_->input_locations_.Parameters + ii;
+        }
+        CopyParameterValuesIntoMemory();
+
+        // What the frozen part of the tape computed from the old values is stale in every number
+        // family, and so are the outputs.
+        memory_.frozen_valid_dbl_ = false;
+        memory_.frozen_valid_mp_precision_ = 0;
+        memory_.frozen_valid_iv_mp_precision_ = 0;
+        memory_.frozen_valid_iv_dbl_ = false;
+        memory_.evaluated_dbl_ = false;
+        memory_.evaluated_mp_ = false;
+        memory_.evaluated_iv_mp_ = false;
+        memory_.evaluated_iv_dbl_ = false;
+    }
 
 
     void StraightLineProgram::SetupMemory()
@@ -309,8 +255,8 @@ namespace bertini{
 
     }
 
-    void SLPProgram::AddConstant(ConstantRecipe recipe){
-        this->constant_recipes_.push_back(std::move(recipe));
+    void SLPProgram::AddConstant(ExactConstant constant){
+        this->constants_.push_back(std::move(constant));
     }
 
 
@@ -346,8 +292,8 @@ namespace bertini{
 
 
         out << std::endl << "constants: (kind, location to downsample to)" << std::endl;
-        for (auto const& c : prog.constant_recipes_)
-            out << static_cast<int>(c.kind)  << ':' << c.slot << std::endl;
+        for (auto const& c : prog.constants_)
+            out << static_cast<int>(c.number.kind)  << ':' << c.slot << std::endl;
         out << std::endl << std::endl;
 
 
@@ -493,6 +439,13 @@ namespace bertini{
 #endif
 
 
+        // A program with parameters computes nothing until they have values.  The owning System
+        // refuses first, and names the parameter; this is what stands behind it.
+        if (mem.parameter_values_.size() != number_of_.Parameters)
+            throw InvalidOperation("evaluating a program with " + std::to_string(number_of_.Parameters)
+                                   + " parameters, " + std::to_string(mem.parameter_values_.size())
+                                   + " of which have values");
+
         // Evaluated in THIS number type, at the values now set: an evaluation in another type
         // filled other registers, and its outputs are not this type's.
         if (mem.template Evaluated<NumT>())
@@ -513,17 +466,22 @@ namespace bertini{
             frozen_valid = mem.frozen_valid_iv_dbl_;
 
         // The interval constants are filled here, by the first interval evaluation at a precision,
-        // from the exact recipes -- not by SetupMemory or precision(), so a program that is only
+        // from the exact numbers -- not by SetupMemory or precision(), so a program that is only
         // ever evaluated at points never pays for them.
         if constexpr (is_interval)
         {
             if (!frozen_valid)
-                for (auto const& c : constant_recipes_){
+            {
+                for (auto const& c : constants_){
                     if (slot_numtype_[c.slot] == NumType::Real)
-                        real[c.slot] = c.template ProduceReal<RealT>();
+                        real[c.slot] = c.number.template ProduceReal<RealT>();
                     else
-                        cplx[c.slot] = c.template Produce<NumT>();
+                        cplx[c.slot] = c.number.template Produce<NumT>();
                 }
+                // a parameter's value is enclosed as a constant is
+                for (auto const& p : mem.parameter_values_)
+                    cplx[p.slot] = p.number.template Produce<NumT>();
+            }
         }
 
         const size_t loop_start = frozen_valid ? first_live_instruction_ : 0;
@@ -863,15 +821,15 @@ namespace bertini{
 
     void SLPProgram::ComputeSlotNumTypes()
     {
-        // Seed: constant slots from their recipe's real-ness; everything else (variables, the path
+        // Seed: constant slots from their number's real-ness; everything else (variables, the path
         // variable, and as-yet-unwritten temporaries) starts Complex.  Then one forward pass over the
         // dependency-ordered tape propagates the NumType of each instruction's result (same shape as
         // PartitionInstructions' frozenness pass).
         slot_numtype_.assign(num_slots_, NumType::Complex);
         if (!tiers_enabled_)  // A/B baseline: force the pre-tier all-complex evaluation
             return;
-        for (auto const& c : constant_recipes_)
-            slot_numtype_[c.slot] = c.IsReal() ? NumType::Real : NumType::Complex;
+        for (auto const& c : constants_)
+            slot_numtype_[c.slot] = c.number.IsReal() ? NumType::Real : NumType::Complex;
 
         for (size_t ii = 0; ii < instructions_.size(); )
         {
@@ -935,8 +893,11 @@ namespace bertini{
         // instruction is frozen iff all its input slots are frozen, and it freezes its output slot.
         const size_t num_slots = num_slots_;
         std::vector<bool> slot_frozen(num_slots, false);
-        for (auto const& c : constant_recipes_)
+        for (auto const& c : constants_)
             slot_frozen[c.slot] = true;
+        // a parameter changes only when its value is set, which marks the frozen results stale
+        for (size_t ii = 0; ii < number_of_.Parameters; ++ii)
+            slot_frozen[input_locations_.Parameters + ii] = true;
 
         struct Instr { size_t off; size_t len; bool frozen; };
         std::vector<Instr> parsed;
@@ -1006,19 +967,11 @@ namespace bertini{
             return std::hash<std::string>{}(s);
         }
 
-        // Exact equality of everything identity-relevant in a recipe.  Value-equal Complex
-        // literals at DIFFERENT precisions compare unequal (their high-precision downsamples
-        // differ), consistent with ADR-0042's stance on stored precision.
-        bool SameRecipe(ConstantRecipe const& a, ConstantRecipe const& b)
+        // Exact equality of everything identity-relevant in a constant: the number it holds
+        // (ExactNumber::IsIdenticalTo) and its slot.
+        bool SameConstant(ExactConstant const& a, ExactConstant const& b)
         {
-            return a.kind == b.kind
-                && a.int_value == b.int_value
-                && a.rat_real == b.rat_real
-                && a.rat_imag == b.rat_imag
-                && a.float_value.real() == b.float_value.real()
-                && a.float_value.imag() == b.float_value.imag()
-                && a.float_value.precision() == b.float_value.precision()
-                && a.slot == b.slot;
+            return a.number.IsIdenticalTo(b.number) && a.slot == b.slot;
         }
     }
 
@@ -1035,22 +988,20 @@ namespace bertini{
         CombineHash(h, output_locations_.TimeDeriv);
         CombineHash(h, input_locations_.Variables);
         CombineHash(h, input_locations_.Time);
+        // the parameters' places are content; their values are not, so every set of values
+        // shares one program
+        CombineHash(h, number_of_.Parameters);
+        CombineHash(h, input_locations_.Parameters);
         CombineHash(h, integers_.size());
         for (auto const i : integers_)
             CombineHash(h, static_cast<std::size_t>(static_cast<long long>(i)));
         CombineHash(h, instructions_.size());
         for (auto const w : instructions_)
             CombineHash(h, w);
-        CombineHash(h, constant_recipes_.size());
-        for (auto const& r : constant_recipes_)
+        CombineHash(h, constants_.size());
+        for (auto const& r : constants_)
         {
-            CombineHash(h, static_cast<std::size_t>(static_cast<int>(r.kind)));
-            CombineHash(h, StringHash(r.int_value.str()));
-            CombineHash(h, StringHash(r.rat_real.str()));
-            CombineHash(h, StringHash(r.rat_imag.str()));
-            CombineHash(h, StringHash(r.float_value.real().str()));
-            CombineHash(h, StringHash(r.float_value.imag().str()));
-            CombineHash(h, r.float_value.precision());
+            CombineHash(h, r.number.Hash());
             CombineHash(h, r.slot);
         }
         CombineHash(h, first_live_instruction_);
@@ -1072,16 +1023,18 @@ namespace bertini{
             || output_locations_.TimeDeriv != other.output_locations_.TimeDeriv
             || input_locations_.Variables != other.input_locations_.Variables
             || input_locations_.Time != other.input_locations_.Time
+            || number_of_.Parameters != other.number_of_.Parameters
+            || input_locations_.Parameters != other.input_locations_.Parameters
             || integers_ != other.integers_
             || instructions_ != other.instructions_
             || first_live_instruction_ != other.first_live_instruction_
             || num_slots_ != other.num_slots_
             || slot_numtype_ != other.slot_numtype_
-            || constant_recipes_.size() != other.constant_recipes_.size())
+            || constants_.size() != other.constants_.size())
             return false;
 
-        for (size_t ii = 0; ii < constant_recipes_.size(); ++ii)
-            if (!SameRecipe(constant_recipes_[ii], other.constant_recipes_[ii]))
+        for (size_t ii = 0; ii < constants_.size(); ++ii)
+            if (!SameConstant(constants_[ii], other.constants_[ii]))
                 return false;
         return true;
     }
@@ -1138,25 +1091,14 @@ namespace bertini{
     using SLP = StraightLineProgram;
 
 
-    // Build an exact ConstantRecipe straight from a number node's true value --- no node evaluation
-    // (ADR-0027).  One overload per concrete constant kind.
+    // The exact number a number node holds, read from the node --- no node evaluation (ADR-0027).
+    // One overload per concrete constant kind.
     namespace {
-        ConstantRecipe RecipeFor(node::Integer const& n){
-            ConstantRecipe r; r.kind = ConstantRecipe::Kind::Integer; r.int_value = n.GetValue(); return r;
-        }
-        ConstantRecipe RecipeFor(node::Rational const& n){
-            ConstantRecipe r; r.kind = ConstantRecipe::Kind::Rational;
-            r.rat_real = n.GetValueReal(); r.rat_imag = n.GetValueImag(); return r;
-        }
-        ConstantRecipe RecipeFor(node::Complex const& n){
-            ConstantRecipe r; r.kind = ConstantRecipe::Kind::Complex; r.float_value = n.GetValue(); return r;
-        }
-        ConstantRecipe RecipeFor(node::special_number::Pi const&){
-            ConstantRecipe r; r.kind = ConstantRecipe::Kind::Pi; return r;
-        }
-        ConstantRecipe RecipeFor(node::special_number::E const&){
-            ConstantRecipe r; r.kind = ConstantRecipe::Kind::E; return r;
-        }
+        ExactNumber ToExactNumber(node::Integer const& n){ return ExactNumber(n.GetValue()); }
+        ExactNumber ToExactNumber(node::Rational const& n){ return ExactNumber(n.GetValueReal(), n.GetValueImag()); }
+        ExactNumber ToExactNumber(node::Complex const& n){ return ExactNumber(n.GetValue()); }
+        ExactNumber ToExactNumber(node::special_number::Pi const&){ return ExactNumber::Pi(); }
+        ExactNumber ToExactNumber(node::special_number::E const&){ return ExactNumber::E(); }
     }
 
 
@@ -1203,9 +1145,8 @@ namespace bertini{
         return out;
     }
 
-    void SLPCompiler::RegisterConstant(Nd const& nd, ConstantRecipe recipe){
-        recipe.slot = next_available_complex_;
-        program_under_construction_.AddConstant(std::move(recipe));
+    void SLPCompiler::RegisterConstant(Nd const& nd, ExactNumber number){
+        program_under_construction_.AddConstant(ExactConstant{std::move(number), next_available_complex_});
         locations_encountered_nodes_[nd] = next_available_complex_++;
     }
 
@@ -1231,23 +1172,23 @@ namespace bertini{
 
 
     void SLPCompiler::Visit(node::Integer const& n){
-        this->RegisterConstant(n.shared_from_this(), RecipeFor(n));
+        this->RegisterConstant(n.shared_from_this(), ToExactNumber(n));
     }
 
     void SLPCompiler::Visit(node::Complex const& n){
-        this->RegisterConstant(n.shared_from_this(), RecipeFor(n));
+        this->RegisterConstant(n.shared_from_this(), ToExactNumber(n));
     }
 
     void SLPCompiler::Visit(node::Rational const& n){
-        this->RegisterConstant(n.shared_from_this(), RecipeFor(n));
+        this->RegisterConstant(n.shared_from_this(), ToExactNumber(n));
     }
 
     void SLPCompiler::Visit(node::special_number::Pi const& n){
-        this->RegisterConstant(n.shared_from_this(), RecipeFor(n));
+        this->RegisterConstant(n.shared_from_this(), ToExactNumber(n));
     }
 
     void SLPCompiler::Visit(node::special_number::E const& n){
-        this->RegisterConstant(n.shared_from_this(), RecipeFor(n));
+        this->RegisterConstant(n.shared_from_this(), ToExactNumber(n));
     }
 
 
@@ -1357,7 +1298,7 @@ namespace bertini{
 
             // this code sucks.  really, there should be a bank of integers that we pull from, instead of many copies of the same integer.
             auto one = Integer::Make(1);
-            this->RegisterConstant(one, RecipeFor(*one));
+            this->RegisterConstant(one, ToExactNumber(*one));
             auto location_one  = locations_encountered_nodes_[one];
 
             prev_result_loc = EmitBinary(Divide, location_one, operand_locations[0]);
@@ -1398,7 +1339,7 @@ namespace bertini{
         };
         auto one_loc = [&]() -> size_t {
             auto one = Integer::Make(1);
-            this->RegisterConstant(one, RecipeFor(*one));
+            this->RegisterConstant(one, ToExactNumber(*one));
             return locations_encountered_nodes_[one];
         };
 
@@ -1622,6 +1563,13 @@ namespace bertini{
             locations_encountered_nodes_[ sys.GetPathVariable() ] = next_available_complex_++;
             program_under_construction_.has_path_variable_ = true;
         }
+
+            // 2. ADD PARAMETERS: inputs too, set far less often than the point is
+        program_under_construction_.input_locations_.Parameters = next_available_complex_;
+        auto const& parameters = sys.Parameters();
+        for (auto const& p : parameters)
+            locations_encountered_nodes_[ p ] = next_available_complex_++;
+        program_under_construction_.number_of_.Parameters = parameters.size();
 
 
 

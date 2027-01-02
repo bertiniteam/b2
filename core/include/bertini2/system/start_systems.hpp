@@ -30,4 +30,4 @@
 #include "bertini2/system/start/total_degree_linear_product.hpp"
 #include "bertini2/system/start/total_degree_binomial.hpp"
 #include "bertini2/system/start/mhom.hpp"
-#include "bertini2/system/start/user.hpp"
+#include "bertini2/system/start/user_start_system.hpp"

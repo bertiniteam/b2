@@ -98,7 +98,7 @@ namespace {
     // (ADR-0059).  Printing is for people; identity is the encoding.  Each node computes its
     // own once and keeps it (Node::ContentKey), so an operand compared in many constructions
     // is encoded once, not once per construction (#505).
-    std::string const& ContentKeyOf(std::shared_ptr<Node> const& n)
+    std::string const& ContentKey(std::shared_ptr<Node> const& n)
     {
         return n->ContentKey();
     }
@@ -181,7 +181,7 @@ namespace {
             if (IsFoldableBase(be.first))
             {
                 const int signed_exp = flags[i] ? be.second : -be.second;
-                std::string k = ContentKeyOf(be.first);
+                std::string k = ContentKey(be.first);
                 bool merged = false;
                 for (auto& g : groups)
                     if (g.foldable && g.key == k) { g.exp += signed_exp; merged = true; break; }
@@ -269,9 +269,9 @@ void CanonicalizeNaryOperands(std::vector<std::shared_ptr<Node>>& operands,
     // multidegree.  Most comparisons are decided by the multidegree and never ask, so it is
     // computed on demand -- and kept by the operand, so once per node however many
     // constructions it is an operand of.
-    auto key_of = [&](std::size_t i) -> std::string const&
+    auto key_at = [&](std::size_t i) -> std::string const&
     {
-        return ContentKeyOf(operands[i]);
+        return ContentKey(operands[i]);
     };
 
     const MonomialOrder order = CurrentMonomialOrder();
@@ -295,7 +295,7 @@ void CanonicalizeNaryOperands(std::vector<std::shared_ptr<Node>>& operands,
             }
             if (MonomialGreater(keys[i], keys[j], order)) return true;
             if (MonomialGreater(keys[j], keys[i], order)) return false;
-            return key_of(i) < key_of(j);   // deterministic, content-based tie-break (the canonical encoding)
+            return key_at(i) < key_at(j);   // deterministic, content-based tie-break (the canonical encoding)
         });
 
     std::vector<std::shared_ptr<Node>> new_operands(N);

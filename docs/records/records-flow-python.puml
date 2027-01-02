@@ -1,15 +1,15 @@
 @startuml records-flow-python
-title The structured output directory: Pythonland's path to it
+title The structured records directory: Python's path to it
 
 skinparam defaultFontSize 12
 
 actor User
 participant "bertini.solve()\nsave / annotate" as PB
 participant "ZeroDimSolver /\nHomotopySolver\n(the emission seam)" as Solver
-database "output directory\n(./bertini_output, or\ndirectory= / records_dir())" as Dir
-participant "navigation tools\n(read plain files;\nno solver objects)" as Nav
+database "records directory\n(./bertini_records, or\ndirectory= / records_dir())" as Dir
+participant "readers\n(read plain files;\nno solver objects)" as Nav
 
-User -> PB : recording(True)\nr1 = solve(sys, seed=42)
+User -> PB : recording(True)\nresult = solve(system, seed=42)
 note right of PB
   recording is OPT-IN.  Without
   recording(True), records_dir(path)
@@ -18,30 +18,31 @@ note right of PB
 end note
 PB -> Solver : build + record_to(ambient)
 group ensure-answered
-  Solver -> Dir : scan for this ask
-  Solver -> Solver : hydrate what is recorded,\ncompute the rest
+  Solver -> Dir : is there a run's file for this ask?\n(one lookup by the run id)
+  Solver -> Solver : recall what is recorded,\ncompute the rest
 end
-Solver -> Dir : run header + definitions\n+ one track record per path
-PB -> Dir : auto-declare "solutions [run ...]"
-PB --> User : SolveResult\n(Solutions carry provenance {run, index})
+Solver -> Dir : definitions + the run line +\nthe run's file (the ask, then the answers)\n+ a row per path in the paths file
+PB -> Dir : declare "solutions [run ...]",\nnaming the run
+PB --> User : ZeroDimResult\n(its solutions carry {run, index})
 
-User -> PB : r2 = solve(B, homotopy=H, start=r1)
-note right of PB
-  a CHAIN: track records carry
-  {'kind':'point_ref','run','index'}
-  back into r1 -- walkable to the
-  beginning.  Raw arrays instead of
-  r1 become a GIVEN (provenance
-  bottoms out honestly at your data).
-  Start identity JOINS THE ASK.
+User -> Solver : solver = HomotopySolver(homotopy)\nresult_moved = solver.solve(result, ...)
+note right of Solver
+  a CHAIN: the run's path table says where
+  each start point came from.  Solutions of
+  a recorded run are named, not copied:
+  {'kind':'solutions_of_a_run','run'} and
+  each path's solution index -- walkable to
+  the beginning.  Raw arrays are filed once
+  as the run's start points (provenance
+  bottoms out at your data).
+  The ask's start slot names the start points.
 end note
-PB -> Solver : + set_recorded_start_provenance(refs)
-Solver -> Dir : run + tracks (start = point_ref)
+Solver -> Dir : the run's two files\n(a parameter homotopy is filed once,\nits values are in each run's file)
 
-User -> PB : annotate(sol, 'projection', 1.5)\nsave('my favorites', r2)
-PB -> Dir : annotation + result records
+User -> PB : annotate(solution, 'projection', 1.5)\nsave('my favorites', result_moved)
+PB -> Dir : an annotation, and a result that\nnames the run's solutions
 
-User -> Nav : runs() / tracks()  [pandas DataFrames]\nprovenance_graph()  [networkx DiGraph]\nplot_chain()  [left-to-right lineage view]\nsolutions_of(run) / provenance(point) / load(name)
-Nav -> Dir : read history/ + results/\n(any run: this session, another machine,\nor CLI-written -- same files)
+User -> Nav : recorded_solves() / tracks()  [pandas DataFrames]\nrecorded_solutions(run) / recorded_endpoints(run)\nprovenance(point) / load(name)\nprovenance_graph()  [networkx DiGraph]\nplot_chain()  [left-to-right lineage view]\nrecords.retrack(run)  [tracks the run again]
+Nav -> Dir : read history/ + runs/\n(any run: this session, another machine,\nor CLI-written -- same files)
 Nav --> User : the audit:\nevery path's verdict, every point's lineage
 @enduml

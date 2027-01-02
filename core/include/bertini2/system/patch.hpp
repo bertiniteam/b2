@@ -124,7 +124,6 @@ namespace bertini {
         Patch(std::vector<unsigned> const& sizes) : coefficients_highest_precision_(sizes.size()), variable_group_sizes_(sizes), precision_(DefaultPrecision())
         {
             using bertini::Precision;
-            using bertini::multiprecision::RandomComplex;
 
             std::vector<Vec<complex_mp> >& coefficients_mpfr = std::get<std::vector<Vec<complex_mp> > >(coefficients_working_);
             std::vector<Vec<complex_dbl> >& coefficients_dbl = std::get<std::vector<Vec<complex_dbl> > >(coefficients_working_);
@@ -142,7 +141,8 @@ namespace bertini {
                     // bounded-modulus draw (away from 0 and infinity), matching the linear-product /
                     // mhom / binomial start-system coefficients -- a heavy-tailed coefficient here scales
                     // the patch equation badly and feeds the same near-t=0 conditioning trouble.
-                    multiprecision::RandomComplexBoundedModulusAssign(coefficients_highest_precision_[ii](jj), MaxPrecisionAllowed());
+                    ScopedThreadPrecision const at_the_ceiling(MaxPrecisionAllowed());
+                    coefficients_highest_precision_[ii](jj) = RandomBoundedModulus<complex_mp>();
                 }
 
                 coefficients_dbl[ii].resize(sizes[ii]);
@@ -288,7 +288,6 @@ namespace bertini {
         */
         static Patch RandomReal(std::vector<unsigned> const& sizes)
         {
-            using bertini::multiprecision::RandomReal;
             using bertini::Precision;
 
             Patch p;
@@ -308,9 +307,12 @@ namespace bertini {
             {
                 p.coefficients_highest_precision_[ii].resize(sizes[ii]);
                 for (unsigned jj=0; jj<sizes[ii]; ++jj)
+                {
                     // real bounded-modulus draw: away from 0 and infinity (same recipe as the complex
                     // patch / start systems) but kept REAL, so a real patch keeps a real path real.
-                    multiprecision::RandomRealBoundedModulusAssign(p.coefficients_highest_precision_[ii](jj), MaxPrecisionAllowed());
+                    ScopedThreadPrecision const at_the_ceiling(MaxPrecisionAllowed());
+                    p.coefficients_highest_precision_[ii](jj) = complex_mp(RandomBoundedModulus<real_mp>());
+                }
 
                 coefficients_mpfr[ii] = p.coefficients_highest_precision_[ii];
                 Precision(coefficients_mpfr[ii],DefaultPrecision());

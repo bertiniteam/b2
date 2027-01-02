@@ -64,7 +64,7 @@ def system_rhodonea(m, n):
     Returns (system, rotation_angle) so the geometry can be drawn to match the solved system."""
     x, y = bertini.variables(list('xy'))
     f1, f2 = _rose(m), _rose(n)
-    t = bertini.random_real()                       # random rotation (seed fixed by the caller)
+    t = bertini.random.real_bounded_modulus()                       # random rotation (seed fixed by the caller)
     angle = float(t.real)
     c, s = np.cos(t), np.sin(t)                     # numbers: numpy keeps every digit of t
     rx = c * x + s * y
@@ -128,7 +128,7 @@ def _solve(m, n, seed, endgame, final_tolerance=None):
     """One serial, deterministic solve of system_rhodonea(m, n) with the chosen endgame, every path
     collected.  Returns (collector, meta, rotation)."""
     bertini.recording(False)                        # WATCH tracking, do not recall it
-    bertini.random.set_random_seed(seed)            # deterministic system + solve -> stable picture
+    bertini.random.seed(seed)            # deterministic system + solve -> stable picture
     system, rotation = system_rhodonea(m, n)
     solver = ZeroDimSolver(system, mptype='adaptive', endgame=endgame)
     if final_tolerance is not None:
@@ -140,10 +140,10 @@ def _solve(m, n, seed, endgame, final_tolerance=None):
     solver.set_config(cfg)
     Collector = solver.observer_types.PathDataCollector
     solver.observe_paths(lambda: Collector(tangents=True), name='telemetry')   # tangents: for dense_output
-    solver.solve()
-    meta = {int(md.path_index): md for md in solver.path_metadata()}
+    result = solver.solve()
+    meta = {int(md.path_index): md for md in result.paths.metadata}
     # each path's telemetry, with the index of the path it watched
-    telemetry = [(path.index, path.observers.telemetry) for path in solver.paths if path.was_tracked]
+    telemetry = [(path.index, path.observers.telemetry) for path in result.paths if path.was_tracked]
     return telemetry, meta, rotation
 
 def record_hard_path(m=7, n=5, final_tolerance=1e-24, seed=2):
@@ -154,7 +154,7 @@ def record_hard_path(m=7, n=5, final_tolerance=1e-24, seed=2):
     best = None
     for index, path in telemetry:
         md = meta.get(index)
-        if not (md and md.is_singular):
+        if not (md and md.solution.is_singular):
             continue
         dgn = path.diagnostics()
         key = (int(dgn[:, P].max()), len(dgn))       # most precision, then most steps
@@ -180,8 +180,9 @@ def record_hard_path(m=7, n=5, final_tolerance=1e-24, seed=2):
                 affine=dense[:, 1:] / dense[:, 0:1], dense_abs_t=np.abs(dense_t),
                 abs_t=dgn[:, 0], condition=dgn[:, 1], precision=dgn[:, 2],
                 relative_step=relative_step, on_circle=on_circle,
-                cycle=md.cycle_number, multiplicity=int(md.multiplicity),
-                precision_digits=int(md.precision_digits), accuracy_digits=int(md.accuracy_digits))
+                cycle=md.endgame.cycle_number, multiplicity=int(md.solution.multiplicity),
+                precision_digits=int(md.endgame.precision_digits),
+                accuracy_digits=int(md.endgame.accuracy_digits))
 
 def record_convergence(m=7, n=5, seed=2):
     """The system-level companion: a POWER-SERIES solve, whose endgame tracks radially toward t=0
@@ -191,10 +192,10 @@ def record_convergence(m=7, n=5, seed=2):
     trajectories, multiplicity = [], 1
     for index, path in telemetry:
         md = meta.get(index)
-        if md and md.is_singular:
+        if md and md.solution.is_singular:
             dense, dense_t = dense_output(path)
             trajectories.append((np.abs(dense_t), dense[:, 1:] / dense[:, 0:1]))
-            multiplicity = int(md.multiplicity)
+            multiplicity = int(md.solution.multiplicity)
     return dict(m=m, n=n, rotation=rotation, multiplicity=multiplicity, trajectories=trajectories)
 
 

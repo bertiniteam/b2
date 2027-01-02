@@ -113,10 +113,10 @@ eigenvector):
 
 .. testcode::
 
-    def eigenvalues_of(system):
+    def eigenvalues_from(system):
         solver = ZeroDimSolver(system, mptype='adaptive', startsystem='mhom')
-        solver.solve()
-        solns = solver.finite_solutions()                 # the n eigenpairs (lam is the last coord)
+        result = solver.solve()
+        solns = result.solutions               # the n eigenpairs (lam is the last coord)
         assert len(solns) == n                            # one path per eigenvalue
         return sorted(complex(s[len(s) - 1]).real for s in solns)
 
@@ -126,7 +126,7 @@ Both formulations recover ``numpy``'s eigenvalues:
 
     expected = sorted(np.linalg.eigvals(A).real)
     for build in (build_affine, build_projective):
-        got = eigenvalues_of(build())
+        got = eigenvalues_from(build())
         for g, e in zip(got, expected):
             assert abs(g - e) < 1e-6
 
@@ -144,7 +144,7 @@ the faster of the two.  Time them and see:
     for name, build in (("affine+normalization", build_affine),
                         ("projective          ", build_projective)):
         t0 = time.perf_counter()
-        got = eigenvalues_of(build())
+        got = eigenvalues_from(build())
         dt = time.perf_counter() - t0
         print(f"{name}: {got}  in {dt:.3f}s")
 

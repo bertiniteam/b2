@@ -39,26 +39,35 @@ def _cyclic(n):
     return sys
 
 
-# every metadata field a path's computation determines; path_time_seconds is a wall-clock time
-_FIELDS = ('endgame_success_code', 'pre_endgame_success_code', 'num_successful_steps',
+# every metadata field a path's computation determines, by where it is in the metadata; the
+# times in seconds are wall-clock times
+_FIELDS = ('endgame.success_code', 'pre_endgame.success_code', 'num_successful_steps',
            'num_failed_steps', 'max_precision_used', 'precision_changed',
-           'time_of_first_prec_increase', 'final_time_used', 'condition_number_internal_coords',
-           'accuracy_estimate_internal_coords', 'accuracy_estimate_user_coords', 'cycle_number',
-           'function_residual', 'newton_residual', 'multiplicity', 'is_finite', 'is_real',
-           'is_singular')
+           'time_of_first_prec_increase', 'pre_endgame.latest_time_used', 'endgame.latest_time_used',
+           'endgame.condition_number_internal_coords',
+           'endgame.accuracy_estimate_internal_coords', 'endgame.accuracy_estimate_user_coords',
+           'endgame.cycle_number', 'endgame.function_residual', 'endgame.newton_residual',
+           'solution.multiplicity', 'endpoint.is_finite', 'endpoint.is_real', 'solution.is_singular')
+
+
+def _field(metadata, where):
+    """The value of the field at a dotted place in a path's metadata."""
+    for name in where.split('.'):
+        metadata = getattr(metadata, name)
+    return metadata
 
 
 def _path_by_path(endgame, num_threads):
-    pb.random.set_random_seed(20261005)
+    pb.random.seed(20261005)
     solver = ZeroDimSolver(_cyclic(5), endgame=endgame)
     cfg = solver.get_config(pb.nag_algorithm.ZeroDimConfig)
     cfg.num_threads = num_threads
     solver.set_config(cfg)
-    solver.solve()
+    result = solver.solve()
     out = []
-    for point, md in zip(solver.all_solutions(), solver.path_metadata()):
-        out.append(([repr(c) for c in point],
-                    {f: repr(getattr(md, f)) for f in _FIELDS}))
+    for point, md in zip(result.paths.endpoints, result.paths.metadata):
+        out.append(([] if point is None else [repr(c) for c in point],
+                    {f: repr(_field(md, f)) for f in _FIELDS}))
     return out
 
 
@@ -84,13 +93,13 @@ def test_max_precision_used_covers_every_track_of_a_path(endgame):
     """A path's max_precision_used is at least every precision its tracker stepped at, across the
     track to the endgame boundary and every endgame sub-track.  (On this solve it once reported 30
     for a path whose endgame had run at 40: the record started afresh with every sub-track.)"""
-    pb.random.set_random_seed(20261005)
+    pb.random.seed(20261005)
     solver = ZeroDimSolver(_cyclic(5), endgame=endgame)
     solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
-    solver.solve()
+    result = solver.solve()
 
-    assert len(solver.paths) == 120
-    for path in solver.paths:
+    assert len(result.paths) == 120
+    for path in result.paths:
         stepped = path.observers.steps.diagnostics()[:, 2]     # the precision column, at every accepted step
         if len(stepped) == 0:
             continue
@@ -111,7 +120,7 @@ def _double_root_tracker():
     s.add_variable_group(pb.VariableGroup([x, y]))
     s.add_path_variable(t)
     mp.default_precision(30)
-    pb.random.set_random_seed(20261005)
+    pb.random.seed(20261005)
     tracker = AMPTracker(s)
     tracker.setup(Predictor.RKF45, 1e-12, 1e5, SteppingConfig(), NewtonConfig())
     tracker.precision_setup(amp_config_from(s))

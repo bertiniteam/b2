@@ -229,30 +229,6 @@ def _rpow(self, other):
 AbstractNode.__rpow__ = _rpow
 
 
-def random_real():
-    """A random real number as a constant node (a real :class:`Complex` leaf, imaginary part 0).
-
-    The always-symbolic shortcut for ``bertini.random_real(symbolic=True)`` -- a random real
-    *coefficient* to drop straight into an expression, at the current default precision (set
-    ``bertini.default_precision`` first for more digits).  For a precision-independent *exact*
-    random constant use :meth:`Rational.rand_real` instead.
-    """
-    from bertini.random import random_real as _rr
-    return _rr(symbolic=True)
-
-
-def random_complex():
-    """A random complex number as a constant node (a :class:`Complex` leaf).
-
-    The always-symbolic shortcut for ``bertini.random_complex(symbolic=True)`` -- a random complex
-    *coefficient* to drop straight into an expression, at the current default precision (set
-    ``bertini.default_precision`` first for more digits).  For a precision-independent *exact*
-    random constant use :meth:`Rational.rand` instead.
-    """
-    from bertini.random import random_complex as _rc
-    return _rc(symbolic=True)
-
-
 VariableGroup.__str__ = lambda vg: '[{}]'.format(','.join([str(v) for v in vg]))
 
 
@@ -261,7 +237,7 @@ def _variablegroup_matmul(self, coefficients):
 
     ``coeffs`` is a length-``len(vg)`` 1-D iterable/array of exact values (see
     :func:`bertini.to_symbolic`; Python floats are refused) or function-tree nodes.  Handy for a
-    projection / linear functional: ``pi = vg @ bertini.random_vector(len(vg), real=True)``.
+    projection / linear functional: ``pi = vg @ bertini.random.real_bounded_modulus(len(vg))``.
     """
     import numpy as _np
     from bertini._coefficients import _to_symbolic
@@ -330,5 +306,5 @@ __all__ = list(dict.fromkeys(
     + [n for n in dir(_pybft.symbol) if n not in _HIDDEN]
     + [n for n in dir(_pybft.operator) if n not in _HIDDEN]
     + [n for n in dir(_pybft.root) if n not in _HIDDEN]
-    + ['VariableGroup', 'variables', 'random_real', 'random_complex',
+    + ['VariableGroup', 'variables',
        'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'exp', 'log', 'sqrt']))

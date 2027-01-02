@@ -59,70 +59,45 @@ void InjectParsedTuple(Target& target, std::tuple<Ts...> const& t) {
     (target.template Set<Ts>(std::get<Ts>(t)), ...);
 }
 
-template<typename TrackerType, typename EndgameType, typename SystemType>
+template<typename TrackerType, typename SystemType>
 void
-HomotopySolver<TrackerType,EndgameType,SystemType>
+HomotopySolver<TrackerType,SystemType>
     ::ApplyParsedConfigs(std::string const& config_str)
 {
     using namespace parsing::classic;
 
-    // 0. every setting the section gives must be one Bertini 2 knows: each parser below passes
-    //    over text that is not one of its own names, so an unknown one would vanish (#680)
+    // 0. Every setting the section gives must be one Bertini 2 knows: each parser below passes
+    //    over text that is not one of its own names, so an unknown one would vanish (#680).
     auto const given = ::bertini::classic::ClassicSettingsIn(config_str);
 
-    // 1. solver-owned configs (Tolerances, PostProcessing, ZeroDimConf, AutoRetrack)
+    // 1. Every setting the solver holds -- its own (Tolerances, PostProcessing, ZeroDimConf with
+    //    endgamenum, AutoRetrack), the tracker's (stepping, Newton, the predictor and truncation
+    //    threshold, the precision config) and every endgame's -- each Set on the solver, which
+    //    gives the tracker and the selected endgame theirs.
+    //
+    //    The precision config is put onto the solver's own setting by setting, only those the
+    //    section gives (classic::PutGivenSettings).  For adaptive precision a bound the section
+    //    does not state stays as the solver has it, auto unless it was given a number, and an
+    //    auto bound is worked out from the homotopy when the solve starts (ADR-0116).  A
+    //    fixed-multiple solve takes the section's `precision` (Bertini 1's, in bits); a
+    //    double-precision solve has no precision to choose, and the setting is one it does not
+    //    use, as in Bertini 1.
     using ZDConfs = typename Config::UsedConfigs;
     auto zd = ConfigParser<ZDConfs>::Parse(config_str);
-    InjectParsedTuple(*this, zd);
-    // The path variable name comes from ZeroDimConf, so the homotopy must be
-    // re-formed if the parsed name differs from the one used at construction.
-    // Only re-run setup in that case: re-running unconditionally re-randomizes
-    // gamma and the start system for no reason, and (before Homogenize() was made
-    // idempotent) re-corrupted the prepared target system.
-    // Compare against the collision-free name actually used at construction (the configured
-    // name is a base that UniquePathVariableName may have mangled), so an unchanged config
-    // does not spuriously look like a rename and force a rebuild.
-    auto const effective_path_variable_name =
-        UniquePathVariableName(this->TargetSystem(), this->template Get<ZeroDimConf>().path_variable_name);
-    if (!Homotopy().HavePathVariable()
-        || Homotopy().GetPathVariable()->name() != effective_path_variable_name)
-    {
-        DefaultSystemSetup();
-    }
-
-    // 2. Tracker — the classic file's own tracker settings, then the phase tolerance the solver
-    //    drives.  Setup() still takes stepping and Newton positionally.
-    using TkConfs = detail::TypeList<
-        tracking::SteppingConfig,
-        tracking::NewtonConfig,
-        tracking::TrackerConfig>;
-    auto tk = ConfigParser<TkConfs>::Parse(config_str);
-    tracker_.template Set<tracking::TrackerConfig>(std::get<tracking::TrackerConfig>(tk));
-    tracker_.Setup(
-        std::get<tracking::TrackerConfig>(tk).predictor,
-        this->template Get<Tolerances>().newton_before_endgame,
-        std::get<tracking::SteppingConfig>(tk),
-        std::get<tracking::NewtonConfig>(tk));
-    // The precision settings derive from the homotopy; the adaptive ones the section gives replace
-    // the derived ones (#680: they were read, then dropped).
-    PrecisionConfig precision(Homotopy());
-    // So does a fixed-multiple solve's `precision` (Bertini 1's, in bits); a double-precision solve
-    // has no precision to choose, and the setting is one it does not use.
-    if constexpr (std::is_same<PrecisionConfig, tracking::AdaptiveMultiplePrecisionConfig>::value
+    auto precision = this->template Get<PrecisionConfig>();
+    if constexpr (tracking::TrackerTraits<TrackerType>::IsAdaptivePrec
                   || !std::is_same<BaseComplexT, complex_dbl>::value)
-        ::bertini::classic::PutGivenSettings(precision, ConfigParser<PrecisionConfig>::Parse(config_str), given);
-    tracker_.PrecisionSetup(precision);
-    endgame_.SetTracker(tracker_); // keep endgame's tracker ref consistent after reconfigure
+        ::bertini::classic::PutGivenSettings(precision, std::get<PrecisionConfig>(zd), given);
+    std::get<PrecisionConfig>(zd) = precision;
+    InjectParsedTuple(*this, zd);
 
-    // 3. Endgame-owned configs — endgame_ is the concrete EndgameType deriving from
-    //    Configured<its_configs>, so Set<T> is available directly.
-    //    AlgoTraits<EndgameType>::NeededConfigs is public (unlike EndgameType::Configs).
-    using EGConfs = typename endgame::AlgoTraits<EndgameType>::NeededConfigs;
-    auto eg = ConfigParser<EGConfs>::Parse(config_str);
-    InjectParsedTuple(endgame_, eg);
+    // 2. The tracking tolerance the solver starts each path with; it drives it per phase.
+    auto tracker_config = this->template Get<tracking::TrackerConfig>();
+    tracker_config.tracking_tolerance = this->template Get<Tolerances>().newton_before_endgame;
+    this->template Set<tracking::TrackerConfig>(tracker_config);
 
-    // 4. Midpath config
-    SetMidpath(ConfigParser<MidPathConfig>::Parse(config_str));
+    // 3. Midpath config
+    SetMidpath(ConfigParser<MidpathConfig>::Parse(config_str));
 }
 
 } // ns algorithm

@@ -32,6 +32,7 @@ is run (ADR-0095, #530, #507).
 #include <memory>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -44,6 +45,8 @@ is run (ADR-0095, #530, #507).
 #include "bertini2/endgames.hpp"
 #include "bertini2/system/start_systems.hpp"
 
+#include "test/utility/select_endgame.hpp"
+
 // This file's helpers and tests, in a namespace of their own so that test files can share a
 // translation unit (unity batches, ADR-0106).
 namespace path_observers_tests {
@@ -55,8 +58,17 @@ using namespace bertini;
 using Amp = tracking::AMPTracker;
 using Cauchy = endgame::EndgameSelector<Amp>::Cauchy;
 using PowerSeries = endgame::EndgameSelector<Amp>::PSEG;
+using NoEndgame = endgame::EndgameSelector<Amp>::NoEndgame;
+using ZD = algorithm::ZeroDimSolver<Amp, System>;
+
+// The endgame setting for the endgame type EndgameT, which an observer of that endgame is written
+// for: a solver with this setting runs an EndgameT.
 template<typename EndgameT>
-using ZD = algorithm::ZeroDimSolver<Amp, EndgameT, System>;
+constexpr algorithm::Endgame EndgameSettingFor = std::is_same_v<EndgameT, Cauchy>
+    ? algorithm::Endgame::Cauchy
+    : std::is_same_v<EndgameT, NoEndgame>
+    ? algorithm::Endgame::None
+    : algorithm::Endgame::PowerSeries;
 
 // cyclic-4: 24 paths, a positive-dimensional solution set, so the endgames work and precision moves.
 System Cyclic4()
@@ -83,8 +95,7 @@ System Cyclic4()
     return sys;
 }
 
-template<typename EndgameT>
-void SetUp(ZD<EndgameT>& zd, unsigned num_threads)
+void SetUp(ZD& zd, unsigned num_threads)
 {
     zd.DefaultSetup();
     auto cfg = zd.template Get<algorithm::ZeroDimConfig>();
@@ -178,28 +189,29 @@ Seen SolveAndSee(unsigned num_threads)
 {
     SetGlobalSeed(20261223);
     auto sys = Cyclic4();
-    ZD<EndgameT> zd(sys);
+    ZD zd(sys);
+    testing::SelectTheEndgame(zd, EndgameSettingFor<EndgameT>);
     SetUp(zd, num_threads);
 
     auto steps = zd.template ObservePaths<Steps>("steps");
     auto runs = zd.template ObservePaths<EndgameRuns<EndgameT>>("runs");
     auto both = zd.template ObservePaths<Both<EndgameT>>("both");
-    zd.Solve();
+    auto const result = zd.Solve();
 
     Seen seen;
-    auto const& md = zd.PathMetadata();
-    for (std::size_t i = 0; i < md.size(); ++i)
+    std::size_t i = 0;
+    for (auto const& path : result.Paths())
     {
-        auto const path = zd.Path(i);
         BOOST_CHECK_EQUAL(path.Index(), i);
         BOOST_CHECK_GE(path.NumAttempts(), 1u);
         seen.steps.push_back(path.Get(steps).record);
         seen.highest_precision.push_back(path.Get(steps).highest_precision);
-        seen.max_precision_used.push_back(md[i].max_precision_used);
+        seen.max_precision_used.push_back(path.Metadata().MaxPrecisionUsed());
         seen.endgame_runs.push_back(path.Get(runs).runs);
         seen.endgame_events.push_back(path.Get(runs).events);
         seen.order.push_back(path.Get(both).order);
-        seen.pre_endgame_code.push_back(md[i].pre_endgame_success_code);
+        seen.pre_endgame_code.push_back(path.Metadata().pre_endgame.success_code);
+        ++i;
     }
     return seen;
 }
@@ -268,6 +280,11 @@ BOOST_AUTO_TEST_CASE(each_path_is_heard_the_same_on_any_number_of_threads_power_
     CheckSameWhateverTheThreads<PowerSeries>();
 }
 
+BOOST_AUTO_TEST_CASE(each_path_is_heard_the_same_on_any_number_of_threads_with_the_endgame_off)
+{
+    CheckSameWhateverTheThreads<NoEndgame>();
+}
+
 
 // A second solve starts from nothing: what is stored is about the last solve only, and the
 // tracker carries no observer over from the first.
@@ -277,21 +294,24 @@ BOOST_AUTO_TEST_CASE(a_second_solve_stores_the_same_again)
     {
         SetGlobalSeed(7);
         auto sys = Cyclic4();
-        ZD<Cauchy> zd(sys);
+        ZD zd(sys);
+        testing::SelectTheEndgame(zd, algorithm::Endgame::Cauchy);
         SetUp(zd, num_threads);
         auto steps = zd.ObservePaths<Steps>("steps");
 
-        zd.Solve();
+        auto const first_result = zd.Solve();
         std::vector<std::vector<std::string>> first;
         for (std::size_t i = 0; i < 24; ++i)
-            first.push_back(zd.Path(i).Get(steps).record);
+            first.push_back(first_result.Paths()[i].Get(steps).record);
 
-        zd.Solve();
+        auto const second_result = zd.Solve();
         for (std::size_t i = 0; i < 24; ++i)
             BOOST_TEST_CONTEXT(num_threads << " threads, path " << i)
             {
-                BOOST_CHECK_EQUAL(zd.Path(i).NumAttempts(), 1u);
-                BOOST_CHECK(zd.Path(i).Get(steps).record == first[i]);
+                BOOST_CHECK_EQUAL(second_result.Paths()[i].NumAttempts(), 1u);
+                BOOST_CHECK(second_result.Paths()[i].Get(steps).record == first[i]);
+                // the first result is as it was when it was returned
+                BOOST_CHECK(first_result.Paths()[i].Get(steps).record == first[i]);
             }
     }
 }
@@ -304,10 +324,11 @@ BOOST_AUTO_TEST_CASE(selection_and_storing_are_the_solvers_and_a_missing_observe
     {
         SetGlobalSeed(7);
         auto sys = Cyclic4();
-        ZD<Cauchy> zd(sys);
+        ZD zd(sys);
+        testing::SelectTheEndgame(zd, algorithm::Endgame::Cauchy);
         SetUp(zd, num_threads);
 
-        ZD<Cauchy>::PathObserverOptions two_paths;
+        ZD::PathObserverOptions two_paths;
         two_paths.paths = [](std::size_t i){ return i == 3 || i == 17; };
         auto some = zd.ObservePaths<Steps>("some", two_paths);
 
@@ -318,40 +339,43 @@ BOOST_AUTO_TEST_CASE(selection_and_storing_are_the_solvers_and_a_missing_observe
             std::shared_ptr<std::atomic<unsigned>> heard;
             ObserveResult Observe(AnyEvent const&) override { ++*heard; return ObserveResult::KeepObserving; }
         };
-        ZD<Cauchy>::PathObserverOptions not_stored;
+        ZD::PathObserverOptions not_stored;
         not_stored.store = false;
         auto unstored = zd.ObservePaths<Counts>("unstored",
             [heard](){ auto c = std::make_shared<Counts>(); c->heard = heard; return c; }, not_stored);
 
-        zd.Solve();
+        auto const result = zd.Solve();
 
-        BOOST_CHECK(!zd.Path(3).Get(some).record.empty());
-        BOOST_CHECK(!zd.Path(17).Get(some).record.empty());
-        BOOST_CHECK(zd.Path(3).Get("some") != nullptr);     // by name, whatever its type
-        BOOST_CHECK_EXCEPTION(zd.Path(5).Get(some), InvalidOperation,
+        BOOST_CHECK(!result.Paths()[3].Get(some).record.empty());
+        BOOST_CHECK(!result.Paths()[17].Get(some).record.empty());
+        BOOST_CHECK(result.Paths()[3].Get("some") != nullptr);     // by name, whatever its type
+        BOOST_CHECK_EXCEPTION(result.Paths()[5].Get(some), InvalidOperation,
             [](InvalidOperation const& e){ return std::string(e.what()).find("path 5 was not selected for observer 'some'") != std::string::npos; });
 
         BOOST_CHECK_GT(heard->load(), 24u);
-        BOOST_CHECK_EXCEPTION(zd.Path(3).Get(unstored), InvalidOperation,
+        BOOST_CHECK_EXCEPTION(result.Paths()[3].Get(unstored), InvalidOperation,
             [](InvalidOperation const& e){ return std::string(e.what()).find("store = false") != std::string::npos; });
 
-        BOOST_CHECK_THROW(zd.Path(24), InvalidArgument);
-        BOOST_CHECK_THROW(zd.Path(3).Get("nobody"), InvalidArgument);
+        BOOST_CHECK_THROW(result.Paths()[24], InvalidArgument);
+        BOOST_CHECK_THROW(result.Paths()[3].Get("nobody"), InvalidArgument);
 
-        // asked for after the solve: it watched nothing, and says so
+        // asked for after the solve: that result does not have it, and says so
         auto late = zd.ObservePaths<Steps>("late");
-        BOOST_CHECK_EXCEPTION(zd.Path(3).Get(late), InvalidOperation,
-            [](InvalidOperation const& e){ return std::string(e.what()).find("asked for after") != std::string::npos; });
+        BOOST_CHECK_EXCEPTION(result.Paths()[3].Get(late), InvalidArgument,
+            [](InvalidArgument const& e){ return std::string(e.what()).find("was not asked for on each path in this solve") != std::string::npos; });
 
         // a path the solve was told not to track was not watched
         zd.SetPathsToTrack({3});
-        zd.Solve();
-        BOOST_CHECK(!zd.Path(3).Get(late).record.empty());
-        BOOST_CHECK_EXCEPTION(zd.Path(17).Get(late), InvalidOperation,
+        auto const later_result = zd.Solve();
+        BOOST_CHECK(!later_result.Paths()[3].Get(late).record.empty());
+        BOOST_CHECK_EXCEPTION(later_result.Paths()[17].Get(late), InvalidOperation,
             [](InvalidOperation const& e){ return std::string(e.what()).find("path 17 was not tracked") != std::string::npos; });
 
+        // a request that is stopped is not in the next result; a result keeps the requests it was made with
         zd.StopObservingPaths("late");
-        BOOST_CHECK_THROW(zd.Path(3).Get(late), InvalidArgument);
+        BOOST_CHECK(!later_result.Paths()[3].Get(late).record.empty());
+        auto const last_result = zd.Solve();
+        BOOST_CHECK_THROW(last_result.Paths()[3].Get(late), InvalidArgument);
         BOOST_CHECK_EQUAL(zd.PathObserverRequests().size(), 2u);
     }
 }
@@ -365,7 +389,8 @@ BOOST_AUTO_TEST_CASE(on_path_complete_gets_each_path_and_then_the_observer_is_re
     {
         SetGlobalSeed(7);
         auto sys = Cyclic4();
-        ZD<Cauchy> zd(sys);
+        ZD zd(sys);
+        testing::SelectTheEndgame(zd, algorithm::Endgame::Cauchy);
         SetUp(zd, num_threads);
 
         auto const solving_thread = std::this_thread::get_id();
@@ -373,8 +398,8 @@ BOOST_AUTO_TEST_CASE(on_path_complete_gets_each_path_and_then_the_observer_is_re
         std::vector<std::weak_ptr<AnyObserver>> given;
         bool on_another_thread = false;
 
-        ZD<Cauchy>::PathObserverOptions options;
-        options.on_path_complete = [&](ZD<Cauchy>::PathView const& path)
+        ZD::PathObserverOptions options;
+        options.on_path_complete = [&](ZD::ResultT::PathView const& path)
         {
             on_another_thread = on_another_thread || std::this_thread::get_id() != solving_thread;
             auto const observer = path.Get("steps");
@@ -384,15 +409,15 @@ BOOST_AUTO_TEST_CASE(on_path_complete_gets_each_path_and_then_the_observer_is_re
         };
         auto steps = zd.ObservePaths<Steps>("steps", options);
         auto kept = zd.ObservePaths<Steps>("kept");     // another request on the same paths is not released
-        zd.Solve();
+        auto const result = zd.Solve();
 
         BOOST_CHECK(!on_another_thread);
         BOOST_CHECK_EQUAL(num_steps_by_path.size(), 24u);
         for (std::size_t i = 0; i < 24; ++i)
             BOOST_TEST_CONTEXT(num_threads << " threads, path " << i)
             {
-                BOOST_CHECK_EQUAL(num_steps_by_path.at(i), zd.Path(i).Get(kept).record.size());
-                BOOST_CHECK_EXCEPTION(zd.Path(i).Get(steps), InvalidOperation,
+                BOOST_CHECK_EQUAL(num_steps_by_path.at(i), result.Paths()[i].Get(kept).record.size());
+                BOOST_CHECK_EXCEPTION(result.Paths()[i].Get(steps), InvalidOperation,
                     [](InvalidOperation const& e){ return std::string(e.what()).find("released") != std::string::npos; });
             }
         for (auto const& observer : given)
@@ -409,12 +434,13 @@ BOOST_AUTO_TEST_CASE(an_error_in_on_path_complete_ends_the_solve)
     {
         SetGlobalSeed(7);
         auto sys = Cyclic4();
-        ZD<Cauchy> zd(sys);
+        ZD zd(sys);
+        testing::SelectTheEndgame(zd, algorithm::Endgame::Cauchy);
         SetUp(zd, num_threads);
 
         unsigned calls = 0;
-        ZD<Cauchy>::PathObserverOptions options;
-        options.on_path_complete = [&](ZD<Cauchy>::PathView const&)
+        ZD::PathObserverOptions options;
+        options.on_path_complete = [&](ZD::ResultT::PathView const&)
         {
             if (++calls == 5)
                 throw std::logic_error("from on_path_complete");
@@ -422,16 +448,18 @@ BOOST_AUTO_TEST_CASE(an_error_in_on_path_complete_ends_the_solve)
         zd.ObservePaths<Steps>("steps", options);
         BOOST_CHECK_EXCEPTION(zd.Solve(), std::logic_error,
             [](std::logic_error const& e){ return std::string(e.what()) == "from on_path_complete"; });
-        BOOST_CHECK(zd.WasStoppedEarly());
+        BOOST_REQUIRE(zd.HasPartialResult());
+        BOOST_CHECK(zd.PartialResult().WasStoppedEarly());
         BOOST_CHECK_GE(calls, 5u);
 
         // and the solver is fit for another solve
         zd.StopObservingPaths("steps");
         auto again = zd.ObservePaths<Steps>("again");
-        zd.Solve();
-        BOOST_CHECK(!zd.WasStoppedEarly());
+        auto const result = zd.Solve();
+        BOOST_CHECK(!zd.HasPartialResult());
+        BOOST_CHECK(!result.WasStoppedEarly());
         for (std::size_t i = 0; i < 24; ++i)
-            BOOST_CHECK(!zd.Path(i).Get(again).record.empty());
+            BOOST_CHECK(!result.Paths()[i].Get(again).record.empty());
     }
 }
 
@@ -441,16 +469,17 @@ BOOST_AUTO_TEST_CASE(a_request_that_cannot_work_is_refused_when_made)
 {
     SetGlobalSeed(7);
     auto sys = Cyclic4();
-    ZD<Cauchy> zd(sys);
+    ZD zd(sys);
+    testing::SelectTheEndgame(zd, algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
 
     zd.ObservePaths<Steps>("steps");
     BOOST_CHECK_THROW(zd.ObservePaths<Steps>("steps"), InvalidArgument);      // the name is taken
     BOOST_CHECK_THROW(zd.ObservePaths<Steps>(""), InvalidArgument);
 
-    ZD<Cauchy>::PathObserverOptions contradictory;
+    ZD::PathObserverOptions contradictory;
     contradictory.store = false;
-    contradictory.on_path_complete = [](ZD<Cauchy>::PathView const&){};
+    contradictory.on_path_complete = [](ZD::ResultT::PathView const&){};
     BOOST_CHECK_THROW(zd.ObservePaths<Steps>("contradictory", contradictory), InvalidArgument);
 
     BOOST_CHECK_THROW(zd.ObservePaths<Steps>("null", [](){ return std::shared_ptr<Steps>(); }), InvalidArgument);
@@ -477,7 +506,8 @@ BOOST_AUTO_TEST_CASE(an_observer_with_a_serialize_member_can_be_written_and_read
 
     SetGlobalSeed(7);
     auto sys = Cyclic4();
-    ZD<Cauchy> zd(sys);
+    ZD zd(sys);
+    testing::SelectTheEndgame(zd, algorithm::Endgame::Cauchy);
     zd.DefaultSetup();
     zd.ObservePaths<Sendable>("sendable");
     zd.ObservePaths<Steps>("not sendable");
@@ -525,7 +555,7 @@ BOOST_AUTO_TEST_CASE(a_typed_observer_for_an_event_its_observable_never_emits_do
     static_assert(!CanEmitAs<Cauchy, PowerSeries>, "");
 
     // every zero-dim solver emits as the base they share
-    static_assert(CanEmitAs<ZD<Cauchy>, algorithm::AnyZeroDim>, "");
+    static_assert(CanEmitAs<ZD, algorithm::AnyZeroDim>, "");
     static_assert(CanEmitAs<algorithm::AnyZeroDim, algorithm::AnyZeroDim>, "");
 
     // and the observers b2 ships are written the right way, or this file would not have compiled
@@ -633,39 +663,6 @@ BOOST_AUTO_TEST_CASE(a_copy_that_does_the_originals_work_forwards_its_events)
     BOOST_CHECK_THROW(original.ForwardEventsTo(copy_of_the_copy), InvalidArgument);
 }
 
-
-// A solve does not run with observers on its own tracker or endgame.  Only a serial solve would
-// let them hear anything, and the number of threads is read when the solve starts, so it refuses
-// on any number of threads.  And it leaves none behind.
-BOOST_AUTO_TEST_CASE(a_solve_refuses_observers_on_its_own_tracker_and_endgame)
-{
-    for (unsigned num_threads : {1u, 4u})
-    {
-        SetGlobalSeed(7);
-        auto sys = Cyclic4();
-        ZD<Cauchy> zd(sys);
-        SetUp(zd, num_threads);
-        auto steps = zd.ObservePaths<Steps>("steps");
-
-        Steps on_the_tracker;
-        zd.GetTracker().AddObserver(on_the_tracker);
-        BOOST_CHECK_EXCEPTION(zd.Solve(), InvalidOperation,
-            [](InvalidOperation const& e){ return std::string(e.what()).find("this solver's tracker has observers attached") != std::string::npos; });
-        BOOST_CHECK(on_the_tracker.record.empty());     // no path ran
-        zd.GetTracker().RemoveObserver(on_the_tracker);
-
-        EndgameRuns<Cauchy> on_the_endgame;
-        zd.GetEndgame().AddObserver(on_the_endgame);
-        BOOST_CHECK_EXCEPTION(zd.Solve(), InvalidOperation,
-            [](InvalidOperation const& e){ return std::string(e.what()).find("this solver's endgame has observers attached") != std::string::npos; });
-        zd.GetEndgame().RemoveObserver(on_the_endgame);
-
-        zd.Solve();
-        BOOST_CHECK(!zd.Path(0).Get(steps).record.empty());
-        BOOST_CHECK(!zd.GetTracker().HasObservers());   // what a solve puts on, it takes off
-        BOOST_CHECK(!zd.GetEndgame().HasObservers());
-    }
-}
 
 BOOST_AUTO_TEST_SUITE_END()
 

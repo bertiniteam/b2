@@ -46,18 +46,24 @@ AMP Endgames
 
 * :class:`~bertini.endgame.AMPCauchyEndgame`
 * :class:`~bertini.endgame.AMPPowerSeriesEndgame`
+* :class:`~bertini.endgame.AMPNoEndgame`
 
 Fixed Double Precision Endgames
 ---------------------------------
 
 * :class:`~bertini.endgame.FixedDoubleCauchyEndgame`
 * :class:`~bertini.endgame.FixedDoublePowerSeriesEndgame`
+* :class:`~bertini.endgame.FixedDoubleNoEndgame`
 
 Fixed Multiple Precision  Endgames
 -------------------------------------
 
 * :class:`~bertini.endgame.FixedMultipleCauchyEndgame`
 * :class:`~bertini.endgame.FixedMultiplePowerSeriesEndgame`
+* :class:`~bertini.endgame.FixedMultipleNoEndgame`
+
+The NoEndgame classes are the endgame turned off.  Use one only when you know that every endpoint
+is nonsingular: that knowledge is the only thing that justifies it, and nothing checks it.
 
 """
 
@@ -92,7 +98,9 @@ def _attach_types(cls, module):
 for _endgame_name, _observers_name in (
         ('AMPCauchyEndgame', 'amp_cauchy'), ('AMPPowerSeriesEndgame', 'amp_pseg'),
         ('FixedDoubleCauchyEndgame', 'double_cauchy'), ('FixedDoublePowerSeriesEndgame', 'double_pseg'),
-        ('FixedMultipleCauchyEndgame', 'multiple_cauchy'), ('FixedMultiplePowerSeriesEndgame', 'multiple_pseg')):
+        ('FixedMultipleCauchyEndgame', 'multiple_cauchy'), ('FixedMultiplePowerSeriesEndgame', 'multiple_pseg'),
+        ('AMPNoEndgame', 'amp_none'), ('FixedDoubleNoEndgame', 'double_none'),
+        ('FixedMultipleNoEndgame', 'multiple_none')):
     _attach_types(getattr(_pybe, _endgame_name), getattr(observers, _observers_name))
 del _endgame_name, _observers_name
 
@@ -141,15 +149,38 @@ class FixedMultiplePowerSeriesEndgame(_EndgameBase):
     def __init__(self, tracker, boundary_time):
         super().__init__(_pybe.FixedMultiplePowerSeriesEndgame, tracker, boundary_time)
 
+class AMPNoEndgame(_EndgameBase):
+    """The endgame that is off, in adaptive precision: it tracks from the boundary to the target time
+    and sharpens the point there with Newton's method (ADR-0125).  Use it only when you know that
+    every endpoint is nonsingular: that knowledge is the only thing that justifies it, and nothing
+    checks it."""
+    def __init__(self, tracker, boundary_time):
+        super().__init__(_pybe.AMPNoEndgame, tracker, boundary_time)
+
+class FixedDoubleNoEndgame(_EndgameBase):
+    """The endgame that is off, in double precision; see :class:`AMPNoEndgame`.  Use it only when you
+    know that every endpoint is nonsingular."""
+    def __init__(self, tracker, boundary_time):
+        super().__init__(_pybe.FixedDoubleNoEndgame, tracker, boundary_time)
+
+class FixedMultipleNoEndgame(_EndgameBase):
+    """The endgame that is off, in fixed multiple precision; see :class:`AMPNoEndgame`.  Use it only
+    when you know that every endpoint is nonsingular."""
+    def __init__(self, tracker, boundary_time):
+        super().__init__(_pybe.FixedMultipleNoEndgame, tracker, boundary_time)
+
 
 __all__ = [
     'AMPCauchyEndgame',
+    'AMPNoEndgame',
     'AMPPowerSeriesEndgame',
     'CauchyConfig',
     'EndgameConfig',
     'FixedDoubleCauchyEndgame',
+    'FixedDoubleNoEndgame',
     'FixedDoublePowerSeriesEndgame',
     'FixedMultipleCauchyEndgame',
+    'FixedMultipleNoEndgame',
     'FixedMultiplePowerSeriesEndgame',
     'PowerSeriesConfig',
     'SecurityConfig',

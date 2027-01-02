@@ -33,7 +33,7 @@ System encoding (ADR-0042):
 - versioned header (`b2cfgenc/5`) baked into every digest -- a spec change is a new
   keyspace, never silent drift.  A spec change is not only an encoder's output: WHICH
   configs a solver folds into its settings text is equally part of the identity, and
-  changing that set bumps the version too (b2cfgenc/4 added MidPathConfig, which governs
+  changing that set bumps the version too (b2cfgenc/4 added MidpathConfig, which governs
   path-crossing detection and had been left out).  The version registry hashes the
   encoders, so it does not see a composition change; the solver's own test does
   (`the_settings_text_lists_every_config_the_solve_reads`);
@@ -50,7 +50,9 @@ System encoding (ADR-0042):
 Deliberately excluded from encoding: `algorithm::RandomConfig` (the seed is its own slot
 in the ask identity, beside the config digest -- never inside it) and the transient
 `ZeroDimConfig::num_threads` / `ZeroDimConfig::recall` (thread count and recall-vs-retrack
-change only whether/how the work runs, not what is computed).
+change only whether/how the work runs, not what is computed), and the two wall-clock budgets,
+`TrackerConfig::max_path_wall_clock_duration` and `ZeroDimConfig::max_solve_wall_clock_duration`
+(how long to wait for an answer is not what the answer is).
 */
 
 #pragma once
@@ -72,8 +74,8 @@ constexpr char ConfigEncodingVersion[] = "b2cfgenc/5";
 std::string CanonicalName(tracking::Predictor p);
 /// \brief The fixed canonical name of an algorithm (track-type) choice.
 std::string CanonicalName(algorithm::classic::AlgoChoice a);
-/// \brief The fixed canonical name of an endgame choice.
-std::string CanonicalName(algorithm::classic::EndgameChoice e);
+/// \brief The fixed canonical name of an endgame.
+std::string CanonicalName(algorithm::Endgame e);
 
 /// \brief Canonical encoding of stepping settings.
 std::string CanonicalEncoding(tracking::SteppingConfig const& c);
@@ -117,7 +119,7 @@ std::string CanonicalEncoding(endgame::TrackBackConfig const& c);
 /// \brief Canonical encoding of Newton/path tolerances.
 std::string CanonicalEncoding(algorithm::TolerancesConfig const& c);
 /// \brief Canonical encoding of midpath (path-crossing check) settings.
-std::string CanonicalEncoding(algorithm::MidPathConfig const& c);
+std::string CanonicalEncoding(algorithm::MidpathConfig const& c);
 /// \brief Canonical encoding of crossed-path auto-retrack settings.
 std::string CanonicalEncoding(algorithm::AutoRetrackConfig const& c);
 /// \brief Canonical encoding of solution-sharpening settings.
@@ -131,8 +133,46 @@ std::string CanonicalEncoding(algorithm::PostProcessingConfig const& c);
 std::string CanonicalEncoding(algorithm::ZeroDimConfig const& c);
 /// \brief Canonical encoding of the algorithm (track-type) selection.
 std::string CanonicalEncoding(algorithm::MetaConfig const& c);
-/// \brief Canonical encoding of the endgame selection.
-std::string CanonicalEncoding(algorithm::classic::EndgameChoiceConfig const& c);
+
+/**
+\brief Canonical encoding of what replaces the tracker's settings at the endgame boundary.
+
+Its first line names the config and says, for each member, whether it is given: `stepping` and
+`newton` read `given` or `as_before`, and `predictor` reads the predictor's name or `as_before`.
+A stepping config that is given follows on a line of its own as `(cfg SteppingDuringEndgame ...)`,
+and a Newton config as `(cfg NewtonDuringEndgame ...)`, with the fields of `Stepping` and `Newton`.
+
+\param c The config to encode.
+\return The canonical text: one line, or up to three with a newline between them and none at the end.
+*/
+std::string CanonicalEncoding(algorithm::SettingsDuringEndgame const& c);
+
+/**
+\brief The canonical text of a solve's settings for some of its paths: the digest preimage of the
+`settings_per_path` slot of an ask.
+
+The version line; then, for each entry that names a path, a line `(paths i j ...)` with its
+indices in increasing order, and one line for each config it gives, in the order of
+SettingsForSomePaths.  Of a tracker config it carries what a solver's settings text carries, the
+predictor and the truncation threshold.  The choice of endgame is `(cfg EndgameChoice choice=...)`.
+
+Entries are encoded in the order given, so two lists that mean the same and are ordered
+differently are two asks.
+
+\param settings_per_path The settings, as given to a solve.
+\return The versioned canonical text, with a newline after every line.
+*/
+std::string CanonicalSettingsPerPathText(algorithm::SettingsPerPath const& settings_per_path);
+
+/**
+\brief Render a solve's canonical per-path settings text as pretty JSON, for archiving in a
+structured records directory.
+
+\param canonical_text What CanonicalSettingsPerPathText gave.
+\param digest_hex The SHA-256 of that text, recorded alongside.
+\return A JSON document: {"schema", "digest", "settings_per_path": [{"paths": [...], "configs": {Name: {k: v}}}]}.
+*/
+std::string SettingsPerPathTextAsJson(std::string const& canonical_text, std::string const& digest_hex);
 
 /**
 \brief The persistent digest of one configuration: SHA-256 over its versioned canonical
@@ -169,7 +209,7 @@ detail::Digest256 SettingsDigest(ConfigTs const&... configs)
 
 /**
 \brief Render one or more canonical config encodings as pretty JSON, for archiving in a
-structured output directory.
+structured records directory.
 
 The DIGEST contract stays on the canonical text (`b2cfgenc/<n>`); this JSON view is
 derived from it mechanically -- exact values preserved as strings -- because JSON is the

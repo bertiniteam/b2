@@ -53,7 +53,7 @@ needs.
 
 namespace bertini {
 
-    // Slice::AddTo hands the slice's linear-forms block to a System; we only need System's
+    // Slice::AsSystem returns a System, and System::AddSlice takes a Slice; we only need System's
     // name here (the definition lives in slice.cpp, which includes system.hpp).
     class System;
 
@@ -135,7 +135,11 @@ namespace bertini {
             // it QR-factors a matrix of REAL units, yielding a real orthogonal coefficient block (issue
             // #294 -- previously the orthogonal path hardcoded the complex orthonormal matrix, so a
             // "real" slice came out complex).
-            funtype gen = bertini::multiprecision::RandomRealBoundedModulusAssign;
+            funtype gen = [](complex_mp& c, unsigned digits)
+                {
+                    ScopedThreadPrecision const at_digits(digits);
+                    c = complex_mp(RandomBoundedModulus<real_mp>());
+                };
             return Make(v, dim, homogeneous, orthogonal, /*real=*/true, gen, through_point);
         }
 
@@ -152,7 +156,11 @@ namespace bertini {
         {
             typedef void (*funtype) (complex_mp&, unsigned); // the type for number generation
             // bounded-modulus draw (away from 0 and infinity), matching patches and the start systems.
-            funtype gen = bertini::multiprecision::RandomComplexBoundedModulusAssign;
+            funtype gen = [](complex_mp& c, unsigned digits)
+                {
+                    ScopedThreadPrecision const at_digits(digits);
+                    c = RandomBoundedModulus<complex_mp>();
+                };
             return Make(v, dim, homogeneous, orthogonal, /*real=*/false, gen, through_point);
         }
 
@@ -298,9 +306,6 @@ namespace bertini {
             return block_;
         }
 
-        /// Add this slice's linear forms to a System as a LinearFormsBlock.  (Defined in slice.cpp.)
-        void AddTo(System & s) const;
-
         /// A standalone System whose functions are exactly this slice's linear forms (over the slice's
         /// variable group).  Lets a slice be carried around and evaluated / tracked on its own.
         /// (Defined in slice.cpp.)
@@ -310,8 +315,8 @@ namespace bertini {
         \brief A new slice stacking this slice's linear forms on top of \p other's.
 
         Both slices must be on the same number of variables.  The result is homogeneous only if both
-        operands are.  This is how you build a higher-codimension slice from pieces (and the Python
-        `+` operator).
+        operands are.  This is how you build a higher-codimension slice from pieces, and what
+        `&` does.
         */
         Slice Concatenate(Slice const& other) const
         {
@@ -362,6 +367,53 @@ namespace bertini {
                 sub.row(static_cast<Eigen::Index>(ii)) = C.row(indices[ii]);
             }
             return FromCoefficients(sliced_vars_, sub, is_homogeneous_);
+        }
+
+        /**
+        \brief A new slice: this one's linear forms and then \p other's.  The points on it are the
+        points on both.  \see Concatenate
+
+        \param other The slice whose forms come second, on the same variables.
+        \return The stacked slice.
+        */
+        Slice operator&(Slice const& other) const
+        {
+            return Concatenate(other);
+        }
+
+        /**
+        \brief A new slice with the same directions, moved by a vector: the points x + v for x on
+        this slice.
+
+        A form a.x + b becomes a.x + (b - a.v).  The constants are computed at
+        MaxPrecisionAllowed(), as a slice through a point computes its own.
+
+        \param v The vector to move by, one entry per variable.
+        \return The moved slice.  This slice is not changed.
+        \throws InvalidArgument if \p v has another number of entries than the slice has variables.
+        \throws InvalidOperation for a slice authored without constant terms, which passes through
+                the origin by what it is.
+        */
+        Slice Translated(Vec<complex_mp> const& v) const
+        {
+            if (static_cast<size_t>(v.size()) != sliced_vars_.size())
+                throw InvalidArgument("Slice::Translated: the vector has " + std::to_string(v.size())
+                                      + " entries, and the slice is on " + std::to_string(sliced_vars_.size())
+                                      + " variables");
+            if (is_homogeneous_)
+                throw InvalidOperation("Slice::Translated: this slice was made without constant terms, so it "
+                                       "passes through the origin by what it is; a slice to be moved is made "
+                                       "with them (homogeneous=false)");
+
+            const ScopedDefaultPrecision at_max_precision(MaxPrecisionAllowed());
+            Mat<complex_mp> moved = Coefficients();
+            Vec<complex_mp> by = v;
+            bertini::Precision(moved, MaxPrecisionAllowed());   // qualify: the class has member Precision overloads
+            bertini::Precision(by, MaxPrecisionAllowed());
+            const auto num_vars = static_cast<Eigen::Index>(sliced_vars_.size());
+            Vec<complex_mp> const shift = moved.leftCols(num_vars) * by;
+            moved.col(num_vars) -= shift;
+            return FromCoefficients(sliced_vars_, moved, /*homogeneous=*/false);
         }
 
 

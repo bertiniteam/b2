@@ -45,6 +45,8 @@ derivable variable-ordering cache.
 #include "bertini2/function_tree/canonical_encoding.hpp"
 #include "bertini2/function_tree/reintern.hpp"
 
+#include "canonical_text_parts.hpp"
+
 #include <boost/archive/text_iarchive.hpp>
 
 #include <cstring>
@@ -56,43 +58,10 @@ namespace bertini {
 
 namespace {
 
-    // A name as a netstring, matching the node encoder's convention.
-    void EmitName(std::ostream& out, std::string const& name)
-    {
-        out << name.size() << ':' << name;
-    }
-
-    // One exact complex_mp entry: stored precision + full digits (pinned scientific format).
-    // Value-equal entries at different precisions encode differently by design (ADR-0042).
-    void EmitComplexEntry(std::ostream& out, complex_mp const& z)
-    {
-        out << z.precision() << ' '
-            << z.real().str(0, std::ios::scientific) << ' '
-            << z.imag().str(0, std::ios::scientific);
-    }
-
-    // An exact matrix: dims then entries in row-major order.
-    void EmitComplexMatrix(std::ostream& out, Mat<complex_mp> const& m)
-    {
-        out << m.rows() << 'x' << m.cols();
-        for (Eigen::Index r = 0; r < m.rows(); ++r)
-            for (Eigen::Index c = 0; c < m.cols(); ++c)
-            {
-                out << ' ';
-                EmitComplexEntry(out, m(r, c));
-            }
-    }
-
-    // A group of variables, by name, in stored (FIFO-semantic) order.
-    void EmitVariableGroup(std::ostream& out, VariableGroup const& group)
-    {
-        out << group.size();
-        for (auto const& v : group)
-        {
-            out << ' ';
-            EmitName(out, v->name());
-        }
-    }
+    using canonical_text::EmitName;
+    using canonical_text::EmitComplexEntry;
+    using canonical_text::EmitComplexMatrix;
+    using canonical_text::EmitVariableGroup;
 
     char GroupTag(VariableGroupType t)
     {
@@ -132,7 +101,7 @@ namespace {
 } // unnamed namespace
 
 
-void System::EncodeCanonical(std::ostream& out, node::EncodingContext& ctx) const
+void System::EncodeCanonical(std::ostream& out, node::EncodingContext& ctx, bool with_parameter_values) const
 {
     // 1. format version + the session-global, identity-affecting canonicalization settings
     out << SystemEncodingVersion << " order=" << OrderName(node::CurrentMonomialOrder())
@@ -190,20 +159,37 @@ void System::EncodeCanonical(std::ostream& out, node::EncodingContext& ctx) cons
         out << '-';
     out << '\n';
 
-    // 3. parameters
-    out << "implicit ";
-    EmitVariableGroup(out, implicit_parameters_);
+    // 3. parameters, then their values: one entry per parameter, `-` for one that has none,
+    // and otherwise what ExactNumber::CanonicalText writes (`int`, `rat`, `lit`, `pi` or `e`).
+    // Without the values every entry is `-`, so a member's encoding without them is the
+    // encoding of its family before any value was given.
+    out << "parameters ";
+    EmitVariableGroup(out, parameters_);
     out << '\n';
 
-    out << "explicit " << explicit_parameters_.size();
-    for (auto const& p : explicit_parameters_)
+    out << "parametervalues " << parameters_.size();
+    for (size_t ii = 0; ii < parameters_.size(); ++ii)
     {
         out << ' ';
-        node::EncodeCanonical(p, out, ctx);
+        if (with_parameter_values && parameter_has_value_[ii])
+            out << parameter_values_[ii].CanonicalText();
+        else
+            out << '-';
     }
     out << '\n';
 
-    // 4. blocks, in stored order, each with its exact payload
+    // 4. blocks, in stored order, each with its exact payload.  A structured block says its
+    // name first, `-` for none.  A linear-forms block then says whether it is a slice, its
+    // coefficients a parameter; one that is writes, without the parameter values, its shape in
+    // their place (`shape`), and with them, when it has none yet, `novalue` and its shape.
+    auto emit_block_name = [&out](std::string const& name)
+    {
+        out << "name ";
+        if (name.empty())
+            out << '-';
+        else
+            EmitName(out, name);
+    };
     out << "blocks " << blocks_.size() << '\n';
     for (auto const& blk : blocks_)
     {
@@ -222,15 +208,28 @@ void System::EncodeCanonical(std::ostream& out, node::EncodingContext& ctx) cons
             }
             else if constexpr (std::is_same_v<BlockT, blocks::LinearFormsBlock>)
             {
-                out << "(block linforms " << b.NumVariables()
+                out << "(block linforms ";
+                emit_block_name(b.Name());
+                out << " param " << (b.IsParameter() ? 1 : 0)
+                    << ' ' << b.NumVariables()
                     << ' ' << (b.IsHomogenized() ? 1 : 0) << ' ';
-                EmitComplexMatrix(out, b.Coefficients());
+                if (b.IsParameter() && !with_parameter_values)
+                    out << "shape " << b.NumFunctions() << ' ' << b.NumColumns();
+                else if (!b.HasCoefficients())
+                    out << "novalue " << b.NumFunctions() << ' ' << b.NumColumns();
+                else
+                {
+                    out << "coefficients ";
+                    EmitComplexMatrix(out, b.Coefficients());
+                }
                 out << ")\n";
             }
             else if constexpr (std::is_same_v<BlockT, blocks::ProductsOfLinearsBlock>)
             {
                 auto const& factors = b.Factors();
-                out << "(block prodlin " << b.NumVariables() << ' ' << factors.size();
+                out << "(block prodlin ";
+                emit_block_name(b.Name());
+                out << ' ' << b.NumVariables() << ' ' << factors.size();
                 for (auto const& m : factors)
                 {
                     out << ' ';
@@ -240,7 +239,9 @@ void System::EncodeCanonical(std::ostream& out, node::EncodingContext& ctx) cons
             }
             else if constexpr (std::is_same_v<BlockT, blocks::RandomizationBlock<System>>)
             {
-                out << "(block randomization homogenized=" << (b.IsHomogenized() ? 1 : 0)
+                out << "(block randomization ";
+                emit_block_name(b.Name());
+                out << " homogenized=" << (b.IsHomogenized() ? 1 : 0)
                     << " groups=" << b.NumGroups() << " R=";
                 EmitComplexMatrix(out, b.RandomizationMatrix());
                 out << " target=";
@@ -255,12 +256,14 @@ void System::EncodeCanonical(std::ostream& out, node::EncodingContext& ctx) cons
                     EmitName(out, v->name());
                 }
                 out << " operand=(\n";
-                b.Operand()->EncodeCanonical(out, ctx);  // recursion, same context
+                b.Operand()->EncodeCanonical(out, ctx, with_parameter_values);  // recursion, same context
                 out << "))\n";
             }
             else if constexpr (std::is_same_v<BlockT, blocks::BlendBlock<System>>)
             {
-                out << "(block blend pathvar ";
+                out << "(block blend ";
+                emit_block_name(b.Name());
+                out << " pathvar ";
                 if (b.PathVariable())
                     EmitName(out, b.PathVariable()->name());
                 else
@@ -275,8 +278,55 @@ void System::EncodeCanonical(std::ostream& out, node::EncodingContext& ctx) cons
                 for (auto const& op : b.Operands())
                 {
                     out << " (\n";
-                    op->EncodeCanonical(out, ctx);  // recursion, same context
+                    op->EncodeCanonical(out, ctx, with_parameter_values);  // recursion, same context
                     out << ')';
+                }
+                out << ")\n";
+            }
+            else if constexpr (std::is_same_v<BlockT, blocks::MovingLinearFormsBlock>)
+            {
+                // A slice of a parameter homotopy.  Its a start and a target, and its gamma when it has one,
+                // are values: without the parameter values only its shape is written.
+                out << "(block movinglinforms ";
+                emit_block_name(b.Name());
+                out << " gamma " << (b.HasGamma() ? 1 : 0)
+                    << ' ' << b.NumVariables()
+                    << ' ' << (b.IsHomogenized() ? 1 : 0);
+                // the weights are expressions in the path variable, part of what the system is
+                // in both forms: a substituted homotopy is another system (#694)
+                out << " pathvar ";
+                if (b.PathVariable())
+                    EmitName(out, b.PathVariable()->name());
+                else
+                    out << '-';
+                out << " weights ";
+                if (b.StartWeight())
+                {
+                    node::EncodeCanonical(b.StartWeight(), out, ctx);
+                    out << ' ';
+                    node::EncodeCanonical(b.TargetWeight(), out, ctx);
+                }
+                else
+                    out << '-';
+                out << ' ';
+                if (!with_parameter_values)
+                    out << "shape " << b.NumFunctions() << ' ' << b.NumColumns();
+                else
+                {
+                    if (b.HasStartAndTarget())
+                    {
+                        out << "ends ";
+                        EmitComplexMatrix(out, b.StartCoefficients());
+                        out << ' ';
+                        EmitComplexMatrix(out, b.TargetCoefficients());
+                    }
+                    else
+                        out << "noends " << b.NumFunctions() << ' ' << b.NumColumns();
+                    out << " gammavalue ";
+                    if (b.HasGamma() && b.HasGammaValue())
+                        EmitComplexEntry(out, b.Gamma());
+                    else
+                        out << '-';
                 }
                 out << ")\n";
             }
@@ -338,6 +388,24 @@ detail::Digest256 System::ContentDigest() const
     // across threads, and ContentDigest() must be safe to call concurrently.  Seal() (and the
     // load path, which re-seals single-threaded) are the only writers of sealed_digest_.
     return detail::Sha256(CanonicalEncodingText());
+}
+
+std::string System::ParameterizedSystemEncodingText() const
+{
+    std::ostringstream out;
+    node::EncodingContext ctx;
+    EncodeCanonical(out, ctx, false);
+    return out.str();
+}
+
+detail::Digest256 System::ParameterizedSystemDigest() const
+{
+    return detail::Sha256(ParameterizedSystemEncodingText());
+}
+
+bool System::IsSameFamily(System const& other) const
+{
+    return ParameterizedSystemDigest() == other.ParameterizedSystemDigest();
 }
 
 void System::Seal()
@@ -439,10 +507,8 @@ void System::ReinternNodes(node::ReinternMemo& memo)
         reintern_group(g);
     reintern_group(homogenizing_variables_);
     reintern_variable(path_variable_);
-    reintern_group(implicit_parameters_);
+    reintern_group(parameters_);
 
-    for (auto& p : explicit_parameters_)
-        p = std::static_pointer_cast<node::NamedExpression>(node::Reintern(p, memo));
     for (auto& f : pre_homogenization_functions_)
         f = node::Reintern(f, memo);
 
@@ -451,7 +517,8 @@ void System::ReinternNodes(node::ReinternMemo& memo)
             using BlockT = std::decay_t<decltype(b)>;
             if constexpr (std::is_same_v<BlockT, blocks::PolynomialBlock>
                        || std::is_same_v<BlockT, blocks::RandomizationBlock<System>>
-                       || std::is_same_v<BlockT, blocks::BlendBlock<System>>)
+                       || std::is_same_v<BlockT, blocks::BlendBlock<System>>
+                       || std::is_same_v<BlockT, blocks::MovingLinearFormsBlock>)
                 b.Reintern(memo);
             // LinearFormsBlock / ProductsOfLinearsBlock hold no nodes
         }, blk);

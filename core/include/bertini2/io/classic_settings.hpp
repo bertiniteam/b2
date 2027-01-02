@@ -207,20 +207,41 @@ template<> struct ClassicNames<algorithm::ZeroDimConfig>
     static constexpr char const* endgame_boundary = "endgamebdry";  ///< ZeroDimConfig::endgame_boundary.
     static constexpr char const* target_time = "targettime";  ///< ZeroDimConfig::target_time.
     static constexpr char const* path_variable_name = "pathvarname";  ///< ZeroDimConfig::path_variable_name.
-    static constexpr std::array<char const*, 6> all{{initial_precision,
+    static constexpr char const* endgame = "endgamenum";  ///< ZeroDimConfig::endgame, as the number ClassicEndgameNumbers gives it.
+    static constexpr std::array<char const*, 7> all{{initial_precision,
         max_num_crossed_path_resolve_attempts, start_time, endgame_boundary, target_time,
-        path_variable_name}};  ///< Every name above.
+        path_variable_name, endgame}};  ///< Every name above.
 };
 
-/// \brief The midpath check.
-template<> struct ClassicNames<algorithm::MidPathConfig>
+/// \brief An endgame and the number `endgamenum` gives it.
+struct ClassicEndgameNumber
 {
-    static constexpr char const* same_point_tolerance = "midpathtol";  ///< MidPathConfig::same_point_tolerance.
+    algorithm::Endgame endgame;  ///< The endgame.
+    int number;                  ///< Its value of `endgamenum`.
+};
+
+/// \brief The values of `endgamenum`, read by the settings grammar and written by WriteClassic:
+/// Bertini 1's 1 (power series) and 2 (Cauchy), and b2's own 0, the endgame off.
+inline constexpr std::array<ClassicEndgameNumber, 3> ClassicEndgameNumbers{{
+    {algorithm::Endgame::PowerSeries, 1},
+    {algorithm::Endgame::Cauchy, 2},
+    {algorithm::Endgame::None, 0}}};
+
+/// \brief The midpath check.
+template<> struct ClassicNames<algorithm::MidpathConfig>
+{
+    static constexpr char const* same_point_tolerance = "midpathtol";  ///< MidpathConfig::same_point_tolerance.
     static constexpr std::array<char const*, 1> all{{same_point_tolerance}};  ///< Every name above.
 };
 
 /// \brief Recording has no classic settings.
 template<> struct ClassicNames<algorithm::RecordsConfig>
+{
+    static constexpr std::array<char const*, 0> all{};  ///< None.
+};
+
+/// \brief What replaces the tracker's settings at the endgame boundary has no classic settings.
+template<> struct ClassicNames<algorithm::SettingsDuringEndgame>
 {
     static constexpr std::array<char const*, 0> all{};  ///< None.
 };
@@ -274,13 +295,6 @@ template<> struct ClassicNames<algorithm::classic::AlgoChoice>
     static constexpr std::array<char const*, 1> all{{tracktype}};  ///< Every name above.
 };
 
-/// \brief Which endgame a classic file asks for.
-template<> struct ClassicNames<algorithm::classic::EndgameChoiceConfig>
-{
-    static constexpr char const* endgame = "endgamenum";  ///< 1 power series, 2 Cauchy.
-    static constexpr std::array<char const*, 1> all{{endgame}};  ///< Every name above.
-};
-
 /// \brief The seed of a classic run.
 template<> struct ClassicNames<algorithm::RandomConfig>
 {
@@ -301,16 +315,16 @@ using ClassicSettingTypes = detail::TypeList<
     tracking::AdaptiveMultiplePrecisionConfig,
     endgame::SecurityConfig, endgame::EndgameConfig, endgame::PowerSeriesConfig,
     endgame::CauchyConfig, endgame::TrackBackConfig,
-    algorithm::TolerancesConfig, algorithm::ZeroDimConfig, algorithm::MidPathConfig,
-    algorithm::RecordsConfig, algorithm::AutoRetrackConfig, algorithm::SharpeningConfig,
+    algorithm::TolerancesConfig, algorithm::ZeroDimConfig, algorithm::MidpathConfig,
+    algorithm::RecordsConfig, algorithm::SettingsDuringEndgame,
+    algorithm::AutoRetrackConfig, algorithm::SharpeningConfig,
     algorithm::RegenerationConfig, algorithm::PostProcessingConfig,
-    algorithm::classic::AlgoChoice, algorithm::classic::EndgameChoiceConfig,
-    algorithm::RandomConfig>;
+    algorithm::classic::AlgoChoice, algorithm::RandomConfig>;
 
 /// \cond
 namespace detail_names {
     template<typename... Ts>
-    std::set<std::string> NamesOf(bertini::detail::TypeList<Ts...>)
+    std::set<std::string> Names(bertini::detail::TypeList<Ts...>)
     {
         std::set<std::string> names;
         (names.insert(ClassicNames<Ts>::all.begin(), ClassicNames<Ts>::all.end()), ...);
@@ -322,7 +336,7 @@ namespace detail_names {
 /// \brief Every name a classic `CONFIG` section may use, lowercase.
 inline std::set<std::string> const& KnownClassicSettingNames()
 {
-    static std::set<std::string> const names = detail_names::NamesOf(ClassicSettingTypes{});
+    static std::set<std::string> const names = detail_names::Names(ClassicSettingTypes{});
     return names;
 }
 
@@ -458,11 +472,11 @@ inline std::vector<ClassicSetting> ClassicSettingsIn(std::string const& config_b
         std::string problem = "'" + given + "' is not a setting Bertini 2 knows.";
         if (setting.name == "parameterhomotopy")
             problem += "  The bertini2 command does not run parameter homotopies yet; from Python, "
-                       "bertini.nag_algorithm.straight_line_homotopy moves a system's parameters "
-                       "from one set of values to another (see also #671).";
+                       "bertini.parameter_homotopy makes the parameter homotopy of a system with "
+                       "parameters and bertini.HomotopySolver solves it from one set of values to another.";
         else if (setting.name == "userhomotopy")
             problem += "  The bertini2 command does not run a homotopy of your own yet; from Python, "
-                       "bertini.nag_algorithm.user_homotopy does.";
+                       "bertini.HomotopySolver does.";
         else
         {
             auto const close = ClosestClassicSettingNames(given);
@@ -548,13 +562,14 @@ inline void PutGivenSettings(tracking::FixedPrecisionConfig & derived,
 }
 
 /**
-\brief Put the adaptive-precision settings a classic `CONFIG` section gives onto the ones a
-solver derived from its homotopy.
+\brief Put the adaptive-precision settings a classic `CONFIG` section gives onto a solver's.
 
-A setting the section does not give keeps the derived value.  The two evaluation error bounds
-(`phi`, `psi`) are derived from the coefficient and degree bounds, so when the section gives either
-bound they are derived again from the bounds in force, unless the section gives them as well.
-\param derived The solver's settings, derived from its homotopy; changed in place.
+A setting the section does not give keeps the solver's value; a bound the solver has as auto is
+worked out from its homotopy when a solve starts (ADR-0116).  The two evaluation error bounds
+(`phi`, `psi`) are worked out from the coefficient and degree bounds, so when the section gives
+either of those, the two become auto again, to be worked out from the bounds in force, unless the
+section gives them as well.
+\param derived The solver's settings; changed in place.
 \param parsed The section's settings, as the classic parser read them.
 \param given The settings the section gives, from ClassicSettingsIn.
 */
@@ -567,7 +582,10 @@ inline void PutGivenSettings(tracking::AdaptiveMultiplePrecisionConfig & derived
     if (Gives(given, N::coefficient_bound)) { derived.coefficient_bound = parsed.coefficient_bound; bounds_given = true; }
     if (Gives(given, N::degree_bound))      { derived.degree_bound = parsed.degree_bound; bounds_given = true; }
     if (bounds_given)
-        derived.SetErrorBoundsFromDegreeAndCoefficient();
+    {
+        derived.jacobian_eval_error_bound = tracking::AdaptivePrecisionBound::Auto();
+        derived.function_eval_error_bound = tracking::AdaptivePrecisionBound::Auto();
+    }
     if (Gives(given, N::linear_solve_error_bound))    derived.linear_solve_error_bound = parsed.linear_solve_error_bound;
     if (Gives(given, N::jacobian_eval_error_bound))   derived.jacobian_eval_error_bound = parsed.jacobian_eval_error_bound;
     if (Gives(given, N::function_eval_error_bound))   derived.function_eval_error_bound = parsed.function_eval_error_bound;
@@ -832,9 +850,13 @@ The two bounds are of a system, so a whole file writes them from its system
 inline void WriteClassic(ClassicSettingsWriter& w, tracking::AdaptiveMultiplePrecisionConfig const& c)
 {
     using N = ClassicNames<tracking::AdaptiveMultiplePrecisionConfig>;
-    w(N::linear_solve_error_bound, c.linear_solve_error_bound);
-    w(N::jacobian_eval_error_bound, c.jacobian_eval_error_bound);
-    w(N::function_eval_error_bound, c.function_eval_error_bound);
+    // an auto bound is not written: Bertini 1 works out a bound the file leaves out, as b2 does
+    if (!c.linear_solve_error_bound.IsAuto())
+        w(N::linear_solve_error_bound, c.linear_solve_error_bound.StatedValue());
+    if (!c.jacobian_eval_error_bound.IsAuto())
+        w(N::jacobian_eval_error_bound, c.jacobian_eval_error_bound.StatedValue());
+    if (!c.function_eval_error_bound.IsAuto())
+        w(N::function_eval_error_bound, c.function_eval_error_bound.StatedValue());
     w(N::safety_digits_1, c.safety_digits_1);
     w(N::safety_digits_2, c.safety_digits_2);
     w(N::maximum_precision, c.maximum_precision);
@@ -899,16 +921,25 @@ inline void WriteClassic(ClassicSettingsWriter& w, algorithm::ZeroDimConfig cons
     w(N::endgame_boundary, c.endgame_boundary);
     w(N::target_time, c.target_time);
     w(N::path_variable_name, c.path_variable_name);
+    for (auto const& known : ClassicEndgameNumbers)
+        if (known.endgame == c.endgame)
+            w(N::endgame, known.number);
 }
 
 /// \brief Write the midpath check's settings.  \param w The writer.  \param c The config.
-inline void WriteClassic(ClassicSettingsWriter& w, algorithm::MidPathConfig const& c)
+inline void WriteClassic(ClassicSettingsWriter& w, algorithm::MidpathConfig const& c)
 {
-    w(ClassicNames<algorithm::MidPathConfig>::same_point_tolerance, c.same_point_tolerance);
+    w(ClassicNames<algorithm::MidpathConfig>::same_point_tolerance, c.same_point_tolerance);
 }
 
 /// \brief Recording has nothing to write.  \param w The writer.  \param c The config.
 inline void WriteClassic(ClassicSettingsWriter& w, algorithm::RecordsConfig const& c)
+{
+    (void)w; (void)c;
+}
+
+/// \brief What replaces the tracker's settings at the endgame boundary has nothing to write.  \param w The writer.  \param c The config.
+inline void WriteClassic(ClassicSettingsWriter& w, algorithm::SettingsDuringEndgame const& c)
 {
     (void)w; (void)c;
 }
@@ -954,12 +985,6 @@ inline void WriteClassic(ClassicSettingsWriter& w, algorithm::PostProcessingConf
 inline void WriteClassic(ClassicSettingsWriter& w, algorithm::classic::AlgoChoice c)
 {
     w(ClassicNames<algorithm::classic::AlgoChoice>::tracktype, static_cast<int>(c));
-}
-
-/// \brief Write which endgame.  \param w The writer.  \param c The config.
-inline void WriteClassic(ClassicSettingsWriter& w, algorithm::classic::EndgameChoiceConfig const& c)
-{
-    w(ClassicNames<algorithm::classic::EndgameChoiceConfig>::endgame, static_cast<int>(c.endgame));
 }
 
 /// \brief Write the seed.  \param w The writer.  \param c The config.

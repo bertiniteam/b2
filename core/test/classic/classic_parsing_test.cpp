@@ -1033,23 +1033,33 @@ BOOST_AUTO_TEST_CASE(a_function_declared_but_never_defined_says_which_one)
         });
 }
 
-BOOST_AUTO_TEST_CASE(a_constant_or_parameter_declared_but_never_defined_is_an_error_too)
+BOOST_AUTO_TEST_CASE(a_constant_declared_but_never_defined_is_an_error_too)
 {
-    // These already failed before b2#441 (they fail earlier, in the grammar), so this pins the
-    // behaviour rather than changing it: what matters is that neither reaches map::at.
+    // This already failed before b2#441 (it fails earlier, in the grammar), so this pins the
+    // behaviour rather than changing it: what matters is that it does not reach map::at.
     std::string const no_constant =
         "variable_group x;\n"
         "constant c;\n"
         "function f;\n"
         "f = x^2 - 1;\n";
-    std::string const no_parameter =
+
+    BOOST_CHECK_THROW(bertini::System{no_constant}, std::runtime_error);
+}
+
+BOOST_AUTO_TEST_CASE(a_parameter_declared_but_never_defined_is_a_parameter_of_the_system)
+{
+    // Bertini 1 writes a parameter homotopy's parameters this way: declared, with no defining
+    // line, their values coming from outside the input.
+    std::string const input =
         "variable_group x;\n"
         "parameter p;\n"
         "function f;\n"
-        "f = x^2 - 1;\n";
+        "f = x^2 - p;\n";
 
-    BOOST_CHECK_THROW(bertini::System{no_constant}, std::runtime_error);
-    BOOST_CHECK_THROW(bertini::System{no_parameter}, std::runtime_error);
+    bertini::System const system{input};
+    BOOST_REQUIRE_EQUAL(system.NumParameters(), 1u);
+    BOOST_CHECK_EQUAL(system.Parameters()[0]->name(), "p");
+    BOOST_CHECK(!system.HasEveryParameterValue());
 }
 
 BOOST_AUTO_TEST_CASE(declaring_two_path_variables_is_an_error)
@@ -1308,6 +1318,57 @@ BOOST_AUTO_TEST_CASE(a_function_added_after_homogenizing_leaves_no_form_in_user_
     sys.AddFunction(node::Variable::Make("x") - 2);
     BOOST_CHECK_THROW(classic::SystemToClassic(sys), InvalidOperation);
     BOOST_CHECK_THROW(sys.NaturalFunctionsInUserCoordinates(), InvalidOperation);
+}
+
+// b2#614.  A slice added to a homogenized system is a parameter of it, and its rows in the user's
+// coordinates are written from its value (ADR-0113).  So the square system of a witness set of a
+// homogenized system -- the system with its slice -- is written in the user's coordinates, parses
+// back, and evaluates as the system with the slice added and never homogenized; and its Jacobian in
+// the user's coordinates is square.
+BOOST_AUTO_TEST_CASE(the_square_system_of_a_homogenized_systems_witness_set_is_written_in_user_coordinates)
+{
+    using namespace bertini;
+    ScopedDefaultPrecision const at_thirty_digits(30);
+    auto x = node::Variable::Make("x");
+    auto y = node::Variable::Make("y");
+    auto z = node::Variable::Make("z");
+    VariableGroup const variables{x, y, z};
+
+    // a curve in 3-space, which one linear form cuts to points
+    System curve;
+    curve.AddVariableGroup(variables);
+    curve.AddFunction(x*x + y*z - 2*x + 3);
+    curve.AddFunction(x*y - z + 1);
+
+    Mat<complex_mp> coefficients(1, 4);
+    coefficients << complex_mp("0.83", "0.21"), complex_mp("-1.37", "0.64"), complex_mp("0.45", "-0.92"), complex_mp("-0.58", "1.13");
+    auto const slice = Slice::FromCoefficients(variables, coefficients);
+
+    System square = curve;
+    square.Homogenize();
+    square.AddSlice(slice);
+
+    std::string text;
+    BOOST_REQUIRE_NO_THROW(text = classic::SystemToClassic(square));
+    BOOST_CHECK(text.find("HOM_VAR") == std::string::npos);
+
+    System reparsed;
+    BOOST_REQUIRE_NO_THROW(reparsed = System{ text });
+    System never_homogenized = curve;
+    never_homogenized.AddSlice(slice);
+    BOOST_REQUIRE_EQUAL(reparsed.NumVariables(), 3u);
+    BOOST_REQUIRE_EQUAL(reparsed.NumTotalFunctions(), 3u);
+
+    Vec<complex_mp> point(3);
+    point << complex_mp("0.71", "-0.33"), complex_mp("-1.27", "0.58"), complex_mp("0.46", "0.95");
+    Vec<complex_mp> const written = reparsed.Eval(point);
+    Vec<complex_mp> const expected = never_homogenized.Eval(point);
+    for (Eigen::Index i = 0; i < 3; ++i)
+        BOOST_CHECK_LT(static_cast<double>(abs(written(i) - expected(i))), 1e-25);
+
+    auto const jacobian = square.SymbolicJacobian(true);
+    BOOST_CHECK_EQUAL(jacobian.rows, 3u);
+    BOOST_CHECK_EQUAL(jacobian.cols, 3u);
 }
 
 // b2#494.  A multiprecision coefficient was written with the fewest digits that read back to it at

@@ -63,9 +63,8 @@ def test_settings_changed_on_the_solver_are_the_ones_written():
     assert 'odepredictor: 5;' in before     # RKF45, the default
     assert 'tracktolbeforeeg: 1e-5;' in before
 
-    solver.get_tracker().predictor(Predictor.HeunEuler)
-    solver.update(newton_before_endgame='1e-7', max_step_size='0.075', final_tolerance='1e-13',
-                  maximum_precision=500)
+    solver.update(predictor=Predictor.HeunEuler, newton_before_endgame='1e-7', max_step_size='0.075',
+                  final_tolerance='1e-13', maximum_precision=500)
     text = solver.to_classic_config()
     assert 'odepredictor: 3;' in text       # Bertini 1's number for Heun-Euler
     assert 'tracktolbeforeeg: 1e-7;' in text

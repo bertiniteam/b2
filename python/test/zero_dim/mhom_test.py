@@ -3,7 +3,7 @@
 Exercises the products-of-linears MHom start system + blend-block homotopy through the bound
 ZeroDimSolver solver -- the Python side of the block-composed System work.
 
-These pin a fixed seed (``set_random_seed`` -- RandomMp is reseedable now), so the homotopy is the
+These pin a fixed seed (``bertini.random.seed`` -- every draw is reseedable), so the homotopy is the
 same every run: the tests pass or fail deterministically, with no gamma-retry loop.  (An earlier
 40x retry-until-success loop, and then a smaller one, ballooned Windows CI.)
 """
@@ -36,18 +36,17 @@ def _two_group_system():
 
 def _solve(solver_cls, seed=1):
     """Solve the two-group system with a FIXED seed, so the homotopy is reproducible."""
-    pb.random.set_random_seed(seed)          # gamma + MHom start coefficients are now seedable
+    pb.random.seed(seed)          # gamma + MHom start coefficients are now seedable
     solver = solver_cls(_two_group_system())
-    solver.solve()
-    return solver
+    return solver.solve()
 
 
-def _successful_roots(solver):
+def _successful_roots(result):
     """User-coordinate solutions of paths that reached the endgame successfully."""
-    sols = solver.all_solutions()
-    md = solver.path_metadata()
+    sols = result.paths.endpoints
+    md = result.paths.metadata
     return [sols[i] for i in range(len(sols))
-            if int(md[i].endgame_success_code) == OK and len(sols[i]) == 2]
+            if int(md[i].endgame.success_code) == OK and sols[i] is not None and len(sols[i]) == 2]
 
 
 def test_mhom_solves_adaptive_precision():

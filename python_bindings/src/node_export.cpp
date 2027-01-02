@@ -269,7 +269,7 @@ namespace bertini{
         }
 
         // Resolve a Python object naming a variable -- a Variable node or a name string -- to its name.
-        static std::string VariableNameOf(object const& key)
+        static std::string VariableName(object const& key)
         {
             extract<std::string> as_str(key);
             if (as_str.check())
@@ -282,7 +282,7 @@ namespace bertini{
 
         // Parse a Python object naming a variable ordering -- a VariableGroup or a sequence of
         // Variable nodes -- into a VariableGroup.
-        static VariableGroup OrderingOf(object const& vobj)
+        static VariableGroup Ordering(object const& vobj)
         {
             extract<VariableGroup> as_vg(vobj);
             if (as_vg.check())
@@ -350,7 +350,7 @@ namespace bertini{
                 for (long i = 0; i < len(items); ++i)
                 {
                     object pair = items[i];
-                    values[VariableNameOf(object(pair[0]))] = CoerceToMpfrComplex(object(pair[1]));
+                    values[VariableName(object(pair[0]))] = CoerceToMpfrComplex(object(pair[1]));
                 }
                 return object(bertini::EvalExpression<complex_mp>(self, values, strict));
             }
@@ -360,9 +360,9 @@ namespace bertini{
             // expression's own variables() (sorted by name).
             VariableGroup vars;
             if (nargs > 2)
-                vars = OrderingOf(args[2]);
+                vars = Ordering(args[2]);
             else if (kwargs.has_key("variables"))
-                vars = OrderingOf(kwargs["variables"]);
+                vars = Ordering(kwargs["variables"]);
             else
                 vars = bertini::node::GatherVariables(self);   // the expression's own variables, sorted by name
 
@@ -439,12 +439,12 @@ namespace bertini{
                 for (long i = 0; i < len(items); ++i)
                 {
                     object pair = items[i];
-                    subs[VariableNameOf(object(pair[0]))] = CoerceSubValueToNode(object(pair[1]));
+                    subs[VariableName(object(pair[0]))] = CoerceSubValueToNode(object(pair[1]));
                 }
             }
             else if (nargs == 3)   // (c) variable, value
             {
-                subs[VariableNameOf(args[1])] = CoerceSubValueToNode(object(args[2]));
+                subs[VariableName(args[1])] = CoerceSubValueToNode(object(args[2]));
             }
             else
                 throw InvalidArgument("subs: pass keyword arguments, a dict {variable: value}, "

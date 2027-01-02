@@ -22,9 +22,9 @@ def test_square_system_is_not_randomized():
     sys.add_function(x * x + y * y - 1)
     sys.add_function(x - y)
     solver = ZeroDimSolver(sys, mptype='adaptive')
-    assert solver.was_randomized() is False
-    solver.solve()
-    assert len(solver.finite_solutions()) == 2
+    assert solver.is_randomized() is False
+    result = solver.solve()
+    assert len(result.solutions) == 2
 
 
 def test_overdetermined_system_is_squared_and_filtered():
@@ -37,26 +37,26 @@ def test_overdetermined_system_is_squared_and_filtered():
     # genuine common solutions: (1, 1) and (-1, -1)
 
     solver = ZeroDimSolver(sys, mptype='adaptive')
-    assert solver.was_randomized() is True
-    solver.solve()
+    assert solver.is_randomized() is True
+    result = solver.solve()
 
     # the randomized (square) system has MORE endpoints than genuine solutions ...
-    n_all = len(solver.all_solutions())
+    n_all = len(result.paths.endpoints)
     assert n_all > 2
-    # ... but solutions() / finite_solutions returns only the two that satisfy the ORIGINAL system.
-    assert len(solver.solutions()) == 2
-    assert len(solver.finite_solutions()) == 2
+    # ... but result.solutions holds only the two that satisfy the ORIGINAL system.
+    assert len(result.solutions) == 2
     # how many of the squaring's extra roots stay finite (nonsolutions) vs. diverge is RNG-dependent,
     # so assert the ROBUST partition rather than an exact nonsolution count: every endpoint is a genuine
-    # finite solution, a finite nonsolution, or at infinity.
-    assert (len(solver.solutions()) + len(solver.nonsolutions())
-            + len(solver.infinite_solutions())) == n_all
-    # opting the nonsolutions back in returns everything except the at-infinity endpoints
-    assert len(solver.solutions(nonsolution=True)) == len(solver.solutions()) + len(solver.nonsolutions())
+    # finite solution, a finite nonsolution, or not finite (at infinity, or a failed path).
+    not_finite = sum(1 for m in result.paths.metadata if not m.endpoint.is_finite)
+    assert len(result.solutions) + len(result.paths.nonsolutions) + not_finite == n_all
+    # the nonsolutions' endpoints together with the solutions are everything except the not-finite endpoints
+    with_nonsolutions = list(result.solutions) + result.paths.nonsolutions.endpoints
+    assert len(with_nonsolutions) == len(result.solutions) + len(result.paths.nonsolutions)
     # nonsolution endpoints are flagged is_nonsolution but remain geometrically finite
-    md = solver.path_metadata()
-    assert all(m.is_finite for m in md if m.is_nonsolution)
-    assert sum(1 for m in md if m.is_nonsolution) == len(solver.nonsolutions())
+    md = result.paths.metadata
+    assert all(m.endpoint.is_finite for m in md if m.endpoint.is_nonsolution)
+    assert sum(1 for m in md if m.endpoint.is_nonsolution) == len(result.paths.nonsolutions)
 
 
 def test_solutions_filter_by_realness():
@@ -67,10 +67,10 @@ def test_solutions_filter_by_realness():
     real_sys.add_function(x * x + y * y - 1)
     real_sys.add_function(x - y)
     rl = ZeroDimSolver(real_sys, mptype='adaptive')
-    rl.solve()
-    assert len(rl.solutions()) == 2                       # both, by default
-    assert len(rl.solutions(nonreal=False)) == 2          # real only
-    assert len(rl.solutions(real=False)) == 0             # complex only
+    rl_result = rl.solve()
+    assert len(rl_result.solutions) == 2                  # both
+    assert len(rl_result.solutions.real) == 2             # real only
+    assert len([s for s in rl_result.solutions if not s.is_real]) == 0     # complex only
 
     # circle meeting the hyperbola xy = 1: four COMPLEX (non-real) solutions
     x, y = _xy()
@@ -79,10 +79,10 @@ def test_solutions_filter_by_realness():
     cx_sys.add_function(x * x + y * y - 1)
     cx_sys.add_function(x * y - 1)
     cx = ZeroDimSolver(cx_sys, mptype='adaptive')
-    cx.solve()
-    assert len(cx.solutions()) == 4                       # all four
-    assert len(cx.solutions(nonreal=False)) == 0          # none are real
-    assert len(cx.solutions(real=False)) == 4             # all complex
+    cx_result = cx.solve()
+    assert len(cx_result.solutions) == 4                  # all four
+    assert len(cx_result.solutions.real) == 0             # none are real
+    assert len([s for s in cx_result.solutions if not s.is_real]) == 4     # all complex
 
 
 def test_underdetermined_system_raises_helpful_error():

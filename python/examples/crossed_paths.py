@@ -50,11 +50,11 @@ def solve(seed, resolve_attempts, tol=1e-4):
     ``resolve_attempts`` is how many times the solver may re-track crossed paths at the endgame
     boundary; 0 means "detect and report only".  Returns (report, distinct_finite_count).
     """
-    pb.random.set_random_seed(seed)
+    pb.random.seed(seed)
     solver = pb.ZeroDimSolver(cyclic_system(CYCLIC_N), endgame='cauchy', mptype='double', startsystem='binomial')
 
     # The deliberate culprit: a first-order predictor.
-    solver.get_tracker().predictor(pb.Predictor.Euler)
+    solver.update(predictor=pb.Predictor.Euler)
 
     tols = solver.get_config(pb.nag_algorithm.TolerancesConfig)
     tols.newton_before_endgame = tol
@@ -65,12 +65,12 @@ def solve(seed, resolve_attempts, tol=1e-4):
     zd.max_num_crossed_path_resolve_attempts = resolve_attempts
     solver.set_config(zd)
 
-    solver.solve()
+    result = solver.solve()
 
-    report = solver.endgame_boundary_metadata()
-    finite = [m for m in solver.path_metadata()
-              if int(m.endgame_success_code) == OK and m.is_finite]
-    distinct = round(sum(1.0 / m.multiplicity for m in finite))
+    report = result.midpath_check
+    finite = [m for m in result.paths.metadata
+              if int(m.endgame.success_code) == OK and m.endpoint.is_finite]
+    distinct = round(sum(1.0 / m.solution.multiplicity for m in finite))
     return report, distinct
 
 

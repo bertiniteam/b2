@@ -28,6 +28,7 @@ System, with the content digest as the acceptance test.
 
 #include "bertini2/records/load_system.hpp"
 #include "bertini2/common/error.hpp"
+#include "bertini2/records/parameter_homotopy_definition.hpp"
 #include "bertini2/records/solver_recording.hpp"
 
 #include <boost/json.hpp>
@@ -56,7 +57,7 @@ std::string EncodingOfSystemDefinition(std::string const& definition_json)
     return std::string(encoding->get_string());
 }
 
-std::shared_ptr<const System> LoadSystem(OutputDirectory const& directory, std::string const& digest_hex)
+std::shared_ptr<const System> LoadSystem(RecordsDirectory const& directory, std::string const& digest_hex)
 {
     auto const document = directory.GetDefinition(digest_hex);
     auto rebuilt = std::make_shared<System>(System::FromCanonicalEncoding(EncodingOfSystemDefinition(document)));
@@ -68,20 +69,32 @@ std::shared_ptr<const System> LoadSystem(OutputDirectory const& directory, std::
     return InternSystem(rebuilt);
 }
 
+ParameterHomotopy LoadParameterHomotopy(RecordsDirectory const& directory, std::string const& digest_hex,
+                                        Gamma const& gamma)
+{
+    auto remade = ParameterHomotopyFromDefinition(directory.GetDefinition(digest_hex), gamma);
+    auto const actual = remade.ParameterizedHomotopyDigest().Hex();
+    if (actual != digest_hex)
+        throw ParseError("parameter homotopy definition " + digest_hex
+            + ": the parameter homotopy made again from it has the digest " + actual
+            + "; the document was altered, or its encoding no longer means what it meant when written");
+    return remade;
+}
+
 namespace {
 
     template <typename ComplexT>
-    std::shared_ptr<start_system::User> UserStartFrom(boost::json::array const& points, System const& target)
+    std::shared_ptr<start_system::UserStartSystem> UserStartFrom(boost::json::array const& points, System const& target)
     {
         SampCont<ComplexT> decoded;
         for (auto const& p : points)
             decoded.push_back(DecodePoint<ComplexT>(p.as_array()));
-        return std::make_shared<start_system::User>(target, decoded);
+        return std::make_shared<start_system::UserStartSystem>(target, decoded);
     }
 
 } // unnamed namespace
 
-std::shared_ptr<start_system::User> LoadStartPoints(OutputDirectory const& directory, std::string const& id,
+std::shared_ptr<start_system::UserStartSystem> LoadStartPoints(RecordsDirectory const& directory, std::string const& id,
                                                     System const& target)
 {
     auto const text = directory.GetDefinition(id);

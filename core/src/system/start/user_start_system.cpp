@@ -19,7 +19,7 @@
 // as well as COPYING.  Bertini2 is provided with permitted
 // additional terms in the b2/licenses/ directory.
 
-#include "bertini2/system/start/user.hpp"
+#include "bertini2/system/start/user_start_system.hpp"
 #include "bertini2/detail/sha256.hpp"
 
 #include <cstdint>
@@ -28,7 +28,7 @@
 #include <sstream>
 
 
-BOOST_CLASS_EXPORT(bertini::start_system::User);
+BOOST_CLASS_EXPORT(bertini::start_system::UserStartSystem);
 
 
 namespace {
@@ -57,19 +57,19 @@ namespace bertini {
 
     namespace start_system {
 
-        // constructor for User start system, from any other *suitable* system.
-        User::User(System const& s, SampCont<complex_dbl> const& solns) : user_system_(s), solns_in_dbl_(true)
+        // constructor for UserStartSystem start system, from any other *suitable* system.
+        UserStartSystem::UserStartSystem(System const& s, SampCont<complex_dbl> const& solns) : user_system_(s), solns_in_dbl_(true)
         {
             std::get<SampCont<complex_dbl>>(solns_) = solns;
         }
 
-        User::User(System const& s, SampCont<complex_mp> const& solns) : user_system_(s), solns_in_dbl_(false)
+        UserStartSystem::UserStartSystem(System const& s, SampCont<complex_mp> const& solns) : user_system_(s), solns_in_dbl_(false)
         {
             std::get<SampCont<complex_mp>>(solns_) = solns;
         }
 
 
-        unsigned long long User::NumStartPoints() const
+        unsigned long long UserStartSystem::NumStartPoints() const
         {
             if (solns_in_dbl_)
                 return std::get<SampCont<complex_dbl>>(solns_).size();
@@ -78,7 +78,7 @@ namespace bertini {
         }
 
 
-        std::string User::GivenStartIdentity() const
+        std::string UserStartSystem::GivenStartIdentity() const
         {
             // the exact start data, in order: version, kind, point count, then each point's
             // length and coordinates.  Versioned so a later change of encoding is a new identity.
@@ -123,7 +123,7 @@ namespace bertini {
 
 
 
-        Vec<complex_dbl> User::GenerateStartPoint(complex_dbl,unsigned long long index) const
+        Vec<complex_dbl> UserStartSystem::GenerateStartPoint(complex_dbl,unsigned long long index) const
         {
             if (solns_in_dbl_)
                 return std::get<SampCont<complex_dbl>>(solns_)[index];
@@ -139,7 +139,7 @@ namespace bertini {
         }
 
 
-        Vec<complex_mp> User::GenerateStartPoint(complex_mp,unsigned long long index) const
+        Vec<complex_mp> UserStartSystem::GenerateStartPoint(complex_mp,unsigned long long index) const
         {
             if (solns_in_dbl_)
             {

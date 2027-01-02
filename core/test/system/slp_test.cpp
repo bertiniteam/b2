@@ -783,6 +783,32 @@ BOOST_AUTO_TEST_CASE(mp_promotion_paths_evaluate_correctly)
     BOOST_CHECK(abs(gf(0) - (sqrt(complex_mp(4)) + log(complex_mp(4)) + complex_mp(64))) < 1e-30);
 }
 
+// A change of precision makes the constants at the new precision, whatever precision the thread
+// has: pi produced at the thread's 30 digits and then given 100 had 30 of them right.
+BOOST_AUTO_TEST_CASE(a_change_of_precision_makes_the_constants_at_the_new_precision)
+{
+    bertini::DefaultPrecision(30);
+    auto slp = SLP(ParseSLPSys("function f; variable_group x; f = x - pi;"));
+
+    Vec<complex_mp> pt(1);
+    complex_mp minus_pi;
+    {
+        const bertini::ScopedThreadPrecision high(100);
+        pt(0) = complex_mp(0);
+        minus_pi = -complex_mp(boost::math::constants::pi<bertini::real_mp>());
+    }
+
+    {
+        const bertini::ScopedThreadPrecision low(30);
+        slp.Eval(pt);                       // the program moves to the point's 100 digits
+    }
+    auto f = slp.GetFuncVals<complex_mp>();
+
+    const bertini::ScopedThreadPrecision high(100);
+    BOOST_CHECK_EQUAL(bertini::Precision(f(0)), 100u);
+    BOOST_CHECK(abs(f(0) - minus_pi) < bertini::real_mp("1e-98"));
+}
+
 // Opt-in A/B speedup benchmark (ADR-0034 gate).  Skipped unless BERTINI_SLP_BENCH is set, so it adds
 // no time to normal runs.  Builds the SAME real-coefficient-heavy system twice -- once with tiers
 // forced off (all-complex baseline) and once on -- and times N evaluations of function + Jacobian at

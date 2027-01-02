@@ -34,7 +34,7 @@ the noise exceeds even the converted tolerance.  The cause is the patch.
   built once and kept across paths, and only the patch changes from path to path.
 - **Every point a path hands back returns to the homotopy's own patch**: the endpoint, the samples
   kept in its metadata, and its latest point.  The solutions, the records, the mid-path check, and
-  downstream code that shares one patch across solves (b2_experiments' slicing) all read points on
+  downstream code that shares one patch across solves all read points on
   the common patch.
 - **A system without a patch, and an unpatched group, are tracked as they are.**  A real point has a
   real conjugate patch, so a real path stays real.

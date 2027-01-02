@@ -52,8 +52,8 @@ def _cyclic(n):
 
 def _hear(mptype, endgame, system=None):
     """Solve with a Python observer on each path's tracker and endgame; the names of what they
-    heard, and the solver."""
-    pb.random.set_random_seed(7)
+    heard, the solver, and the result of the solve."""
+    pb.random.seed(7)
     solver = ZeroDimSolver(system or _cyclic(4), mptype=mptype, endgame=endgame, startsystem='binomial')
     cfg = solver.get_config(pb.nag_algorithm.ZeroDimConfig)
     cfg.num_threads = 1
@@ -69,28 +69,28 @@ def _hear(mptype, endgame, system=None):
 
     solver.observe_paths(counter('tracker'), name='tracker events', store=False)
     solver.observe_paths(counter('endgame'), name='endgame events', store=False)
-    solver.solve(show_progress=False)
-    return heard, solver
+    result = solver.solve(show_progress=False)
+    return heard, solver, result
 
 
 @pytest.mark.parametrize('mptype,endgame', FLAVORS)
 def test_no_event_of_a_solve_is_nameless(mptype, endgame):
-    heard, solver = _hear(mptype, endgame)
+    heard, solver, _ = _hear(mptype, endgame)
     for kind in ('tracker', 'endgame'):
         assert heard[kind], 'the {} observers heard nothing'.format(kind)
         nameless = {cls.__name__: count for cls, count in heard[kind].items() if cls is AnyEvent}
         assert not nameless, '{} events reached Python as a bare AnyEvent: {}'.format(kind, nameless)
 
         # and each can be told by the name event_types gives for this solver's kind
-        named = set(vars(type(solver.get_tracker() if kind == 'tracker' else solver.get_endgame())
-                         )['_observers_module'].__dict__.values())
+        event_types = getattr(solver.event_types, kind)
+        named = {getattr(event_types, name) for name in dir(event_types) if not name.startswith('_')}
         for cls in heard[kind]:
             assert any(issubclass(cls, known) for known in named if isinstance(known, type) and known is not AnyEvent), cls
 
 
 @pytest.mark.parametrize('mptype,endgame', FLAVORS)
 def test_the_events_every_solve_emits_are_heard_by_name(mptype, endgame):
-    heard, solver = _hear(mptype, endgame)
+    heard, solver, result = _hear(mptype, endgame)
     tracker_events, endgame_events = solver.event_types.tracker, solver.event_types.endgame
 
     def count(kind, event_type):
@@ -107,7 +107,7 @@ def test_the_events_every_solve_emits_are_heard_by_name(mptype, endgame):
         assert count('endgame', getattr(endgame_events, name)) > 0, name
     # one run of the endgame for each path that reached it, and no more than one ending each
     runs = count('endgame', endgame_events.Initializing)
-    reached = sum(m.pre_endgame_success_code == pb.SuccessCode.Success for m in solver.path_metadata())
+    reached = sum(m.pre_endgame.success_code == pb.SuccessCode.Success for m in result.paths.metadata)
     assert runs == reached
     assert count('endgame', endgame_events.Converged) <= runs
     if endgame == 'cauchy':
@@ -119,7 +119,7 @@ def test_the_events_every_solve_emits_are_heard_by_name(mptype, endgame):
 
 @pytest.mark.parametrize('mptype,endgame', FLAVORS)
 def test_an_events_data_can_be_read(mptype, endgame):
-    pb.random.set_random_seed(7)
+    pb.random.seed(7)
     solver = ZeroDimSolver(_cyclic(3), mptype=mptype, endgame=endgame, startsystem='binomial')
     tracker_events, endgame_events = solver.event_types.tracker, solver.event_types.endgame
     num_internal = 4        # three variables and the homogenizing coordinate
@@ -163,26 +163,26 @@ def test_an_events_data_can_be_read(mptype, endgame):
 
     solver.observe_paths(ReadsTracker, name='tracker')
     solver.observe_paths(ReadsEndgame, name='endgame')
-    solver.solve(show_progress=False)
+    result = solver.solve(show_progress=False)
 
-    for path in solver.paths:
+    for path in result.paths:
         tracker, eg = path.observers.tracker, path.observers.endgame
         assert tracker.starts and tracker.starts[0][0] == 1        # the first track starts at t = 1
         assert tracker.predicted >= tracker.corrected > 0
-        if path.metadata.endgame_success_code != pb.SuccessCode.Success:
+        if path.metadata.endgame.success_code != pb.SuccessCode.Success:
             continue
         assert eg.sample_times == sorted(eg.sample_times, reverse=True)     # toward the target time
         assert eg.cycle_numbers and all(c >= 1 for c in eg.cycle_numbers)
-        assert eg.cycle_numbers[-1] == path.metadata.cycle_number
+        assert eg.cycle_numbers[-1] == path.metadata.endgame.cycle_number
         # what the endgame converged to is the path's endpoint, before it is put in your coordinates:
         # the same point of projective space.  The endgame works on the conjugate patch at the path's
         # boundary point, and the endpoint is handed back on the system's own patch (ADR-0109), so the
         # two are multiples of each other.
-        internal = np.array([complex(v) for v in solver.all_solutions(user_coords=False)[path.index]])
+        internal = np.array([complex(v) for v in path.endpoint_internal_coordinates])
         scale = np.vdot(eg.converged_to, internal) / np.vdot(eg.converged_to, eg.converged_to)
         assert np.allclose(scale * eg.converged_to, internal)
     if mptype != 'adaptive':
-        assert not any(path.observers.endgame.recomputed for path in solver.paths)   # only an adaptive endgame does
+        assert not any(path.observers.endgame.recomputed for path in result.paths)   # only an adaptive endgame does
 
 
 @pytest.mark.parametrize('mptype', ['double', 'adaptive'])
@@ -196,12 +196,12 @@ def test_a_corrector_that_does_not_converge_says_so(mptype):
     system.add_variable_group(pb.VariableGroup([x]))
     system.add_function(x * x + 1)
 
-    pb.random.set_random_seed(125425)
+    pb.random.seed(11)      # a seed whose paths have a step whose corrector runs out of iterations
     solver = ZeroDimSolver(system, mptype=mptype, num_threads=1)
     solver.observe_paths(pb.EventLog, name='log')
-    solver.solve(show_progress=False)
+    result = solver.solve(show_progress=False)
 
-    logs = [path.observers.log for path in solver.paths]
+    logs = [path.observers.log for path in result.paths]
     assert sum(log.count('CorrectorFailedToConverge') for log in logs) > 0
     assert sum(log.count('CorrectorMatrixSolveFailure') for log in logs) == 0
     assert issubclass(solver.event_types.tracker.CorrectorFailedToConverge, solver.event_types.tracker.TrackingEvent)
@@ -210,7 +210,7 @@ def test_a_corrector_that_does_not_converge_says_so(mptype):
 
 
 def test_event_types_of_the_tracker_and_the_endgame_are_apart():
-    pb.random.set_random_seed(7)
+    pb.random.seed(7)
     solver = ZeroDimSolver(_cyclic(3), mptype='adaptive', endgame='cauchy')
     events = solver.event_types
 

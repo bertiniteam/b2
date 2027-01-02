@@ -81,7 +81,7 @@ BOOST_AUTO_TEST_CASE(a_stream_with_no_dialect_prints_classic)
     std::ostringstream out;
     out << *pow(x, 2);
     BOOST_CHECK_EQUAL(out.str(), "x^2");
-    BOOST_CHECK_EQUAL(DialectOf(out) == PrintDialect::Classic, true);
+    BOOST_CHECK_EQUAL(Dialect(out) == PrintDialect::Classic, true);
 }
 
 BOOST_AUTO_TEST_CASE(powers_spell_per_dialect)

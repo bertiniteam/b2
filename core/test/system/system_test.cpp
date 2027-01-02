@@ -1048,6 +1048,71 @@ BOOST_AUTO_TEST_CASE(system_dehomogenize_FIFO_two_aff_groups_one_hom_group)
 }
 
 
+/**
+\class bertini::System
+\test \b the_user_variable_ordering_names_each_coordinate_of_a_dehomogenized_point
+UserVariableOrdering is VariableOrdering without the homogenizing variables, the groups in the order
+they were added, the same before and after homogenizing, with one variable for each coordinate
+DehomogenizePoint gives.
+*/
+BOOST_AUTO_TEST_CASE(the_user_variable_ordering_names_each_coordinate_of_a_dehomogenized_point)
+{
+    bertini::System sys;
+    Var x = Variable::Make("x"), y = Variable::Make("y");
+    Var z = Variable::Make("z"), w = Variable::Make("w");
+    Var h1 = Variable::Make("h1"), h2 = Variable::Make("h2");
+    Var u = Variable::Make("u");
+    sys.AddVariableGroup(VariableGroup{x, y});
+    sys.AddHomVariableGroup(VariableGroup{h1, h2});
+    sys.AddUngroupedVariable(u);
+    sys.AddVariableGroup(VariableGroup{z, w});
+
+    VariableGroup const expected{x, y, h1, h2, u, z, w};
+    BOOST_CHECK(sys.UserVariableOrdering() == expected);
+
+    sys.Homogenize();
+    BOOST_CHECK(sys.UserVariableOrdering() == expected);
+    BOOST_CHECK_EQUAL(sys.VariableOrdering().size(), expected.size() + 2);
+
+    Vec<complex_dbl> v(sys.NumVariables());
+    for (Eigen::Index ii = 0; ii < v.size(); ++ii)
+        v(ii) = complex_dbl(ii + 1, 1);
+    BOOST_CHECK_EQUAL(sys.DehomogenizePoint(v).size(), static_cast<Eigen::Index>(expected.size()));
+}
+
+
+/**
+\class bertini::System
+\test \b dehomogenizing_a_point_of_a_system_not_homogenized_reads_each_affine_group_at_its_own_size
+A system that is not homogenized, with two affine variable groups of different sizes, gives back
+its point unchanged, in either order of the groups.  Each group after the first used to be read
+at the first group's size, which read and wrote past the end of the point.
+*/
+BOOST_AUTO_TEST_CASE(dehomogenizing_a_point_of_a_system_not_homogenized_reads_each_affine_group_at_its_own_size)
+{
+    Var x = Variable::Make("x"), y = Variable::Make("y"), mu = Variable::Make("mu");
+
+    bertini::System larger_first;
+    larger_first.AddVariableGroup(VariableGroup{x, y});
+    larger_first.AddVariableGroup(VariableGroup{mu});
+
+    bertini::System smaller_first;
+    smaller_first.AddVariableGroup(VariableGroup{mu});
+    smaller_first.AddVariableGroup(VariableGroup{x, y});
+
+    Vec<complex_dbl> v(3);
+    v << complex_dbl(2,3), complex_dbl(3,4), complex_dbl(4,5);
+
+    for (auto const* sys : {&larger_first, &smaller_first})
+    {
+        auto const d = sys->DehomogenizePoint(v);
+        BOOST_REQUIRE_EQUAL(d.size(), 3);
+        for (Eigen::Index ii = 0; ii < 3; ++ii)
+            BOOST_CHECK_EQUAL(d(ii), v(ii));
+    }
+}
+
+
 
 /**
 \class bertini::System
@@ -1538,9 +1603,9 @@ BOOST_AUTO_TEST_CASE(system_estimate_coeff_bound_homogenized_quartic)
 {
     bertini::DefaultPrecision(CLASS_TEST_MPFR_DEFAULT_DIGITS);
 
-    // AutoPatch coefficients come from RandomMp; seeding makes this test's draws
+    // AutoPatch coefficients come from RandomBoundedModulus; seeding makes this test's draws
     // (and hence the <10 threshold below) deterministic regardless of which other
-    // tests ran first.  RandomMp honors SetGlobalSeed (it draws from the thread's draw stream).
+    // tests ran first.  The draws honor SetGlobalSeed (it draws from the thread's draw stream).
     bertini::SetGlobalSeed(1u);
 
     bertini::System sys;
@@ -1873,8 +1938,8 @@ BOOST_AUTO_TEST_CASE(clone_system_new_variables_evaluation)
     bertini::DefaultPrecision(CLASS_TEST_MPFR_DEFAULT_DIGITS);
     auto sys = bertini::system::Precon::GriewankOsborn();
     Vec<mpfr> x1(2), x2(2);
-    x1(0) = bertini::multiprecision::RandomUnit(CLASS_TEST_MPFR_DEFAULT_DIGITS);
-    x1(1) = bertini::multiprecision::RandomUnit(CLASS_TEST_MPFR_DEFAULT_DIGITS);
+    x1(0) = bertini::RandomUnit<mpfr>();
+    x1(1) = bertini::RandomUnit<mpfr>();
 
     auto f = sys.Eval(x1);
 
@@ -2167,9 +2232,57 @@ BOOST_AUTO_TEST_CASE(make_homotopy_auto_names_a_safe_path_variable)
     start.AddVariableGroup(VariableGroup{x});
     start.AddFunction(x - 1);
 
-    auto H = MakeHomotopy(target, start);   // empty name -> auto-choose a safe one
+    auto H = MakeStraightLineHomotopy(target, start, bertini::Gamma::Random());   // no name: the builder chooses
     BOOST_CHECK(H.HavePathVariable());
     BOOST_CHECK_EQUAL(H.GetPathVariable()->name(), std::string("t")); // "t" is free (only variable is x)
+}
+
+BOOST_AUTO_TEST_CASE(make_homotopy_with_no_name_avoids_a_variable_named_t_in_either_end)
+{
+    Var x = Variable::Make("x"), t = Variable::Make("t");
+    System target;
+    target.AddVariableGroup(VariableGroup{x, t});
+    target.AddFunction(x*x - 1);
+    target.AddFunction(t*t - 4);
+    System start;
+    start.AddVariableGroup(VariableGroup{x, t});
+    start.AddFunction(x*x - 9);
+    start.AddFunction(t*t - 16);
+    BOOST_CHECK_EQUAL(MakeStraightLineHomotopy(target, start, bertini::Gamma::None()).GetPathVariable()->name(),
+                      std::string("t_1"));
+
+    // an end that declares no variables is over the other's, whose t the name must avoid too
+    System undeclared_target;
+    undeclared_target.AddFunction(x*x - 1);
+    undeclared_target.AddFunction(t*t - 4);
+    BOOST_CHECK_EQUAL(MakeStraightLineHomotopy(undeclared_target, start, bertini::Gamma::None()).GetPathVariable()->name(),
+                      std::string("t_1"));
+
+    System fixed;
+    fixed.AddVariableGroup(VariableGroup{x, t});
+    fixed.AddFunction(x*x - 1);
+    System moving_target, moving_start;
+    moving_target.AddVariableGroup(VariableGroup{x, t});
+    moving_target.AddFunction(t*t - 4);
+    moving_start.AddVariableGroup(VariableGroup{x, t});
+    moving_start.AddFunction(t*t - 16);
+    BOOST_CHECK_EQUAL(MakeStraightLineHomotopy(moving_target, moving_start, fixed, bertini::Gamma::None()).GetPathVariable()->name(),
+                      std::string("t_1"));
+}
+
+BOOST_AUTO_TEST_CASE(make_homotopy_refuses_an_empty_path_variable_name)
+{
+    Var x = Variable::Make("x"), y = Variable::Make("y");
+    System target, start, fixed;
+    for (System* s : {&target, &start, &fixed})
+        s->AddVariableGroup(VariableGroup{x, y});
+    target.AddFunction(x*x - 1);
+    start.AddFunction(x - 1);
+    fixed.AddFunction(y - 2);
+    BOOST_CHECK_THROW(MakeStraightLineHomotopy(target, start, bertini::Gamma::None(), ""), InvalidArgument);
+    BOOST_CHECK_THROW(MakeStraightLineHomotopy(target, start, fixed, bertini::Gamma::None(), ""), InvalidArgument);
+    BOOST_CHECK_EQUAL(MakeStraightLineHomotopy(target, start, bertini::Gamma::None(), "s").GetPathVariable()->name(),
+                      std::string("s"));
 }
 
 BOOST_AUTO_TEST_CASE(make_homotopy_with_colliding_pathvar_throws)
@@ -2183,7 +2296,7 @@ BOOST_AUTO_TEST_CASE(make_homotopy_with_colliding_pathvar_throws)
     start.AddFunction(x - 1);
 
     // Forcing the path variable to be "x" collides with the user variable x.
-    BOOST_CHECK_THROW(MakeHomotopy(target, start, "x"), std::runtime_error);
+    BOOST_CHECK_THROW(MakeStraightLineHomotopy(target, start, bertini::Gamma::Random(), "x"), std::runtime_error);
 }
 
 
@@ -2211,7 +2324,7 @@ BOOST_AUTO_TEST_CASE(copy_functions_appends_another_systems_functions)
 }
 
 
-// Cluster G: CoordinatesOfGroup / FIFOIndexOfGroup -- project a user-coordinate point onto one
+// Cluster G: CoordinatesRestrictedToGroup / FIFOIndexOfGroup -- project a user-coordinate point onto one
 // variable group.  A system with an affine group [x,y] (FIFO 0) and a projective group [u,v] (FIFO 1).
 BOOST_AUTO_TEST_CASE(coordinates_of_group_projection)
 {
@@ -2231,12 +2344,12 @@ BOOST_AUTO_TEST_CASE(coordinates_of_group_projection)
     pt << complex_mp(1), complex_mp(2), complex_mp(3), complex_mp(4);
 
     // by FIFO index: group 0 -> the affine coords (1,2); group 1 -> the projective coords (3,4)
-    auto g0 = sys.CoordinatesOfGroup(pt, 0);
+    auto g0 = sys.CoordinatesRestrictedToGroup(pt, 0);
     BOOST_CHECK_EQUAL(g0.size(), 2);
     BOOST_CHECK_EQUAL(g0(0), complex_mp(1));
     BOOST_CHECK_EQUAL(g0(1), complex_mp(2));
 
-    auto g1 = sys.CoordinatesOfGroup(pt, 1);
+    auto g1 = sys.CoordinatesRestrictedToGroup(pt, 1);
     BOOST_CHECK_EQUAL(g1.size(), 2);
     BOOST_CHECK_EQUAL(g1(0), complex_mp(3));
     BOOST_CHECK_EQUAL(g1(1), complex_mp(4));
@@ -2246,7 +2359,7 @@ BOOST_AUTO_TEST_CASE(coordinates_of_group_projection)
     BOOST_CHECK_EQUAL(sys.FIFOIndexOfGroup(VariableGroup{u, v}), 1u);
 
     // out-of-range index / unknown group throw
-    BOOST_CHECK_THROW(sys.CoordinatesOfGroup(pt, 2), std::out_of_range);
+    BOOST_CHECK_THROW(sys.CoordinatesRestrictedToGroup(pt, 2), std::out_of_range);
     BOOST_CHECK_THROW(sys.FIFOIndexOfGroup(VariableGroup{x, u}), std::runtime_error);
 }
 
@@ -2452,7 +2565,10 @@ BOOST_AUTO_TEST_CASE(an_evaluation_does_not_depend_on_the_precisions_the_system_
         Mat<complex_mp> M(rows, cols);
         for (Eigen::Index r = 0; r < rows; ++r)
             for (Eigen::Index c = 0; c < cols; ++c)
-                bertini::multiprecision::RandomComplexBoundedModulusAssign(M(r, c), bertini::MaxPrecisionAllowed());
+            {
+                bertini::ScopedThreadPrecision const at_the_ceiling(bertini::MaxPrecisionAllowed());
+                M(r, c) = bertini::RandomBoundedModulus<complex_mp>();
+            }
         return M;
     };
 

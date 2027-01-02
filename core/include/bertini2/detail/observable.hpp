@@ -157,6 +157,20 @@ namespace bertini{
         }
 
         /**
+        \brief Remove every observer of this observable.
+
+        For an owner that attaches no observers of its own and must not keep any that others left
+        on it: a solver clears the tracker and endgame it runs serial paths on when each solve
+        begins.  Not to be called during a notification.
+        */
+        void RemoveAllObservers() const
+        {
+            std::lock_guard<std::recursive_mutex> lock(notify_mutex_);
+            untyped_watchers_.clear();
+            typed_watchers_.clear();
+        }
+
+        /**
         \brief Send this observable's events to whoever is watching another, as well as to its own observers.
 
         A copy of an observable starts with no observers, so that it is safe to hand to another

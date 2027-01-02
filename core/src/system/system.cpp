@@ -24,12 +24,13 @@
 
 #include "bertini2/system/system.hpp"
 #include "bertini2/common/error.hpp"
-#include "bertini2/system/slice.hpp"   // for System::Slices() (needs the full Slice type)
+#include "bertini2/system/slice.hpp"   // for System::LinearFormsAsSlices() (needs the full Slice type)
 #include "bertini2/function_tree/find.hpp"
 #include "bertini2/function_tree/canonical_encoding.hpp"  // exact-value identity (issue #391)
 
 #include <algorithm>
 #include <sstream>
+#include <utility>
 
 template<typename NumT> using Vec = bertini::Vec<NumT>;
 template<typename NumT> using Mat = bertini::Mat<NumT>;
@@ -57,7 +58,7 @@ namespace bertini
         // swap is a hand-maintained mirror of the members, as the copy constructor is: these two
         // were missing, so a System that was MOVED or assigned lost its auxiliary declarations.
         // A function returning a System by value moves it whenever the copy cannot be elided,
-        // which is how MakeHomotopy came to hand back a homotopy judged on every coordinate.
+        // which is how MakeStraightLineHomotopy came to hand back a homotopy judged on every coordinate.
         swap(a.auxiliary_variable_groups_,b.auxiliary_variable_groups_);
         swap(a.auxiliary_coordinates_,b.auxiliary_coordinates_);
 
@@ -69,8 +70,10 @@ namespace bertini
         swap(a.have_ordering_,b.have_ordering_);
         swap(a.variable_ordering_,b.variable_ordering_);
 
-        swap(a.implicit_parameters_,b.implicit_parameters_);
-        swap(a.explicit_parameters_,b.explicit_parameters_);
+        swap(a.parameters_,b.parameters_);
+        swap(a.parameter_values_,b.parameter_values_);
+        swap(a.parameter_has_value_,b.parameter_has_value_);
+        swap(a.num_parameters_without_a_value_,b.num_parameters_without_a_value_);
 
         // the polynomial path (functions / derivatives / SLP / eval+deriv method) lives in blocks_
         swap(a.blocks_,b.blocks_);
@@ -102,7 +105,10 @@ namespace bertini
         auxiliary_coordinates_ = other.auxiliary_coordinates_;
         have_path_variable_ = other.have_path_variable_;
         path_variable_ = other.path_variable_;
-        implicit_parameters_ = other.implicit_parameters_;
+        parameters_ = other.parameters_;
+        parameter_values_ = other.parameter_values_;
+        parameter_has_value_ = other.parameter_has_value_;
+        num_parameters_without_a_value_ = other.num_parameters_without_a_value_;
 
         patch_ = other.patch_;
         is_patched_ = other.is_patched_;
@@ -117,9 +123,6 @@ namespace bertini
 
         variable_ordering_ = other.variable_ordering_;
         have_ordering_ =  other.have_ordering_;
-
-
-        explicit_parameters_  = other .explicit_parameters_;
 
         // the polynomial path (functions / subfunctions / derivatives / SLP) lives in blocks_
         blocks_ = other.blocks_;
@@ -136,10 +139,6 @@ namespace bertini
         // functions_.resize(other.functions_.size());
         // for (unsigned ii = 0; ii < functions_.size(); ++ii)
         //  functions_[ii] = Function::Make(other.functions_[ii]->EntryNode());
-
-        // explicit_parameters_.resize(other.explicit_parameters_.size());
-        // for (unsigned ii = 0; ii < explicit_parameters_.size(); ++ii)
-        //  explicit_parameters_[ii] = Function::Make(other.explicit_parameters_[ii]->EntryNode());
     }
 
     // the assignment operator
@@ -309,12 +308,106 @@ namespace bertini
 
     size_t System::NumParameters() const
     {
-        return explicit_parameters_.size();
+        return parameters_.size();
     }
 
-    size_t System::NumImplicitParameters() const
+    VariableGroup const& System::Parameters() const
     {
-        return implicit_parameters_.size();
+        return parameters_;
+    }
+
+    bool System::HasEveryParameterValue() const
+    {
+        if (num_parameters_without_a_value_ != 0)
+            return false;
+        for (auto const& block : blocks_)
+        {
+            if (auto const* linear = std::get_if<blocks::LinearFormsBlock>(&block))
+                if (!linear->HasCoefficients())
+                    return false;
+            if (auto const* moving = std::get_if<blocks::MovingLinearFormsBlock>(&block))
+                if (!moving->HasEveryValue())
+                    return false;
+        }
+        return true;
+    }
+
+
+    void System::ForgetParameters()
+    {
+        ThrowIfSealed("ForgetParameters");
+        parameters_.clear();
+        parameter_values_.clear();
+        parameter_has_value_.clear();
+        num_parameters_without_a_value_ = 0;
+        InvalidateDifferentiation();
+    }
+
+    size_t System::ParameterIndex(Var const& v) const
+    {
+        for (size_t ii = 0; ii < parameters_.size(); ++ii)
+            if (parameters_[ii] == v)
+                return ii;
+        return parameters_.size();
+    }
+
+    bool System::HasParameterValue(Var const& parameter) const
+    {
+        auto const index = ParameterIndex(parameter);
+        if (index == parameters_.size())
+            throw InvalidArgument("'" + (parameter ? parameter->name() : std::string("(null)"))
+                                  + "' is not a parameter of this system");
+        return parameter_has_value_[index] != 0;
+    }
+
+    ExactNumber const& System::ParameterValue(Var const& parameter) const
+    {
+        if (!HasParameterValue(parameter))
+            throw InvalidOperation("the parameter '" + parameter->name() + "' has no value; give it one with "
+                                   "Specialize or SetParameterValues");
+        return parameter_values_[ParameterIndex(parameter)];
+    }
+
+    void System::RequireEveryParameterValue() const
+    {
+        for (size_t ii = 0; ii < parameters_.size(); ++ii)
+            if (!parameter_has_value_[ii])
+                throw InvalidOperation("this system cannot be evaluated: its parameter '" + parameters_[ii]->name()
+                                       + "' has no value.  Give it one with Specialize or SetParameterValues");
+    }
+
+    void System::RequireEveryVariableHasARole() const
+    {
+        for (auto const& v : node::GatherVariables(PolyFunctions()))
+            if (Role(v).empty())
+                throw InvalidOperation("the variable '" + v->name() + "' appears in a function of this system "
+                    "and has no role in it.  Put it in a variable group (AddVariableGroup), make it a parameter "
+                    "(AddParameter), or make it the path variable (AddPathVariable)");
+    }
+
+    std::string System::Role(Var const& v) const
+    {
+        auto in = [&v](VariableGroup const& g) {
+            for (auto const& u : g)
+                if (u == v)
+                    return true;
+            return false;
+        };
+        for (auto const& g : variable_groups_)
+            if (in(g))
+                return "it is in a variable group";
+        for (auto const& g : hom_variable_groups_)
+            if (in(g))
+                return "it is in a homogeneous variable group";
+        if (in(ungrouped_variables_))
+            return "it is an ungrouped variable";
+        if (in(homogenizing_variables_))
+            return "it is a homogenizing variable";
+        if (have_path_variable_ && path_variable_ == v)
+            return "it is the path variable";
+        if (in(parameters_))
+            return "it is a parameter";
+        return {};
     }
 
 
@@ -332,7 +425,7 @@ namespace bertini
         // polynomial block, then let each block differentiate itself (the polynomial block
         // builds its derivatives + compiles its SLP; structured blocks are analytic no-ops).
         SyncPolyBlock();
-        for (auto const& blk : blocks_)
+        for (auto const& blk : BlocksOfTheWholeSystem())
             std::visit([](auto const& b){ b.Differentiate(); }, blk);
         is_differentiated_ = true;
     }
@@ -471,7 +564,7 @@ namespace bertini
             // Must precede the resize below: resizing homogenizing_variables_ would make the
             // variable ordering include an (empty) homogenizing slot, which the structured
             // blocks' node-expansion rejects as a variable-count mismatch.
-            pre_homogenization_functions_ = NaturalFunctionsAsNodes();
+            pre_homogenization_functions_ = FunctionsRememberedBeforeHomogenizing();
             homogenizing_variables_.resize(NumVariableGroups());
         }
 
@@ -545,7 +638,7 @@ namespace bertini
 
         // snapshot the natural (affine) functions before homogenizing (see Homogenize()); must
         // precede the resize so the ordering does not yet include an empty homogenizing slot.
-        pre_homogenization_functions_ = NaturalFunctionsAsNodes();
+        pre_homogenization_functions_ = FunctionsRememberedBeforeHomogenizing();
         homogenizing_variables_.resize(NumVariableGroups());
 
         auto group_counter = 0;
@@ -582,8 +675,9 @@ namespace bertini
         if (NumHomVariables()!=NumVariableGroups())
             return false;
 
+        auto const& blocks = BlocksOfTheWholeSystem();
         auto all_blocks_homogeneous = [&](VariableGroup const& tempvars) -> bool {
-            for (auto const& b : blocks_)
+            for (auto const& b : blocks)
                 if (!std::visit([&](auto const& blk){ return blk.IsHomogeneous(tempvars); }, b))
                     return false;
             return true;
@@ -654,8 +748,9 @@ namespace bertini
         if (have_homvars && NumHomVariables()!=NumVariableGroups())
             throw InvalidOperation("trying to check polynomiality on a partially-formed system.  mismatch between number of homogenizing variables, and number of variable groups");
 
+        auto const& blocks = BlocksOfTheWholeSystem();
         auto all_blocks_polynomial = [&](VariableGroup const& tempvars) -> bool {
-            for (auto const& b : blocks_)
+            for (auto const& b : blocks)
                 if (!std::visit([&](auto const& blk){ return blk.IsPolynomial(tempvars); }, b))
                     return false;
             return true;
@@ -706,9 +801,47 @@ namespace bertini
 
 
 
+    namespace {
+        /// The name a block has; empty for the polynomial block, which has none.
+        std::string Name(Block const& block)
+        {
+            return std::visit([](auto const& b) -> std::string {
+                using B = std::decay_t<decltype(b)>;
+                if constexpr (std::is_same_v<B, blocks::PolynomialBlock>)
+                    return std::string();
+                else
+                    return b.Name();
+            }, block);
+        }
+
+        /// A slice of a system in words, for a message.
+        std::string DescribeForAMessage(SliceValuedParameter const& parameter)
+        {
+            return parameter.HasName() ? "the slice '" + parameter.Name() + "'"
+                                       : "the slice at place " + std::to_string(parameter.Place());
+        }
+    }
+
+
+    namespace {
+        /// Refuse to give a variable a second role in a system.
+        void RefuseASecondRole(std::string const& role, System::Var const& v, std::string const& operation)
+        {
+            if (!role.empty())
+                throw InvalidArgument(operation + ": the variable '" + v->name() + "' already has a role in this "
+                                      "system (" + role + "), and a variable has one role in a system");
+        }
+    }
+
     void System::AddVariableGroup(VariableGroup const& v)
     {
         ThrowIfSealed("AddVariableGroup");
+        for (auto const& var : v)
+        {
+            if (var && ParameterIndex(var) != parameters_.size())
+                RefuseASecondRole("it is a parameter", var, "AddVariableGroup");
+            RefuseAVariableNamedAsABlock(var, "AddVariableGroup");
+        }
         variable_groups_.push_back(v);
         InvalidateDifferentiation();
         have_ordering_ = false;
@@ -745,6 +878,12 @@ namespace bertini
     void System::AddHomVariableGroup(VariableGroup const& v)
     {
         ThrowIfSealed("AddHomVariableGroup");
+        for (auto const& var : v)
+        {
+            if (var && ParameterIndex(var) != parameters_.size())
+                RefuseASecondRole("it is a parameter", var, "AddHomVariableGroup");
+            RefuseAVariableNamedAsABlock(var, "AddHomVariableGroup");
+        }
         hom_variable_groups_.push_back(v);
         InvalidateDifferentiation();
         have_ordering_ = false;
@@ -759,6 +898,9 @@ namespace bertini
     void System::AddUngroupedVariable(Var const& v)
     {
         ThrowIfSealed("AddUngroupedVariable");
+        if (v && ParameterIndex(v) != parameters_.size())
+            RefuseASecondRole("it is a parameter", v, "AddUngroupedVariable");
+        RefuseAVariableNamedAsABlock(v, "AddUngroupedVariable");
         ungrouped_variables_.push_back(v);
         InvalidateDifferentiation();
         have_ordering_ = false;
@@ -772,6 +914,12 @@ namespace bertini
     void System::AddUngroupedVariables(VariableGroup const& v)
     {
         ThrowIfSealed("AddUngroupedVariables");
+        for (auto const& var : v)
+        {
+            if (var && ParameterIndex(var) != parameters_.size())
+                RefuseASecondRole("it is a parameter", var, "AddUngroupedVariables");
+            RefuseAVariableNamedAsABlock(var, "AddUngroupedVariables");
+        }
         ungrouped_variables_.insert( ungrouped_variables_.end(), v.begin(), v.end() );
         InvalidateDifferentiation();
         have_ordering_ = false;
@@ -782,36 +930,417 @@ namespace bertini
 
 
 
-    void System::AddImplicitParameter(Var const& v)
+    void System::AddParameter(Var const& parameter)
     {
-        ThrowIfSealed("AddImplicitParameter");
-        implicit_parameters_.push_back(v);
+        AddParameters(VariableGroup{parameter});
+    }
+
+
+    void System::AddParameters(VariableGroup const& parameters)
+    {
+        ThrowIfSealed("AddParameters");
+        // refuse the whole request before adding any of it
+        for (size_t ii = 0; ii < parameters.size(); ++ii)
+        {
+            auto const& p = parameters[ii];
+            if (!p)
+                throw InvalidArgument("AddParameters: a parameter is null");
+            RefuseASecondRole(Role(p), p, "AddParameters");
+            RefuseAVariableNamedAsABlock(p, "AddParameters");
+            for (size_t jj = 0; jj < ii; ++jj)
+                if (parameters[jj] == p)
+                    throw InvalidArgument("AddParameters: the variable '" + p->name() + "' is given twice");
+        }
+        for (auto const& p : parameters)
+        {
+            parameters_.push_back(p);
+            parameter_values_.emplace_back();   // a placeholder; never read
+            parameter_has_value_.push_back(0);
+            ++num_parameters_without_a_value_;
+        }
         InvalidateDifferentiation();
     }
 
 
-
-
-    void System::AddImplicitParameters(VariableGroup const& v)
+    void System::SetParameterValues(ParameterValues const& values)
     {
-        ThrowIfSealed("AddImplicitParameters");
-        implicit_parameters_.insert( implicit_parameters_.end(), v.begin(), v.end() );
-        InvalidateDifferentiation();
+        ThrowIfSealed("SetParameterValues");
+        // refuse the whole request before taking any of it
+        for (auto const& entry : values.Entries())
+            if (ParameterIndex(entry.first) == parameters_.size())
+                throw InvalidArgument("SetParameterValues: '" + entry.first->name() + "' is not a parameter of this system");
+
+        // each slice as this system would hold it, checked against the parameter it is for
+        std::vector<Mat<complex_mp>> slice_coefficients;
+        for (auto const& entry : values.SliceEntries())
+        {
+            auto const* block = SliceBlock(entry.first);
+            if (!block)
+                throw InvalidArgument("SetParameterValues: " + DescribeForAMessage(entry.first)
+                                      + " is not a slice of this system");
+            auto const& slice = entry.second;
+            if (slice.Variables() != VariablesOfASlice())
+                throw InvalidArgument("SetParameterValues: " + DescribeForAMessage(entry.first)
+                                      + " takes a slice of this system's variables, in their order, and was "
+                                        "given a slice of other variables");
+            if (!entry.first.IsPart())
+            {
+                if (slice.Dimension() != block->NumFunctions())
+                    throw InvalidArgument("SetParameterValues: " + DescribeForAMessage(entry.first) + " takes a slice of "
+                                          + std::to_string(block->NumFunctions()) + " linear forms, and was given one of "
+                                          + std::to_string(slice.Dimension()));
+                slice_coefficients.push_back(BlockOfASlice(slice, "SetParameterValues").Coefficients());
+                continue;
+            }
+
+            // some rows of the slice: the slice it has now, with those rows replaced
+            auto const& rows = entry.first.PartRows();
+            if (slice.Dimension() != rows.size())
+                throw InvalidArgument("SetParameterValues: " + std::to_string(rows.size()) + " rows of "
+                                      + DescribeForAMessage(entry.first) + " are named, and a slice of "
+                                      + std::to_string(slice.Dimension()) + " linear forms was given for them");
+            if (!block->HasCoefficients())
+                throw InvalidOperation("SetParameterValues: " + DescribeForAMessage(entry.first) + " has no value yet, so "
+                                       "some of its rows cannot be replaced.  Give it a whole slice first");
+            for (auto const row : rows)
+                if (row >= block->NumFunctions())
+                    throw InvalidArgument("SetParameterValues: row " + std::to_string(row) + " is not one of the "
+                                          + std::to_string(block->NumFunctions()) + " linear forms of "
+                                          + DescribeForAMessage(entry.first));
+            Mat<complex_mp> replaced = SliceCoefficientsInUserCoordinates(*block);
+            for (size_t ii = 0; ii < rows.size(); ++ii)
+                replaced.row(static_cast<Eigen::Index>(rows[ii])) = slice.Coefficients().row(static_cast<Eigen::Index>(ii));
+            slice_coefficients.push_back(
+                BlockOfASlice(Slice::FromCoefficients(VariablesOfASlice(), replaced, /*homogeneous=*/false),
+                              "SetParameterValues").Coefficients());
+        }
+
+        for (auto const& entry : values.Entries())
+        {
+            auto const index = ParameterIndex(entry.first);
+            parameter_values_[index] = entry.second;
+            if (!parameter_has_value_[index])
+            {
+                parameter_has_value_[index] = 1;
+                --num_parameters_without_a_value_;
+            }
+        }
+        for (size_t ii = 0; ii < values.SliceEntries().size(); ++ii)
+            SliceBlock(values.SliceEntries()[ii].first)->SetCoefficients(slice_coefficients[ii]);
+        PushParameterValuesToPolyBlock();
     }
 
 
-
-
-
-
-
-
-
-    void System::AddParameter(NE const& F)
+    void System::SetParameterValues(Vec<complex_mp> const& values)
     {
-        ThrowIfSealed("AddParameter");
-        explicit_parameters_.push_back(F);
-        InvalidateDifferentiation();
+        ThrowIfSealed("SetParameterValues");
+        if (values.size() != static_cast<Eigen::Index>(parameters_.size()))
+            throw InvalidArgument("SetParameterValues: " + std::to_string(values.size()) + " values given for "
+                                  + std::to_string(parameters_.size()) + " parameters");
+        for (size_t ii = 0; ii < parameters_.size(); ++ii)
+        {
+            parameter_values_[ii] = ExactNumber(values(static_cast<Eigen::Index>(ii)));
+            parameter_has_value_[ii] = 1;
+        }
+        num_parameters_without_a_value_ = 0;
+        PushParameterValuesToPolyBlock();
+    }
+
+
+    System System::Specialize(ParameterValues const& values) const
+    {
+        System specialized(*this);   // an unsealed copy: it shares the compiled program
+        specialized.SetParameterValues(values);
+        return specialized;
+    }
+
+
+    ////////////////////
+    //
+    //  Blocks with names, and slices
+    //
+    //////////////////////
+
+    bool System::HasBlockNamed(std::string const& name) const
+    {
+        if (name.empty())
+            return false;
+        for (auto const& block : blocks_)
+            if (Name(block) == name)
+                return true;
+        return false;
+    }
+
+
+    void System::RefuseABlockNameInUse(std::string const& name, std::string const& operation) const
+    {
+        if (name.empty())
+            return;
+        if (HasBlockNamed(name))
+            throw InvalidArgument(operation + ": this system already has a block named '" + name
+                                  + "'; give this one another name, or none");
+        auto refuse_if_named = [&](VariableGroup const& group, char const* role)
+        {
+            for (auto const& v : group)
+                if (v && v->name() == name)
+                    throw InvalidArgument(operation + ": '" + name + "' is the name of " + role
+                                          + " of this system, so a block cannot have it");
+        };
+        for (auto const& group : variable_groups_)
+            refuse_if_named(group, "a variable");
+        for (auto const& group : hom_variable_groups_)
+            refuse_if_named(group, "a variable");
+        refuse_if_named(ungrouped_variables_, "a variable");
+        refuse_if_named(homogenizing_variables_, "a homogenizing variable");
+        refuse_if_named(parameters_, "a parameter");
+        if (have_path_variable_ && path_variable_ && path_variable_->name() == name)
+            throw InvalidArgument(operation + ": '" + name + "' is the name of the path variable of this "
+                                  "system, so a block cannot have it");
+    }
+
+
+    void System::RefuseAVariableNamedAsABlock(Var const& v, std::string const& operation) const
+    {
+        if (v && HasBlockNamed(v->name()))
+            throw InvalidArgument(operation + ": this system has a block named '" + v->name()
+                                  + "', so a variable of it cannot have that name");
+    }
+
+
+    void System::AddBlock(Block b)
+    {
+        ThrowIfSealed("AddBlock");
+        RefuseABlockNameInUse(Name(b), "AddBlock");
+        blocks_.push_back(std::move(b));
+    }
+
+
+    void System::AddBlock(Block b, std::string const& name)
+    {
+        ThrowIfSealed("AddBlock");
+        std::visit([&name](auto& block) {
+            using B = std::decay_t<decltype(block)>;
+            if constexpr (std::is_same_v<B, blocks::PolynomialBlock>)
+            {
+                if (!name.empty())
+                    throw InvalidArgument("AddBlock: the polynomial block holds the system's functions and has no name");
+            }
+            else
+                block.Name(name);
+        }, b);
+        AddBlock(std::move(b));
+    }
+
+
+    VariableGroup System::VariablesOfASlice() const
+    {
+        if (NumHomVariables() == 0)
+            return Variables();
+        // A homogenized system: a slice is written over the variables before the homogenizing
+        // one was added.  A linear-forms block folds its constants onto one homogenizing variable.
+        if (NumVariableGroups() != 1)
+            throw NotSupported("a slice of a homogenized system with multiple affine variable groups is not yet supported");
+        return VariableGroups()[0];
+    }
+
+
+    blocks::LinearFormsBlock System::BlockOfASlice(Slice const& slice, std::string const& operation) const
+    {
+        // If the system has been homogenized (it has minted homogenizing variables), a freshly
+        // added block is NOT homogenized by the system, so the slice's constant terms are folded
+        // onto the homogenizing variable here, exactly as System::Homogenize did to the system's
+        // other blocks.  Otherwise (an affine system, or a born-projective system whose
+        // homogeneous variable group carries no separate homogenizing variable) the slice is
+        // taken as authored.
+        if (NumHomVariables() == 0)
+        {
+            // The block's columns are indexed by the system's variable ordering; if the counts
+            // disagree the matrix-vector product is meaningless.
+            if (slice.NumVariables() != NumVariables())
+                throw InvalidArgument(operation + ": a slice on " + std::to_string(slice.NumVariables())
+                                      + " variables does not fit a system on " + std::to_string(NumVariables())
+                                      + " variables; build the slice over the system's variables");
+            return slice.AsLinearFormsBlock();
+        }
+
+        if (NumVariableGroups() != 1)
+            throw NotSupported(operation + ": a slice of a homogenized system with multiple affine "
+                               "variable groups is not yet supported");
+        if (slice.NumVariables() != NumNaturalVariables())
+            throw InvalidArgument(operation + ": a slice on " + std::to_string(slice.NumVariables())
+                                  + " variables does not fit a homogenized system on "
+                                  + std::to_string(NumNaturalVariables()) + " natural variables; build the slice "
+                                    "over the system's (affine) variables before it was homogenized");
+
+        blocks::LinearFormsBlock homogenized_block = slice.AsLinearFormsBlock();
+        homogenized_block.Homogenize(VariableGroups()[0], HomogenizingVariables()[0]);
+        return homogenized_block;
+    }
+
+
+    void System::AddSlice(Slice const& slice, std::string const& name)
+    {
+        ThrowIfSealed("AddSlice");
+        auto block = BlockOfASlice(slice, "AddSlice");
+        block.Name(name);
+        block.IsParameter(true);
+        AddBlock(std::move(block));
+        if (NumHomVariables() != 0)   // its rows have a known form in user coordinates: the slice's
+            pre_homogenization_functions_.insert(pre_homogenization_functions_.end(), slice.Dimension(),
+                                                 Nd(node::Integer::Make(0)));
+    }
+
+    void System::AddSlice(Slice const& slice) { AddSlice(slice, std::string()); }
+
+
+    void System::AddSliceOfDimension(unsigned dimension, std::string const& name)
+    {
+        ThrowIfSealed("AddSliceOfDimension");
+        if (dimension == 0)
+            throw InvalidArgument("AddSliceOfDimension: a slice has at least one linear form");
+        // the shape a slice of this system has, homogenized if the system is
+        auto block = blocks::LinearFormsBlock::WithNoCoefficients(VariablesOfASlice().size(), dimension);
+        if (NumHomVariables() != 0)
+            block.Homogenize(VariableGroups()[0], HomogenizingVariables()[0]);
+        block.Name(name);
+        AddBlock(std::move(block));
+        if (NumHomVariables() != 0)
+            pre_homogenization_functions_.insert(pre_homogenization_functions_.end(), dimension,
+                                                 Nd(node::Integer::Make(0)));
+    }
+
+    void System::AddSliceOfDimension(unsigned dimension) { AddSliceOfDimension(dimension, std::string()); }
+
+
+    size_t System::NumSlices() const
+    {
+        size_t count = 0;
+        for (auto const& block : blocks_)
+            if (auto const* linear = std::get_if<blocks::LinearFormsBlock>(&block))
+                count += linear->IsParameter() ? 1 : 0;
+        return count;
+    }
+
+
+    std::vector<SliceValuedParameter> System::Slices() const
+    {
+        std::vector<SliceValuedParameter> parameters;
+        for (auto const& block : blocks_)
+            if (auto const* linear = std::get_if<blocks::LinearFormsBlock>(&block))
+                if (linear->IsParameter())
+                    parameters.emplace_back(linear->Name(), parameters.size(),
+                                            static_cast<unsigned>(linear->NumFunctions()), VariablesOfASlice());
+        return parameters;
+    }
+
+
+    SliceValuedParameter System::SliceNamed(std::string const& name) const
+    {
+        for (auto const& parameter : Slices())
+            if (parameter.HasName() && parameter.Name() == name)
+                return parameter;
+        throw InvalidArgument("SliceNamed: this system has no slice named '" + name + "'");
+    }
+
+
+    blocks::LinearFormsBlock const* System::SliceBlock(SliceValuedParameter const& parameter) const
+    {
+        size_t place = 0;
+        for (auto const& block : blocks_)
+            if (auto const* linear = std::get_if<blocks::LinearFormsBlock>(&block))
+                if (linear->IsParameter())
+                {
+                    // a handle to some rows of a slice is found by the slice it is of
+                    bool const is_this_one = (parameter.HasName() || linear->HasName())
+                                                 ? parameter.Name() == linear->Name()
+                                                 : parameter.Place() == place;
+                    if (is_this_one)
+                        return linear;
+                    ++place;
+                }
+        return nullptr;
+    }
+
+
+    blocks::LinearFormsBlock* System::SliceBlock(SliceValuedParameter const& parameter)
+    {
+        return const_cast<blocks::LinearFormsBlock*>(std::as_const(*this).SliceBlock(parameter));
+    }
+
+
+    bool System::HasSliceValue(SliceValuedParameter const& parameter) const
+    {
+        auto const* block = SliceBlock(parameter);
+        if (!block)
+            throw InvalidArgument("HasSliceValue: " + DescribeForAMessage(parameter)
+                                  + " is not a slice of this system");
+        return block->HasCoefficients();
+    }
+
+
+    Slice System::SliceValue(SliceValuedParameter const& parameter) const
+    {
+        auto const* block = SliceBlock(parameter);
+        if (!block)
+            throw InvalidArgument("SliceValue: " + DescribeForAMessage(parameter)
+                                  + " is not a slice of this system");
+        if (!block->HasCoefficients())
+            throw InvalidOperation("SliceValue: " + DescribeForAMessage(parameter) + " has no value yet.  "
+                                   "Give it a slice with Specialize or SetParameterValues");
+        auto const whole = Slice::FromCoefficients(VariablesOfASlice(), SliceCoefficientsInUserCoordinates(*block),
+                                                   /*homogeneous=*/false);
+        return parameter.IsPart() ? whole.Rows(parameter.PartRows()) : whole;
+    }
+
+
+    Mat<complex_mp> System::SliceCoefficientsInUserCoordinates(blocks::LinearFormsBlock const& block) const
+    {
+        auto const& M = block.Coefficients();
+        if (!block.IsHomogenized())
+            return M;
+
+        // The block folded the constant terms onto the homogenizing variable, whose column is the
+        // first: put them back as the trailing column, over the user's variables.
+        Mat<complex_mp> augmented(M.rows(), M.cols());
+        augmented.leftCols(M.cols() - 1) = M.rightCols(M.cols() - 1);
+        augmented.col(M.cols() - 1) = M.col(0);
+        return augmented;
+    }
+
+
+    void System::AdoptParametersFrom(System const& other, std::string const& operation)
+    {
+        ThrowIfSealed("AdoptParametersFrom");
+        // refuse the whole request before taking any of it
+        for (size_t ii = 0; ii < other.parameters_.size(); ++ii)
+        {
+            auto const& p = other.parameters_[ii];
+            auto const index = ParameterIndex(p);
+            if (index == parameters_.size())
+                RefuseASecondRole(Role(p), p, operation);
+            else if (parameter_has_value_[index] && other.parameter_has_value_[ii]
+                     && !parameter_values_[index].IsIdenticalTo(other.parameter_values_[ii]))
+                throw InvalidArgument(operation + ": the two systems give the parameter '" + p->name()
+                                      + "' two different values");
+        }
+
+        for (size_t ii = 0; ii < other.parameters_.size(); ++ii)
+        {
+            auto const& p = other.parameters_[ii];
+            if (ParameterIndex(p) == parameters_.size())
+                AddParameter(p);
+            if (other.parameter_has_value_[ii])
+            {
+                auto const index = ParameterIndex(p);
+                parameter_values_[index] = other.parameter_values_[ii];
+                if (!parameter_has_value_[index])
+                {
+                    parameter_has_value_[index] = 1;
+                    --num_parameters_without_a_value_;
+                }
+            }
+        }
+        PushParameterValuesToPolyBlock();
     }
 
 
@@ -870,7 +1399,7 @@ namespace bertini
         for (auto const& g : hom_variable_groups_)
             add_group(g);
         add_group(homogenizing_variables_);
-        add_group(implicit_parameters_);
+        add_group(parameters_);
         return names;
     }
 
@@ -886,6 +1415,8 @@ namespace bertini
             throw InvalidArgument("System::AddPathVariable: path-variable name \"" + v->name()
                 + "\" collides with an existing system variable.  Choose a different name "
                   "(see UniquePathVariableName).");
+        if (v && ParameterIndex(v) != parameters_.size())
+            RefuseASecondRole("it is a parameter", v, "AddPathVariable");
         path_variable_ = v;
         InvalidateDifferentiation();
         have_path_variable_ = true;
@@ -974,6 +1505,41 @@ namespace bertini
     }
 
 
+    VariableGroup System::UserVariableOrdering() const
+    {
+        // the walk of DehomogenizePointFIFO: each group in the order it was added, an affine group
+        // without its homogenizing variable
+        VariableGroup ordering;
+        unsigned affine_group_counter = 0, ungrouped_variable_counter = 0, hom_group_counter = 0;
+        for (auto group_type : time_order_of_variable_groups_)
+        {
+            switch (group_type){
+                case VariableGroupType::Affine:
+                {
+                    ordering.insert(ordering.end(), variable_groups_[affine_group_counter].begin(),
+                                                    variable_groups_[affine_group_counter].end());
+                    affine_group_counter++;
+                    break;
+                }
+                case VariableGroupType::Homogeneous:
+                {
+                    ordering.insert(ordering.end(), hom_variable_groups_[hom_group_counter].begin(),
+                                                    hom_variable_groups_[hom_group_counter].end());
+                    hom_group_counter++;
+                    break;
+                }
+                case VariableGroupType::Ungrouped:
+                {
+                    ordering.push_back(ungrouped_variables_[ungrouped_variable_counter]);
+                    ungrouped_variable_counter++;
+                    break;
+                }
+                default:
+                    throw InternalError("unacceptable VariableGroupType in UserVariableOrdering");
+            }
+        }
+        return ordering;
+    }
 
 
     //private
@@ -1103,16 +1669,27 @@ namespace bertini
         for (unsigned ii=0; ii < num_evaluations; ii++)
         {
             Vec<ComplexT> randy = RandomOfUnits<ComplexT>(static_cast<unsigned>(NumVariables()));
-            Vec<ComplexT> f_vals;
-            if (HavePathVariable())
-                f_vals = Eval(randy, RandomUnit<ComplexT>());
-            else
-                f_vals = Eval(randy);
 
-            Mat<ComplexT> dh_dx = Jacobian<ComplexT>();
+            if (!HavePathVariable())
+            {
+                Vec<ComplexT> f_vals = Eval(randy);
+                Mat<ComplexT> dh_dx = Jacobian<ComplexT>();
+                bound = max(f_vals.array().abs().maxCoeff(),
+                             dh_dx.array().abs().maxCoeff(), bound);
+                continue;
+            }
 
-            bound = max(f_vals.array().abs().maxCoeff(),
-                         dh_dx.array().abs().maxCoeff(), bound);
+            // A homotopy: at five real times from the start to the target, the largest kept.
+            // Not at one random time of modulus one, where the denominator of a parameter's
+            // path under a gamma, gamma*t + (1-t), can be near zero.
+            for (int quarters = 4; quarters >= 0; --quarters)
+            {
+                ComplexT const time(RealT(quarters) / RealT(4));
+                Vec<ComplexT> f_vals = Eval(randy, time);
+                Mat<ComplexT> dh_dx = Jacobian<ComplexT>();
+                bound = max(f_vals.array().abs().maxCoeff(),
+                             dh_dx.array().abs().maxCoeff(), bound);
+            }
         }
         return bound;
     }
@@ -1145,8 +1722,13 @@ namespace bertini
 
     std::vector<int> System::Degrees() const
     {
+        // Degrees are in the variables: a parameter is a coefficient.  The count below takes every
+        // symbol a function mentions, so a system with parameters is asked about its variables.
+        if (!parameters_.empty())
+            return Degrees(Variables());
+
         std::vector<int> degs;
-        for (auto const& b : blocks_)
+        for (auto const& b : BlocksOfTheWholeSystem())
         {
             auto d = std::visit([](auto const& blk){ return blk.Degrees(); }, b);
             degs.insert(degs.end(), d.begin(), d.end());
@@ -1158,7 +1740,7 @@ namespace bertini
     std::vector<int> System::Degrees(VariableGroup const& vars) const
     {
         std::vector<int> degs;
-        for (auto const& b : blocks_)
+        for (auto const& b : BlocksOfTheWholeSystem())
         {
             auto d = std::visit([&](auto const& blk){ return blk.Degrees(vars); }, b);
             degs.insert(degs.end(), d.begin(), d.end());
@@ -1209,18 +1791,59 @@ namespace bertini
                 " user's coordinates or with the homogenizing variables cannot be told, so the"
                 " system has no known form in user coordinates.  Add every function before"
                 " homogenizing.");
-        return pre_homogenization_functions_;
+
+        // A slice's rows are not among the remembered functions, since its value changes: they
+        // are written here, from the value it has now, over the user's variables.
+        auto functions = pre_homogenization_functions_;
+        size_t row = 0;
+        for (auto const& block : blocks_)
+        {
+            auto const* linear = std::get_if<blocks::LinearFormsBlock>(&block);
+            auto const num_rows = std::visit([](auto const& b){ return b.NumFunctions(); }, block);
+            if (linear && linear->IsParameter())
+            {
+                auto const user_variables = VariablesOfASlice();
+                auto const M = SliceCoefficientsInUserCoordinates(*linear);
+                for (Eigen::Index r = 0; r < M.rows(); ++r)
+                    functions[row + static_cast<size_t>(r)] =
+                        LinearFormNode(M, r, user_variables, user_variables.size(), /*augmented=*/true);
+            }
+            row += num_rows;
+        }
+        return functions;
+    }
+
+
+    std::vector<Nd> System::FunctionsRememberedBeforeHomogenizing() const
+    {
+        std::vector<Nd> remembered;
+        for (auto const& block : blocks_)
+        {
+            auto const* linear = std::get_if<blocks::LinearFormsBlock>(&block);
+            if (linear && linear->IsParameter())
+                remembered.insert(remembered.end(), linear->NumFunctions(), Nd(node::Integer::Make(0)));
+            else
+                AppendBlockAsNodes(block, remembered);
+        }
+        return remembered;
     }
 
 
     std::vector<Nd> System::NaturalFunctionsAsNodes() const
     {
-        using namespace bertini::node;
         std::vector<Nd> out;
+        for (auto const& blk : blocks_)
+            AppendBlockAsNodes(blk, out);
+        return out;
+    }
+
+
+    void System::AppendBlockAsNodes(Block const& blk, std::vector<Nd>& out) const
+    {
+        using namespace bertini::node;
 
         auto const& vars = Variables(); // ordered variable nodes; block column c <-> vars[c]
 
-        for (auto const& blk : blocks_)
         {
             std::visit([&](auto const& b)
             {
@@ -1336,21 +1959,44 @@ namespace bertini
                         }
                     }
                 }
+                else if constexpr (std::is_same_v<B, blocks::MovingLinearFormsBlock>)
+                {
+                    // a held row is its linear form; a moving one is the blend of its start and target
+                    auto const& at_start = b.StartCoefficients();
+                    auto const& at_target = b.TargetCoefficients();
+                    const size_t n = b.NumVariables();
+                    if (static_cast<size_t>(vars.size()) != n)
+                        throw InternalError("ExpandToFunctionTree: moving-linear-forms variable count mismatch");
+                    if (!have_path_variable_)
+                        throw InternalError("ExpandToFunctionTree: a moving slice in a system with no path variable");
+                    const bool augmented = !b.IsHomogenized();
+                    Nd const start_weight = b.HasGamma() ? Nd(Complex::Make(b.Gamma())) * b.StartWeight() : b.StartWeight();
+                    Nd const target_weight = b.TargetWeight();
+                    for (Eigen::Index r = 0; r < at_start.rows(); ++r)
+                    {
+                        Nd const start_form = LinearFormNode(at_start, r, vars, n, augmented);
+                        if (b.IsHeld(static_cast<size_t>(r)))
+                        {
+                            out.push_back(start_form);
+                            continue;
+                        }
+                        Nd const target_form = LinearFormNode(at_target, r, vars, n, augmented);
+                        out.push_back(start_weight * start_form + target_weight * target_form);
+                    }
+                }
                 else // any future block
                 {
                     throw NotSupported("ExpandToFunctionTree: block type not yet supported");
                 }
             }, blk);
         }
-
-        return out;
     }
 
 
-    std::vector<Slice> System::Slices() const
+    std::vector<Slice> System::LinearFormsAsSlices() const
     {
         // Recover one Slice per LinearFormsBlock.  The block's columns are indexed by the system's
-        // variable ordering (see Slice::AddTo), so the slice is rebuilt over Variables().
+        // variable ordering (see System::AddSlice), so the slice is rebuilt over Variables().
         std::vector<Slice> out;
         auto const& vars = Variables();
 
@@ -1747,7 +2393,27 @@ namespace bertini
         try { vars = VariableOrdering(); } catch (...) { /* unordered/malformed: print without var names */ }
         size_t row = 0;
         for (auto const& blk : blocks_)
-            std::visit([&](auto const& b){ b.Describe(out, row, vars, verbose); }, blk);
+            std::visit([&](auto const& b){
+                // a block that was given a name, or is a slice, says so above its rows
+                using B = std::decay_t<decltype(b)>;
+                if constexpr (!std::is_same_v<B, blocks::PolynomialBlock>)
+                {
+                    bool is_slice = false;
+                    if constexpr (std::is_same_v<B, blocks::LinearFormsBlock>)
+                        is_slice = b.IsParameter();
+                    if (b.HasName() || is_slice)
+                    {
+                        out << "  ";
+                        if (b.HasName())
+                            out << b.Name() << ", ";
+                        if (is_slice)
+                            out << "a slice:\n";
+                        else
+                            out << "a " << B::kind << " block:\n";
+                    }
+                }
+                b.Describe(out, row, vars, verbose);
+            }, blk);
 
         // --- named subexpressions: the functions above print these by name; show each one's value
         // here.  They are not stored separately --- they are discovered (Find) in the function trees
@@ -1767,9 +2433,21 @@ namespace bertini
         // --- parameters / constants (only when present) ---
         if (NumParameters())
         {
-            out << "\n" << NumParameters() << " explicit parameters:\n";
-            for (const auto& p : explicit_parameters_)
-                out << "  " << p->name() << " = " << p->EntryNode() << "\n";
+            out << "\n" << NumParameters() << (NumParameters() == 1 ? " parameter:\n" : " parameters:\n");
+            for (size_t ii = 0; ii < parameters_.size(); ++ii)
+            {
+                out << "  " << parameters_[ii]->name();
+                if (parameter_has_value_[ii])
+                {
+                    auto const parts = parameter_values_[ii].DisplayParts();
+                    out << " = " << parts.first;
+                    if (parts.second != "0")
+                        out << " + (" << parts.second << ")*I";
+                }
+                else
+                    out << " (no value)";
+                out << "\n";
+            }
         }
         if (NumConstants())
         {
@@ -1966,7 +2644,7 @@ namespace bertini
         }
 
         /// A copy of `s` over the variable structure of `from`.
-        System OverTheVariablesOf(System s, System const& from)
+        System OverTheVariables(System s, System const& from)
         {
             AdoptVariableStructure(s, from);
             return s;
@@ -1992,6 +2670,9 @@ namespace bertini
         //
         if (!this->IsPatched() && rhs.IsPatched())
             CopyPatches(rhs);
+
+        // the functions about to be added bring the parameters they mention
+        AdoptParametersFrom(rhs, "System+=System");
 
         // the condition (this->IsPatched() && !rhs.IsPatched()) is ok.  nothing to do.
         // the condition (!this->IsPatched() && !rhs.IsPatched()) is ok.  nothing to do.
@@ -2089,6 +2770,9 @@ namespace bertini
 
         if (sys2.IsPatched() && !sys1.IsPatched())
             sys1.CopyPatches(sys2); // give the unpatched result sys2's patch
+
+        // the functions about to be appended bring the parameters they mention
+        sys1.AdoptParametersFrom(sys2, "Concatenate");
         // the other cases are automatically covered.  sys1 already patched, or neither patched.
 
         // Append sys2's functions to sys1, block by block.  We cannot just iterate
@@ -2118,44 +2802,103 @@ namespace bertini
     }
 
 
-    std::string UniquePathVariableName(System const& target, std::string base)
+    System operator&(System const& top, System const& bottom)
     {
-        auto const names = target.VariableNameSet();
-        if (!names.count(base))
-            return base;
-        for (unsigned long k = 1; ; ++k)
+        return Concatenate(top, bottom);
+    }
+
+
+    namespace {
+        /// `base` if no variable of the systems has it, else the first of `base_1`, `base_2`, ...
+        /// that none has.
+        std::string NameNoVariableOfTheseHas(std::initializer_list<System const*> systems, std::string const& base)
         {
-            std::string candidate = base + "_" + std::to_string(k);
-            if (!names.count(candidate))
-                return candidate;
+            std::set<std::string> names;
+            for (System const* s : systems)
+            {
+                auto const these = s->VariableNameSet();
+                names.insert(these.begin(), these.end());
+            }
+            if (!names.count(base))
+                return base;
+            for (unsigned long k = 1; ; ++k)
+            {
+                std::string candidate = base + "_" + std::to_string(k);
+                if (!names.count(candidate))
+                    return candidate;
+            }
+        }
+
+        /// A path variable is named by the caller or by the builder, and never with an empty name.
+        void RefuseAnEmptyPathVariableName(std::string const& path_variable_name)
+        {
+            if (path_variable_name.empty())
+                throw InvalidArgument("MakeStraightLineHomotopy: the path variable's name is empty.  "
+                                      "Give it a name, or build the homotopy without one to have it named "
+                                      "t, or t_1, t_2, ... when a variable has that name.");
         }
     }
 
 
-    System MakeHomotopy(System const& target, System const& start,
-                        std::string const& path_variable_name,
-                        std::shared_ptr<node::Node> const& gamma)
+    std::string UniquePathVariableName(System const& target, std::string base)
     {
+        return NameNoVariableOfTheseHas({&target}, base);
+    }
+
+
+    System MakeStraightLineHomotopy(System const& target, System const& start, Gamma const& gamma)
+    {
+        return MakeStraightLineHomotopy(target, start, gamma,
+                                        NameNoVariableOfTheseHas({&target, &start}, "t"));
+    }
+
+
+    System MakeStraightLineHomotopy(System const& target, System const& start, System const& fixed,
+                                    Gamma const& gamma)
+    {
+        return MakeStraightLineHomotopy(target, start, fixed, gamma,
+                                        NameNoVariableOfTheseHas({&target, &start, &fixed}, "t"));
+    }
+
+
+    namespace {
+        /// The gamma a straight-line homotopy multiplies its start by, as a node; null for no
+        /// gamma at all.  A random one is drawn here, when this is called.
+        std::shared_ptr<node::Node> GammaAsANode(Gamma const& gamma)
+        {
+            if (gamma.IsNone())
+                return nullptr;
+            if (gamma.IsStated())
+                return gamma.StatedValue().AsNode();
+            // gamma trick: norm-1 complex at max precision (a Complex node caps at its creation
+            // precision, so generate the constant at the AMP ceiling -- like patch coefficients --
+            // rather than the current default)
+            ScopedThreadPrecision const at_the_ceiling(MaxPrecisionAllowed());
+            return node::Complex::Make(RandomUnit<complex_mp>());
+        }
+    }
+
+
+    System MakeStraightLineHomotopy(System const& target, System const& start, Gamma const& gamma,
+                                    std::string const& path_variable_name)
+    {
+        RefuseAnEmptyPathVariableName(path_variable_name);
+
         // an end that declares no variables is over the other end's
         if (DeclaresNoVariables(target) != DeclaresNoVariables(start))
             return DeclaresNoVariables(target)
-                ? MakeHomotopy(OverTheVariablesOf(target, start), start, path_variable_name, gamma)
-                : MakeHomotopy(target, OverTheVariablesOf(start, target), path_variable_name, gamma);
+                ? MakeStraightLineHomotopy(OverTheVariables(target, start), start, gamma, path_variable_name)
+                : MakeStraightLineHomotopy(target, OverTheVariables(start, target), gamma, path_variable_name);
 
-        // The two ends of a homotopy must describe points the same way, or the deformation runs
+        // The a start and a target of a homotopy must describe points the same way, or the deformation runs
         // between things that do not correspond -- and nothing downstream notices, because the
         // shapes still agree and the tracking still runs.  Same check System+=System makes.
-        CheckVariableStructuresMatch(target, start, "MakeHomotopy",
+        CheckVariableStructuresMatch(target, start, "MakeStraightLineHomotopy",
                                      "the target system", "the start system");
 
-        // Empty name means "choose a safe one": never inject a bare `t` that could
-        // collide with a user variable of the same name.
-        std::string const effective_name = path_variable_name.empty()
-            ? UniquePathVariableName(target, "t")
-            : path_variable_name;
-        auto t = node::Variable::Make(effective_name);
-        auto g = gamma ? gamma
-                       : std::static_pointer_cast<node::Node>(node::Complex::Make(bertini::multiprecision::RandomUnit(MaxPrecisionAllowed())));  // gamma trick: norm-1 complex at max precision (a Complex node caps at its creation precision, so generate the constant at the AMP ceiling -- like patch coefficients -- rather than the current default)
+        auto t = node::Variable::Make(path_variable_name);
+        auto const g = GammaAsANode(gamma);   // null: no gamma anywhere in the arithmetic
+        std::shared_ptr<node::Node> const start_coefficient = g ? g * t : std::static_pointer_cast<node::Node>(t);
 
         System homotopy;
         if (start.HasStructuredBlocks() || target.HasStructuredBlocks())
@@ -2168,11 +2911,11 @@ namespace bertini
             // carries target's variable structure and patch; the blend contributes the natural
             // rows.  ClearBlocks drops the shell's own function blocks (a structured target's rows
             // live in a structured block, not a PolynomialBlock, so ClearFunctions would leave them
-            // to be evaluated a second time alongside the blend).  Mirrors ZeroDimSolver homotopy formation (MakeHomotopy).
+            // to be evaluated a second time alongside the blend).  This is how ZeroDimSolver forms its homotopy.
             homotopy = target;
             homotopy.ClearBlocks();
             homotopy.AddPathVariable(t);
-            std::vector<std::shared_ptr<node::Node>> coeffs{ 1 - t, g * t };
+            std::vector<std::shared_ptr<node::Node>> coeffs{ 1 - t, start_coefficient };
             std::vector<std::shared_ptr<const System>> operands{
                 std::make_shared<System>(target),
                 std::make_shared<System>(start) };
@@ -2180,7 +2923,7 @@ namespace bertini
         }
         else
         {
-            homotopy = (1-t)*target + g*t*start;
+            homotopy = (1-t)*target + start_coefficient*start;
             homotopy.AddPathVariable(t);
         }
         // The homotopy is what the TRACKER measures, so the target's auxiliary coordinates have
@@ -2193,12 +2936,17 @@ namespace bertini
     }
 
 
-    System MakeMovingHomotopy(System const& fixed, System const& start_moving, System const& end_moving,
-                              std::string const& path_variable_name,
-                              std::shared_ptr<node::Node> const& gamma)
+    System MakeStraightLineHomotopy(System const& target, System const& start, System const& fixed,
+                                    Gamma const& gamma, std::string const& path_variable_name)
     {
+        RefuseAnEmptyPathVariableName(path_variable_name);
+
+        // the rows that deform, by what they are at each end of the path
+        System const& start_moving = start;
+        System const& end_moving = target;
+
         if (start_moving.NumNaturalFunctions() != end_moving.NumNaturalFunctions())
-            throw InvalidArgument("MakeMovingHomotopy: start_moving and end_moving must have the same number of functions (they are the two endpoints of the moving rows).");
+            throw InvalidArgument("MakeStraightLineHomotopy: the start and the target must have the same number of functions (they are the start and target of the rows that deform).");
 
         // an operand that declares no variables is over the variables of the first one that does
         {
@@ -2213,22 +2961,22 @@ namespace bertini
             {
                 auto over = [declared](System const& s)
                 {
-                    return DeclaresNoVariables(s) ? OverTheVariablesOf(s, *declared) : System(s);
+                    return DeclaresNoVariables(s) ? OverTheVariables(s, *declared) : System(s);
                 };
-                return MakeMovingHomotopy(over(fixed), over(start_moving), over(end_moving),
-                                          path_variable_name, gamma);
+                return MakeStraightLineHomotopy(over(end_moving), over(start_moving), over(fixed),
+                                                gamma, path_variable_name);
             }
         }
 
         // Same variable structure across all three, including whether they are projective and
         // which patch they carry: a homotopy whose ends describe points differently deforms
         // between things that do not correspond, and nothing downstream notices.
-        CheckVariableStructuresMatch(fixed, start_moving, "MakeMovingHomotopy",
-                                     "the fixed system", "the start moving system");
-        CheckVariableStructuresMatch(fixed, end_moving, "MakeMovingHomotopy",
-                                     "the fixed system", "the end moving system");
+        CheckVariableStructuresMatch(fixed, start_moving, "MakeStraightLineHomotopy",
+                                     "the fixed system", "the start system");
+        CheckVariableStructuresMatch(fixed, end_moving, "MakeStraightLineHomotopy",
+                                     "the fixed system", "the target system");
         if (start_moving.HavePathVariable() || end_moving.HavePathVariable() || fixed.HavePathVariable())
-            throw InvalidArgument("MakeMovingHomotopy: the fixed and moving systems must not already have a path variable.");
+            throw InvalidArgument("MakeStraightLineHomotopy: the fixed, start and target systems must not already have a path variable.");
 
         // Catch the equations being placed in the wrong block.  Compare top-level functions
         // structurally, expanding any structured block via NaturalFunctionsAsNodes so polynomial
@@ -2269,35 +3017,31 @@ namespace bertini
             if (std::find(start_funcs.begin(), start_funcs.end(), fixed_funcs[i]) != start_funcs.end()
              || std::find(end_funcs.begin(),   end_funcs.end(),   fixed_funcs[i]) != end_funcs.end())
                 throw InvalidArgument(
-                    "MakeMovingHomotopy: the function `" + readable(fixed_nodes[i]) + "` appears in both "
-                    "the fixed system and the moving rows.  start_moving/end_moving must contain ONLY "
-                    "the rows that move (e.g. the sliding slice), not the fixed system as well -- did "
+                    "MakeStraightLineHomotopy: the function `" + readable(fixed_nodes[i]) + "` appears in both "
+                    "the fixed system and the rows that deform.  The start and the target must contain ONLY "
+                    "the rows that deform, not the fixed system as well -- did "
                     "you concatenate the fixed system into them?");
 
         for (size_t i = 0; i < start_funcs.size(); ++i)   // start/end agree in count (checked above)
             if (start_funcs[i] == end_funcs[i])
                 throw InvalidArgument(
-                    "MakeMovingHomotopy: moving row " + std::to_string(i) + " (`" + readable(start_nodes[i])
-                    + "`) is identical in start_moving and end_moving, so it does not move; put "
-                    "non-moving equations in `fixed` instead.");
+                    "MakeStraightLineHomotopy: row " + std::to_string(i) + " (`" + readable(start_nodes[i])
+                    + "`) is identical in the start and the target, so it does not deform; put "
+                    "equations that stay in `fixed` instead.");
 
-        // Empty name means "choose a safe one" relative to the fixed system's variables.
-        std::string const effective_name = path_variable_name.empty()
-            ? UniquePathVariableName(fixed, "t")
-            : path_variable_name;
-        auto t = node::Variable::Make(effective_name);
-        auto g = gamma ? gamma
-                       : std::static_pointer_cast<node::Node>(node::Complex::Make(bertini::multiprecision::RandomUnit(MaxPrecisionAllowed())));  // gamma trick: norm-1 complex at max precision (a Complex node caps at its creation precision, so generate the constant at the AMP ceiling -- like patch coefficients -- rather than the current default)
+        auto t = node::Variable::Make(path_variable_name);
+        auto const g = GammaAsANode(gamma);   // null: no gamma anywhere in the arithmetic
+        std::shared_ptr<node::Node> const start_coefficient = g ? g * t : std::static_pointer_cast<node::Node>(t);
 
         // Keep the fixed system's blocks as sibling blocks (do NOT clear them): they are autonomous,
         // so they are evaluated once per point and contribute nothing to dH/dt as the moving rows
         // slide.  Append a single blend block that moves only the moving rows:
         //   moving = (1-t)*end_moving + gamma*t*start_moving   (t=1 -> gamma*start, t=0 -> end).
-        // Mirrors MakeHomotopy's blend branch, but blends only the moving operands instead of whole
+        // As in the other overload's blend branch, but blending only the deforming operands instead of whole
         // systems, so the fixed equations are never duplicated or scaled.
         System homotopy = fixed;
         homotopy.AddPathVariable(t);
-        std::vector<std::shared_ptr<node::Node>> coeffs{ 1 - t, g * t };
+        std::vector<std::shared_ptr<node::Node>> coeffs{ 1 - t, start_coefficient };
         std::vector<std::shared_ptr<const System>> operands{
             std::make_shared<System>(end_moving),
             std::make_shared<System>(start_moving) };
@@ -2379,17 +3123,11 @@ namespace bertini
                                                "and a randomization does not evaluate the path variable of what "
                                                "it randomizes.  Randomize the target before making the homotopy.");
                 }
+                else if constexpr (std::is_same_v<B, blocks::MovingLinearFormsBlock>)
+                    b = b.WithPathVariableSubstituted(new_path_variable, substitution);
                 // linear-forms and products-of-linears blocks have no path variable
             }, block);
 
-        // explicit parameters are functions of the path variable; substitution un-names an
-        // expression it changes, so the name is given back
-        for (auto& p : result.explicit_parameters_)
-        {
-            auto const substituted = p->Subs(substitution);
-            if (substituted != p)
-                p = node::NamedExpression::Make(substituted, p->name());
-        }
 
         result.path_variable_.reset();
         result.have_path_variable_ = false;

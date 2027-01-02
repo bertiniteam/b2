@@ -1,12 +1,12 @@
 @startuml records-flow-cli
-title The structured output directory: the CLI's path to it
+title The structured records directory: the CLI's path to it
 
 skinparam defaultFontSize 12
 
 actor User
 participant "bertini2 (CLI)" as CLI
 participant "ZeroDim solver\n(the emission seam)" as Solver
-database "output directory\n(named by BERTINI_RECORDS_DIR)" as Dir
+database "records directory\n(named by BERTINI_RECORDS_DIR)" as Dir
 
 User -> CLI : BERTINI_RECORDS_DIR=dir bertini2 input
 note right of CLI
@@ -20,22 +20,27 @@ CLI -> Dir : archive the input file\n(kind="given", role=cli_input)
 CLI -> Solver : solve
 
 group ensure-answered
-  Solver -> Dir : is there a results file for this ask?\n(target digest + homotopy digest\n+ FULL settings digest + seed)
-  Dir --> Solver : recorded paths
-  Solver -> Solver : HYDRATE recorded paths,\ncompute only the missing\n(a killed run FINISHES on rerun)
+  Solver -> Dir : is there a run's file for this ask?\n(one lookup by the run id: target, kind of\nstart system, settings, computed_by, seed)
+  Dir --> Solver : the rows of recorded paths,\nthe midpath line and the answers
+  Solver -> Solver : recall the recorded paths,\ncompute only the missing\n(a killed run FINISHES on rerun)
 end
 
-Solver -> Dir : run header (kind="run"):\nask, producer{name,version,commit},\nvariables + variables_user, num_paths
-Solver -> Dir : definitions/ (content-addressed):\ntarget rendering, config JSON
+Solver -> Dir : definitions/ (content-addressed):\nthe target, once, and the settings
+Solver -> Dir : the run's file, before the first path runs:\nheader (the ask, producer, variables,\nvariables_user, start_system) and the path table
+Solver -> Dir : the paths file: the names of the fields
+Solver -> Dir : history: the run line (kind="run"),\nnaming both files
 loop every tracked path
-  Solver -> Dir : track record: status\n(success | diverged | failed),\nSuccessCode name + integers,\nendpoint + endpoint_user,\nfunction_residual, start provenance
+  Solver -> Dir : a row in the paths file: index, status,\nboundary point, endpoint,\npre_endgame.* and endgame.*
 end
-Solver -> Dir : auto-declare finite solutions\n(kind="result")
+Solver -> Dir : the run's file, the answers:\nthe midpath check (kind="midpath"),\nkind="answers", and kind="target"\nwith the solutions in the user's coordinates
 
 note over Dir
   **the directory, readable with NO software:**
-  README.txt      what this is (self-documenting)
-  results/        one JSONL file per run: its computed paths
+  README.txt      what this is (self-documenting, record schema b2rec/2)
+  LINES.json      what every line and field of a run's files means
+  runs/           two JSONL files per run: the run's file
+                  (the ask, then the answers) and the paths file,
+                  a row for each path
   INDEX.txt       one line per run, written only on request
   history/        JSONL journals, one writer per file
   definitions/    content-addressed (sha256sum verifies)

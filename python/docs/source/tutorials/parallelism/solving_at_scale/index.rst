@@ -55,12 +55,12 @@ every CPU it may run on, and ``BERTINI_NUM_THREADS=1`` makes it serial.  The min
     solver = pb.ZeroDimSolver(my_system, mptype='double')
 
     if comm.Get_size() > 1:
-        solver.solve(communicator=comm)      # rank 0 dispatches; the others track
+        result = solver.solve(communicator=comm)      # rank 0 dispatches; the others track
     else:
-        solver.solve()                       # one process: a lone manager would have no workers
+        result = solver.solve()                       # one process: a lone manager would have no workers
 
     if pb.parallel.is_manager():             # only rank 0 has the collected solutions
-        print(len(solver.all_solutions()), "solutions")
+        print(len(result.solutions), "solutions")
 
 .. note::
 
@@ -127,7 +127,7 @@ cutoff: ``report.num_finite_solutions`` is the number of *distinct* finite solut
 sums :math:`1/\text{multiplicity}` over the finite endpoints, so a genuine **multiple root** (several
 paths converging to one true solution of higher multiplicity) is counted once -- and we confirm it
 equals the mathematically known cyclic-:math:`n` value.  Just as important, we assert
-``report.all_paths_resolved``: had any path failed to track, a genuine root would be silently missing
+``report.is_complete``: had any path failed to track, a genuine root would be silently missing
 and the count would come up short, so the report catches the loss rather than letting a quiet 69 pass
 for 70.  (A coincident pair of *distinct* paths is the one other way two endpoints meet -- see the
 note below.)

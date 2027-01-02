@@ -168,7 +168,7 @@ def emit_input(system, mptype, predictor):
     system, and the settings of a solver made for it with this precision mode and predictor."""
     import bertini
     solver = bertini.ZeroDimSolver(system, mptype=MPTYPES[mptype])
-    solver.get_tracker().predictor(getattr(bertini.Predictor, PREDICTORS[predictor]))
+    solver.update(predictor=getattr(bertini.Predictor, PREDICTORS[predictor]))
     return bertini.classic.input_file(system, solver)
 
 

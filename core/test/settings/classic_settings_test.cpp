@@ -143,8 +143,23 @@ BOOST_AUTO_TEST_CASE(every_config_reads_back_what_it_writes)
     amp.safety_digits_2 = -2;
     amp.maximum_precision = 1024;
     amp.max_num_precision_decreases = 7;
-    CheckRoundTrip(amp, {ClassicNames<tracking::AdaptiveMultiplePrecisionConfig>::coefficient_bound,
-                         ClassicNames<tracking::AdaptiveMultiplePrecisionConfig>::degree_bound});
+    {
+        // An auto bound is not written (ADR-0116), and every bound of the default is auto, so the
+        // default writes fewer lines than this one and CheckRoundTrip's line-by-line comparison
+        // does not apply.  The coefficient and degree bounds are the system's, never written here.
+        using N = ClassicNames<tracking::AdaptiveMultiplePrecisionConfig>;
+        auto const text = ToClassic(amp);
+        BOOST_CHECK_EQUAL(ToClassic(FillConfigStruct<tracking::AdaptiveMultiplePrecisionConfig>(text)), text);
+        std::set<std::string> const always{N::safety_digits_1, N::safety_digits_2, N::maximum_precision,
+                                           N::max_num_precision_decreases};
+        std::set<std::string> stated = always;
+        stated.insert({N::linear_solve_error_bound, N::jacobian_eval_error_bound, N::function_eval_error_bound});
+        BOOST_CHECK(NamesWritten(text) == stated);
+        BOOST_CHECK(NamesWritten(ToClassic(tracking::AdaptiveMultiplePrecisionConfig{})) == always);
+        for (auto const& line : Lines(ToClassic(tracking::AdaptiveMultiplePrecisionConfig{})))
+            BOOST_CHECK_MESSAGE(text.find(line) == std::string::npos,
+                "the test's value for '" << line << "' is the default, so it shows nothing");
+    }
 
     endgame::SecurityConfig security;
     security.level = 1;
@@ -185,9 +200,10 @@ BOOST_AUTO_TEST_CASE(every_config_reads_back_what_it_writes)
     zero_dim.endgame_boundary = mpq_rational(1, 20);
     zero_dim.target_time = mpq_rational(1, 1000);
     zero_dim.path_variable_name = "s";
+    zero_dim.endgame = algorithm::Endgame::Cauchy;
     CheckRoundTrip(zero_dim);
 
-    algorithm::MidPathConfig midpath;
+    algorithm::MidpathConfig midpath;
     midpath.same_point_tolerance = 1e-4;
     CheckRoundTrip(midpath);
 
@@ -216,10 +232,6 @@ BOOST_AUTO_TEST_CASE(every_config_reads_back_what_it_writes)
     post.same_point_tolerance_multiplier = 100;
     post.condition_number_threshold = 1e9;
     CheckRoundTrip(post);
-
-    algorithm::classic::EndgameChoiceConfig endgame_choice;
-    endgame_choice.endgame = algorithm::classic::EndgameChoice::Cauchy;
-    CheckRoundTrip(endgame_choice);
 
     algorithm::RandomConfig random;
     random.random_seed = 987654321ul;
@@ -285,6 +297,25 @@ BOOST_AUTO_TEST_CASE(each_predictor_number_is_bertini_1s_and_reads_back)
         BOOST_CHECK(FillConfigStruct<tracking::TrackerConfig>(text).predictor == predictor);
         BOOST_CHECK_EQUAL(classic::PredictorToClassic(predictor), number);
     }
+}
+
+BOOST_AUTO_TEST_CASE(each_endgame_number_reads_back_and_0_is_the_endgame_off)
+{
+    // Bertini 1's numbering: 1 power series, 2 Cauchy; 0, the endgame off, is b2's own.
+    using E = algorithm::Endgame;
+    std::vector<std::pair<int, E>> const numbering{{1, E::PowerSeries}, {2, E::Cauchy}, {0, E::None}};
+    for (auto const& [number, endgame] : numbering)
+    {
+        auto const text = "endgamenum: " + std::to_string(number) + ";";
+        BOOST_CHECK(FillConfigStruct<algorithm::ZeroDimConfig>(text).endgame == endgame);
+
+        algorithm::ZeroDimConfig zero_dim;
+        zero_dim.endgame = endgame;
+        auto const lines = Lines(ToClassic(zero_dim));
+        BOOST_CHECK_MESSAGE(std::count(lines.begin(), lines.end(), text) == 1,
+                            "the classic text of the endgame does not have the line '" << text << "':\n" << ToClassic(zero_dim));
+    }
+    BOOST_CHECK_EQUAL(classic::ClassicEndgameNumbers.size(), numbering.size());   // every endgame has a number
 }
 
 BOOST_AUTO_TEST_CASE(numbers_are_written_as_text_that_reads_back_to_them)
@@ -389,43 +420,58 @@ BOOST_AUTO_TEST_CASE(text_that_is_not_a_setting_is_refused)
     BOOST_CHECK(Refusal("tracktype: 0;\nmaxstepsize: 0.05").find("'maxstepsize: 0.05' does not end with ';'") != std::string::npos);
 }
 
-BOOST_AUTO_TEST_CASE(given_adaptive_precision_settings_replace_the_derived_ones)
+// A section's adaptive-precision settings replace the solver's, and the rest stay as the solver has
+// them.  phi and psi are worked out from the coefficient and degree bounds, so a section that gives
+// either bound makes them auto again (ADR-0116), unless it gives them too.
+BOOST_AUTO_TEST_CASE(given_adaptive_precision_settings_replace_the_solvers)
 {
     using AMP = tracking::AdaptiveMultiplePrecisionConfig;
-    AMP derived;
-    derived.coefficient_bound = 10;
-    derived.degree_bound = 3;
-    derived.SetErrorBoundsFromDegreeAndCoefficient();
-    derived.linear_solve_error_bound = 4;
+    AMP solvers;
+    solvers.coefficient_bound = 10;
+    solvers.degree_bound = 3;
+    solvers.SetErrorBoundsFromDegreeAndCoefficient();
+    solvers.linear_solve_error_bound = 4;
 
     // nothing given: nothing changes
     {
-        AMP a = derived;
+        AMP a = solvers;
         classic::PutGivenSettings(a, FillConfigStruct<AMP>(""), {});
-        BOOST_CHECK_EQUAL(ToClassic(a), ToClassic(derived));
-        BOOST_CHECK_EQUAL(a.coefficient_bound, 10);
+        BOOST_CHECK_EQUAL(ToClassic(a), ToClassic(solvers));
+        BOOST_CHECK_EQUAL(a.coefficient_bound.StatedValue(), 10);
+        BOOST_CHECK_EQUAL(a.jacobian_eval_error_bound.StatedValue(), 3 * 2 * 10);
     }
-    // a bound given: phi and psi follow it
+    // a bound given: phi and psi become auto, to follow it
     {
         std::string const config = "degreebound: 7; ampmaxprec: 500;";
-        AMP a = derived;
+        AMP a = solvers;
         classic::PutGivenSettings(a, FillConfigStruct<AMP>(config), ClassicSettingsIn(config));
-        BOOST_CHECK_EQUAL(a.degree_bound, 7);
-        BOOST_CHECK_EQUAL(a.coefficient_bound, 10);
-        BOOST_CHECK_EQUAL(a.jacobian_eval_error_bound, 7 * 6 * 10);
-        BOOST_CHECK_EQUAL(a.function_eval_error_bound, 7 * 10);
-        BOOST_CHECK_EQUAL(a.linear_solve_error_bound, 4);
+        BOOST_CHECK_EQUAL(a.degree_bound.StatedValue(), 7);
+        BOOST_CHECK_EQUAL(a.coefficient_bound.StatedValue(), 10);
+        BOOST_CHECK(a.jacobian_eval_error_bound.IsAuto());
+        BOOST_CHECK(a.function_eval_error_bound.IsAuto());
+        BOOST_CHECK_EQUAL(a.linear_solve_error_bound.StatedValue(), 4);
         BOOST_CHECK_EQUAL(a.maximum_precision, 500u);
-        BOOST_CHECK_EQUAL(a.safety_digits_1, derived.safety_digits_1);
+        BOOST_CHECK_EQUAL(a.safety_digits_1, solvers.safety_digits_1);
     }
-    // a bound and phi given: phi as given, psi follows the bound
+    // a bound and phi given: phi as given, psi auto
     {
         std::string const config = "coefficientbound: 2; phi: 9.5; AMPSafetyDigits2: 4;";
-        AMP a = derived;
+        AMP a = solvers;
         classic::PutGivenSettings(a, FillConfigStruct<AMP>(config), ClassicSettingsIn(config));
-        BOOST_CHECK_EQUAL(a.jacobian_eval_error_bound, 9.5);
-        BOOST_CHECK_EQUAL(a.function_eval_error_bound, 3 * 2);
+        BOOST_CHECK_EQUAL(a.jacobian_eval_error_bound.StatedValue(), 9.5);
+        BOOST_CHECK(a.function_eval_error_bound.IsAuto());
         BOOST_CHECK_EQUAL(a.safety_digits_2, 4);
+    }
+    // a solver whose bounds are all auto keeps them so, but those a section gives
+    {
+        std::string const config = "epsilon: 12;";
+        AMP a;
+        classic::PutGivenSettings(a, FillConfigStruct<AMP>(config), ClassicSettingsIn(config));
+        BOOST_CHECK_EQUAL(a.linear_solve_error_bound.StatedValue(), 12);
+        BOOST_CHECK(a.coefficient_bound.IsAuto());
+        BOOST_CHECK(a.degree_bound.IsAuto());
+        BOOST_CHECK(a.jacobian_eval_error_bound.IsAuto());
+        BOOST_CHECK(a.function_eval_error_bound.IsAuto());
     }
 }
 

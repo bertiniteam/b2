@@ -519,23 +519,93 @@ namespace bertini{
             */
             AMPTracker(class System const& sys) : Tracker(sys), current_precision_(DefaultPrecision())
             {
-                // Deriving the criteria from the system needs a degree bound, and a system that is
-                // not polynomial has none.  Rather than refuse to exist, keep the default config
-                // -- which is internally consistent, if meaningless for such a system -- so the
-                // caller can still reach PrecisionSetup and install bounds they can defend.  That
-                // is the escape hatch the refusal in SetAMPConfigFrom names; without this guard it
-                // would be unreachable, because the refusal would fire here first.
-                if (sys.IsPolynomial())
-                    Set<PrecConf>(AMPConfigFrom(sys));
+                WorkOutAutoBoundsIfTheSystemAllows();
             }
 
 
             /**
-            \brief Special additional setup call for the AMPTracker, selecting the config for adaptive precision.
+            \brief Give the tracker its config for adaptive precision.
+
+            The config is kept as it is given, and that is what its identity in the records is
+            made from.  The bounds it leaves auto are worked out from the tracker's system now, if
+            that system allows it; see WorkOutAutoBounds.
+
+            \param AMP_config The config.
             */
             void PrecisionSetup(AdaptiveMultiplePrecisionConfig const& AMP_config)
             {
-                Set<PrecConf>(AMP_config);
+                Base::template Set<PrecConf>(AMP_config);
+                WorkOutAutoBoundsIfTheSystemAllows();
+            }
+
+
+            /**
+            \brief Store one of the tracker's configs.  The config for adaptive precision is stored
+            as PrecisionSetup stores it, so that its auto bounds are worked out and it is in force.
+
+            \param config The config.
+            */
+            template<typename T>
+            void Set(T const& config)
+            {
+                if constexpr (std::is_same<T, PrecConf>::value)
+                    PrecisionSetup(config);
+                else
+                    Base::template Set<T>(config);
+            }
+
+
+            /**
+            \brief Work out, from the system the tracker has now, the bounds its config leaves auto.
+
+            A solver calls this when each solve starts, since the coefficient bound depends on
+            the values the homotopy's parameters have for that solve.  The estimate evaluates the
+            system at a random point, drawn from this thread's stream.
+
+            SetSystem does not call it: a solver gives each thread a copy of this tracker and of
+            its homotopy, and the copies must track with the bounds the solve worked out, not
+            with bounds each thread drew for itself (ADR-0071).  A caller who gives a tracker
+            another system calls this, or PrecisionSetup, afterwards.
+
+            \throws UnsuitableSystem if an evaluation bound is auto and the system has no degree to
+            work it out from.
+            */
+            void WorkOutAutoBounds()
+            {
+                adaptive_precision_in_force_ = Get<PrecConf>().WithAutoBoundsWorkedOutFrom(this->GetSystem());
+            }
+
+
+            /**
+            \brief The config the tracker tracks with: the one it was given, with the bounds that
+            were auto worked out from its system.
+
+            \return The config, in which the three bounds the criteria read are numbers.
+            \throws InvalidOperation if the auto bounds have not been worked out, because the
+            system could not be evaluated when the tracker was given it or its config: call
+            WorkOutAutoBounds once the system has its values, or choose the bounds.
+            */
+            AdaptiveMultiplePrecisionConfig const& AdaptivePrecisionInForce() const
+            {
+                if (!adaptive_precision_in_force_)
+                    throw InvalidOperation("this adaptive-precision tracker's config leaves bounds auto, and they "
+                        "have not been worked out from its system: an analytic system has no degree, and a "
+                        "system with a parameter that has no value cannot be evaluated.  Call WorkOutAutoBounds "
+                        "once the system has its values, or choose the bounds in the config");
+                return *adaptive_precision_in_force_;
+            }
+
+
+            /**
+            \brief Track with a config whose auto bounds were worked out elsewhere: by a solver,
+            once for the paths along one homotopy, before this tracker is given that homotopy's values.
+
+            \param with_bounds The tracker's config with every bound the criteria read a number
+            (AdaptiveMultiplePrecisionConfig::WithAutoBoundsWorkedOutFrom).
+            */
+            void SetAdaptivePrecisionInForce(AdaptiveMultiplePrecisionConfig const& with_bounds)
+            {
+                adaptive_precision_in_force_ = with_bounds;
             }
 
 
@@ -646,7 +716,7 @@ namespace bertini{
                          );
                 #endif
 
-                NotifyObservers(Initializing<AMPTracker,complex_mp>(*this,start_time, end_time, start_point));
+                this->ForgetTheLatestStep();
                 ThreadPrecision(initial_precision_);
                 // set up the master current time and the current step size
 
@@ -685,6 +755,10 @@ namespace bertini{
                 Precision(initial_precision_);
 
                 ResetCounters();
+
+                // sent once the tracker holds this track's start, so an observer reads nothing of the
+                // track before, and before the refinement, whose changes of precision are the track's
+                NotifyObservers(Initializing<AMPTracker,complex_mp>(*this,start_time, end_time, start_point));
 
                 auto initial_refinement_code = InitialRefinement();
 
@@ -1007,11 +1081,12 @@ namespace bertini{
                     max_stepsize = current_stepsize_; // not enough successes in a row: disallow stepsize increase
 
                 const unsigned N = Get<NewtonConfig>().max_num_newton_iterations;
+                const unsigned predictor_order = predictor_.Order();
                 const unsigned curr_digits = current_precision_;
                 const unsigned extra = ExtraDigitsBeforePrecisionDecrease(curr_digits);
 
                 // rule B, step-credited (credit the smallest allowed step = the most credit)
-                int digits_B = StepCreditedDigitsB(double(B_RHS<ComplexT>()), predictor_order_ + 1.0, N, min_stepsize);
+                int digits_B = StepCreditedDigitsB(double(B_RHS<ComplexT>()), predictor_order + 1.0, N, min_stepsize);
                 int digits_C = static_cast<int>(DigitsC<ComplexT>());
                 int digits_stepsize = static_cast<int>(MinDigitsForStepsizeInterval(min_stepsize, max_stepsize, abs(current_time_ - endtime_)));
 
@@ -1043,7 +1118,7 @@ namespace bertini{
                                 max_precision, max_stepsize,
                                 DigitsB<ComplexT>(), // RAW digits_B (=P0) for the stepsize relation, per B1 minimize_cost
                                 N,
-                                predictor_order_);
+                                predictor_order);
                 } catch (std::exception const& e) {
                     if (!IsNumericalError(e))
                         throw;
@@ -1153,7 +1228,8 @@ namespace bertini{
                     // This keeps a small step (large size_proportion in the roundoff regime) from forcing
                     // precision up by itself; genuine ill-conditioning still escalates via D / rules A,C.
                     const unsigned N = Get<NewtonConfig>().max_num_newton_iterations;
-                    int digits_B_credited = StepCreditedDigitsB(double(digits_B), predictor_order_ + 1.0, N, min_stepsize);
+                    const unsigned predictor_order = predictor_.Order();
+                    int digits_B_credited = StepCreditedDigitsB(double(digits_B), predictor_order + 1.0, N, min_stepsize);
                     if (digits_B_credited < 0)
                         digits_B_credited = 0;
 
@@ -1170,7 +1246,7 @@ namespace bertini{
                                 Get<PrecConf>().maximum_precision, max_stepsize,
                                 digits_B,
                                 N,
-                                predictor_order_);
+                                predictor_order);
                     } catch (std::exception const& e) {
                         if (!IsNumericalError(e))
                             throw;
@@ -1198,7 +1274,7 @@ namespace bertini{
                                               Get<NewtonConfig>().max_num_newton_iterations,
                                               this->TrackingTolerance(),
                                               this->last_step_.norm_delta_z,
-                                              Get<PrecConf>()), NumErrorT(0));
+                                              AdaptivePrecisionInForce()), NumErrorT(0));
             }
 
 
@@ -1239,7 +1315,7 @@ namespace bertini{
                 return max(amp::CriterionCRHS(this->last_step_.norm_J_inverse,
                                               NumErrorT(std::get<Vec<ComplexT> > (current_space_).norm()),
                                               this->TrackingTolerance(),
-                                              Get<PrecConf>()), NumErrorT(0));
+                                              AdaptivePrecisionInForce()), NumErrorT(0));
             }
 
 
@@ -1357,7 +1433,7 @@ namespace bertini{
                                 num_steps_since_last_condition_number_computation_,
                                 Get<Stepping>().frequency_of_CN_estimation,
                                 this->TrackingTolerance(),
-                                &Get<PrecConf>());
+                                &AdaptivePrecisionInForce());
             }
 
 
@@ -1396,7 +1472,7 @@ namespace bertini{
                                     this->TrackingTolerance(),
                                     Get<NewtonConfig>().min_num_newton_iterations,
                                     Get<NewtonConfig>().max_num_newton_iterations,
-                                    &Get<PrecConf>());
+                                    &AdaptivePrecisionInForce());
             }
 
 
@@ -1468,7 +1544,7 @@ namespace bertini{
                                            this->TrackingTolerance(),
                                            Get<NewtonConfig>().min_num_newton_iterations,
                                            Get<NewtonConfig>().max_num_newton_iterations,
-                                           &Get<PrecConf>());
+                                           &AdaptivePrecisionInForce());
             }
 
 
@@ -1878,6 +1954,27 @@ namespace bertini{
             ////////////
             // state variables
             /////////////
+            /**
+            \brief Work the auto bounds out now if nothing stands in the way, and otherwise leave
+            the tracker with none in force until WorkOutAutoBounds is called.
+
+            A config with no auto bound among those the criteria read is in force as it is, and
+            nothing is evaluated.  Otherwise the system is needed: it must be polynomial, unless
+            the caller chose a degree bound, and every parameter must have a value.
+            */
+            void WorkOutAutoBoundsIfTheSystemAllows()
+            {
+                auto const& as_given = Get<PrecConf>();
+                auto const& sys = this->GetSystem();
+                if (as_given.HasTheBoundsTheCriteriaRead())
+                    adaptive_precision_in_force_ = as_given;
+                else if ((sys.IsPolynomial() || !as_given.degree_bound.IsAuto()) && sys.HasEveryParameterValue())
+                    WorkOutAutoBounds();
+                else
+                    adaptive_precision_in_force_.reset();
+            }
+
+            std::optional<AdaptiveMultiplePrecisionConfig> adaptive_precision_in_force_; ///< The config the tracker tracks with: every bound the criteria read is a number.  Empty until the auto bounds can be worked out.
             bool preserve_precision_ = false; ///< Whether the tracker should change back to the initial precision after tracking paths.
             std::optional<unsigned> override_start_precision_; ///< If set, tracking starts at this precision instead of the start point's precision.
 

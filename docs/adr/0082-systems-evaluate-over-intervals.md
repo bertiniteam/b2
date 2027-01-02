@@ -1,6 +1,6 @@
 # ADR-0082: The straight-line program and the System evaluate over intervals
 
-**Status:** Accepted
+**Status:** Accepted; amended 2026-12-23 (a flag per family for current outputs, the double interval family, interval storage made at first use)
 **Date:** 2026-12-21
 
 ## Context

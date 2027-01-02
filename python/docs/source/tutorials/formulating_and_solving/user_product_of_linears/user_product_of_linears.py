@@ -51,10 +51,10 @@ def solve_homotopy(target, start, start_points):
     gamma = bertini.to_symbolic(multiprec.complex_mp('0.6', '0.8'))   # exact, off the real axis
     H = nag_algorithm.straight_line_homotopy(target, start, gamma=gamma)
 
-    solver = bertini.HomotopySolver(H, start_points, target)
-    solver.solve()
-    solutions = solver.all_solutions()
-    return solver, solutions
+    solver = bertini.HomotopySolver(H)
+    result = solver.solve(start_points)
+    solutions = result.solutions
+    return result, solutions
 
 
 def check_against_known(solutions):
@@ -72,20 +72,20 @@ def check_against_known(solutions):
         assert nearest < 1e-8
 
 
-def classify_endpoints(solver):
-    """Ask the solver's metadata which endpoints are finite, nonsingular, real."""
-    assert len(solver.finite_solutions()) == 4       # all four endpoints are finite
-    assert len(solver.nonsingular_solutions()) == 4  # ... and all nonsingular
-    assert len(solver.real_solutions()) == 2         # two real, two complex
+def classify_endpoints(result):
+    """Ask the result which solutions are finite, nonsingular, real."""
+    assert len(result.solutions) == 4                # all four solutions are finite
+    assert len(result.solutions.nonsingular) == 4    # ... and all nonsingular
+    assert len(result.solutions.real) == 2           # two real, two complex
 
 
 def main():
     target, x, y = build_target()
     start = build_start(x, y)
     start_points = build_start_points()
-    solver, solutions = solve_homotopy(target, start, start_points)
+    result, solutions = solve_homotopy(target, start, start_points)
     check_against_known(solutions)
-    classify_endpoints(solver)
+    classify_endpoints(result)
 
 
 if __name__ == '__main__':

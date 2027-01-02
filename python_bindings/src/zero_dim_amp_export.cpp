@@ -7,11 +7,8 @@ namespace bertini{
 
         void ExportZDAMP(){
             using TrackerT = bertini::tracking::AMPTracker;
-            ExportZeroDimSpecific<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::PSEG>("ZeroDimSolverPowerSeriesAdaptivePrecision");
-            ExportZeroDimSpecific<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::Cauchy>("ZeroDimSolverCauchyAdaptivePrecision");
-
-            ExportZeroDimUserHomotopy<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::PSEG>("HomotopySolverPowerSeriesAdaptivePrecision");
-            ExportZeroDimUserHomotopy<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::Cauchy>("HomotopySolverCauchyAdaptivePrecision");
+            ExportZeroDimSpecific<TrackerT>("ZeroDimSolverAdaptivePrecision");
+            ExportZeroDimUserHomotopy<TrackerT>("HomotopySolverAdaptivePrecision");
         }
 
 }} // namespaces

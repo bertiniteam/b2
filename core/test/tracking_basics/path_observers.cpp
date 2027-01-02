@@ -22,7 +22,10 @@
 #include <boost/test/unit_test.hpp>
 
 #include <memory>
+#include <string>
+#include <vector>
 
+#include "bertini2/random.hpp"
 #include "bertini2/trackers/amp_tracker.hpp"
 #include "bertini2/trackers/fixed_precision_tracker.hpp"
 #include "bertini2/trackers/observers.hpp"
@@ -492,6 +495,226 @@ BOOST_AUTO_TEST_CASE(a_corrector_that_does_not_converge_says_so)
     {
         BOOST_CHECK_GT(counts.first, 0u);
         BOOST_CHECK_EQUAL(counts.second, 0u);
+    }
+}
+
+
+// Everything an observer can read from a tracker, as read at one event.
+struct TrackerReading
+{
+    std::string event;          ///< Which event it was read at.
+    unsigned precision;         ///< The working precision.
+    mpfr time;                  ///< The current time.
+    Vec<mpfr> point;            ///< The current point.
+    Vec<mpfr> tangent;          ///< The tangent at the current point.
+    mpfr delta_t;               ///< The increment of the latest step.  It has a NaN part until a step computes it.
+    real_mp stepsize;           ///< The current step size.
+    double condition_number;    ///< The latest condition-number estimate.  NaN until a step computes it.
+    double error_estimate;      ///< The latest error estimate.  NaN until a step computes it.
+    double norm_of_step;        ///< The norm of the latest Newton step.  NaN until a step computes it.
+    unsigned steps_taken;       ///< The steps taken so far in this track.
+};
+
+// Whether a step increment was not computed: a part is NaN.
+bool IsStepIncrementNotComputed(mpfr const& delta_t)
+{
+    using std::isnan;
+    return isnan(delta_t.real()) || isnan(delta_t.imag());
+}
+
+// Checks two readings are the same, bit for bit and precision for precision.  A value not
+// computed is NaN, and two of them are the same.
+void CheckSameReading(TrackerReading const& a, TrackerReading const& b)
+{
+    using bertini::IsSameValueOrBothNotComputed;
+    BOOST_TEST_CONTEXT(a.event)
+    {
+        BOOST_CHECK_EQUAL(a.event, b.event);
+        BOOST_CHECK_EQUAL(a.precision, b.precision);
+        BOOST_CHECK(a.time == b.time);
+        BOOST_CHECK_EQUAL(bertini::Precision(a.time), bertini::Precision(b.time));
+        BOOST_CHECK(a.point == b.point);
+        BOOST_CHECK(a.tangent == b.tangent);
+        BOOST_CHECK(IsSameValueOrBothNotComputed(real_mp(a.delta_t.real()), real_mp(b.delta_t.real())));
+        BOOST_CHECK(IsSameValueOrBothNotComputed(real_mp(a.delta_t.imag()), real_mp(b.delta_t.imag())));
+        BOOST_CHECK(a.stepsize == b.stepsize);
+        BOOST_CHECK(IsSameValueOrBothNotComputed(a.condition_number, b.condition_number));
+        BOOST_CHECK(IsSameValueOrBothNotComputed(a.error_estimate, b.error_estimate));
+        BOOST_CHECK(IsSameValueOrBothNotComputed(a.norm_of_step, b.norm_of_step));
+        BOOST_CHECK_EQUAL(a.steps_taken, b.steps_taken);
+    }
+}
+
+// Checks that each value of the latest step reads NaN until the track has computed it.  The
+// readings are at Initializing, TrackingStarted and each NewStep.  The step increment is computed
+// just before the first NewStep.  The adaptive tracker refines the start point before
+// TrackingStarted, and that correction computes the condition number and the norm of the Newton
+// step; a fixed-precision tracker computes them in its first step.  Only an adaptive-precision
+// prediction by an embedded method computes an error estimate, so a fixed-precision tracker never has one.
+template<typename TrackerT>
+void CheckNothingIsReadBeforeItIsComputed(std::vector<TrackerReading> const& readings)
+{
+    using std::isnan;
+    bool const is_adaptive = bertini::tracking::TrackerTraits<TrackerT>::IsAdaptivePrec;
+    BOOST_REQUIRE_GE(readings.size(), 4u);
+    BOOST_REQUIRE_EQUAL(readings[0].event, "Initializing");
+    BOOST_REQUIRE_EQUAL(readings[1].event, "TrackingStarted");
+    BOOST_REQUIRE_EQUAL(readings[2].event, "NewStep");
+    BOOST_REQUIRE_EQUAL(readings[3].event, "NewStep");
+
+    BOOST_TEST_CONTEXT("Initializing")
+    {
+        BOOST_CHECK(IsStepIncrementNotComputed(readings[0].delta_t));
+        BOOST_CHECK(isnan(readings[0].condition_number));
+        BOOST_CHECK(isnan(readings[0].error_estimate));
+        BOOST_CHECK(isnan(readings[0].norm_of_step));
+    }
+    BOOST_TEST_CONTEXT("TrackingStarted")
+    {
+        BOOST_CHECK(IsStepIncrementNotComputed(readings[1].delta_t));
+        BOOST_CHECK_EQUAL(isnan(readings[1].condition_number), !is_adaptive);
+        BOOST_CHECK(isnan(readings[1].error_estimate));
+        BOOST_CHECK_EQUAL(isnan(readings[1].norm_of_step), !is_adaptive);
+    }
+    BOOST_TEST_CONTEXT("the first NewStep")
+    {
+        BOOST_CHECK(!IsStepIncrementNotComputed(readings[2].delta_t));
+        BOOST_CHECK_EQUAL(isnan(readings[2].condition_number), !is_adaptive);
+        BOOST_CHECK(isnan(readings[2].error_estimate));
+        BOOST_CHECK_EQUAL(isnan(readings[2].norm_of_step), !is_adaptive);
+    }
+    for (std::size_t ii = 3; ii < readings.size(); ++ii)
+        BOOST_TEST_CONTEXT("NewStep after " << ii - 2 << " steps")
+        {
+            BOOST_CHECK(!IsStepIncrementNotComputed(readings[ii].delta_t));
+            BOOST_CHECK(!isnan(readings[ii].condition_number));
+            BOOST_CHECK_EQUAL(isnan(readings[ii].error_estimate), !is_adaptive);
+            BOOST_CHECK(!isnan(readings[ii].norm_of_step));
+        }
+}
+
+// Reads the tracker at each Initializing, TrackingStarted and NewStep event.
+template<typename TrackerT>
+struct StartOfTrackReader : public bertini::Observer<TrackerT>
+{
+    using Emitter = typename bertini::tracking::TrackerTraits<TrackerT>::EventEmitterType;
+    using BaseComplexT = typename bertini::tracking::TrackerTraits<TrackerT>::BaseComplexT;
+
+    std::vector<TrackerReading> readings; ///< What was read, in the order of the events.
+
+    bertini::ObserveResult Observe(bertini::AnyEvent const& e) override
+    {
+        using namespace bertini::tracking;
+        if (auto p = dynamic_cast<const Initializing<Emitter, BaseComplexT>*>(&e))
+            Read("Initializing", p->Get());
+        else if (auto p = dynamic_cast<const TrackingStarted<Emitter>*>(&e))
+            Read("TrackingStarted", p->Get());
+        else if (auto p = dynamic_cast<const NewStep<Emitter>*>(&e))
+            Read("NewStep", p->Get());
+        return bertini::ObserveResult::KeepObserving;
+    }
+
+private:
+    void Read(std::string const& event, Emitter const& tracker)
+    {
+        auto const point = tracker.CurrentPoint();
+        auto const tangent = tracker.CurrentTangent();
+        TrackerReading reading{ event, tracker.Precision(), mpfr(tracker.CurrentTime()),
+                                Vec<mpfr>(point.size()), Vec<mpfr>(tangent.size()), mpfr(tracker.DeltaT()),
+                                real_mp(tracker.CurrentStepsize()),
+                                static_cast<double>(tracker.LatestConditionNumber()),
+                                static_cast<double>(tracker.LatestErrorEstimate()),
+                                static_cast<double>(tracker.LatestNormOfStep()),
+                                tracker.NumTotalStepsTaken() };
+        for (Eigen::Index ii = 0; ii < point.size(); ++ii)
+            reading.point(ii) = mpfr(point(ii));
+        for (Eigen::Index ii = 0; ii < tangent.size(); ++ii)
+            reading.tangent(ii) = mpfr(tangent(ii));
+        readings.push_back(reading);
+    }
+};
+
+// Tracks (x, y) in x^2 - t, y - x from (1, 1) at t = 1.  With \p leave_state_first, the tracker
+// first tracks toward the double root, to t = 1e-20, which leaves it at a raised precision (the
+// adaptive tracker), a large condition number and a small step.  Then it tracks to t = 1/2 with an
+// observer, and what the observer read is returned.
+template<typename TrackerT, typename ComplexT>
+std::vector<TrackerReading> ReadingsOfATrack(bool leave_state_first)
+{
+    using namespace bertini::tracking;
+    DefaultPrecision(30);
+    bertini::SetGlobalSeed(20270101);
+    bertini::ReseedThisThread(0);
+
+    Var x = Variable::Make("x");
+    Var t = Variable::Make("t");
+    Var y = Variable::Make("y");
+    System sys;
+    sys.AddFunction(pow(x, 2) - t);
+    sys.AddFunction(y - x);
+    sys.AddVariableGroup(VariableGroup{x, y});
+    sys.AddPathVariable(t);
+
+    TrackerT tracker(sys);
+    tracker.Setup(Predictor::RKF45, 1e-12, 1e5, SteppingConfig(), NewtonConfig());
+    if constexpr (TrackerTraits<TrackerT>::IsAdaptivePrec)
+        tracker.PrecisionSetup(AMPConfigFrom(sys));
+
+    Vec<ComplexT> start(2), end_point;
+    start << ComplexT(1), ComplexT(1);
+    if (leave_state_first)
+        tracker.TrackPath(end_point, ComplexT(1), ComplexT(1e-20), start);
+
+    StartOfTrackReader<TrackerT> reader;
+    tracker.AddObserver(reader);
+    auto const code = tracker.TrackPath(end_point, ComplexT(1), ComplexT(0.5), start);
+    tracker.RemoveObserver(reader);
+    BOOST_CHECK(code == bertini::SuccessCode::Success);
+    return reader.readings;
+}
+
+// Checks that a track read after another track reads as the same track on a fresh tracker.
+template<typename TrackerT, typename ComplexT>
+void CheckReadingsDoNotDependOnTheTrackBefore()
+{
+    auto const after_another = ReadingsOfATrack<TrackerT, ComplexT>(true);
+    auto const first_ever = ReadingsOfATrack<TrackerT, ComplexT>(false);
+    BOOST_REQUIRE_EQUAL(after_another.size(), first_ever.size());
+    BOOST_REQUIRE_GE(after_another.size(), 3u);
+    for (std::size_t ii = 0; ii < after_another.size(); ++ii)
+        CheckSameReading(after_another[ii], first_ever[ii]);
+    BOOST_TEST_CONTEXT("after another track")
+    {
+        CheckNothingIsReadBeforeItIsComputed<TrackerT>(after_another);
+    }
+    BOOST_TEST_CONTEXT("on a fresh tracker")
+    {
+        CheckNothingIsReadBeforeItIsComputed<TrackerT>(first_ever);
+    }
+}
+
+/**
+What an observer reads at the start of a track is the track's own, never what the track before
+left on the tracker (b2#699).  Initializing was sent before the tracker took the new start, so
+it read the time, the point, the precision and the step counts of the track before, and the
+step metadata (condition number, error estimate, norm of the Newton step) and the step
+increment were those of the track before until a step of the new track wrote them.  Until the
+track computes each of them, it reads NaN, never 0.
+*/
+BOOST_AUTO_TEST_CASE(an_observer_at_the_start_of_a_track_reads_nothing_of_the_track_before)
+{
+    using namespace bertini::tracking;
+    BOOST_TEST_CONTEXT("double precision")
+    {
+        CheckReadingsDoNotDependOnTheTrackBefore<DoublePrecisionTracker, complex_dbl>();
+    }
+    BOOST_TEST_CONTEXT("multiple precision")
+    {
+        CheckReadingsDoNotDependOnTheTrackBefore<MultiplePrecisionTracker, mpfr>();
+    }
+    BOOST_TEST_CONTEXT("adaptive precision")
+    {
+        CheckReadingsDoNotDependOnTheTrackBefore<AMPTracker, mpfr>();
     }
 }
 

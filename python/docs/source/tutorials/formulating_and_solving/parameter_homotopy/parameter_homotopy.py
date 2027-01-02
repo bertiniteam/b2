@@ -1,94 +1,66 @@
-"""Parameter homotopy: solve once, re-solve many times (Bertini 2 tutorial).
+"""Parameter homotopy: solve one member of a family once, then reach every other member from it.
 
-Fixed unit circle meeting a moving horizontal line y = s/2.
+Two unit circles, one fixed at the origin and one centred at (a, 0); the centre a is the parameter.
 Run:  python parameter_homotopy.py
 """
 
+from fractions import Fraction
+
 import bertini
-from bertini import nag_algorithm
 
-bertini.records_dir("circle_sweep_records")
-bertini.random.set_random_seed(42)
-
-# the variables are SHARED across every member of the family: the parameter homotopy
-# interpolates the members' equations, so they must be built over the same Variable objects.
-x, y = bertini.Variable('x'), bertini.Variable('y')
+if not bertini.recording():      # record here, unless a directory is set already
+    bertini.records_dir("circle_sweep_records")
+bertini.random.seed(42)
 
 
-def sys_instance(s):
-    """The system { x^2 + y^2 - 1, 2y - s }: the unit circle meeting the line y = s/2."""
-    sys = bertini.System()
-    sys.add_variable_group(bertini.VariableGroup([x, y]))
-    sys.add_function(x*x + y*y - 1)
-    sys.add_function(2*y - s)
-    return sys
+def the_family():
+    """x^2 + y^2 - 1 and (x - a)^2 + y^2 - 1: the two circles, with the centre a as a parameter."""
+    x, y, a = bertini.variables(['x', 'y', 'a'])
+    family = (bertini.System().add_variable_group([x, y]).add_parameter(a)
+              .add_function(x**2 + y**2 - 1)
+              .add_function((x - a)**2 + y**2 - 1))
+    return family, a
 
 
-def step_one():
-    """Pick a generic member and solve it ab initio; its solutions are our start points."""
-    start_param_val = bertini.random_complex()
-    generic = sys_instance(start_param_val)
-    first = bertini.ZeroDimSolver(generic, mptype='adaptive')
-    first.solve()
-    start_points = first.all_solutions()
-    return generic, start_points
+def solve_a_generic_member(family, a):
+    """Solve one member, at a generic complex centre, from scratch.  Its solutions start every
+    other member's paths."""
+    return bertini.solve(family.specialize({a: bertini.random.complex_bounded_modulus()}))
 
 
-def sweep(generic, start_points):
-    """Sweep many parameters, reusing the same start points, never solving from scratch."""
-    import numpy as np
-    results = {'param_vals':[], 'solns':[]}
-    for s in np.linspace(-2, 2, 20, dtype=bertini.real_mp):                               # lines y = 0, -1/2, 1/2
-        target = sys_instance(s)
-        H = nag_algorithm.straight_line_homotopy(target, generic, gamma=1)
-        solver = bertini.HomotopySolver(H, start_points, target)
-        solver.solve()
-        roots = [p for p in solver.all_solutions()]
-        for p in roots:
-            xv, yv = complex(p[0]), complex(p[1])
-            assert abs(xv*xv + yv*yv - 1) < 1e-8       # on the circle
-            assert abs(2*yv - np.float64(s)) < 1e-8                # on the line y = s/2
-
-        results['param_vals'].append(s)
-        results['solns'].extend(solver.real_solutions())
-
-    # some converting to facilitate plotting
-    results['param_vals'] = np.array(results['param_vals'], dtype=np.float64)
-    results['solns'] = np.array(results['solns']).real.astype(np.float64)
-    return results
+def sweep(family, a, generic):
+    """Reach members with real centres from -9/5 to 9/5, each from the generic member's solutions."""
+    solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='none'))
+    centres, points = [], []
+    for centre in [Fraction(k, 5) for k in range(-9, 10)]:
+        here = solver.solve(generic, target_parameters={a: centre})
+        for solution in here.solutions.real:
+            x, y = complex(solution[0]).real, complex(solution[1]).real
+            assert abs(x**2 + y**2 - 1) < 1e-8                       # on the fixed circle
+            assert abs((x - float(centre))**2 + y**2 - 1) < 1e-8     # on the moved one
+            points.append((x, y))
+        centres.append(float(centre))
+    return centres, points
 
 
-def plot(results):
-    solns = results['solns']
-
+def plot(centres, points):
     import matplotlib.pyplot as plt
-    ax = plt.gca()
-
-    line_x_min = -10
-    line_x_max = 10
-
-    for s in results['param_vals']:
-        # 0 = 2*y - s
-        # y = s/2 # a horizontal line at height s/2
-        ax.plot([line_x_min, line_x_max], [s/2,s/2],color='xkcd:pale blue',zorder=1) # https://xkcd.com/color/rgb/
-
-    circle = plt.Circle((0,0), 1, color='b', fill=False,zorder=2)
-
-
-    ax.add_patch(circle)
-    ax.scatter(solns[:,0],solns[:,1], zorder=3)
+    figure, ax = plt.subplots(figsize=(6.4, 2.9), layout='constrained')
+    for centre in centres:
+        ax.add_patch(plt.Circle((centre, 0), 1, color='xkcd:pale blue', fill=False, zorder=1))
+    ax.add_patch(plt.Circle((0, 0), 1, color='b', fill=False, linewidth=1.5, zorder=2))
+    ax.scatter([p[0] for p in points], [p[1] for p in points], s=14, zorder=3)
     ax.set_aspect('equal', 'box')
-    ax.axis([-1.1, 1.1, -1.1, 1.1])
+    ax.axis([-2.9, 2.9, -1.15, 1.15])
+    figure.savefig('parameter_homotopy_circle.png')
+    figure.savefig('parameter_homotopy_circle.svg')
 
-    plt.savefig('parameter_homotopy_circle.png')
-    plt.savefig('parameter_homotopy_circle.svg')
 
 def main():
-
-    generic, start_points = step_one()
-    results = sweep(generic, start_points)
-
-    plot(results)
+    family, a = the_family()
+    generic = solve_a_generic_member(family, a)
+    centres, points = sweep(family, a, generic)
+    plot(centres, points)
 
 
 if __name__ == '__main__':

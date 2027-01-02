@@ -100,7 +100,8 @@ I = symbolics.Complex(0, 1)                     # imaginary unit -- no dedicated
 
 # the everyday classes, hoisted to the top level for tab-completion.  They still live in their
 # submodules (nag_algorithm.*, tracking.*); this just spares users the deep path.
-from .nag_algorithm import ZeroDimSolver, HomotopySolver, SolutionPathCollector, Slice, StartSystemType
+from .nag_algorithm import (ZeroDimSolver, HomotopySolver, SolutionPathCollector, Slice, SliceValuedParameter,
+                            StartSystemType)
 from ._event_log import EventLog
 from .system import Patch
 from .tracking import (AMPTracker, DoublePrecisionTracker, MultiplePrecisionTracker,
@@ -114,25 +115,30 @@ tracking._newton_refine.__doc__ = _tr.__doc__
 tracking._newton_refine.__name__ = "newton_refine"
 del _tr
 from ._certify import certify, certify_same_root, distinct_certified_roots, Certificate, SameRootCertificate
+from ._postprocess import postprocess_endgame
 # dense linear algebra for the mp types (solve / LU), backed by eigenpy's decompositions
 from . import linalg
-from .random import random_matrix
-from .random import random_vector, random_real, random_complex
 
 # exact numbers (and arrays of them) into nodes; floats refused (ADR-0105)
 from ._coefficients import to_symbolic
 
-# the casual records surface: solve / save / load over the structured output directory
-from .records import (solve, save, load, annotate, solutions_of, provenance,
-                      recording, records_dir, runs, tracks, crossing_checks,
-                      provenance_graph, plot_chain, Solution, SolveResult, ZeroDimResult)
+# the casual records surface: solve / save / load over the structured records directory
+from .records import (solve, save, load, annotate, recorded_solutions, recorded_endpoints, provenance,
+                      recording, records_dir, recorded_solves, tracks, crossing_checks,
+                      provenance_graph, plot_chain, Point, Solution, ZeroDimResult, StartReference)
 from . import records
 
 # attach the friendly system-building methods and Slice.from_coefficients (was bertini.linalg.*)
 from . import _system_ops as _system_ops
 _system_ops.install(system.System)
+from . import _parameters as _parameters
+_parameters.install(system.System)
 from . import _slice_ops as _slice_ops
 _slice_ops.install(nag_algorithm.Slice)
+from . import _parameter_homotopy as _parameter_homotopy
+_parameter_homotopy.install()
+from ._parameter_homotopy import parameter_homotopy, MovingParameters
+from ._pybertini.system import ParameterHomotopy
 
 # --- sympy interop (#295) ----------------------------------------------------------------------
 # Make every function-tree node auto-convert to sympy (the `_sympy_` protocol), so sympy.sympify(node),
@@ -203,9 +209,9 @@ from . import operators
 
 # https://stackoverflow.com/questions/44834/what-does-all-mean-in-python
 # "a list of strings defining what symbols in a module will be exported when from <module> import * is used on the module"
-__all__ = ['solve','save','load','annotate','solutions_of','provenance','recording','records_dir','runs','tracks','crossing_checks','provenance_graph','plot_chain','Solution','SolveResult','ZeroDimResult','records',
+__all__ = ['solve','save','load','annotate','recorded_solutions','recorded_endpoints','provenance','recording','records_dir','recorded_solves','tracks','crossing_checks','provenance_graph','plot_chain','Point','Solution','ZeroDimResult','StartReference','MovingParameters','records',
            'Variable','variables','gather_variables','VariableGroup','Named','system','System','Patch',
-           'jacobian','randomize','linalg','random_matrix','random_vector','random_real','random_complex','to_symbolic',
+           'jacobian','randomize','linalg','to_symbolic',
            'complex_mp','real_mp','int_mp','rational_mp',
            'complex_iv_mp','real_iv_mp','interval',
            'nag_algorithm','default_precision','max_precision_allowed','DOUBLE_PRECISION_DIGITS','precision','at_precision','max_precision','is_distinct_up_to','norm_inf','relative_distance',
@@ -216,7 +222,7 @@ __all__ = ['solve','save','load','annotate','solutions_of','provenance','recordi
            'tracking','endgame','logging','symbolics','parse','multiprec','random','parallel',
            'operators',
            # everyday classes hoisted to the top level
-           'ZeroDimSolver','HomotopySolver','SolutionPathCollector','Slice','EventLog',
+           'ZeroDimSolver','HomotopySolver','SolutionPathCollector','Slice','SliceValuedParameter','ParameterHomotopy','parameter_homotopy','EventLog',
            'AMPTracker','DoublePrecisionTracker','MultiplePrecisionTracker',
            # enums at the root
            'SuccessCode','Predictor','MonomialOrder','StartSystemType',

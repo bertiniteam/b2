@@ -31,20 +31,21 @@ def _build_small_system():
 
 
 def test_observer_with_temporary_system_does_not_crash():
-    pb.random.set_random_seed(1)
+    pb.random.seed(1)
     # System built in a function and passed straight in -- no Python reference retained.
     zd = ZeroDimSolver(_build_small_system(), mptype='adaptive')
     zd.observe_paths(zd.observer_types.PathDataCollector, name='steps')
-    zd.solve()                                   # must not segfault
+    result = zd.solve()                          # must not segfault
 
-    # finite_solutions() merges multiplicities by default (#299): (1,1) is a singular double root,
-    # so it counts once -> 3 distinct solutions {(1,1), (-2,4), (4,16)}; without merging it is 4 endpoints.
-    assert len(zd.finite_solutions()) == 3
-    assert len(zd.finite_solutions(merge_multiplicities=False)) == 4
-    assert len(zd.paths) == 6                    # every path collected
+    # result.solutions holds distinct solutions (#299): (1,1) is a singular double root, so it
+    # counts once -> 3 distinct solutions {(1,1), (-2,4), (4,16)}; counting every path that ended
+    # at one of them it is 4 endpoints.
+    assert len(result.solutions) == 3
+    assert len([p.endpoint for p in result.paths if p.solution is not None]) == 4
+    assert len(result.paths) == 6                # every path collected
     # the collected per-path data is usable after the solve (touches the shared nodes again).
     # as_dataframe() needs the optional pandas dependency (absent in CI); fall back to the
     # pandas-free points() accessor, which re-touches the same collected data.
-    for series in (path.observers.steps for path in zd.paths):
+    for series in (path.observers.steps for path in result.paths):
         assert len(series) >= 1
         series.as_dataframe() if _HAS_PANDAS else series.points()

@@ -168,6 +168,10 @@ namespace bertini {
                     std::string endgame_boundary_name = ::bertini::classic::ClassicNames<algorithm::ZeroDimConfig>::endgame_boundary;
                     std::string target_time_name = ::bertini::classic::ClassicNames<algorithm::ZeroDimConfig>::target_time;
                     std::string path_variable_name_name = ::bertini::classic::ClassicNames<algorithm::ZeroDimConfig>::path_variable_name;
+                    std::string endgame_name = ::bertini::classic::ClassicNames<algorithm::ZeroDimConfig>::endgame;
+
+                    for (auto const& known : ::bertini::classic::ClassicEndgameNumbers)
+                        endgame_numbers_.add(std::to_string(known.number), known.endgame);
 
 
                     root_rule_.name("config::ZeroDim");
@@ -196,10 +200,15 @@ namespace bertini {
                                                              {
                                                                  S.target_time = num;
                                                              }, _val, _1 )]
+                                   ^ endgame_[phx::bind( [](algorithm::ZeroDimConfig & S, algorithm::Endgame which)
+                                                             {
+                                                                 S.endgame = which;
+                                                             }, _val, _1 )]
                                    )
                                   >> -no_setting_) | no_setting_;
 
-                    all_names_ = (no_case[init_prec_name] >> ':') |
+                    all_names_ = (no_case[endgame_name] >> ':') |
+                                 (no_case[init_prec_name] >> ':') |
                                  (no_case[target_time_name] >> ':') |
                                  (no_case[path_variable_name_name] >> ':') |
                                  (no_case[max_cross_resolve_name] >> ':') |
@@ -249,6 +258,9 @@ namespace bertini {
                     target_time_ = *(char_ - all_names_) >> (no_case[target_time_name] >> ':')
                     >> mpfr_rules.number_string_[phx::bind( str_to_rational, _val, _1 )] >> ';';
 
+                    endgame_.name("endgame_");
+                    endgame_ = *(char_ - all_names_) >> (no_case[endgame_name] >> ':') >> endgame_numbers_[_val = _1] >> ';';
+
 
 
                     no_setting_.name("no_setting_");
@@ -276,6 +288,8 @@ namespace bertini {
                 qi::rule<Iterator, mpq_rational(), ascii::space_type > start_time_, target_time_, endgame_boundary_;
                 qi::rule<Iterator, int(), ascii::space_type > init_prec_, max_cross_resolve_;
                 qi::rule<Iterator, std::string(), ascii::space_type > valid_variable_name_, path_variable_name_;
+                qi::rule<Iterator, algorithm::Endgame(), ascii::space_type > endgame_;
+                qi::symbols<char, algorithm::Endgame> endgame_numbers_;
 
 
                 qi::rule<Iterator, ascii::space_type, std::string()> no_decl_, no_setting_, all_names_;
@@ -286,12 +300,12 @@ namespace bertini {
             }; //re: ZeroDim
 
             template<typename Iterator, typename Skipper>
-            /// \brief Parser for the MidPathConfig settings block of classic Bertini input.
-            struct ConfigSettingParser<Iterator, algorithm::MidPathConfig, Skipper> : qi::grammar<Iterator, algorithm::MidPathConfig(), Skipper>
+            /// \brief Parser for the MidpathConfig settings block of classic Bertini input.
+            struct ConfigSettingParser<Iterator, algorithm::MidpathConfig, Skipper> : qi::grammar<Iterator, algorithm::MidpathConfig(), Skipper>
             {
                 using T = double;  ///< The number type used by this parser.
 
-                ConfigSettingParser() : ConfigSettingParser::base_type(root_rule_, "config::MidPath")
+                ConfigSettingParser() : ConfigSettingParser::base_type(root_rule_, "config::Midpath")
                 {
                     namespace phx = boost::phoenix;
                     using qi::_1;
@@ -309,12 +323,12 @@ namespace bertini {
 
 
 
-                    std::string same_point_tol_name = ::bertini::classic::ClassicNames<algorithm::MidPathConfig>::same_point_tolerance;
+                    std::string same_point_tol_name = ::bertini::classic::ClassicNames<algorithm::MidpathConfig>::same_point_tolerance;
 
 
-                    root_rule_.name("config::MidPath");
+                    root_rule_.name("config::Midpath");
 
-                    root_rule_ = ((same_point_tol_[phx::bind( [](algorithm::MidPathConfig & S, T num)
+                    root_rule_ = ((same_point_tol_[phx::bind( [](algorithm::MidpathConfig & S, T num)
                                                            {
                                                                S.same_point_tolerance = num;
                                                            }, _val, _1 )]
@@ -345,7 +359,7 @@ namespace bertini {
 
                     qi::on_error<qi::fail>(
                         root_rule_,
-                        phx::bind(&ReportParseError, _1, _2, _3, _4, std::string("config::MidPath"))
+                        phx::bind(&ReportParseError, _1, _2, _3, _4, std::string("config::Midpath"))
                     );
 
 
@@ -354,12 +368,12 @@ namespace bertini {
 
 
             private:
-                qi::rule<Iterator, algorithm::MidPathConfig(), ascii::space_type > root_rule_;
+                qi::rule<Iterator, algorithm::MidpathConfig(), ascii::space_type > root_rule_;
                 qi::rule<Iterator, T(), ascii::space_type > same_point_tol_;
                 qi::rule<Iterator, ascii::space_type, std::string()> no_decl_, no_setting_, all_names_;
                 rules::LongNum<Iterator> mpfr_rules;
 
-            }; //re: MidPath
+            }; //re: Midpath
 
 
             template<typename Iterator, typename Skipper>
@@ -380,6 +394,27 @@ namespace bertini {
 
             private:
                 qi::rule<Iterator, algorithm::RecordsConfig(), ascii::space_type > root_rule_;
+            };
+
+
+            template<typename Iterator, typename Skipper>
+            /// \brief Parser for SettingsDuringEndgame: the classic input format has no keyword for it, so this consumes the config text and leaves the defaults.
+            struct ConfigSettingParser<Iterator, algorithm::SettingsDuringEndgame, Skipper> : qi::grammar<Iterator, algorithm::SettingsDuringEndgame(), Skipper>
+            {
+                ConfigSettingParser() : ConfigSettingParser::base_type(root_rule_, "config::SettingsDuringEndgame")
+                {
+                    namespace phx = boost::phoenix;
+                    using qi::_1;
+                    using qi::_val;
+                    using qi::char_;
+                    root_rule_.name("config::SettingsDuringEndgame");
+                    // swallow the text; the semantic action keeps Spirit from trying to fill the
+                    // struct with it, and leaves _val at its defaults
+                    root_rule_ = (*char_)[phx::bind([](algorithm::SettingsDuringEndgame&, std::vector<char> const&){}, _val, _1)];
+                }
+
+            private:
+                qi::rule<Iterator, algorithm::SettingsDuringEndgame(), ascii::space_type > root_rule_;
             };
 
 
@@ -884,63 +919,6 @@ namespace bertini {
 
 
             }; //re: Meta
-
-
-
-        template<typename Iterator, typename Skipper>
-            /// \brief Parser for the EndgameChoiceConfig settings block of classic Bertini input.
-            struct ConfigSettingParser<Iterator, algorithm::classic::EndgameChoiceConfig, Skipper> : qi::grammar<Iterator, algorithm::classic::EndgameChoiceConfig(), Skipper>
-            {
-                ConfigSettingParser() : ConfigSettingParser::base_type(root_rule_, "config::classic::EndgameChoiceConfig")
-                {
-                    namespace phx = boost::phoenix;
-                    using qi::_1;
-                    using qi::_2;
-                    using qi::_3;
-                    using qi::_4;
-                    using qi::_val;
-                    using qi::char_;
-                    using boost::spirit::ascii::no_case;
-
-                    // Bertini1: endgamenum: 1=PSEG (the DEFAULT, per the Bertini 1 manual; ADR-0058), 2=Cauchy
-                    endgamechoice_.add("1", algorithm::classic::EndgameChoice::PowerSeries);
-                    endgamechoice_.add("2", algorithm::classic::EndgameChoice::Cauchy);
-
-                    std::string setting_name = ::bertini::classic::ClassicNames<algorithm::classic::EndgameChoiceConfig>::endgame;
-
-                    // enum_rule_ parses the setting and returns the EndgameChoice enum value
-                    enum_rule_.name("endgamechoice_");
-                    enum_rule_ = *(char_ - (no_case[setting_name] >> ':')) >> (no_case[setting_name] >> ':') >> endgamechoice_[_val = _1] >> ';';
-
-                    root_rule_.name("config::classic::EndgameChoiceConfig");
-
-                    root_rule_ = enum_rule_[phx::bind([](algorithm::classic::EndgameChoiceConfig& cfg,
-                                                         algorithm::classic::EndgameChoice c){
-                                                           cfg.endgame = c;
-                                                      }, _val, _1)]
-                               >> -no_setting_
-                               | no_setting_; // no endgamenum → default (PowerSeries, matching Bertini 1)
-
-                    no_setting_.name("no_setting_");
-                    no_setting_ = *(char_ - no_case[setting_name]);
-
-                    no_decl_.name("no_decl_");
-                    no_decl_ = *(char_);
-
-                    qi::on_error<qi::fail>(
-                        root_rule_,
-                        phx::bind(&ReportParseError, _1, _2, _3, _4, std::string("config::classic::EndgameChoiceConfig"))
-                    );
-                }
-
-            private:
-                qi::rule<Iterator, algorithm::classic::EndgameChoiceConfig(), ascii::space_type > root_rule_;
-                qi::rule<Iterator, algorithm::classic::EndgameChoice(), ascii::space_type > enum_rule_;
-                qi::rule<Iterator, ascii::space_type, std::string()> no_decl_, no_setting_;
-
-                qi::symbols<char, algorithm::classic::EndgameChoice> endgamechoice_;
-
-            }; //re: EndgameChoiceConfig
 
 
         } // re: namespace classic

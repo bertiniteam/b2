@@ -40,7 +40,7 @@ void ListVisitor<T>::visit(PyClass& cl) const
     // disabled by supplying *true* in the NoProxy template parameter.
 
     // vector_indexing_suite only provides the __getitem__/__len__ sequence protocol; add a real
-    // __iter__ so `for s in solver.all_solutions(): ...` (and any other list container) iterates
+    // __iter__ so `for point in points: ...` (for this and any other list container) iterates
     // directly rather than relying on the index-fallback.
     .def("__iter__", boost::python::iterator<T>())
 
@@ -156,24 +156,14 @@ void ExportContainers()
     .def(ListVisitor<T8>())
     ;
 
-    using T9 = std::vector<bertini::algorithm::PathMetaData<complex_dbl>>;
-    class_< T9 >("ListOfPathMetaData_DoublePrec")
+    using T9 = std::vector<bertini::algorithm::ZeroDimMetaData<complex_dbl>>;
+    class_< T9 >("ListOfZeroDimMetaData_DoublePrec")
     .def(ListVisitor<T9>())
     ;
 
-    using T10 = std::vector<bertini::algorithm::PathMetaData<complex_mp>>;
-    class_< T10 >("ListOfPathMetaData_MultiPrec")
+    using T10 = std::vector<bertini::algorithm::ZeroDimMetaData<complex_mp>>;
+    class_< T10 >("ListOfZeroDimMetaData_MultiPrec")
     .def(ListVisitor<T10>())
-    ;
-
-    using T11 = std::vector<bertini::algorithm::EGBoundaryMetaData<complex_dbl>>;
-    class_< T11 >("ListOfEGBoundaryMetaData_DoublePrec")
-    .def(ListVisitor<T11>())
-    ;
-
-    using T12 = std::vector<bertini::algorithm::EGBoundaryMetaData<complex_mp>>;
-    class_< T12 >("ListOfEGBoundaryMetaData_MultiPrec")
-    .def(ListVisitor<T12>())
     ;
 }; // export containers
 

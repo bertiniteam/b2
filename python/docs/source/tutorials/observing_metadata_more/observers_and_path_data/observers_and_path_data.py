@@ -97,8 +97,8 @@ def collect_one_path(tracker, sys):
 # --- The meta-observer: every path of a whole solve ---------------------------------------------
 
 def solve_degree_six():
-    """Solve z^6 - 2z^2 + 2 and collect every path with observe_paths.  Returns solver, A (one collector per path)."""
-    bertini.random.set_random_seed(2)   # so you get exactly this picture
+    """Solve z^6 - 2z^2 + 2 and collect every path with observe_paths.  Returns result, A (one collector per path)."""
+    bertini.random.seed(2)   # so you get exactly this picture
 
     z = bertini.Variable('z')
     sys = bertini.System()
@@ -108,14 +108,14 @@ def solve_degree_six():
     solver = ZeroDimSolver(sys, mptype='adaptive')
 
     solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
-    solver.solve()
-    A = [path.observers.steps for path in solver.paths]
+    result = solver.solve()
+    A = [path.observers.steps for path in result.paths]
 
     assert len(A) == 6          # one PathDataCollector per solution path
-    return solver, A
+    return result, A
 
 
-def plot_degree_six(solver, A):
+def plot_degree_six(result, A):
     """Draw the six paths in the complex plane; save as observers_and_path_data.{svg,png}."""
     fig, ax = plt.subplots(figsize=(6, 6))
     cmap = plt.get_cmap('turbo')
@@ -126,7 +126,7 @@ def plot_degree_six(solver, A):
         ax.plot(zaff.real, zaff.imag, '-', color=color, lw=1.3)
         ax.plot(zaff.real[0], zaff.imag[0], 'o', color=color, ms=6, mfc='white')  # start, t near 1
 
-    sols = [complex(s[0]) for s in solver.all_solutions()]
+    sols = [complex(s[0]) for s in result.solutions]
     ax.scatter([s.real for s in sols], [s.imag for s in sols],
                c='k', marker='*', s=140, zorder=5, label='solutions')
     ax.set_aspect(1.0); ax.set_box_aspect(1)     # 1:1 data scaling, square box
@@ -182,7 +182,7 @@ class MyPathCollector(nag_observers.CustomObserver):
 
 def hand_built_collector():
     """Reconstruct, by hand, what observe_paths does: MyPathCollector + PathRecorder."""
-    bertini.random.set_random_seed(2)
+    bertini.random.seed(2)
     z = bertini.Variable('z')
     sys = bertini.System()
     sys.add_variable_group(bertini.VariableGroup([z]))
@@ -202,7 +202,7 @@ def hand_built_collector():
 
 def observe_each_path():
     """Ask the solver for an observer on each path; the same serial, threaded and over MPI."""
-    bertini.random.set_random_seed(2)
+    bertini.random.seed(2)
     z = bertini.Variable('z')
     sys = bertini.System()
     sys.add_variable_group(bertini.VariableGroup([z]))
@@ -224,18 +224,18 @@ def observe_each_path():
                 self.steps += 1
 
     solver.observe_paths(CountSteps, name='count')
-    solver.solve()
+    result = solver.solve()
 
-    assert len(solver.paths) == 6
-    for path in solver.paths:           # one index, then names
+    assert len(result.paths) == 6
+    for path in result.paths:           # one index, then names
         assert len(path.observers.steps.times()) > 0
         assert path.observers.count.steps > 0
-    return solver
+    return result
 
 
 def debug_one_path(which=4):
     """Run one path alone and read everything it did: set_paths_to_track + observe_paths."""
-    bertini.random.set_random_seed(2)
+    bertini.random.seed(2)
     z = bertini.Variable('z')
     sys = bertini.System()
     sys.add_variable_group(bertini.VariableGroup([z]))
@@ -245,15 +245,15 @@ def debug_one_path(which=4):
     # EventLog records every event of the path, from its tracker and its endgame, in order
     solver.observe_paths(bertini.EventLog, name='log', paths=[which])
     solver.set_paths_to_track([which])
-    solver.solve()
-    return solver.paths[which].observers.log
+    result = solver.solve()
+    return result.paths[which].observers.log
 
 
 # --- A 3-D system, coloured by condition number -------------------------------------------------
 
 def solve_cyclic3():
-    """Solve the cyclic-3 system and collect every path.  Returns solver, A, COND column index."""
-    bertini.random.set_random_seed(3)
+    """Solve the cyclic-3 system and collect every path.  Returns result, A, COND column index."""
+    bertini.random.seed(3)
 
     x, y, z = bertini.Variable('x'), bertini.Variable('y'), bertini.Variable('z')
     sys = bertini.System()
@@ -264,14 +264,14 @@ def solve_cyclic3():
 
     solver = ZeroDimSolver(sys, mptype='adaptive')
     solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
-    solver.solve()
-    A = [path.observers.steps for path in solver.paths]
+    result = solver.solve()
+    A = [path.observers.steps for path in result.paths]
 
     COND = A[0].DIAGNOSTIC_COLUMNS.index("condition_number")
-    return solver, A, COND
+    return result, A, COND
 
 
-def plot_cyclic3(solver, A, COND):
+def plot_cyclic3(result, A, COND):
     """Draw the cyclic-3 paths in 3-D coloured by condition number; save cyclic3_paths.{svg,png}."""
     tracks, all_cond = [], []
     for path in A:
@@ -293,7 +293,7 @@ def plot_cyclic3(solver, A, COND):
         ax.add_collection3d(lc)
         last = lc
 
-    sols = solver.all_solutions()
+    sols = result.solutions
     ax.scatter([complex(s[0]).real for s in sols],
                [complex(s[1]).real for s in sols],
                [complex(s[2]).real for s in sols], c='k', marker='*', s=120, depthshade=False)
@@ -308,7 +308,7 @@ def plot_cyclic3(solver, A, COND):
 
 def solve_griewank_osborn():
     """Solve Griewank-Osborn and pick out the paths ending at its finite singular solution."""
-    bertini.random.set_random_seed(1)
+    bertini.random.seed(1)
 
     x, y = bertini.Variable('x'), bertini.Variable('y')
     sys = bertini.System()
@@ -318,13 +318,13 @@ def solve_griewank_osborn():
 
     solver = ZeroDimSolver(sys, mptype='adaptive', endgame='cauchy')
     solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
-    solver.solve()
-    A = [path.observers.steps for path in solver.paths]
+    result = solver.solve()
+    A = [path.observers.steps for path in result.paths]
 
     # let the solver classify which paths ended at the finite singular solution; paths that
     # diverge to infinity are singular too, and would draw no loop around the origin
-    singular = [path.observers.steps for path in solver.paths
-                if path.metadata.is_singular and path.metadata.is_finite]
+    singular = [path.observers.steps for path in result.paths
+                if path.metadata.solution.is_singular and path.metadata.endpoint.is_finite]
     return singular
 
 
@@ -360,8 +360,8 @@ def main():
     collect_one_path(tracker, sys)
 
     # meta-observer: every path of the degree-six solve, then plot (figure 1)
-    solver, A = solve_degree_six()
-    plot_degree_six(solver, A)
+    result, A = solve_degree_six()
+    plot_degree_six(result, A)
 
     # hand-built collector reconstructing what observe_paths does
     hand_built_collector()
@@ -372,8 +372,8 @@ def main():
     assert log.count('TrackingStarted') >= 1 and log.count('Converged') == 1
 
     # cyclic-3 in 3-D coloured by condition number (figure 2)
-    c3_solver, c3_A, COND = solve_cyclic3()
-    plot_cyclic3(c3_solver, c3_A, COND)
+    c3_result, c3_A, COND = solve_cyclic3()
+    plot_cyclic3(c3_result, c3_A, COND)
 
     # Cauchy endgame at a singular Griewank-Osborn solution (figure 3)
     singular = solve_griewank_osborn()

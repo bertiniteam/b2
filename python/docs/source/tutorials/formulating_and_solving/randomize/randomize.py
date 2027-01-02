@@ -28,10 +28,10 @@ def part1_one_block():
     assert sorted(randomized.degrees()) == [2, 2]
 
     # solve the square system, then filter against the original
-    bertini.random.set_random_seed(1)               # reproducible generic coefficients + gamma
+    bertini.random.seed(1)               # reproducible generic coefficients + gamma
     zd = bertini.ZeroDimSolver(randomized, endgame='cauchy', mptype='adaptive', startsystem='binomial')
-    zd.solve()
-    solutions = zd.all_solutions()
+    result = zd.solve()
+    solutions = result.solutions
     assert len(solutions) == 4                       # the two we want, plus two extraneous
 
     def satisfies_original(point):
@@ -60,15 +60,15 @@ def part2_variable_groups():
     assert randomized.num_functions() == 2
 
     # solve with the multihomogeneous start system, which exploits the grouping
-    bertini.random.set_random_seed(3)
+    bertini.random.seed(3)
     zd = bertini.ZeroDimSolver(randomized, endgame='cauchy', mptype='adaptive', startsystem='mhom')
-    zd.solve()
+    result = zd.solve()
 
     def satisfies(point):
         coords = np.array([complex(c) for c in point])
         return max(abs(complex(v)) for v in original.eval(coords)) < 1e-7
 
-    true_solutions = [np.array([complex(c) for c in s]) for s in zd.all_solutions() if satisfies(s)]
+    true_solutions = [np.array([complex(c) for c in s]) for s in result.solutions if satisfies(s)]
 
     assert len(true_solutions) == 1
     p = true_solutions[0]

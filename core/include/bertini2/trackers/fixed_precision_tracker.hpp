@@ -514,7 +514,7 @@ namespace bertini{
                                            BaseComplexT const& end_time,
                                            Vec<BaseComplexT> const& start_point) const override
             {
-                this->NotifyObservers(Initializing<EmitterType,BaseComplexT>(*this,start_time, end_time, start_point));
+                this->ForgetTheLatestStep();
 
                 // set up the master current time and the current step size
                 this->current_time_ = start_time;
@@ -524,6 +524,9 @@ namespace bertini{
                     this->SetStepSize(min(BaseRealT(this->FirstStepSize()),abs(start_time-end_time)/Get<Stepping>().min_num_steps));
 
                 ResetCounters();
+
+                // sent once the tracker holds this track's start, so an observer reads nothing of the track before
+                this->NotifyObservers(Initializing<EmitterType,BaseComplexT>(*this,start_time, end_time, start_point));
 
                 return SuccessCode::Success;
             }
@@ -632,7 +635,7 @@ namespace bertini{
                 }
 
 
-                this->NotifyObservers(Initializing<EmitterType,BaseComplexT>(*this,start_time, end_time, start_point));
+                this->ForgetTheLatestStep();
 
                 // Reset precision of all persistent members before assignment so that
                 // BMP preserve_related_precision doesn't propagate stale high precision
@@ -647,6 +650,9 @@ namespace bertini{
                     this->SetStepSize(min(real_mp(this->FirstStepSize()),real_mp(abs(start_time-end_time)/Get<Stepping>().min_num_steps)));
 
                 ResetCounters();
+
+                // sent once the tracker holds this track's start, so an observer reads nothing of the track before
+                this->NotifyObservers(Initializing<EmitterType,BaseComplexT>(*this,start_time, end_time, start_point));
 
                 return SuccessCode::Success;
             }

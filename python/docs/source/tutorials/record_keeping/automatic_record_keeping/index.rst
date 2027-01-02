@@ -2,11 +2,39 @@ Automatic record keeping
 ========================
 
 With recording turned on, every solve in Bertini 2
-writes to a structured output directory: a durable, plain-text record of
+writes to a structured records directory: a durable, plain-text record of
 what was computed — which system, which settings, which seed, and every path's endpoint
 with its provenance.  You are free to delete it (the only consequence is recomputing),
 free to ``grep`` it, and free to read it in ten years with no bertini installed: the
 directory carries its own ``README.txt`` explaining the format.
+
+The words this page uses:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 15 85
+
+   * - Word
+     - Means
+   * - Ask
+     - What is asked: the operation, everything its work runs with, and the seed.
+   * - Run
+     - The computation of one ask.
+   * - Record
+     - What is kept of a run on disk: the ask, the paths, the answers.
+   * - Result
+     - What a run gives back in memory.
+   * - Session
+     - One process.  It can hold many runs and many recalls.
+   * - Solve
+     - A run whose operation is a zero-dimensional solve.
+
+One ask, one run: the ask includes the seed, so the same ask is computed the same way every time,
+and two computations of one ask are one run with one id.  A run can be carried out over several
+sessions, as when a killed run resumes, and a session that reads a run's record instead of
+computing is a recall.  A record has three parts: the ask, the paths (one row for each path, what
+it computed by itself) and the answers (the solutions, grouped, and whether the solve is
+complete).
 
 How to think about it: the records are ordinary program *output*, like the ``.log``
 file LaTeX writes — produced as you go, never precious, occasionally exactly what you
@@ -43,7 +71,7 @@ process -- :func:`bertini.solve`, :class:`~bertini.ZeroDimSolver` and
    import bertini as pb
    print(pb.recording())   # ask the current state
 
-   pb.recording(True)      # solves now record, into ./bertini_output
+   pb.recording(True)      # solves now record, into ./bertini_records
    print(pb.recording())
 
 .. testoutput::
@@ -66,7 +94,7 @@ After ``bertini.recording(False)``, none of those three records anything until
 
 The command line program, ``bertini2``, has the environment variable as its switch::
 
-   BERTINI_RECORDS_DIR=bertini_output bertini2 input
+   BERTINI_RECORDS_DIR=bertini_records bertini2 input
 
 **With recording off there is nothing to resume from.**  Turn it on before a computation you
 would not want to repeat.
@@ -87,8 +115,8 @@ The three verbs
    import tempfile, os
    where = os.path.join(tempfile.mkdtemp(), 'records')   # a scratch spot for this tutorial
 
-   sols = pb.solve(s, seed=42, directory=where)
-   print(len(sols), 'solutions, recalled', sols.num_recalled)
+   circle = pb.solve(s, seed=42, directory=where)
+   print(len(circle.solutions), 'solutions, recalled', circle.num_paths_recalled)
 
 .. testoutput::
 
@@ -99,8 +127,8 @@ back from the records.
 
 .. testcode::
 
-   again = pb.solve(s, seed=42, directory=where)
-   print('recalled', again.num_recalled, 'of', len(again))
+   recalled = pb.solve(s, seed=42, directory=where)
+   print('recalled', recalled.num_paths_recalled, 'of', recalled.num_paths)
 
 .. testoutput::
 
@@ -110,7 +138,7 @@ Each solution is the numpy-like point you expect, and it *remembers where it cam
 
 .. testcode::
 
-   pt = sols[0]
+   pt = circle.solutions[0]
    print(sorted(pt.provenance))
 
 .. testoutput::
@@ -121,7 +149,7 @@ Each solution is the numpy-like point you expect, and it *remembers where it cam
 
 .. testcode::
 
-   pb.save('my favorites', sols, directory=where)
+   pb.save('my favorites', circle, directory=where)
    pb.save('notes', {'count': 2}, directory=where)
    print(pb.load('notes', directory=where)['value'])
 
@@ -134,14 +162,17 @@ Seeds are identities
 
 ``seed=42`` means the *same homotopy* — the same gamma, start points, and patch —
 forever, on every machine.  A seed you liked is a run you can reproduce, share, and
-resume.  Omit the seed and a fresh one is drawn (and recorded, so even accidental runs
-are reproducible afterward).
+resume.  Omit the seed and the solve derives one from the master seed and what it is asked
+(and records it, so even accidental runs are reproducible afterward).  The solver draws its
+start system, gamma and patch from streams of the seed when it solves, so the record files
+your system once, however often it is solved, and nothing the seed makes again: no homotopy
+and no start points.
 
 Chains: provenance all the way back
 -----------------------------------
 
 A *chained* solve continues a previous result's solutions through a homotopy you
-build — and the records follow every hop.  Chain with ``homotopy=`` and ``start=``:
+build — and the records follow every hop.  Chain by making a solver from the homotopy and giving its ``solve`` the result:
 
 .. testcode::
 
@@ -152,9 +183,12 @@ build — and the records follow every hop.  Chain with ``homotopy=`` and ``star
    bigger.add_function(x**2 + y**2 - 4)     # the same family, radius 2
    bigger.add_function(x - y)
 
-   H = straight_line_homotopy(bigger, s)            # from the circle we already solved
-   sols2 = pb.solve(bigger, homotopy=H, start=sols, seed=42, directory=where)
-   print(len(sols2))
+   H = straight_line_homotopy(bigger, s, gamma='random')            # from the circle we already solved
+   solver = pb.HomotopySolver(H)
+   solver.record_to(where)
+   pb.random.seed(42)
+   larger_circle = solver.solve(circle)
+   print(len(larger_circle.solutions))
 
 .. testoutput::
 
@@ -166,8 +200,8 @@ written by the command-line ``bertini2``:
 
 .. testcode::
 
-   trail = pb.provenance(sols2.solutions[0], directory=where)
-   print(trail[0]['run'] == sols2.run_id)
+   trail = pb.provenance(larger_circle.solutions[0], directory=where)
+   print(trail[0]['run'] == larger_circle.run_id)
    print(trail[-1]['kind'])
 
 .. testoutput::
@@ -175,17 +209,23 @@ written by the command-line ``bertini2``:
    True
    start_label
 
-``solutions_of`` reads any run's endpoints straight from the records — no solver
-object, any session, any machine — as points that chain directly:
+``recorded_solutions`` reads any run's solutions straight from its answers — no solver
+object, any session, any machine — as points that chain directly.  Each has the index it has
+among the run's solutions, so a solve from them is the same ask as a solve from the result
+itself, and is recalled.  ``recorded_endpoints`` reads the endpoint of each path instead, never
+grouped into solutions:
 
 .. testcode::
 
-   cold = pb.solutions_of(sols.run_id, directory=where)
-   print(len(cold), cold[0].provenance['run'] == sols.run_id)
+   cold = pb.recorded_solutions(circle.run_id, directory=where)
+   print(len(cold), cold[0].provenance['run'] == circle.run_id, [p.index for p in cold])
 
 .. testoutput::
 
-   2 True
+   2 True [0, 1]
+
+A solve from a recorded run's solutions files no start points: its record names the earlier
+run, whose answers hold them, and each path's solution there.
 
 Start points that are *your* data (arrays, not a prior result) are archived as a
 **given**: provenance bottoms out honestly at what you supplied.  And margin notes
@@ -193,29 +233,31 @@ travel with the points:
 
 .. testcode::
 
-   pb.annotate(sols2.solutions[0], 'note', 'the positive branch', directory=where)
+   pb.annotate(larger_circle.solutions[0], 'note', 'the positive branch', directory=where)
 
 Tracking a recorded run again
 -----------------------------
 
 Solving again *recalls* the answers.  To really track the paths again -- to watch one with an
 observer, or to check an old answer -- use :func:`bertini.records.retrack`.  It needs only the
-directory, not the script that made the run: the homotopy, start points, settings and seed are
-all in the records.
+directory, not the script that made the run: the system, the kind of start system, the settings
+and the seed are in the records, and the solve builds its start system, gamma and patch again
+from them, checking the homotopy it builds against the one the run's ask names.
 
 .. testcode::
 
-   again = pb.records.retrack(sols.run_id, directory=where)
-   print('recalled', again.num_recalled, 'of', len(again))
-   print(all((a == b).all() for a, b in zip(again, sols)))
+   retracked = pb.records.retrack(circle.run_id, directory=where)
+   print('recalled', retracked.num_paths_recalled, 'of', retracked.num_paths)
+   print(all((a == b).all() for a, b in zip(retracked.solutions, circle.solutions)))
 
 .. testoutput::
 
    recalled 0 of 2
    True
 
-``paths=[1]`` tracks only that path, and ``observers=[...]`` attaches observers first.  Nothing
-is recorded.
+``paths=[1]`` tracks only that path, ``observers=[...]`` attaches observers of the solve first,
+and ``observe_paths={'samples': 'SampleSequenceCollector'}`` gives each path tracked an observer of
+its own, as ``solver.observe_paths`` does.  Nothing is recorded.
 
 A complete runnable chain lives in ``python/examples/chained_homotopies.py``.
 
@@ -224,20 +266,41 @@ Records directory contents
 
 Nothing here needs bertini to read — three stores, separated by concern::
 
-   README.txt      what this is, and the record format — self-contained
-   INDEX.txt       one line per run: when, what, how many paths.  Written only when you
-                   ask, by bertini.records.refresh_index()
+   README.txt      what this is, and the record format (b2rec/2) — self-contained
+   LINES.json      in words, what every kind of line of a run's files holds and what
+                   every field means; written once, and named by every run's header
+   INDEX.txt       one line per run: when, what, how many paths, how many solutions.
+                   Written only when you ask, by bertini.records.refresh_index()
    history/        WHAT WAS ASKED, WHEN: run headers, saved results, annotations —
                    one JSON object per line (grep / jq / pandas), every line small,
                    referring into the other two stores by id
-   results/        WHAT WAS COMPUTED: one file per run, a self-description header
-                   line then one line per tracked path — endpoint coordinates and
-                   the path's metadata (verdict, cycle number, timings) together
+   runs/           WHAT WAS COMPUTED: two files per run.  The run's file, <run>.jsonl,
+                   holds the ask and the answers: a header saying what was asked and
+                   by whom; then what each path runs with (for a parameter homotopy:
+                   gamma, each distinct set of parameter values, each homotopy some path has; for
+                   every solve: the path table); then the answers: the outcome of the
+                   crossing check, a line with the thresholds and the counts of paths
+                   by how they ended, and one line for each target with its solutions,
+                   their points in your variables.  The paths file, <run>.paths.jsonl,
+                   names the fields of a row on its first line, then has one row per
+                   tracked path: its status, where it reached the endgame, its
+                   endpoint, and the metadata of its track and its endgame, field by
+                   field
    definitions/    WHAT THINGS ARE: the inputs, grouped by kind and named by their
                    digest -- systems/ (JSON embedding the exact canonical encoding,
-                   whose sha256 IS the system's identity digest; targets and the
-                   homotopies actually tracked), configs/ (JSON), start_points/ (where
-                   each run's paths start), givens/ (your data, byte-exact)
+                   whose sha256 IS the system's identity digest; the systems you
+                   solved, each once, and the homotopies you built and solved),
+                   parameter_homotopies/ (a family's parameter homotopy with no values,
+                   filed once however many members a sweep solves), configs/ (JSON),
+                   start_points/ (the distinct points each run's paths start from, each
+                   once, a file for each set, unless they are the start system's of a
+                   solve of a system, which the seed makes again, or an earlier run's
+                   solutions), givens/ (your data, byte-exact)
+
+A run's answers are plain JSON, so a few lines of Python's ``json`` read them without bertini:
+the last ``answers`` line says how many ``target`` lines follow it, and each target line names its
+parameter values by their place among the run's ``parameter_values`` lines.  A run's file with no
+answers is a run that did not finish.
 
 The command line gets the same treatment: with ``BERTINI_RECORDS_DIR`` naming a directory —
 a project directory on a cluster, never scratch — running ``bertini2`` on an input file
@@ -249,11 +312,14 @@ Reading records back into Bertini 2
 ------------------------------------
 
 Four tools read the plain records back — any directory, any producer, no solver
-objects: :func:`bertini.runs` and :func:`bertini.tracks` (pandas DataFrames of the
-runs and the tracked paths), :func:`bertini.provenance_graph` (a networkx graph of
+objects: :func:`bertini.recorded_solves` and :func:`bertini.tracks` (pandas DataFrames of the
+solves, with whether each is complete, and of the tracked paths; ``recorded_solves(family=system)``
+keeps the solves of one family), :func:`bertini.provenance_graph` (a networkx graph of
 the points), and :func:`bertini.plot_chain` (the chain drawn left to right).  They
 are the subject of :doc:`../chained_homotopies/index`.
 
 The solver objects expose the same machinery —
-``solver.record_to(path)``, ``solver.num_paths_recalled()``, ``solver.records_run_id()``
-— and the full record schema is documented in ``docs/records/b2rec-1.md``.
+``solver.record_to(path)``, and a result's ``num_paths_recalled`` and ``run_id``
+— and the full record schema is documented in ``docs/records/b2rec-2.md``.  A directory written
+in the earlier format, ``b2rec/1``, is refused with a sentence saying so; bertini2 3.x and 4.x
+read it.

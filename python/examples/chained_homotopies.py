@@ -12,7 +12,7 @@ This script builds a small chain, then reads its own records back with the navig
 tools -- the runs and tracks as pandas DataFrames, the provenance as a networkx graph,
 and the whole chain drawn left to right::
 
-    python chained_homotopies.py                       # writes ./bertini_output
+    python chained_homotopies.py                       # writes ./bertini_records
     python chained_homotopies.py --plot chain.png      # also draw the progression
 
 The family here is deliberately tiny but NOT all sunshine: its first solve has four
@@ -60,14 +60,15 @@ def main():
     # canonical start labels).  Four paths -- and only two finite roots, so two paths
     # head to infinity (each an answer: an infinite endpoint, or truncated as diverged).
     pb.recording(True)      # opt in: from here on every solve writes records, and resumes
-    results = [pb.solve(members[0], seed=42)]
+    pb.random.seed(42)
+    results = [pb.solve(members[0])]
 
     # each further member: continue the previous solutions through a blend homotopy.
     # Only the FINITE solutions are carried forward -- the at-infinity lineages simply
     # end, which is exactly what the picture shows.
     for previous, target in zip(members, members[1:]):
-        homotopy = straight_line_homotopy(target, previous)
-        results.append(pb.solve(target, homotopy=homotopy, start=results[-1], seed=42))
+        solver = pb.HomotopySolver(straight_line_homotopy(target, previous, gamma='random'))
+        results.append(solver.solve(results[-1]))
 
     # margin notes and deliverables travel with the records
     final = results[-1]
@@ -76,8 +77,8 @@ def main():
             description='solutions of the last member, chained from the first')
 
     # ---- read the records back: the navigation tools --------------------------------
-    print('the runs, one row each:\n')
-    print(pb.runs()[['run', 'when', 'num_paths', 'seed']].to_string(index=False))
+    print('the solves, one row each:\n')
+    print(pb.recorded_solves()[['run', 'when', 'num_paths', 'seed', 'is_complete']].to_string(index=False))
 
     print('\nthe tracked paths (statuses and where each one started):\n')
     tracks = pb.tracks()

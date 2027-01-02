@@ -84,7 +84,13 @@ def config_key(cls):
 
     e.g. SteppingConfig -> 'stepping', AMPConfig -> 'amp',
          PostProcessingConfig -> 'post_processing'.
+
+    A class that states its key (``_config_key``) has that one: SettingsDuringEndgame is
+    ``'during_endgame'``.
     """
+    stated = getattr(cls, '_config_key', None)
+    if stated is not None:
+        return stated
     name = cls.__name__
     if name.endswith("Config"):
         name = name[: -len("Config")]
@@ -252,9 +258,9 @@ def _reconstruct_from_json(cls, text):
 
 def _writes_itself_exactly(cls):
     """Whether the class has its own exact text form (``to_json`` / ``from_json``), as a
-    path's metadata does (#521).  Such a class pickles and copies through it: the
-    writable-field dict misses its read-only fields (a metadata's singular values and the
-    point a failed path stopped at), so a pickle through the dict silently dropped them."""
+    path's metadata does (#521).  Such a class pickles and copies through it, so a copy
+    holds every field its text holds, exactly as it was (#521: a pickle through the field
+    dict once dropped a metadata's singular values)."""
     return callable(getattr(cls, 'to_json', None)) and callable(getattr(cls, 'from_json', None))
 
 
@@ -312,7 +318,10 @@ def _enhance_config_class(cls):
     cls.from_dict = _make_from_dict()
     try:
         cls.__repr__ = _make_repr(fields)
-        cls.__eq__ = _make_eq(fields)
+        # A class that binds its own == keeps it: a path's metadata compares every fact about what
+        # was computed, read-only ones included, and leaves the wall-clock times out.
+        if not getattr(cls, '_equality_is_its_own', False):
+            cls.__eq__ = _make_eq(fields)
         # Make the class picklable (copy.copy/deepcopy too) via to_dict/from_dict, overriding the
         # Boost.Python "pickling not enabled" default.
         exact = _writes_itself_exactly(cls)
@@ -377,7 +386,7 @@ def _enable_enum_pickling(cls):
     """Make a Boost.Python enum picklable (its built-in ``__reduce_ex__`` is broken).
 
     Registered via ``copyreg`` so the pickler reconstructs the member from its int value; this also
-    lets structs that *contain* enum fields (e.g. ``PathMetaData.endgame_success_code``) round-trip.
+    lets structs that *contain* enum fields (e.g. ``EndgameMetaData.success_code``) round-trip.
     """
     copyreg.pickle(cls, _reduce_enum)
     return cls
@@ -402,30 +411,15 @@ def _enhance_all(module):
 # ---------------------------------------------------------------------------
 
 def _config_holders(owner):
-    """The objects whose configs count as this owner's, nearest first.
+    """The objects whose configs count as this owner's: the owner alone.
 
-    A solver's settings are not all kept on the solver.  The tracker holds stepping, Newton and
-    precision; the endgame holds the endgame, security and flavour configs.  Both are reached
-    through live references (``get_tracker`` / ``get_endgame`` hand back the solver's own
-    members), so writing through them writes into the solver -- which is what lets one flat
-    ``solver.update(...)`` reach every setting the solve actually uses (b2#364).
-
-    One level deep, deliberately: an endgame's own ``get_tracker()`` is the same tracker the
-    solver would hand back, so recursing would add nothing but a second route to it.  Order is
-    what breaks ties: the owner's own configs come first and win (see ``_field_owners``).
+    Every setting has one way in.  A solver holds all of its settings, its tracker's and its
+    endgames' included, and hands out neither, so one flat ``solver.update(...)`` reaches every
+    setting a solve uses (b2#364).  A tracker or an endgame made alone holds its own, and an
+    endgame's settings do not reach into the tracker it was given: whoever made the two
+    configures each.
     """
-    holders = [owner]
-    for getter in ("get_tracker", "get_endgame"):
-        fetch = getattr(owner, getter, None)
-        if fetch is None:
-            continue
-        try:
-            sub = fetch()
-        except Exception:               # an owner that cannot produce one simply has none
-            continue
-        if sub is not None and _is_owner(sub):
-            holders.append(sub)
-    return holders
+    return [owner]
 
 
 def _config_class_map(owner):
@@ -452,6 +446,34 @@ def _resolve_config_class(owner, key):
     return found
 
 
+def _has_flat_fields(cls):
+    """Whether a config's fields are among those an owner sets by field name alone.
+
+    The members of SettingsDuringEndgame are not: its ``predictor`` is not the tracker's, and
+    ``solver.set(predictor=...)`` keeps meaning the tracker's.  They are set under the config's
+    name, ``solver.set_settings({'during_endgame': {...}})``.
+    """
+    return not getattr(cls, '_fields_are_set_under_its_name_only', False)
+
+
+def _updated_config(holder, cls, fields):
+    """A copy of ``holder``'s config of class ``cls`` with ``fields`` changed.
+
+    A field that holds a config of its own (``stepping`` and ``newton`` of ``during_endgame``) may
+    be given as a dict of that config's fields.  They are changed in a copy of the config the field
+    holds, or, when it holds none, of the holder's own config of the field's name: so
+    ``{'newton': {'max_num_newton_iterations': 3}}`` means the solver's Newton settings as they
+    are now, with that one changed.
+    """
+    config = holder.get_config(cls)
+    fields = dict(fields)
+    for name, value in fields.items():
+        if isinstance(value, dict) and name in writable_fields(cls):
+            held = getattr(config, name)
+            fields[name] = (held if held is not None else holder.get_config(name)).update(**value)
+    return config.update(**fields)
+
+
 def configure(self, **kwargs):
     """Change settings on this owner's configs in one call.
 
@@ -468,7 +490,7 @@ def configure(self, **kwargs):
         if isinstance(value, cls):
             cfg = value
         elif isinstance(value, dict):
-            cfg = holder.get_config(cls).update(**value)
+            cfg = _updated_config(holder, cls, value)
         else:
             raise TypeError(
                 "value for {0!r} must be a dict of fields or a {1}, got {2}".format(
@@ -487,17 +509,15 @@ def config_names(self):
 def _field_owners(owner):
     """Map {field_name: (holder, config_class)} over this owner's configs, plus any collisions.
 
-    Covers the configs of the owner and of the objects it keeps its settings in (see
-    ``_config_holders``), so one flat call reaches a tracker's or an endgame's fields too.
+    Covers the configs of the holders ``_config_holders`` gives, which is the owner alone: a
+    solver holds its tracker's and its endgames' configs as its own, so one flat call on a solver
+    reaches their fields.
 
-    One name on two holders is resolved by distance, not refused: the nearer holder's field wins,
-    and the shadowed one stays reachable by naming its config, as in
-    ``solver.configure(endgame={...})``.  No two of the library's configs share a field name
-    today (``final_tolerance`` once was on both TolerancesConfig and EndgameConfig, b2#392; the
-    endgame alone has it now), so the rule decides nothing yet.
-
-    A collision WITHIN one holder is still a collision, and update() refuses it rather than
-    silently picking one.
+    One name on two holders would be resolved by distance, the nearer holder's field winning; with
+    one holder the rule decides nothing.  One name on two configs of one holder is a collision, and
+    update() refuses it rather than silently picking one.  No two of the library's configs share a
+    field name today (``final_tolerance`` once was on both TolerancesConfig and EndgameConfig,
+    b2#392; the endgame alone has it now).
 
     Which field belongs to which config class depends on the holders' config classes alone, so
     that table is computed once per combination of them (``_field_table``); only binding each
@@ -522,7 +542,7 @@ def _field_table(config_types_per_holder):
     for index, config_types in enumerate(config_types_per_holder):
         local = {}
         for cls in config_types:
-            if cls is None:
+            if cls is None or not _has_flat_fields(cls):
                 continue
             for f in writable_fields(cls):
                 if f in local and local[f] is not cls:
@@ -539,7 +559,7 @@ def update(self, **fields):
 
     You never name the config struct::
 
-        solver.update(final_tolerance="1e-11",          # -> TolerancesConfig
+        solver.update(final_tolerance="1e-11",          # -> EndgameConfig
                       max_num_crossed_path_resolve_attempts=3)   # -> ZeroDimConfig
 
     Strings work for every numeric field (converted exactly).  A field that none of this owner's
@@ -601,6 +621,8 @@ def get_settings(self, as_dict=False):
     # nearest holder first, and the flat view must agree with update() about who owns a
     # shadowed name, so an earlier config is not overwritten by a later one
     for cfg in configs.values():
+        if not _has_flat_fields(type(cfg)):
+            continue
         for field, value in cfg.to_dict().items():
             flat.setdefault(field, value)
     return flat
@@ -627,7 +649,7 @@ def set_settings(self, settings, strict=False):
         if isinstance(value, cls):
             holder.set_config(value)
         elif isinstance(value, dict):
-            holder.set_config(holder.get_config(cls).update(**value))
+            holder.set_config(_updated_config(holder, cls, value))
         else:
             raise TypeError(
                 "value for {0!r} must be a {1} or a dict of fields, got {2}".format(
@@ -646,7 +668,7 @@ def _accept_config_names(cls):
     native_get = cls.get_config
     native_set = cls.set_config
 
-    def _holder_of(self, config_class):
+    def _holder_that_keeps(self, config_class):
         """Which of this object's config holders keeps the given config class, if any."""
         for holder in _config_holders(self):
             if any(c is config_class for c in holder.config_types()):
@@ -663,7 +685,7 @@ def _accept_config_names(cls):
         if isinstance(config, str):
             holder, config = _resolve_config_class(self, config)
         else:
-            holder = _holder_of(self, config)
+            holder = _holder_that_keeps(self, config)
         if holder is not None and holder is not self:
             return holder.get_config(config)
         return native_get(self, config)
@@ -671,7 +693,7 @@ def _accept_config_names(cls):
     def set_config(self, config):
         """Store a configuration struct, on this object or on whichever of its tracker and
         endgame owns that config's type."""
-        holder = _holder_of(self, type(config))
+        holder = _holder_that_keeps(self, type(config))
         if holder is not None and holder is not self:
             return holder.set_config(config)
         return native_set(self, config)

@@ -175,14 +175,14 @@ NewtonRefineResult<ComplexT> NewtonRefine(System const& S,
     };
 
     bool const projective = !S.HomogenizingVariables().empty();
-    auto const size_of = [](auto const& v) { return static_cast<NumErrorT>(v.template lpNorm<Eigen::Infinity>()); };
+    auto const infinity_norm = [](auto const& v) { return static_cast<NumErrorT>(v.template lpNorm<Eigen::Infinity>()); };
     auto const step_size = [&](Vec<ComplexT> const& taken, Vec<ComplexT> const& x) -> NumErrorT
     {
         if (!projective)
-            return size_of(taken) / std::max(NumErrorT(1), size_of(x));
+            return infinity_norm(taken) / std::max(NumErrorT(1), infinity_norm(x));
         Vec<ComplexT> const before = S.DehomogenizePoint(Vec<ComplexT>(x + taken));
         Vec<ComplexT> const now = S.DehomogenizePoint(x);
-        return size_of(Vec<ComplexT>(now - before)) / std::max(NumErrorT(1), size_of(now));
+        return infinity_norm(Vec<ComplexT>(now - before)) / std::max(NumErrorT(1), infinity_norm(now));
     };
 
     result.code = tracking::correct::IterateNewton(result.point, step, max_iterations,
@@ -213,7 +213,7 @@ NewtonRefineResult<ComplexT> NewtonRefine(System const& S,
 
     move_to(result.point);
     S.EvalInPlace(f);
-    result.function_residual = size_of(f);
+    result.function_residual = infinity_norm(f);
     return result;
 }
 

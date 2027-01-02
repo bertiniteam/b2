@@ -59,7 +59,7 @@ def _cyclic(n):
 
 
 def _solver(num_threads):
-    pb.random.set_random_seed(7)
+    pb.random.seed(7)
     solver = ZeroDimSolver(_cyclic(4), mptype='adaptive', endgame='cauchy', startsystem='binomial')
     cfg = solver.get_config(pb.nag_algorithm.ZeroDimConfig)
     cfg.num_threads = num_threads
@@ -93,9 +93,9 @@ def _watch(solver):
     return Steps
 
 
-def _seen(solver):
+def _seen(result):
     return [(path.index, path.observers.steps.times, path.observers.endgame_events.heard)
-            for path in solver.paths]
+            for path in result.paths]
 
 
 @pytest.fixture(autouse=True)
@@ -118,22 +118,22 @@ def test_stored_observers_come_back_to_rank_0_as_a_local_solve_leaves_them(num_t
     solver.observe_paths(Steps, name='streamed',
                          on_path_complete=lambda path: completed.update({path.index: len(path.observers.streamed.times)}))
 
-    solver.solve(communicator=WORLD)
+    result = solver.solve(communicator=WORLD)
 
     if not pb.parallel.is_manager():
         return
 
     local = _solver(1)
     _watch(local)
-    local.solve(show_progress=False)
-    over_mpi = _seen(solver)
+    local_result = local.solve(show_progress=False)
+    over_mpi = _seen(result)
     assert len(over_mpi) == 24 and all(times for _, times, _ in over_mpi)
-    assert over_mpi == _seen(local)
+    assert over_mpi == _seen(local_result)
 
     # on_path_complete runs on this rank, once for each path, with the observer the worker sent
     assert completed == {index: len(times) for index, times, _ in over_mpi}
     with pytest.raises(pb.InvalidOperation, match='released'):
-        solver.paths[3].observers.streamed
+        result.paths[3].observers.streamed
 
     # this rank's own observers hear the solve, and each path as its result arrives; the paths
     # begin on other ranks
@@ -158,30 +158,30 @@ def test_b2s_own_collectors_come_back_to_rank_0_holding_what_a_local_solve_gives
         solver.observe_paths(Tagged, name='tagged')
         solver.observe_paths(solver.observer_types.SampleSequenceCollector, name='samples')
 
-    def seen(solver):
+    def seen(result):
         return [(path.index, path.observers.steps.times().tolist(), path.observers.steps.points().tolist(),
                  path.observers.steps.diagnostics().tolist(),
                  path.observers.tagged.points().tolist(), path.observers.tagged.coordinates, path.observers.tagged.tag,
                  path.observers.samples.num_runs(), [repr(t) for t in path.observers.samples.path_times()],
                  [[repr(v) for v in sample] for sample in path.observers.samples.path_samples()],
                  list(path.observers.samples.cycle_numbers()))
-                for path in solver.paths]
+                for path in result.paths]
 
     solver = _solver(num_threads)
     watch(solver)
-    solver.solve(communicator=WORLD)
+    result = solver.solve(communicator=WORLD)
     if not pb.parallel.is_manager():
         return
 
     local = _solver(1)
     watch(local)
-    local.solve(show_progress=False)
-    over_mpi = seen(solver)
+    local_result = local.solve(show_progress=False)
+    over_mpi = seen(result)
     assert len(over_mpi) == 24
     assert all(times for _, times, *_ in over_mpi)
     assert any(runs == 1 for *_, runs, _, _, _ in over_mpi)
-    assert over_mpi == seen(local)
-    assert type(solver.paths[3].observers.tagged).__name__ == 'Tagged'
+    assert over_mpi == seen(local_result)
+    assert type(result.paths[3].observers.tagged).__name__ == 'Tagged'
 
 
 def test_a_stored_observer_that_cannot_be_sent_is_refused_before_any_path_runs():
@@ -196,18 +196,19 @@ def test_a_stored_observer_that_cannot_be_sent_is_refused_before_any_path_runs()
         with pytest.raises(pb.InvalidOperation, match="observer 'log' is stored with its path.*cannot be sent.*store = false"):
             solver.solve(communicator=WORLD)
         if pb.parallel.is_manager():
-            assert not any(path.was_tracked for path in solver.paths) or len(solver.paths) == 0
+            partial = solver.partial_result
+            assert partial is None or not any(path.was_tracked for path in partial.paths)
     else:
-        solver.solve(communicator=WORLD)
-        assert solver.paths[3].observers.log is not None
+        result = solver.solve(communicator=WORLD)
+        assert result.paths[3].observers.log is not None
 
     # not stored, it has nowhere to travel, and every rank is still in step for the solve
     solver.stop_observing_paths('log')
     solver.observe_paths(Logger, name='log', store=False)
     _watch(solver)
-    solver.solve(communicator=WORLD)
+    result = solver.solve(communicator=WORLD)
     if pb.parallel.is_manager():
-        assert all(times for _, times, _ in _seen(solver))
+        assert all(times for _, times, _ in _seen(result))
 
 
 def test_ranks_that_ask_for_different_observers_are_all_refused():
@@ -228,9 +229,9 @@ def test_ranks_that_ask_for_different_observers_are_all_refused():
 
     if pb.parallel.is_manager():
         solver.stop_observing_paths('only on rank 0')
-    solver.solve(communicator=WORLD)
+    result = solver.solve(communicator=WORLD)
     if pb.parallel.is_manager():
-        assert all(times for _, times, _ in _seen(solver))
+        assert all(times for _, times, _ in _seen(result))
 
 
 def test_an_observer_whose_state_does_not_pickle_stops_the_solve_on_every_rank():
@@ -253,24 +254,9 @@ def test_an_observer_whose_state_does_not_pickle_stops_the_solve_on_every_rank()
 
     solver.stop_observing_paths('stuck')
     _watch(solver)
-    solver.solve(communicator=WORLD)
+    result = solver.solve(communicator=WORLD)
     if pb.parallel.is_manager():
-        assert all(times for _, times, _ in _seen(solver))
-
-
-def test_observers_on_the_solvers_own_tracker_are_refused_on_every_rank():
-    solver = _solver(1)
-    tracker = solver.get_tracker()
-    observer = tracker.observer_types.CustomObserver()
-    tracker.add_observer(observer)
-    with pytest.raises(pb.InvalidOperation, match="this solver's tracker has observers attached"):
-        solver.solve(communicator=WORLD)
-
-    tracker.remove_observer(observer)
-    _watch(solver)
-    solver.solve(communicator=WORLD)
-    if pb.parallel.is_manager():
-        assert all(times for _, times, _ in _seen(solver))
+        assert all(times for _, times, _ in _seen(result))
 
 
 def test_an_event_log_comes_back_from_the_rank_that_ran_its_path():
@@ -279,12 +265,12 @@ def test_an_event_log_comes_back_from_the_rank_that_ran_its_path():
         return solver
 
     solver = logged(_solver(1))
-    solver.solve(communicator=WORLD)
+    result = solver.solve(communicator=WORLD)
     if not pb.parallel.is_manager():
         return
     local = logged(_solver(1))
-    local.solve(show_progress=False)
+    local_result = local.solve(show_progress=False)
     for index in (3, 17):
-        log = solver.paths[index].observers.log
-        assert len(log) > 10 and log.entries == local.paths[index].observers.log.entries
+        log = result.paths[index].observers.log
+        assert len(log) > 10 and log.entries == local_result.paths[index].observers.log.entries
         assert isinstance(log, pb.EventLog) and 'TrackingStarted' in str(log)

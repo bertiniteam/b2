@@ -16,8 +16,9 @@ recorded answer is good enough.
 
 ## Decision
 
-- **Every ask carries `computed_by`: the library version and `BehaviorNumber`**
-  (`records/producer.hpp`).  The version changes by itself.  The number is raised by hand in a
+- **Every ask carries `computed_by`: the release and `BehaviorNumber`**
+  (`records/producer.hpp`), as `5.0.0/23`; the release is the `X.Y.Z` of `VERSION`, with no dev part
+  (ADR-0101).  The release changes by itself.  The number is raised by hand in a
   commit that changes any result within a version.
 - **A test is the reminder.**  `the_behavior_number_moves_with_the_behavior` compares step counts,
   cycle numbers and outcomes of a few solves with a committed file.  They run in fixed multiple

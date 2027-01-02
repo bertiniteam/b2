@@ -40,30 +40,28 @@ of signs this cubic has either **one** or **three** positive real roots -- monos
 .. testcode::
 
    import bertini
-   from bertini.nag_algorithm import parameter_sweep
 
-   X = bertini.Variable('X')
+   X, k1, k2, k3, k4 = bertini.variables(['X', 'k1', 'k2', 'k3', 'k4'])
+   family = (bertini.System()
+             .add_variable_group([X])
+             .add_parameters([k1, k2, k3, k4])
+             .add_function(k2*X**3 - k1*X**2 + k4*X - k3))
 
-   def make_system(params):
-       k1, k2, k3, k4 = params
-       sys = bertini.System()
-       sys.add_variable_group(bertini.VariableGroup([X]))
-       sys.add_function(k2*X*X*X - k1*X*X + k4*X - k3)
-       return sys
+The system is a family: ``X`` is solved for, and the four rate constants are its parameters.
 
 Let the solver do the classification
 ====================================
 
 "How many positive real steady states?" is a question about the solutions' *classification* --
-which are real, which are finite -- and the solver already answers it.  ``solver.to_dataframe()``
+which are real, which are finite -- and the result already answers it.  ``result.to_dataframe()``
 hands back a pandas DataFrame with an ``is_real`` and ``is_finite`` column per solution (plus
 multiplicity and more), so we never re-derive real-ness with a hand-rolled tolerance; we just read
 the flags and keep the positive ones:
 
 .. testcode::
 
-   def positive_real_count(solver):
-       df = solver.to_dataframe()
+   def positive_real_count(result):
+       df = result.to_dataframe()
        n = 0
        for _, row in df.iterrows():
            if row['is_real'] and row['is_finite']:
@@ -76,32 +74,36 @@ the flags and keep the positive ones:
 The sweep
 =========
 
-:func:`~bertini.nag_algorithm.parameter_sweep` is the whole engine: give it the factory, one
-*generic* (random complex) parameter value to solve once, and the list of parameter values you
-actually want.  It solves the generic member, then tracks to every target reusing those start
-solutions.  Here we sweep a grid of :math:`(k_1, k_3)` with :math:`k_2 = 1, k_4 = 11` fixed, and
-reduce each solve straight to its positive-real count with ``collect``:
+A sweep is one parameter homotopy of the family and one solver.  We solve one *generic* member, at
+random complex values of the parameters, once.  The solver is made from the family's parameter
+homotopy, and each ``solve`` tracks the generic member's solutions to the values it is given.  Here we
+sweep a grid of :math:`(k_1, k_3)` with :math:`k_2 = 1, k_4 = 11` fixed, and reduce each solve
+straight to its positive-real count:
 
 .. testcode::
 
    import numpy as np
-   C = bertini.multiprec.complex_mp
-   def real_coeff(v):  return C(repr(float(v)), "0")   # an exact real coefficient
+   from fractions import Fraction
+   def exact(v):  return Fraction(repr(float(v)))      # an exact real value
 
-   generic = (C("0.7","0.4"), C("1","0.3"), C("0.31","-0.52"), C("1.2","0.9"))
+   bertini.random.seed(42)
+   generic = bertini.solve(family.specialize({p: bertini.random.complex_bounded_modulus() for p in (k1, k2, k3, k4)}),
+                           show_progress=False)
+   solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='none'))
 
    k1s = np.linspace(4.0, 8.0, 5)
    k3s = np.linspace(2.0, 10.0, 5)
-   targets = [(real_coeff(k1), real_coeff(1), real_coeff(k3), real_coeff(11))
-              for k3 in k3s for k1 in k1s]
+   values = [{k1: exact(a), k2: 1, k3: exact(c), k4: 11}
+             for c in k3s for a in k1s]
 
-   counts = parameter_sweep(make_system, generic, targets, collect=positive_real_count)
+   counts = [positive_real_count(solver.solve(generic, target_parameters=v, show_progress=False))
+             for v in values]
 
    counts = np.array(counts).reshape(len(k3s), len(k1s))
    assert set(counts.ravel()) <= {1, 3}      # Descartes: only 1 or 3 positive real roots
    assert (counts == 3).any()                # ... and the bistable region is in this window
 
-That ``parameter_sweep`` call was already **threaded** -- a solve uses every core by default, so
+Those solves were already **threaded** -- a solve uses every core by default, so
 the path tracking inside each grid point ran in parallel with no extra code.  For most users, on
 one machine, that is the whole story: parallelism for free through the ordinary interface.
 
@@ -109,18 +111,25 @@ Going wide: MPI across the grid
 ===============================
 
 The grid points are independent, so to use *many machines* you hand each MPI rank a slice of the
-grid.  ``parameter_sweep`` does the splitting and gathering for you -- pass a communicator and a
-``collect`` (only the reduced value crosses ranks, since solver objects cannot), and **every rank
-comes back with the full list of counts**:
+grid.  Every rank takes its share of the values, solves them with its own solver, and the manager
+gathers the counts (only the reduced value crosses ranks, since solver objects cannot).  Every rank
+sets the same seed, so every rank draws the same generic member and solves it the same way:
 
 .. code-block:: python
 
    from mpi4py import MPI
-   counts = parameter_sweep(make_system, generic, targets,
-                            collect=positive_real_count, comm=MPI.COMM_WORLD)
-   # one extra argument (comm=) is the entire difference from the serial version
+   comm = MPI.COMM_WORLD
 
-That is the two-level model in one call: MPI spreads the *points* across ranks, and each rank's
+   bertini.random.seed(42)
+   generic = bertini.solve(family.specialize({p: bertini.random.complex_bounded_modulus() for p in (k1, k2, k3, k4)}))
+   solver = bertini.HomotopySolver(bertini.parameter_homotopy(family, gamma='none'))
+
+   mine = range(comm.rank, len(values), comm.size)
+   counts_here = [(i, positive_real_count(solver.solve(generic, target_parameters=values[i])))
+                  for i in mine]
+   gathered = comm.gather(counts_here, root=0)      # the manager, rank 0, has every rank's counts
+
+That is the two-level model: MPI spreads the *points* across ranks, and each rank's
 solves thread the *paths* across its cores.  The complete, runnable script -- which builds the
 grid, runs the sweep, and draws the map -- is
 :download:`parallel_parameter_homotopy.py </../../examples/parallel_parameter_homotopy.py>`:
@@ -128,7 +137,7 @@ grid, runs the sweep, and draws the map -- is
 .. literalinclude:: /../../examples/parallel_parameter_homotopy.py
    :language: python
    :caption: examples/parallel_parameter_homotopy.py
-   :start-after: X = pb.Variable('X')
+   :start-after: import bertini as pb
    :end-before: def main()
 
 Run it serially, or across ranks with threads inside each (the ``--bind-to none`` and
@@ -152,7 +161,7 @@ Where to go from here
 =====================
 
 * Swap in your own network: any steady-state system that is *one shape with varying coefficients*
-  drops straight into ``make_system`` + ``parameter_sweep``.  Richer networks have more paths per
+  drops straight into ``family`` + ``parameter_homotopy``.  Richer networks have more paths per
   point, so the per-point threading earns more.
 * Push ``--grid`` up and spread the ranks across a cluster with a hostfile
   (``mpirun --hostfile hosts ...``); the sweep code does not change.

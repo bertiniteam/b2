@@ -227,7 +227,7 @@ BOOST_AUTO_TEST_CASE(encoding_version_is_bumped_when_the_encoding_changes)
     { endgame::CauchyConfig c; all << CanonicalEncoding(c) << '\n'; }
     { endgame::TrackBackConfig c; all << CanonicalEncoding(c) << '\n'; }
     { algorithm::TolerancesConfig c; all << CanonicalEncoding(c) << '\n'; }
-    { algorithm::MidPathConfig c; all << CanonicalEncoding(c) << '\n'; }
+    { algorithm::MidpathConfig c; all << CanonicalEncoding(c) << '\n'; }
     { algorithm::AutoRetrackConfig c; all << CanonicalEncoding(c) << '\n'; }
     {
         algorithm::SharpeningConfig c;
@@ -245,9 +245,31 @@ BOOST_AUTO_TEST_CASE(encoding_version_is_bumped_when_the_encoding_changes)
     { algorithm::PostProcessingConfig c; all << CanonicalEncoding(c) << '\n'; }
     { algorithm::ZeroDimConfig c; c.initial_precision = 30; all << CanonicalEncoding(c) << '\n'; }
     { algorithm::MetaConfig c; all << CanonicalEncoding(c) << '\n'; }
-    // pinned to Cauchy: the keyspace measures the ENCODER, not the default value.  The default
-    // became PowerSeries (ADR-0058); the text the encoder produces for Cauchy is unchanged.
-    { algorithm::classic::EndgameChoiceConfig c; c.endgame = algorithm::classic::EndgameChoice::Cauchy; all << CanonicalEncoding(c) << '\n'; }
+    { algorithm::SettingsDuringEndgame c; all << CanonicalEncoding(c) << '\n'; }
+    {
+        algorithm::SettingsDuringEndgame c;         // every member given
+        c.stepping = tracking::SteppingConfig{};
+        c.newton = tracking::NewtonConfig{};
+        c.predictor = tracking::Predictor::Euler;
+        all << CanonicalEncoding(c) << '\n';
+    }
+    {
+        // a solve's settings for some of its paths, every member given; its version line is left out
+        algorithm::SettingsForSomePaths some;
+        some.paths = {5, 2};
+        some.stepping = tracking::SteppingConfig{};
+        some.newton = tracking::NewtonConfig{};
+        some.tracker = tracking::TrackerConfig{};
+        some.tolerances = algorithm::TolerancesConfig{};
+        some.during_endgame = algorithm::SettingsDuringEndgame{};
+        some.endgame = algorithm::Endgame::Cauchy;
+        some.endgame_config = endgame::EndgameConfig{};
+        some.security = endgame::SecurityConfig{};
+        some.power_series = endgame::PowerSeriesConfig{};
+        some.cauchy = endgame::CauchyConfig{};
+        auto const text = records::CanonicalSettingsPerPathText({some});
+        all << text.substr(text.find('\n') + 1);
+    }
 
     auto const keyspace = detail::Sha256(all.str()).Hex();
 

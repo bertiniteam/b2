@@ -31,7 +31,7 @@ import bertini
 
 def _solve_with_collectors(num_threads):
     bertini.recording(False)
-    bertini.random.set_random_seed(11)
+    bertini.random.seed(11)
     x, y = bertini.variables(['x', 'y'])
     system = bertini.System()
     system.add_variable_group(x, y)
@@ -41,15 +41,14 @@ def _solve_with_collectors(num_threads):
     cfg.num_threads = num_threads
     solver.set_config(cfg)
     solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
-    solver.solve(show_progress=False)
-    return solver
+    return solver.solve(show_progress=False)
 
 
 @pytest.mark.parametrize('num_threads', [1, 2])
 def test_the_circles_reach_the_paths_collector_in_t(num_threads):
-    solver = _solve_with_collectors(num_threads)
+    result = _solve_with_collectors(num_threads)
     circle_points = 0
-    for path in solver.paths:
+    for path in result.paths:
         steps = path.observers.steps
         times = steps.times()
         tracker_times = steps.tracker_times()
@@ -111,7 +110,7 @@ def test_recording_tangents_does_not_change_the_solve():
     at its precision: a solve with tangents recorded is bit for bit the one without."""
     def solve(tangents):
         bertini.recording(False)
-        bertini.random.set_random_seed(11)
+        bertini.random.seed(11)
         x, y = bertini.variables(['x', 'y'])
         system = bertini.System()
         system.add_variable_group(x, y)
@@ -122,14 +121,13 @@ def test_recording_tangents_does_not_change_the_solve():
         solver.set_config(cfg)
         Collector = solver.observer_types.PathDataCollector
         solver.observe_paths(lambda: Collector(tangents=tangents), name='steps')
-        solver.solve(show_progress=False)
-        return solver
+        return solver.solve(show_progress=False)
 
     plain, with_tangents = solve(False), solve(True)
     for a, b in zip(plain.paths, with_tangents.paths):
         assert np.array_equal(a.observers.steps.points(), b.observers.steps.points())
         assert np.array_equal(a.observers.steps.times(), b.observers.steps.times())
-    assert [repr(p) for p in plain.all_solutions()] == [repr(p) for p in with_tangents.all_solutions()]
+    assert [repr(p) for p in plain.paths.endpoints] == [repr(p) for p in with_tangents.paths.endpoints]
 
 
 def test_a_homotopy_in_log_polar_time_is_the_homotopy_at_c_plus_e_to_the_w():

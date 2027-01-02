@@ -32,39 +32,34 @@ The result (a counts grid, and optionally a heatmap PNG) is assembled on rank 0.
 """
 
 import argparse
+from fractions import Fraction
 
 import numpy as np
 
 import bertini as pb
-from bertini.nag_algorithm import parameter_sweep
 
-# The species variable is SHARED across every member of the family: a parameter homotopy
-# interpolates the members' coefficients, so they must be built over the same Variable object.
-X = pb.Variable('X')
-
-
-def make_system(params):
-    """The Schlogl steady-state system at the given rate constants (k1, k2, k3, k4)."""
-    k1, k2, k3, k4 = params
-    sys = pb.System()
-    sys.add_variable_group(pb.VariableGroup([X]))
-    sys.add_function(k2 * X * X * X - k1 * X * X + k4 * X - k3)
-    return sys
+# The family: one variable X and four parameters, the rate constants.  Every member has the same
+# equation with other values for the rate constants.
+X, k1, k2, k3, k4 = pb.variables(['X', 'k1', 'k2', 'k3', 'k4'])
+family = (pb.System()
+          .add_variable_group([X])
+          .add_parameters([k1, k2, k3, k4])
+          .add_function(k2 * X**3 - k1 * X**2 + k4 * X - k3))
 
 
-def real_coeff(value):
-    """An exact real coefficient node (a complex literal with zero imaginary part)."""
-    return pb.multiprec.complex_mp(repr(float(value)), "0")
+def exact(value):
+    """An exact value for a rate constant: the decimal the float prints as."""
+    return Fraction(repr(float(value)))
 
 
-def positive_real_count(solver):
-    """Number of positive real steady states, from the solver's OWN classification.
+def positive_real_count(result):
+    """Number of positive real steady states, from the solve's OWN classification.
 
     ``to_dataframe`` tags each endpoint is_real / is_finite (and multiplicity, etc.); we keep the
     real, finite ones and require the concentration to be positive -- a CRN steady state is a
     positive real point.  We do not re-derive real-ness ourselves.
     """
-    df = solver.to_dataframe()
+    df = result.to_dataframe()
     n = 0
     for _, row in df.iterrows():
         if not (row['is_real'] and row['is_finite']):
@@ -93,22 +88,32 @@ def main():
     N = args.grid
     k1s = np.linspace(3.5, 8.5, N)        # the X^2 rate
     k3s = np.linspace(1.0, 13.0, N)       # the influx term
-    # one generic (complex) member, solved once; its solutions seed every track
-    generic = (pb.multiprec.complex_mp("0.7", "0.4"),  pb.multiprec.complex_mp("1", "0.3"),
-               pb.multiprec.complex_mp("0.31", "-0.52"), pb.multiprec.complex_mp("1.2", "0.9"))
-    # the parameter grid, flattened row-major into one list of targets
-    targets = [(real_coeff(k1), real_coeff(1), real_coeff(k3), real_coeff(11))
-               for k3 in k3s for k1 in k1s]
+    # the parameter grid, flattened row-major into one list of values
+    values = [{k1: exact(a), k2: 1, k3: exact(c), k4: 11} for c in k3s for a in k1s]
 
-    # The entire two-level parallel sweep -- MPI across the grid points, threads across the paths
-    # inside each point -- is this one call.  `comm=` spreads the points over the ranks and gathers
-    # the results; `collect=` reduces each solve to a picklable number before it crosses ranks.
-    # (Drop `comm=` for a plain serial/threaded run.)
-    counts_flat = parameter_sweep(make_system, generic, targets,
-                                  collect=positive_real_count, comm=comm)
+    # One generic (complex) member, solved once on every rank.  The seed is the same on every
+    # rank, so every rank draws the same generic member and solves it the same way.
+    pb.random.seed(42)
+    generic = pb.solve(family.specialize({p: pb.random.complex_bounded_modulus() for p in (k1, k2, k3, k4)}),
+                       show_progress=False)
+
+    # Each rank takes every size-th point from its own place, and tracks the generic member's
+    # solutions to each: MPI across the grid points, threads across the paths inside each point.
+    solver = pb.HomotopySolver(pb.parameter_homotopy(family, gamma='none'))
+    mine = list(range(rank, len(values), size))
+    counts_here = [(i, positive_real_count(solver.solve(generic, target_parameters=values[i],
+                                                        show_progress=False)))
+                   for i in mine]
+
+    # The manager gathers the counts; only the reduced numbers cross ranks.
+    gathered = comm.gather(counts_here, root=0) if comm is not None else [counts_here]
 
     if rank == 0:
-        counts = np.array(counts_flat, dtype=int).reshape(N, N)
+        counts_flat = np.zeros(len(values), dtype=int)
+        for from_one_rank in gathered:
+            for i, count in from_one_rank:
+                counts_flat[i] = count
+        counts = counts_flat.reshape(N, N)
         seen = sorted(set(counts.ravel().tolist()))
         print("swept %d points over %d rank(s); positive-real counts seen: %s"
               % (N * N, size, seen))

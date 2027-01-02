@@ -41,7 +41,7 @@ conjugate pair with :math:`x` purely imaginary.
    from bertini import ZeroDimSolver
 
    bertini.recording(False)          # so the solve really tracks, rather than recalling
-   bertini.random.set_random_seed(2)
+   bertini.random.seed(2)
 
    x, y = bertini.Variable('x'), bertini.Variable('y')
    system = bertini.System()
@@ -51,10 +51,10 @@ conjugate pair with :math:`x` purely imaginary.
 
    solver = ZeroDimSolver(system, mptype='adaptive')
    solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
-   solver.solve()
-   paths = [path.observers.steps for path in solver.paths]
+   result = solver.solve()
+   paths = [path.observers.steps for path in result.paths]
 
-   solutions = solver.all_solutions()
+   solutions = result.solutions
    assert len(solutions) == 4
 
 Real data needs nothing

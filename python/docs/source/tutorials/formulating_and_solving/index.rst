@@ -8,11 +8,13 @@ Formulating and solving systems
 
    all_solutions/index
    zerodim_solver/index
+   reading_a_result/index
    real_points/index
    critical_points/index
 
    eigenvalues_by_homotopy/index
    parameter_homotopy/index
+   sweeping_a_family/index
 
    concatenate_systems/index
    randomize/index

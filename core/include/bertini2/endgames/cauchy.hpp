@@ -83,7 +83,7 @@ sys.AutoPatch();
 auto TD_start_sys = bertini::start_system::TotalDegreeLinearProduct(target_sys);
 
 // 2b. Creating homotopy between the start system and system we wish to solve.
-auto my_homotopy = (1-t)*target_sys + t*TD_start_sys*Rational::Rand(); //the random number is our gamma for a random path between t = 1 and t = 0.
+auto my_homotopy = (1-t)*target_sys + t*TD_start_sys*Rational::RandomComplex(); //the random number is our gamma for a random path between t = 1 and t = 0.
 my_homotopy.AddPathVariable(t);
 
 //Sets up configuration settings for our particular system.
@@ -1593,6 +1593,10 @@ public:
             err_msg << "number of variables in start point for CauchyEG, " << start_point.size() << ", must match the number of variables in the system, " << this->GetSystem().NumVariables();
             throw InvalidArgument(err_msg.str());
         }
+
+        // The run sets the thread's precision as it escalates; its caller, Run or any other, gets
+        // its own back however the run ends.
+        const ScopedThreadPrecision restore_thread_precision;
 
         // Arm the escalation hooks in the shared phase methods (CircleTrack / AdvanceTime / refine);
         // disarm on every exit path.

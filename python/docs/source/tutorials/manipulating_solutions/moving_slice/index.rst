@@ -29,6 +29,10 @@ It hands back the homotopy and the systems at both ends -- ``.homotopy``, ``.tar
 ``.start`` -- so neither end is yours to assemble. That matters for more than typing: the rows must
 come fixed-first, and nothing would catch it if they did not.
 
+This page builds one homotopy for one pair of slices.  To move one slice of a system to many other
+slices, add the slice to the system, where it is a parameter, and use the family's parameter
+homotopy, which is built and compiled once: see :doc:`../slices_as_parameters/index`.
+
 Move one slice
 ==============
 
@@ -60,10 +64,10 @@ intersections with it, :math:`(\pm 1, 0)`; at :math:`t=0` the slice is the diago
     start_points = [np.array([bertini.multiprec.complex_mp('1'),  bertini.multiprec.complex_mp('0')]),
                     np.array([bertini.multiprec.complex_mp('-1'), bertini.multiprec.complex_mp('0')])]
 
-    solver = bertini.HomotopySolver(b, start_points)          # b.target comes with it
-    solver.solve()
+    solver = bertini.HomotopySolver(b)                        # b.target comes with it
+    result = solver.solve(start_points)
     roots = sorted((round(complex(s[0]).real, 4), round(complex(s[1]).real, 4))
-                   for s in solver.all_solutions())
+                   for s in result.solutions)
 
     r = round(1 / np.sqrt(2), 4)
     assert roots == sorted([(r, r), (-r, -r)])        # circle ∩ diagonal = (±1/√2, ±1/√2)
@@ -99,10 +103,10 @@ slice); only the moving slice carries :math:`t`:
     start_points = [np.array([bertini.multiprec.complex_mp(str(a)), bertini.multiprec.complex_mp('0'),
                               bertini.multiprec.complex_mp('0')]) for a in (1, -1)]
 
-    solver = bertini.HomotopySolver(b, start_points)
-    solver.solve()
+    solver = bertini.HomotopySolver(b)
+    result = solver.solve(start_points)
     roots = sorted((round(complex(s[0]).real, 4), round(complex(s[1]).real, 4), round(complex(s[2]).real, 4))
-                   for s in solver.all_solutions())
+                   for s in result.solutions)
     r = round(1 / np.sqrt(2), 4)
     assert roots == sorted([(r, r, 0.0), (-r, -r, 0.0)])
 
@@ -178,10 +182,10 @@ moving row is :math:`\gamma\,(x-1)(x+1)`, whose roots on the slice are :math:`(\
     start_points = [np.array([bertini.multiprec.complex_mp(str(a)), bertini.multiprec.complex_mp('0.5')])
                     for a in (1, -1)]
 
-    solver = bertini.HomotopySolver(b, start_points)
-    solver.solve()
+    solver = bertini.HomotopySolver(b)
+    result = solver.solve(start_points)
     roots = sorted((round(complex(s[0]).real, 4), round(complex(s[1]).real, 4))
-                   for s in solver.all_solutions())
+                   for s in result.solutions)
     s3 = round(np.sqrt(3) / 2, 4)
     assert roots == sorted([(s3, 0.5), (-s3, 0.5)])     # circle ∩ {y = 1/2}
 

@@ -38,7 +38,7 @@ Records name what computed an answer, `computed_by`, and recall needs it to matc
 - **`build_docs.yml`** deploys only when the computed version is a plain `X.Y.Z`.
 - **The docs** show the public part of the version; the commit is in the footer.
 
-**`computed_by` is `<release line>/<BehaviorNumber>`**: `VERSION`'s content, not the per-commit version.  Commits that leave results alone share recalled answers, a commit that changes them raises `BehaviorNumber`, and the producer still records the full version and the commit.
+**`computed_by` is `<release line>/<BehaviorNumber>`**, as `5.0.0/23`: the release being worked toward, the `X.Y.Z` of `VERSION` whatever follows it, not the per-commit version.  `VERSION`'s dev number is only the base a build's number is counted from, and no build has it, so it is not in `computed_by`.  Commits that leave results alone share recalled answers, a commit that changes them raises `BehaviorNumber`, and the producer still records the full version and the commit.
 
 ## Consequences
 

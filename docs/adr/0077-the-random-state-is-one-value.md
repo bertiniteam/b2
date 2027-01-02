@@ -1,6 +1,6 @@
 # ADR-0077: The random state is one value, and every draw comes from one stream
 
-**Status:** Accepted
+**Status:** Accepted; amended 2027-01-01 by ADR-0130 (the solve ordinal is gone)
 **Date:** 2026-11-03
 
 ## Context
@@ -25,3 +25,11 @@ The state was split across interfaces.  ADR-0044 moved every draw onto the pinne
 - Do not save or restore part of the state by hand.  Code that brackets a computation's randomness takes a `RandomState`.  `ScopedSessionState` (a solve leaves the session as it found it) still restores only the draw stream and the precision, deliberately not the seed or the ordinal: a seedless solve rekeys to a derived seed and an MPI solve sets rank 0's, and whether a solve should leave those as it found them is an open question, not decided here.
 - "The calling thread only" may prove wrong: a program that draws setup randomness on several threads of its own has a state per thread, and a run continued from one of them draws differently on the others.  If such a program appears, the state grows to cover it; until then the restriction is documented on `RandomState`.
 - A state written by one version of b2 is read only by a version with the same `b2randstate` version; a record carrying one is otherwise asked again, as records are across encoding versions.
+
+## Amendment (2027-01-01)
+
+**The solve ordinal is gone, and nothing took its place (ADR-0130).**  A solve's seed comes from the master seed and what it is asked, and from nothing else, so no state of the session goes into it: `solve_ordinal` and `AdvanceSolveSeed` are removed, and `RandomState` holds the global seed, whether one was chosen, and the draw stream.  A state saved between solves and set again still makes the solves after it repeat, with their seeds and their run ids, since those follow from the master seed it holds.
+
+The text keeps its version, `b2randstate/1`, edited in place and not raised as the consequence above would have it: it first shipped in 5.0.0.dev33, a TestPyPI pre-release, and 5.0.0 is unreleased.  A text with the old `solve_ordinal` line is refused with a sentence.  Once 5.0.0 ships, a change of fields raises the version.
+
+`ScopedSolveSeed` brackets a solve's randomness as the consequence above asks: it takes the whole `RandomState` of the calling thread and sets it again when it ends.  `ScopedSessionState` still restores only the draw stream and the precision; the seed a solve uses is set and put back by the `ScopedSolveSeed` the solve runs under.

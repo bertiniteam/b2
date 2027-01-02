@@ -156,7 +156,7 @@ BOOST_AUTO_TEST_CASE(start_points_are_roots_of_the_start_system)
     // The blend homotopy (built as FormHomotopy does) is correct: zero at the start points
     // at t=1, and its Jacobian and dH/dt agree with finite differences.
     auto t = Variable::Make("t");
-    auto gamma = bertini::node::Rational::Make(bertini::node::Rational::Rand());
+    auto gamma = bertini::node::Rational::RandomComplex();
     System H = sys;                 // target's variable structure + patch
     H.ClearFunctions();             // the blend supplies the rows; don't also eval target's own functions
     H.AddPathVariable(t);
@@ -695,6 +695,52 @@ static void CheckStartRoundTrip(std::shared_ptr<StartSystem> const& orig)
             BOOST_CHECK_CLOSE(a(k).imag(), b(k).imag(), 1e-10);
         }
     }
+}
+
+// A UserStartSystem read from an archive used to hold a reference to a System that was a local
+// of the read, gone when the read returned; saving it again read through that reference.  It keeps
+// a copy now.  Round trip twice, with the original and the first archive gone, so the second save
+// reads what the first load made.
+BOOST_AUTO_TEST_CASE(a_user_start_system_survives_two_serialization_round_trips)
+{
+    std::shared_ptr<StartSystem> once;
+    std::string identity;
+    {
+        auto x = bertini::node::Variable::Make("x");
+        bertini::System target;
+        target.AddVariableGroup(bertini::VariableGroup{x});
+        target.AddFunction(x*x - 9);
+        bertini::SampCont<bertini::complex_mp> points;
+        for (int value : {2, -2})
+            points.push_back(bertini::Vec<bertini::complex_mp>::Constant(1, bertini::complex_mp(value)));
+        auto const original = std::make_shared<bertini::start_system::UserStartSystem>(target, points);
+        identity = original->GivenStartIdentity();
+        once = RoundTripStart(original);
+    }   // the original, its system and the first archive are gone
+
+    auto const twice = RoundTripStart(once);
+    BOOST_REQUIRE(twice);
+    BOOST_CHECK_EQUAL(twice->NumStartPoints(), 2ull);
+    BOOST_CHECK_EQUAL(twice->GivenStartIdentity(), identity);
+    BOOST_CHECK_EQUAL(static_cast<double>(real(twice->StartPoint<bertini::complex_mp>(1)(0))), -2.0);
+}
+
+// Points given in double precision come back as they went: the archive holds both containers.
+BOOST_AUTO_TEST_CASE(a_user_start_system_with_points_in_double_survives_a_serialization_round_trip)
+{
+    auto x = bertini::node::Variable::Make("x");
+    bertini::System target;
+    target.AddVariableGroup(bertini::VariableGroup{x});
+    target.AddFunction(x*x - 9);
+    bertini::SampCont<complex_dbl> points;
+    for (double value : {2.0, -2.0})
+        points.push_back(bertini::Vec<complex_dbl>::Constant(1, complex_dbl(value)));
+    auto const original = std::make_shared<bertini::start_system::UserStartSystem>(target, points);
+
+    auto const copy = RoundTripStart(original);
+    BOOST_REQUIRE(copy);
+    BOOST_CHECK_EQUAL(copy->NumStartPoints(), 2ull);
+    BOOST_CHECK_EQUAL(copy->GivenStartIdentity(), original->GivenStartIdentity());
 }
 
 BOOST_AUTO_TEST_CASE(mhomogeneous_survives_serialization_round_trip)

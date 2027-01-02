@@ -36,6 +36,7 @@ type.
 #include "bertini2/detail/events.hpp"
 #include "bertini2/detail/observable.hpp"   // Observable: the executing tracker is carried as one
 #include "bertini2/common/config.hpp"       // SuccessCode: how a completed path ended
+#include "bertini2/nag_algorithms/common/algorithm_base.hpp"   // AnyResult: what a finished algorithm carries
 
 #include <cstddef>
 
@@ -54,10 +55,64 @@ namespace bertini {
         ADD_BERTINI_EVENT_TYPE(AlgorithmStarted, AlgorithmEvent);
 
         /**
-        \brief The algorithm has finished.
+        \brief The algorithm has finished, carrying what it produced when it finished normally.
         */
-        ADD_BERTINI_EVENT_TYPE(AlgorithmComplete, AlgorithmEvent);
+        template<class ObservedT>
+        class AlgorithmComplete : public AlgorithmEvent<ObservedT>
+        { BOOST_TYPE_INDEX_REGISTER_CLASS
+        public:
+            /// The held-observer type the event carries.
+            using HeldT = typename AlgorithmEvent<ObservedT>::HeldT;
+            /**
+            \brief Construct the event.
+            \param obs The observed object emitting the event.
+            \param result What the algorithm produced; null when it is ending on an error.
+                          It must outlive the observers' handling of the event.
+            */
+            AlgorithmComplete(HeldT obs, AnyResult const* result = nullptr)
+                : AlgorithmEvent<ObservedT>(obs), result_(result)
+            {}
 
+            /// \return What the algorithm produced, or null when it is ending on an error.  Valid during the handling of the event only.
+            AnyResult const* Result() const { return result_; }
+
+            virtual ~AlgorithmComplete() = default;
+            AlgorithmComplete() = delete;
+        private:
+            AnyResult const* result_ = nullptr;
+        };
+
+
+        /**
+        \brief The algorithm took some paths from the records instead of tracking them.
+
+        Emitted once in a solve, after the recorded paths have been recalled and before the first
+        path is tracked, and only when at least one path was recalled.  A watcher that counts the
+        paths being tracked takes the recalled ones from the total here.
+        */
+        template<class ObservedT>
+        class PathsRecalled : public AlgorithmEvent<ObservedT>
+        { BOOST_TYPE_INDEX_REGISTER_CLASS
+        public:
+            /// The held-observer type the event carries.
+            using HeldT = typename AlgorithmEvent<ObservedT>::HeldT;
+            /**
+            \brief Construct the event.
+            \param obs The observed object emitting the event.
+            \param num_recalled How many paths were recalled.
+            */
+            PathsRecalled(HeldT obs, unsigned long long num_recalled)
+                : AlgorithmEvent<ObservedT>(obs), num_recalled_(num_recalled)
+            {}
+
+            /// \return How many paths the solve took from the records.
+            unsigned long long NumRecalled() const { return num_recalled_; }
+
+            virtual ~PathsRecalled() = default;
+            PathsRecalled() = delete;
+        private:
+            unsigned long long num_recalled_;
+        };
 
         /**
         \brief The algorithm is beginning work on one solution path, carrying its index.

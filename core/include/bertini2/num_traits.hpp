@@ -35,6 +35,7 @@ The bertini::NumTraits struct provides NumDigits and NumFuzzyDigits functions.
 #include "bertini2/common/error.hpp"
 #include <complex>
 #include <cmath>
+#include <limits>
 #include <type_traits>
 #include "bertini2/mpfr_complex.hpp"
 #include "bertini2/random.hpp"
@@ -49,9 +50,37 @@ namespace bertini
     /// include -- keeping recompilation frequency and scope unchanged.
     using NumErrorT = double;
 
-    /// \brief Get a random complex number of unit modulus, in number type T.
-    template<typename T>
-    T RandomUnit();
+    /**
+    \brief A real number that was not computed: NaN.
+
+    A value that was not computed is NaN, never 0 or a negative number, so that no comparison with a
+    tolerance passes for it: `residual < tolerance` is false for NaN and true for 0.  A path's
+    metadata and a tracker's latest step both use it.
+
+    \tparam RealT The real number type of the field.
+    \return A quiet NaN.
+    */
+    template<typename RealT>
+    RealT NotComputed()
+    {
+        return std::numeric_limits<RealT>::quiet_NaN();
+    }
+
+    /**
+    \brief Whether two values of a real field that may not have been computed are the same: equal,
+    or both not computed.  NaN is not equal to itself, so `==` alone would call two paths that
+    computed nothing different.
+
+    \param a One value.
+    \param b The other.
+    \return Whether they are the same.
+    */
+    template<typename RealT>
+    bool IsSameValueOrBothNotComputed(RealT const& a, RealT const& b)
+    {
+        using std::isnan;
+        return a == b || (isnan(a) && isnan(b));
+    }
 
     /// \brief Numeric traits for a bertini number type: digit counts, conversions, and companion types.
     template<typename T>
@@ -260,53 +289,6 @@ namespace bertini
     {
         Precision(x, prec);
         return x;
-    }
-
-    /// \brief Get a random double-precision complex number (not unit modulus; see RandomUnit).
-    inline
-    complex_dbl rand_complex()
-    {
-        using std::abs;
-        using std::sqrt;
-        // DRAW ORDER IS A CONTRACT (cross-platform reproducibility, 2026-07-03): the two
-        // component draws are sequenced EXPLICITLY -- real first, then imaginary.  Never
-        // put two draws in one full-expression: C++ argument evaluation order is
-        // unspecified, and gcc really does order them differently on x86_64 vs aarch64
-        // (found as an architecture-split seeded-homotopy digest: every (re, im) pair of
-        // every seeded coefficient was transposed between the two).
-        double const re = records::DrawSymmetricDouble();
-        double const im = records::DrawSymmetricDouble();
-        complex_dbl returnme(re, im);
-        return returnme / sqrt( abs(returnme));
-    }
-
-    /// \brief Get a random double-precision complex number of unit modulus.
-    template <> inline
-    complex_dbl RandomUnit<complex_dbl >()
-    {
-        // draw order is a contract: real first, then imaginary (see rand_complex)
-        double const re = records::DrawSymmetricDouble();
-        double const im = records::DrawSymmetricDouble();
-        complex_dbl returnme(re, im);
-        return returnme / abs(returnme);
-    }
-
-    /// \brief Get a random multiprecision complex number of unit modulus.
-    template <>
-    inline
-    complex_mp RandomUnit<complex_mp>()
-    {
-        return multiprecision::RandomUnit();
-    }
-
-    /// \brief Get a random multiprecision real number of unit modulus (i.e. +1 or -1).
-    /// The real analog of the complex unit draw, so RandomConjugateOrthonormalMatrix<real_mp>
-    /// (QR of a matrix of real units) yields a real orthogonal matrix.
-    template <>
-    inline
-    real_mp RandomUnit<real_mp>()
-    {
-        return real_mp( records::DrawSymmetricDouble() < 0.0 ? -1 : 1 );
     }
 
     /// \brief The entry a random orthonormal matrix is seeded with before its QR factorization:

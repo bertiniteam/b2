@@ -43,8 +43,8 @@ def _straight_homotopy():
 
 def test_start_point_of_the_wrong_length_is_a_value_error():
     H, target = _straight_homotopy()
-    with pytest.raises(ValueError, match="coordinate"):
-        na.HomotopySolver(H, [[2, 0]], target)          # two coordinates for a one-variable homotopy
+    with pytest.raises(pb.InvalidArgument, match=r"start point 0 has 2 coordinate\(s\) but the homotopy has 1 variable\(s\)"):
+        na.HomotopySolver(H, target=target).solve([[2, 0]])          # two coordinates for a one-variable homotopy
 
 
 def test_overdetermined_homotopy_is_a_value_error():
@@ -58,14 +58,14 @@ def test_overdetermined_homotopy_is_a_value_error():
     target.add_variable_group(pb.VariableGroup([x]))
     target.add_function(x * x - 9)
     with pytest.raises(ValueError, match="SQUARE"):
-        na.HomotopySolver(H, [[2]], target)
+        na.HomotopySolver(H, target=target)
 
 
 def test_well_shaped_homotopy_still_solves():
     H, target = _straight_homotopy()
-    solver = na.HomotopySolver(H, [[2], [-2]], target, mptype='double')
-    solver.solve()
-    roots = sorted(round(complex(s[0]).real, 6) for s in solver.all_solutions())
+    solver = na.HomotopySolver(H, target=target, mptype='double')
+    result = solver.solve([[2], [-2]])
+    roots = sorted(round(complex(s[0]).real, 6) for s in result.paths.endpoints)
     assert roots == [-3.0, 3.0]
 
 
@@ -140,10 +140,10 @@ def test_the_builder_accepts_slices_for_the_moving_rows():
     b = na.straight_line_homotopy(end, start, fixed=fixed, projectivize=False,
                                   gamma=pb.to_symbolic(pb.multiprec.complex_mp('0.6', '0.8')))
     assert b.homotopy.num_functions() == 2
-    solver = na.HomotopySolver(b, [[1, 0], [-1, 0]], mptype='double')   # target comes with it
-    solver.solve()
+    solver = na.HomotopySolver(b, mptype='double')   # target comes with it
+    result = solver.solve([[1, 0], [-1, 0]])
     r = round(1 / np.sqrt(2), 4)
-    roots = sorted((round(complex(s[0]).real, 4), round(complex(s[1]).real, 4)) for s in solver.all_solutions())
+    roots = sorted((round(complex(s[0]).real, 4), round(complex(s[1]).real, 4)) for s in result.paths.endpoints)
     assert roots == sorted([(r, r), (-r, -r)])
 
 
@@ -161,14 +161,13 @@ def test_get_config_accepts_the_names_config_names_lists():
 def test_final_tolerance_has_one_owner_and_survives_a_solve():
     _, _, sys = _circle_and_line()
     zd = na.ZeroDimSolver(sys, mptype='double')
-    eg = zd.get_endgame()
-    cfg = eg.get_endgame_settings()
+    cfg = zd.get_config(EndgameConfig)
     cfg.update(final_tolerance='1e-8')
-    eg.set_endgame_settings(cfg)
+    zd.set_config(cfg)
     zd.solve()
-    assert float(zd.get_endgame().get_endgame_settings().final_tolerance) == pytest.approx(1e-8)
+    assert float(zd.get_config(EndgameConfig).final_tolerance) == pytest.approx(1e-8)
 
     zd.set(final_tolerance='1e-9')                       # the flat setting routes to that same config
     zd.solve()
-    assert float(zd.get_endgame().get_endgame_settings().final_tolerance) == pytest.approx(1e-9)
+    assert float(zd.get_config(EndgameConfig).final_tolerance) == pytest.approx(1e-9)
     assert float(zd.get_config(EndgameConfig).final_tolerance) == pytest.approx(1e-9)

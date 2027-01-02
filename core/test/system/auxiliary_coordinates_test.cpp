@@ -226,7 +226,7 @@ BOOST_AUTO_TEST_CASE(a_moved_or_assigned_system_is_judged_the_way_its_original_i
 {
     // swap is a hand-written mirror too, and it forgot the auxiliary declarations, so a System
     // that was moved or assigned lost them.  Nothing showed while every function returning a
-    // System had one return statement, because the compiler elided the move; MakeHomotopy gained
+    // System had one return statement, because the compiler elided the move; MakeStraightLineHomotopy gained
     // a second one and handed back a homotopy with no auxiliary coordinates.
     auto sys = TwoGroups();
     sys.SetAuxiliaryVariableGroups({1});
@@ -255,7 +255,7 @@ BOOST_AUTO_TEST_CASE(a_homotopy_is_judged_the_way_its_target_is)
     target.SetAuxiliaryVariableGroups({1});
 
     auto start = TwoGroups();              // same variable structure, different equations
-    auto homotopy = MakeHomotopy(target, start, "t");
+    auto homotopy = MakeStraightLineHomotopy(target, start, bertini::Gamma::Random(), "t");
 
     BOOST_CHECK(homotopy.AuxiliaryVariableGroups() == target.AuxiliaryVariableGroups());
     BOOST_CHECK(homotopy.AuxiliaryCoordinates() == target.AuxiliaryCoordinates());

@@ -41,6 +41,7 @@ regenerate the fixture in the same commit, never silently.
 
 #include "bertini2/system/system.hpp"
 #include "bertini2/system/slice.hpp"
+#include "bertini2/system/parameter_homotopy.hpp"
 #include "bertini2/system/start_systems.hpp"
 #include "bertini2/io/parsing/system_parsers.hpp"
 #include "bertini2/function_tree/canonical.hpp"
@@ -273,8 +274,8 @@ BOOST_AUTO_TEST_CASE(every_structural_mutator_throws_when_sealed)
     BOOST_CHECK_THROW(sys.AddHomVariableGroup({w}), bertini::InvalidOperation);
     BOOST_CHECK_THROW(sys.AddUngroupedVariable(w), bertini::InvalidOperation);
     BOOST_CHECK_THROW(sys.AddUngroupedVariables({w}), bertini::InvalidOperation);
-    BOOST_CHECK_THROW(sys.AddImplicitParameter(w), bertini::InvalidOperation);
-    BOOST_CHECK_THROW(sys.AddImplicitParameters({w}), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys.AddParameter(w), bertini::InvalidOperation);
+    BOOST_CHECK_THROW(sys.AddParameters({w}), bertini::InvalidOperation);
     BOOST_CHECK_THROW(sys.AddPathVariable(w), bertini::InvalidOperation);
     BOOST_CHECK_THROW(sys.Homogenize(), bertini::InvalidOperation);
     BOOST_CHECK_THROW(sys.AutoPatch(), bertini::InvalidOperation);
@@ -500,7 +501,7 @@ BOOST_AUTO_TEST_CASE(loaded_blend_homotopy_unifies_recursively)
 
 // ---- combining systems compares the VARIABLES (ADR-0068) ----
 //
-// Every operation that combines systems -- Concatenate, MakeHomotopy, MakeMovingHomotopy, += --
+// Every operation that combines systems -- Concatenate, MakeStraightLineHomotopy, += --
 // asks one question: are these over the same variables, in the same groups, in the same order?
 // The homotopy builders used to count instead, and blended (x, y) with (y, x) by position.
 
@@ -577,7 +578,7 @@ BOOST_AUTO_TEST_CASE(a_loaded_homogenized_system_recombines_with_its_original)
     end.Homogenize();
 
     BOOST_CHECK(fixed.VariableOrdering() == start.VariableOrdering());
-    BOOST_CHECK_NO_THROW(bertini::MakeMovingHomotopy(fixed, start, end, "t", bertini::node::Integer::Make(1)));
+    BOOST_CHECK_NO_THROW(bertini::MakeStraightLineHomotopy(end, start, fixed, bertini::Gamma::None(), "t"));
     BOOST_CHECK_NO_THROW(bertini::Concatenate(fixed, end));
 }
 
@@ -589,11 +590,11 @@ BOOST_AUTO_TEST_CASE(a_different_order_is_refused_by_every_combining_operation)
     auto yx = Over({{y, x}}, {y - 3});
     auto fixed = Over({{x, y}}, {x + y - 5});
 
-    auto const gamma = bertini::node::Integer::Make(1);
+    auto const gamma = bertini::Gamma::None();
     for (auto const& said : {
             Refusal([&]{ bertini::Concatenate(xy, yx); }),
-            Refusal([&]{ bertini::MakeHomotopy(xy, yx, "t", gamma); }),
-            Refusal([&]{ bertini::MakeMovingHomotopy(fixed, xy, yx, "t", gamma); }),
+            Refusal([&]{ bertini::MakeStraightLineHomotopy(xy, yx, gamma, "t"); }),
+            Refusal([&]{ bertini::MakeStraightLineHomotopy(yx, xy, fixed, gamma, "t"); }),
             Refusal([&]{ auto sum = xy; sum += yx; }) })
     {
         BOOST_CHECK_MESSAGE(said.find("same variables in a different order") != std::string::npos,
@@ -612,7 +613,7 @@ BOOST_AUTO_TEST_CASE(the_same_order_blends_the_rows_it_was_given)
     auto fixed = Over({{x, y}}, {x + y - 5});
     auto start = Over({{x, y}}, {x - 2});
     auto end   = Over({{x, y}}, {y - 3});
-    auto homotopy = bertini::MakeMovingHomotopy(fixed, start, end, "t", bertini::node::Integer::Make(1));
+    auto homotopy = bertini::MakeStraightLineHomotopy(end, start, fixed, bertini::Gamma::None(), "t");
 
     bertini::Vec<bertini::complex_dbl> point(2), values(2);
     point << bertini::complex_dbl(7.0, 0.0), bertini::complex_dbl(11.0, 0.0);
@@ -631,8 +632,8 @@ BOOST_AUTO_TEST_CASE(a_different_grouping_is_refused)
     BOOST_CHECK(one_group.VariableOrdering() == two_groups.VariableOrdering());   // same order...
     auto const said = Refusal([&]{ bertini::Concatenate(one_group, two_groups); });
     BOOST_CHECK_MESSAGE(said.find("the grouping does not") != std::string::npos, said);   // ...but
-    BOOST_CHECK(!Refusal([&]{ bertini::MakeHomotopy(one_group, two_groups, "t",
-                                                    bertini::node::Integer::Make(1)); }).empty());
+    BOOST_CHECK(!Refusal([&]{ bertini::MakeStraightLineHomotopy(one_group, two_groups,
+                                                                bertini::Gamma::None(), "t"); }).empty());
 }
 
 BOOST_AUTO_TEST_CASE(different_variables_are_refused)
@@ -645,7 +646,7 @@ BOOST_AUTO_TEST_CASE(different_variables_are_refused)
 
     BOOST_CHECK(Refusal([&]{ bertini::Concatenate(xy, xz); }).find("different variables") != std::string::npos);
     BOOST_CHECK(Refusal([&]{ bertini::Concatenate(xy, just_z); }).find("different variables") != std::string::npos);
-    BOOST_CHECK(!Refusal([&]{ bertini::MakeHomotopy(xy, xz, "t", bertini::node::Integer::Make(1)); }).empty());
+    BOOST_CHECK(!Refusal([&]{ bertini::MakeStraightLineHomotopy(xy, xz, bertini::Gamma::None(), "t"); }).empty());
 }
 
 BOOST_AUTO_TEST_CASE(a_projective_system_and_an_affine_one_are_refused_with_the_useful_diagnosis)
@@ -685,7 +686,7 @@ BOOST_AUTO_TEST_CASE(a_system_that_declares_no_variables_takes_the_others)
     // the homotopy builders too: moving rows given as bare functions are over the fixed system's
     auto start = Over({}, {x - 2});
     auto end = Over({}, {y - 3});
-    auto homotopy = bertini::MakeMovingHomotopy(declared, start, end, "t", bertini::node::Integer::Make(1));
+    auto homotopy = bertini::MakeStraightLineHomotopy(end, start, declared, bertini::Gamma::None(), "t");
     BOOST_CHECK(homotopy.VariableOrdering() == declared.VariableOrdering());
     homotopy.EvalInPlace(values, point, bertini::complex_dbl(0.0, 0.0));
     BOOST_CHECK_SMALL(abs(values(1) - bertini::complex_dbl(2.0, 0.0)), 1e-12);    // 5 - 3
@@ -719,6 +720,55 @@ BOOST_AUTO_TEST_CASE(a_loaded_slice_is_over_the_same_variables)
     BOOST_CHECK(loaded.Variables() == vars);      // shared_ptr equality per entry
 }
 
+// A circle with linear forms added four ways: as a slice with no name, as a slice with a name, as
+// a slice that has no value yet, and as equations of the problem.  They put a structured block's
+// encoding (its name, whether it is a slice, its coefficients or its lack of them) under the
+// fixture and the registry, which the parsed systems, all polynomial, do not reach.
+void AddSystemsWithLinearForms(std::map<std::string, System>& systems_by_name)
+{
+    const bertini::ScopedDefaultPrecision precision_of_the_coefficients(30);
+    bertini::VariableGroup const variables{bertini::node::Variable::Make("x"), bertini::node::Variable::Make("y")};
+    bertini::Mat<bertini::complex_mp> coefficients(1, 3);
+    coefficients << bertini::complex_mp(2, -1), bertini::complex_mp(-3, 5), bertini::complex_mp(7, 4);
+    auto const slice = bertini::Slice::FromCoefficients(variables, coefficients);
+    auto const circle = [](){ return Parse("function f; variable_group x,y; f = x^2 + y^2 - 1;"); };
+
+    auto with_slice = circle();
+    with_slice.AddSlice(slice);
+    systems_by_name.emplace("circle_slice", std::move(with_slice));
+
+    auto with_named_slice = circle();
+    with_named_slice.AddSlice(slice, "L");
+    systems_by_name.emplace("circle_slice_named", std::move(with_named_slice));
+
+    auto with_slice_of_no_value = circle();
+    with_slice_of_no_value.AddSliceOfDimension(1, "L");
+    systems_by_name.emplace("circle_slice_with_no_value", std::move(with_slice_of_no_value));
+
+    auto with_linear_forms = circle();
+    with_linear_forms.AddBlock(slice.AsLinearFormsBlock());
+    systems_by_name.emplace("circle_linear_forms", std::move(with_linear_forms));
+
+    // the parameter homotopy of the circle with a slice of two forms, of which one moves: with
+    // its start and target and a stated gamma, and with a gamma to be drawn and no start and target yet
+    bertini::Mat<bertini::complex_mp> two_forms(2, 3);
+    two_forms << bertini::complex_mp(2, -1), bertini::complex_mp(-3, 5), bertini::complex_mp(7, 4),
+                 bertini::complex_mp(1, 6), bertini::complex_mp(4, -2), bertini::complex_mp(-5, 3);
+    bertini::Mat<bertini::complex_mp> second_form_moved = two_forms;
+    second_form_moved.row(1) << bertini::complex_mp(-8, 1), bertini::complex_mp(3, 3), bertini::complex_mp(2, -7);
+    auto with_two_forms = circle();
+    with_two_forms.AddSlice(bertini::Slice::FromCoefficients(variables, two_forms), "L");
+    auto const L = with_two_forms.SliceNamed("L");
+    auto const stated_gamma = bertini::Gamma::Value(bertini::ExactNumber(bertini::mpq_rational(3, 5), bertini::mpq_rational(4, 5)));
+    systems_by_name.emplace("circle_slice_moving",
+        bertini::MakeParameterHomotopyAsGiven(with_two_forms, stated_gamma)
+            .Specialize(bertini::ParameterValues{{L, bertini::Slice::FromCoefficients(variables, two_forms)}},
+                        bertini::ParameterValues{{L, bertini::Slice::FromCoefficients(variables, second_form_moved)}})
+            .AsSystem());
+    systems_by_name.emplace("circle_slice_moving_with_no_start_and_target",
+        bertini::MakeParameterHomotopyAsGiven(with_two_forms, bertini::Gamma::Random()).AsSystem());
+}
+
 // ---- the golden fixture: cross-session digest stability ----
 
 BOOST_AUTO_TEST_CASE(golden_digests_match_committed_fixture)
@@ -737,6 +787,7 @@ BOOST_AUTO_TEST_CASE(golden_digests_match_committed_fixture)
         homogenized.Homogenize();   // deterministic: no random coefficients involved
         recipes.emplace("circle_line_homogenized", std::move(homogenized));
     }
+    AddSystemsWithLinearForms(recipes);
 
     auto const fixture_path =
         std::filesystem::path(__FILE__).parent_path() / ".." / "data" / "system_digest_fixture.txt";
@@ -792,6 +843,7 @@ BOOST_AUTO_TEST_CASE(encoding_version_is_bumped_when_the_encoding_changes)
         homogenized.Homogenize();
         recipes.emplace("circle_line_homogenized", std::move(homogenized));
     }
+    AddSystemsWithLinearForms(recipes);
 
     std::string current_version;
     std::string all;

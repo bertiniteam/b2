@@ -29,6 +29,9 @@
 #include "system_export.hpp"
 #include "matrix_to_numpy.hpp"
 #include <bertini2/system/slice.hpp>   // for System::Slices() -> list of Slice
+#include <bertini2/system/slice_valued_parameter.hpp>
+#include "parameter_values_from_python.hpp"
+#include <bertini2/system/parameter_homotopy.hpp>
 #include <bertini2/io/classic_writer.hpp>
 
 
@@ -42,6 +45,8 @@ namespace bertini{
         {
             unsigned long long NumStartPoints() const {return this->get_override("NumStartPoints")(); }
         }; // re: StartSystemWrap
+
+
 
 
 
@@ -168,8 +173,72 @@ namespace bertini{
             .def("num_ungrouped_variables", &SystemBaseT::NumUngroupedVariables, (arg("self")),"The number of variables, not grouped into an affine or projective space")
             .def("num_hom_variable_groups", &SystemBaseT::NumHomVariableGroups, (arg("self")),"The number of homogeneous or projective variable groups.  The number of homogenizing variables should eventually equal this.")
             // .def("num_constants", &SystemBaseT::NumConstants,"Has no impact on anything.  The number of constants in the system.")
-            // .def("num_parameters", &SystemBaseT::NumParameters,"Has no impact on anything.  The number of 'parameters' in the system.")
-            // .def("num_implicit_parameters", &SystemBaseT::NumImplicitParameters,"Has no impact on anything.  The number of 'implicit parameters' in the system.") // commented out until implemented
+            .def("num_parameters", &SystemBaseT::NumParameters, (arg("self")),
+                "The number of parameters of the system: the variables that have the parameter role.  A parameter is not counted by num_variables.")
+            .def("has_every_parameter_value", &SystemBaseT::HasEveryParameterValue, (arg("self")),
+                "Whether every parameter of the system has a value, its slices included.  A system without parameters or slices answers yes.  A system for which this is false is a family that is not yet a member, and cannot be evaluated: give its parameters values with specialize.")
+            .def("parameterized_system_digest",
+                +[](SystemBaseT const& self){ return self.ParameterizedSystemDigest().Hex(); },
+                (arg("self")),
+                "The digest of the system with its parameters' values left out, as hex: the identity of the parameterized system (the family), whichever member this is.  Two members of one family have the same parameterized_system_digest and different content digests; for a system without parameters the two are equal.")
+            .def("is_same_family", &SystemBaseT::IsSameFamily, (arg("self"), arg("other")),
+                "Whether this system and another are members of one family: the same parameterized system, whatever values their parameters have, or have not, been given.  A family and each of its members are in the same family.  The answer comes from what the systems are: neither holds a reference to the other.")
+            .def("_parameters",
+                +[](SystemBaseT const& self){ return self.Parameters(); },
+                (arg("self")),
+                "The parameters of the system, in the order they were added, as a VariableGroup.  Use the parameters property.")
+            .def("_add_parameters", &SystemBaseT::AddParameters, (arg("self"), arg("parameters")),
+                "Give the variables of a VariableGroup the parameter role.  Use add_parameter / add_parameters.")
+            .def("_has_parameter_value", &SystemBaseT::HasParameterValue, (arg("self"), arg("parameter")),
+                "Whether a parameter of the system has a value.  Use parameter_values.")
+            .def("_parameter_value",
+                +[](SystemBaseT const& self, std::shared_ptr<bertini::node::Variable> const& parameter){ return self.ParameterValue(parameter).AsNode(); },
+                (arg("self"), arg("parameter")),
+                "The value of a parameter of the system, held exactly, as a number node.  Use parameter_values.")
+            .def("_specialize",
+                +[](SystemBaseT const& self, boost::python::list const& parameters, boost::python::list const& values,
+                    boost::python::list const& slice_parameters, boost::python::list const& slices) {
+                    return self.Specialize(ParameterValuesFromLists(parameters, values, slice_parameters, slices));
+                },
+                (arg("self"), arg("parameters"), arg("values"), arg("slice_parameters"), arg("slices")),
+                "A copy of the system with the listed parameters given the listed values, and the listed slices of the system the listed slices (two pairs of lists, each pair of one length).  Use specialize.")
+            .def("_set_parameter_values",
+                +[](SystemBaseT& self, boost::python::list const& parameters, boost::python::list const& values,
+                    boost::python::list const& slice_parameters, boost::python::list const& slices) {
+                    self.SetParameterValues(ParameterValuesFromLists(parameters, values, slice_parameters, slices));
+                },
+                (arg("self"), arg("parameters"), arg("values"), arg("slice_parameters"), arg("slices")),
+                "Give the listed parameters the listed values, and the listed slices of the system the listed slices, in place.  Use set_parameter_values.")
+            .def("_add_slice",
+                +[](SystemBaseT& self, Slice const& slice, std::string const& name) {
+                    self.AddSlice(slice, name);
+                },
+                (arg("self"), arg("slice"), arg("name")),
+                "Add a slice to the system, with a name (the empty string for none).  Use add.")
+            .def("_add_slice_of_dimension",
+                +[](SystemBaseT& self, unsigned dimension, std::string const& name) {
+                    self.AddSliceOfDimension(dimension, name);
+                },
+                (arg("self"), arg("dimension"), arg("name")),
+                "Add a slice that has no value yet: a number of linear forms over the system's variables, with a name (the empty string for none).  Use add_slice.")
+            .def("_slices",
+                +[](SystemBaseT const& self) {
+                    boost::python::list out;
+                    for (auto const& p : self.Slices())
+                        out.append(p);
+                    return out;
+                },
+                (arg("self")),
+                "The slices of the system, as handles, in the order they were added.  Use the slices property.")
+            .def("_has_slice_value", &SystemBaseT::HasSliceValue, (arg("self"), arg("slice")),
+                "Whether a slice of the system has a value.  Use the value of an entry of the slices property.")
+            .def("_slice_value", &SystemBaseT::SliceValue, (arg("self"), arg("slice")),
+                "The value a slice of the system has now.  Use the value of an entry of the slices property.")
+            .def("__and__",
+                +[](SystemBaseT const& top, SystemBaseT const& bottom) { return bertini::Concatenate(top, bottom); },
+                "The system with the functions of both, this one's and then the other's: its solutions are the common solutions of the two.  The same as bertini.system.concatenate(top, bottom).")
+            .def("has_block_named", &SystemBaseT::HasBlockNamed, (arg("self"), arg("name")),
+                "Whether one of the system's blocks was given this name.  A block has a name only when given one.")
 
             .def("set_variables", &SystemBaseT::template SetVariables<complex_dbl>, (arg("self"), arg("values")), "Set the values of the variables. Expects a vector of doubles")
             .def("set_variables", &SystemBaseT::template SetVariables<mpfr>, (arg("self"), arg("values")), "Set the values of the variables. Expects a vector of complex mpfr's")
@@ -182,35 +251,31 @@ namespace bertini{
             .def("set_variable_groups", &System::SetVariableGroups, (arg("self"), arg("groups")), "Replace the entire variable-group structure of the System with the given list of (affine) variable groups.  Clears existing groups but preserves the path variable.")
             .def("add_hom_variable_group", &SystemBaseT::AddHomVariableGroup, (arg("self"), arg("group")), "Add a projective or homogeneous variable group to the System")
             .def("add_linear_forms_block",
-                +[](SystemBaseT& self, std::size_t num_vars, bertini::Mat<mpfr> const& coefficients) {
-                    self.AddBlock(bertini::blocks::LinearFormsBlock(num_vars, coefficients));
+                +[](SystemBaseT& self, std::size_t num_vars, bertini::Mat<mpfr> const& coefficients, std::string const& name) {
+                    self.AddBlock(bertini::blocks::LinearFormsBlock(num_vars, coefficients), name);
                 },
-                (arg("self"), arg("num_vars"), arg("coefficients")),
+                (arg("self"), arg("num_vars"), arg("coefficients"), arg("name")=std::string()),
                 "Add a block of affine linear forms f(x) = M [x;1] to the System, evaluated as a single matrix-vector product rather than as scalar expressions.  coefficients is an complex_mp matrix with one row per function and num_vars+1 columns; the trailing column carries each form's constant term.")
             .def("add_products_of_linears_block",
-                +[](SystemBaseT& self, std::size_t num_vars, boost::python::list const& factors) {
+                +[](SystemBaseT& self, std::size_t num_vars, boost::python::list const& factors, std::string const& name) {
                     std::vector<bertini::Mat<mpfr>> v{
                         boost::python::stl_input_iterator<bertini::Mat<mpfr>>(factors),
                         boost::python::stl_input_iterator<bertini::Mat<mpfr>>() };
-                    self.AddBlock(bertini::blocks::ProductsOfLinearsBlock(num_vars, std::move(v)));
+                    self.AddBlock(bertini::blocks::ProductsOfLinearsBlock(num_vars, std::move(v)), name);
                 },
-                (arg("self"), arg("num_vars"), arg("factors")),
+                (arg("self"), arg("num_vars"), arg("factors"), arg("name")=std::string()),
                 "Add a block of products-of-linear-forms f_i(x) = prod_r ( c_{i,r} . [x;1] ) to the System, evaluated as matrix-multiplies-then-row-products rather than as scalar expressions.  factors is a list with one entry per function; entry i is an complex_mp matrix with one row per linear factor and num_vars+1 columns (the trailing column carries each factor's constant term).  Each function's degree is its number of factors.")
-            .def("slices",
+            .def("linear_forms_as_slices",
                 +[](SystemBaseT const& self) {
                     boost::python::list out;
-                    for (auto const& s : self.Slices())
+                    for (auto const& s : self.LinearFormsAsSlices())
                         out.append(s);
                     return out;
                 },
                 (arg("self")),
-                "The linear-form slices embedded in this system, one per linear-forms block (an empty list if none).  Lets you back out the slice structure of a system that was built from a slice -- the inverse of Slice.as_system().")
+                "Every linear-forms block of this system as a Slice, one per block, whether the block is a slice of the system or linear forms added as equations (an empty list if none).  For the system's slices alone, see the slices property.")
             // .def("add_ungrouped_variable", &SystemBaseT::AddUngroupedVariable,"Add an ungrouped variable to the system.  I honestly don't know why you'd do that.  This should be removed, and is a holdover from Bertini 1")
             // .def("add_ungrouped_variables", &SystemBaseT::AddUngroupedVariables,"Add some ungrouped variables to the system.  I honestly don't know why you'd do that.  This should be removed, and is a holdover from Bertini 1")
-            // .def("add_implicit_parameter", &SystemBaseT::AddImplicitParameter)
-            // .def("add_implicit_parameters", &SystemBaseT::AddImplicitParameters)
-            // .def("add_parameter", &SystemBaseT::AddParameter)
-            // .def("add_parameters", &SystemBaseT::AddParameters)
             // .def("add_subfunction", &SystemBaseT::AddSubfunction)
             // .def("add_subfunctions", &SystemBaseT::AddSubfunctions)
             .def("add_function", AddJustFn, (arg("self"), arg("f")), "Add a function (a bare expression) to the System")
@@ -227,6 +292,8 @@ namespace bertini{
                 "a horizontal one and a logarithmic spiral a slanted one.  Raises for a system with no path variable, a randomized "
                 "homotopy, or an expression using any variable but w.")
             .def("have_path_variable", &SystemBaseT::HavePathVariable, (arg("self")), "Asks whether the System has a path variable defined")
+            .def("path_variable", +[](SystemBaseT const& self) { return self.GetPathVariable(); }, (arg("self")),
+                "The system's path variable, the variable a homotopy is tracked in.  Raises when the system has none; ask have_path_variable first.")
 
             .def("function", &SystemBaseT::Function, (arg("self"), arg("index")),
                 "The row at this index, as a function-tree node: the functions as you wrote them, "
@@ -249,24 +316,24 @@ namespace bertini{
                 return_internal_reference<>(),
                 (arg("self"), arg("other")),
                 "Append another system's functions to this one and return self (issue #297; sugar for add_functions(other.functions())).")
-            .def("coordinates_of",
+            .def("coordinates_restricted_to_group",
                 +[](SystemBaseT const& self, Vec<mpfr> point, boost::python::object group) -> boost::python::object {
                     boost::python::extract<unsigned> as_idx(group);
                     unsigned idx = as_idx.check() ? as_idx()
                         : self.FIFOIndexOfGroup(boost::python::extract<VariableGroup const&>(group)());
-                    return boost::python::object(self.CoordinatesOfGroup(point, idx));
+                    return boost::python::object(self.CoordinatesRestrictedToGroup(point, idx));
                 },
                 (arg("self"), arg("point"), arg("group")),
                 "Project a user-coordinate point onto one variable group: return just that group's coordinates.  "
                 "`group` is either the VariableGroup object or its 0-based FIFO index.  Affine groups return their "
                 "affine coordinates; projective groups are returned as-is (not dehomogenized).  Handy for an "
                 "augmented system (e.g. a critical-point system) where you only care about one group.")
-            .def("coordinates_of",
+            .def("coordinates_restricted_to_group",
                 +[](SystemBaseT const& self, Vec<complex_dbl> point, boost::python::object group) -> boost::python::object {
                     boost::python::extract<unsigned> as_idx(group);
                     unsigned idx = as_idx.check() ? as_idx()
                         : self.FIFOIndexOfGroup(boost::python::extract<VariableGroup const&>(group)());
-                    return boost::python::object(self.CoordinatesOfGroup(point, idx));
+                    return boost::python::object(self.CoordinatesRestrictedToGroup(point, idx));
                 },
                 (arg("self"), arg("point"), arg("group")))
             .def("symbolic_jacobian",
@@ -411,6 +478,8 @@ namespace bertini{
             .def("homogenize_point",&SystemBaseT::template HomogenizePoint<mpfr>,(arg("self"), arg("point")), "Take a point in user (dehomogenized) coordinates to this system's internal coordinates: inserts the homogenizing coordinate for each affine variable group, then rescales onto the system's patch if patched.  Inverse of dehomogenize_point.")
 
             .def("variable_ordering",&SystemBaseT::VariableOrdering,(arg("self")), "The ordering of variables saying what each coordinate of a point in THIS system's coordinates means.  On your original system these are your variables; on a solver's target_system() the homogenizing variables appear too.")
+
+            .def("user_variable_ordering",&SystemBaseT::UserVariableOrdering,(arg("self")), "The variables of your coordinates, in the order the coordinates of a point in your coordinates come in: variable_ordering() without the homogenizing variables.  Every point a result hands out in your coordinates (path.endpoint, a solution's point, dehomogenize_point's answer) has one coordinate for each, in this order.  For a result, ask result.corresponding_system.")
 
             .def("describe",
                 +[](SystemBaseT const& self, bool verbose) { std::ostringstream ss; self.Describe(ss, verbose); return ss.str(); },
@@ -644,12 +713,126 @@ namespace bertini{
             // free functions
             def("concatenate", &Concatenate,(arg("self"), arg("other")), "concatenate two Systems to produce a new one.  Appends the second's functions onto a copy of the first.  The two must be over the same variables, in the same groups and the same order; variables are canonical by name, so systems built over the same names, clones, deep copies and unpickled systems all qualify.  A system that declares no variables takes the other's.  If exactly one is patched, the result takes that patch.");
             def("clone", &Clone,(arg("self")), "Copy a System.  The copy shares the immutable node DAG (variables, functions, subexpressions) with the original but gets its own evaluation memory, so it is safe to evaluate concurrently AND its variables line up with the original's -- which is what lets you clone a set-up system, give the clone different functions, and concatenate the two (issue #256).  Adding/removing functions on one does not affect the other.  copy.deepcopy and pickle give a copy that combines with the original just as well; they go through an archive, which a clone does not need to.");
-            def("make_homotopy", &MakeHomotopy,
-                (arg("target"), arg("start"), arg("path_variable")="t", arg("gamma")=std::shared_ptr<node::Node>()),
-                "Form the gamma-trick straight-line homotopy H = (1-t)*target + gamma*t*start, with the path variable added.  At t=1 the homotopy is gamma*start (so start's solutions are its roots) and at t=0 it is target.  When start carries a structured block (e.g. a products-of-linears start system) the two systems are combined with a blend block; otherwise node arithmetic is used.  gamma=None generates a random rational gamma.  Pair with nag_algorithm.user_homotopy to solve.");
-            def("make_moving_homotopy", &MakeMovingHomotopy,
-                (arg("fixed"), arg("start_moving"), arg("end_moving"), arg("path_variable")="t", arg("gamma")=std::shared_ptr<node::Node>()),
-                "Form a homotopy that moves ONLY the moving rows, leaving the fixed system evaluated once.  H = [ fixed's blocks ; (1-t)*end_moving + gamma*t*start_moving ]: the fixed equations (polynomial system + any static slices) stay as their own blocks (evaluated once, contributing zero to dH/dt) while only the moving rows slide.  At t=1 the moving rows are gamma*start_moving, at t=0 they are end_moving.  start_moving and end_moving hold just the moving rows and share fixed's variable structure.  The fixed rows come first, then the moving rows; build the matching target as fixed concatenated with end_moving.  gamma=None generates a random rational gamma.  Pair with nag_algorithm.user_homotopy to solve.");
+            class_<Gamma>("Gamma",
+                "The gamma a homotopy is built with: none, a random one, or a stated number.  A builder takes one and has no default.  "
+                "From Python say gamma='none', gamma='random' or gamma=<a number> to the functions that build homotopies; they make this.",
+                no_init)
+                .def("none", &Gamma::None, "No gamma: the straight segment, with no gamma anywhere in the arithmetic.")
+                .staticmethod("none")
+                .def("random", &Gamma::Random, "A random gamma of modulus one, drawn where the homotopy that takes it says.")
+                .staticmethod("random")
+                .def("value",
+                    +[](std::shared_ptr<node::Node> const& number){ return Gamma::Value(ExactNumber::FromNode(number)); },
+                    (arg("number")),
+                    "A stated gamma, from a number node.  The number 1 is no gamma at all, so value(1) is none(); zero is refused.")
+                .staticmethod("value")
+                .def("is_none", &Gamma::IsNone, (arg("self")), "Whether there is no gamma.")
+                .def("is_random", &Gamma::IsRandom, (arg("self")), "Whether gamma is to be drawn.")
+                .def("is_stated", &Gamma::IsStated, (arg("self")), "Whether gamma is a stated number other than 1.")
+                .def("stated_value",
+                    +[](Gamma const& gamma){ return gamma.StatedValue().AsNode(); },
+                    (arg("self")), "The stated number, as a number node.  Raises unless is_stated().")
+                .def("__repr__",
+                    +[](Gamma const& gamma) -> std::string {
+                        if (gamma.IsNone())
+                            return "<gamma: none>";
+                        if (gamma.IsRandom())
+                            return "<gamma: random>";
+                        auto const parts = gamma.StatedValue().DisplayParts();
+                        return "<gamma: " + parts.first + (parts.second.empty() || parts.second == "0" ? "" : " + " + parts.second + "*I") + ">";
+                    })
+                ;
+
+            class_<ParameterHomotopy>("ParameterHomotopy",
+                "The homotopy between two members of a family: the family's system, with a path variable, in which every parameter runs from a start value at t = 1 to a target value at t = 0.  "
+                "Made by bertini.parameter_homotopy(family, gamma=...).  It is built once for a family and a choice of gamma; specialize(start=..., target=...) gives a copy its start and target, "
+                "and system is the System a tracker is given.  The start gives every parameter a value; the target names what moves, and what it does not name, or names with the value it has at the start, is held.",
+                no_init)
+                .add_property("family", +[](ParameterHomotopy const& self){ return self.Family(); },
+                    "The family the homotopy is of, as it was given.")
+                .add_property("system", +[](ParameterHomotopy const& self){ return self.AsSystem(); },
+                    "The homotopy as a System with a path variable: what a tracker is given.  It refuses to be evaluated until the homotopy has its start and target, and its gamma if that is drawn.")
+                .add_property("is_projectivized", &ParameterHomotopy::IsProjectivized,
+                    "Whether the homotopy is over projective coordinates that the family was not given in.")
+                .add_property("_gamma", +[](ParameterHomotopy const& self){ return self.ChosenGamma(); },
+                    "The gamma the homotopy was built with, as a Gamma.  Use gamma.")
+                .def("has_start_and_target", &ParameterHomotopy::HasStartAndTarget, (arg("self")), "Whether the start and target have been given.")
+                .add_property("start_system", +[](ParameterHomotopy const& self){ return self.StartSystem(); },
+                    "The family as the homotopy was built from it, at the start values: the homotopy at t = 1, as a System with no path variable.  "
+                    "It is over the homotopy's coordinates and patch.  Raises until the homotopy has its start and target.")
+                .add_property("target_system", +[](ParameterHomotopy const& self){ return self.TargetSystem(); },
+                    "The family as the homotopy was built from it, at the target values: the homotopy at t = 0, as a System with no path variable, "
+                    "which is the system the paths end on.  Raises until the homotopy has its start and target.")
+                .def("has_every_value", &ParameterHomotopy::HasEveryValue, (arg("self")),
+                    "Whether the homotopy can be evaluated: it has its start and target, and its gamma if that is drawn.")
+                .def("_specialize",
+                    +[](ParameterHomotopy const& self,
+                        boost::python::list const& start_parameters, boost::python::list const& start_values,
+                        boost::python::list const& start_slices_of_the_system, boost::python::list const& start_slices,
+                        boost::python::list const& target_parameters, boost::python::list const& target_values,
+                        boost::python::list const& target_slices_of_the_system, boost::python::list const& target_slices,
+                        boost::python::object const& gamma) {
+                        auto const start = ParameterValuesFromLists(start_parameters, start_values, start_slices_of_the_system, start_slices);
+                        auto const target = ParameterValuesFromLists(target_parameters, target_values, target_slices_of_the_system, target_slices);
+                        if (gamma.is_none())
+                            return self.Specialize(start, target);
+                        std::shared_ptr<node::Node> const as_a_node = boost::python::extract<std::shared_ptr<node::Node>>(gamma)();
+                        return self.Specialize(start, target, ExactNumber::FromNode(as_a_node));
+                    },
+                    (arg("self"), arg("start_parameters"), arg("start_values"), arg("start_slices_of_the_system"), arg("start_slices"),
+                     arg("target_parameters"), arg("target_values"), arg("target_slices_of_the_system"), arg("target_slices"), arg("gamma")),
+                    "A copy of the homotopy with a start and a target, each as two pairs of lists, and the gamma drawn for it as a number node, or None.  Use specialize.")
+                .def("_moving_parameters",
+                    +[](ParameterHomotopy const& self) {
+                        auto const& moving = self.MovingParameters();
+                        boost::python::list symbols;
+                        for (auto const& symbol : moving.symbols)
+                            symbols.append(symbol);
+                        boost::python::list rows_of_slices;
+                        for (auto const& entry : moving.rows_of_slices)
+                        {
+                            boost::python::list rows;
+                            for (auto const row : entry.second)
+                                rows.append(row);
+                            rows_of_slices.append(boost::python::make_tuple(entry.first, rows));
+                        }
+                        std::ostringstream in_words;
+                        in_words << moving;
+                        return boost::python::make_tuple(symbols, rows_of_slices, in_words.str());
+                    },
+                    (arg("self")),
+                    "What moves between the start and target: the symbols, the rows of each slice, and both in words.  Use moving_parameters.")
+                ;
+
+            def("make_parameter_homotopy_projectivized", &MakeParameterHomotopyProjectivized, (arg("family"), arg("gamma")),
+                "The parameter homotopy of a family, over projective coordinates: the family is homogenized and patched first, on a copy.  A family that is projective already is taken as it is.  Raises UnsuitableSystem when the family cannot be written projectively.  gamma is a Gamma.  Use bertini.parameter_homotopy.");
+            def("make_parameter_homotopy_as_given", &MakeParameterHomotopyAsGiven, (arg("family"), arg("gamma")),
+                "The parameter homotopy of a family, over the coordinates the family is given in.  gamma is a Gamma.  Use bertini.parameter_homotopy(family, gamma=..., projectivize=False).");
+
+            // each builder twice: without a name, it names the path variable t (or t_1, t_2, ... when a
+            // variable has that name); with one, it uses that name, and refuses an empty one
+            def("make_straight_line_homotopy",
+                +[](System const& target, System const& start, Gamma const& gamma) {
+                    return MakeStraightLineHomotopy(target, start, gamma);
+                },
+                (arg("target"), arg("start"), arg("gamma")),
+                "Form the straight-line homotopy H = (1-t)*target + gamma*t*start, in which every row deforms, with the path variable added: named t, or t_1, t_2, ... when a variable of the systems has that name, unless path_variable names it.  At t=1 the homotopy is gamma*start (so start's solutions are its roots) and at t=0 it is target.  When either system carries a structured block (e.g. a products-of-linears start system) the two are combined with a blend block; otherwise node arithmetic is used.  gamma is a Gamma and has no default.  Use nag_algorithm.straight_line_homotopy.");
+            def("make_straight_line_homotopy",
+                +[](System const& target, System const& start, Gamma const& gamma, std::string const& path_variable) {
+                    return MakeStraightLineHomotopy(target, start, gamma, path_variable);
+                },
+                (arg("target"), arg("start"), arg("gamma"), arg("path_variable")));
+            def("make_straight_line_homotopy_with_fixed_rows",
+                +[](System const& target, System const& start, System const& fixed, Gamma const& gamma) {
+                    return MakeStraightLineHomotopy(target, start, fixed, gamma);
+                },
+                (arg("target"), arg("start"), arg("fixed"), arg("gamma")),
+                "Form the straight-line homotopy that holds the rows of fixed and deforms only the others: H = [ fixed's blocks ; (1-t)*target + gamma*t*start ].  The path variable is named t, or t_1, t_2, ... when a variable of the systems has that name, unless path_variable names it.  The fixed rows stay as their own blocks (evaluated once, with no gamma, contributing zero to dH/dt).  target and start hold just the rows that deform and share fixed's variable structure.  The fixed rows come first; the system the endpoints solve is fixed concatenated with target.  gamma is a Gamma and has no default.  Use nag_algorithm.straight_line_homotopy.");
+            def("make_straight_line_homotopy_with_fixed_rows",
+                +[](System const& target, System const& start, System const& fixed, Gamma const& gamma, std::string const& path_variable) {
+                    return MakeStraightLineHomotopy(target, start, fixed, gamma, path_variable);
+                },
+                (arg("target"), arg("start"), arg("fixed"), arg("gamma"), arg("path_variable")));
 
 
 

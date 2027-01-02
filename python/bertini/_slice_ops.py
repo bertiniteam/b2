@@ -103,6 +103,44 @@ def through_point(cls, variables, point, dim=1, coefficients=None, real=False,
     return native(vg, dim, homogeneous, orthogonal, p)
 
 
+def translated(self, v):
+    """A new slice with the same directions, moved by the vector ``v``.
+
+    The points on the result are ``x + v`` for ``x`` on this slice: a form ``a.x + b`` becomes
+    ``a.x + (b - a.v)``.  This slice is not changed.  Parallel slices, as a trace test uses, are
+    ``s.translated(v)`` and ``s.translated(2*v)`` for an exact ``v``.
+
+    Parameters
+    ----------
+    v : sequence of exact numbers
+        The vector to move by, one entry per variable of the slice.  Python floats are refused
+        (see :func:`bertini.to_symbolic`).
+
+    Returns
+    -------
+    Slice
+        The moved slice.
+
+    Raises
+    ------
+    ValueError
+        If ``v`` has another number of entries than the slice has variables.
+    """
+    by, length = _coerce_mpfr_vector(v, "translated vector")
+    if length != self.num_variables():
+        raise ValueError(
+            f"translated: the vector has {length} entries, and the slice is on "
+            f"{self.num_variables()} variables")
+    return self._translated(by)
+
+
+def _refuse_plus(self, other):
+    """A Slice has no ``+``: say which of the two things it might mean is spelled how."""
+    raise TypeError(
+        "a Slice has no +.  To put two slices' linear forms together use &, as in top & bottom "
+        "(or top.concatenate(bottom)); to move a slice by a vector use slice.translated(v)")
+
+
 def _coerce_slice_variables(variables, method_name):
     """Coerce the `variables` argument of a random Slice factory to a single VariableGroup (issue #293).
 
@@ -164,4 +202,7 @@ def install(Slice):
     # through_point dispatches to the native through_point (exact) or random factories (random).
     _native['through_point'] = Slice.through_point           # native static: (variables, coeffs, point)
     Slice.through_point = classmethod(through_point)
+    Slice.translated = translated
+    Slice.__add__ = _refuse_plus
+    Slice.__radd__ = _refuse_plus
     Slice._b2_slice_ops_installed = True

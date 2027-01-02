@@ -51,7 +51,6 @@ BOOST_AUTO_TEST_CASE(make_zero_dim_nondefaults)
     blackbox::ZeroDimRT my_runtime_type_options; // make defaults
     my_runtime_type_options.start = bertini::blackbox::type::Start::MHom;
     my_runtime_type_options.tracker = bertini::blackbox::type::Tracker::FixedDouble;
-    my_runtime_type_options.endgame = bertini::blackbox::type::Endgame::Cauchy;
     auto zd_ptr = blackbox::MakeZeroDim(my_runtime_type_options, sys);
 
 
@@ -61,30 +60,28 @@ BOOST_AUTO_TEST_CASE(make_zero_dim_nondefaults)
 
 BOOST_AUTO_TEST_CASE(make_zero_dim_honors_endgame_choice)
 {
-    // regression: ZeroDimSpecifyShouldClone hardcoded the Cauchy endgame,
-    // ignoring its EndgameType parameter -- selecting PowerSeries silently
-    // built a Cauchy ZeroDim.  pin the dynamic types.
+    // regression: the endgame a solve runs was once hardcoded to Cauchy, whatever was asked for.
+    // The endgame is a setting now, read by the solver from the input file's endgamenum (1 is
+    // power series, 2 is Cauchy); pin that the setting a solver ends up with is the one asked for.
     using namespace bertini::tracking;
-    using namespace bertini::endgame;
     auto sys = system::Precon::GriewankOsborn();
 
     blackbox::ZeroDimRT rt;
     rt.tracker = blackbox::type::Tracker::Adaptive;
 
-    // the start system is no longer in the ZeroDim type, but the endgame still is, so these
-    // dynamic_casts still discriminate PowerSeries vs Cauchy.
-    using PSEGZD   = algorithm::ZeroDimSolver<AMPTracker, typename EndgameSelector<AMPTracker>::PSEG,   System>;
-    using CauchyZD = algorithm::ZeroDimSolver<AMPTracker, typename EndgameSelector<AMPTracker>::Cauchy, System>;
+    using ZeroDimAmp = algorithm::ZeroDimSolver<AMPTracker, System>;
 
-    rt.endgame = blackbox::type::Endgame::PowerSeries;
     auto zd_pseg = blackbox::MakeZeroDim(rt, sys);
-    BOOST_CHECK(dynamic_cast<PSEGZD*>(zd_pseg.get()) != nullptr);
-    BOOST_CHECK(dynamic_cast<CauchyZD*>(zd_pseg.get()) == nullptr);
+    zd_pseg->ApplyParsedConfigs("endgamenum: 1;\n");
+    auto* pseg_solver = dynamic_cast<ZeroDimAmp*>(zd_pseg.get());
+    BOOST_REQUIRE(pseg_solver != nullptr);
+    BOOST_CHECK(pseg_solver->Get<algorithm::ZeroDimConfig>().endgame == algorithm::Endgame::PowerSeries);
 
-    rt.endgame = blackbox::type::Endgame::Cauchy;
     auto zd_cauchy = blackbox::MakeZeroDim(rt, sys);
-    BOOST_CHECK(dynamic_cast<CauchyZD*>(zd_cauchy.get()) != nullptr);
-    BOOST_CHECK(dynamic_cast<PSEGZD*>(zd_cauchy.get()) == nullptr);
+    zd_cauchy->ApplyParsedConfigs("endgamenum: 2;\n");
+    auto* cauchy_solver = dynamic_cast<ZeroDimAmp*>(zd_cauchy.get());
+    BOOST_REQUIRE(cauchy_solver != nullptr);
+    BOOST_CHECK(cauchy_solver->Get<algorithm::ZeroDimConfig>().endgame == algorithm::Endgame::Cauchy);
 }
 
 BOOST_AUTO_TEST_SUITE_END() // end the zerodim sub-suite
@@ -166,19 +163,21 @@ BOOST_AUTO_TEST_CASE(inferred_mhom_builds_an_mhomogeneous_zerodim,
     blackbox::ZeroDimRT rt;
     rt.start = blackbox::InferStartType(sys);
     rt.tracker = blackbox::type::Tracker::Adaptive;
-    rt.endgame = blackbox::type::Endgame::Cauchy;
     BOOST_CHECK(rt.start == blackbox::type::Start::MHom);
 
     // After the de-templating refactor the start system is held polymorphically -- it is no
     // longer part of the ZeroDim type -- so MHom and TotalDegreeLinearProduct solves are the SAME type and
     // cannot be told apart by dynamic_cast.  Verify the choice behaviorally instead: building
-    // the inferred (MHom) solver succeeds on this two-variable-group system, whereas forcing
-    // TotalDegreeLinearProduct throws, because its start system requires a single affine variable group.
-    BOOST_CHECK_NO_THROW(blackbox::MakeZeroDim(rt, sys));
+    // the inferred (MHom) solver and solving with it succeed on this two-variable-group system,
+    // whereas forcing TotalDegreeLinearProduct throws, because its start system requires a single
+    // affine variable group.  A solver builds its start system when it solves (ADR-0130), so the
+    // refusal comes from the solve.
+    BOOST_CHECK_NO_THROW(blackbox::MakeZeroDim(rt, sys)->Run());
 
     blackbox::ZeroDimRT rt_forced_td = rt;
     rt_forced_td.start = blackbox::type::Start::TotalDegreeLinearProduct;
-    BOOST_CHECK_THROW(blackbox::MakeZeroDim(rt_forced_td, sys), std::runtime_error);
+    auto const forced = blackbox::MakeZeroDim(rt_forced_td, sys);
+    BOOST_CHECK_THROW(forced->Run(), std::runtime_error);
 }
 
 BOOST_AUTO_TEST_SUITE_END() // end the start_system_inference sub-suite

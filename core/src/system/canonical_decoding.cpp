@@ -34,6 +34,8 @@ commit, or the round trip (digest equality) breaks loudly.
 #include "bertini2/function_tree/canonical.hpp"
 #include "bertini2/function_tree/canonical_decoding.hpp"
 
+#include "canonical_text_parts.hpp"
+
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -58,7 +60,7 @@ namespace {
         throw InternalError("unencodable MonomialOrder");
     }
 
-    VariableGroupType GroupTypeOf(std::string const& tag, DecodingCursor const& cur)
+    VariableGroupType GroupType(std::string const& tag, DecodingCursor const& cur)
     {
         if (tag == "A") return VariableGroupType::Affine;
         if (tag == "H") return VariableGroupType::Homogeneous;
@@ -66,52 +68,10 @@ namespace {
         cur.Fail("unknown variable group type \"" + tag + "\"");
     }
 
-    // A group of variables, by name: `<count> <name> <name> ...` (names are netstrings).
-    VariableGroup ReadVariableGroup(DecodingCursor& cur)
-    {
-        auto const count = cur.ReadUnsigned();
-        VariableGroup group;
-        group.reserve(static_cast<std::size_t>(count));
-        for (unsigned long long ii = 0; ii < count; ++ii)
-        {
-            cur.Expect(' ');
-            group.push_back(node::Variable::Make(cur.ReadNetstring()));
-        }
-        return group;
-    }
-
-    // One exact complex_mp entry: `<precision> <re> <im>`, rebuilt at its stored precision.
-    complex_mp ReadComplexEntry(DecodingCursor& cur)
-    {
-        auto const precision = static_cast<unsigned>(cur.ReadUnsigned());
-        cur.Expect(' ');
-        auto const re = cur.ReadWord();
-        cur.Expect(' ');
-        auto const im = cur.ReadWord();
-        real_mp const real_part(re, precision);
-        real_mp const imag_part(im, precision);
-        complex_mp z;
-        z.precision(precision);
-        z.real(real_part);
-        z.imag(imag_part);
-        return z;
-    }
-
-    // An exact matrix: `<rows>x<cols>` then the entries in row-major order.
-    Mat<complex_mp> ReadComplexMatrix(DecodingCursor& cur)
-    {
-        auto const rows = cur.ReadUnsigned();
-        cur.Expect('x');
-        auto const cols = cur.ReadUnsigned();
-        Mat<complex_mp> m(static_cast<Eigen::Index>(rows), static_cast<Eigen::Index>(cols));
-        for (Eigen::Index r = 0; r < m.rows(); ++r)
-            for (Eigen::Index c = 0; c < m.cols(); ++c)
-            {
-                cur.Expect(' ');
-                m(r, c) = ReadComplexEntry(cur);
-            }
-        return m;
-    }
+    using canonical_text::ReadVariableGroup;
+    using canonical_text::ReadComplexEntry;
+    using canonical_text::ReadExactNumber;
+    using canonical_text::ReadComplexMatrix;
 
     // Per-row multidegree tables: `<rows> [<n> d d ...] [<n> ...] ...`
     std::vector<std::vector<int>> ReadMultidegrees(DecodingCursor& cur)
@@ -136,20 +96,21 @@ namespace {
         return mds;
     }
 
+    // A structured block's name: `name `, then a netstring, or '-' for none.
+    std::string ReadBlockName(DecodingCursor& cur)
+    {
+        cur.Expect(" name ");
+        if (cur.TryConsume('-'))
+            return std::string();
+        return cur.ReadNetstring();
+    }
+
     // The path variable slot: a netstring name, or '-' for none.
     System::Var ReadOptionalVariable(DecodingCursor& cur)
     {
         if (cur.TryConsume('-'))
             return nullptr;
         return node::Variable::Make(cur.ReadNetstring());
-    }
-
-    System::NE AsNamedExpression(std::shared_ptr<node::Node> const& n, DecodingCursor const& cur)
-    {
-        auto named = std::dynamic_pointer_cast<node::NamedExpression>(n);
-        if (!named)
-            cur.Fail("expected a named expression");
-        return named;
     }
 
 } // unnamed namespace
@@ -168,8 +129,23 @@ System System::FromCanonicalEncoding(std::string const& text)
 }
 
 
-void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
+System System::FromParameterizedSystemEncoding(std::string const& text)
 {
+    DecodingCursor cursor(text);
+    DecodingContext ctx;
+    System sys;
+    sys.DecodeCanonicalFrom(cursor, ctx, /*is_without_parameter_values=*/true);
+    cursor.SkipWhitespace();
+    if (!cursor.AtEnd())
+        cursor.Fail("trailing bytes after the system");
+    return sys;
+}
+
+
+void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx, bool is_without_parameter_values)
+{
+    char const* const a_value_in_a_text_without_values =
+        "a value, in the encoding of a system with its parameter values left out";
     // 1. format version + the session-global canonicalization settings the trees were shaped by
     cur.Expect("b2sysenc/");
     auto const version = cur.ReadUnsigned();
@@ -204,8 +180,10 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
     pre_homogenization_functions_.clear();
     path_variable_ = nullptr;
     have_path_variable_ = false;
-    implicit_parameters_.clear();
-    explicit_parameters_.clear();
+    parameters_.clear();
+    parameter_values_.clear();
+    parameter_has_value_.clear();
+    num_parameters_without_a_value_ = 0;
     blocks_.clear();
     patch_ = Patch();
     is_patched_ = false;
@@ -218,7 +196,7 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
     // 2. variable structure
     cur.Expect("timeorder");
     while (cur.TryConsume(' '))
-        time_order_of_variable_groups_.push_back(GroupTypeOf(cur.ReadWord(), cur));
+        time_order_of_variable_groups_.push_back(GroupType(cur.ReadWord(), cur));
     cur.Expect('\n');
 
     cur.Expect("affine ");
@@ -278,18 +256,33 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
     have_path_variable_ = static_cast<bool>(path_variable_);
     cur.Expect('\n');
 
-    // 3. parameters
-    cur.Expect("implicit ");
-    implicit_parameters_ = ReadVariableGroup(cur);
+    // 3. parameters, then their values (`-` for a parameter that has none)
+    cur.Expect("parameters ");
+    parameters_ = ReadVariableGroup(cur);
     cur.Expect('\n');
 
-    cur.Expect("explicit ");
+    cur.Expect("parametervalues ");
     {
         auto const n = cur.ReadUnsigned();
+        if (n != parameters_.size())
+            throw std::runtime_error("System::FromCanonicalEncoding: " + std::to_string(n)
+                + " parameter values for " + std::to_string(parameters_.size()) + " parameters");
         for (unsigned long long ii = 0; ii < n; ++ii)
         {
             cur.Expect(' ');
-            explicit_parameters_.push_back(AsNamedExpression(node::DecodeCanonical(cur, ctx), cur));
+            if (cur.TryConsume('-'))
+            {
+                parameter_values_.emplace_back();   // a placeholder; never read
+                parameter_has_value_.push_back(0);
+                ++num_parameters_without_a_value_;
+            }
+            else
+            {
+                if (is_without_parameter_values)
+                    cur.Fail(a_value_in_a_text_without_values);
+                parameter_values_.push_back(ReadExactNumber(cur));
+                parameter_has_value_.push_back(1);
+            }
         }
     }
     cur.Expect('\n');
@@ -317,18 +310,52 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
         }
         else if (kind == "linforms")
         {
+            auto name = ReadBlockName(cur);
+            cur.Expect(" param ");
+            auto const is_parameter = cur.ReadUnsigned();
             cur.Expect(' ');
             auto const num_vars = cur.ReadUnsigned();
             cur.Expect(' ');
             auto const homogenized = cur.ReadUnsigned();
             cur.Expect(' ');
-            auto coefficients = ReadComplexMatrix(cur);
-            cur.Expect(")\n");
-            blocks_.emplace_back(blocks::LinearFormsBlock(static_cast<size_t>(num_vars),
-                                                          std::move(coefficients), homogenized == 1));
+            auto const payload = cur.ReadWord();
+            if (payload == "shape" && !is_without_parameter_values)
+                cur.Fail("a slice is written without its coefficients: this is the encoding of a "
+                         "family, which says what its members share and is not a system");
+            if (payload != "shape" && is_without_parameter_values && is_parameter == 1)
+                cur.Fail(a_value_in_a_text_without_values);
+            if (payload == "shape" && is_parameter != 1)
+                cur.Fail("a linear-forms block that is not a slice is written with its coefficients");
+            if (payload == "novalue" || payload == "shape")
+            {
+                // a slice that was added with no value and has not been given one, or a slice of a
+                // system whose parameter values were left out
+                cur.Expect(' ');
+                auto const num_forms = cur.ReadUnsigned();
+                cur.Expect(' ');
+                cur.ReadUnsigned();   // the columns, which the variables and the homogenization fix
+                cur.Expect(")\n");
+                auto block = blocks::LinearFormsBlock::WithNoCoefficients(
+                    static_cast<size_t>(num_vars), static_cast<size_t>(num_forms), homogenized == 1);
+                block.Name(std::move(name));
+                blocks_.emplace_back(std::move(block));
+            }
+            else
+            {
+                if (payload != "coefficients")
+                    cur.Fail("a linear-forms block is followed by `coefficients`, `novalue` or `shape`");
+                cur.Expect(' ');
+                auto coefficients = ReadComplexMatrix(cur);
+                cur.Expect(")\n");
+                blocks::LinearFormsBlock block(static_cast<size_t>(num_vars), std::move(coefficients), homogenized == 1);
+                block.Name(std::move(name));
+                block.IsParameter(is_parameter == 1);
+                blocks_.emplace_back(std::move(block));
+            }
         }
         else if (kind == "prodlin")
         {
+            auto name = ReadBlockName(cur);
             cur.Expect(' ');
             auto const num_vars = cur.ReadUnsigned();
             cur.Expect(' ');
@@ -344,10 +371,13 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
             // the encoding does not say whether the block was homogenized; its width does
             bool const homogenized = !factors.empty()
                 && static_cast<unsigned long long>(factors.front().cols()) == num_vars;
-            blocks_.emplace_back(blocks::ProductsOfLinearsBlock(static_cast<size_t>(num_vars), std::move(factors), homogenized));
+            blocks::ProductsOfLinearsBlock block(static_cast<size_t>(num_vars), std::move(factors), homogenized);
+            block.Name(std::move(name));
+            blocks_.emplace_back(std::move(block));
         }
         else if (kind == "randomization")
         {
+            auto name = ReadBlockName(cur);
             cur.Expect(" homogenized=");
             auto const homogenized = cur.ReadUnsigned();
             cur.Expect(" groups=");
@@ -370,17 +400,19 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
             }
             cur.Expect(" operand=(\n");
             auto operand = std::make_shared<System>();
-            operand->DecodeCanonicalFrom(cur, ctx);   // recursion, same context
+            operand->DecodeCanonicalFrom(cur, ctx, is_without_parameter_values);   // recursion, same context
             cur.Expect("))\n");
             blocks::RandomizationBlock<System> block(std::move(operand), std::move(R),
                                                      std::move(target_mds), std::move(operand_mds),
                                                      static_cast<size_t>(num_groups));
             if (homogenized == 1)
                 block.RestoreHomogenization(std::move(hom_vars));
+            block.Name(std::move(name));
             blocks_.emplace_back(std::move(block));
         }
         else if (kind == "blend")
         {
+            auto name = ReadBlockName(cur);
             cur.Expect(" pathvar ");
             auto path_variable = ReadOptionalVariable(cur);
             cur.Expect(" coefficients ");
@@ -400,13 +432,76 @@ void System::DecodeCanonicalFrom(DecodingCursor& cur, DecodingContext& ctx)
             {
                 cur.Expect(" (\n");
                 auto operand = std::make_shared<System>();
-                operand->DecodeCanonicalFrom(cur, ctx);   // recursion, same context
+                operand->DecodeCanonicalFrom(cur, ctx, is_without_parameter_values);   // recursion, same context
                 cur.Expect(')');
                 operands.push_back(std::move(operand));
             }
             cur.Expect(")\n");
-            blocks_.emplace_back(blocks::BlendBlock<System>(std::move(path_variable), std::move(coefficients),
-                                                            std::move(operands)));
+            blocks::BlendBlock<System> block(std::move(path_variable), std::move(coefficients), std::move(operands));
+            block.Name(std::move(name));
+            blocks_.emplace_back(std::move(block));
+        }
+        else if (kind == "movinglinforms")
+        {
+            auto name = ReadBlockName(cur);
+            cur.Expect(" gamma ");
+            auto const has_gamma = cur.ReadUnsigned();
+            cur.Expect(' ');
+            auto const num_vars = cur.ReadUnsigned();
+            cur.Expect(' ');
+            auto const homogenized = cur.ReadUnsigned();
+            cur.Expect(" pathvar ");
+            auto path_variable = ReadOptionalVariable(cur);
+            if (!path_variable)
+                cur.Fail("a moving slice is written without the path variable its weights are expressions in");
+            cur.Expect(" weights ");
+            if (cur.Peek() == '-')
+                cur.Fail("a moving slice is written without its weights, which every moving slice of a homotopy has");
+            auto start_weight = node::DecodeCanonical(cur, ctx);
+            cur.Expect(' ');
+            auto target_weight = node::DecodeCanonical(cur, ctx);
+            cur.Expect(' ');
+            auto const payload = cur.ReadWord();
+            if (payload == "shape" && !is_without_parameter_values)
+                cur.Fail("a moving slice is written without its start and target: this is the encoding of a "
+                         "family of homotopies, which says what its members share and is not a system");
+            if (payload != "shape" && is_without_parameter_values)
+                cur.Fail(a_value_in_a_text_without_values);
+            if (payload != "ends" && payload != "noends" && payload != "shape")
+                cur.Fail("a moving-linear-forms block is followed by `ends`, `noends` or `shape`");
+            cur.Expect(' ');
+            Mat<complex_mp> at_start, at_target;
+            unsigned long long num_forms = 0;
+            if (payload == "ends")
+            {
+                at_start = ReadComplexMatrix(cur);
+                cur.Expect(' ');
+                at_target = ReadComplexMatrix(cur);
+                num_forms = static_cast<unsigned long long>(at_start.rows());
+            }
+            else
+            {
+                num_forms = cur.ReadUnsigned();
+                cur.Expect(' ');
+                cur.ReadUnsigned();   // the columns, which the variables and the homogenization fix
+            }
+            auto const shape = blocks::LinearFormsBlock::WithNoCoefficients(
+                static_cast<size_t>(num_vars), static_cast<size_t>(num_forms), homogenized == 1);
+            blocks::MovingLinearFormsBlock block(shape, has_gamma == 1, path_variable, start_weight, target_weight);
+            block.Name(std::move(name));
+            if (payload == "ends")
+                block.SetStartAndTarget(at_start, at_target);
+            // with the values left out, there is no gamma's value either: the shape ends the block
+            if (payload != "shape")
+            {
+                cur.Expect(" gammavalue ");
+                if (cur.Peek() == '-')
+                    cur.Expect('-');
+                else
+                    block.SetGamma(ReadComplexEntry(cur));
+            }
+            cur.Expect(")\n");
+            blocks_.emplace_back(std::move(block));
         }
         else
             cur.Fail("unknown block kind \"" + kind + "\"");

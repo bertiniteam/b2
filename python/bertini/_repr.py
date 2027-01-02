@@ -254,6 +254,10 @@ def _path_event_repr(self):
     return _described(self, ', '.join(parts))
 
 
+def _paths_recalled_repr(self):
+    return _described(self, _count(_ask(lambda: self.num_recalled()), 'path'))
+
+
 # ----- collectors --------------------------------------------------------------------
 
 def _path_data_collector_repr(self):
@@ -296,17 +300,15 @@ def _decomposition_repr(self):
 def _random_state_repr(self):
     if not _ask(lambda: self.seed_chosen, False):
         return _described(self, 'no seed chosen')
-    return _described(self, 'global seed %s, solve ordinal %s'
-                      % (_ask(lambda: self.global_seed, '?'),
-                         _ask(lambda: self.solve_ordinal, '?')))
+    return _described(self, 'global seed %s' % _ask(lambda: self.global_seed, '?'))
 
 
 # ----- the rest ----------------------------------------------------------------------
 
 def _midpath_report_repr(self):
-    passed = _ask(lambda: self.passed())
-    crossings = _ask(lambda: self.num_crossings_detected())
-    attempts = _ask(lambda: self.num_resolve_attempts())
+    passed = _ask(lambda: self.passed)
+    crossings = _ask(lambda: self.num_crossings_detected)
+    attempts = _ask(lambda: self.num_resolve_attempts)
 
     parts = ['passed' if passed else 'did not pass']
     if crossings is not None:
@@ -402,12 +404,18 @@ def _install_events(native):
     algorithm = getattr(native.nag_algorithms, 'observers', None)
     if algorithm is not None:
         _each(_classes(algorithm, ('PathStarted', 'PathComplete')), _path_event_repr)
+        _each(_classes(algorithm, ('PathsRecalled',)), _paths_recalled_repr)
         _each(_classes(algorithm, ('AlgorithmEvent', 'AlgorithmStarted',
                                    'AlgorithmComplete')), _bare_repr)
 
     # the event a custom observer is handed when nothing more specific fits.  It is not
     # exported under a name of its own, so it is only reachable here.
     _attach(getattr(native.detail, 'AnyEvent', None), _bare_repr)
+
+
+# The endgame observer modules, one per endgame and precision.
+_ENDGAME_FLAVOURS = ('amp_cauchy', 'amp_pseg', 'amp_none', 'double_cauchy', 'double_pseg', 'double_none',
+                     'multiple_cauchy', 'multiple_pseg', 'multiple_none')
 
 
 def _install_observers(native):
@@ -417,8 +425,7 @@ def _install_observers(native):
             _each(_classes(module, ('CustomObserver', 'GoryDetailLogger',
                                     'FirstPrecisionRecorder')), _bare_repr)
 
-    for flavour in ('amp_cauchy', 'amp_pseg', 'double_cauchy', 'double_pseg',
-                    'multiple_cauchy', 'multiple_pseg'):
+    for flavour in _ENDGAME_FLAVOURS:
         module = getattr(native.endgame.observers, flavour, None)
         if module is not None:
             _each(_classes(module, ('CustomObserver', 'GoryDetailLogger')), _bare_repr)
@@ -444,8 +451,7 @@ def _install_collectors(native):
 
     _attach(getattr(nag, 'SolutionPathCollector', None), _solution_path_collector_repr)
 
-    for flavour in ('amp_cauchy', 'amp_pseg', 'double_cauchy', 'double_pseg',
-                    'multiple_cauchy', 'multiple_pseg'):
+    for flavour in _ENDGAME_FLAVOURS:
         module = getattr(native.endgame.observers, flavour, None)
         if module is not None:
             _each(_classes(module, ('SampleSequenceCollector',)), _sample_collector_repr)

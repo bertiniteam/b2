@@ -33,6 +33,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 
 
 namespace bertini
@@ -52,25 +53,37 @@ namespace bertini
         Adding a new start system therefore costs no new solver instantiation -- just a factory.
         */
         template<typename SystemType>
-        using StartSystemFactory =
-            std::function<std::shared_ptr<StartSystem>(SystemType const&)>;
+        struct StartSystemFactory
+        {
+            /// The kind of start system it builds, as the records write it: the start system's own `kind`.
+            std::string kind;
+            /// Builds the start system from the prepared target.
+            std::function<std::shared_ptr<StartSystem>(SystemType const&)> make;
+
+            /// \brief Build the start system.
+            /// \param target The prepared target.
+            /// \return The start system.
+            std::shared_ptr<StartSystem> operator()(SystemType const& target) const { return make(target); }
+        };
 
         /**
         \brief Build a StartSystemFactory that mints a concrete start system from the target.
 
         The single place a concrete start-system type is named when wiring up a ZeroDimSolver.
         `MakeStartFactory<start_system::TotalDegreeLinearProduct>()` yields a factory that `make_shared`s a
-        TotalDegreeLinearProduct from the (prepared) target.  Used by the blackbox switch ladder, the python
-        bindings, ZeroDimSolver's default, and the C++ tests.  This template is only instantiated
-        where the concrete StartType is complete, so start_base.hpp need not include the concrete
-        start systems.
+        TotalDegreeLinearProduct from the (prepared) target, and says its kind
+        (`TotalDegreeLinearProduct::kind`), which is what a solve is asked.  Used by the blackbox switch
+        ladder, the python bindings, ZeroDimSolver's default, and the C++ tests.  This template is only
+        instantiated where the concrete StartType is complete, so start_base.hpp need not include the
+        concrete start systems.
         */
         template<typename StartType, typename SystemType = bertini::System>
         StartSystemFactory<SystemType> MakeStartFactory()
         {
-            return [](SystemType const& target) -> std::shared_ptr<StartSystem> {
-                return std::make_shared<StartType>(target);
-            };
+            return {std::string(StartType::kind),
+                    [](SystemType const& target) -> std::shared_ptr<StartSystem> {
+                        return std::make_shared<StartType>(target);
+                    }};
         }
 
         /**

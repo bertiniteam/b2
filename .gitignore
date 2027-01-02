@@ -102,7 +102,7 @@ _doctest_build/
 # Wheel / sdist output
 dist/
 
-bertini_output/
+bertini_records/
 
 # Solve records the parameter homotopy tutorial script writes beside itself
 # (tools/refresh_doc_artifacts.py runs each plot script in its own directory)

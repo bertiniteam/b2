@@ -24,8 +24,8 @@ def build_cyclic_system(n=5):
 def solve_adaptive(sys):
     """Solve reliably with adaptive precision, and verify against the known ground truth."""
     solver = ZeroDimSolver(sys, mptype='adaptive')
-    solver.solve()
-    report = solver.report()
+    result = solver.solve()
+    report = result.report
 
     assert report.num_finite_solutions == 70         # every finite solution of cyclic-5
     assert report.num_failed == 0                    # no path the tracker had to give up on
@@ -35,8 +35,8 @@ def solve_adaptive(sys):
 def solve_double(sys):
     """The same solve in double precision -- faster, but can quietly lose a near-singular path."""
     solver_d = ZeroDimSolver(sys, mptype='double')
-    solver_d.solve()
-    report_d = solver_d.report()
+    result_d = solver_d.solve()
+    report_d = result_d.report
 
     assert report_d.num_finite_solutions <= 70       # never too many -- but sometimes too few
     return report_d

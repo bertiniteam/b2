@@ -74,10 +74,10 @@ keep the ones with a tiny residual.
 
 .. testcode::
 
-   bertini.random.set_random_seed(1)               # reproducible generic coefficients + gamma
+   bertini.random.seed(1)               # reproducible generic coefficients + gamma
    zd = bertini.ZeroDimSolver(randomized, endgame='cauchy', mptype='adaptive', startsystem='binomial')
-   zd.solve()
-   solutions = zd.all_solutions()
+   result = zd.solve()
+   solutions = result.solutions
    assert len(solutions) == 4                       # the two we want, plus two extraneous
 
    def satisfies_original(point):
@@ -127,15 +127,15 @@ a total-degree start would track :math:`2^2 = 4`. Same answer, half the work.  S
 
 .. testcode::
 
-   bertini.random.set_random_seed(3)
+   bertini.random.seed(3)
    zd = bertini.ZeroDimSolver(randomized, endgame='cauchy', mptype='adaptive', startsystem='mhom')
-   zd.solve()
+   result = zd.solve()
 
    def satisfies(point):
        coords = np.array([complex(c) for c in point])
        return max(abs(complex(v)) for v in original.eval(coords)) < 1e-7
 
-   true_solutions = [np.array([complex(c) for c in s]) for s in zd.all_solutions() if satisfies(s)]
+   true_solutions = [np.array([complex(c) for c in s]) for s in result.solutions if satisfies(s)]
 
    assert len(true_solutions) == 1
    p = true_solutions[0]

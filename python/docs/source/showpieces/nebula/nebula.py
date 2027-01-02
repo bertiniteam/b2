@@ -45,7 +45,7 @@ under power-series they stay flat (202 -> 462 -> 335) and cyclic-7 is **68 secon
 Determinism
 -----------
 There is a genuine random draw here (the total-degree start system and its gamma), unlike Basins
-where every coefficient is exact.  So the seed IS the parameter: ``bertini.random.set_random_seed``
+where every coefficient is exact.  So the seed IS the parameter: ``bertini.random.seed``
 immediately before building.  The number of threads does not matter: each path's samples are the
 same however the solve is run (b2's ADR-0071), and b2's own ``PathDataCollector`` on each path
 (``solver.observe_paths``) does not hold the GIL, so threads help.  Measured on the hero: 6.1 s on
@@ -543,7 +543,7 @@ def track(system_name, seed=2, max_step_size=None, mptype='double', endgame='pow
         build, label, _ = _SYSTEMS[system_name]
     else:
         build, label = None, system_name
-    bertini.random.set_random_seed(seed)       # immediately before building: the start system draws from it
+    bertini.random.seed(seed)       # immediately before building: the start system draws from it
     bertini.recording(False)                   # millions of throwaway samples: do not archive them
     solver = ZeroDimSolver(build() if system is None else system, mptype=mptype, endgame=endgame)
     if num_threads is not None:
@@ -551,7 +551,7 @@ def track(system_name, seed=2, max_step_size=None, mptype='double', endgame='pow
         cfg.num_threads = num_threads
         solver.set_config(cfg)
     if max_step_size is not None:
-        solver.get_tracker().configure(stepping={'max_step_size': max_step_size})
+        solver.configure(stepping={'max_step_size': max_step_size})
 
     # One collector per path, every path the solver starts, whatever its outcome.  Each finished
     # path is compacted to numpy and its collector released, so memory holds only the paths in
@@ -565,25 +565,25 @@ def track(system_name, seed=2, max_step_size=None, mptype='double', endgame='pow
 
     solver.observe_paths(solver.observer_types.PathDataCollector, name='steps', on_path_complete=keep)
     t0 = time.perf_counter()
-    solver.solve()
+    result = solver.solve()
     dt = time.perf_counter() - t0
 
     order = sorted(steps)
     points = [steps[i][0] for i in order]
     times = [steps[i][1] for i in order]
     path_id = np.concatenate([np.full(len(t), i, dtype=np.int32) for i, t in zip(order, times)])
-    meta = [solver.paths[i].metadata for i in order]
+    meta = [result.paths[i].metadata for i in order]
     cache = dict(points=np.concatenate(points), times=np.concatenate(times),
                  path_id=path_id,
                  path_index=np.array(order, dtype=np.int32),
-                 path_is_finite=np.array([bool(md.is_finite) for md in meta]),
-                 path_is_real=np.array([bool(md.is_real) for md in meta]),
-                 path_end_code=np.array([str(md.endgame_success_code) for md in meta]),
+                 path_is_finite=np.array([bool(md.endpoint.is_finite) for md in meta]),
+                 path_is_real=np.array([bool(md.endpoint.is_real) for md in meta]),
+                 path_end_code=np.array([str(md.endgame.success_code) for md in meta]),
                  system=system_name, label=label, seed=seed,
                  mptype=mptype, endgame=endgame,
                  max_step_size=str(max_step_size), n_paths=len(order),
-                 n_solutions=len(solver.finite_solutions()), seconds=dt)
-    cache['n_real_solutions'] = len(solver.real_solutions())
+                 n_solutions=len(result.solutions), seconds=dt)
+    cache['n_real_solutions'] = len(result.solutions.real)
     print(f'  tracked {cache["n_paths"]} paths, {len(path_id):,} samples, '
           f'{cache["n_solutions"]} finite solutions ({cache["n_real_solutions"]} real), '
           f'{int(cache["path_is_real"].sum())} paths end real, {dt:.1f}s')

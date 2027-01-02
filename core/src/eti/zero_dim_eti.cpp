@@ -23,9 +23,9 @@
 \file zero_dim_eti.cpp
 
 Explicit instantiation definitions for the closed universe of ZeroDim
-algorithm types: {PowerSeries, Cauchy} x {double, multiple, AMP} trackers,
-TotalDegreeLinearProduct start, CloneGiven system management (the default; both the python
-bindings and blackbox use exactly these six).  Pairs with the extern template
+algorithm types: one per tracker {double, multiple, AMP}, each running whichever endgame its
+setting ZeroDimConfig::endgame selects (both the python bindings and blackbox use exactly these
+three).  Pairs with the extern template
 declarations at the bottom of bertini2/nag_algorithms/zero_dim_solve.hpp.
 See ADR-0014.
 
@@ -43,15 +43,12 @@ using DPT  = tracking::DoublePrecisionTracker;
 using MPT  = tracking::MultiplePrecisionTracker;
 using AMPT = tracking::AMPTracker;
 
-// ZeroDimSolver holds its start system polymorphically, so these six instantiations cover EVERY
-// clone-owned start system (TotalDegreeLinearProduct, MHomogeneous, TotalDegreeBinomial, future Polyhedral, ...).
-// Adding a start system costs zero ETI.  Each ZeroDimSolver instantiation also instantiates its
-// HomotopySolver base.
-template struct ZeroDimSolver<DPT,  typename endgame::EndgameSelector<DPT>::PSEG,    System>;
-template struct ZeroDimSolver<DPT,  typename endgame::EndgameSelector<DPT>::Cauchy,  System>;
-template struct ZeroDimSolver<MPT,  typename endgame::EndgameSelector<MPT>::PSEG,    System>;
-template struct ZeroDimSolver<MPT,  typename endgame::EndgameSelector<MPT>::Cauchy,  System>;
-template struct ZeroDimSolver<AMPT, typename endgame::EndgameSelector<AMPT>::PSEG,   System>;
-template struct ZeroDimSolver<AMPT, typename endgame::EndgameSelector<AMPT>::Cauchy, System>;
+// ZeroDimSolver holds its start system polymorphically, and its endgame in a variant chosen by a
+// setting, so these three instantiations cover EVERY clone-owned start system (TotalDegreeLinearProduct,
+// MHomogeneous, TotalDegreeBinomial, future Polyhedral, ...) and every endgame.  Adding a start
+// system or an endgame costs zero ETI here.
+template struct ZeroDimSolver<DPT,  System>;
+template struct ZeroDimSolver<MPT,  System>;
+template struct ZeroDimSolver<AMPT, System>;
 
 }} // namespaces

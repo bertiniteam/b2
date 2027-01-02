@@ -106,15 +106,14 @@ def test_add_functions_adds_each_component():
     x = np.array(pb.variables('x', 3), dtype=object)
     A = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1]])
     sys = pb.System()
-    n = sys.add_functions(A @ x)
-    assert n == 3
+    assert sys.add_functions(A @ x) is sys
     assert sys.num_functions() == 3
 
 
 def test_add_functions_accepts_a_single_expression():
     x = np.array(pb.variables('x', 2), dtype=object)
     sys = pb.System()
-    assert sys.add_functions(np.array([3, 4]) @ x - 1) == 1
+    assert sys.add_functions(np.array([3, 4]) @ x - 1) is sys
     assert sys.num_functions() == 1
 
 

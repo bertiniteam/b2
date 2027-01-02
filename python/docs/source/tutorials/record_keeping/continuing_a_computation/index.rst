@@ -13,42 +13,42 @@ A seed is not enough for this: it says where the draws *began*, not where they h
 Getting and setting the random state
 ====================================
 
-:func:`bertini.random.get_random_state` returns the calling thread's random state, and :func:`bertini.random.set_random_state` sets it. The draws after setting a state are the draws that followed getting it:
+:func:`bertini.random.get_state` returns the calling thread's random state, and :func:`bertini.random.set_state` sets it. The draws after setting a state are the draws that followed getting it:
 
 .. testcode::
 
-   bertini.random.set_random_seed(1042)
-   bertini.random.random_vector(3)          # the first stage's draws
+   bertini.random.seed(1042)
+   bertini.random.complex_bounded_modulus(3)          # the first stage's draws
 
-   state = bertini.random.get_random_state()
-   after_the_first_stage = list(bertini.random.random_vector(3))
+   state = bertini.random.get_state()
+   after_the_first_stage = list(bertini.random.complex_bounded_modulus(3))
 
-   bertini.random.set_random_seed(7)        # something else draws in between
-   bertini.random.random_vector(5)
+   bertini.random.seed(7)        # something else draws in between
+   bertini.random.complex_bounded_modulus(5)
 
-   bertini.random.set_random_state(state)
-   assert list(bertini.random.random_vector(3)) == after_the_first_stage
+   bertini.random.set_state(state)
+   assert list(bertini.random.complex_bounded_modulus(3)) == after_the_first_stage
 
 Solves draw from the same state, so a solve after setting a state builds the same homotopy, and finds the same solutions, as the solve that followed getting it.
 
 What the state holds
 ====================
 
-A :class:`~bertini.random.RandomState` holds everything the thread's next draws depend on: the global seed, whether one has been chosen, the ordinal of the next solve seed (:func:`~bertini.random.advance_solve_seed`), and the thread's draw stream. Two states are equal when all of these are:
+A :class:`~bertini.random.RandomState` holds everything the thread's next draws depend on: the global seed, whether one has been chosen, and the thread's draw stream. A solve derives its own seed from the global seed and what it is asked, so a state set again makes the solves after it repeat. Two states are equal when all of these are:
 
 .. testcode::
 
-   bertini.random.set_random_seed(5)
-   bertini.random.advance_solve_seed()
-   state = bertini.random.get_random_state()
-   print(state.global_seed, state.seed_chosen, state.solve_ordinal)
-   assert bertini.random.get_random_state() == state
+   bertini.random.seed(5)
+   bertini.random.complex_bounded_modulus(3)
+   state = bertini.random.get_state()
+   print(state.global_seed, state.seed_chosen)
+   assert bertini.random.get_state() == state
 
 .. testoutput::
 
-   5 True 1
+   5 True
 
-The fields can be set, so a state can be built field by field. Each path of a solve, and each worker of a parallel solve, draws from its own stream, reseeded from the global seed and its index when it starts, so those streams are not part of the state.
+The fields can be set, so a state can be built field by field. Each path of a solve, and each worker of a parallel solve, draws from its own stream, reseeded from the solve's seed and the path's key when it starts, so those streams are not part of the state.
 
 Writing the state out
 =====================

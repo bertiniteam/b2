@@ -3,7 +3,7 @@
 Two *distinct* paths landing on the same point at the endgame boundary is a probability-0 event:
 it is a path crossing (under-resolved tracking), which the zero-dim solver is supposed to detect
 and re-track.  Mirrors the C++ tests in ``core/test/nag_algorithms/zero_dim.cpp``; here we exercise
-the whole pipeline and the ``endgame_boundary_metadata`` report.
+the whole pipeline and the result's ``midpath_check`` report.
 
 Rather than fish for a crossing inside a big *random* system (slow, and *which* seed crosses depends
 on platform floating point), we **construct** a tiny homotopy whose crossing is a deterministic,
@@ -79,13 +79,11 @@ def _solve(resolve_attempts, predictor=pb.Predictor.Euler, step=COARSE_STEP, tol
            directory=None):
     """Track the planted cubic and return (report, sorted distinct real roots)."""
     H, target, start_points = cubic_crossing_homotopy()
-    solver = pb.nag_algorithm.user_homotopy(H, start_points, target, mptype='double')
+    solver = pb.nag_algorithm.HomotopySolver(H, target=target, mptype='double')
     if directory is not None:
         solver.record_to(directory)
 
-    solver.get_tracker().predictor(predictor)
-    solver.get_tracker().get_stepping().update(initial_step_size=step, max_step_size=step)
-    solver.get_tracker().reinitialize_initial_step_size(True)
+    solver.update(predictor=predictor, initial_step_size=step, max_step_size=step)
 
     tol_cfg = solver.get_config(pb.nag_algorithm.TolerancesConfig)
     tol_cfg.newton_before_endgame = tol
@@ -96,12 +94,13 @@ def _solve(resolve_attempts, predictor=pb.Predictor.Euler, step=COARSE_STEP, tol
     zd.max_num_crossed_path_resolve_attempts = resolve_attempts
     solver.set_config(zd)
 
-    solver.solve()
+    pb.random.seed(1)
+    result = solver.solve(start_points)
 
-    report = solver.endgame_boundary_metadata()
+    report = result.midpath_check
     roots = sorted({round(complex(v[0]).real, 3)
-                    for v in solver.all_solutions() if len(v) > 0})
-    return report, roots, solver.path_metadata()
+                    for v in result.paths.endpoints if v is not None})
+    return report, roots, result.paths.metadata
 
 
 def test_crossing_is_detected_then_resolved():
@@ -137,17 +136,25 @@ def test_clean_solve_reports_no_crossings():
 
 def test_unresolved_crossing_is_flagged_on_the_affected_paths():
     """The per-path form of the warning: with re-tracking off, exactly the crossed paths carry
-    crossing_unresolved; once the crossing is resolved, nobody does."""
+    crossing_unresolved, and were tracked no second time; once the crossing is resolved, nobody
+    does, and the crossed paths say they were found crossed and tracked again."""
     report, _, md = _solve(resolve_attempts=0)
     assert not report.passed
     crossed = set(report.crossed_path_indices)
     assert crossed
     for i, m in enumerate(md):
-        assert m.crossing_unresolved == (i in crossed)
+        assert m.midpath.crossing_unresolved == (i in crossed)
+        assert m.midpath.crossing_detected == (i in crossed)
+        assert m.midpath.num_times_tracked_again == 0
 
     resolved, _, md_resolved = _solve(resolve_attempts=2)
     assert resolved.passed
-    assert not any(m.crossing_unresolved for m in md_resolved)
+    assert not any(m.midpath.crossing_unresolved for m in md_resolved)
+    crossed_first = set(resolved.crossed_path_indices)
+    assert crossed_first
+    for i, m in enumerate(md_resolved):
+        assert m.midpath.crossing_detected == (i in crossed_first)
+        assert (m.midpath.num_times_tracked_again > 0) == (i in crossed_first)
 
 
 def test_the_crossing_verdict_is_readable_from_the_records(tmp_path):
@@ -164,7 +171,7 @@ def test_the_crossing_verdict_is_readable_from_the_records(tmp_path):
     assert not checks['passed'].iloc[0]
     assert checks['num_crossings_detected'].iloc[0] == report.num_crossings_detected
 
-    flagged = {i for i, m in enumerate(md) if m.crossing_unresolved}
+    flagged = {i for i, m in enumerate(md) if m.midpath.crossing_unresolved}
     assert flagged
     t = pb.tracks(directory=d)
     assert set(t.loc[t['crossing_unresolved'], 'index']) == flagged

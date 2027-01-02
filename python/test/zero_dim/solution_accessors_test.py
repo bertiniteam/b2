@@ -1,61 +1,61 @@
-"""The filtered-solution convenience accessors: finite / real / nonsingular / singular_solutions.
+"""The filtered views of a result's solutions: all / real / nonsingular / singular.
 
 The filtering logic is pinned in C++ (zero_dim.cpp, filtered_solution_accessors).  Here we verify
 the binding: the counts, that each kind is a subset of the finite set, and that they agree with
-solver.report().
+result.report.
 """
 
 import bertini as pb
 from bertini import ZeroDimSolver
 
 
-def _one_var_solver(build):
+def _one_var_result(build):
     x = pb.Variable('x')
     sys = pb.System()
     sys.add_variable_group(pb.VariableGroup([x]))
     sys.add_function(build(x))
     s = ZeroDimSolver(sys, mptype='double')
-    s.solve()
-    return s
+    return s.solve()
 
 
 def test_finite_real_nonsingular_roots():
-    s = _one_var_solver(lambda x: x * x - 1)          # roots +/-1: finite, real, nonsingular
-    assert len(s.finite_solutions()) == 2
-    assert len(s.real_solutions()) == 2
-    assert len(s.nonsingular_solutions()) == 2
-    assert len(s.singular_solutions()) == 0
+    result = _one_var_result(lambda x: x * x - 1)          # roots +/-1: finite, real, nonsingular
+    assert len(result.solutions) == 2
+    assert len(result.solutions.real) == 2
+    assert len(result.solutions.nonsingular) == 2
+    assert len(result.solutions.singular) == 0
 
 
 def test_complex_roots_are_finite_but_not_real():
-    s = _one_var_solver(lambda x: x * x + 1)          # roots +/-i: finite, not real
-    assert len(s.finite_solutions()) == 2
-    assert len(s.real_solutions()) == 0
-    assert len(s.nonsingular_solutions()) == 2
-    assert len(s.singular_solutions()) == 0
+    result = _one_var_result(lambda x: x * x + 1)          # roots +/-i: finite, not real
+    assert len(result.solutions) == 2
+    assert len(result.solutions.real) == 0
+    assert len(result.solutions.nonsingular) == 2
+    assert len(result.solutions.singular) == 0
 
 
 def test_singular_double_root():
-    s = _one_var_solver(lambda x: x * x)              # double root at 0: singular, real
-    finite = len(s.finite_solutions())
+    result = _one_var_result(lambda x: x * x)              # double root at 0: singular, real
+    finite = len(result.solutions)
     assert finite >= 1
-    assert len(s.singular_solutions()) == finite
-    assert len(s.nonsingular_solutions()) == 0
-    assert len(s.real_solutions()) == finite          # 0 is real
+    assert len(result.solutions.singular) == finite
+    assert len(result.solutions.nonsingular) == 0
+    assert len(result.solutions.real) == finite          # 0 is real
 
 
 def test_subsets_partition_and_agree_with_report():
-    s = _one_var_solver(lambda x: x * x - 1)
-    r = s.report()
+    result = _one_var_result(lambda x: x * x - 1)
+    r = result.report
     # singular and nonsingular partition the finite set
-    assert len(s.singular_solutions()) + len(s.nonsingular_solutions()) == len(s.finite_solutions())
-    # the accessors agree with the report's counts
-    assert len(s.finite_solutions()) == r.num_finite_endpoints
-    assert len(s.real_solutions()) == r.num_real
-    assert len(s.singular_solutions()) == r.num_singular
+    assert len(result.solutions.singular) + len(result.solutions.nonsingular) == len(result.solutions)
+    # the views agree with the report's counts
+    assert len(result.solutions) == r.num_finite_solutions
+    assert len(result.solutions.real) == r.num_real
+    assert len(result.solutions.singular) == r.num_singular
 
 
 def test_user_vs_internal_coordinates():
-    s = _one_var_solver(lambda x: x * x - 1)
+    result = _one_var_result(lambda x: x * x - 1)
     # same count in either representation (the coordinates themselves generally differ)
-    assert len(s.finite_solutions(user_coords=False)) == len(s.finite_solutions())
+    internal = [s.paths[0].endpoint_internal_coordinates for s in result.solutions]
+    assert len(internal) == len(result.solutions)

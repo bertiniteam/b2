@@ -500,7 +500,7 @@ BOOST_AUTO_TEST_CASE(complex_make_random_50)
 {
     DefaultPrecision(CLASS_TEST_MPFR_DEFAULT_DIGITS);
 
-    bertini::complex_mp z = bertini::multiprecision::rand();
+    bertini::complex_mp z = bertini::RandomBox<bertini::complex_mp>();
 
 }
 
@@ -509,7 +509,7 @@ BOOST_AUTO_TEST_CASE(complex_make_random_50)
 BOOST_AUTO_TEST_CASE(complex_make_random_100)
 {
     DefaultPrecision(100);
-    bertini::complex_mp z = bertini::multiprecision::rand();
+    bertini::complex_mp z = bertini::RandomBox<bertini::complex_mp>();
 }
 
 
@@ -924,54 +924,27 @@ BOOST_AUTO_TEST_CASE(precision_of_mpfr_complex_is_16)
 }
 
 
-BOOST_AUTO_TEST_CASE(precision_random_real_default)
+BOOST_AUTO_TEST_CASE(precision_random_draws_default)
 {
     DefaultPrecision(CLASS_TEST_MPFR_DEFAULT_DIGITS);
-    auto a = bertini::multiprecision::RandomReal();
+    auto a = bertini::RandomBox<bertini::complex_mp>();
     BOOST_CHECK_EQUAL(bertini::Precision(a), CLASS_TEST_MPFR_DEFAULT_DIGITS);
+    auto b = bertini::RandomUnit<bertini::complex_mp>();
+    BOOST_CHECK_EQUAL(bertini::Precision(b), CLASS_TEST_MPFR_DEFAULT_DIGITS);
     BOOST_CHECK_EQUAL(CLASS_TEST_MPFR_DEFAULT_DIGITS, DefaultPrecision());
 }
 
-BOOST_AUTO_TEST_CASE(precision_random_real_highest)
+BOOST_AUTO_TEST_CASE(precision_random_draws_highest)
 {   using namespace bertini;
     DefaultPrecision(CLASS_TEST_MPFR_DEFAULT_DIGITS);
-    bertini::complex_mp a;
-    bertini::multiprecision::RandomRealAssign (a,1000);
-    BOOST_CHECK_EQUAL(bertini::Precision(a), 1000);
-    BOOST_CHECK_EQUAL(CLASS_TEST_MPFR_DEFAULT_DIGITS, DefaultPrecision());
-}
-
-BOOST_AUTO_TEST_CASE(precision_random_unit_default)
-{
-    DefaultPrecision(CLASS_TEST_MPFR_DEFAULT_DIGITS);
-    auto a = bertini::multiprecision::RandomUnit();
-    BOOST_CHECK_EQUAL(bertini::Precision(a), CLASS_TEST_MPFR_DEFAULT_DIGITS);
-    BOOST_CHECK_EQUAL(CLASS_TEST_MPFR_DEFAULT_DIGITS, DefaultPrecision());
-}
-
-BOOST_AUTO_TEST_CASE(precision_random_unit_highest)
-{   using namespace bertini;
-    DefaultPrecision(CLASS_TEST_MPFR_DEFAULT_DIGITS);
-    bertini::complex_mp a;
-    bertini::multiprecision::RandomUnitAssign(a,1000);
-    BOOST_CHECK_EQUAL(bertini::Precision(a), 1000);
-    BOOST_CHECK_EQUAL(CLASS_TEST_MPFR_DEFAULT_DIGITS, DefaultPrecision());
-}
-
-BOOST_AUTO_TEST_CASE(precision_random_default)
-{
-    DefaultPrecision(CLASS_TEST_MPFR_DEFAULT_DIGITS);
-    auto a = bertini::multiprecision::rand();
-    BOOST_CHECK_EQUAL(bertini::Precision(a), CLASS_TEST_MPFR_DEFAULT_DIGITS);
-    BOOST_CHECK_EQUAL(CLASS_TEST_MPFR_DEFAULT_DIGITS, DefaultPrecision());
-}
-
-BOOST_AUTO_TEST_CASE(precision_random_highest)
-{   using namespace bertini;
-    DefaultPrecision(CLASS_TEST_MPFR_DEFAULT_DIGITS);
-    bertini::complex_mp a;
-    bertini::multiprecision::rand_assign(a,1000);
+    bertini::complex_mp a, b;
+    {
+        ScopedThreadPrecision const at_1000(1000);
+        a = bertini::RandomBox<bertini::complex_mp>();
+        b = bertini::RandomUnit<bertini::complex_mp>();
+    }
     BOOST_CHECK_EQUAL(Precision(a), 1000);
+    BOOST_CHECK_EQUAL(Precision(b), 1000);
     BOOST_CHECK_EQUAL(CLASS_TEST_MPFR_DEFAULT_DIGITS, DefaultPrecision());
     BOOST_CHECK_EQUAL(a,a);
 }

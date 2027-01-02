@@ -37,7 +37,9 @@
 #include <boost/serialization/split_member.hpp>
 #include <boost/serialization/string.hpp>
 #include <random>
+#include <complex>
 #include <cstdint>
+#include <memory>
 #include <string>
 
 
@@ -78,12 +80,55 @@ namespace bertini
     unsigned long GetGlobalSeed();
 
     /**
-    Reseed this thread's draw stream deterministically from the global seed mixed with
-    stream_key.  Call at the top of each TrackSinglePath* with soln_ind as the key
-    so per-step random draws (condition-number probe, PSEG rand-vector) are
-    path-indexed and mode-independent.
+    Reseed this thread's draw stream for a path's track, from the global seed and stream_key.
+
+    This and ReseedThisThreadForTheEndgame are a pair.  A solve calls this before a path's track
+    to the endgame boundary, and ReseedThisThreadForTheEndgame before its endgame, both with the
+    path's stream key.  The two streams are told apart by a tag, so a path's track and its endgame
+    never draw the same numbers, and a path's draws depend on its key and the seed alone, not on
+    the thread that runs it or on what ran before it (ADR-0071).
+
+    The solver also draws from the streams of the two largest keys: the gamma and the bounds
+    estimate.
+
+    \param stream_key The key of the stream: the path's stream key, for a path.
     */
     void ReseedThisThread(uint64_t stream_key);
+
+    /**
+    Reseed this thread's draw stream for a path's endgame, from the global seed and stream_key.
+
+    This and ReseedThisThread are a pair: that one is for a path's track, this one for its endgame.
+    The streams this gives are distinct from every stream ReseedThisThread gives, for every key, so
+    a path's endgame takes the same stream key as its track.
+
+    \param stream_key The path's stream key, the one its track was given.
+    */
+    void ReseedThisThreadForTheEndgame(uint64_t stream_key);
+
+    /**
+    \brief Reseed this thread's draw stream for the patch of the target a zero-dimensional solve
+    builds, from the global seed.
+
+    A ZeroDimSolver builds its target, start system and homotopy when it solves, under the solve's
+    seed (ADR-0130), and draws each kind of number from a stream of its own: the patch from this one,
+    the start system's coefficients from ReseedThisThreadForTheStartSystem's, and the matrix that
+    squares up an over-determined target from ReseedThisThreadForTheRandomization's.  Each stream is
+    told apart from every other by a tag, so what one draws does not move what another draws.
+    */
+    void ReseedThisThreadForThePatch();
+
+    /**
+    \brief Reseed this thread's draw stream for the coefficients of the start system a
+    zero-dimensional solve builds, from the global seed (see ReseedThisThreadForThePatch).
+    */
+    void ReseedThisThreadForTheStartSystem();
+
+    /**
+    \brief Reseed this thread's draw stream for the matrix that squares up the over-determined
+    target of a zero-dimensional solve, from the global seed (see ReseedThisThreadForThePatch).
+    */
+    void ReseedThisThreadForTheRandomization();
 
     /**
     Derive a distinct, deterministic child seed for a worker rank from the global (master) seed.
@@ -94,36 +139,72 @@ namespace bertini
     unsigned long DerivedWorkerSeed(uint64_t worker_index);
 
     /**
-    Advance the solve-seed chain one step and return its new seed: the EFFECTIVE PER-SOLVE SEED
-    for the next seedless solve.  Each call takes the next solve ordinal, so the call after it
-    returns the next seed of the chain.
+    \brief The seed a solve runs under, from the master seed and what the solve is asked, and from
+    nothing else.
 
-    A seedless solve's setup draws (gamma, patch, start coefficients) come sequentially
-    off the session stream, so they depend on everything drawn before -- recording the
-    session master seed under-determines such a run.  Instead, the solve surface calls
-    this at solve start when no explicit seed was given, passes the result to
-    SetGlobalSeed, and records it as the run's ask seed: replaying that one number
-    standalone rebuilds the identical homotopy.
+    A random stream is named by what it is for (ADR-0130).  A solve's seed names the streams its
+    random gamma, its adaptive-precision bounds and its paths draw from, so it is computed from
+    what the caller stated and never from the solve's place in the session: a sweep of members
+    solved in any order gives each member the same seed, and a script that sets its master seed
+    repeats every solve.  The same ask under the same master seed is the same run, however often it
+    is asked and however it ended: recalled when recorded, resumed when it did not finish, and
+    computed again to the same bits when not recorded.  An independent run is had by setting
+    another master seed.  What is asked leaves out the start points and their keys, so a solve and
+    a solve from some of its start points share their seed, their gamma and, path by path, their bits.
 
-    The derivation is (master, solve ordinal) through pure integer mixing -- NOT a draw
-    from the thread-local streams, whose position after a multithreaded solve is
-    scheduling-dependent.  SetGlobalSeed resets the ordinal, and the solve surface
-    rekeys to each derived seed, so consecutive seedless solves form a deterministic
-    seed chain from the initial master: same master, same sequence of solves, same
-    seeds -- on every platform (the value is masked to 32 bits for LLP64 Windows).
-    Never returns 0, so a recorded seed replays through a classic input file, where
-    `randomseed: 0` means "draw from entropy".
+    The arithmetic is pure integer mixing, the same on every platform, and never a draw from a
+    thread's stream, whose position after a threaded solve depends on the scheduling.  The value is
+    masked to 32 bits, so it is the same on LP64 and LLP64 platforms, and is never 0, so a recorded
+    seed replays through a classic input file, where `randomseed: 0` means "draw from entropy".
+    It keeps no state.
 
-    \return A nonzero seed for this solve, ready for SetGlobalSeed and the ask record.
+    \param digest_of_what_is_asked The digest of what the solve is asked, with no start points,
+    keys or seed (`HomotopySolver::WhatIsAsked()`).
+    \return A nonzero seed for the solve.
     */
-    unsigned long AdvanceSolveSeed();
+    unsigned long SeedForASolve(std::string const& digest_of_what_is_asked);
 
     /**
-    The former name of AdvanceSolveSeed, which read as a derivative; removed in 6.0.
-    \return What AdvanceSolveSeed returns.
+    \brief While one lives, solves run under exactly the seed it was given and derive none.
+
+    It sets the global seed to its seed, so the solver's worker threads, which reseed from
+    GetGlobalSeed(), run under it too: it holds for the whole process and not for one thread.  When
+    it ends, the calling thread's random state is as it was before it: the master seed, whether one
+    was chosen, and the thread's draw stream.
+
+    A solve derives its seed (SeedForASolve) unless one lives.  `retrack` runs a recorded solve
+    again under its recorded seed inside one, and Python's `bertini.solve(system, seed=k)` solves
+    inside one.  A ZeroDimSolver builds its start system, gamma and patch under the seed of the solve
+    it runs (or would run, when an accessor asks before a solve), so inside a scope it builds them
+    under the scope's seed.
+
+    Scopes nest in the plain way: an inner scope wins until it ends, and then the outer one holds
+    again.  Make and end them on one thread, in the order of a stack.
     */
-    [[deprecated("DeriveSolveSeed is AdvanceSolveSeed; the old name is removed in 6.0")]]
-    inline unsigned long DeriveSolveSeed() { return AdvanceSolveSeed(); }
+    class ScopedSolveSeed
+    {
+    public:
+        /// \brief Run solves under \p seed until this ends.
+        /// \param seed The seed.
+        explicit ScopedSolveSeed(unsigned long seed);
+
+        /// \brief Put back the random state as it was before this was made.
+        ~ScopedSolveSeed();
+
+        ScopedSolveSeed(ScopedSolveSeed const&) = delete;             ///< One scope, one place.
+        ScopedSolveSeed& operator=(ScopedSolveSeed const&) = delete;  ///< One scope, one place.
+
+    private:
+        struct StateBefore;                      ///< What the scope puts back (defined in random.cpp).
+        std::unique_ptr<StateBefore> before_;    ///< What the scope puts back.
+    };
+
+    /**
+    \brief Whether a ScopedSolveSeed lives, so that a solve runs under the global seed as it is and
+    derives none.
+    \return Whether one lives.
+    */
+    bool IsAScopedSolveSeedAlive();
 
     /**
     \brief The random state of a thread: everything its next draws depend on.
@@ -134,13 +215,12 @@ namespace bertini
     drawn (bertiniteam/b2#518).
 
     Per-path and per-worker streams are not part of it: each is reseeded from the global seed
-    and its index when it is used (ReseedThisThread, DerivedWorkerSeed).
+    and its key when it is used (ReseedThisThread, ReseedThisThreadForTheEndgame, DerivedWorkerSeed).
     */
     struct RandomState
     {
         unsigned long global_seed = 0;      ///< The global seed (GetGlobalSeed).
         bool seed_chosen = false;           ///< Whether a global seed has been chosen yet.
-        std::uint64_t solve_ordinal = 0;    ///< The ordinal the next AdvanceSolveSeed takes.
         records::DrawStream draw_stream;    ///< The thread's `b2rand/1` draw stream, the source of every draw.
 
         /**
@@ -200,22 +280,266 @@ namespace bertini
 
 
     /**
-    Generate a random integer number between -10^digits and 10^digits
+    \brief Machinery under the draws: uniform real numbers at a number of digits.  Not for callers;
+    every draw a caller makes is one of the templates below.
     */
-    template <unsigned long digits = 50>
+    namespace detail
+    {
+        /**
+         A real number uniform on [0, 1), with length_in_digits digits drawn.
+
+         \tparam length_in_digits The number of digits drawn.
+         \return The number.
+         */
+        template <unsigned int length_in_digits>
+        real_mp UnitIntervalMp()
+        {
+            // Pinned draw (b2rand/1, ADR-0044) from the single per-thread stream shared by
+            // every random type, so SetGlobalSeed()/ReseedThisThread() control them all
+            // uniformly.  Uniform on [0,1) at length_in_digits digits, bit-identical on
+            // every platform.
+            real_mp a{records::ThreadDrawStream().UnitRealMp(length_in_digits)};
+            return a;
+        }
+
+        /**
+         A real number uniform on [left, right), with length_in_digits digits drawn.
+
+         \tparam length_in_digits The number of digits drawn.
+         \param left The left end.
+         \param right The right end.
+         \return The number.
+         */
+        template <unsigned int length_in_digits>
+        real_mp IntervalMp(const real_mp & left, const real_mp & right)
+        {
+            return (right-left)*UnitIntervalMp<length_in_digits>()+left;
+        }
+
+        /**
+         \brief A real number uniform on [0, 1), with as many digits drawn as the next size up
+         from num_digits, at precision num_digits.
+
+         \param num_digits The precision of the number.
+         \return The number.
+         */
+        real_mp UnitIntervalMp(unsigned num_digits);
+
+        /**
+         \brief A real number uniform on [a, b), at precision num_digits.
+
+         \param a The left end.
+         \param b The right end.
+         \param num_digits The precision of the number.
+         \return The number.
+         */
+        real_mp IntervalMp(const real_mp & a, const real_mp & b, unsigned num_digits);
+
+        /**
+         \brief A real number uniform on [-1, 1), at the calling thread's precision.
+         \return The number.
+         */
+        inline real_mp SymmetricMp()
+        {
+            // ThreadPrecision (thread-local) rather than DefaultPrecision (global): random numbers
+            // are drawn during tracking, which may run on a worker whose precision differs
+            // from the global default.
+            return IntervalMp(real_mp(-1), real_mp(1), bertini::ThreadPrecision());
+        }
+    } // namespace detail
+
+
+    /*
+    THE DRAWS (#519).  A draw's type is its template argument, which has no default, so each call
+    says what it gets back: double, complex_dbl, real_mp or complex_mp.  A real type gives a real
+    number; a caller who wants it in a complex converts it.  The multiprecision draws are at the
+    calling thread's precision: to draw at another, draw inside a ScopedThreadPrecision.
+
+    DRAW ORDER IS A CONTRACT (cross-platform reproducibility, 2026-07-03): a complex draw takes its
+    two components in explicitly sequenced statements, real first, then imaginary.  Never put two
+    draws in one full-expression: C++ argument evaluation order is unspecified, and gcc really does
+    order them differently on x86_64 vs aarch64 (found as an architecture-split seeded-homotopy
+    digest: every (re, im) pair of every seeded coefficient was transposed between the two).
+    */
+
+    /**
+    \brief A number uniform on the box: [-1, 1] for a real type, [-1, 1] x [-1, 1] for a complex one.
+    \tparam T The type drawn: double, complex_dbl, real_mp or complex_mp.
+    \return The number.
+    */
+    template <typename T>
+    T RandomBox();
+
+    /**
+    \brief A number of bounded modulus: a box draw z (never 0) divided by sqrt(|z|).
+
+    Its modulus is sqrt(|z|), at most 2^(1/4) for a complex type and 1 for a real one, and it is
+    bounded away from 0 and infinity without being collapsed onto the unit circle (that is
+    RandomUnit).  It is how Bertini 1 draws linear-form coefficients, and it avoids the fat tails
+    of a ratio of integers (RandomRational).  A real type keeps it real, so a real patch does not
+    complexify a real path.
+
+    \tparam T The type drawn: double, complex_dbl, real_mp or complex_mp.
+    \return The number.
+    */
+    template <typename T>
+    T RandomBoundedModulus();
+
+    /**
+    \brief A number of modulus 1: a box draw divided by its modulus for a complex type, +1 or -1
+    for a real one.
+    \tparam T The type drawn: double, complex_dbl, real_mp or complex_mp.
+    \return The number.
+    */
+    template <typename T>
+    T RandomUnit();
+
+
+    /// \brief A double uniform on [-1, 1].
+    template <> inline
+    double RandomBox<double>()
+    {
+        return records::DrawSymmetricDouble();   // pinned draw (b2rand/1, ADR-0044)
+    }
+
+    /// \brief A complex_dbl uniform on [-1, 1] x [-1, 1].
+    template <> inline
+    std::complex<double> RandomBox<std::complex<double>>()
+    {
+        double const re = records::DrawSymmetricDouble();
+        double const im = records::DrawSymmetricDouble();
+        return std::complex<double>(re, im);
+    }
+
+    /// \brief A real_mp uniform on [-1, 1], at the thread's precision.
+    template <> inline
+    real_mp RandomBox<real_mp>()
+    {
+        return detail::SymmetricMp();
+    }
+
+    /// \brief A complex_mp uniform on [-1, 1] x [-1, 1], at the thread's precision.
+    template <> inline
+    complex_mp RandomBox<complex_mp>()
+    {
+        real_mp const re = detail::SymmetricMp();
+        real_mp const im = detail::SymmetricMp();
+        return complex_mp(re, im);
+    }
+
+
+    /// \brief A double of bounded modulus, sign(x) sqrt(|x|) for x uniform on [-1, 1].
+    template <> inline
+    double RandomBoundedModulus<double>()
+    {
+        using std::abs;
+        using std::sqrt;
+        double x = records::DrawSymmetricDouble();
+        while (x == 0)   // measure-zero, but a zero coefficient is degenerate -- redraw
+            x = records::DrawSymmetricDouble();
+        return x / sqrt(abs(x));
+    }
+
+    /// \brief A complex_dbl of bounded modulus, z / sqrt(|z|) for z uniform on the box.
+    template <> inline
+    std::complex<double> RandomBoundedModulus<std::complex<double>>()
+    {
+        using std::abs;
+        using std::sqrt;
+        std::complex<double> z = RandomBox<std::complex<double>>();
+        while (z == 0.0)   // measure-zero, but a zero coefficient is degenerate -- redraw
+            z = RandomBox<std::complex<double>>();
+        return z / sqrt(abs(z));
+    }
+
+    /// \brief A real_mp of bounded modulus, sign(x) sqrt(|x|) for x uniform on [-1, 1], at the thread's precision.
+    template <> inline
+    real_mp RandomBoundedModulus<real_mp>()
+    {
+        real_mp x = detail::SymmetricMp();
+        real_mp m = abs(x);
+        while (m == 0)   // measure-zero, but a zero coefficient is degenerate -- redraw
+        {
+            x = detail::SymmetricMp();
+            m = abs(x);
+        }
+        return x / sqrt(m);
+    }
+
+    /// \brief A complex_mp of bounded modulus, z / sqrt(|z|) for z uniform on the box, at the thread's precision.
+    template <> inline
+    complex_mp RandomBoundedModulus<complex_mp>()
+    {
+        complex_mp z = RandomBox<complex_mp>();
+        auto m = abs(z);
+        while (m == 0)   // measure-zero, but a zero coefficient is degenerate -- redraw
+        {
+            z = RandomBox<complex_mp>();
+            m = abs(z);
+        }
+        return z / sqrt(m);
+    }
+
+
+    /// \brief A double of modulus 1: +1 or -1.
+    template <> inline
+    double RandomUnit<double>()
+    {
+        return records::DrawSymmetricDouble() < 0.0 ? -1.0 : 1.0;
+    }
+
+    /// \brief A complex_dbl of modulus 1: a box draw divided by its modulus.
+    template <> inline
+    std::complex<double> RandomUnit<std::complex<double>>()
+    {
+        using std::abs;
+        std::complex<double> const z = RandomBox<std::complex<double>>();
+        return z / abs(z);
+    }
+
+    /// \brief A real_mp of modulus 1: +1 or -1.
+    template <> inline
+    real_mp RandomUnit<real_mp>()
+    {
+        return real_mp( records::DrawSymmetricDouble() < 0.0 ? -1 : 1 );
+    }
+
+    /// \brief A complex_mp of modulus 1: a box draw divided by its modulus, at the thread's
+    /// precision.  Its argument covers the whole circle (#713: it was once drawn from the first
+    /// quadrant only, when a precision was passed in).
+    template <> inline
+    complex_mp RandomUnit<complex_mp>()
+    {
+        complex_mp const z = RandomBox<complex_mp>();
+        return z / abs(z);   // modulus 1 (NOT sqrt(abs), which left modulus sqrt|z|)
+    }
+
+
+    /**
+    \brief An integer uniform on [-2^b, 2^b], for b = digits * log2(10), about 10^digits.
+    \param digits The number of decimal digits, about.
+    \return The integer.
+    */
     inline
-    mpz_int RandomInt()
+    mpz_int RandomInteger(unsigned digits = 50)
     {
         // pinned draw (b2rand/1, ADR-0044): uniform on [-2^(digits/log10(2)), +same]
         return records::ThreadDrawStream().IntSymmetric(mpz_int(1) << digits*1000L/301L);
     }
 
-
     /**
-    Generate a random rational number with numerator and denomenator between -10^digits and 10^digits
+    \brief A rational number whose numerator and denominator are each uniform on [-2^b, 2^b]
+    (a denominator of 0 is drawn again), for b = digits * log2(10).
+
+    Exact, and heavy-tailed: a ratio of two uniform integers has a modulus with fat tails, large
+    when the denominator comes out small.  For a coefficient that should be neither large nor
+    small, draw RandomBoundedModulus.
+
+    \param digits The number of decimal digits, about, of the numerator and the denominator.
+    \return The rational.
     */
-    template <unsigned long digits = 50>
-    mpq_rational RandomRat()
+    inline
+    mpq_rational RandomRational(unsigned digits = 50)
     {
         // pinned draws (b2rand/1, ADR-0044).  A zero denominator is redrawn (deterministically):
         // the legacy draw could in principle hand mpq a denominator of 0.
@@ -228,342 +552,7 @@ namespace bertini
         return mpq_rational(num, den);
     }
 
-
-    /**
-     Produce a random number with at length_in_digits non-zero digits.
-
-     \tparam length_in_digits The length of the desired random number
-     */
-    template <unsigned int length_in_digits>
-    real_mp RandomMp()
-    {
-        // Pinned draw (b2rand/1, ADR-0044) from the single per-thread stream shared by
-        // every random type, so SetGlobalSeed()/ReseedThisThread() control them all
-        // uniformly.  Uniform on [0,1) at length_in_digits digits, bit-identical on
-        // every platform.
-        real_mp a{records::ThreadDrawStream().UnitRealMp(length_in_digits)};
-        return a;
-    }
-
-    /**
-     a templated function for producing random numbers in the unit interval, of a given number of digits.
-
-     \tparam length_in_digits The length of the desired random number
-     \param a the number which will be assigned in this call
-     */
-    template <unsigned int length_in_digits>
-    void RandomMpAssign(real_mp & a)
-    {
-        a = RandomMp<length_in_digits>();
-    }
-
-    /**
-     a templated function for producing random numbers in a specified interval, of a given number of digits.
-
-     \tparam length_in_digits The length of the desired random number
-
-     \param left The left bound.
-     \param right The right bound.
-     */
-    template <unsigned int length_in_digits>
-    real_mp RandomMp(const real_mp & left, const real_mp & right)
-    {
-        return (right-left)*RandomMp<length_in_digits>()+left;
-    }
-
-
-
-    /**
-     \brief create a random number, at the current default precision
-     */
-    real_mp RandomMp();
-
-    /**
-     \brief create a random number, at the specified precision
-
-     \param num_digits the precision that you desire.
-     */
-    real_mp RandomMp(unsigned num_digits);
-
-    /**
-     \brief create a random number in a given interval, at the current default precision
-    */
-    real_mp RandomMp(const real_mp & a, const real_mp & b);
-
-    /**
-     \brief create a random number in a given interval, at the specified precision
-    */
-    real_mp RandomMp(const real_mp & a, const real_mp & b, unsigned num_digits);
-
-    /**
-     \brief Set an existing real_mp to a random number, to a given precision.
-
-     This function is how to get random numbers at a precision different from the current default.
-     */
-    void RandomMpAssign(real_mp & a, unsigned num_digits);
-
-
-
-
 } // re: namespace bertini
-
-
-
-
-namespace bertini{
-
-namespace multiprecision{
-
-
-using complex = bertini::complex_mp;  ///< Shorthand for the multiprecision complex type within this namespace.
-using bertini::RandomMp;
-
-
-
-    /**
-     Assign to a random real number \f$\in [-1,\,1]\f$, to current default precision.
-     */
-    inline
-    void RandomRealAssign(complex & a, unsigned num_digits)
-    {
-        const ScopedThreadPrecision at_num_digits(num_digits);
-        complex temp(RandomMp(real_mp(-1),real_mp(1),num_digits)); // ,0
-        a.swap(temp);
-    }
-
-    /**
-     Produce a random real number \f$\in [-1,\,1]\f$, to current default precision.
-     */
-    inline complex RandomReal()
-    {
-        return complex(RandomMp(real_mp(-1),real_mp(1))); // ,0
-    }
-
-    /**
-     Produce a random real number \f$\in [-1,\,1]\f$, to specified precision.
-     */
-    inline complex RandomReal(unsigned num_digits)
-    {
-        const ScopedThreadPrecision at_num_digits(num_digits);
-        auto result = complex(RandomMp(real_mp(-1),real_mp(1),num_digits));// ,0
-        return result;
-    }
-
-
-
-
-
-
-
-    /**
-     Produce a random complex number, to default precision.
-     */
-    inline complex rand()
-    {
-        // DRAW ORDER IS A CONTRACT (cross-platform reproducibility, 2026-07-03): the two
-        // component draws are sequenced EXPLICITLY -- real first, then imaginary.  Never
-        // put two draws in one full-expression: C++ argument evaluation order is
-        // unspecified, and gcc really does order them differently on x86_64 vs aarch64
-        // (found as an architecture-split seeded-homotopy digest: every (re, im) pair of
-        // every seeded coefficient was transposed between the two).
-        real_mp const re = RandomMp(real_mp(-1),real_mp(1));
-        real_mp const im = RandomMp(real_mp(-1),real_mp(1));
-        return complex( re, im );
-    }
-
-
-    /**
-     Produce a random unit complex number, to default precision.
-     */
-    inline complex rand_unit()
-    {
-        // draw order is a contract: real first, then imaginary (see rand())
-        real_mp const re = RandomMp(real_mp(-1),real_mp(1));
-        real_mp const im = RandomMp(real_mp(-1),real_mp(1));
-        complex returnme( re, im );
-        return returnme / abs(returnme);   // normalize to modulus 1 (NOT sqrt(abs), which left modulus sqrt|z|)
-    }
-
-    /// \brief Produce a random unit-modulus complex number, to default precision.
-    inline complex RandomUnit()
-    {
-        return rand_unit();
-    }
-
-
-    /**
-     Produce a random complex number whose modulus is pulled toward 1, to default precision.
-
-     Draw a box-uniform complex z (real, imag each in [-1,1]) and divide by sqrt(|z|), so the
-     result has modulus sqrt(|z|): bounded away from both 0 and infinity, but NOT collapsed onto
-     the unit circle (that would be z/abs(z) -- see rand_unit).  This is how Bertini 1 generates
-     linear-form coefficients, and it avoids the heavy-tailed scaling of a ratio-of-integers draw
-     (RandomRat: numerator/denominator each uniform, so the modulus has fat log-tails).
-     */
-    inline complex rand_bounded_modulus()
-    {
-        // draw order is a contract: real first, then imaginary (see rand())
-        real_mp re = RandomMp(real_mp(-1),real_mp(1));
-        real_mp im = RandomMp(real_mp(-1),real_mp(1));
-        complex z( re, im );
-        auto m = abs(z);
-        while (m == 0)   // measure-zero, but a zero coefficient is degenerate -- redraw
-        {
-            re = RandomMp(real_mp(-1),real_mp(1));
-            im = RandomMp(real_mp(-1),real_mp(1));
-            z = complex( re, im );
-            m = abs(z);
-        }
-        return z / sqrt(m);
-    }
-
-    /// \brief Produce a random complex number whose modulus is pulled toward 1 (away from 0 and infinity), at default precision.
-    inline complex RandomComplexBoundedModulus()
-    {
-        return rand_bounded_modulus();
-    }
-
-    /// \brief Assign to a a random complex number whose modulus is pulled toward 1, at the given precision.
-    inline
-    void RandomComplexBoundedModulusAssign(complex & a, unsigned num_digits)
-    {
-        const ScopedThreadPrecision at_num_digits(num_digits);
-        a.precision(num_digits);
-
-        // draw order is a contract: real first, then imaginary (see rand())
-        real_mp re = RandomMp(real_mp(-1),real_mp(1),num_digits);
-        real_mp im = RandomMp(real_mp(-1),real_mp(1),num_digits);
-        complex z( re, im );
-        auto m = abs(z);
-        while (m == 0)
-        {
-            re = RandomMp(real_mp(-1),real_mp(1),num_digits);
-            im = RandomMp(real_mp(-1),real_mp(1),num_digits);
-            z = complex( re, im );
-            m = abs(z);
-        }
-        a = std::move(z / sqrt(m));
-    }
-
-    /// \brief Produce a random complex number whose modulus is pulled toward 1, at the given precision.
-    inline
-    complex RandomComplexBoundedModulus(unsigned num_digits)
-    {
-        complex a;
-        RandomComplexBoundedModulusAssign(a, num_digits);
-        return a;
-    }
-
-
-    /**
-     Produce a random REAL number whose modulus is pulled toward 1, to default precision.
-
-     The real-line analog of rand_bounded_modulus: draw x box-uniform in [-1,1] (imaginary part 0)
-     and divide by sqrt(|x|), giving sign(x)*sqrt(|x|) -- bounded away from both 0 and infinity, the
-     same Bertini-1 recipe the (complex) start-system and patch coefficients use, but kept REAL so a
-     real patch does not complexify a real path.
-     */
-    inline complex rand_real_bounded_modulus()
-    {
-        complex z( RandomMp(real_mp(-1),real_mp(1)) );   // imaginary part 0
-        auto m = abs(z);
-        while (m == 0)   // measure-zero, but a zero coefficient is degenerate -- redraw
-        {
-            z = complex( RandomMp(real_mp(-1),real_mp(1)) );
-            m = abs(z);
-        }
-        return z / sqrt(m);   // stays real (imag 0 / real = 0)
-    }
-
-    /// \brief Produce a random REAL number (imaginary part 0) whose modulus is pulled toward 1, at default precision.
-    inline complex RandomRealBoundedModulus()
-    {
-        return rand_real_bounded_modulus();
-    }
-
-    /// \brief Assign to a a random REAL number (imaginary part 0) whose modulus is pulled toward 1, at the given precision.
-    inline
-    void RandomRealBoundedModulusAssign(complex & a, unsigned num_digits)
-    {
-        const ScopedThreadPrecision at_num_digits(num_digits);
-        a.precision(num_digits);
-
-        complex z( RandomMp(real_mp(-1),real_mp(1),num_digits) );   // imaginary part 0
-        auto m = abs(z);
-        while (m == 0)
-        {
-            z = complex( RandomMp(real_mp(-1),real_mp(1),num_digits) );
-            m = abs(z);
-        }
-        a = std::move(z / sqrt(m));   // stays real
-    }
-
-    /// \brief Produce a random REAL number (imaginary part 0) whose modulus is pulled toward 1, at the given precision.
-    inline
-    complex RandomRealBoundedModulus(unsigned num_digits)
-    {
-        complex a;
-        RandomRealBoundedModulusAssign(a, num_digits);
-        return a;
-    }
-
-    /// \brief Assign a random complex number to a, at the given precision.
-    inline
-    void rand_assign(complex & a, unsigned num_digits)
-    {
-        const ScopedThreadPrecision at_num_digits(num_digits);
-
-        // draw order is a contract: real first, then imaginary (see rand())
-        real_mp const re = RandomMp(num_digits);
-        real_mp const im = RandomMp(num_digits);
-        complex_mp temp( re, im );
-        a = std::move(temp);
-    }
-
-    /// \brief Assign a random complex number to a, at the given precision.
-    inline
-    void RandomComplexAssign(complex & a, unsigned num_digits)
-    {
-        rand_assign(a,num_digits);
-    }
-
-    /// \brief Produce a random complex number, at the given precision.
-    inline
-    complex RandomComplex(unsigned num_digits)
-    {
-        complex z;
-        RandomComplexAssign(z, num_digits);
-        return z;
-    }
-
-    /// \brief Assign a random unit-modulus complex number to a, at the given precision.
-    inline
-    void RandomUnitAssign(complex & a, unsigned num_digits)
-    {
-        const ScopedThreadPrecision at_num_digits(num_digits);
-        a.precision(num_digits);
-
-        // draw order is a contract: real first, then imaginary (see rand())
-        real_mp const re = RandomMp(num_digits);
-        real_mp const im = RandomMp(num_digits);
-        complex temp(re, im);
-        a = std::move(temp/abs(temp));   // normalize to modulus 1 (NOT sqrt(abs))
-    }
-
-    /// \brief Produce a random unit-modulus complex number, at the given precision.
-    inline
-    complex RandomUnit(unsigned num_digits)
-    {
-        complex a;
-        RandomUnitAssign(a,num_digits);
-        return a;
-    }
-
-}  // namespace multiprecision
-
-
-} // namespaces
-// }
 
 
 

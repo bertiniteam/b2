@@ -82,7 +82,7 @@ target.
     start.add_function(bertini.symbolics.sin(x))
 
     gamma = bertini.to_symbolic('-24/25') + bertini.I * bertini.to_symbolic('7/25')
-    H = bertini.system.make_homotopy(target, start, gamma=gamma)
+    H = bertini.nag_algorithm.straight_line_homotopy(target, start, gamma=gamma, projectivize=False).homotopy
 
     print(H.have_path_variable(), H.num_functions(), H.degrees())
 
@@ -130,10 +130,10 @@ Fixed multiple precision tracking
 
 .. testcode::
 
-    solver = bertini.HomotopySolver(H, start_points, target, mptype='multiple')
-    solver.solve()
+    solver = bertini.HomotopySolver(H, target=target, mptype='multiple')
+    result = solver.solve(start_points)
 
-    ends = sorted(round(complex(s[0]).real, 9) for s in solver.all_solutions())
+    ends = sorted(round(complex(s[0]).real, 9) for s in result.solutions)
     print(ends)
 
 .. testoutput::
@@ -165,7 +165,7 @@ Bertini declines:
 .. testcode::
 
     try:
-        bertini.HomotopySolver(H, start_points, target, mptype='adaptive')
+        bertini.HomotopySolver(H, target=target, mptype='adaptive')
     except ValueError as refused:
         print(str(refused).split('.')[0])
 
@@ -191,10 +191,10 @@ them:
     config.function_eval_error_bound = 4
     config.linear_solve_error_bound = 1
 
-    adaptive = bertini.HomotopySolver(H, start_points, target,
+    adaptive = bertini.HomotopySolver(H, target=target,
                                       mptype='adaptive', amp_config=config)
-    adaptive.solve()
-    print(len(adaptive.all_solutions()))
+    result_with_bounds = adaptive.solve(start_points)
+    print(len(result_with_bounds.solutions))
 
 .. testoutput::
 
@@ -217,14 +217,14 @@ theory is usually stated for polynomials.  But check this out:
     target.add_variable_group(bertini.VariableGroup([x]))
     target.add_function(bertini.symbolics.sin(x) - bertini.to_symbolic(1))
 
-    H = bertini.system.make_homotopy(target, start, gamma=gamma)
+    H = bertini.nag_algorithm.straight_line_homotopy(target, start, gamma=gamma, projectivize=False).homotopy
     start_pts = [np.array([bertini.multiprec.complex_mp(pi * k)]) for k in (0, 1)]
 
-    solver = bertini.HomotopySolver(H, start_pts, target, mptype='multiple')
-    solver.solve()
+    solver = bertini.HomotopySolver(H, target=target, mptype='multiple')
+    result = solver.solve(start_pts)
 
-    print([m.cycle_number for m in solver.path_metadata()])
-    print([round(complex(s[0]).real, 6) for s in solver.all_solutions()])
+    print([m.endgame.cycle_number for m in result.paths.metadata])
+    print([round(complex(s[0]).real, 6) for s in result.paths.endpoints])
 
 .. testoutput::
 

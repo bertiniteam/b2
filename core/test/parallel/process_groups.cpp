@@ -70,7 +70,7 @@ struct MpiForTheTests
 
 using Variable = bertini::node::Variable;
 using Amp = bertini::tracking::AMPTracker;
-using Solver = bertini::algorithm::ZeroDimSolver<Amp, bertini::endgame::EndgameSelector<Amp>::PSEG, bertini::System>;
+using Solver = bertini::algorithm::ZeroDimSolver<Amp, bertini::System>;
 
 // {x^2 - 1, y^2 - 4}: 4 paths.
 bertini::System TwoQuadrics()
@@ -102,8 +102,20 @@ bertini::System TwoCubics()
 struct PathByPath
 {
     std::vector<bertini::Vec<bertini::complex_mp>> endpoints;
-    std::vector<bertini::algorithm::PathMetaData<bertini::complex_mp>> metadata;
+    std::vector<bertini::algorithm::ZeroDimMetaData<bertini::complex_mp>> metadata;
 };
+
+// Copy each path's endpoint in internal coordinates and its metadata out of a result.
+PathByPath ReadPathByPath(Solver::ResultT const& result_zd)
+{
+    PathByPath read;
+    for (auto const& path : result_zd.Paths())
+    {
+        read.endpoints.push_back(path.EndpointInternalCoordinates());
+        read.metadata.push_back(path.Metadata());
+    }
+    return read;
+}
 
 // The solve of \p make_system with \p seed: on \p group if given, else on this process alone.
 template<typename MakeSystem>
@@ -115,12 +127,9 @@ PathByPath Solve(MakeSystem make_system, unsigned long seed, bertini::parallel::
     Solver zd(sys);
     zd.DefaultSetup();
     if (!records.empty() && (!group || group->IsManager()))
-        zd.RecordTo(bertini::records::OutputDirectory::Shared(records));
-    if (group)
-        zd.RunParallel(*group);
-    else
-        zd.Solve();
-    return PathByPath{ zd.SolutionsInternalCoords(), zd.PathMetadata() };
+        zd.RecordTo(bertini::records::RecordsDirectory::Shared(records));
+    auto const result = group ? zd.RunParallel(*group) : zd.Solve();   // a worker's is empty
+    return ReadPathByPath(result);
 }
 
 // Only BOOST_CHECK here, never REQUIRE: this runs on a group's manager alone, and a REQUIRE would
@@ -144,8 +153,7 @@ void CheckBitIdentical(PathByPath const& expected, PathByPath const& actual)
                 BOOST_CHECK_EQUAL(a(j).precision(), b(j).precision());
                 BOOST_CHECK(a(j) == b(j));
             }
-            auto md = expected.metadata[i];   // operator== is not const
-            BOOST_CHECK_MESSAGE(md == actual.metadata[i],
+            BOOST_CHECK_MESSAGE(expected.metadata[i] == actual.metadata[i],
                                 "metadata differs:\n" << expected.metadata[i] << "\nversus\n" << actual.metadata[i]);
         }
     }
@@ -184,6 +192,87 @@ BOOST_AUTO_TEST_CASE(a_solve_on_the_world_matches_its_serial_solve)
     auto const parallel = Solve(TwoCubics, 20261224, &world);
     if (world.IsManager())
         CheckBitIdentical(serial, parallel);
+}
+
+/**
+A solve on a group of processes reads no deadline an earlier solve of the same solver left (b2#699).
+After a serial solve whose whole-solve budget ran out before its first path, the same solver, with
+no budget, solves on the world and begins every path.  The deadline was set only by the serial
+solve and cleared by nothing, so every path of the solve on the world was never started.
+*/
+BOOST_AUTO_TEST_CASE(a_solve_on_the_world_reads_no_deadline_an_earlier_solve_left)
+{
+    auto& world = bertini::parallel::World();
+    bertini::SetGlobalSeed(20270101);
+    auto sys = TwoCubics();
+    Solver zd(sys);
+    zd.DefaultSetup();
+
+    auto settings = zd.Get<bertini::algorithm::ZeroDimConfig>();
+    settings.max_solve_wall_clock_duration = 1e-9;
+    zd.Set(settings);
+    auto const out_of_time = zd.Solve();
+    BOOST_CHECK_EQUAL(out_of_time.NumPathsNeverStarted(), out_of_time.Paths().size());
+
+    settings.max_solve_wall_clock_duration = 0;
+    zd.Set(settings);
+    auto const on_the_world = zd.RunParallel(world);
+    if (world.IsManager())
+    {
+        BOOST_CHECK_EQUAL(on_the_world.NumPathsNeverStarted(), 0u);
+        BOOST_CHECK(!on_the_world.WasStoppedEarly());
+    }
+}
+
+/**
+A solve on the whole world in which some paths have settings of their own (another endgame for
+two of them, smaller steps for a third) is bit-identical to that solve on one process.  Every rank
+is given the same settings.
+*/
+BOOST_AUTO_TEST_CASE(a_solve_with_settings_per_path_on_the_world_matches_its_serial_solve)
+{
+    auto& world = bertini::parallel::World();
+    bertini::algorithm::SettingsForSomePaths with_cauchy, with_small_steps;
+    with_cauchy.paths = {1, 6};
+    with_cauchy.endgame = bertini::algorithm::Endgame::Cauchy;
+    with_small_steps.paths = {4};
+    with_small_steps.stepping = bertini::tracking::SteppingConfig{};
+    with_small_steps.stepping->initial_step_size = bertini::mpq_rational(1, 200);
+    with_small_steps.stepping->max_step_size = bertini::mpq_rational(1, 200);
+    bertini::algorithm::SettingsPerPath const settings_per_path{with_cauchy, with_small_steps};
+
+    auto const solve = [&settings_per_path](bertini::parallel::ProcessGroup* group)
+    {
+        bertini::SetGlobalSeed(20261231);
+        auto sys = TwoCubics();
+        Solver zd(sys);
+        zd.DefaultSetup();
+        return ReadPathByPath(group ? zd.RunParallel(*group, settings_per_path) : zd.Solve(settings_per_path));
+    };
+    auto const serial = solve(nullptr);
+    auto const parallel = solve(&world);
+    if (world.IsManager())
+    {
+        CheckBitIdentical(serial, parallel);
+        BOOST_CHECK(parallel.metadata.size() == 9
+                    && parallel.metadata[4].pre_endgame.num_successful_steps >= 180u);
+    }
+}
+
+/// Settings per path that differ between the ranks end the solve on every rank.
+BOOST_AUTO_TEST_CASE(settings_per_path_that_differ_between_ranks_end_the_solve_on_every_rank)
+{
+    auto& world = bertini::parallel::World();
+    bertini::algorithm::SettingsForSomePaths for_one_path;
+    for_one_path.paths = {world.IsManager() ? std::size_t(1) : std::size_t(2)};
+    for_one_path.newton = bertini::tracking::NewtonConfig{3, 1};
+
+    bertini::SetGlobalSeed(20261231);
+    auto sys = TwoCubics();
+    Solver zd(sys);
+    zd.DefaultSetup();
+    BOOST_CHECK_THROW(zd.RunParallel(world, {for_one_path}), bertini::InvalidArgument);
+    BOOST_CHECK(world.AllTrue(true));   // every rank got here
 }
 
 /**
@@ -233,12 +322,132 @@ BOOST_AUTO_TEST_CASE(two_groups_record_into_one_directory)
     if (world.IsManager())
     {
         unsigned runs = 0;
-        for (auto const& rec : bertini::records::OutputDirectory(dir).Scan())
+        for (auto const& rec : bertini::records::RecordsDirectory(dir).Scan())
             if (std::string(rec.at("kind").as_string()) == "run")
                 ++runs;
         BOOST_CHECK_EQUAL(runs, 2u);
         std::filesystem::remove_all(dir);
     }
+}
+
+// x^2 - s: its solutions are the two square roots of s.
+struct SquareRoots
+{
+    std::shared_ptr<Variable> x = Variable::Make("x");
+    std::shared_ptr<Variable> s = Variable::Make("s");
+    bertini::System family;
+
+    SquareRoots()
+    {
+        family.AddVariableGroup(bertini::VariableGroup{x});
+        family.AddParameter(s);
+        family.AddFunction(x*x - s);
+    }
+
+    bertini::ParameterValues At(long value) const { return bertini::ParameterValues{{s, bertini::ExactNumber(value)}}; }
+};
+
+using ParameterSolver = bertini::algorithm::HomotopySolver<Amp, bertini::System>;
+
+/**
+A parameter homotopy solve on the whole world is bit-identical to its solve on one process, a
+random gamma included.  The workers are given no start at all, as when their earlier result is
+empty: the manager's is the solve's.
+*/
+BOOST_AUTO_TEST_CASE(a_parameter_homotopy_solve_on_the_world_matches_its_serial_solve)
+{
+    auto& world = bertini::parallel::World();
+    SquareRoots roots;
+    bertini::algorithm::StartSet<bertini::complex_mp> start;
+    start.parameters = roots.At(4);
+    for (int value : {2, -2})
+        start.points.push_back(bertini::Vec<bertini::complex_mp>::Constant(1, bertini::complex_mp(value)));
+    auto const nothing = bertini::algorithm::StartSet<bertini::complex_mp>{};
+
+    bertini::SetGlobalSeed(20261230);
+    ParameterSolver alone(bertini::MakeParameterHomotopyProjectivized(roots.family, bertini::Gamma::Random()));
+    auto const serial = alone.Solve(start, roots.At(9));
+
+    bertini::SetGlobalSeed(20261230);
+    ParameterSolver together(bertini::MakeParameterHomotopyProjectivized(roots.family, bertini::Gamma::Random()));
+    auto const parallel = together.RunParallel(world, world.IsManager() ? start : nothing, roots.At(9));
+
+    if (world.IsManager())
+    {
+        CheckBitIdentical(ReadPathByPath(serial), ReadPathByPath(parallel));
+        BOOST_CHECK(serial.GammaUsed().StatedValue().AtPrecision(40) == parallel.GammaUsed().StatedValue().AtPrecision(40));
+    }
+}
+
+/**
+A recorded parameter homotopy solve on the whole world: the manager files the homotopy with no
+values and the run's file with gamma, the values and the path table, and the same solve asked again
+recalls every path.
+*/
+BOOST_AUTO_TEST_CASE(a_recorded_parameter_homotopy_solve_on_the_world_is_recalled)
+{
+    auto& world = bertini::parallel::World();
+    SquareRoots roots;
+    bertini::algorithm::StartSet<bertini::complex_mp> start;
+    start.parameters = roots.At(4);
+    for (int value : {2, -2})
+        start.points.push_back(bertini::Vec<bertini::complex_mp>::Constant(1, bertini::complex_mp(value)));
+    auto const nothing = bertini::algorithm::StartSet<bertini::complex_mp>{};
+
+    std::string dir_name;
+    if (world.IsManager())
+        dir_name = (std::filesystem::temp_directory_path()
+                    / ("b2-process-groups-parameter-homotopy-"
+                       + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()))).string();
+    world.Broadcast(dir_name);
+    std::filesystem::path const dir(dir_name);
+
+    auto solve = [&]
+    {
+        bertini::SetGlobalSeed(20270101);
+        ParameterSolver solver(bertini::MakeParameterHomotopyProjectivized(roots.family, bertini::Gamma::Random()));
+        if (world.IsManager())
+            solver.RecordTo(bertini::records::RecordsDirectory::Shared(dir));
+        return solver.RunParallel(world, world.IsManager() ? start : nothing, roots.At(9));
+    };
+    auto const computed = solve();
+    auto const recalled = solve();
+
+    if (world.IsManager())
+    {
+        BOOST_CHECK(computed.WasRecorded());
+        BOOST_CHECK_EQUAL(recalled.NumPathsRecalled(), 2u);
+        CheckBitIdentical(ReadPathByPath(computed), ReadPathByPath(recalled));
+        bertini::records::RecordsDirectory const records(dir);
+        auto const run_file = records.RunFile(computed.RunId());
+        auto const homotopy_digest = std::string(run_file.front().at("ask").as_object().at("parameter_homotopy").as_string());
+        BOOST_CHECK(bertini::records::HasParameterHomotopy(records, homotopy_digest));
+        BOOST_CHECK(!std::filesystem::exists(dir / "definitions" / "systems"));
+        auto const table = bertini::records::ReadPathTable(run_file);
+        BOOST_CHECK_EQUAL(table.num_paths, 2u);
+        BOOST_CHECK(table.is_of_a_parameter_homotopy);
+        std::filesystem::remove_all(dir);
+    }
+}
+
+/// A start the manager refuses ends the solve on every rank, with the manager's reason.
+BOOST_AUTO_TEST_CASE(a_start_the_manager_refuses_ends_the_solve_on_every_rank)
+{
+    auto& world = bertini::parallel::World();
+    SquareRoots roots;
+    bertini::algorithm::StartSet<bertini::complex_mp> no_values;   // the start gives no value for s
+    no_values.points.push_back(bertini::Vec<bertini::complex_mp>::Constant(1, bertini::complex_mp(2)));
+    ParameterSolver solver(bertini::MakeParameterHomotopyAsGiven(roots.family, bertini::Gamma::None()));
+    try
+    {
+        solver.RunParallel(world, no_values, roots.At(9));
+        BOOST_ERROR("a start with no value for s was not refused");
+    }
+    catch (bertini::InvalidArgument const& e)
+    {
+        BOOST_CHECK_MESSAGE(std::string(e.what()).find("has none for 's'") != std::string::npos, e.what());
+    }
+    BOOST_CHECK(world.AllTrue(true));   // every rank got here
 }
 
 /**

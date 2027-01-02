@@ -94,33 +94,54 @@ def test_forcing_it_draws(ordinary):
     assert '9 ok' in written
 
 
+def _solve_with_records(system, directory, watched, only_paths=None):
+    """Solve the system once, recording to the directory; give back the result and, when watched,
+    the report on that solve."""
+    pb.random.seed(7)
+    solver = pb.ZeroDimSolver(system, mptype='adaptive')
+    solver.record_to(directory)
+    if only_paths is not None:
+        solver.set_paths_to_track(only_paths)
+    report = None
+    if watched:
+        report = progress.ProgressReport(solver, stream=io.StringIO(), delay=0.0, force=True)
+        solver.add_observer(report)
+    result = solver.solve(show_progress=False)
+    if watched:
+        solver.remove_observer(report)
+    return result, report
+
+
 def test_a_recalled_solve_reports_recall_instead_of_a_bar(ordinary, tmp_path):
     directory = str(tmp_path / 'records')
 
-    def one_solve(watched):
-        pb.random.set_random_seed(7)
-        solver = pb.ZeroDimSolver(ordinary, mptype='adaptive')
-        solver.record_to(directory)
-        report = None
-        if watched:
-            report = progress.ProgressReport(solver, stream=io.StringIO(),
-                                             delay=0.0, force=True)
-            solver.add_observer(report)
-        solver.solve(show_progress=False)
-        if watched:
-            solver.remove_observer(report)
-        return solver, report
+    first, _ = _solve_with_records(ordinary, directory, watched=False)
+    assert first.num_paths_recalled == 0
 
-    first, _ = one_solve(watched=False)
-    assert first.num_paths_recalled() == 0
-
-    second, report = one_solve(watched=True)
-    assert second.num_paths_recalled() == 9, 'the second solve was not the same ask'
+    second, report = _solve_with_records(ordinary, directory, watched=True)
+    assert second.num_paths_recalled == 9, 'the second solve was not the same ask'
 
     assert report.recalled == 9
     assert report.total == 9
     assert report.finished == 0          # nothing was tracked, so no bar advanced
     assert 'recalled 9 of 9 paths' in report.stream.getvalue()
+
+
+def test_a_partly_recalled_solve_sizes_the_bar_to_the_tracked_paths_from_the_start(ordinary, tmp_path):
+    directory = str(tmp_path / 'records')
+
+    _solve_with_records(ordinary, directory, watched=False, only_paths=[1, 4])   # records two paths
+
+    result, report = _solve_with_records(ordinary, directory, watched=True)
+    assert result.num_paths_recalled == 2, 'the second solve was not the same ask'
+
+    assert report.recalled == 2
+    assert report.total == 9
+    assert report.finished == 7          # the seven paths that were tracked
+    drawn = report.stream.getvalue()
+    assert '7/7' in drawn
+    assert '9/9' not in drawn
+    assert 'recalled 2 of 9 paths' in drawn
 
 
 def test_the_redraw_interval_scales_with_the_path_count():
@@ -132,9 +153,6 @@ def test_the_redraw_interval_scales_with_the_path_count():
 
         def num_paths(self):
             return self.paths
-
-        def num_paths_recalled(self):
-            return 0
 
     for paths, expected in ((9, 1), (100, 1), (10_000, 50), (1_000_000, 5000)):
         report = progress.ProgressReport(Solver(paths))
@@ -160,10 +178,10 @@ def test_the_report_never_breaks_a_solve(ordinary):
     solver = pb.ZeroDimSolver(ordinary, mptype='adaptive')
     broken = Broken(solver, stream=io.StringIO())
     solver.add_observer(broken)
-    solver.solve(show_progress=False)
+    result = solver.solve(show_progress=False)
     solver.remove_observer(broken)
 
-    assert len(solver.all_solutions()) == 9
+    assert len(result.paths) == 9
 
 
 def test_show_progress_false_attaches_nothing(ordinary):
@@ -174,7 +192,7 @@ def test_show_progress_false_attaches_nothing(ordinary):
         assert report is None
 
     result = solver.solve(show_progress=False)
-    assert len(result.answer) == 9
+    assert len(result.solutions) == 9
 
 
 def test_solving_through_the_casual_api_stays_silent(ordinary, capsys):
@@ -183,6 +201,6 @@ def test_solving_through_the_casual_api_stays_silent(ordinary, capsys):
     result = pb.solve(ordinary)
 
     captured = capsys.readouterr()
-    assert len(result.answer) == 9
+    assert len(result.solutions) == 9
     assert captured.out == ''
     assert captured.err == ''

@@ -207,7 +207,7 @@ void ExportSpecificObservers(std::string scope_name)
                 diagnostics(row, 3) = c.Stepsizes()[i];
             }
             return diagnostics;
-        }, return_value_policy<MatrixAsArray>(), "|t|, condition number, precision and step size at each recorded point: float, shape (num_points, 4).  The step size is in the tracker's own variable (see log_polar_centers).")
+        }, return_value_policy<MatrixAsArray>(), "|t|, condition number, precision and step size at each recorded point: float, shape (num_points, 4).  The step size is in the tracker's own variable (see log_polar_centers).  The condition number is NaN where the track had computed none: at the start of each track of a fixed-precision tracker.")
     .def(SendableObserverVisitor<Collector>())
     ;
 

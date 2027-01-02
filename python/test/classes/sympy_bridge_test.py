@@ -170,8 +170,8 @@ def test_end_to_end_solve_matches_sympy(sxy):
 
     sys = system_from_sympy(eqs, [sx, sy])
     solver = ZeroDimSolver(sys, endgame='cauchy', mptype='adaptive', startsystem='binomial')
-    solver.solve()
-    got = [np.array([complex(s[i]) for i in range(len(s))]) for s in solver.all_solutions()]
+    result = solver.solve()
+    got = [np.array([complex(s[i]) for i in range(len(s))]) for s in result.paths.endpoints]
 
     exact = sp.solve(eqs, [sx, sy])
     want = [np.array([complex(r[0]), complex(r[1])]) for r in exact]

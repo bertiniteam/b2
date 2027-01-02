@@ -151,7 +151,8 @@ def _circle_meets_line():
 def test_zerodim_lifecycle_events():
     """A nag observer attached to the ZeroDimSolver itself sees AlgorithmStarted once,
     AlgorithmComplete once, and a PathStarted/PathComplete per path. event.solver()
-    resolves (via RTTI) to the concrete solver with its full API."""
+    resolves (via RTTI) to the concrete solver with its full API, and the completion event's
+    result() to the concrete result of the solve."""
     from bertini._pybertini import nag_algorithms as nag
 
     sys = _circle_meets_line()
@@ -161,7 +162,9 @@ def test_zerodim_lifecycle_events():
     completed = []
     begins = []
     ends = []
-    solver_nsol = []
+    solver_kinds = []
+    result_nsol = []
+    result_kinds = []
 
     class Lifecycle(nag.observers.CustomObserver):
         def Observe(self, e):
@@ -169,32 +172,36 @@ def test_zerodim_lifecycle_events():
                 started.append(1)
             elif isinstance(e, nag.observers.AlgorithmComplete):
                 completed.append(1)
-                solver_nsol.append(len(e.solver().all_solutions()))   # concrete solver API
+                solver_kinds.append(type(e.solver()).__name__)         # concrete solver
+                result = e.result()
+                result_nsol.append(len(result.paths))
+                result_kinds.append(type(result).__name__)
             elif isinstance(e, nag.observers.PathStarted):
                 begins.append(e.path_index())
             elif isinstance(e, nag.observers.PathComplete):
                 ends.append(e.path_index())
 
     solver.add_observer(Lifecycle())   # attached to the ZeroDimSolver, co-owned (no ref kept)
-    solver.solve()
+    returned = solver.solve()
 
     assert len(started) == 1
     assert len(completed) == 1
     assert len(begins) == 2 and len(ends) == 2     # two total-degree paths
     assert sorted(begins) == [0, 1]
-    assert solver_nsol == [2]                       # e.solver() gave the real solver
+    assert solver_kinds == [type(solver).__name__]  # e.solver() gave the real solver
+    assert result_nsol == [2]                       # e.result() gave the result of the solve
+    assert result_kinds == ['ZeroDimResult']
+    assert len(returned.solutions) == 2
+    assert not hasattr(solver, 'paths')             # and the solver has none of its own
 
 
-def test_nag_observer_rejected_on_tracker_and_vice_versa():
-    """The attach guard distinguishes observables: a nag observer can't attach to a
-    tracker, and a tracker observer can't attach to the solver."""
-    from bertini._pybertini import nag_algorithms as nag
-
+def test_a_tracker_observer_is_rejected_by_the_solver():
+    """The attach guard distinguishes observables: a tracker observer can't attach to the
+    solver.  (The solver hands out no tracker, so the other direction, a nag observer on a
+    tracker, cannot be asked.)"""
     sys = _circle_meets_line()
     solver = ZeroDimSolver(sys, mptype='amp')
 
-    with pytest.raises(TypeError):
-        solver.get_tracker().add_observer(nag.observers.CustomObserver())
     with pytest.raises(TypeError):
         solver.add_observer(tk.observers.amp.CustomObserver())
 
@@ -211,9 +218,9 @@ def test_solution_path_collector_one_series_per_solution_path():
     with pytest.warns(DeprecationWarning, match='observe_paths'):
         a = SolutionPathCollector()
     solver.add_observer(a)
-    solver.solve()
+    result = solver.solve()
 
-    assert len(solver.all_solutions()) == 2
+    assert len(result.paths) == 2
     assert len(a.series) == 2                       # exactly one per solution path
     for path in a.series:
         assert len(path) > 0
@@ -253,10 +260,10 @@ def test_solution_path_collector_captures_more_than_the_main_track():
     # to the endgame boundary, and the rest are the endgame's
     solver.observe_paths(solver.observer_types.PathCollectionObserver, name='tracks')
 
-    solver.solve()
+    result = solver.solve()
 
     whole_path_steps = sum(len(p) for p in a.series)
-    main_only_steps = sum(len(path.observers.tracks.series[0]) for path in solver.paths)
+    main_only_steps = sum(len(path.observers.tracks.series[0]) for path in result.paths)
 
     assert whole_path_steps >= main_only_steps > 0
 
@@ -265,12 +272,12 @@ def test_zerodim_solve_collects_all_paths():
     sys = _circle_meets_line()
     solver = ZeroDimSolver(sys, mptype='amp')
     solver.observe_paths(solver.observer_types.PathCollectionObserver, name='tracks')
-    solver.solve()
+    result = solver.solve()
 
-    assert len(solver.all_solutions()) == 2
+    assert len(result.paths) == 2
 
     class a:    # every track of every path, in path order, as one collector on a serial solve's tracker gave them
-        series = [track for path in solver.paths for track in path.observers.tracks.series]
+        series = [track for path in result.paths for track in path.observers.tracks.series]
 
     # A path's tracker runs both the homotopy path AND the endgame sub-tracks, so we collect more
     # than two series ...

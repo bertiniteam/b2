@@ -50,14 +50,14 @@ def _eigen_system_projective(A):
     return sys
 
 
-def _recovered_eigenvalues(solver):
+def _recovered_eigenvalues(result):
     # lam is the last user (dehomogenized) coordinate in both formulations.
-    sols = solver.all_solutions()
-    md = solver.path_metadata()
+    sols = result.paths.endpoints
+    md = result.paths.metadata
     return sorted(
         complex(sols[i][len(sols[i]) - 1]).real
         for i in range(len(sols))
-        if int(md[i].endgame_success_code) == OK and len(sols[i]) > 0
+        if int(md[i].endgame.success_code) == OK and sols[i] is not None
     )
 
 
@@ -69,9 +69,9 @@ def test_symmetric_3x3_eigenvalues_match_numpy(make_system):
     A = np.array([[2, 1, 0], [1, 3, 1], [0, 1, 4]])  # distinct real eigenvalues
 
     solver = ZeroDimSolver(make_system(A), endgame='cauchy', mptype='adaptive', startsystem='mhom')
-    solver.solve()
+    result = solver.solve()
 
-    got = _recovered_eigenvalues(solver)
+    got = _recovered_eigenvalues(result)
     expected = sorted(np.linalg.eigvals(A).real)
 
     assert len(got) == A.shape[0]                      # MHom Bezout n == #eigenvalues

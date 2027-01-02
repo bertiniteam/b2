@@ -110,7 +110,7 @@ class ProgressReport(_observers.CustomObserver):
     Parameters
     ----------
     solver : the solver to watch
-        Read for its path counts, which the events do not carry.
+        Read for its path count, which the events do not carry.
     every : int, optional
         Redraw once per this many finished paths.  The default divides the path count to
         give about :data:`TARGET_UPDATES` redraws over the solve.
@@ -159,6 +159,8 @@ class ProgressReport(_observers.CustomObserver):
 
         if kind == 'AlgorithmStarted':
             self._start()
+        elif kind == 'PathsRecalled':
+            self.recalled = int(event.num_recalled())
         elif kind == 'PathComplete':
             self._path_done(event)
         elif kind == 'AlgorithmComplete':
@@ -169,14 +171,15 @@ class ProgressReport(_observers.CustomObserver):
     def _start(self):
         self.began = _time.time()
         self.total = int(self._ask('num_paths', 0))
+        self.recalled = 0
         self.tallies = {}
         self.finished = 0
         self._sized = False
 
     def _size_to_the_work(self):
-        """Once recall has been resolved, the bar counts only the paths being tracked."""
+        """The bar counts only the paths being tracked: those the solve has, less those it recalled
+        from the records, which it announces before the first path begins."""
         self._sized = True
-        self.recalled = int(self._ask('num_paths_recalled', 0))
 
         tracking = max(self.total - self.recalled, 0)
         if self.every is None:
@@ -196,7 +199,7 @@ class ProgressReport(_observers.CustomObserver):
             self._size_to_the_work()
 
         self.finished += 1
-        outcome = _outcome_name(self._outcome_of(event))
+        outcome = _outcome_name(self._outcome(event))
         self.tallies[outcome] = self.tallies.get(outcome, 0) + 1
 
         self._since_redraw += 1
@@ -256,7 +259,7 @@ class ProgressReport(_observers.CustomObserver):
             return default
 
     @staticmethod
-    def _outcome_of(event):
+    def _outcome(event):
         try:
             return event.outcome()
         except Exception:

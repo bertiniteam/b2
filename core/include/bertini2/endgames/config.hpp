@@ -47,6 +47,9 @@ namespace bertini{ namespace endgame{
     template<typename PrecT>
     class CauchyEndgame;
 
+    template<typename PrecT>
+    class NoEndgame;
+
 // precision types
     template<typename TrackerT>
     class FixedPrecEndgame;
@@ -72,7 +75,7 @@ namespace bertini{ namespace endgame{
     /**
     \brief Facilitates lookup of required endgame type based on tracker type
 
-    Your current choices are PSEG or Cauchy.
+    Your current choices are PSEG, Cauchy, or NoEndgame (the endgame that is off).
 
     To get the Power Series Endgame for Adaptive Precision Tracker, use the following example code:
     \code
@@ -88,6 +91,7 @@ namespace bertini{ namespace endgame{
 
         using PSEG = endgame::PowerSeriesEndgame<EGPrecT>;   ///< The power-series endgame for this tracker.
         using Cauchy = endgame::CauchyEndgame<EGPrecT>;      ///< The Cauchy endgame for this tracker.
+        using NoEndgame = endgame::NoEndgame<EGPrecT>;       ///< The endgame that is off, for this tracker.
     };
 
     /// \brief Security (divergence-bailout) configuration for an endgame.
@@ -210,6 +214,22 @@ namespace bertini{ namespace endgame{
         /// The config types this endgame reads.
         using NeededConfigs = detail::TypeList<
             CauchyConfig,
+            EndgameConfig,
+            SecurityConfig>;
+    };
+
+
+    /**
+    specialization for the endgame that is off, which uses CRTP
+    */
+    template<typename PrecT>
+    struct AlgoTraits< NoEndgame<PrecT>>
+    {
+        static constexpr char const* kRecordName = "none";  ///< Stable endgame name for records (b2rec ask identity; never typeid).
+
+        /// The config types this endgame reads: the final tolerance and the number of Newton steps
+        /// from the first, the security level and max_norm from the second.
+        using NeededConfigs = detail::TypeList<
             EndgameConfig,
             SecurityConfig>;
     };

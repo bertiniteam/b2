@@ -19,15 +19,15 @@ def _two_quadrics():
 
 
 def _paths_collected(rec_dir, recall):
-    pb.random.set_random_seed(42)                 # SAME ask every call (system + settings + seed)
+    pb.random.seed(42)                 # SAME ask every call (system + settings + seed)
     solver = ZeroDimSolver(_two_quadrics())
     solver.record_to(str(rec_dir))                # isolate the records dir (no CWD pollution)
     cfg = solver.get_config(RecordsConfig)
     cfg.recall = recall
     solver.set_config(cfg)
     solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
-    solver.solve()
-    return sum(path.was_tracked for path in solver.paths)
+    result = solver.solve()
+    return sum(path.was_tracked for path in result.paths)
 
 
 def test_recall_default_true_then_false(tmp_path):

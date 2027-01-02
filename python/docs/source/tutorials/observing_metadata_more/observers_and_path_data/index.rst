@@ -178,7 +178,7 @@ We will solve a degree-six univariate polynomial -- a total-degree homotopy with
     import bertini
     from bertini import ZeroDimSolver
 
-    bertini.random.set_random_seed(2)   # so you get exactly this picture
+    bertini.random.seed(2)   # so you get exactly this picture
     bertini.recording(False)            # we are here to WATCH tracking -- see the note below
 
     z = bertini.Variable('z')
@@ -189,9 +189,9 @@ We will solve a degree-six univariate polynomial -- a total-degree homotopy with
     solver = ZeroDimSolver(sys, mptype='adaptive')
 
     solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
-    solver.solve()
+    result = solver.solve()
 
-    A = [path.observers.steps for path in solver.paths]
+    A = [path.observers.steps for path in result.paths]
     assert len(A) == 6                 # one PathDataCollector per solution path, in path order
 
 .. note::
@@ -223,7 +223,7 @@ coordinates instead, ask for it so:
         ax.plot(zaff.real, zaff.imag, '-', color=color, lw=1.3)
         ax.plot(zaff.real[0], zaff.imag[0], 'o', color=color, ms=6, mfc='white')  # start, t near 1
 
-    sols = [complex(s[0]) for s in solver.all_solutions()]
+    sols = [complex(s[0]) for s in result.solutions]
     ax.scatter([s.real for s in sols], [s.imag for s in sols],
                c='k', marker='*', s=140, zorder=5, label='solutions')
     ax.set_aspect(1.0); ax.set_box_aspect(1)     # 1:1 data scaling, square box
@@ -243,7 +243,7 @@ coordinates instead, ask for it so:
 If instead you want one series per *track*, with the endgame's sub-tracks kept apart from the
 track to the endgame boundary, ask for a ``PathCollectionObserver`` on each path:
 ``solver.observe_paths(solver.observer_types.PathCollectionObserver, name='tracks')``.  After the
-solve, ``solver.paths[i].observers.tracks.series`` holds path ``i``'s tracks in order, each tagged
+solve, ``result.paths[i].observers.tracks.series`` holds path ``i``'s tracks in order, each tagged
 with its ``start_time``.  ``observe_paths`` is described below.
 
 Build it yourself: one observer that attaches another
@@ -318,7 +318,7 @@ Attach **A** to the solver and run -- one entry in ``A.paths`` per solution path
 
 .. testcode::
 
-    bertini.random.set_random_seed(2)
+    bertini.random.seed(2)
     z = bertini.Variable('z')
     sys = bertini.System()
     sys.add_variable_group(bertini.VariableGroup([z]))
@@ -357,7 +357,7 @@ takes it off when the path ends, and stores it with the path.
     import bertini
     from bertini import ZeroDimSolver
 
-    bertini.random.set_random_seed(2)
+    bertini.random.seed(2)
     bertini.recording(False)
 
     z = bertini.Variable('z')
@@ -367,9 +367,9 @@ takes it off when the path ends, and stores it with the path.
 
     solver = ZeroDimSolver(sys, mptype='adaptive')
     solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
-    solver.solve()
+    result = solver.solve()
 
-    path = solver.paths[4]
+    path = result.paths[4]
     print(path.index, len(path.solution), path.metadata.path_index)
     print(len(path.observers.steps.times()) > 0)
 
@@ -389,7 +389,7 @@ Three things happened there.
   every path.  When your observer takes arguments, pass a function that makes one --
   ``lambda: MyObserver(every=10)``.  The ``name`` is yours to choose; it is where the result
   appears.
-* ``solver.paths[i]`` is one path: its ``.solution``, its ``.metadata``, and under ``.observers``
+* ``result.paths[i]`` is one path: its ``.solution``, its ``.metadata``, and under ``.observers``
   whatever you asked for, by name.  One index, then names.
 
 You do not have to know how the solve is run.  **A serial solve, a threaded one and an MPI solve
@@ -413,8 +413,8 @@ Your own observer works the same way:
                 self.steps += 1
 
     solver.observe_paths(CountSteps, name='count')
-    solver.solve()
-    print(all(path.observers.count.steps > 0 for path in solver.paths))
+    result = solver.solve()
+    print(all(path.observers.count.steps > 0 for path in result.paths))
 
 .. testoutput::
 
@@ -450,10 +450,10 @@ apart with ``solver.event_types.endgame``, and reach the endgame itself through
                 self.converged = True
 
     solver.observe_paths(Approach, name='approach')
-    solver.solve()
+    result = solver.solve()
 
-    approach = solver.paths[4].observers.approach
-    print(approach.converged, approach.cycle_numbers[-1] == solver.paths[4].metadata.cycle_number)
+    approach = result.paths[4].observers.approach
+    print(approach.converged, approach.cycle_numbers[-1] == result.paths[4].metadata.endgame.cycle_number)
     print(approach.sample_times == sorted(approach.sample_times, reverse=True))   # toward t = 0
 
 .. testoutput::
@@ -462,14 +462,37 @@ apart with ``solver.event_types.endgame``, and reach the endgame itself through
     True
 
 Because the observer belongs to the path, there is nothing to match up afterwards: path 4's
-endgame is what ``solver.paths[4].observers.approach`` heard.  A path that fails before the endgame
+endgame is what ``result.paths[4].observers.approach`` heard.  A path that fails before the endgame
 boundary runs no endgame, and its observer is there and has heard nothing.
 
 A name that both a tracker and an endgame have -- ``Initializing``, ``PrecisionChanged``,
 ``CustomObserver`` -- has to be reached through ``.tracker`` or ``.endgame``; the rest can be
 reached directly, as ``solver.event_types.Converged``.  The ready-made
 ``solver.observer_types.SampleSequenceCollector`` gathers an endgame's samples, approximations and
-cycle numbers for you, in C++.
+cycle numbers for you, in C++.  It is the way to have the samples: a path's metadata says what its
+endgame concluded, not what it passed through, as it says how many steps a track took and not the
+steps, and no record keeps them.
+
+A recorded run gives them again: :func:`bertini.records.retrack` tracks chosen paths of it once
+more, from its records alone, with an observer on each, and they hear what they would have heard
+in the first solve, bit for bit:
+
+.. testcode::
+
+    import tempfile
+    where = tempfile.mkdtemp()
+    bertini.recording(True)             # this one solve is recorded, to be tracked again
+    recorded = bertini.solve(sys, seed=3, directory=where, show_progress=False)
+    bertini.recording(False)
+
+    again = bertini.records.retrack(recorded.run_id, directory=where, paths=[2],
+                                    observe_paths={'samples': 'SampleSequenceCollector'})
+    samples = again.paths[2].observers.samples
+    print(samples.num_samples() > 0, len(samples.path_times()) == len(samples.path_samples()))
+
+.. testoutput::
+
+    True True
 
 Some paths, and observers you do not keep
 -----------------------------------------
@@ -480,10 +503,10 @@ A step-by-step collector on two paths of a million costs almost nothing.
 .. testcode::
 
     solver.observe_paths(solver.observer_types.PathDataCollector, name='two', paths=[1, 4])
-    solver.solve()
-    print(len(solver.paths[4].observers.two.times()) > 0)
+    result = solver.solve()
+    print(len(result.paths[4].observers.two.times()) > 0)
     try:
-        solver.paths[2].observers.two
+        result.paths[2].observers.two
     except bertini.InvalidOperation as error:
         print(error)
 
@@ -512,7 +535,7 @@ observer is then released:
 
     solver.observe_paths(solver.observer_types.PathDataCollector, name='streamed',
                          on_path_complete=note_the_length)
-    solver.solve()
+    result = solver.solve()
     print(sorted(lengths) == [0, 1, 2, 3, 4, 5])
 
 .. testoutput::
@@ -535,9 +558,9 @@ tracker *and* from its endgame, in the order they happened.
 
     solver.observe_paths(bertini.EventLog, name='log', paths=[4])
     solver.set_paths_to_track([4])
-    solver.solve()
+    result = solver.solve()
 
-    log = solver.paths[4].observers.log
+    log = result.paths[4].observers.log
     print(log.format(first=0, last=6))
     solver.set_paths_to_track([])       # back to every path
 
@@ -559,7 +582,7 @@ track to the endgame boundary, the endgame starting, each of its tracks, and how
 
 .. testcode::
 
-    print(log.count('SuccessfulStep') == solver.paths[4].metadata.num_successful_steps)
+    print(log.count('SuccessfulStep') == result.paths[4].metadata.num_successful_steps)
     print(log.where('Converged')[0][1].note.startswith('cycle number'))
     print(dict(log.summary())['TrackingStarted'] == log.count('TrackingStarted'))
 
@@ -573,19 +596,16 @@ track to the endgame boundary, the endgame starting, each of its tracks, and how
 An ``EventLog`` is written in Python and hears *every* event, so keep it to the paths you are
 looking at.
 
-What a solve refuses
---------------------
+Where observers go
+------------------
 
-.. warning::
+.. note::
 
-   Do **not** attach an observer to ``solver.get_tracker()`` or ``solver.get_endgame()`` and then
-   solve.  ``solve()`` refuses, with :class:`bertini.InvalidOperation`.
-
-   Only a serial solve runs its paths on the solver's own tracker and endgame; a threaded or MPI
-   solve runs each path on a copy, and a copy carries no observers.  Such an observer would hear a
-   solve on one thread and nothing on four -- and the number of threads is read when the solve
-   starts, so the same script would work on one machine and silently collect nothing on another.
-   So it is refused in every case, serial included.  Use ``observe_paths``.
+   A solver hands out neither its tracker nor its endgame, so there is nothing of the solver's to
+   attach an observer to except through ``observe_paths``: observers go on each path, and that
+   is the same in a serial, a threaded and an MPI solve.  The solver keeps every setting that its
+   tracker and endgame run with (``solver.get_config('stepping')``, ``solver.update(...)``), so
+   there is no reason to reach for them.
 
    A tracker or an endgame that you run *yourself* -- ``tracker.track_path(...)``,
    ``endgame.run(...)`` -- hears its observers as always.  That is what the first half of this
@@ -618,8 +638,8 @@ MPI
 
 In an MPI solve the manager rank hands paths to worker ranks, and each path's observers are made
 and used *in the worker's process*.  When the path ends, a stored observer travels back to the
-manager with the path's result, so after ``solver.solve(communicator=comm)`` rank 0 has
-``solver.paths[i].observers`` exactly as a local solve would.
+manager with the path's result, so after ``result = solver.solve(communicator=comm)`` rank 0 has
+``result.paths[i].observers`` exactly as a local solve would.
 
 What that asks of an observer is that it can be sent.
 
@@ -658,7 +678,7 @@ got hard:
     import bertini
     from bertini import ZeroDimSolver
 
-    bertini.random.set_random_seed(3)
+    bertini.random.seed(3)
 
     x, y, z = bertini.Variable('x'), bertini.Variable('y'), bertini.Variable('z')
     sys = bertini.System()
@@ -669,9 +689,9 @@ got hard:
 
     solver = ZeroDimSolver(sys, mptype='adaptive')
     solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
-    solver.solve()
+    result = solver.solve()
 
-    A = [path.observers.steps for path in solver.paths]
+    A = [path.observers.steps for path in result.paths]
     COND = A[0].DIAGNOSTIC_COLUMNS.index("condition_number")
 
 Each ``path.diagnostics()`` is a float array whose columns are named by
@@ -701,7 +721,7 @@ whose colour varies along it (a ``Line3DCollection`` with a shared log-scaled co
         ax.add_collection3d(lc)
         last = lc
 
-    sols = solver.all_solutions()
+    sols = result.solutions
     ax.scatter([complex(s[0]).real for s in sols],
                [complex(s[1]).real for s in sols],
                [complex(s[2]).real for s in sols], c='k', marker='*', s=120, depthshade=False)
@@ -738,7 +758,7 @@ whose only solution is a triple point at the origin:
     import bertini
     from bertini import ZeroDimSolver
 
-    bertini.random.set_random_seed(1)
+    bertini.random.seed(1)
 
     x, y = bertini.Variable('x'), bertini.Variable('y')
     sys = bertini.System()
@@ -748,12 +768,12 @@ whose only solution is a triple point at the origin:
 
     solver = ZeroDimSolver(sys, mptype='adaptive', endgame='cauchy')
     solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
-    solver.solve()
+    result = solver.solve()
 
     # let the solver classify which paths ended at the finite singular solution; paths that
     # diverge to infinity are singular too, and would draw no loop around the origin
-    singular = [path.observers.steps for path in solver.paths
-                if path.metadata.is_singular and path.metadata.is_finite]
+    singular = [path.observers.steps for path in result.paths
+                if path.metadata.solution.is_singular and path.metadata.endpoint.is_finite]
 
 The catch the plot has to deal with: each Cauchy loop is **geometrically smaller** than the last
 (its radius :math:`\sim |t|^{1/c}`), so on a linear zoom they collapse onto the solution and you

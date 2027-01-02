@@ -101,6 +101,11 @@ The single result type for the speculative-full-path model.  A worker carries a 
 the pre-endgame tracking and the endgame, so this bundles the boundary data (needed for the manager's
 midpath/crossing check) together with the final solution and all endgame metadata.  The work item
 that produces it is a StartPointTask (path index + rank 0's start point).
+
+It holds what the path computed by itself: the track to the endgame boundary and the endgame, each
+stage's numbers its own, as a path's row in the records holds them (records/path_metadata_json.hpp).
+What needs the other paths (the midpath check, the grouping into solutions) is found by the manager
+once every path is in.
 */
 template<typename ComplexT>
 struct FullPathResult
@@ -113,75 +118,82 @@ struct FullPathResult
     // boundary (pre-endgame) data
     SuccessCode   pre_endgame_success_code    = SuccessCode::NeverStarted;  ///< Outcome of pre-endgame tracking to the boundary.
     Vec<ComplexT> boundary_point;  ///< The space point at the endgame boundary.
-    RealT         boundary_stepsize      = RealT(0);  ///< The step size at the endgame boundary.
+    RealT         boundary_stepsize      = std::numeric_limits<RealT>::quiet_NaN();  ///< The step size at the endgame boundary; NaN for a path never started.
     unsigned      boundary_precision     = DoublePrecision();  ///< The precision at the endgame boundary.
 
     // endgame data
     SuccessCode   endgame_success_code        = SuccessCode::NeverStarted;  ///< Outcome of the endgame.
     Vec<ComplexT> solution;  ///< The solution point (final endpoint of the path).
-    double        function_residual              = 0;  ///< Residual of the system at the final solution.
-    double        condition_number_internal_coords               = 0;  ///< Spectral condition number at the final solution, in the solver's internal coordinates, on the conjugate patch.
+    double        function_residual              = std::numeric_limits<double>::quiet_NaN();  ///< Residual of the system at the final solution; NaN when not computed.
+    double        condition_number_internal_coords = std::numeric_limits<double>::quiet_NaN();  ///< Spectral condition number at the final solution, in the solver's internal coordinates, on the conjugate patch; NaN when not computed.
     double        condition_number_user_coords   = std::numeric_limits<double>::quiet_NaN();  ///< Spectral condition number at the final solution in the user's coordinates; NaN when not computed.
     Vec<double>   singular_values_user_coords;  ///< Singular values of the Jacobian in the user's coordinates at the final solution, largest first; empty when not computed.
     Vec<double>   singular_values_internal_coords;  ///< Singular values of the target functions' Jacobian at the final solution's unit representative, largest first (the spectrum behind condition_number_internal_coords).
-    double        newton_residual                = 0;  ///< Final Newton residual.
-    ComplexT      final_time_used;  ///< The time value the endgame finished at.
-    double        accuracy_estimate_internal_coords = 0;  ///< Estimated accuracy in the solver's internal coordinates (homogenized, on the patch).
-    double        accuracy_estimate_user_coords  = 0;  ///< Estimated accuracy in the user's coordinates.
+    double        newton_residual                = std::numeric_limits<double>::quiet_NaN();  ///< Final Newton residual; NaN when not computed.
+    double        accuracy_estimate_internal_coords = std::numeric_limits<double>::quiet_NaN();  ///< Estimated accuracy in the solver's internal coordinates (homogenized, on the patch); NaN when not computed.
+    double        accuracy_estimate_user_coords  = std::numeric_limits<double>::quiet_NaN();  ///< Estimated accuracy in the user's coordinates; NaN when not computed.
     std::optional<unsigned> cycle_number;  ///< The cycle number the endgame estimated at the endpoint; empty when the endgame did not succeed.
     unsigned      precision_digits             = 0;   ///< Digits the endgame finished in (= solution point's precision).
     unsigned      accuracy_digits              = 0;   ///< Trustworthy digit count, from the convergence agreement.
 
-    // precision metadata (spans the whole path)
-    bool          precision_changed              = false;  ///< Whether precision changed during the path.
-    ComplexT      time_of_first_prec_increase;  ///< The time of the first precision increase (if any).
-    unsigned      max_precision_used             = 0;  ///< The highest precision used over the whole path.
-
     // wall-clock time to execute the whole path (pre-endgame + endgame), in seconds
     double        path_time_seconds              = 0;  ///< Wall-clock seconds to execute the whole path.
 
-    // where the path got to (the stamp every path carries; the point only when it did not succeed)
-    unsigned      num_successful_steps           = 0;  ///< Successful predictor-corrector steps over the whole path.
-    unsigned      num_failed_steps               = 0;  ///< Failed predictor-corrector steps over the whole path.
-    Vec<ComplexT> latest_path_point;  ///< The last point the tracker reached on a path that did not succeed; empty otherwise.
-    SampCont<ComplexT> endgame_samples;       ///< The endgame's last samples of the approach, oldest first; empty when the path never reached the endgame.
-    TimeCont<ComplexT> endgame_sample_times;  ///< The time of each of endgame_samples.
     double        wall_clock_limit_seconds       = 0;  ///< The per-path wall-clock budget in force when the path ran, seconds; 0 = none.
 
-    // the endgame-boundary crossing verdict.  Unlike everything above it, this is not known when
-    // the path finishes -- whether a path crossed another is only decidable once every path has
-    // reached the boundary -- so the manager writes it afterwards and the path is reported again.
-    bool          crossing_unresolved            = false;  ///< Whether a crossing involving this path was detected at the endgame boundary and never resolved, so its endpoint cannot be vouched for.
-
     std::string   error_message;  ///< The message of the numerical error that ended this path; empty unless a success code is NumericalError.
+
+    // each stage's own numbers
+    unsigned      pre_endgame_num_successful_steps    = 0;  ///< Successful predictor-corrector steps of the track to the endgame boundary.
+    unsigned      pre_endgame_num_failed_steps        = 0;  ///< Failed predictor-corrector steps of the track to the endgame boundary.
+    bool          pre_endgame_precision_changed       = false;  ///< Whether precision increased during the track to the endgame boundary.
+    ComplexT      pre_endgame_time_of_first_prec_increase;  ///< The time of the first precision increase of the track to the endgame boundary.
+    unsigned      pre_endgame_max_precision_used      = 0;  ///< The highest precision used by the track to the endgame boundary.
+    ComplexT      pre_endgame_latest_time_used;  ///< The latest time the track to the endgame boundary reached.
+    Vec<ComplexT> pre_endgame_latest_path_point;  ///< Where the track to the endgame boundary stopped, when it did not succeed; empty otherwise.
+    double        pre_endgame_time_seconds            = 0;  ///< Wall-clock seconds of the track to the endgame boundary.
+    unsigned      endgame_num_successful_steps        = 0;  ///< Successful predictor-corrector steps over every tracker call the endgame made.
+    unsigned      endgame_num_failed_steps            = 0;  ///< Failed predictor-corrector steps over every tracker call the endgame made.
+    bool          endgame_precision_changed           = false;  ///< Whether precision increased during the endgame.
+    ComplexT      endgame_time_of_first_prec_increase;  ///< The time of the first precision increase of the endgame.
+    unsigned      endgame_max_precision_used          = 0;  ///< The highest precision used during the endgame.
+    ComplexT      endgame_latest_time_used;  ///< The latest time the endgame reached.
+    Vec<ComplexT> endgame_latest_path_point;  ///< Where the endgame stopped, when it did not succeed; empty otherwise.
+    double        endgame_time_seconds                = 0;  ///< Wall-clock seconds of the endgame.
 
     /// \cond PATH_RESULT_SERIALIZATION
     template<class Archive>
     void serialize(Archive& ar, unsigned const)
     {
+        // A double that may be NaN, which says "not computed", travels as its bit pattern: a text
+        // archive writes NaN and cannot read it back.  A multiprecision number travels as its text,
+        // which reads NaN back.
+        auto const as_its_bits = [&ar](double& value)
+        {
+            std::uint64_t bits = 0;
+            std::memcpy(&bits, &value, sizeof bits);
+            ar & bits;
+            std::memcpy(&value, &bits, sizeof bits);
+        };
+
         ar & path_index;
         ar & pre_endgame_success_code;
         ar & boundary_point;
-        ar & boundary_stepsize;
+        if constexpr (std::is_same<RealT, double>::value)
+            as_its_bits(boundary_stepsize);
+        else
+            ar & boundary_stepsize;
         ar & boundary_precision;
         ar & endgame_success_code;
         ar & solution;
-        ar & function_residual;
-        ar & condition_number_internal_coords;
-        {
-            // as its bit pattern: a text archive writes NaN, this field's "not computed", and
-            // cannot read it back
-            std::uint64_t bits = 0;
-            std::memcpy(&bits, &condition_number_user_coords, sizeof bits);
-            ar & bits;
-            std::memcpy(&condition_number_user_coords, &bits, sizeof bits);
-        }
+        as_its_bits(function_residual);
+        as_its_bits(condition_number_internal_coords);
+        as_its_bits(condition_number_user_coords);
         ar & singular_values_internal_coords;
         ar & singular_values_user_coords;
-        ar & newton_residual;
-        ar & final_time_used;
-        ar & accuracy_estimate_internal_coords;
-        ar & accuracy_estimate_user_coords;
+        as_its_bits(newton_residual);
+        as_its_bits(accuracy_estimate_internal_coords);
+        as_its_bits(accuracy_estimate_user_coords);
         {
             // an optional travels as whether it holds a value, then the value
             bool has_cycle_number = cycle_number.has_value();
@@ -194,18 +206,25 @@ struct FullPathResult
         }
         ar & precision_digits;
         ar & accuracy_digits;
-        ar & precision_changed;
-        ar & time_of_first_prec_increase;
-        ar & max_precision_used;
         ar & path_time_seconds;
-        ar & num_successful_steps;
-        ar & num_failed_steps;
-        ar & latest_path_point;
-        ar & endgame_samples;
-        ar & endgame_sample_times;
         ar & wall_clock_limit_seconds;
-        ar & crossing_unresolved;
         ar & error_message;
+        ar & pre_endgame_num_successful_steps;
+        ar & pre_endgame_num_failed_steps;
+        ar & pre_endgame_precision_changed;
+        ar & pre_endgame_time_of_first_prec_increase;
+        ar & pre_endgame_max_precision_used;
+        ar & pre_endgame_latest_time_used;
+        ar & pre_endgame_latest_path_point;
+        ar & pre_endgame_time_seconds;
+        ar & endgame_num_successful_steps;
+        ar & endgame_num_failed_steps;
+        ar & endgame_precision_changed;
+        ar & endgame_time_of_first_prec_increase;
+        ar & endgame_max_precision_used;
+        ar & endgame_latest_time_used;
+        ar & endgame_latest_path_point;
+        ar & endgame_time_seconds;
     }
     /// \endcond
 };

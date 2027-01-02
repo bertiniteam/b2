@@ -43,8 +43,8 @@ class EventLog(_AnyObserver):
 
         solver.observe_paths(bertini.EventLog, name='log', paths=[17])
         solver.set_paths_to_track([17])
-        solver.solve()
-        print(solver.paths[17].observers.log)
+        result = solver.solve()
+        print(result.paths[17].observers.log)
 
     A path tracked alone is the same computation as in the full solve, so what the log shows is
     what happened there.

@@ -67,18 +67,40 @@ namespace bertini{
                 .def("solver", solver_getter, return_value_policy<reference_existing_object>());
 
             class_<AlgorithmStarted<AZ>,  bases<AlgorithmEvent<AZ>>, boost::noncopyable>("AlgorithmStarted",  no_init);
-            class_<AlgorithmComplete<AZ>, bases<AlgorithmEvent<AZ>>, boost::noncopyable>("AlgorithmComplete", no_init);
+            // ._result() is a copy of what the algorithm computed, as the concrete result class, or None
+            // when the algorithm is ending on an error.  The algorithm's own result lives only while the
+            // event is handled, and an observer may keep what it is given, so it is given a copy.  The
+            // Python layer wraps it (AlgorithmComplete.result, in bertini.nag_algorithm).
+            auto copy_of_result = +[](const AlgorithmComplete<AZ>& e) -> boost::python::object {
+                AnyResult const* const result = e.Result();
+                if (!result)
+                    return boost::python::object();
+                if (auto const* in_double = dynamic_cast<ZeroDimResult<complex_dbl> const*>(result))
+                    return boost::python::object(std::make_shared<ZeroDimResult<complex_dbl>>(*in_double));
+                if (auto const* in_multiple = dynamic_cast<ZeroDimResult<complex_mp> const*>(result))
+                    return boost::python::object(std::make_shared<ZeroDimResult<complex_mp>>(*in_multiple));
+                throw std::logic_error("AlgorithmComplete carries a result of a kind the Python bindings do not know");
+            };
+            class_<AlgorithmComplete<AZ>, bases<AlgorithmEvent<AZ>>, boost::noncopyable>("AlgorithmComplete", no_init)
+                .def("_result", copy_of_result,
+                     "What AlgorithmComplete.result is built on; use that.  A copy of what the algorithm "
+                     "computed, or None when the algorithm is ending on an error.");
 
             // .tracker() returns the tracker that actually executed this path; RTTI resolves the
             // Observable base pointer to the concrete tracker (registered with bases<Observable>),
             // so python gets the full tracker API (.add_observer, .observers, ...).  In a serial
             // solve this is the solver's member tracker; in a threaded solve it is the thread-local
-            // clone -- so a meta-observer MUST attach its per-path sub-observer here, not to
-            // solver.get_tracker() (which runs nothing under threading).
+            // clone -- so a meta-observer attaches its per-path sub-observer here (the solver hands
+            // out no tracker).
             auto started_tracker = +[](const PathStarted<AZ>& e) -> bertini::Observable* {
                 return const_cast<bertini::Observable*>(e.Tracker()); };
             auto complete_tracker = +[](const PathComplete<AZ>& e) -> bertini::Observable* {
                 return const_cast<bertini::Observable*>(e.Tracker()); };
+
+            class_<PathsRecalled<AZ>, bases<AlgorithmEvent<AZ>>, boost::noncopyable>("PathsRecalled", no_init)
+                .def("num_recalled", &PathsRecalled<AZ>::NumRecalled,
+                     "how many paths the solve took from the records instead of tracking them.  Emitted "
+                     "once, before the first path begins, and only when at least one path was recalled");
 
             class_<PathStarted<AZ>, bases<AlgorithmEvent<AZ>>, boost::noncopyable>("PathStarted", no_init)
                 .def("path_index", &PathStarted<AZ>::PathIndex, "index of the solution path that is starting")
@@ -96,6 +118,47 @@ namespace bertini{
                      "settled after every path is done.");
         }
 
+        // Registers the bases of the bound results: what any algorithm produces, and what any
+        // zero-dimensional solve computed whatever its number type.  Must run before the typed
+        // results (ExposeZeroDimResult), which declare bases<AnyZeroDimResult>.
+        void ExportZeroDimResultBases(){
+            using namespace bertini::algorithm;
+
+            class_<AnyResult, boost::noncopyable>("_AnyResult", no_init);
+
+            // What ZeroDimResult's attributes read; bertini.records.ZeroDimResult documents each.
+            class_<AnyZeroDimResult, bases<AnyResult>, boost::noncopyable>("_AnyZeroDimResult", no_init)
+                .def("num_paths", &AnyZeroDimResult::NumPaths,
+                    "How many paths the solve had: one for each start point.")
+                .def("num_paths_recalled", &AnyZeroDimResult::NumPathsRecalled,
+                    "How many paths the solve recalled from the records instead of tracking them.")
+                .def("was_stopped_early", &AnyZeroDimResult::WasStoppedEarly,
+                    "Whether the solve was stopped before every path had finished.")
+                .def("num_paths_never_started", &AnyZeroDimResult::NumPathsNeverStarted,
+                    "How many paths the solve never began, because it was stopped first.")
+                .def("_is_complete", &AnyZeroDimResult::IsComplete,
+                    "Whether every path was run and none failed, and no crossing was left unresolved.  Use is_complete.")
+                .def("was_recorded", &AnyZeroDimResult::WasRecorded,
+                     "Whether the solve was recorded, so that its run is in a records directory.")
+                .def("run_id", &AnyZeroDimResult::RunId, return_value_policy<copy_const_reference>(),
+                    "The solve's run id in the records; empty when the solve did not record.")
+                .def("report", &AnyZeroDimResult::Report,
+                    "The SolveReport: how every path ended, by category, and whether any path was lost.")
+                .def("midpath_check", &AnyZeroDimResult::MidpathReport, return_internal_reference<>(),
+                    "The MidpathCheckReport of the path-crossing check at the endgame boundary.")
+                ;
+
+            // How a path ended, for the Python layer's views of the paths (result.paths.infinite, ...).
+            enum_<PathEnding>("_PathEnding",
+                    "How a path of a zero-dimensional solve ended, as SolveReport counts it.")
+                .value("solution", PathEnding::Solution)
+                .value("nonsolution", PathEnding::Nonsolution)
+                .value("infinite", PathEnding::Infinite)
+                .value("failed", PathEnding::Failed)
+                .value("not_selected", PathEnding::NotSelected)
+                ;
+        }
+
         void ExportZeroDim(){
             scope current_scope;
             std::string new_submodule_name(extract<const char*>(current_scope.attr("__name__")));
@@ -107,6 +170,7 @@ namespace bertini{
             new_submodule_scope.attr("__doc__") = "Algorithms for computing things, like point solutions to square systems (zerodim algorithm).";
 
             ExportNagObservers();    // registers AnyZeroDim before the ZeroDim classes below
+            ExportZeroDimResultBases();   // and the result bases before the typed results
 
             ExportZDConfigs();
             ExportZDDouble();

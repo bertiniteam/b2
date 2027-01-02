@@ -42,6 +42,7 @@ recasting the mpfr copy.
 
 #pragma once
 
+#include <string_view>
 #include <vector>
 #include <tuple>
 
@@ -53,6 +54,7 @@ recasting the mpfr copy.
 #include "bertini2/interval_mp.hpp"
 #include "bertini2/interval_dbl.hpp"
 #include "bertini2/system/blocks/describe.hpp"
+#include "bertini2/system/blocks/optionally_named.hpp"
 
 namespace bertini {
 namespace blocks {
@@ -63,9 +65,12 @@ namespace blocks {
 Value-in / value-out: evaluation takes the variable vector and writes into a caller-
 provided segment, so the block is self-contained and unit-testable without a System.
 */
-class ProductsOfLinearsBlock
+class ProductsOfLinearsBlock : public OptionallyNamed
 {
 public:
+    /// \brief What kind of block this is, for messages and printing.
+    static constexpr std::string_view kind = "products-of-linears";
+
     ProductsOfLinearsBlock() : num_vars_(0), precision_(DefaultPrecision()) {}
 
     /**
@@ -486,6 +491,7 @@ private:
     template <typename Archive>
     void serialize(Archive& ar, const unsigned /*version*/)
     {
+        ar & name_;
         ar & num_vars_;
         ar & precision_;
         ar & factors_highest_precision_;

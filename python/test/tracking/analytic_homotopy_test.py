@@ -55,7 +55,9 @@ def sine_homotopy(target_value='1/2'):
     start.add_function(bertini.symbolics.sin(x))
 
     gamma = (bertini.to_symbolic(GAMMA_RE) + bertini.I * bertini.to_symbolic(GAMMA_IM))
-    return bertini.system.make_homotopy(target, start, gamma=gamma), target
+    homotopy = bertini.nag_algorithm.straight_line_homotopy(
+        target, start, gamma=gamma, projectivize=False).homotopy
+    return homotopy, target
 
 
 def start_points():
@@ -73,10 +75,10 @@ def test_fixed_precision_tracks_an_analytic_homotopy(mptype):
     """Every path from a zero of sine lands on a root of sin(x) = 1/2, which is
     arcsin(1/2) + 2*pi*k or pi - arcsin(1/2) + 2*pi*k."""
     H, target = sine_homotopy()
-    solver = bertini.HomotopySolver(H, start_points(), target, mptype=mptype)
-    solver.solve()
+    solver = bertini.HomotopySolver(H, target=target, mptype=mptype)
+    result = solver.solve(start_points())
 
-    ends = [complex(s[0]) for s in solver.all_solutions() if len(s)]
+    ends = [complex(s[0]) for s in result.paths.endpoints if s is not None]
     assert len(ends) == len(ZEROS_OF_SINE)
 
     exact = [np.pi / 6 + 2 * np.pi * k for k in (-1, 0, 1)] + \
@@ -88,7 +90,7 @@ def test_fixed_precision_tracks_an_analytic_homotopy(mptype):
 def test_adaptive_precision_refuses_and_says_what_to_do_instead():
     H, target = sine_homotopy()
     with pytest.raises(ValueError) as caught:
-        bertini.HomotopySolver(H, start_points(), target, mptype='adaptive')
+        bertini.HomotopySolver(H, target=target, mptype='adaptive')
 
     message = str(caught.value)
     assert 'not polynomial' in message
@@ -114,11 +116,11 @@ def test_adaptive_precision_works_when_the_bounds_are_set_by_hand():
     config.function_eval_error_bound = 4
     config.linear_solve_error_bound = 1
 
-    solver = bertini.HomotopySolver(H, start_points(), target,
+    solver = bertini.HomotopySolver(H, target=target,
                                     mptype='adaptive', amp_config=config)
-    solver.solve()
+    result = solver.solve(start_points())
 
-    ends = [complex(s[0]) for s in solver.all_solutions() if len(s)]
+    ends = [complex(s[0]) for s in result.paths.endpoints if s is not None]
     assert len(ends) == len(ZEROS_OF_SINE)
     exact = [np.pi / 6 + 2 * np.pi * k for k in (-1, 0, 1)] + \
             [5 * np.pi / 6 + 2 * np.pi * k for k in (-1, 0, 1)]
@@ -132,9 +134,9 @@ def test_the_endgame_finds_the_cycle_number_at_a_transcendental_branch_point():
     H, target = sine_homotopy('1')
     points = [np.array([bertini.multiprec.complex_mp(v)])
               for v in ('0', '3.14159265358979323846264338327950288')]
-    solver = bertini.HomotopySolver(H, points, target, mptype='multiple')
-    solver.solve()
+    solver = bertini.HomotopySolver(H, target=target, mptype='multiple')
+    result = solver.solve(points)
 
-    assert all(m.cycle_number == 2 for m in solver.path_metadata())
-    for s in solver.all_solutions():
+    assert all(m.endgame.cycle_number == 2 for m in result.paths.metadata)
+    for s in result.paths.endpoints:
         assert abs(complex(s[0]) - np.pi / 2) < 1e-9

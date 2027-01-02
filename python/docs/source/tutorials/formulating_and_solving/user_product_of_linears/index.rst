@@ -126,14 +126,14 @@ blend block instead:
     gamma = bertini.to_symbolic(multiprec.complex_mp('0.6', '0.8'))   # exact, off the real axis
     H = nag_algorithm.straight_line_homotopy(target, start, gamma=gamma)
 
-    solver = bertini.HomotopySolver(H, start_points, target)
-    solver.solve()
-    solutions = solver.all_solutions()
+    solver = bertini.HomotopySolver(H)
+    result = solver.solve(start_points)
+    solutions = result.solutions
 
 At :math:`t=1` the homotopy is :math:`\gamma\,\text{start}`, so our four points are its roots; at
-:math:`t=0` it is the target.  :func:`~bertini.HomotopySolver` runs the full zero-dim
+:math:`t=0` it is the target.  :func:`~bertini.HomotopySolver` makes a solver for the homotopy, and its ``solve`` runs the full zero-dim
 pipeline -- pre-endgame tracking, the midpath check, the endgame, post-processing -- on the
-homotopy and start points you supplied, rather than ones it generated.
+start points you give it, rather than ones it generated.
 
 Choosing :math:`\gamma` off the real axis makes the straight-line path miss the (measure-zero)
 singular locus where solutions collide.  We pin it to the exact value :math:`0.6 + 0.8i` so the
@@ -164,15 +164,15 @@ scale-naive residual:
 Classify the endpoints
 ======================
 
-Rather than hand-rolling cutoffs, ask the solver's metadata which endpoints are finite, real, or
+Rather than hand-rolling cutoffs, ask the result which solutions are finite, real, or
 singular.  Two of our four solutions are real (the :math:`(\pm\sqrt{y_1}, y_1)` pair); the other
 two have complex coordinates:
 
 .. testcode::
 
-    assert len(solver.finite_solutions()) == 4       # all four endpoints are finite
-    assert len(solver.nonsingular_solutions()) == 4  # ... and all nonsingular
-    assert len(solver.real_solutions()) == 2         # two real, two complex
+    assert len(result.solutions) == 4                # all four solutions are finite
+    assert len(result.solutions.nonsingular) == 4    # ... and all nonsingular
+    assert len(result.solutions.real) == 2           # two real, two complex
 
 That is the whole arc: an exact, hand-authored product-of-linears start system, four start points
 you wrote down yourself, blended into a homotopy and tracked through the same solver bertini uses

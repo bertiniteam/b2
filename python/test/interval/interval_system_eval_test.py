@@ -82,7 +82,7 @@ def dyadic_box(bounds):
     return complex_iv_mp(real_iv_mp(re_lo, re_hi), real_iv_mp(im_lo, im_hi))
 
 
-def points_of(bounds, steps=3):
+def points_across(bounds, steps=3):
     re_lo, re_hi, im_lo, im_hi = bounds
     for a, b in product(range(steps + 1), repeat=2):
         yield Gaussian(re_lo + (re_hi - re_lo) * Fraction(a, steps), im_lo + (im_hi - im_lo) * Fraction(b, steps))
@@ -120,8 +120,8 @@ def check_enclosure(F, J):
     assert J.dtype == np.dtype(complex_iv_mp) and J.shape == (2, 2)
     assert interval.is_finite(F).all() and interval.is_finite(J).all()
     assert all(r < real_mp("2") for r in interval.rad(F))
-    for x in points_of(X_BOUNDS):
-        for y in points_of(Y_BOUNDS):
+    for x in points_across(X_BOUNDS):
+        for y in points_across(Y_BOUNDS):
             f, df = values(x, y), jacobian(x, y)
             for i in range(2):
                 assert encloses(F[i], f[i])
@@ -148,7 +148,7 @@ def test_a_list_mixing_a_box_and_a_point_evaluates_over_intervals():
     F = sys.eval([dyadic_box(X_BOUNDS), y_point])
     assert F.dtype == np.dtype(complex_iv_mp)
     y = Gaussian(Fraction(-7, 8), Fraction(9, 4))
-    for x in points_of(X_BOUNDS):
+    for x in points_across(X_BOUNDS):
         f = values(x, y)
         assert encloses(F[0], f[0]) and encloses(F[1], f[1])
 
@@ -191,7 +191,7 @@ def test_a_randomized_system_evaluates_over_a_box():
     vg.append(y)
     over.add_variable_group(vg)
     over.add_functions([x**2 + y**2 - 6, 3 * x - 2 * y, 2 * x * y - 5])
-    bertini.random.set_random_seed(41)
+    bertini.random.seed(41)
     squared = bertini.randomize(over)
     assert squared.num_functions() == 2
 

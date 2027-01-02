@@ -16,9 +16,9 @@ from bertini import ZeroDimSolver
 ENDGAMES = ['powerseries', 'cauchy']
 
 
-def _solve(scale, endgame='powerseries', seed=1):
-    """``x^2 = scale^2, y = 2x``: roots at ``(+-scale, +-2 scale)``."""
-    pb.random.set_random_seed(seed)
+def _solve(scale, endgame='powerseries', seed=2):
+    """``x^2 = scale^2, y = 2x``: roots at ``(+-scale, +-2 scale)``, solved under the seed ``seed``
+    itself, so that the problem at every scale has the same patch and start system."""
     x, y = pb.variables(['x', 'y'])
     system = pb.System()
     system.add_variable_group([x, y])
@@ -26,17 +26,17 @@ def _solve(scale, endgame='powerseries', seed=1):
                           y - pb.to_symbolic(2) * x])
     solver = ZeroDimSolver(system, endgame=endgame)
     solver.update(max_norm=1e8)          # the roots are finite; keep the security ceiling above them
-    solver.solve(show_progress=False)
-    metadata = list(solver.path_metadata())
-    assert [str(m.endgame_success_code) for m in metadata] == ['Success', 'Success']
-    return solver, metadata
+    result = solver.solve(show_progress=False, seed=seed)
+    metadata = list(result.paths.metadata)
+    assert [str(m.endgame.success_code) for m in metadata] == ['Success', 'Success']
+    return result, metadata
 
 
 def test_both_estimates_are_there_under_their_names():
     _, metadata = _solve(3.0)
     for m in metadata:
-        assert 0 < float(m.accuracy_estimate_internal_coords) < 1e-8
-        assert 0 < float(m.accuracy_estimate_user_coords) < 1e-8
+        assert 0 < float(m.endgame.accuracy_estimate_internal_coords) < 1e-8
+        assert 0 < float(m.endgame.accuracy_estimate_user_coords) < 1e-8
 
 
 def test_the_bare_name_is_retired_and_says_what_to_read():
@@ -60,10 +60,11 @@ def test_the_retired_name_is_not_a_field():
     # it is not pickled, printed or tabulated: only the two named estimates are data
     from bertini.config import writable_fields
     _, metadata = _solve(3.0)
-    fields = writable_fields(type(metadata[0]))
-    assert 'accuracy_estimate_internal_coords' in fields
-    assert 'accuracy_estimate_user_coords' in fields
-    assert 'accuracy_estimate' not in fields
+    endgame_fields = writable_fields(type(metadata[0].endgame))
+    assert 'accuracy_estimate_internal_coords' in endgame_fields
+    assert 'accuracy_estimate_user_coords' in endgame_fields
+    assert 'accuracy_estimate' not in endgame_fields
+    assert 'accuracy_estimate' not in writable_fields(type(metadata[0]))
 
 
 def test_metadata_round_trips_with_both_estimates():
@@ -72,14 +73,14 @@ def test_metadata_round_trips_with_both_estimates():
     _, metadata = _solve(3.0)
     m = metadata[0]
     for other in (copy.deepcopy(m), pickle.loads(pickle.dumps(m))):
-        assert float(other.accuracy_estimate_internal_coords) == float(m.accuracy_estimate_internal_coords)
-        assert float(other.accuracy_estimate_user_coords) == float(m.accuracy_estimate_user_coords)
+        assert float(other.endgame.accuracy_estimate_internal_coords) == float(m.endgame.accuracy_estimate_internal_coords)
+        assert float(other.endgame.accuracy_estimate_user_coords) == float(m.endgame.accuracy_estimate_user_coords)
 
 
 def test_the_dataframe_has_the_named_columns():
     pytest.importorskip('pandas')
-    solver, _ = _solve(3.0)
-    columns = list(solver.to_dataframe().columns)
+    result, _ = _solve(3.0)
+    columns = list(result.to_dataframe().columns)
     assert 'accuracy_estimate_internal_coords' in columns
     assert 'accuracy_estimate_user_coords' in columns
     assert 'accuracy_estimate' not in columns
@@ -87,7 +88,7 @@ def test_the_dataframe_has_the_named_columns():
 
 @pytest.mark.parametrize('endgame', ENDGAMES)
 def test_the_internal_estimate_does_not_grow_with_the_solution(endgame):
-    internal = {scale: max(float(m.accuracy_estimate_internal_coords)
+    internal = {scale: max(float(m.endgame.accuracy_estimate_internal_coords)
                            for m in _solve(scale, endgame)[1])
                 for scale in (1.0, 1e2, 1e4)}
     # it may shrink: convergence is judged in the user's coordinates (ADR-0084), and meeting the
@@ -100,6 +101,6 @@ def test_the_internal_estimate_does_not_grow_with_the_solution(endgame):
 def test_the_user_estimate_is_in_the_units_of_the_variables(endgame):
     # ONE problem at two scales under ONE seed: how the two estimates relate to each other
     # depends on the patch that was drawn, so different draws are not comparable
-    small = max(float(m.accuracy_estimate_user_coords) for m in _solve(1e2, endgame)[1])
-    big = max(float(m.accuracy_estimate_user_coords) for m in _solve(1e4, endgame)[1])
+    small = max(float(m.endgame.accuracy_estimate_user_coords) for m in _solve(1e2, endgame)[1])
+    big = max(float(m.endgame.accuracy_estimate_user_coords) for m in _solve(1e4, endgame)[1])
     assert 0.5 < (big / small) / 100.0 < 2.0, (small, big)

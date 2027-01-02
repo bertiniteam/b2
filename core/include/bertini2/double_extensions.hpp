@@ -63,15 +63,6 @@ namespace bertini{
     }
 
 
-    /**
-    \brief Gets you a random real number between -1 and 1, fwiw
-    */
-    inline
-    double RandReal()
-    {
-        // pinned draw (b2rand/1, ADR-0044)
-        return records::DrawSymmetricDouble();
-    }
 
     namespace{
         using real_dbl = double;

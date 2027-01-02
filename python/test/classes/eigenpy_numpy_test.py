@@ -142,7 +142,7 @@ def test_complex_make_array_ones_with_conversion_and_astype_int64():
 # "Could not convert imaginary number to scalar." for any nonzero imaginary part -- and that
 # C++ throw, escaping numpy's C cast loop, called std::terminate().  The fix converts the
 # real component, mirroring numpy (which discards the imaginary part).  It bit naturally, e.g.
-# `M = np.zeros(...); M[i,j] = solver.real_solutions()[k][0]` (solution coords carry ~1e-13
+# `M = np.zeros(...); M[i,j] = result.solutions.real[k][0]` (solution coords carry ~1e-13
 # imaginary noise).  See python_bindings/include/eigenpy_interaction.hpp (cast<complex_mp,To>).
 
 def test_complex_scalar_with_imag_into_real_array_element():

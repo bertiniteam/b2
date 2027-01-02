@@ -36,7 +36,7 @@ boost::python::tuple NewtonRefineAndRecord(bertini::System const& sys, Vec<Compl
     auto const result = bertini::algorithm::NewtonRefine(sys, start, tolerance, max_iterations, time);
     std::string run;
     if (!directory.empty())
-        run = records::RecordRefinement(*records::OutputDirectory::Shared(directory), sys, start, tolerance,
+        run = records::RecordRefinement(*records::RecordsDirectory::Shared(directory), sys, start, tolerance,
                                         max_iterations, time, result,
                                         start_ref.empty() ? boost::json::object{}
                                                           : boost::json::parse(start_ref).as_object());

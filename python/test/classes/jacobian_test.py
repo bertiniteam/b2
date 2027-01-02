@@ -156,7 +156,7 @@ def test_jacobian_slice_block():
     S = pb.System()
     S.add_variable_group(pb.VariableGroup([x, y]))
     sl = pb.Slice.from_coefficients([[2, 1, -1]], [x, y])          # a slice is a linear-forms block
-    sl.add_to(S)
+    S.add(sl)
     J = S.jacobian()
     assert J.shape == (1, 2)
     _assert_symbolic_matches_numeric(S, x=0.4, y=2.1)
@@ -178,7 +178,7 @@ def test_jacobian_products_of_linears_block():
 
 
 def test_jacobian_randomization_block():
-    pb.random.set_random_seed(91)
+    pb.random.seed(91)
     x, y = pb.Variable('x'), pb.Variable('y')
     S = pb.System()
     S.add_variable_group(pb.VariableGroup([x, y]))
@@ -202,7 +202,8 @@ def test_jacobian_blend_block_homotopy():
     start.add_variable_group(pb.VariableGroup([x, y]))
     start.add_function(x - 1)
     start.add_function(y - 1)
-    H = bsys.make_homotopy(target, start)         # a blend block, with a path variable t
+    H = pb.nag_algorithm.straight_line_homotopy(           # a blend block, with a path variable t
+        target, start, gamma='random', projectivize=False).homotopy
 
     J = H.jacobian(usercoordinates=True)          # space Jacobian: differentiates w.r.t. x, y only (not t)
     assert J.shape == (2, 2)

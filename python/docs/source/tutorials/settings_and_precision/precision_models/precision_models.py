@@ -23,27 +23,27 @@ def solver_types(system):
     """mptype selects the solver class (endgame + precision model)."""
     names = {mptype: type(bertini.ZeroDimSolver(system, mptype=mptype)).__name__
              for mptype in ('double', 'multiple', 'adaptive')}
-    assert names['double']   == 'ZeroDimSolverPowerSeriesDoublePrecision'
-    assert names['multiple'] == 'ZeroDimSolverPowerSeriesFixedMultiplePrecision'
-    assert names['adaptive'] == 'ZeroDimSolverPowerSeriesAdaptivePrecision'
+    assert names['double']   == 'ZeroDimSolverDoublePrecision'
+    assert names['multiple'] == 'ZeroDimSolverFixedMultiplePrecision'
+    assert names['adaptive'] == 'ZeroDimSolverAdaptivePrecision'
 
 
 def reading_solutions(system):
     """The model changes the type of the numbers; convert with complex()."""
-    bertini.random.set_random_seed(2)
+    bertini.random.seed(2)
 
-    dbl = bertini.ZeroDimSolver(system, mptype='double'); dbl.solve()
-    assert dbl.all_solutions()[0].dtype == np.complex128
+    result_double = bertini.ZeroDimSolver(system, mptype='double').solve()
+    assert result_double.solutions[0].dtype == np.complex128
 
-    amp = bertini.ZeroDimSolver(system, mptype='adaptive'); amp.solve()
-    assert str(amp.all_solutions()[0].dtype) == 'complex_mp'     # bertini.complex_mp
+    result_adaptive = bertini.ZeroDimSolver(system, mptype='adaptive').solve()
+    assert str(result_adaptive.solutions[0].dtype) == 'complex_mp'     # bertini.complex_mp
 
     # the same code reads either one:
     def to_python(solution):
         return np.array([complex(c) for c in solution])
 
-    for solver in (dbl, amp):
-        pts = sorted(tuple(np.round(to_python(s).real, 4)) for s in solver.all_solutions())
+    for result in (result_double, result_adaptive):
+        pts = sorted(tuple(np.round(to_python(s).real, 4)) for s in result.solutions)
         assert pts == [(-0.7071, 0.7071), (0.7071, -0.7071)]
 
 
@@ -52,17 +52,17 @@ def setting_precision(system):
     at the precision of the points it is handed); adaptive manages its own."""
     bertini.default_precision(40)                  # 40 digits for this solve
     m = bertini.ZeroDimSolver(system, mptype='multiple')
-    m.solve()
-    assert len(m.all_solutions()) == 2
-    assert m.all_solutions()[0][0].precision == 40  # the points carry the digits
+    result = m.solve()
+    assert len(result.solutions) == 2
+    assert result.solutions[0][0].precision == 40 # the points carry the digits
 
     bertini.default_precision(30)                  # restore a modest default
 
     from bertini.tracking import AMPConfig
     amp = bertini.ZeroDimSolver(system, mptype='adaptive')
-    assert amp.get_tracker().get_config(AMPConfig).maximum_precision == 300
-    amp.get_tracker().update(maximum_precision=200)     # tighten the ceiling
-    assert amp.get_tracker().get_config(AMPConfig).maximum_precision == 200
+    assert amp.get_config(AMPConfig).maximum_precision == 300
+    amp.update(maximum_precision=200)                   # tighten the ceiling
+    assert amp.get_config(AMPConfig).maximum_precision == 200
 
 
 def shared_config_surface(system):
@@ -73,12 +73,42 @@ def shared_config_surface(system):
         assert shared <= names
 
 
+def adaptive_precision_bounds(system):
+    """The five bounds of the adaptive-precision criteria: auto by default and worked out when each
+    solve starts, or chosen; a homotopy that is not polynomial needs its two evaluation bounds chosen."""
+    from bertini.tracking import AMPConfig
+    solver = bertini.ZeroDimSolver(system)
+    assert solver.get_config(AMPConfig).coefficient_bound == 'auto'
+    bounds = solver.solve().adaptive_precision_bounds
+    assert (bounds['degree_bound'], bounds['linear_solve_error_bound']) == (2.0, 9.0)
+
+    solver.set(coefficient_bound=1000)
+    bounds = solver.solve().adaptive_precision_bounds
+    assert bounds['coefficient_bound'] == 1000.0
+    assert bounds['jacobian_eval_error_bound'] == bounds['function_eval_error_bound'] == 2000.0
+
+    assert bertini.ZeroDimSolver(system, mptype='double').solve().adaptive_precision_bounds is None
+
+    u, v, a = bertini.variables(['u', 'v', 'a'])
+    exponential = (bertini.System().add_variable_group([u, v]).add_parameter(a)
+                   .add_function(bertini.exp(u) - a).add_function(v - u))
+    evaluation_bounds = AMPConfig()
+    evaluation_bounds.jacobian_eval_error_bound = 10
+    evaluation_bounds.function_eval_error_bound = 10
+    homotopy = bertini.parameter_homotopy(exponential, gamma='none', projectivize=False)
+    solver = bertini.HomotopySolver(homotopy, amp_config=evaluation_bounds)
+    start_point = np.array([bertini.multiprec.complex_mp('0'), bertini.multiprec.complex_mp('0')])
+    result = solver.solve([start_point], start_parameters={a: 1}, target_parameters={a: 2})
+    assert round(complex(result.solutions[0][0]).real, 6) == 0.693147     # log 2
+
+
 def main():
     system = build_system()
     solver_types(system)
     reading_solutions(system)
     setting_precision(system)
     shared_config_surface(system)
+    adaptive_precision_bounds(system)
 
 
 if __name__ == '__main__':

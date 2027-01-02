@@ -1,17 +1,17 @@
 //This file is part of Bertini 2.
 //
-//output_directory.cpp is free software: you can redistribute it and/or modify
+//records_directory.cpp is free software: you can redistribute it and/or modify
 //it under the terms of the GNU General Public License as published by
 //the Free Software Foundation, either version 3 of the License, or
 //(at your option) any later version.
 //
-//output_directory.cpp is distributed in the hope that it will be useful,
+//records_directory.cpp is distributed in the hope that it will be useful,
 //but WITHOUT ANY WARRANTY; without even the implied warranty of
 //MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 //GNU General Public License for more details.
 //
 //You should have received a copy of the GNU General Public License
-//along with output_directory.cpp.  If not, see <http://www.gnu.org/licenses/>.
+//along with records_directory.cpp.  If not, see <http://www.gnu.org/licenses/>.
 //
 // Copyright(C) Bertini2 Development Team
 //
@@ -20,16 +20,17 @@
 // additional terms in the b2/licenses/ directory.
 
 /**
-\file output_directory.cpp
+\file records_directory.cpp
 
-\brief The structured output directory implementation (b2rec/1, ADR-0045).
+\brief The structured records directory implementation (b2rec/2, ADR-0045).
 Boost.JSON is used header-only (src.hpp included here, exactly once in the library) so
 no new link component is required on any platform.
 */
 
 #include <boost/json/src.hpp>   // header-only Boost.JSON: this TU provides the impl
 
-#include "bertini2/records/output_directory.hpp"
+#include "bertini2/records/records_directory.hpp"
+#include "bertini2/records/answers.hpp"
 #include "bertini2/common/error.hpp"
 #include "stored_files.hpp"
 
@@ -62,10 +63,10 @@ namespace json = boost::json;
 namespace {
 
     constexpr char kReadme[] =
-R"(This directory is a structured output directory: the durable, self-contained
-record of numerical algebraic geometry computations (polynomial-system solves by
-homotopy continuation).  Written by bertini2 (record schema b2rec/1; full spec:
-docs/records/b2rec-1.md in the bertini2 repository -- but this file suffices).
+R"(This directory is a structured records directory (record schema b2rec/2): the durable,
+self-contained record of numerical algebraic geometry computations (polynomial-system
+solves by homotopy continuation).  Written by bertini2 (full spec: docs/records/b2rec-2.md
+in the bertini2 repository -- but this file suffices).
 It needs no software to read, and you are free to delete it -- the only consequence
 is recomputing.
 
@@ -75,15 +76,30 @@ LAYOUT -- three stores, separated by concern:
                 (one process), named by date.  Every line is small; the data it speaks of lives in
                 the other two stores, referred to by id.  Read with eyes, grep, jq,
                 or pandas.read_json(..., lines=True).
-  results/      WHAT WAS COMPUTED: one append-only JSONL file per run, at
-                    results/<2 hex>/<run id>.jsonl
-                Line 1 is a self-description header {"kind":"results_header", "run",
-                "ask"} -- a wandering file says what it is.  Then one line per
-                completed path: {"kind":"path", "index", "status", endpoint
-                coordinates in full precision, and its per-path metadata (verdict
-                names, cycle number, timings)} -- the data and its facts travel
-                together.  Paths append as they complete, so a partially-computed
-                run reads honestly: what is here is done.
+  runs/         WHAT WAS COMPUTED: two append-only JSONL files per run, at
+                    runs/<2 hex>/<run id>.jsonl         the run's file
+                    runs/<2 hex>/<run id>.paths.jsonl   the paths file
+                The run's file holds the ask and the answers.  It begins with a
+                header {"kind":"header", "run", "ask", "producer", "variables",
+                "variables_user", "lines_described_in", ...} -- a wandering file
+                says what it is, and names LINES.json -- then what each path runs
+                with, then the outcome of the
+                crossing check at the endgame boundary ({"kind":"midpath"}), then
+                the answers: {"kind":"answers"} (thresholds, how many paths ended
+                each way, whether the solve is complete) and one {"kind":"target"}
+                line for each target, with its solutions in the user's coordinates.
+                A run's file with no answers is a run that did not finish; when
+                answers are appended again, the last ones count.
+                The paths file begins with {"kind":"fields", "fields": [...]}, the
+                names of the fields of a row, and then holds one row per completed path:
+                a JSON array of the values alone, in that order.  A row is what the path
+                computed by itself, stage by stage: its index and status, the point at
+                the endgame boundary, the endpoint in the solver's coordinates, and the
+                track to the boundary and the endgame, each field named by its stage
+                ("pre_endgame.num_successful_steps", "endgame.cycle_number").  Paths
+                append as they complete, so a partially-computed run reads honestly:
+                what is here is done.  A path tracked again appends a new row, and the
+                last row for an index is the one that counts.
   definitions/  WHAT THINGS ARE: content-addressed inputs, filed as
                     definitions/<kind>/<2 hex>/<kind>[-<role>]-<digest>.<ext>
                 e.g.  definitions/systems/03/system-03958a...7f.json
@@ -91,8 +107,10 @@ LAYOUT -- three stores, separated by concern:
                 The filename carries the FULL digest (never concatenate) and the kind;
                 the two-hex folder exists purely so no directory grows unbounded; the
                 extension is honest (.json for JSON, .txt for text).  Kinds:
-                  systems/  the exact polynomial systems -- targets AND the homotopies
-                            actually tracked -- as JSON: {"schema", "digest",
+                  systems/  the exact polynomial systems -- the targets, and the homotopies
+                            a caller built and gave a solve (a zero-dimensional solve of a
+                            system files its target alone: it builds its homotopy again
+                            from the target and the seed) -- as JSON: {"schema", "digest",
                             "system", "encoding"}.  The "system" value has fields for
                             the parts (variable groups, path variable, functions,
                             patches).  The encoding is bertini2's canonical form
@@ -100,41 +118,101 @@ LAYOUT -- three stores, separated by concern:
                             the digest PREIMAGE: the id equals the system's content
                             digest, and hashing the encoding
                             (`jq -r .encoding <file> | sha256sum`) reproduces it.
+                  parameter_homotopies/  a family's parameter homotopy with no
+                            values, filed once; each run's file holds its values.
                   configs/  the solver settings that ran, as JSON (digest embedded).
+                  start_points/  a run's distinct start points, each once, as JSON:
+                            one file holds the whole set, so its name keeps the
+                            plural (start_points-<digest>.json); every other
+                            kind's file holds one thing and is named in the singular.
                   givens/   externally supplied data: start points (JSON), CLI input
                             files (byte-exact copies of what you supplied --
                             `sha256sum` reproduces their id directly).
+  LINES.json    what every kind of line of a run's file and of its paths file holds, and
+                what every field of each means, in words: written once, when the
+                directory was made.
   INDEX.txt     derived, and written only when asked for (in Python,
                 bertini.records.refresh_index()): one line per run -- when, what was
                 solved, how many paths done, as of the time on its first line.
 
-RECORD FORMAT (schema b2rec/1) -- every history line is one JSON object:
-  kind="run"        a solve: `ask` (what was requested: target system digest +
-                    homotopy digest + config digest + seed), `run` (this run's id),
-                    `when`, `num_paths`, `results_file` (where its computed paths
-                    live), and `start_points` (the definition holding the points
-                    its paths start from).  `target_digest` is the solved
-                    system's content digest; the definitions/systems/ file with that
-                    id holds the system's parts and its canonical encoding
-                    (dereferencing is the reader's job).
+RECORD FORMAT (schema b2rec/2) -- every history line is one JSON object:
+  kind="run"        a solve: `ask` (what was requested: the systems or the parameter
+                    homotopy and its values by digest, the config digest, the seed),
+                    `run` (this run's id), `when`, `num_paths`, `run_file` and
+                    `paths_file` (where its record is), and `start_system` (the kind of
+                    start system a zero-dimensional solve of a system built), or
+                    `start_points` (the definition holding the points its paths start
+                    from), or `start_points_are_solutions_of` (an earlier run).
+                    `target_digest` is the solved system's content digest (for a
+                    solve of a parameter homotopy, `family_digest` the family's);
+                    the definitions/systems/ file with that id holds the system's
+                    parts and its canonical encoding (dereferencing is the reader's job).
   kind="recall"     a re-ask answered from the store: `run`, `when`, `num_recalled`,
                     `num_computed`.  A point is computed exactly once, ever; "recalled"
                     is a property of a session, narrated here -- never marked on points.
-  kind="result"     the declared DELIVERABLES: `name`, `points` [{run, index}, ...],
-                    optional inline `value` -- "what were my solutions?".
+  kind="result"     the declared DELIVERABLES: `name`, and `solutions_of_run` (all the
+                    solutions a run's answers hold), or `points` [{run, solution}, ...]
+                    (solutions by their index in a run's answers) or [{run, index}, ...]
+                    (paths), or an inline `value` -- "what were my solutions?".
   kind="annotation" metadata attached to a point: `point` {run, index}, `key`, `value`.
   kind="given"      externally supplied data: `source` (definition id) -- provenance
                     bottoms out honestly at the boundary of what was computed here.
-And every results/ line: kind="results_header" (line 1), then kind="path" -- one
-continued path: `index`, `status` (success / diverged / failed), `endpoint` and
-`endpoint_user` (coordinates as [real, imaginary] decimal-string pairs, full
-precision), per-path metadata, and `start` (its provenance: a start_label, a
-point_ref {run, index} into an ancestor run's endpoint, or a given_ref {given, index}
-into points the user supplied).
-Readers preserve records of kinds they do not recognize.  Chains of runs are walkable:
-follow path records' `start` references backward until a start_label or a given --
-that is the complete provenance of any point recorded here.
+Coordinates are [real, imaginary, digits] with the numbers as decimal strings at full
+precision.  A run's file says, before its first path runs, gamma, each distinct set
+of parameter values, each homotopy some path has, and its path table, which says each
+path's start point, homotopy and random stream key, and where the start points came from
+(`start_points_came_from`): a start_system (the point of the same index of the start
+system the run's ask builds again from its target and seed), a start_label (the start
+system's point of the same index, filed), a given_ref {given} (the points the user
+supplied), point_refs {refs}, one {run, index} for each path, into an ancestor run's
+endpoints, or solutions_of_a_run {run}, an earlier run's solutions, each path's by its
+index in that run's answers.  The distinct start points are filed once under
+definitions/start_points/, unless they are the start system's of a start_system or an
+earlier run's solutions.  Readers
+preserve records of kinds they do not recognize.  Chains of runs are walkable: follow
+the start points back until a start_system, a start_label or a given -- that is the
+complete provenance of any point recorded here.
 )";
+
+    // A records directory of another format says so in its README.txt, near the top; one of
+    // b2rec/1 whose README was deleted still has its results/ folder.  Reading a few hundred
+    // bytes costs the same however much the directory holds (ADR-0091).
+    std::optional<std::string> FormatOfTheDirectory(std::filesystem::path const& root)
+    {
+        std::ifstream readme(root / "README.txt", std::ios::binary);
+        if (readme)
+        {
+            std::string head(512, '\0');
+            readme.read(&head[0], static_cast<std::streamsize>(head.size()));
+            head.resize(static_cast<std::size_t>(readme.gcount()));
+            auto const at = head.find("record schema b2rec/");
+            if (at != std::string::npos)
+            {
+                auto const begin = at + std::string("record schema ").size();
+                auto end = begin + std::string("b2rec/").size();
+                while (end < head.size() && head[end] >= '0' && head[end] <= '9')
+                    ++end;
+                return head.substr(begin, end - begin);
+            }
+        }
+        if (std::filesystem::is_directory(root / "results"))
+            return std::string("b2rec/1");
+        return std::nullopt;
+    }
+
+    void RefuseAnotherFormat(std::filesystem::path const& root)
+    {
+        auto const format = FormatOfTheDirectory(root);
+        if (!format || *format == RecordSchemaVersion)
+            return;
+        if (*format == "b2rec/1")
+            throw InvalidArgument("the records directory " + root.string() + " is in the record format b2rec/1, "
+                                  "which bertini2 3.x and 4.x read and this version does not; read it with one of "
+                                  "those, or record into another directory");
+        throw InvalidArgument("the records directory " + root.string() + " is in the record format " + *format
+                              + ", which this version of bertini2 does not read; this version reads "
+                              + RecordSchemaVersion);
+    }
 
     std::string TimeStamp(char const* fmt)
     {
@@ -326,29 +404,42 @@ that is the complete provenance of any point recorded here.
         // losing the race to an equal definition is success: the same bytes are in place
         if (std::filesystem::exists(target))
             return false;
-        throw std::filesystem::filesystem_error("OutputDirectory: cannot store a definition",
+        throw std::filesystem::filesystem_error("RecordsDirectory: cannot store a definition",
                                                 tmp, target, ec);
     }
 
 } // unnamed namespace
 
 
-OutputDirectory::OutputDirectory(std::filesystem::path root)
+RecordsDirectory::RecordsDirectory(std::filesystem::path root)
     : root_(std::move(root)), pid_(CurrentPid())
 {
+    RefuseAnotherFormat(root_);
     std::filesystem::create_directories(root_ / "definitions");
     std::filesystem::create_directories(root_ / "history");
-    std::filesystem::create_directories(root_ / "results");
+    std::filesystem::create_directories(root_ / "runs");
     auto const readme = root_ / "README.txt";
     if (!std::filesystem::exists(readme))
     {
         std::ofstream out(readme);
         out << kReadme;
     }
+    // what every line of a run's file says, once for the directory: every run's header names it
+    auto const lines_description = root_ / LinesDescriptionFileName;
+    if (!std::filesystem::exists(lines_description))
+    {
+        json::object document{{"schema", RecordSchemaVersion},
+                              {"describes", "what every kind of line of a run's file (runs/<2 hex>/<run id>.jsonl) "
+                                            "and of its paths file (<run id>.paths.jsonl) holds, and what every "
+                                            "field of each means, each kind of line under its name"}};
+        for (auto const& kind : WhatEachLineOfARunsFileSays())
+            document[kind.key()] = kind.value();
+        WriteViewAtomically(lines_description, PrettyPrintedJson(document));
+    }
 }
 
 
-std::shared_ptr<OutputDirectory> OutputDirectory::Shared(std::filesystem::path const& root)
+std::shared_ptr<RecordsDirectory> RecordsDirectory::Shared(std::filesystem::path const& root)
 {
     // The instance is held strongly: a sweep's solvers attach and release one after another,
     // and a weakly held instance died between them, claiming a new session file per solve
@@ -358,14 +449,14 @@ std::shared_ptr<OutputDirectory> OutputDirectory::Shared(std::filesystem::path c
     // to must hold none -- not only until the next solve attaches.
     struct Entry
     {
-        std::shared_ptr<OutputDirectory> instance;  // lives as long as the process
-        std::weak_ptr<OutputDirectory> lease;       // alive while anyone is using the instance
+        std::shared_ptr<RecordsDirectory> instance;  // lives as long as the process
+        std::weak_ptr<RecordsDirectory> lease;       // alive while anyone is using the instance
     };
     static std::mutex table_mutex;
     static std::map<std::filesystem::path, Entry> table;
 
     // absolute first: weakly_canonical leaves a relative path none of whose parts exist
-    // as it is, so the default "bertini_output" keyed one way before its first solve
+    // as it is, so the default "bertini_records" keyed one way before its first solve
     // created it and another way after, and the first solve got a session to itself.
     // The instance keeps the absolute path too, so a later chdir cannot move its writes.
     std::error_code ec;
@@ -388,21 +479,24 @@ std::shared_ptr<OutputDirectory> OutputDirectory::Shared(std::filesystem::path c
             ++it;
     }
 
-    auto& entry = table[key];
-    bool const reusable = entry.instance && entry.instance->pid_ == CurrentPid()
-                          && std::filesystem::is_directory(entry.instance->root_ / "history");
+    auto const found = table.find(key);
+    bool const reusable = found != table.end() && found->second.instance
+                          && found->second.instance->pid_ == CurrentPid()
+                          && std::filesystem::is_directory(found->second.instance->root_ / "history");
     if (reusable)
     {
-        if (auto live = entry.lease.lock())
+        if (auto live = found->second.lease.lock())
             return live;
     }
-    else
-        entry.instance = std::make_shared<OutputDirectory>(where);
+    // a directory of another format is refused here, before it has an entry
+    auto made = reusable ? found->second.instance : std::make_shared<RecordsDirectory>(where);
+    auto& entry = table[key];
+    entry.instance = std::move(made);
 
     // a fresh lease: it keeps the instance alive, and its last release closes the files
     auto instance = entry.instance;
-    std::shared_ptr<OutputDirectory> lease(instance.get(),
-        [instance](OutputDirectory* self) { self->ReleaseFiles(); });
+    std::shared_ptr<RecordsDirectory> lease(instance.get(),
+        [instance](RecordsDirectory* self) { self->ReleaseFiles(); });
     entry.lease = lease;
     return lease;
 }
@@ -428,9 +522,17 @@ std::optional<std::string> AmbientRecordsPath()
 
 namespace {
 
-    // "systems" -> "system": the filename carries the kind in the singular
-    std::string KindSingular(std::string const& kind)
+    // A definition's filename says what the file holds.  A file of most kinds holds one of the
+    // kind, and its name carries the kind in the singular: "systems" -> "system",
+    // "parameter_homotopies" -> "parameter_homotopy", "configs" -> "config" (one solve's settings),
+    // "givens" -> "given" (one thing given).  A file of start points holds a run's whole set of
+    // distinct start points, so its name keeps the plural: this is the one exception.
+    std::string KindInAFileName(std::string const& kind)
     {
+        if (kind == "start_points")
+            return kind;
+        if (kind.size() > 3 && kind.compare(kind.size() - 3, 3, "ies") == 0)
+            return kind.substr(0, kind.size() - 3) + "y";
         return (!kind.empty() && kind.back() == 's') ? kind.substr(0, kind.size() - 1) : kind;
     }
 
@@ -450,8 +552,13 @@ std::string SystemEncodingAsJson(std::string const& encoding_text, std::string c
     doc["digest"] = digest_hex;
     doc["system"] = parts;
     doc["encoding"] = encoding_text;
+    return PrettyPrintedJson(doc);
+}
+
+std::string PrettyPrintedJson(json::object const& document)
+{
     std::ostringstream out;
-    PrettyPrint(out, doc, 0);
+    PrettyPrint(out, document, 0);
     out << "\n";
     return out.str();
 }
@@ -484,7 +591,7 @@ namespace {
 
 } // unnamed namespace
 
-std::filesystem::path OutputDirectory::DefinitionPath(std::string const& kind,
+std::filesystem::path RecordsDirectory::DefinitionPath(std::string const& kind,
                                                       std::string const& id,
                                                       std::string const& label) const
 {
@@ -495,11 +602,11 @@ std::filesystem::path OutputDirectory::DefinitionPath(std::string const& kind,
     // what each file is even after it wanders away from its folder.  The id always
     // sits between the LAST '-' and the extension.
     return root_ / "definitions" / kind / id.substr(0, 2)
-           / (KindSingular(kind) + (label.empty() ? "" : "-" + label) + "-" + id);
+           / (KindInAFileName(kind) + (label.empty() ? "" : "-" + label) + "-" + id);
            // extension appended at write time
 }
 
-std::optional<std::filesystem::path> OutputDirectory::FindDefinition(std::string const& id) const
+std::optional<std::filesystem::path> RecordsDirectory::FindDefinition(std::string const& id) const
 {
     // records carry bare ids; kind and extension are presentation.  Resolution: the
     // unique file under definitions/<kind>/<first 2 hex>/ named <kind>-<id>.<ext>.
@@ -534,18 +641,18 @@ std::optional<std::filesystem::path> OutputDirectory::FindDefinition(std::string
     return std::nullopt;
 }
 
-std::string OutputDirectory::PutDefinition(std::string const& content, std::string const& kind,
+std::string RecordsDirectory::PutDefinition(std::string const& content, std::string const& kind,
                                            std::optional<std::string> external_id,
                                            std::string const& label)
 {
     if (!ValidPathWord(kind, false))
-        throw InvalidArgument("OutputDirectory: definition kind must be a lowercase "
+        throw InvalidArgument("RecordsDirectory: definition kind must be a lowercase "
                                     "word ([a-z0-9_]+), got '" + kind + "'");
     if (!ValidPathWord(label, true))
-        throw InvalidArgument("OutputDirectory: definition label must be a lowercase "
+        throw InvalidArgument("RecordsDirectory: definition label must be a lowercase "
                                     "word ([a-z0-9_]*), got '" + label + "'");
     if (external_id && !ValidDefinitionId(*external_id))
-        throw InvalidArgument("OutputDirectory: external definition id must be 64 "
+        throw InvalidArgument("RecordsDirectory: external definition id must be 64 "
                                     "lowercase hex characters, got '" + *external_id + "'");
     std::string const id = external_id ? *external_id : detail::Sha256(content).Hex();
     // idempotent: content-addressed writes never conflict.  An unlabelled definition is looked
@@ -562,7 +669,7 @@ std::string OutputDirectory::PutDefinition(std::string const& content, std::stri
         std::error_code ec;
         std::filesystem::create_directories(path.parent_path(), ec);
         if (ec && !std::filesystem::is_directory(path.parent_path()))
-            throw std::filesystem::filesystem_error("OutputDirectory: cannot make a definitions folder",
+            throw std::filesystem::filesystem_error("RecordsDirectory: cannot make a definitions folder",
                                                     path.parent_path(), ec);
     }
     // the temporary's name is this writer's alone: with a shared one, two writers of the same
@@ -578,33 +685,33 @@ std::string OutputDirectory::PutDefinition(std::string const& content, std::stri
         {
             std::error_code ignored;
             std::filesystem::remove(tmp, ignored);
-            throw Error("OutputDirectory: cannot write the definition file " + tmp.string());
+            throw Error("RecordsDirectory: cannot write the definition file " + tmp.string());
         }
     }
     RenameIntoPlace(tmp, path);
     return id;
 }
 
-std::string OutputDirectory::GetDefinition(std::string const& id) const
+std::string RecordsDirectory::GetDefinition(std::string const& id) const
 {
     auto const path = FindDefinition(id);
     if (!path)
-        throw InvalidArgument("OutputDirectory: no definition with id " + id);
+        throw InvalidArgument("RecordsDirectory: no definition with id " + id);
     // a writer of the same definition may be moving its copy onto this name now (#596)
     try { return ReadStoredFile(*path); }
     catch (std::filesystem::filesystem_error const& e)
     {
-        throw Error("OutputDirectory: cannot read the definition at " + path->string()
+        throw Error("RecordsDirectory: cannot read the definition at " + path->string()
                     + ": " + e.code().message());
     }
 }
 
-bool OutputDirectory::HasDefinition(std::string const& id) const
+bool RecordsDirectory::HasDefinition(std::string const& id) const
 {
     return FindDefinition(id).has_value();
 }
 
-bool OutputDirectory::HasDefinition(std::string const& id, std::string const& kind) const
+bool RecordsDirectory::HasDefinition(std::string const& id, std::string const& kind) const
 {
     if (!ValidDefinitionId(id) || !ValidPathWord(kind, false))
         return false;
@@ -621,7 +728,7 @@ bool OutputDirectory::HasDefinition(std::string const& id, std::string const& ki
 
 // ---- history ----
 
-void OutputDirectory::EnsureSessionFile()
+void RecordsDirectory::EnsureSessionFile()
 {
     if (!session_path_.empty())
     {
@@ -654,10 +761,10 @@ void OutputDirectory::EnsureSessionFile()
         }
         suffix = std::string(1, c);
     }
-    throw Error("OutputDirectory: could not claim a session history file");
+    throw Error("RecordsDirectory: could not claim a session history file");
 }
 
-void OutputDirectory::Annotate(std::string const& run_id, std::int64_t index,
+void RecordsDirectory::Annotate(std::string const& run_id, std::int64_t index,
                                std::string const& key, boost::json::value const& value)
 {
     Append({{"kind", "annotation"},
@@ -666,7 +773,7 @@ void OutputDirectory::Annotate(std::string const& run_id, std::int64_t index,
             {"value", value}});
 }
 
-void OutputDirectory::Append(json::object const& record)
+void RecordsDirectory::Append(json::object const& record)
 {
     std::lock_guard<std::mutex> lock(append_mutex_);
     EnsureSessionFile();
@@ -678,9 +785,9 @@ void OutputDirectory::Append(json::object const& record)
 
 namespace {
 
-    // The one JSONL reader, shared by history and results files: a torn FINAL line is
-    // skipped (the crash-mid-append case), a torn interior line throws (real corruption).
-    void ScanJsonlInto(std::filesystem::path const& path, std::vector<json::object>& records)
+    // The one JSONL reader, shared by history files and the files of runs: a torn FINAL line
+    // is skipped (the crash-mid-append case), a torn interior line throws (real corruption).
+    void ScanJsonlValuesInto(std::filesystem::path const& path, std::vector<json::value>& values)
     {
         std::ifstream in(path);
         std::vector<std::string> lines;
@@ -699,13 +806,26 @@ namespace {
                 throw ParseError("corrupt records file " + path.string()
                     + " at line " + std::to_string(ii + 1));
             }
-            records.push_back(parsed.as_object());
+            values.push_back(std::move(parsed));
+        }
+    }
+
+    // ... of a file whose every line is an object (a history file, a run's file)
+    void ScanJsonlInto(std::filesystem::path const& path, std::vector<json::object>& records)
+    {
+        std::vector<json::value> values;
+        ScanJsonlValuesInto(path, values);
+        for (auto& v : values)
+        {
+            if (!v.is_object())
+                throw ParseError("records file " + path.string() + " has a line that is not a JSON object");
+            records.push_back(std::move(v.get_object()));
         }
     }
 
 } // unnamed namespace
 
-std::vector<json::object> OutputDirectory::Scan() const
+std::vector<json::object> RecordsDirectory::Scan() const
 {
     std::vector<json::object> records;
     std::vector<std::filesystem::path> files;
@@ -719,7 +839,7 @@ std::vector<json::object> OutputDirectory::Scan() const
     return records;
 }
 
-bool OutputDirectory::HasRun(std::string const& run_id)
+bool RecordsDirectory::HasRun(std::string const& run_id)
 {
     std::lock_guard<std::mutex> lock(append_mutex_);
     auto const history = root_ / "history";
@@ -769,12 +889,12 @@ bool OutputDirectory::HasRun(std::string const& run_id)
 }
 
 
-// ---- results (per-run payload files) ----
+// ---- runs (each run's file and paths file) ----
 
 namespace {
 
     // run ids are hex (a prefix of the ask's SHA-256).  Anything else is refused: the
-    // id becomes a filesystem path, and a hostile record must not write outside results/.
+    // id becomes a filesystem path, and a hostile record must not write outside runs/.
     bool ValidRunId(std::string const& id)
     {
         if (id.size() < 2 || id.size() > 64)
@@ -785,110 +905,181 @@ namespace {
         return true;
     }
 
+    void RequireValidRunId(std::string const& run_id)
+    {
+        if (!ValidRunId(run_id))
+            throw InvalidArgument("RecordsDirectory: invalid run id '" + run_id + "'");
+    }
+
 } // unnamed namespace
 
-std::filesystem::path OutputDirectory::ResultsPath(std::string const& run_id) const
+// sharded like definitions/: two hex chars so no directory grows unbounded
+std::string RecordsDirectory::RunFileName(std::string const& run_id)
 {
-    // sharded like definitions/: two hex chars so no directory grows unbounded
-    return root_ / "results" / run_id.substr(0, 2) / (run_id + ".jsonl");
+    return "runs/" + run_id.substr(0, 2) + "/" + run_id + ".jsonl";
 }
 
-bool OutputDirectory::EnsureResultsFile(std::string const& run_id, json::object const& header)
+std::string RecordsDirectory::PathsFileName(std::string const& run_id)
 {
-    if (!ValidRunId(run_id))
-        throw InvalidArgument("OutputDirectory: invalid run id '" + run_id + "'");
+    return "runs/" + run_id.substr(0, 2) + "/" + run_id + ".paths.jsonl";
+}
+
+bool RecordsDirectory::CreateWithFirstLine(std::filesystem::path const& path, std::string const& line)
+{
     std::lock_guard<std::mutex> lock(append_mutex_);
-    auto const path = ResultsPath(run_id);
     std::filesystem::create_directories(path.parent_path());
-    // exclusive create: exactly one writer (across processes) writes the header line
+    // exclusive create: exactly one writer (across processes) writes the first line
     if (std::FILE* claimed = std::fopen(path.string().c_str(), "wx"))
     {
         std::fclose(claimed);
         std::ofstream out(path, std::ios::app);
-        out << SerializeReadable(header) << "\n";
+        out << line << "\n";
         out.flush();
         return true;
     }
     return false;
 }
 
-void OutputDirectory::AppendResult(std::string const& run_id, json::object const& record)
+void RecordsDirectory::AppendLine(std::filesystem::path const& path, std::string const& line)
 {
-    if (!ValidRunId(run_id))
-        throw InvalidArgument("OutputDirectory: invalid run id '" + run_id + "'");
     std::lock_guard<std::mutex> lock(append_mutex_);
-    auto const path = ResultsPath(run_id);
-    auto open = results_streams_.find(run_id);
-    if (open != results_streams_.end() && !std::filesystem::exists(path))
+    auto open = run_streams_.find(path);
+    if (open != run_streams_.end() && !std::filesystem::exists(path))
     {
         // deleted under a live instance: reopen rather than write into the unlinked file
-        results_streams_.erase(open);
-        open = results_streams_.end();
+        run_streams_.erase(open);
+        open = run_streams_.end();
     }
-    if (open == results_streams_.end())
+    if (open == run_streams_.end())
     {
         // this instance lives as long as the process, so it must not hold a handle per
         // run ever written; every stream is append-mode and flushed, so closing them all
-        // loses nothing, and each reopens on its next record
-        if (results_streams_.size() >= kMaxOpenResultsFiles)
-            results_streams_.clear();
+        // loses nothing, and each reopens on its next line
+        if (run_streams_.size() >= kMaxOpenRunFiles)
+            run_streams_.clear();
         std::filesystem::create_directories(path.parent_path());
-        open = results_streams_.emplace(run_id, std::ofstream(path, std::ios::app)).first;
+        open = run_streams_.emplace(path, std::ofstream(path, std::ios::app)).first;
     }
     auto& stream = open->second;
-    stream << SerializeReadable(record) << "\n";
+    stream << line << "\n";
     stream.flush();
 }
 
-void OutputDirectory::ReleaseFiles()
+bool RecordsDirectory::EnsureRunFile(std::string const& run_id, json::object const& header,
+                                     std::vector<json::object> const& more_of_the_ask)
+{
+    RequireValidRunId(run_id);
+    std::string lines = SerializeReadable(header);
+    for (auto const& line : more_of_the_ask)
+        lines += '\n' + SerializeReadable(line);
+    return CreateWithFirstLine(root_ / RunFileName(run_id), lines);
+}
+
+void RecordsDirectory::AppendToRunFile(std::string const& run_id, json::object const& line)
+{
+    RequireValidRunId(run_id);
+    AppendLine(root_ / RunFileName(run_id), SerializeReadable(line));
+}
+
+std::vector<json::object> RecordsDirectory::RunFile(std::string const& run_id) const
+{
+    std::vector<json::object> lines;
+    if (!ValidRunId(run_id))
+        return lines;
+    auto const path = root_ / RunFileName(run_id);
+    if (std::filesystem::exists(path))
+        ScanJsonlInto(path, lines);
+    return lines;
+}
+
+void RecordsDirectory::EnsurePathsFile(std::string const& run_id, json::object const& fields_line)
+{
+    RequireValidRunId(run_id);
+    CreateWithFirstLine(root_ / PathsFileName(run_id), SerializeReadable(fields_line));
+}
+
+void RecordsDirectory::AppendPathRow(std::string const& run_id, json::array const& row)
+{
+    RequireValidRunId(run_id);
+    AppendLine(root_ / PathsFileName(run_id), SerializeReadable(row));
+}
+
+std::vector<json::object> RecordsDirectory::PathRows(std::string const& run_id) const
+{
+    std::vector<json::object> rows;
+    if (!ValidRunId(run_id))
+        return rows;
+    auto const path = root_ / PathsFileName(run_id);
+    if (!std::filesystem::exists(path))
+        return rows;
+
+    std::vector<json::value> lines;
+    ScanJsonlValuesInto(path, lines);
+    if (lines.empty())
+        return rows;
+    auto const* fields = lines.front().is_object() ? lines.front().get_object().if_contains("fields") : nullptr;
+    if (!fields || !fields->is_array())
+        throw ParseError("the paths file " + path.string() + " does not begin with the names of its fields");
+    auto const& names = fields->get_array();
+    for (std::size_t ii = 1; ii < lines.size(); ++ii)
+    {
+        if (!lines[ii].is_array() || lines[ii].get_array().size() != names.size())
+            throw ParseError("the paths file " + path.string() + " has a row at line " + std::to_string(ii + 1)
+                             + " that does not hold one value for each of its fields");
+        auto const& values = lines[ii].get_array();
+        json::object row;
+        for (std::size_t jj = 0; jj < names.size(); ++jj)
+            row[names[jj].as_string()] = values[jj];
+        rows.push_back(std::move(row));
+    }
+    return rows;
+}
+
+void RecordsDirectory::ReleaseFiles()
 {
     std::lock_guard<std::mutex> lock(append_mutex_);
     session_.close();              // session_path_ is kept: the claim survives the handle
-    results_streams_.clear();
-}
-
-std::vector<json::object> OutputDirectory::ResultsOf(std::string const& run_id) const
-{
-    std::vector<json::object> records;
-    if (!ValidRunId(run_id))
-        return records;
-    auto const path = ResultsPath(run_id);
-    if (std::filesystem::exists(path))
-        ScanJsonlInto(path, records);
-    return records;
+    run_streams_.clear();
 }
 
 
 // ---- derived views ----
 
-void OutputDirectory::RefreshIndex() const
+void RecordsDirectory::RefreshIndex() const
 {
     auto const records = Scan();
 
     std::ostringstream out;
     out << "what has been solved here as of " << TimeStampNow()
-        << " (newest last; paths in results/, details in history/):\n\n";
+        << " (newest last; paths in runs/, details in history/):\n\n";
     for (auto const& r : records)
     {
         if (GetString(r, "kind") != "run")
             continue;
         auto const run_id = GetString(r, "run", "?");
-        // paths done / failed, from the run's results file (the payload store).
-        // Counted RAW -- lines and a byte pattern, never a JSON parse: this view
-        // refreshes per solve, and a 300-million-path run must not be re-parsed to
-        // render one INDEX line.  The pattern matches the compact serialization this
-        // class itself writes; a torn tail undercounts by at most one (a view may).
+        // paths done / failed, from the run's paths file.  Counted RAW -- lines and a
+        // byte pattern, never a JSON parse: a 300-million-path run must not be re-parsed
+        // to render one INDEX line.  Every line after the first is a row, whose first value
+        // is the path's index and whose second is its status.  A torn tail undercounts by at
+        // most one (a view may).
         auto counts = std::make_pair(0L, 0L);
         if (ValidRunId(run_id))
-            if (std::ifstream in(ResultsPath(run_id)); in)
+            if (std::ifstream in(root_ / PathsFileName(run_id)); in)
+            {
+                bool is_first_line = true;
                 for (std::string line; std::getline(in, line); )
                 {
-                    if (line.find("\"kind\":\"path\"") == std::string::npos)
+                    if (is_first_line || line.empty())
+                    {
+                        is_first_line = false;
                         continue;
+                    }
                     ++counts.first;
-                    if (line.find("\"status\":\"failed\"") != std::string::npos)
+                    auto const second_value = line.find(',');
+                    if (second_value != std::string::npos && line.compare(second_value + 1, 8, "\"failed\"") == 0)
                         ++counts.second;
                 }
+            }
         std::string num_paths = "?";
         if (auto const* np = r.if_contains("num_paths"); np && np->is_int64())
             num_paths = std::to_string(np->get_int64());
@@ -947,10 +1138,30 @@ void OutputDirectory::RefreshIndex() const
                 description = functions.size() > 60 ? functions.substr(0, 57) + "..." : functions;
         }
 
+        // what the run's last answers say, read from their header line alone: the run's file is
+        // scanned for it without parsing the other lines
+        std::string answered = ", not finished";
+        if (ValidRunId(run_id))
+            if (std::ifstream in(root_ / RunFileName(run_id)); in)
+                for (std::string line; std::getline(in, line); )
+                    if (line.rfind(R"({"kind":"answers")", 0) == 0)
+                    {
+                        std::error_code parse_error;
+                        auto const answers = json::parse(line, parse_error);
+                        if (parse_error || !answers.is_object())
+                            continue;
+                        auto const* num_solutions = answers.get_object().if_contains("num_solutions");
+                        auto const* is_complete = answers.get_object().if_contains("is_complete");
+                        answered = ", " + (num_solutions && num_solutions->is_number()
+                                               ? std::to_string(json::value_to<std::int64_t>(*num_solutions)) : std::string("?"))
+                                   + " solutions" + (is_complete && is_complete->is_bool() && is_complete->get_bool() ? "" : ", not complete");
+                    }
+
         out << GetString(r, "when", "????-??-?? ??:??") << "  "
             << counts.first << "/" << num_paths << " paths done";
         if (counts.second > 0)
             out << " (" << counts.second << " failed)";
+        out << answered;
         out << "  " << GetString(r, "op", "solve")
             << "  " << description
             << "   [run " << run_id << "]\n";
@@ -959,7 +1170,7 @@ void OutputDirectory::RefreshIndex() const
 }
 
 
-std::string OutputDirectory::Describe() const
+std::string RecordsDirectory::Describe() const
 {
     long history_files = 0;
     for (auto const& entry : std::filesystem::directory_iterator(root_ / "history"))
@@ -970,13 +1181,14 @@ std::string OutputDirectory::Describe() const
         if (entry.is_regular_file())
             ++definitions;
     long run_files = 0;
-    if (std::filesystem::exists(root_ / "results"))
-        for (auto const& entry : std::filesystem::recursive_directory_iterator(root_ / "results"))
-            if (entry.is_regular_file() && entry.path().extension() == ".jsonl")
+    if (std::filesystem::exists(root_ / "runs"))
+        for (auto const& entry : std::filesystem::recursive_directory_iterator(root_ / "runs"))
+            if (entry.is_regular_file() && entry.path().extension() == ".jsonl"
+                && entry.path().stem().extension() != ".paths")
                 ++run_files;
     std::ostringstream out;
     out << Scan().size() << " records in " << history_files << " history file(s), "
-        << run_files << " run results file(s), "
+        << run_files << " run(s), "
         << definitions << " definition(s), at " << std::filesystem::absolute(root_).string();
     return out.str();
 }

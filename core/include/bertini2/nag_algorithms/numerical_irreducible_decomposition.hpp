@@ -164,9 +164,10 @@ struct NumericalIrreducibleDecomposition :
     /**
     \brief Main Run() function provided for calling from the blackbox mode.
     */
-    void Run() override
+    std::unique_ptr<AnyResult> Run() override
     {
         Solve();
+        return nullptr;
     }
 
     /**

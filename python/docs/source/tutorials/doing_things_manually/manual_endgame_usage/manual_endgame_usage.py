@@ -31,7 +31,7 @@ def form_homotopy(gw):
     """Make the total degree start system and couple it via the gamma trick."""
     t = bertini.Variable('t')
     td = bertini.system.start_system.TotalDegreeLinearProduct(gw)
-    gamma = bertini.symbolics.Rational.rand()
+    gamma = bertini.random.complex_rational()
     hom = (1 - t) * gw + t * gamma * td
     hom.add_path_variable(t)
 

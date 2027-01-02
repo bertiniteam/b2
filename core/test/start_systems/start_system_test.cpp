@@ -586,10 +586,10 @@ BOOST_AUTO_TEST_CASE(quadratic_cubic_quartic_all_the_way_to_final_system)
     Vec<mpfr> v(4);
     v << mpfr(1), mpfr(1), mpfr(1), mpfr(1);
 
-    auto f = final_mixed_sum.Eval(v,bertini::multiprecision::rand());
+    auto f = final_mixed_sum.Eval(v,bertini::RandomBox<bertini::complex_mp>());
     BOOST_CHECK_EQUAL(f.size(), 4);
 
-    auto J = final_mixed_sum.Jacobian(v,bertini::multiprecision::rand());
+    auto J = final_mixed_sum.Jacobian(v,bertini::RandomBox<bertini::complex_mp>());
     BOOST_CHECK_EQUAL(J.rows(), 4);
     BOOST_CHECK_EQUAL(J.cols(), 4);
 }

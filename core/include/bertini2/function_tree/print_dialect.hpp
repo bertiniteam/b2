@@ -67,7 +67,7 @@ inline int PrintDialectSlot()
 }
 
 /// \brief The dialect a stream prints in; Classic unless SetDialect was called on it.
-inline PrintDialect DialectOf(std::ios_base& stream)
+inline PrintDialect Dialect(std::ios_base& stream)
 {
     return static_cast<PrintDialect>(stream.iword(PrintDialectSlot()));
 }

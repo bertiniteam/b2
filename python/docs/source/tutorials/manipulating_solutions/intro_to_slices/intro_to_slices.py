@@ -36,25 +36,28 @@ def build_slices():
 
 def sequence_semantics(x, y, s):
     """A slice is a sequence of forms -- and the shape rules matter."""
-    # an ELEMENT: slice[i] is the i-th form's coefficient VECTOR (1-D), "a line is a vector"
-    v = np.asarray(s[0])
-    assert v.shape == (3,)
-    assert [complex(c).real for c in v] == [2.0, 3.0, 1.0]      # 2x + 3y + 1
-
-    # iterating yields the form vectors
-    assert len(list(s)) == 2
-
-    # a SUB-COLLECTION: slice[i:j] is a new Slice
-    first = s[:1]
+    # slice[i] is the i-th linear form, a Slice of one form
+    first = s[0]
     assert first.dimension() == 1
 
-    # the whole matrix: always 2-D, (num_forms, num_variables + 1)
+    # iterating gives the forms, each a Slice of one form
+    assert [form.dimension() for form in s] == [1, 1]
+
+    # slice[i:j] is a Slice of those forms
+    assert s[:1].dimension() == 1
+
+    # & puts forms together: here, the two forms in the other order
+    assert (s[1] & s[0]).dimension() == 2
+
+    # the numbers: always 2-D, (num_forms, num_variables + 1); one row is one form's vector
     assert s.coefficients().shape == (2, 3)
+    assert [complex(c).real for c in s.coefficients()[0]] == [2.0, 3.0, 1.0]      # 2x + 3y + 1
 
     # a single-form slice never collapses to 1-D
     one_form = Slice.from_coefficients([[2, 3, 1]], [x, y])
-    assert one_form.coefficients().shape == (1, 3)     # NOT (3,) -- it never collapses
-    assert np.asarray(one_form[0]).shape == (3,)       # the vector view is explicit
+    assert one_form.coefficients().shape == (1, 3)                 # NOT (3,) -- it never collapses
+    assert np.asarray(one_form.coefficients()[0]).shape == (3,)    # the vector view is explicit
+    assert one_form[0].dimension() == 1                            # and a form is still a Slice
 
 
 def slice_rides_along(s, x0, x1, x2, vg, generic):
@@ -63,11 +66,11 @@ def slice_rides_along(s, x0, x1, x2, vg, generic):
     only_slice = s.as_system()
     assert only_slice.num_functions() == 2
 
-    # add_to(): append the slice's forms to an existing system (over the same variables)
+    # add(): append the slice's forms to an existing system (over the same variables)
     sphere = bertini.System()
     sphere.add_variable_group(vg)
     sphere.add_function(x0*x0 + x1*x1 + x2*x2 - 1)      # the unit sphere: a surface in 3-space
-    generic.add_to(sphere)
+    sphere.add(generic)
     assert sphere.num_functions() == 3                  # 1 sphere equation + 2 slice forms
 
 

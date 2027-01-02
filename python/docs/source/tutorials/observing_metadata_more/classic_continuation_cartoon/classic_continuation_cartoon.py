@@ -51,9 +51,9 @@ def target_system():
 
 
 def classify(meta):
-    if not meta.is_finite:
+    if not meta.endpoint.is_finite:
         return "infinite"
-    return "singular" if meta.is_singular else "nonsingular"
+    return "singular" if meta.solution.is_singular else "nonsingular"
 
 
 def height(df):
@@ -79,15 +79,15 @@ SEED = 12  # chosen for a clean picture: start points well separated, finite pat
 
 def collect(seed=SEED):
     """Solve and return [(flavor, DataFrame), ...], one per path."""
-    pb.random.set_random_seed(seed)
+    pb.random.seed(seed)
     # total-degree LINEAR-PRODUCT start: its start points are intersections of random linear forms,
     # generically separated -- unlike the binomial total-degree start's scaled roots of unity, which
     # can land on top of each other under the height projection.
     zd = ZeroDimSolver(target_system(), mptype="adaptive", startsystem="linearproduct")
     zd.observe_paths(zd.observer_types.PathDataCollector, name='steps')
-    zd.solve()
+    result = zd.solve()
     out = []
-    for path in zd.paths:
+    for path in result.paths:
         series = path.observers.steps
         if len(series) == 0:
             continue

@@ -64,8 +64,13 @@ namespace bertini{
         No `INPUT`/`END;` wrapper -- ClassicInputFile adds that.  Functions are named `f0, f1, ...`
         positionally (Bertini 2 functions carry no user name after parsing).
 
+        A system's parameters are written as a `parameter` declaration with no defining line, which
+        parses back as the same parameters.
+
         \throws InvalidOperation if functions were added after the system was homogenized, so that
         its form in user coordinates is not known.  \see System::NaturalFunctionsInUserCoordinates.
+        \throws InvalidOperation if a parameter of the system has a value, which classic text
+        cannot say.
         */
         inline void EmitSystem(std::ostream& out, System const& sys)
         {
@@ -93,6 +98,20 @@ namespace bertini{
             // use it do not parse back and the file does not round-trip (b2#366)
             if (sys.HavePathVariable())
                 out << "pathvariable " << *sys.GetPathVariable() << ";\n";
+
+            // A parameter is declared and never defined, which is how Bertini 1 writes the
+            // parameters of a parameter homotopy, and how the parser reads one back.  Classic text
+            // has no place for a parameter's value, so a system some of whose parameters have
+            // values is not written: what would parse back is the family, not this member.
+            if (sys.NumParameters() > 0)
+            {
+                for (auto const& p : sys.Parameters())
+                    if (sys.HasParameterValue(p))
+                        throw InvalidOperation("classic text cannot say that the parameter '" + p->name()
+                            + "' has a value: it has no place for one.  Write the system as it was before "
+                              "its parameters were given values");
+                emit_group("parameter", sys.Parameters());
+            }
 
 
             // Named subexpressions are not stored separately; they are discovered inside the function
@@ -144,7 +163,7 @@ namespace bertini{
         /// \cond
         namespace detail_writer {
             template<typename HolderT, typename... ConfigTs>
-            void WriteConfigsOf(ClassicSettingsWriter& w, HolderT const& holder, bertini::detail::TypeList<ConfigTs...>)
+            void WriteConfigs(ClassicSettingsWriter& w, HolderT const& holder, bertini::detail::TypeList<ConfigTs...>)
             {
                 // the fixed precision is written by the solver, which knows what it means for its kind
                 auto write = [&](auto const& config){
@@ -157,9 +176,9 @@ namespace bertini{
         /// \endcond
 
         /**
-        \brief A solver's settings as a classic `CONFIG` body: every setting of its own, its
-        tracker's and its endgame's configs that has a classic name, and the choices its types make
-        (`tracktype`, `mptype`, `endgamenum`).
+        \brief A solver's settings as a classic `CONFIG` body: every setting the solver holds that
+        has a classic name (its own, its tracker's and every endgame's, `endgamenum` among them),
+        and the choices its types make (`tracktype`, `mptype`).
 
         Written from the configs the solver holds, never from numbers typed in here, so the text
         describes the solve the solver would run (#613).  Settings with no classic name are not
@@ -172,7 +191,6 @@ namespace bertini{
         std::string SolverToClassicConfig(SolverT const& solver)
         {
             using TrackerT = typename SolverT::TrackerT;
-            using EndgameT = typename SolverT::EndgameT;
             using TrackerTraitsT = tracking::TrackerTraits<TrackerT>;
 
             std::ostringstream out;
@@ -184,31 +202,14 @@ namespace bertini{
                             : std::is_same<typename TrackerTraitsT::BaseComplexT, complex_dbl>::value
                                 ? tracking::PrecisionType::Fixed
                                 : tracking::PrecisionType::FixedMultiple);
-            std::string const endgame_name = endgame::AlgoTraits<EndgameT>::kRecordName;
-            if (endgame_name == "powerseries")
-                WriteClassic(w, algorithm::classic::EndgameChoiceConfig{algorithm::classic::EndgameChoice::PowerSeries});
-            else if (endgame_name == "cauchy")
-                WriteClassic(w, algorithm::classic::EndgameChoiceConfig{algorithm::classic::EndgameChoice::Cauchy});
-            else
-                throw std::invalid_argument("SolverToClassicConfig: the endgame '" + endgame_name
-                                            + "' has no classic endgamenum");
 
             w.Comment("the solve's");
-            detail_writer::WriteConfigsOf(w, solver, typename SolverT::Config::UsedConfigs{});
-            w.Comment("the tracker's");
-            detail_writer::WriteConfigsOf(w, solver.GetTracker(), typename TrackerTraitsT::NeededConfigs{});
-            // A fixed-multiple solve runs at its tracker's precision, or, unset (0), at the solve's
-            // initial precision.  A double-precision solve has no precision to choose.
+            detail_writer::WriteConfigs(w, solver, typename SolverT::Config::UsedConfigs{});
+            // A fixed-multiple solve's precision is the one in effect, which the solver always holds.
+            // A double-precision solve has no precision to choose.
             if constexpr (!TrackerTraitsT::IsAdaptivePrec
                           && !std::is_same<typename TrackerTraitsT::BaseComplexT, complex_dbl>::value)
-            {
-                tracking::FixedPrecisionConfig fixed = solver.GetTracker().template Get<tracking::FixedPrecisionConfig>();
-                if (fixed.precision == 0)
-                    fixed.precision = solver.template Get<algorithm::ZeroDimConfig>().initial_precision;
-                WriteClassic(w, fixed);
-            }
-            w.Comment("the endgame's");
-            detail_writer::WriteConfigsOf(w, solver.GetEndgame(), typename endgame::AlgoTraits<EndgameT>::NeededConfigs{});
+                WriteClassic(w, solver.template Get<tracking::FixedPrecisionConfig>());
             return out.str();
         }
 

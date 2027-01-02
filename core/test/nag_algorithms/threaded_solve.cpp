@@ -55,6 +55,8 @@ on every platform (no MPI required), which is what gives us cross-OS threading c
 #include "bertini2/endgames.hpp"
 #include "bertini2/system/start_systems.hpp"
 
+#include "test/utility/select_endgame.hpp"
+
 // This file's helpers and tests, in a namespace of their own so that test files can share a
 // translation unit (unity batches, ADR-0106).
 namespace threaded_solve_tests {
@@ -390,39 +392,51 @@ bertini::System Cyclic5()
     return sys;
 }
 
+// How many paths of a result ended at a solution: a solution of multiplicity m counts m times.
+template<typename ResultT>
+std::size_t NumPathsThatEndedAtASolution(ResultT const& result_zd)
+{
+    std::size_t count = 0;
+    for (auto const& path : result_zd.Paths())
+        if (path.EndedAtASolution())
+            ++count;
+    return count;
+}
+
 // Every path's endpoint and its whole metadata record, from a seeded adaptive-precision solve.
-template<typename EndgameT>
 struct PathByPath
 {
-    using ZD = bertini::algorithm::ZeroDimSolver<bertini::tracking::AMPTracker, EndgameT,
-                                                 bertini::System>;
+    using ZD = bertini::algorithm::ZeroDimSolver<bertini::tracking::AMPTracker, bertini::System>;
     std::vector<bertini::Vec<bertini::complex_mp>> endpoints;
-    std::vector<bertini::algorithm::PathMetaData<bertini::complex_mp>> metadata;
+    std::vector<bertini::algorithm::ZeroDimMetaData<bertini::complex_mp>> metadata;
 
-    explicit PathByPath(unsigned num_threads)
+    PathByPath(unsigned num_threads, bertini::algorithm::Endgame which_endgame)
     {
         bertini::SetGlobalSeed(20261005);
         auto sys = Cyclic5();
         ZD zd(sys);
+        bertini::testing::SelectTheEndgame(zd, which_endgame);
         zd.DefaultSetup();
         auto cfg = zd.template Get<bertini::algorithm::ZeroDimConfig>();
         cfg.num_threads = num_threads;
         zd.Set(cfg);
-        zd.Solve();
-        endpoints = zd.SolutionsInternalCoords();
-        metadata = zd.PathMetadata();
+        auto const result = zd.Solve();
+        for (auto const& path : result.Paths())
+        {
+            endpoints.push_back(path.EndpointInternalCoordinates());
+            metadata.push_back(path.Metadata());
+        }
     }
 };
 
-template<typename EndgameT>
-void CheckBitIdenticalAcrossThreadCounts()
+void CheckBitIdenticalAcrossThreadCounts(bertini::algorithm::Endgame which_endgame)
 {
-    PathByPath<EndgameT> const serial(1);
+    PathByPath const serial(1, which_endgame);
     BOOST_REQUIRE_EQUAL(serial.endpoints.size(), 120u);
 
     for (unsigned nt : {2u, 3u, 8u})
     {
-        PathByPath<EndgameT> const threaded(nt);
+        PathByPath const threaded(nt, which_endgame);
         BOOST_REQUIRE_EQUAL(threaded.endpoints.size(), serial.endpoints.size());
         for (std::size_t i = 0; i < serial.endpoints.size(); ++i)
         {
@@ -464,8 +478,7 @@ struct TrackerPrecisionWatch : public bertini::Observer<bertini::tracking::AMPTr
     }
 };
 
-template<typename EndgameT>
-void CheckMaxPrecisionUsedCoversEveryTrack()
+void CheckMaxPrecisionUsedCoversEveryTrack(bertini::algorithm::Endgame which_endgame)
 {
     using namespace bertini;
     for (char const* num_threads : {"1", "4"})
@@ -474,21 +487,21 @@ void CheckMaxPrecisionUsedCoversEveryTrack()
 
         SetGlobalSeed(20261005);
         auto sys = Cyclic5();
-        algorithm::ZeroDimSolver<tracking::AMPTracker, EndgameT, System> zd(sys);
+        algorithm::ZeroDimSolver<tracking::AMPTracker, System> zd(sys);
+        testing::SelectTheEndgame(zd, which_endgame);
         zd.DefaultSetup();
 
         // a watch of its own for each path, on whatever tracker runs the path
         auto watch = zd.template ObservePaths<TrackerPrecisionWatch>("watch");
-        zd.Solve();
+        auto const result = zd.Solve();
 
-        auto const& md = zd.PathMetadata();
         bool some_path_raised_precision = false;
-        for (std::size_t i = 0; i < md.size(); ++i)
+        for (auto const& path : result.Paths())
         {
-            BOOST_TEST_CONTEXT(num_threads << " thread(s), path " << i)
+            BOOST_TEST_CONTEXT(num_threads << " thread(s), path " << path.Index())
             {
-                BOOST_CHECK_EQUAL(md[i].max_precision_used, zd.Path(i).Get(watch).highest);
-                some_path_raised_precision = some_path_raised_precision || md[i].max_precision_used > 16;
+                BOOST_CHECK_EQUAL(path.Metadata().MaxPrecisionUsed(), path.Get(watch).highest);
+                some_path_raised_precision = some_path_raised_precision || path.Metadata().MaxPrecisionUsed() > 16;
             }
         }
         BOOST_CHECK(some_path_raised_precision);   // the premise: the check is not about doubles alone
@@ -509,11 +522,12 @@ Sols SolveWith(ZD& zd, unsigned num_threads)
     auto cfg = zd.template Get<bertini::algorithm::ZeroDimConfig>();
     cfg.num_threads = num_threads;
     zd.Set(cfg);
-    zd.Solve();
+    auto const result = zd.Solve();
 
     Sols out;
-    for (auto const& s : zd.FiniteSolutions(/*user_coords=*/true))
-        out.push_back(s);
+    for (auto const& path : result.Paths())
+        if (path.EndedAtASolution())
+            out.push_back(path.Endpoint());
     return out;
 }
 
@@ -586,11 +600,10 @@ void ThreadedMatchesSerial(MakeSys make_sys, std::size_t expected_finite)
     auto sys_serial = make_sys();
     auto sys_thread = make_sys();
 
-    using ZD = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy,
-                                  System>;
+    using ZD = algorithm::ZeroDimSolver<TrackerT, System>;
 
-    ZD zd_serial(sys_serial);  zd_serial.DefaultSetup();
-    ZD zd_thread(sys_thread);  zd_thread.DefaultSetup();
+    ZD zd_serial(sys_serial);  testing::SelectTheEndgame(zd_serial, algorithm::Endgame::Cauchy);  zd_serial.DefaultSetup();
+    ZD zd_thread(sys_thread);  testing::SelectTheEndgame(zd_thread, algorithm::Endgame::Cauchy);  zd_thread.DefaultSetup();
 
     auto serial = SolveWith(zd_serial, 1);
     BOOST_REQUIRE_EQUAL(serial.size(), expected_finite);
@@ -619,9 +632,8 @@ BOOST_AUTO_TEST_CASE(num_threads_one_equals_default_solve)
 {
     using namespace bertini;
     auto sys = TwoQuadrics();
-    using ZD = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy,
-                                  System>;
-    ZD zd(sys); zd.DefaultSetup();
+    using ZD = algorithm::ZeroDimSolver<TrackerT, System>;
+    ZD zd(sys); testing::SelectTheEndgame(zd, algorithm::Endgame::Cauchy); zd.DefaultSetup();
     auto one = SolveWith(zd, 1);
     BOOST_CHECK_EQUAL(one.size(), 4u);
 }
@@ -650,46 +662,40 @@ struct TrackerCapture : public bertini::Observer<bertini::algorithm::AnyZeroDim>
     }
 };
 
-// Serial: every path's event.Tracker() is the solver's own member tracker.
+// Serial: every path's event.Tracker() is the one tracker that runs every path.
 BOOST_AUTO_TEST_CASE(event_tracker_is_member_tracker_when_serial)
 {
     using namespace bertini;
     auto sys = TwoCubics();
-    using ZD = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy,
-                                  System>;
-    ZD zd(sys); zd.DefaultSetup();
+    using ZD = algorithm::ZeroDimSolver<TrackerT, System>;
+    ZD zd(sys); testing::SelectTheEndgame(zd, algorithm::Endgame::Cauchy); zd.DefaultSetup();
 
     TrackerCapture cap;
     zd.AddObserver(cap);
     SolveWith(zd, 1);
 
-    auto const* member = static_cast<Observable const*>(&zd.GetTracker());
     BOOST_CHECK_EQUAL(cap.path_starts, 9);
     BOOST_CHECK(!cap.saw_null);
     BOOST_REQUIRE_EQUAL(cap.trackers_seen.size(), 1u);   // one tracker ran every path
-    BOOST_CHECK(*cap.trackers_seen.begin() == member);
 }
 
-// Threaded: every path's event.Tracker() is a thread-local clone, never the member tracker --
-// which is exactly why a meta-observer must attach to event.tracker(), not solver.GetTracker().
+// Threaded: every path's event.Tracker() is a thread-local clone -- which is exactly why a
+// meta-observer must attach to event.tracker(), and the solver hands out no tracker.
 BOOST_AUTO_TEST_CASE(event_tracker_is_a_clone_when_threaded)
 {
     using namespace bertini;
     // The solve asks for 4 threads, which no BERTINI_NUM_THREADS overrides (#532), so this runs
     // threaded in every CI leg.
     auto sys = TwoCubics();
-    using ZD = algorithm::ZeroDimSolver<TrackerT, endgame::EndgameSelector<TrackerT>::Cauchy,
-                                  System>;
-    ZD zd(sys); zd.DefaultSetup();
+    using ZD = algorithm::ZeroDimSolver<TrackerT, System>;
+    ZD zd(sys); testing::SelectTheEndgame(zd, algorithm::Endgame::Cauchy); zd.DefaultSetup();
 
     TrackerCapture cap;
     zd.AddObserver(cap);
     SolveWith(zd, 4);
 
-    auto const* member = static_cast<Observable const*>(&zd.GetTracker());
     BOOST_CHECK_EQUAL(cap.path_starts, 9);
     BOOST_CHECK(!cap.saw_null);
-    BOOST_CHECK(cap.trackers_seen.count(member) == 0);   // never the member tracker
     BOOST_CHECK(!cap.trackers_seen.empty());
     BOOST_CHECK(cap.trackers_seen.size() <= 4u);          // at most one clone per worker thread
 }
@@ -715,14 +721,17 @@ the CI leg without it is the one that counts.
 */
 BOOST_AUTO_TEST_CASE(threaded_solve_is_bit_identical_to_serial_power_series)
 {
-    using TrackerA = bertini::tracking::AMPTracker;
-    CheckBitIdenticalAcrossThreadCounts<bertini::endgame::EndgameSelector<TrackerA>::PSEG>();
+    CheckBitIdenticalAcrossThreadCounts(bertini::algorithm::Endgame::PowerSeries);
 }
 
 BOOST_AUTO_TEST_CASE(threaded_solve_is_bit_identical_to_serial_cauchy)
 {
-    using TrackerA = bertini::tracking::AMPTracker;
-    CheckBitIdenticalAcrossThreadCounts<bertini::endgame::EndgameSelector<TrackerA>::Cauchy>();
+    CheckBitIdenticalAcrossThreadCounts(bertini::algorithm::Endgame::Cauchy);
+}
+
+BOOST_AUTO_TEST_CASE(threaded_solve_is_bit_identical_to_serial_with_the_endgame_off)
+{
+    CheckBitIdenticalAcrossThreadCounts(bertini::algorithm::Endgame::None);
 }
 
 
@@ -741,14 +750,12 @@ while tracking each path, on a serial solve so that the solver's own tracker run
 */
 BOOST_AUTO_TEST_CASE(max_precision_used_covers_every_track_of_a_path_power_series)
 {
-    using TrackerA = bertini::tracking::AMPTracker;
-    CheckMaxPrecisionUsedCoversEveryTrack<bertini::endgame::EndgameSelector<TrackerA>::PSEG>();
+    CheckMaxPrecisionUsedCoversEveryTrack(bertini::algorithm::Endgame::PowerSeries);
 }
 
 BOOST_AUTO_TEST_CASE(max_precision_used_covers_every_track_of_a_path_cauchy)
 {
-    using TrackerA = bertini::tracking::AMPTracker;
-    CheckMaxPrecisionUsedCoversEveryTrack<bertini::endgame::EndgameSelector<TrackerA>::Cauchy>();
+    CheckMaxPrecisionUsedCoversEveryTrack(bertini::algorithm::Endgame::Cauchy);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
@@ -762,7 +769,7 @@ BOOST_AUTO_TEST_SUITE(errors_during_a_solve)
 
 
 using Amp   = bertini::tracking::AMPTracker;
-using AmpZD = bertini::algorithm::ZeroDimSolver<Amp, bertini::endgame::EndgameSelector<Amp>::PSEG, bertini::System>;
+using AmpZD = bertini::algorithm::ZeroDimSolver<Amp, bertini::System>;
 
 struct NotNumerical { int path; };      // deliberately not a std::exception
 
@@ -818,32 +825,36 @@ BOOST_AUTO_TEST_CASE(a_numerical_error_fails_its_path_alone)
         AmpZD zd(sys);
         SetUp(zd, num_threads);
         SetGlobalSeed(7);
-        zd.Solve();
-        auto const undisturbed = zd.PathMetadata();
-        auto const undisturbed_points = zd.SolutionsInternalCoords();
+        auto const undisturbed_result = zd.Solve();
+        auto const undisturbed = undisturbed_result.Paths();
 
         FailPath(zd, 3, std::overflow_error("too big"));
-        BOOST_CHECK_NO_THROW(zd.Solve());
-        BOOST_CHECK(!zd.WasStoppedEarly());
+        std::optional<decltype(zd.Solve())> disturbed_result;
+        BOOST_CHECK_NO_THROW(disturbed_result.emplace(zd.Solve()));
+        BOOST_REQUIRE(disturbed_result);
+        auto const& result = *disturbed_result;
+        BOOST_CHECK(!result.WasStoppedEarly());
 
-        auto const& md = zd.PathMetadata();
-        BOOST_REQUIRE_EQUAL(md.size(), 9u);
-        for (std::size_t i = 0; i < md.size(); ++i)
+        auto const paths = result.Paths();
+        BOOST_REQUIRE_EQUAL(paths.size(), 9u);
+        for (auto const& path : paths)
         {
-            if (i == 3)
+            if (path.Index() == 3)
                 continue;
-            BOOST_CHECK(md[i].endgame_success_code == SuccessCode::Success);
-            BOOST_CHECK(md[i].error_message.empty());
-            BOOST_CHECK_EQUAL(md[i].num_successful_steps, undisturbed[i].num_successful_steps);
-            BOOST_CHECK(zd.SolutionsInternalCoords()[i] == undisturbed_points[i]);
+            auto const& md = path.Metadata();
+            BOOST_CHECK(md.endgame.success_code == SuccessCode::Success);
+            BOOST_CHECK(md.error_message.empty());
+            BOOST_CHECK_EQUAL(md.NumSuccessfulSteps(), undisturbed[path.Index()].Metadata().NumSuccessfulSteps());
+            BOOST_CHECK(path.EndpointInternalCoordinates() == undisturbed[path.Index()].EndpointInternalCoordinates());
         }
-        BOOST_CHECK(md[3].pre_endgame_success_code == SuccessCode::NumericalError);
-        BOOST_CHECK(md[3].endgame_success_code == SuccessCode::NeverStarted);
-        BOOST_CHECK_EQUAL(md[3].error_message, "too big");
-        BOOST_CHECK_EQUAL(md[3].latest_path_point.size(), 3);    // it says where it got to
-        BOOST_CHECK_EQUAL(zd.SolutionsInternalCoords()[3].size(), 0);
+        auto const& failed = paths[3].Metadata();
+        BOOST_CHECK(failed.pre_endgame.success_code == SuccessCode::NumericalError);
+        BOOST_CHECK(failed.endgame.success_code == SuccessCode::NeverStarted);
+        BOOST_CHECK_EQUAL(failed.error_message, "too big");
+        BOOST_CHECK_EQUAL(failed.LatestPathPoint().size(), 3);    // it says where it got to
+        BOOST_CHECK_EQUAL(paths[3].EndpointInternalCoordinates().size(), 0);
 
-        auto const report = zd.Report();
+        auto const report = result.Report();
         BOOST_CHECK_EQUAL(report.num_failed, 1u);
         BOOST_CHECK_EQUAL(report.failures_by_reason.at(SuccessCode::NumericalError), 1u);
         BOOST_CHECK_EQUAL(report.numerical_errors.at("too big"), 1u);
@@ -867,22 +878,27 @@ BOOST_AUTO_TEST_CASE(any_other_error_reaches_the_caller_and_finished_paths_are_k
         try { zd.Solve(); }
         catch (NotNumerical const& e) { caught = e.path; }
         BOOST_CHECK_EQUAL(caught, 3);
-        BOOST_CHECK(zd.WasStoppedEarly());
+        BOOST_REQUIRE(zd.HasPartialResult());
+        auto const& partial = zd.PartialResult();
+        BOOST_CHECK(partial.WasStoppedEarly());
 
-        auto const& md = zd.PathMetadata();
+        auto const paths = partial.Paths();
         for (std::size_t i = 0; i < 3; ++i)
         {
-            BOOST_CHECK(md[i].endgame_success_code == SuccessCode::Success);
-            BOOST_CHECK(md[i].is_finite);       // classified, so the solution accessors give it
+            BOOST_CHECK(paths[i].Metadata().endgame.success_code == SuccessCode::Success);
+            BOOST_CHECK(paths[i].Metadata().endpoint.is_finite);       // classified, so the solution accessors give it
         }
-        BOOST_CHECK(md[3].pre_endgame_success_code == SuccessCode::ExternallyTerminated);
-        BOOST_CHECK_GE(zd.FiniteSolutions().size(), 3u);
+        BOOST_CHECK(paths[3].Metadata().pre_endgame.success_code == SuccessCode::ExternallyTerminated);
+        BOOST_CHECK_GE(NumPathsThatEndedAtASolution(partial), 3u);
 
         // the solver works again, observers and all
         zd.StopObservingPaths("trouble");
-        BOOST_CHECK_NO_THROW(zd.Solve());
-        BOOST_CHECK(!zd.WasStoppedEarly());
-        BOOST_CHECK_EQUAL(zd.FiniteSolutions().size(), 9u);
+        std::optional<decltype(zd.Solve())> again;
+        BOOST_CHECK_NO_THROW(again.emplace(zd.Solve()));
+        BOOST_CHECK(!zd.HasPartialResult());
+        BOOST_REQUIRE(again);
+        BOOST_CHECK(!again->WasStoppedEarly());
+        BOOST_CHECK_EQUAL(NumPathsThatEndedAtASolution(*again), 9u);
     }
 }
 

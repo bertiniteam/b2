@@ -311,7 +311,7 @@ namespace eigenpy
         // real/complex arithmetic occasionally mis-tagging the result's precision
         // (division is the known offender); .precision(n) preserves the value.
         template <typename T>
-        inline T at_precision_of(T val, T const& ref)
+        inline T at_the_precision_that_has(T val, T const& ref)
         {
             if (val.precision() != ref.precision())
                 val.precision(ref.precision());
@@ -329,7 +329,7 @@ namespace eigenpy
             {
                 T one(1);
                 one.precision(x.precision());
-                return at_precision_of(T(one / x), x);
+                return at_the_precision_that_has(T(one / x), x);
             }
         };
         struct op_conjugate
@@ -350,15 +350,15 @@ namespace eigenpy
                 if constexpr (is_complex_mp<T>::value)
                 {
                     if (x == 0)
-                        return at_precision_of(T(0), x);
+                        return at_the_precision_that_has(T(0), x);
                     bertini::real_mp const mag(abs(x));
-                    return at_precision_of(T(bertini::real_mp(x.real() / mag),
+                    return at_the_precision_that_has(T(bertini::real_mp(x.real() / mag),
                                              bertini::real_mp(x.imag() / mag)), x);
                 }
                 else
                 {
                     T res(x > 0 ? 1 : (x < 0 ? -1 : 0));
-                    return at_precision_of(std::move(res), x);
+                    return at_the_precision_that_has(std::move(res), x);
                 }
             }
         };
@@ -406,7 +406,7 @@ namespace eigenpy
             template <typename T> static T apply(T const& x)
             {
                 if constexpr (is_complex_mp<T>::value)
-                    return at_precision_of(T(rint_one(x.real()), rint_one(x.imag())), x);
+                    return at_the_precision_that_has(T(rint_one(x.real()), rint_one(x.imag())), x);
                 else
                     return rint_one(x);
             }

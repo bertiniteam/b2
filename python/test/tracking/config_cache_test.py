@@ -90,21 +90,30 @@ def test_the_kept_field_table_of_a_solver_is_the_one_computed_afresh(endgame, mp
         assert any(c is cls for c in holder.config_types()), field
 
 
-def test_solvers_of_different_kinds_do_not_share_a_table():
-    # A field of one endgame's config is not routed on a solver with the other endgame, whichever
-    # was asked about first.
-    power = pb.ZeroDimSolver(_square_system(), endgame='powerseries')
-    cauchy = pb.ZeroDimSolver(_square_system(), endgame='cauchy')
+def test_a_solver_routes_every_endgames_fields_whichever_is_selected():
+    # A solver holds every endgame's settings (ADR-0124), so the endgame setting does not change
+    # which fields it routes: a field of either endgame's config reaches a solver with either.
     power_only = set(config.writable_fields(pb.endgame.PowerSeriesConfig))
     cauchy_only = set(config.writable_fields(pb.endgame.CauchyConfig))
     power_only, cauchy_only = power_only - cauchy_only, cauchy_only - power_only
     assert power_only and cauchy_only
-    for first in (power, cauchy):
+    for endgame in ('powerseries', 'cauchy'):
+        routed = set(config._field_owners(pb.ZeroDimSolver(_square_system(), endgame=endgame))[0])
+        assert power_only <= routed
+        assert cauchy_only <= routed
+
+
+def test_adaptive_and_double_solvers_do_not_share_a_table():
+    # A field of the adaptive-precision config is routed on an adaptive solver only, whichever
+    # kind was asked about first.
+    adaptive = pb.ZeroDimSolver(_square_system(), mptype='adaptive')
+    double = pb.ZeroDimSolver(_square_system(), mptype='double')
+    amp_only = set(config.writable_fields(pb.tracking.AMPConfig)) - set(config.writable_fields(pb.tracking.FixedPrecisionConfig))
+    assert amp_only
+    for first in (adaptive, double):
         config._field_owners(first)
-        assert power_only <= set(config._field_owners(power)[0])
-        assert cauchy_only <= set(config._field_owners(cauchy)[0])
-        assert not power_only & set(config._field_owners(cauchy)[0])
-        assert not cauchy_only & set(config._field_owners(power)[0])
+        assert amp_only <= set(config._field_owners(adaptive)[0])
+        assert not amp_only & set(config._field_owners(double)[0])
 
 
 def test_a_field_is_routed_to_the_live_holder_of_each_solver():

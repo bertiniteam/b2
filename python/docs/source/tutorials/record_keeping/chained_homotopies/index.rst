@@ -28,20 +28,23 @@ are carried forward, so those lineages simply end.  The complete script is
 How to chain
 =================================
 
-The root of a chain is an ordinary solve.  Every further link passes the homotopy you
-built and where its paths start:
+The root of a chain is an ordinary solve.  Every further link is a solver made from the
+homotopy you built, given where its paths start:
 
 .. code-block:: python
 
-   results.append(pb.solve(target, homotopy=straight_line_homotopy(target, previous),
-                           start=results[-1], seed=42))
+   solver = pb.HomotopySolver(straight_line_homotopy(target, previous, gamma='random'))
+   results.append(solver.solve(results[-1]))
 
-``start=`` accepts a prior :class:`~bertini.records.SolveResult` (or its solutions) —
-those points carry provenance, so the new run's records link back to them with
-``point_ref`` references.  Raw arrays work too: they are archived as a **given**, and
+The seed is set once, with ``pb.random.seed(42)``, before the solves, and each solve
+derives its own seed from it and from what the solve is asked.  ``solve`` accepts a prior :class:`~bertini.ZeroDimResult` (or its solutions) —
+those points carry provenance, so the new run's records link back to them: the new run's
+path table names the earlier run and each path's solution of it, and files no point, since
+the earlier run's answers hold them.  Raw arrays work too: they are archived as a **given**, and
 provenance bottoms out at the data you supplied.  To chain from a run recorded in
-*another session* — or by the command-line ``bertini2`` — read its endpoints with
-:func:`bertini.solutions_of`; they come back as points with provenance, ready to chain.
+*another session* — or by the command-line ``bertini2`` — read its solutions with
+:func:`bertini.recorded_solutions`; they come back as the solutions of that run, each with its
+index, and a solve from them is the same ask as a solve from the result itself.
 
 Reading a chain back
 ======================
@@ -49,8 +52,8 @@ Reading a chain back
 The navigation tools read the plain records — any directory, any producer, no solver
 objects:
 
-* :func:`bertini.runs` — one :class:`pandas.DataFrame` row per run: when, how many
-  paths, which seed, which software wrote it.
+* :func:`bertini.recorded_solves` — one :class:`pandas.DataFrame` row per solve: when, how
+  many paths, which seed, whether its answers say it is complete, which software wrote it.
 * :func:`bertini.tracks` — one row per tracked path: its verdict (``success`` /
   ``diverged`` / ``failed``), and where it started.  Endpoint coordinates stay out of
   the table unless you pass ``coordinates=True`` — on a million-path audit you want
@@ -78,11 +81,11 @@ of them go to infinity (converging to an infinite endpoint, or truncated as
 ``diverged`` — either way an answer, and shown coloured by that verdict).  They have
 no outgoing edges — an infinite or diverged point is an endpoint of knowledge, not a
 start for more tracking — and only the two finite lineages are carried forward, run
-after run, to the final member.  ``solve(start=...)`` does that filtering for you: it chains a result's
+after run, to the final member.  ``solver.solve(result)`` does that filtering for you: it chains a result's
 *finite solutions*.  The same discipline applies to points you would rather not
 continue for other reasons (a singular endpoint, say, spotted by its
-``cycle_number``/condition number in :func:`bertini.tracks` or ``is_singular`` in the
-solver's metadata): what you pass as ``start=`` is what gets carried, and the graph
+``cycle_number``/condition number in :func:`bertini.tracks` or ``is_singular`` on a
+solution): what you pass to ``solve`` is what gets carried, and the graph
 records exactly what you chose.
 
 Large solves are visualizable, with settings to help the plot

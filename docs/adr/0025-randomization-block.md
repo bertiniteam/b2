@@ -1,6 +1,6 @@
 # ADR-0025: Randomization of overdetermined systems is a first-class block
 
-**Status:** Accepted
+**Status:** Accepted; amended 2026-07-10 (randomize down to any codimension, PR #315)
 **Date:** 2026-06-17
 
 ## Context

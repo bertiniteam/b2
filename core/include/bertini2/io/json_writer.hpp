@@ -24,7 +24,7 @@
 
 \brief Render a System's structure as JSON: named fields for its parts.
 
-This is the *presentation* view of a system for the structured output directory --
+This is the *presentation* view of a system for the structured records directory --
 variable groups, path variable, functions, patches -- machine-parseable with one
 `json.load`.  Classic (Bertini 1) syntax is deliberately NOT used here: classic is an
 input/compatibility format for replicating results in that software, and it cannot
@@ -112,9 +112,11 @@ namespace bertini{
 
         Fields: `variable_groups` / `hom_variable_groups` (arrays of arrays of names,
         declaration order), `homogenizing_variables` (names; present in homogenized
-        systems), `path_variable` (name, or null), `named_subexpressions`
+        systems), `path_variable` (name, or null), `parameters` (`{name: [real, imaginary]}`,
+        or `{name: null}` for a parameter that has no value), `named_subexpressions`
         (`{name: expression}`, discovered inside the function trees), `functions`
-        (the polynomial functions as expression strings), `blocks` (one
+        (the functions as expression strings; only the polynomial blocks' when a slice has no
+        value, since it has no linear forms to write), `blocks` (one
         `{"kind", "num_functions"}` per evaluation block, in order -- so randomized,
         sliced, and blended systems say so), and `is_patched` (with `num_patches`
         when patched).  An expression longer than kMaxRenderedExpression characters is cut
@@ -155,7 +157,37 @@ namespace bertini{
             else
                 parts["path_variable"] = nullptr;
 
-            auto const functions = sys.NaturalFunctionsAsNodes();
+            {
+                // each parameter with its value as [real, imaginary] strings (an integer or a
+                // rational as written, a multiprecision number in decimal at the digits it holds),
+                // or null for one that has no value
+                json::object parameters;
+                for (auto const& p : sys.Parameters())
+                {
+                    if (sys.HasParameterValue(p))
+                    {
+                        auto const value = sys.ParameterValue(p).DisplayParts();
+                        parameters[p->name()] = json::array{ json::value(value.first), json::value(value.second) };
+                    }
+                    else
+                        parameters[p->name()] = nullptr;
+                }
+                parts["parameters"] = parameters;
+            }
+
+            // a slice that has no value yet has no linear forms to write: then the functions written
+            // are the polynomial blocks', and the slice's summary in `blocks` says it has no value
+            bool has_a_slice_with_no_value = false;
+            for (auto const& b : sys.Blocks())
+                if (auto const* linear = std::get_if<blocks::LinearFormsBlock>(&b))
+                    has_a_slice_with_no_value = has_a_slice_with_no_value || !linear->HasCoefficients();
+            std::vector<std::shared_ptr<node::Node>> functions;
+            if (!has_a_slice_with_no_value)
+                functions = sys.NaturalFunctionsAsNodes();
+            else
+                for (auto const& b : sys.Blocks())
+                    if (auto const* polynomial = std::get_if<blocks::PolynomialBlock>(&b))
+                        functions.insert(functions.end(), polynomial->Functions().begin(), polynomial->Functions().end());
             {
                 // named subexpressions are discovered inside the trees (nested included)
                 json::object named;
@@ -187,6 +219,7 @@ namespace bertini{
                     std::string operator()(blocks::LinearFormsBlock const&) const { return "linear_forms"; }
                     std::string operator()(blocks::ProductsOfLinearsBlock const&) const { return "products_of_linears"; }
                     std::string operator()(blocks::BlendBlock<System> const&) const { return "blend"; }
+                    std::string operator()(blocks::MovingLinearFormsBlock const&) const { return "moving_linear_forms"; }
                     std::string operator()(blocks::RandomizationBlock<System> const&) const { return "randomization"; }
                 };
                 json::array block_summaries;
@@ -196,6 +229,21 @@ namespace bertini{
                     summary["kind"] = std::visit(BlockKindName{}, b);
                     summary["num_functions"] = static_cast<std::int64_t>(
                         std::visit([](auto const& blk) { return blk.NumFunctions(); }, b));
+                    // a block's name, when it was given one; whether linear forms are a slice of
+                    // the system; and a slice that has no value yet says so
+                    std::visit([&summary](auto const& blk) {
+                        using B = std::decay_t<decltype(blk)>;
+                        if constexpr (!std::is_same_v<B, blocks::PolynomialBlock>)
+                            if (blk.HasName())
+                                summary["name"] = blk.Name();
+                        if constexpr (std::is_same_v<B, blocks::LinearFormsBlock>)
+                        {
+                            if (blk.IsParameter())
+                                summary["is_slice"] = true;
+                            if (!blk.HasCoefficients())
+                                summary["has_value"] = false;
+                        }
+                    }, b);
                     block_summaries.push_back(summary);
                 }
                 parts["blocks"] = block_summaries;

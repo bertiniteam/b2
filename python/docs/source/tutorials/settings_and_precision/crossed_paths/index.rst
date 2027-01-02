@@ -57,7 +57,7 @@ The key knobs are three lines on the solver:
 
 .. code-block:: python
 
-    solver.get_tracker().predictor(pb.Predictor.Euler)   # order-1 predictor: the culprit
+    solver.update(predictor=pb.Predictor.Euler)          # order-1 predictor: the culprit
 
     tols = solver.get_config(pb.nag_algorithm.TolerancesConfig)
     tols.newton_before_endgame = 1e-4                              # loose tracking before the endgame
@@ -89,7 +89,7 @@ Run with re-tracking **disabled** first, so the crossing stands uncorrected:
       --> the crossed paths merged into one, so a true solution was lost
 
 Paths 16 and 58 jumped onto each other.  The solver *tells you* this -- the report from
-:func:`endgame_boundary_metadata` carries ``passed = False`` and the offending indices -- but with
+``result.midpath_check`` carries ``passed = False`` and the offending indices -- but with
 re-tracking off it does nothing about it, and the distinct finite count comes up one short: **69
 instead of 70.**
 
@@ -111,12 +111,12 @@ paths back apart, and the missing solution reappears.  **70 of 70.**
 Midpath report
 ==================
 
-Every solve exposes what the midpath check found, via :func:`endgame_boundary_metadata`:
+Every result exposes what the midpath check found, as ``result.midpath_check``:
 
 .. code-block:: python
 
-    report = solver.endgame_boundary_metadata()
-    report.passed                  # did the check ultimately pass (no crossings left)?
+    report = result.midpath_check
+    report.passed                 # did the check ultimately pass (no crossings left)?
     report.num_crossings_detected  # how many crossed paths were found on the first check
     report.num_resolve_attempts    # how many re-track attempts were performed
     report.crossed_path_indices    # which paths were involved
@@ -130,8 +130,8 @@ have to know the report exists:
 
 .. code-block:: python
 
-    for point, meta in zip(solver.all_solutions(), solver.path_metadata()):
-        if meta.crossing_unresolved:
+    for path in result.paths:
+        if path.metadata.midpath.crossing_unresolved:
             ...   # this endpoint is one the solver could not vouch for
 
 Its success codes still read ``Success``: the path tracked without incident, and what the solver

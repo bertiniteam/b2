@@ -36,7 +36,7 @@ def _identical(a, b):
 
 def _sliced_projective_circle():
     """The circle cut by a line with full-precision coefficients, homogenized and patched."""
-    bertini.random.set_random_seed(673)
+    bertini.random.seed(673)
     x, y = pb.Variable('x'), pb.Variable('y')
     s = pb.System()
     s.add_variable_group(pb.VariableGroup([x, y]))

@@ -55,15 +55,15 @@ def test_unequal_degree_single_group_solves_and_filters():
     original.add_function(x - y)
     original.add_function(2 * x * x - 1)
 
-    pb.random.set_random_seed(1)
+    pb.random.seed(1)
     randomized = original.randomize()
     assert randomized.num_functions() == 2
     assert sorted(randomized.degrees()) == [2, 2]          # product 4 = the path count
     assert original.num_functions() == 3                    # original untouched
 
     zd = pb.ZeroDimSolver(randomized, endgame='cauchy', mptype='adaptive', startsystem='binomial')
-    zd.solve()
-    sols = zd.all_solutions()
+    result = zd.solve()
+    sols = result.paths.endpoints
     assert len(sols) == 4                                   # Bezout 2*2: two true + two extraneous
 
     true = _true_solutions(original, sols)
@@ -81,13 +81,13 @@ def test_equal_degree_conics_solves_and_filters():
     original.add_function(x * y)
     original.add_function(x * x + y * y - x - y)
 
-    pb.random.set_random_seed(2)
+    pb.random.seed(2)
     randomized = original.randomize()
     assert randomized.num_functions() == 2
 
     zd = pb.ZeroDimSolver(randomized, endgame='cauchy', mptype='adaptive', startsystem='binomial')
-    zd.solve()
-    sols = zd.all_solutions()
+    result = zd.solve()
+    sols = result.paths.endpoints
     assert len(sols) == 4
 
     true = _true_solutions(original, sols)
@@ -106,13 +106,13 @@ def test_multihomogeneous_bilinear_solves_and_filters():
     original.add_function(x + y - 2)
     original.add_function(x - y)
 
-    pb.random.set_random_seed(3)
+    pb.random.seed(3)
     randomized = original.randomize()
     assert randomized.num_functions() == 2
 
     zd = pb.ZeroDimSolver(randomized, endgame='cauchy', mptype='adaptive', startsystem='mhom')
-    zd.solve()
-    sols = zd.all_solutions()
+    result = zd.solve()
+    sols = result.paths.endpoints
     assert len(sols) >= 1
 
     true = _true_solutions(original, sols)

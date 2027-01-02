@@ -121,7 +121,7 @@ namespace {
 
 void Complex::print(std::ostream & target) const
 {
-    auto const dialect = DialectOf(target);
+    auto const dialect = Dialect(target);
     auto const& re = highest_precision_value_.real();
     auto const& im = highest_precision_value_.imag();
 
@@ -221,7 +221,7 @@ mpq_rational Rational::ExactDecimal(std::string const& text)
 
 void Rational::print(std::ostream & target) const
 {
-    auto const dialect = DialectOf(target);
+    auto const dialect = Dialect(target);
     auto rational_text = [&](mpq_rational const& q) -> std::string
     {
         std::ostringstream s;

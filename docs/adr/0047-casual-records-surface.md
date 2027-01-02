@@ -1,6 +1,6 @@
 # ADR-0047: The casual records surface — solve / save / load, and records as ordinary output
 
-**Status:** Accepted; superseded in part by ADR-0091 (on by default)
+**Status:** Accepted; superseded in part by ADR-0091 (on by default); amended by ADR-0131 (what `save`, `load` and the readers read, `docs/records/b2rec-2.md`)
 **Date:** 2026-07-03
 
 > **Update (2026-07-06, rung-7 shakedown):** `results.json` (referenced below) is
@@ -9,8 +9,8 @@
 > paths); there is no monolithic derived results file.  Also: records are on by default
 > for the bare `ZeroDimSolver`/`HomotopySolver` classes too (not just `solve` and the
 > CLI), and the CLI off switch is `BERTINI_RECORDS_DIR=none` (the empty string works on
-> POSIX but Windows deletes empty-valued vars).  See `docs/records/b2rec-1.md` and the
-> arc doc (rounds 7–10) for the current design.
+> POSIX but Windows deletes empty-valued vars).  See `docs/records/b2rec-2.md` (ADR-0131)
+> for the current design.
 
 ## Context
 
@@ -38,7 +38,7 @@ unclear — the pair is **save/load**).
     (`BERTINI_RECORDS_DIR`, else `./bertini_output`).
   - Bindings: solver-level `record_to(path)` / `records_run_id()` /
     `num_paths_recalled()` / `records_path()` / `refresh_results()` on every solver
-    (ZDVisitor), and a minimal `_pybertini.records.OutputDirectory` for WRITING through
+    (ZDVisitor), and a minimal `_pybertini.records.RecordsDirectory` for WRITING through
     the single C++ implementation (reading is plain json — the point of the format).
 - **CLI**: records are on by default — `bertini2` writes `bertini_output` beside the
   b1-compatible files, `BERTINI_RECORDS_DIR` overrides, manager rank only, via a new
@@ -87,3 +87,11 @@ Grown since the original decision, same principles:
   user's coordinates.  `results.json` is the single results file: pretty-printed,
   self-complete (`{"results", "runs"}` with definition refs); RESULTS.txt retired.
 - Run headers carry `producer {name, version, commit}` — descriptive, never identity.
+
+## Amendment (2027-01-01)
+
+With `b2rec/2` (ADR-0131, `docs/records/b2rec-2.md`) the solutions are in each run's answers.  `save` of a recorded result declares `{"solutions_of_run": run}`, and of some of its solutions `{"run", "solution"}` points, copying no coordinate; `load` reads them from the run's answers; `bertini.solve` declares its solutions by naming the run.  `recorded_solutions(run)` gives the run's solutions as its answers say them, each with its run, index and key, so a solve from them is the same ask as a solve from the result and recalls it, and `recorded_endpoints(run)` gives the endpoints of its paths, never grouped.  `bertini.records.runs` is `bertini.recorded_solves`, with `family=` and `is_complete`.
+
+## Second amendment (2027-01-01)
+
+An endpoint is what one path computed and a solution is a distinct point one or more paths ended at, so each has its reader.  `bertini.recorded_solutions(run)` gives the run's solutions as its answers say them, as `recorded_endpoints(run)` with its default did, and raises `ValueError` for a run with no answers.  `bertini.recorded_endpoints(run, status=...)` gives the endpoint of each path that ended as `status` says, never grouped, whatever the status.

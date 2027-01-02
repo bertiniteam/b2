@@ -56,12 +56,15 @@ def test_variable_group_equals_its_variables(xy):
 
 
 def test_solution_lists_compare_their_vectors_whole(system):
-    solver = bertini.ZeroDimSolver(system)
-    solver.solve()
-    solutions = solver.all_solutions()
-    # each element is a numpy vector, whose == is elementwise; the container asks for all of it
+    solutions = bertini.ZeroDimSolver(system).solve().solutions
+    # each element is a numpy vector, whose == is elementwise; the collection asks for all of it
     assert solutions == [s for s in solutions]
+    assert solutions == tuple(solutions)
     assert solutions != [s for s in solutions][:-1]
+    assert solutions != [s for s in solutions][::-1]
+    assert solutions.real == solutions.real             # two views made at two times
+    with pytest.raises(TypeError):
+        hash(solutions)
 
 
 def test_containers_are_not_hashable(system):

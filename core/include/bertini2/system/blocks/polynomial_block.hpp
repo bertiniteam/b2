@@ -38,6 +38,7 @@ variable, functions, and derivatives this block owns (see SLPCompiler::Compile).
 
 #pragma once
 
+#include <string_view>
 #include <vector>
 #include <memory>
 #include <stdexcept>
@@ -62,6 +63,9 @@ namespace blocks {
 class PolynomialBlock
 {
 public:
+    /// \brief What kind of block this is, for messages and printing.
+    static constexpr std::string_view kind = "polynomial";
+
     using NE  = std::shared_ptr<node::NamedExpression>;  ///< Shorthand for a shared pointer to a named expression.
     using Nd  = std::shared_ptr<node::Node>;  ///< Shorthand for a shared pointer to a generic node.
     using Var = std::shared_ptr<node::Variable>;  ///< Shorthand for a shared pointer to a variable node.
@@ -83,6 +87,27 @@ public:
     void SetPathVariable(Var const& t) const { path_variable_ = t; Invalidate(); }
     /// \brief Clear the path variable.
     void ClearPathVariable() const { path_variable_.reset(); Invalidate(); }
+    /// \brief Set the parameters the function trees may mention: inputs of the compiled program
+    /// that are not variables.  The owning System keeps them in sync, as it does the ordering.
+    /// \param parameters The system's parameters, in order.
+    void SetParameters(VariableGroup const& parameters) const { parameters_ = parameters; Invalidate(); }
+
+    /**
+    \brief Set the values of the parameters, in the order of SetParameters.
+
+    The block keeps them, since compiling again makes a program with fresh memory, and hands them
+    to its program now if it has one and whenever it compiles one.
+
+    \param values One value per parameter, each held exactly.
+    */
+    void SetParameterValues(std::vector<ExactNumber> const& values) const
+    {
+        parameter_values_ = values;
+        have_parameter_values_ = true;
+        if (is_differentiated_)
+            slp_.SetParameterValues(parameter_values_);
+    }
+
 
     // Mutable access for the owning System's construction-time manipulations (Homogenize walks
     // the trees in place; Reorder/Simplify reassign entries).  The System keeps the variable
@@ -247,6 +272,8 @@ public:
     bool HavePathVariable() const { return static_cast<bool>(path_variable_); }
     /// \brief Get the block's path variable (may be null).
     Var GetPathVariable() const { return path_variable_; }
+    /// \brief Get the parameters the functions may mention.
+    VariableGroup const& Parameters() const { return parameters_; }
     /// \brief Get the number of natural (pre-randomization) functions.
     size_t NumNaturalFunctions() const { return functions_.size(); }
     /// \brief Get the block's natural function trees.
@@ -276,6 +303,8 @@ public:
         DifferentiateUsingDerivatives();
         is_differentiated_ = true;  // set before Compile, which reads the deriv state
         slp_ = SLPCompiler().Compile(*this);
+        if (have_parameter_values_)
+            slp_.SetParameterValues(parameter_values_);
     }
 
     /// Simplify the function trees (and invalidate the derivatives, which must be rebuilt).
@@ -312,6 +341,8 @@ public:
             v = std::static_pointer_cast<node::Variable>(node::Reintern(v, memo));
         if (path_variable_)
             path_variable_ = std::static_pointer_cast<node::Variable>(node::Reintern(path_variable_, memo));
+        for (auto& p : parameters_)
+            p = std::static_pointer_cast<node::Variable>(node::Reintern(p, memo));
         space_derivatives_.clear();
         time_derivatives_.clear();
         Invalidate();
@@ -375,6 +406,9 @@ private:
 
     mutable VariableGroup variables_;   ///< the system's variable ordering (kept in sync by the owning System)
     mutable Var path_variable_;         ///< the path variable, or null
+    mutable VariableGroup parameters_;  ///< the system's parameters (kept in sync by the owning System)
+    mutable std::vector<ExactNumber> parameter_values_;  ///< the parameters' values, each held exactly; empty until set
+    mutable bool have_parameter_values_ = false;        ///< whether parameter_values_ holds a value for every parameter
 
     mutable bool is_differentiated_ = false;
     mutable unsigned precision_;
@@ -393,6 +427,9 @@ private:
         ar & variables_;
         ar & path_variable_;
         ar & precision_;
+        ar & parameters_;
+        ar & parameter_values_;
+        ar & have_parameter_values_;
     }
 };
 

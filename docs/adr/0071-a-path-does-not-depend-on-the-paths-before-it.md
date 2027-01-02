@@ -1,6 +1,6 @@
 # ADR-0071: A path does not depend on the paths tracked before it
 
-**Status:** Accepted
+**Status:** Accepted; amended 2026-12-30 (a system does not depend on what it evaluated before, #673), 2026-12-31 (a path does not depend on the number of paths) and 2027-01-01 by ADR-0130 (a path's key is carried by its start point)
 **Date:** 2026-10-05
 
 ## Context
@@ -137,3 +137,36 @@ unchanged.
   It now draws under `ScopedDefaultPrecision(MaxPrecisionAllowed())` like the others (pinned by
   `randomize_does_not_depend_on_the_precision_it_is_called_at`).  A new random master is drawn the
   same way.
+
+## Amendment (2026-12-31): a path does not depend on the number of paths
+
+A path's track and its endgame each draw from a stream of their own.  Both streams are keyed by
+the path's stream key, and a tag tells them apart: `ReseedThisThread(key)` gives the track's and
+`ReseedThisThreadForTheEndgame(key)` the endgame's.  The key is the path's index, and the solver
+says so in one place, `PathRandomStreamKey`.
+
+The endgame's key used to be the path's index plus the number of paths, which kept it apart from
+the keys of the tracks.  So the same start point at the same index drew other numbers in its
+endgame in a solve with more or fewer paths, and its endpoint could differ in the last bits.  The
+tag keeps the two streams apart without the count.
+
+The number of paths is in no key, because the same path in a solve of a different size must give
+the same bits.  A caller who appends start points to a solve keeps the paths it had.
+
+- **Do not put the number of paths, or anything else about the other paths, into a stream key.**
+- **Do not compute a stream key from an index anywhere but `PathRandomStreamKey`.**
+- Pinned by `a_path_does_not_depend_on_the_number_of_paths_at_adaptive_precision` and
+  `..._in_double` (`values_per_path.cpp`): a solve from three start points and one from the same
+  three and a fourth give the same three paths, to the last bit, for every endgame on 1 and on 4
+  threads.  The Cauchy endgame's paths differ against the old key.
+- Endpoints change in their last places: `BehaviorNumber` is 19.
+
+## Amendment (2027-01-01)
+
+**A path's key is carried by its start point (ADR-0130, bertiniteam/b2#696).**  A start set may give each point a key (`StartSet::random_stream_keys`), and `PathRandomStreamKey` gives the assigned key, else the index; it is no longer `static`.  A point taken from a result carries the key its path had there (`MakeStartSet`, and Python's solve from solutions), so a path started again at another index, or in a solve of some of its start points, draws what it drew before.  Two paths of one solve may have the same key.
+
+A path's result depends on the systems, the settings, the solve's seed and its key, and never on its index when its point carries a key.  The solve's seed itself comes from what is asked (ADR-0130), so a solve from some of another's start points runs under the same seed.
+
+- **Do not compute a key anywhere but `PathRandomStreamKey`, and do not drop a point's key when a start set is made from a result.**
+- **Do not give a path a key among the two largest**, whose streams a random gamma and the adaptive-precision bounds draw from: a start set with one is refused.
+- Pinned by the suite `random_stream_keys` (`random_streams.cpp`): two paths traded with their keys are the same two paths relabelled, for every endgame, in double and in adaptive precision, on 1 and on 4 threads; a range of a solve's paths run alone gives the same bits; a solve from some of a result's solutions gives those paths the bits the solve from all of them gave.

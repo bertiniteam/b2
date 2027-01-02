@@ -94,9 +94,10 @@ int RunZeroDim(std::string const& config_str, std::string const& input_str)
             std::cout << "bertini: not recording (set BERTINI_RECORDS_DIR=<directory> to record, and to resume a killed run)\n";
     }
 
+    std::unique_ptr<algorithm::AnyResult> solve_result;
     try
     {
-        alg->Run();
+        solve_result = alg->Run();
     }
     catch (std::exception const& e)
     {
@@ -108,6 +109,8 @@ int RunZeroDim(std::string const& config_str, std::string const& input_str)
 
     if (parallel::IsManager())
     {
+        auto const& result = dynamic_cast<algorithm::AnyZeroDimResult const&>(*solve_result);
+
         // archive the ACTUAL input file in the records: the truest statement of what was
         // asked, referenced from this run as a `given`
         {
@@ -115,37 +118,37 @@ int RunZeroDim(std::string const& config_str, std::string const& input_str)
                 alg->PutRecordsDefinition(config_str + input_str, "givens", "cli_input");
             if (!input_definition.empty())
                 alg->AppendRecordJson(std::string("{\"kind\":\"given\",\"role\":\"cli_input\",\"run\":\"")
-                    + alg->RecordsRunIdentity() + "\",\"source\":\"" + input_definition + "\"}");
+                    + result.RunId() + "\",\"source\":\"" + input_definition + "\"}");
         }
         {
             std::ofstream main_data{"main_data"};
-            alg->WriteMainData(main_data);
+            alg->WriteMainData(main_data, result);
         }
         {
             std::ofstream raw_data{"raw_data"};
-            alg->WriteRawData(raw_data);
+            alg->WriteRawData(raw_data, result);
         }
         // Bertini 1.7-compatible machine-readable solution files (count-led coordinate blocks),
         // so tooling that parses Bertini 1 output reads these unchanged.
         {
             std::ofstream f{"finite_solutions"};
-            alg->WriteFiniteSolutions(f);
+            alg->WriteFiniteSolutions(f, result);
         }
         {
             std::ofstream f{"real_finite_solutions"};
-            alg->WriteRealFiniteSolutions(f);
+            alg->WriteRealFiniteSolutions(f, result);
         }
         {
             std::ofstream f{"nonsingular_solutions"};
-            alg->WriteNonsingularSolutions(f);
+            alg->WriteNonsingularSolutions(f, result);
         }
         {
             std::ofstream f{"singular_solutions"};
-            alg->WriteSingularSolutions(f);
+            alg->WriteSingularSolutions(f, result);
         }
         {
             std::ofstream f{"raw_solutions"};
-            alg->WriteRawSolutions(f);
+            alg->WriteRawSolutions(f, result);
         }
         std::cout << "bertini: wrote main_data, raw_data, and solution files\n";
     }

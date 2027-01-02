@@ -4,7 +4,9 @@
 #include "numerical_irreducible_decomposition_export.hpp"
 #include <boost/python/copy_const_reference.hpp>
 #include <boost/python/stl_iterator.hpp>
+#include <functional>
 #include <sstream>
+#include <bertini2/system/slice_valued_parameter.hpp>
 #include <boost/archive/text_oarchive.hpp>
 #include <boost/archive/text_iarchive.hpp>
 
@@ -90,10 +92,14 @@ namespace bertini{
             .def("eval",
                 +[](Slice const& s, bertini::Vec<complex_mp> const& x){ return s.Eval(x); },
                 (arg("self"), arg("x")), "evaluate the linear forms at x, in multiple precision")
-            .def("add_to", &Slice::AddTo, (arg("self"), arg("system")), "add this slice's linear forms to a System as a linear-forms block")
+            .def("variables",
+                +[](Slice const& s){ return s.Variables(); },
+                (arg("self")), "the variables the slice is a function of, as a VariableGroup")
             .def("as_system", &Slice::AsSystem, (arg("self")), "a standalone System whose functions are exactly this slice's linear forms")
-            .def("concatenate", &Slice::Concatenate, (arg("self"), arg("other")), "a new slice stacking this slice's forms on top of other's (both on the same variables)")
-            .def("__add__", &Slice::Concatenate, "stack two slices' linear forms into one slice")
+            .def("concatenate", &Slice::Concatenate, (arg("self"), arg("other")), "a new slice stacking this slice's forms on top of other's (both on the same variables); `top & bottom` is the same")
+            .def("__and__", &Slice::Concatenate, "this slice's linear forms and then the other's: the points on the result are the points on both")
+            .def("_translated", &Slice::Translated, (arg("self"), arg("v")),
+                "A new slice with the same directions, moved by a vector of multiprecision numbers.  Use translated.")
             .def("head", &Slice::Head, (arg("self"), arg("m")), "a new slice over the same variables, built from the first m linear forms")
             .def("tail", &Slice::Tail, (arg("self"), arg("m")), "a new slice over the same variables, built from the last m linear forms")
             .def("rows",
@@ -109,6 +115,71 @@ namespace bertini{
             .def("__str__", +[](Slice const& s){ std::ostringstream oss; oss << s; return oss.str(); })
             .def("__repr__", +[](Slice const& s){ std::ostringstream oss; oss << s; return oss.str(); })
             .def_pickle(BoostSerializePickle<Slice>())
+            ;
+        }
+
+        // ---- SliceValuedParameter: a parameter of a System whose values are slices ------------------
+        // A System hands these out; nothing constructs one from Python.  It is a dict key: a
+        // named one is its name, an unnamed one its place among its System's slices.
+        void ExportSliceValuedParameter(){
+            class_<SliceValuedParameter>("SliceValuedParameter",
+                "A parameter of a System whose values are slices: the place in the System where a slice goes, and what `system.slices` holds.  "
+                "It has no coefficients in it.  It says which slice of the System is meant, and a Slice is a value of it, as a number is a value of a parameter symbol.  "
+                "A System hands these out; give one, with a Slice, to specialize, and read `value` for the Slice it holds now.  "
+                "One with a name is that name in every System (the family, a member, a homotopy built from them); "
+                "one without a name is its place among its System's slices, so take it again from a System made by combining two.  "
+                "Two of them are equal when they are the same place; their coefficients are not compared, since they have none.",
+                no_init)
+            .add_property("name", +[](SliceValuedParameter const& p){ return p.Name(); },
+                "the name of the slice in its System; the empty string when it has none")
+            .add_property("place", +[](SliceValuedParameter const& p){ return p.Place(); },
+                "the place of the slice among its System's slices, counted from 0")
+            .def("has_name", &SliceValuedParameter::HasName, (arg("self")), "whether the slice has a name in its System")
+            .def("dimension", &SliceValuedParameter::Dimension, (arg("self")), "the number of linear forms a value of this parameter has")
+            .def("num_variables", &SliceValuedParameter::NumVariables, (arg("self")), "the number of variables a value of this parameter is a slice of")
+            .def("variables",
+                +[](SliceValuedParameter const& p){ return p.Variables(); },
+                (arg("self")), "the variables a value of this parameter is a slice of, as a VariableGroup")
+            .def("_rows",
+                +[](SliceValuedParameter const& p, boost::python::list const& rows){
+                    std::vector<unsigned> const the_rows{
+                        boost::python::stl_input_iterator<unsigned>(rows),
+                        boost::python::stl_input_iterator<unsigned>() };
+                    return p.Rows(the_rows);
+                },
+                (arg("self"), arg("rows")),
+                "A handle to some of the slice's linear forms, listed by row.  Index the handle: L[-1], L[1:], L[[0, 2]].")
+            .def("is_part", &SliceValuedParameter::IsPart, (arg("self")),
+                "whether this handle is to some rows of a slice, not the whole slice")
+            .def("part_rows",
+                +[](SliceValuedParameter const& p){
+                    boost::python::list rows;
+                    for (auto const row : p.PartRows())
+                        rows.append(row);
+                    return rows;
+                },
+                (arg("self")), "the rows a handle to some rows stands for; empty for a handle to a whole slice")
+            .def("whole", &SliceValuedParameter::Whole, (arg("self")),
+                "the handle to the whole slice: this one, or for a handle to some rows, the one it was taken from")
+            .def("__eq__",
+                +[](SliceValuedParameter const& p, boost::python::object const& other){
+                    boost::python::extract<SliceValuedParameter const&> as_slice_parameter(other);
+                    return as_slice_parameter.check() && p == as_slice_parameter();
+                })
+            .def("__ne__",
+                +[](SliceValuedParameter const& p, boost::python::object const& other){
+                    boost::python::extract<SliceValuedParameter const&> as_slice_parameter(other);
+                    return !(as_slice_parameter.check() && p == as_slice_parameter());
+                })
+            .def("__hash__",
+                +[](SliceValuedParameter const& p){
+                    std::size_t h = p.HasName() ? std::hash<std::string>()(p.Name()) : std::hash<std::size_t>()(p.Place());
+                    for (auto const row : p.PartRows())
+                        h = h * 1000003u + std::hash<unsigned>()(row) + 1u;
+                    return h;
+                })
+            .def("__str__", +[](SliceValuedParameter const& p){ std::ostringstream oss; oss << p; return oss.str(); })
+            .def("__repr__", +[](SliceValuedParameter const& p){ std::ostringstream oss; oss << p; return oss.str(); })
             ;
         }
 
@@ -171,6 +242,7 @@ namespace bertini{
 
         void ExportNIDDataTypes(){
             ExportSlice();
+            ExportSliceValuedParameter();
             ExportWitnessSet<complex_dbl>("WitnessSetDoublePrecision");
             ExportWitnessSet<complex_mp>("WitnessSetMultiplePrecision");
             ExportNIDResult<complex_dbl>("NumericalIrreducibleDecompositionDoublePrecision");

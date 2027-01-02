@@ -7,11 +7,10 @@ namespace bertini{
 
         void ExportZDMP(){
             using TrackerT = bertini::tracking::MultiplePrecisionTracker;
-            ExportZeroDimSpecific<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::PSEG>("ZeroDimSolverPowerSeriesFixedMultiplePrecision");
-            ExportZeroDimSpecific<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::Cauchy>("ZeroDimSolverCauchyFixedMultiplePrecision");
-
-            ExportZeroDimUserHomotopy<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::PSEG>("HomotopySolverPowerSeriesFixedMultiplePrecision");
-            ExportZeroDimUserHomotopy<TrackerT, bertini::endgame::EndgameSelector<TrackerT>::Cauchy>("HomotopySolverCauchyFixedMultiplePrecision");
+            // the result of a fixed multiple precision solve and of an adaptive one are the same class
+            ExposeZeroDimResult<bertini::complex_mp>("_ZeroDimResultMultiplePrecision");
+            ExportZeroDimSpecific<TrackerT>("ZeroDimSolverFixedMultiplePrecision");
+            ExportZeroDimUserHomotopy<TrackerT>("HomotopySolverFixedMultiplePrecision");
         }
 
 }} // namespaces

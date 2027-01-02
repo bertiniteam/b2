@@ -34,6 +34,9 @@ namespace bertini{
         void ExportAMPCauchyEG();
         void ExportFDCauchyEG();
         void ExportFMCauchyEG();
+        void ExportAMPNoEndgame();
+        void ExportFDNoEndgame();
+        void ExportFMNoEndgame();
 
         void ExportEndgames()
         {
@@ -55,6 +58,9 @@ namespace bertini{
             ExportAMPCauchyEG();
             ExportFDCauchyEG();
             ExportFMCauchyEG();
+            ExportAMPNoEndgame();
+            ExportFDNoEndgame();
+            ExportFMNoEndgame();
         }
 
     }

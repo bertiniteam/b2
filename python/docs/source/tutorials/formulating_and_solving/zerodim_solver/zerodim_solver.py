@@ -20,12 +20,12 @@ def square_system():
     sys.add_function(x - y)               # the line x = y
 
     solver = ZeroDimSolver(sys, mptype='adaptive')
-    solver.solve()
+    result = solver.solve()
 
-    assert solver.was_randomized() is False    # already square -- nothing to do
-    assert len(solver.finite_solutions()) == 2
+    assert solver.is_randomized() is False     # already square -- nothing to do
+    assert len(result.solutions) == 2
 
-    return solver
+    return result
 
 
 def over_determined_system():
@@ -38,17 +38,18 @@ def over_determined_system():
     sys.add_function(x*y - 1)
 
     solver = ZeroDimSolver(sys, mptype='adaptive')
-    assert solver.was_randomized() is True     # ZeroDimSolver squared it up for you
-    solver.solve()
+    assert solver.is_randomized() is True      # ZeroDimSolver squares it up for you
+    result = solver.solve()
 
-    n_all = len(solver.all_solutions())        # the squared system's full path count
+    n_all = len(result.paths)                  # the squared system's full path count
     assert n_all > 2
-    assert len(solver.solutions()) == 2        # only the two true common solutions
-    # the remaining endpoints are nonsolutions (finite, not solutions) or diverged to infinity; every endpoint
+    assert len(result.solutions) == 2          # only the two true common solutions
+    # the remaining paths end at nonsolutions (finite, not solutions) or at infinity; every path
     # is exactly one of genuine solution / nonsolution / at-infinity:
-    assert len(solver.solutions()) + len(solver.nonsolutions()) + len(solver.infinite_solutions()) == n_all
+    n_at_solutions = sum(len(s.paths) for s in result.solutions)
+    assert n_at_solutions + len(result.paths.nonsolutions) + len(result.paths.infinite) == n_all
 
-    return solver
+    return result
 
 
 def under_determined_system():

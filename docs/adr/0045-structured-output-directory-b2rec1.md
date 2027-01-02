@@ -1,6 +1,6 @@
-# ADR-0045: The structured output directory — record schema b2rec/1 and the C++ OutputDirectory
+# ADR-0045: The structured output directory — record schema b2rec/1 and the C++ RecordsDirectory
 
-**Status:** Accepted; superseded in part by ADR-0091 (`INDEX.txt` refreshed by solves)
+**Status:** Superseded by ADR-0131 (the record format is `b2rec/2`, specified in `docs/records/b2rec-2.md`); superseded in part by ADR-0091 (`INDEX.txt` refreshed by solves)
 **Date:** 2026-07-03
 
 > **Update (2026-07-06, rung-7 shakedown):** the layout evolved from *two* truth stores
@@ -10,9 +10,9 @@
 > and metadata), and `definitions/` (content-addressed inputs).  `results.json` and
 > `RESULTS.txt` are **retired** — `history/` no longer carries per-path lines, so the
 > "database" concern moved out of the journal into `results/`.  `README.txt` + `INDEX.txt`
-> remain the only derived views.  The current spec is `docs/records/b2rec-1.md`; the
-> rationale is in the arc doc (`arcs/structured-output-directory.md`, rounds 7–10).  The
-> rest of this ADR describes the original two-store design.
+> remain the only derived views.  The spec of `b2rec/1` was replaced by the spec of
+> `b2rec/2`, `docs/records/b2rec-2.md` (ADR-0131).  The rest of this ADR describes the
+> original two-store design.
 
 ## Context
 
@@ -29,8 +29,8 @@ them a specification and a core implementation.
 
 ## Decision
 
-- **`b2rec/1`** is the record format, specified in `docs/records/b2rec-1.md`
-  and carried inside every directory as its `README.txt`.  Layout: `history/`
+- **`b2rec/1`** is the record format, carried inside every directory as its `README.txt`
+  (its spec was replaced by that of `b2rec/2`, `docs/records/b2rec-2.md`, ADR-0131).  Layout: `history/`
   (append-only JSONL, one date-named file per writing session, ONE writer per file,
   claimed by exclusive create) and `definitions/` (content-addressed under
   human-navigable kind folders, filenames carrying kind + full digest + honest
@@ -41,8 +41,8 @@ them a specification and a core implementation.
   are derived, rebuildable views.  Record kinds: `run`, `track`, `result`,
   `annotation`, `given`; readers MUST tolerate a torn final line, MUST treat torn
   interior lines as corruption, and MUST preserve unknown kinds.
-- **`bertini::records::OutputDirectory`**
-  (`core/include/bertini2/records/output_directory.hpp`) implements it: definitions
+- **`bertini::records::RecordsDirectory`**
+  (`core/include/bertini2/records/records_directory.hpp`) implements it: definitions
   put/get, session-journal append (flush per record: a walltime kill loses at most the
   line in flight), tolerant scan, and the derived-view renderers (INDEX; results.json
   for code AND eyes: pretty-printed, with a "runs" section referring to the
@@ -71,3 +71,7 @@ them a specification and a core implementation.
   (local dev, C++ CI stages); the read-the-python-example leg self-skips in wheel CI.
 - The v0 pilot is now redundant at the storage layer; it remains the executable spec
   for the memoized-solve semantics until rung 5 retires it entirely.
+
+## Superseded (2027-01-01)
+
+ADR-0131 replaces the format: a record is an ask, its paths and its answers, a run is two files under `runs/`, and the spec is `docs/records/b2rec-2.md`.  A `b2rec/1` directory is refused by bertini2 5.0 and read by 3.x and 4.x.  The three stores, the content-addressed definitions, the history's one writer per file and the derived views stand as decided here.

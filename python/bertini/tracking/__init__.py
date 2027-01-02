@@ -150,8 +150,8 @@ def _make_path_observers(obs_mod):
         (or, optionally, a pandas DataFrame)::
 
             solver.observe_paths(solver.observer_types.PathDataCollector, name='steps')
-            solver.solve()
-            b = solver.paths[3].observers.steps
+            result = solver.solve()
+            b = result.paths[3].observers.steps
             t   = b.times()          # complex, shape (n_steps,)
             z   = b.points()         # complex, shape (n_steps, n_coordinates)
             dgn = b.diagnostics()    # float,   shape (n_steps, 4): |t|, cond, prec, stepsize
@@ -207,7 +207,9 @@ def _make_path_observers(obs_mod):
 
         def diagnostics(self):
             """``|t|``, condition number, precision and step size at each recorded point: float,
-            shape ``(n_steps, 4)``, the columns named by :attr:`DIAGNOSTIC_COLUMNS`."""
+            shape ``(n_steps, 4)``, the columns named by :attr:`DIAGNOSTIC_COLUMNS`.  The condition
+            number is NaN where the track had computed none: at the start of each track of a
+            fixed-precision tracker."""
             import numpy as np
             return np.asarray(super().diagnostics(), dtype=float)
 
@@ -280,14 +282,12 @@ def _make_path_observers(obs_mod):
                 t, z = path.times(), path.points()
                 ...
 
-        A solve refuses observers attached to its own tracker (``solver.get_tracker()``), because
-        only a serial solve runs its paths on that tracker.  In a solve, ask for one on each path,
-        and it collects the tracks of that path -- the track to the endgame boundary, then the
-        endgame's::
+        A solver hands out no tracker.  In a solve, ask for one on each path, and it collects the
+        tracks of that path -- the track to the endgame boundary, then the endgame's::
 
             solver.observe_paths(solver.observer_types.PathCollectionObserver, name='tracks')
-            solver.solve()
-            solver.paths[3].observers.tracks.series
+            result = solver.solve()
+            result.paths[3].observers.tracks.series
         """
 
         def __init__(self):

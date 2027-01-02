@@ -30,8 +30,8 @@ def test_circle_intersect_line_via_add_linear_solves():
     assert list(sys.degrees()) == [2, 1]
 
     zd = pb.ZeroDimSolver(sys, endgame='cauchy', mptype='adaptive', startsystem='binomial')
-    zd.solve()
-    got = _roots_xy(zd.all_solutions())
+    result = zd.solve()
+    got = _roots_xy(result.paths.endpoints)
 
     assert len(got) == 2
     expected = sorted([(0.0, 1.0), (0.8, -0.6)])
@@ -49,8 +49,8 @@ def test_circle_intersect_line_via_add_linear_forms_solves():
     sys.add_linear_forms([[2, 1, -1]])
 
     zd = pb.ZeroDimSolver(sys, endgame='cauchy', mptype='adaptive', startsystem='binomial')
-    zd.solve()
-    got = _roots_xy(zd.all_solutions())
+    result = zd.solve()
+    got = _roots_xy(result.paths.endpoints)
 
     assert len(got) == 2
     expected = sorted([(0.0, 1.0), (0.8, -0.6)])

@@ -52,11 +52,11 @@ def load_trusted():
 
 
 def solve_finite():
-    pb.random.set_random_seed(1)   # deterministic homotopy for a stable test
+    pb.random.seed(1)   # deterministic homotopy for a stable test
     solver = pb.ZeroDimSolver(cyclic_system(N), endgame='cauchy', mptype='adaptive', startsystem='binomial')
     final_tol = float(solver.get_config(EndgameConfig).final_tolerance)
-    solver.solve()
-    ours = np.array([[complex(c) for c in s] for s in solver.finite_solutions()])
+    result = solver.solve()
+    ours = np.array([[complex(c) for c in s] for s in result.solutions])
     return ours, FINAL_TOL_MATCH_FACTOR * final_tol
 
 

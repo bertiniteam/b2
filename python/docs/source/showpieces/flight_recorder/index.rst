@@ -99,7 +99,7 @@ singular path that escalates precision the most, and read off its trajectory, it
 .. literalinclude:: flight_recorder.py
    :language: python
    :start-at: def record_hard_path(
-   :end-at: precision_digits=int(md.precision_digits), accuracy_digits=int(md.accuracy_digits))
+   :end-at: accuracy_digits=int(md.endgame.accuracy_digits))
 
 The rest is instrument-panel plotting; see :download:`flight_recorder.py <flight_recorder.py>`
 in full.

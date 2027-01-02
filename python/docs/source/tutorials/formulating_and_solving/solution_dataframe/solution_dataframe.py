@@ -29,18 +29,17 @@ def two_plane_curves():
     sys.add_variable_group(bertini.VariableGroup([x, y]))
 
     solver = ZeroDimSolver(sys, mptype='adaptive')
-    solver.solve()
-    return solver
+    return solver.solve()
 
 
-def one_row_per_solution(solver):
+def one_row_per_solution(result):
     """Lay the solve out as a DataFrame, one row per distinct finite solution."""
-    df = solver.to_dataframe()
+    df = result.to_dataframe()
     assert len(df) == 5                         # five distinct finite solutions
     assert {'solution', 'is_real', 'is_singular', 'multiplicity'} <= set(df.columns)
     assert len(df['solution'].iloc[0]) == 2     # each cell is the whole (x, y) point
 
-    assert len(solver.to_dataframe(merge_multiplicities=False)) == 6     # the node counted twice
+    assert len(result.to_dataframe(merge_multiplicities=False)) == 6     # the node counted twice
 
     assert df['system'].iloc[0] is df['system'].iloc[-1]   # one shared reference, not a per-row copy
 
@@ -99,8 +98,8 @@ def plot_complex_planes(df, real_simple, singular):
 
 
 def main():
-    solver = two_plane_curves()
-    df = one_row_per_solution(solver)
+    result = two_plane_curves()
+    df = one_row_per_solution(result)
     real_simple, singular = split_coordinates(df)
     plot_real_plane(real_simple, singular)
     plot_complex_planes(df, real_simple, singular)

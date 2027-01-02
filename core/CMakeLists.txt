@@ -113,6 +113,7 @@ set(endgames_headers
     include/bertini2/endgames/events.hpp
     include/bertini2/endgames/fixed_prec_endgame.hpp
     include/bertini2/endgames/interpolation.hpp
+    include/bertini2/endgames/no_endgame.hpp
     include/bertini2/endgames/observers.hpp
     include/bertini2/endgames/powerseries.hpp
     include/bertini2/endgames/prec_base.hpp
@@ -157,11 +158,14 @@ set(detail_headers
     include/bertini2/detail/sha256.hpp
     include/bertini2/records/config_encoding.hpp
     include/bertini2/records/derive.hpp
-    include/bertini2/records/output_directory.hpp
+    include/bertini2/records/records_directory.hpp
     include/bertini2/records/load_system.hpp
+    include/bertini2/records/parameter_homotopy_definition.hpp
+    include/bertini2/records/what_each_path_runs_with.hpp
     include/bertini2/records/refinement_recording.hpp
     include/bertini2/records/draw_functions.hpp
     include/bertini2/records/path_metadata_json.hpp
+    include/bertini2/records/answers.hpp
 )
 
 set(function_tree_headers
@@ -257,13 +261,17 @@ set(nag_algorithms_headers
     include/bertini2/nag_algorithms/path_observers.hpp
     include/bertini2/nag_algorithms/sharpen.hpp
     include/bertini2/nag_algorithms/trace.hpp
+    include/bertini2/nag_algorithms/zero_dim_metadata.hpp
     include/bertini2/nag_algorithms/zero_dim_parsed_configs.hpp
     include/bertini2/nag_algorithms/zero_dim_solve.hpp
+    include/bertini2/nag_algorithms/solve_as_recorded.hpp
 )
 
 set(nag_algorithms_common_headers
     include/bertini2/nag_algorithms/common/algorithm_base.hpp
     include/bertini2/nag_algorithms/common/config.hpp
+    include/bertini2/nag_algorithms/common/indices_by_label.hpp
+    include/bertini2/nag_algorithms/common/points_in_double.hpp
 )
 
 set(nag_datatypes_headers
@@ -297,9 +305,14 @@ set(pool_headers
 )
 
 set(system_headers
+    include/bertini2/system/exact_number.hpp
+    include/bertini2/system/gamma.hpp
+    include/bertini2/system/parameter_homotopy.hpp
+    include/bertini2/system/parameter_values.hpp
     include/bertini2/system/patch.hpp
     include/bertini2/system/precon.hpp
     include/bertini2/system/slice.hpp
+    include/bertini2/system/slice_valued_parameter.hpp
     include/bertini2/system/start_base.hpp
     include/bertini2/system/start_systems.hpp
     include/bertini2/system/straight_line_program.hpp
@@ -310,7 +323,7 @@ set(system_start_headers
     include/bertini2/system/start/total_degree_linear_product.hpp
     include/bertini2/system/start/total_degree_binomial.hpp
     include/bertini2/system/start/mhom.hpp
-    include/bertini2/system/start/user.hpp
+    include/bertini2/system/start/user_start_system.hpp
     include/bertini2/system/start/utility.hpp
 )
 
@@ -377,8 +390,11 @@ set(basics_sources
     src/detail/sha256.cpp
     src/records/config_encoding.cpp
     src/records/derive.cpp
-    src/records/output_directory.cpp
+    src/records/records_directory.cpp
     src/records/load_system.cpp
+    src/records/parameter_homotopy_definition.cpp
+    src/records/what_each_path_runs_with.cpp
+    src/records/answers.cpp
     src/records/producer.cpp
     src/records/stored_files.cpp
     src/version.cpp
@@ -416,12 +432,15 @@ set(system_source_files
     src/system/start_base.cpp
     src/system/system.cpp
     src/system/content_identity.cpp
+    src/system/parameter_homotopy.cpp
+    src/system/parameter_values.cpp
     src/system/canonical_decoding.cpp
     src/system/straight_line_program.cpp
+    src/system/exact_number.cpp
     src/system/start/total_degree_linear_product.cpp
     src/system/start/total_degree_binomial.cpp
     src/system/start/mhom.cpp
-    src/system/start/user.cpp
+    src/system/start/user_start_system.cpp
 )
 
 set(tracking_source_files
@@ -466,7 +485,6 @@ set(BERTINI2_EXE_HEADERS
     include/bertini2/blackbox/algorithm_builder.hpp
     include/bertini2/blackbox/global_configs.hpp
     include/bertini2/blackbox/switches_zerodim.hpp
-    include/bertini2/blackbox/user_homotopy.hpp
 )
 
 
@@ -513,7 +531,7 @@ if(WIN32)
   target_compile_definitions(bertini2 PUBLIC "HAVE_SNPRINTF")
 endif()
 
-# Boost.JSON is used header-only (records/output_directory.cpp includes <boost/json/src.hpp>), so
+# Boost.JSON is used header-only (records/records_directory.cpp includes <boost/json/src.hpp>), so
 # no boost_json library is linked.  Without this, Boost's auto-linking on Windows asks the linker
 # for boost_json.lib by name in every translation unit that includes <boost/json.hpp>, and the link
 # fails wherever the linker does not happen to search a folder holding one.
@@ -1018,6 +1036,7 @@ endif()
         test/numbers/lu_bench_test.cpp
         test/numbers/singular_values_test.cpp
         test/numbers/frobenius_norm_test.cpp
+        test/numbers/random_draws_test.cpp
     )
 
     b2_add_test_executable(test_intervals LINK b2_test_class_globals SOURCES
@@ -1049,8 +1068,12 @@ endif()
         test/system/homogenization_test.cpp
         test/system/patch_test.cpp
         test/system/slice_test.cpp
+        test/system/slice_parameters_test.cpp
+        test/system/parameter_homotopy_test.cpp
         test/system/auxiliary_coordinates_test.cpp
         test/system/system_printing_test.cpp
+        test/system/parameters_test.cpp
+        test/system/parameter_values_text_test.cpp
     )
 
     b2_add_test_executable(test_start_systems LINK b2_test_class_globals SOURCES
@@ -1072,13 +1095,12 @@ endif()
         test/records/config_digest_test.cpp
         test/records/encoding_registry_test.cpp
         test/records/seeded_randomness_test.cpp
-        test/records/output_directory_test.cpp
+        test/records/records_directory_test.cpp
     )
 
     b2_add_test_executable(test_blackbox SOURCES
         test/blackbox/zerodim.cpp
         test/blackbox/parsing.cpp
-        test/blackbox/user_homotopy.cpp
     )
 
     b2_add_test_executable(test_classic SOURCES
@@ -1117,6 +1139,15 @@ endif()
         test/nag_algorithms/krawczyk.cpp
         test/nag_algorithms/krawczyk_in_double.cpp
         test/nag_algorithms/solver_header_and_parsed_configs.cpp
+        test/nag_algorithms/endgame_none.cpp
+        test/nag_algorithms/postprocess_endgame.cpp
+        test/nag_algorithms/result_views.cpp
+        test/nag_algorithms/settings_per_path.cpp
+        test/nag_algorithms/values_per_path.cpp
+        test/nag_algorithms/random_streams.cpp
+        test/nag_algorithms/pair_loops_by_label.cpp
+        test/nag_algorithms/parameter_homotopy_definition.cpp
+        test/nag_algorithms/parameter_homotopy_records.cpp
     )
 
     # Solves on process groups, the whole world and each half of a split one (#620).  Only with
@@ -1170,6 +1201,7 @@ endif()
         test/tracking_basics/path_observers.cpp
         test/tracking_basics/expand_to_function_tree_test.cpp
         test/tracking_basics/amp_jacobian_estimate_test.cpp
+        test/tracking_basics/adaptive_precision_bounds_test.cpp
     )
 
     # What b2 relies on from FLINT, checked on every platform: rigorous enclosures, exact

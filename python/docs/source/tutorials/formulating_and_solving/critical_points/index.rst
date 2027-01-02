@@ -65,7 +65,7 @@ Building and solving the critpoint system
 
 Writing the criticality statement is three lines of code: differentiate the curve into a Jacobian, stack the
 random projection's coefficient row on top, and dot the result with a null vector.  ``bertini``
-differentiates symbolically (:func:`bertini.jacobian`), :func:`bertini.random_matrix` draws a
+differentiates symbolically (:func:`bertini.jacobian`), :func:`bertini.random.real_bounded_modulus` draws a
 random projection (a projection is just a linear functional, so its gradient row *is* a random
 coefficient row), and ``bertini`` expresses the linear algebra:
 
@@ -74,17 +74,17 @@ coefficient row), and ``bertini`` expresses the linear algebra:
     import numpy as np
     import bertini
 
-    bertini.random.set_random_seed(165)
+    bertini.random.seed(165)
     x, y, z = bertini.Variable('x'), bertini.Variable('y'), bertini.Variable('z')
     f = x * (x**2 + y**2 - 1)
     g = z * ((y - 1)**2 + z**2 - 1)
 
-    pi = bertini.random_matrix(1, 3, real=True, orthonormal=False)   # a random real projection row
+    pi = bertini.random.real_bounded_modulus((1, 3))   # a random real projection row
 
     J = bertini.jacobian([f, g], [x, y, z])               # 2 x 3 symbolic Jacobian of the curve
     M = np.vstack([J, bertini.to_symbolic(pi)])          # 3 x 3: J(f) stacked over the projection
     v = np.array(bertini.variables('v', 3), dtype=object) # the null-vector unknowns
-    v_patch_coeffs = bertini.random_matrix(1, 3, symbolic=True)
+    v_patch_coeffs = bertini.random.complex_bounded_modulus((1, 3), symbolic=True)
 
     sys = bertini.System()
     sys.add(bertini.VariableGroup([x, y, z, *v]), f, g)   # curve equations
@@ -92,10 +92,10 @@ coefficient row), and ``bertini`` expresses the linear algebra:
     sys.add_function((v_patch_coeffs @ v)[0] - 1)   # de-zero patch h.v = 1
 
     solver = bertini.ZeroDimSolver(sys, endgame='cauchy', mptype='adaptive', startsystem='binomial')
-    solver.solve()
+    result = solver.solve()
 
     finite = []
-    for s in solver.solutions():
+    for s in result.solutions:
         p = np.array(s)
         xyz = (complex(p[0]), complex(p[1]), complex(p[2]))
         if all(abs(w) < 1e6 for w in xyz):

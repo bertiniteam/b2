@@ -48,8 +48,9 @@ namespace blackbox{
 /**
 \brief Runtime options selecting which ZeroDim algorithm to instantiate.
 
-Holds the runtime (enum) choices -- start system, tracker, and endgame -- that the
-ZeroDimSpecify* switch chain resolves into concrete compile-time template parameters.
+Holds the runtime (enum) choices -- start system and tracker -- that the ZeroDimSpecify* switch
+chain resolves into a start-system factory and a compile-time tracker type.  The endgame is not
+among them: it is a setting of the solver (ZeroDimConfig::endgame).
 */
 struct ZeroDimRT
 {
@@ -58,7 +59,6 @@ struct ZeroDimRT
     // default stays roots of unity until that is fixed.
     type::Start start = type::Start::TotalDegreeBinomial;  ///< Which start system to use.
     type::Tracker tracker = type::Tracker::Adaptive;       ///< Which path tracker to use.
-    type::Endgame endgame = type::Endgame::Cauchy;         ///< Which endgame to use.
 };
 
 
@@ -94,48 +94,22 @@ inline type::Start InferStartType(System const& sys)
 /**
 \brief Instantiate the fully-specified ZeroDim solver -- the end of the switch chain.
 
-By this point every algorithm choice is a compile-time template parameter, so the concrete
-ZeroDimSolver can be constructed.  The blackbox always clones and builds its own system.
+By this point the tracker is a compile-time template parameter, so the concrete ZeroDimSolver
+can be constructed.  The blackbox always clones and builds its own system.  Its endgame is a
+setting, applied with the rest of the input file's settings (ApplyParsedConfigs).
 
 \tparam TrackerType The resolved path-tracker type.
-\tparam EndgameType The resolved endgame type.
 \tparam ConstTs The forwarded construction-argument types.
 \param ts The construction arguments forwarded to the solver (target system and start-system factory).
 \return An owning handle to the constructed solver, type-erased as AnyZeroDim.
 */
-template <typename TrackerType, typename EndgameType, typename ... ConstTs>
+template <typename TrackerType, typename ... ConstTs>
 std::unique_ptr<algorithm::AnyZeroDim> ZeroDimSpecifyComplete(ConstTs const& ...ts)
 {
     // the blackbox always clones + builds (ZeroDimSolver); ts... = (target, start_factory).
     return std::make_unique<
-            algorithm::ZeroDimSolver<TrackerType, EndgameType, System>
+            algorithm::ZeroDimSolver<TrackerType, System>
             >(ts...);
-}
-
-/**
-\brief Resolve the runtime endgame choice (rt.endgame) into a compile-time endgame type, then continue.
-
-\tparam TrackerType The already-resolved path-tracker type.
-\tparam ConstTs The forwarded construction-argument types.
-\param rt The runtime options carrying the endgame selection.
-\param ts The construction arguments forwarded down the chain.
-\return An owning handle to the constructed solver, type-erased as AnyZeroDim.
-*/
-template <typename TrackerType, typename ... ConstTs>
-std::unique_ptr<algorithm::AnyZeroDim> ZeroDimSpecifyEndgame(ZeroDimRT const& rt, ConstTs const& ...ts)
-{
-    switch (rt.endgame)
-    {
-        case type::Endgame::PowerSeries:
-            // honor the requested endgame!  until 2026-06-12 this hardcoded Cauchy.
-            return ZeroDimSpecifyComplete<TrackerType,
-                    typename endgame::EndgameSelector<TrackerType>::PSEG>(ts...);
-
-        case type::Endgame::Cauchy:
-            return ZeroDimSpecifyComplete<TrackerType,
-                    typename endgame::EndgameSelector<TrackerType>::Cauchy>(ts...);
-    }
-    throw InternalError("unrecognized endgame type in ZeroDimSpecifyEndgame");
 }
 
 /**
@@ -152,11 +126,11 @@ std::unique_ptr<algorithm::AnyZeroDim> ZeroDimSpecifyTracker(ZeroDimRT const& rt
     switch (rt.tracker)
     {
         case type::Tracker::FixedDouble:
-            return ZeroDimSpecifyEndgame<tracking::DoublePrecisionTracker>(rt, ts...);
+            return ZeroDimSpecifyComplete<tracking::DoublePrecisionTracker>(ts...);
         case type::Tracker::FixedMultiple:
-            return ZeroDimSpecifyEndgame<tracking::MultiplePrecisionTracker>(rt, ts...);
+            return ZeroDimSpecifyComplete<tracking::MultiplePrecisionTracker>(ts...);
         case type::Tracker::Adaptive:
-            return ZeroDimSpecifyEndgame<tracking::AMPTracker>(rt, ts...);
+            return ZeroDimSpecifyComplete<tracking::AMPTracker>(ts...);
     }
     throw InternalError("unrecognized tracker type in ZeroDimSpecifyTracker");
 }
@@ -184,8 +158,6 @@ std::unique_ptr<algorithm::AnyZeroDim> ZeroDimSpecifyStart(ZeroDimRT const& rt, 
             return ZeroDimSpecifyTracker(rt, ts..., start_system::MakeStartFactory<start_system::TotalDegreeBinomial>());
         case type::Start::MHom:
             return ZeroDimSpecifyTracker(rt, ts..., start_system::MakeStartFactory<start_system::MHomogeneous>());
-        case type::Start::User:
-            throw InternalError("trying to use generic zero dim with user homotopy.  use the specific UserBlaBla instead");
     }
     throw InternalError("unrecognized start system type in ZeroDimSpecifyStart");
 }
@@ -193,11 +165,11 @@ std::unique_ptr<algorithm::AnyZeroDim> ZeroDimSpecifyStart(ZeroDimRT const& rt, 
 /**
 \brief Build a ZeroDim solver from runtime options -- the entry point of the switch chain.
 
-Enters the ZeroDimSpecify* chain, which resolves each runtime option (start, tracker, endgame)
-into the corresponding compile-time template parameter and constructs the solver.
+Enters the ZeroDimSpecify* chain, which resolves each runtime option (start, tracker) into a
+start-system factory or a compile-time template parameter and constructs the solver.
 
 \tparam ConstTs The forwarded construction-argument types.
-\param rt The runtime options selecting start system, tracker, and endgame.
+\param rt The runtime options selecting start system and tracker.
 \param ts The construction arguments (the target system, ...).
 \return An owning handle to the constructed solver, type-erased as AnyZeroDim.
 */

@@ -18,7 +18,7 @@
 /**
 \file moving_homotopy_test.cpp
 
-\brief Unit tests for MakeMovingHomotopy: move only the moving rows, keep the fixed system as its
+\brief Unit tests for MakeStraightLineHomotopy with fixed rows: deform only the other rows, keep the fixed system as its
 own blocks (evaluated once, contributing zero to dH/dt).
 */
 
@@ -37,9 +37,9 @@ using namespace bertini;
 using bertini::node::Variable;
 
 // gamma fixed off the real axis for reproducibility.
-static std::shared_ptr<node::Node> Gamma()
+static bertini::Gamma FixedGamma()
 {
-    return node::Complex::Make(complex_mp("0.6", "0.8"));
+    return bertini::Gamma::Value(bertini::ExactNumber(complex_mp("0.6", "0.8")));
 }
 
 // A LinearFormsBlock-backed single-form system  c.[x;1]  over variables {x,y}.
@@ -107,7 +107,7 @@ static System CircleMovingSlice()
     fixed.AddFunction(x*x + y*y - node::Integer::Make(1));
     System start_moving; start_moving.AddVariableGroup(VariableGroup{x, y}); start_moving.AddFunction(y);
     System end_moving;   end_moving.AddVariableGroup(VariableGroup{x, y});   end_moving.AddFunction(y - x);
-    return MakeMovingHomotopy(fixed, start_moving, end_moving, "t", Gamma());
+    return MakeStraightLineHomotopy(end_moving, start_moving, fixed, FixedGamma(), "t");
 }
 
 
@@ -171,7 +171,7 @@ BOOST_AUTO_TEST_CASE(static_slice_and_moving_slice_both_fixed)
     System start_moving = LinearFormSystem(x, y, complex_mp(0), complex_mp(1), complex_mp(0));   // y
     System end_moving;   end_moving.AddVariableGroup(VariableGroup{x, y}); end_moving.AddFunction(y - x);
 
-    System H = MakeMovingHomotopy(fixed, start_moving, end_moving, "t", Gamma());
+    System H = MakeStraightLineHomotopy(end_moving, start_moving, fixed, FixedGamma(), "t");
     BOOST_CHECK_EQUAL(H.NumNaturalFunctions(), 3u);
 
     // both fixed rows (circle, static slice) are out of dH/dt; only the moving row survives.
@@ -201,7 +201,7 @@ BOOST_AUTO_TEST_CASE(deform_products_of_linears_into_polynomial)
     System end_moving; end_moving.AddVariableGroup(VariableGroup{x, y});
     end_moving.AddFunction(x*x + y*y - node::Integer::Make(1));
 
-    System H = MakeMovingHomotopy(fixed, start_moving, end_moving, "t", Gamma());
+    System H = MakeStraightLineHomotopy(end_moving, start_moving, fixed, FixedGamma(), "t");
     BOOST_CHECK_EQUAL(H.NumNaturalFunctions(), 2u);
 
     // at t=1 the moving row is gamma*(x-1)(x+1) = gamma*(x^2-1); at t=0 it is the circle.
@@ -226,7 +226,7 @@ BOOST_AUTO_TEST_CASE(rejects_mismatched_endpoints)
     System fixed; fixed.AddVariableGroup(VariableGroup{x, y}); fixed.AddFunction(x*x + y*y - node::Integer::Make(1));
     System sm; sm.AddVariableGroup(VariableGroup{x, y}); sm.AddFunction(y);
     System em; em.AddVariableGroup(VariableGroup{x, y}); em.AddFunction(y - x); em.AddFunction(x);  // 2 != 1
-    BOOST_CHECK_THROW(MakeMovingHomotopy(fixed, sm, em, "t", Gamma()), std::runtime_error);
+    BOOST_CHECK_THROW(MakeStraightLineHomotopy(em, sm, fixed, FixedGamma(), "t"), std::runtime_error);
 }
 
 // Regression (b2 issue #258): concatenating the fixed system INTO the moving rows (instead of
@@ -243,18 +243,18 @@ BOOST_AUTO_TEST_CASE(rejects_fixed_function_duplicated_in_moving_rows)
     // the mistake: moving rows = fixed (circle) AND the slice, in both endpoints.
     System sm; sm.AddVariableGroup(VariableGroup{x, y}); sm.AddFunction(circle); sm.AddFunction(y);
     System em; em.AddVariableGroup(VariableGroup{x, y}); em.AddFunction(circle); em.AddFunction(y - x);
-    BOOST_CHECK_THROW(MakeMovingHomotopy(fixed, sm, em, "t", Gamma()), std::runtime_error);
+    BOOST_CHECK_THROW(MakeStraightLineHomotopy(em, sm, fixed, FixedGamma(), "t"), std::runtime_error);
 
     // even a structurally-equal but independently-built copy of the fixed function is caught
     // (comparison is by serialized form, not pointer identity).
     System sm2; sm2.AddVariableGroup(VariableGroup{x, y}); sm2.AddFunction(x*x + y*y - node::Integer::Make(1)); sm2.AddFunction(y);
     System em2; em2.AddVariableGroup(VariableGroup{x, y}); em2.AddFunction(x*x + y*y - node::Integer::Make(1)); em2.AddFunction(y - x);
-    BOOST_CHECK_THROW(MakeMovingHomotopy(fixed, sm2, em2, "t", Gamma()), std::runtime_error);
+    BOOST_CHECK_THROW(MakeStraightLineHomotopy(em2, sm2, fixed, FixedGamma(), "t"), std::runtime_error);
 
     // the correct call (slice-only moving rows) still builds.
     System sm_ok; sm_ok.AddVariableGroup(VariableGroup{x, y}); sm_ok.AddFunction(y);
     System em_ok; em_ok.AddVariableGroup(VariableGroup{x, y}); em_ok.AddFunction(y - x);
-    BOOST_CHECK_NO_THROW(MakeMovingHomotopy(fixed, sm_ok, em_ok, "t", Gamma()));
+    BOOST_CHECK_NO_THROW(MakeStraightLineHomotopy(em_ok, sm_ok, fixed, FixedGamma(), "t"));
 }
 
 // A "moving" row that is identical at both endpoints does not move; it belongs in `fixed`.  The
@@ -268,7 +268,7 @@ BOOST_AUTO_TEST_CASE(rejects_non_moving_row_in_moving_block)
 
     System sm; sm.AddVariableGroup(VariableGroup{x, y}); sm.AddFunction(y);     sm.AddFunction(x);  // row 1: x
     System em; em.AddVariableGroup(VariableGroup{x, y}); em.AddFunction(y - x); em.AddFunction(x);  // row 1: x (static!)
-    BOOST_CHECK_THROW(MakeMovingHomotopy(fixed, sm, em, "t", Gamma()), std::runtime_error);
+    BOOST_CHECK_THROW(MakeStraightLineHomotopy(em, sm, fixed, FixedGamma(), "t"), std::runtime_error);
 }
 
 // REGRESSION (issue #391): the identity of the moving rows is decided on the CANONICAL ENCODING
@@ -294,12 +294,12 @@ BOOST_AUTO_TEST_CASE(accepts_moving_rows_differing_below_stream_render_precision
     };
 
     // large scale: 1e-3 apart on a constant of ~2409 (4e-7 relative)
-    BOOST_CHECK_NO_THROW(MakeMovingHomotopy(fixed, row("2408.97"), row("2408.971"), "t", Gamma()));
+    BOOST_CHECK_NO_THROW(MakeStraightLineHomotopy(row("2408.971"), row("2408.97"), fixed, FixedGamma(), "t"));
     // order one: 1e-7 apart on a constant of ~0.163 (6e-7 relative)
-    BOOST_CHECK_NO_THROW(MakeMovingHomotopy(fixed, row("0.162749"), row("0.1627491"), "t", Gamma()));
+    BOOST_CHECK_NO_THROW(MakeStraightLineHomotopy(row("0.1627491"), row("0.162749"), fixed, FixedGamma(), "t"));
 
     // ...and the guard is NOT weakened: a row that really is identical still throws.
-    BOOST_CHECK_THROW(MakeMovingHomotopy(fixed, row("2408.97"), row("2408.97"), "t", Gamma()),
+    BOOST_CHECK_THROW(MakeStraightLineHomotopy(row("2408.97"), row("2408.97"), fixed, FixedGamma(), "t"),
                       std::runtime_error);
 }
 
