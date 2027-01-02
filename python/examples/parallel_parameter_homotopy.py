@@ -94,7 +94,7 @@ def main():
     # One generic (complex) member, solved once on every rank.  The seed is the same on every
     # rank, so every rank draws the same generic member and solves it the same way.
     pb.random.seed(42)
-    generic = pb.solve(family.specialize({p: pb.random_complex() for p in (k1, k2, k3, k4)}),
+    generic = pb.solve(family.specialize({p: pb.random.complex_bounded_modulus() for p in (k1, k2, k3, k4)}),
                        show_progress=False)
 
     # Each rank takes every size-th point from its own place, and tracks the generic member's

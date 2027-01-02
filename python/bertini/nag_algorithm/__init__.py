@@ -1512,7 +1512,7 @@ class StraightLineHomotopy:
         The gamma the homotopy was built with: the number itself, also when it was drawn
         (``gamma='random'``), so that the path can be built again; or ``'none'`` when there is none.
     path_variable : str
-        The name of the path variable in ``homotopy``.
+        The name of the path variable in ``homotopy``: the one given, or the one chosen.
     """
 
     __slots__ = ('homotopy', 'target', 'start', 'fixed', 'gamma', 'path_variable')
@@ -1589,7 +1589,7 @@ def _as_system(rows, like):
     return s
 
 
-def straight_line_homotopy(target, start, *, gamma=_GAMMA_NOT_SAID, fixed=None, path_variable='t',
+def straight_line_homotopy(target, start, *, gamma=_GAMMA_NOT_SAID, fixed=None, path_variable=None,
                            projectivize=True):
     """Build a straight-line continuation problem: the homotopy, and the systems at both ends.
 
@@ -1609,8 +1609,8 @@ def straight_line_homotopy(target, start, *, gamma=_GAMMA_NOT_SAID, fixed=None, 
 
         b = nag_algorithm.straight_line_homotopy(target_rows, start_rows, fixed=fixed, gamma='random')
         pts = nag_algorithm.ZeroDimSolver(b.start).solve().solutions
-        solver = nag_algorithm.HomotopySolver(b.homotopy, pts, b.target)
-        result = solver.solve()
+        solver = nag_algorithm.HomotopySolver(b)   # b.target comes with it
+        result = solver.solve(pts)
 
     Nothing to concatenate: the builder assembles both end systems in the same row order as the
     homotopy, which is the part that is easy to get backwards by hand.
@@ -1631,8 +1631,11 @@ def straight_line_homotopy(target, start, *, gamma=_GAMMA_NOT_SAID, fixed=None, 
     fixed : System, Slice, or None
         Rows held throughout the deformation, carrying no path-variable dependence.  ``None``
         (default) means the whole system deforms.
-    path_variable : str
-        Name of the path variable t added to the homotopy (default ``'t'``).
+    path_variable : str or None
+        The name of the path variable added to the homotopy.  Left out (``None``), it is ``'t'``, or
+        ``'t_1'``, ``'t_2'``, ... when a variable of the systems has that name; the returned
+        ``.path_variable`` says which.  A name given is used as it is, and one that is empty, or
+        that a variable of the systems has, is refused.
     gamma : 'none', 'random', or a number
         The gamma coefficient.  It has no default: leaving it out raises.
 
@@ -1706,17 +1709,19 @@ def straight_line_homotopy(target, start, *, gamma=_GAMMA_NOT_SAID, fixed=None, 
             _b2.default_precision(was)
     gamma = 'none' if chosen.is_none() else chosen.stated_value()
 
+    named = () if path_variable is None else (path_variable,)
     if fixed is None:
-        homotopy = _system.make_straight_line_homotopy(target, start, chosen, path_variable)
+        homotopy = _system.make_straight_line_homotopy(target, start, chosen, *named)
         end_target, end_start = target, start
     else:
-        homotopy = _system.make_straight_line_homotopy_with_fixed_rows(target, start, fixed, chosen, path_variable)
+        homotopy = _system.make_straight_line_homotopy_with_fixed_rows(target, start, fixed, chosen, *named)
         # held rows first, then the deforming ones -- the homotopy's own row order, which is the
         # thing a caller assembling these by hand has to match and nothing would check
         end_target = _bsys.concatenate(fixed, target)
         end_start = _bsys.concatenate(fixed, start)
 
-    return StraightLineHomotopy(homotopy, end_target, end_start, fixed, gamma, path_variable)
+    return StraightLineHomotopy(homotopy, end_target, end_start, fixed, gamma,
+                                str(homotopy.path_variable()))
 
 
 # --- SolutionPathCollector: collect every solution path of a whole solve, for plotting ---

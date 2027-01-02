@@ -223,3 +223,29 @@ def test_the_record_remembers_the_gamma_it_drew():
 
     again = na.straight_line_homotopy([y - x], [y], fixed=fixed, gamma=b.gamma)
     assert str(again.homotopy) == str(b.homotopy)
+
+
+@pytest.mark.parametrize('with_fixed', [False, True])
+def test_the_path_variable_is_named_t_unless_a_variable_is_and_a_name_given_is_used(with_fixed):
+    """Left out, the path variable is t, or t_1 when a variable of the systems is named t, and the
+    record says which.  A name given is used as it is; an empty one is refused."""
+    x, t = pb.Variable('x'), pb.Variable('t')
+    fixed = pb.System(); fixed.add_variable_group(_vg(x, t)); fixed.add_function(x * x - 1)
+
+    def build(**kwargs):
+        if with_fixed:
+            return na.straight_line_homotopy([t * t - 4], [t * t - 9], fixed=fixed, gamma='none',
+                                             projectivize=False, **kwargs)
+        target = pb.System(); target.add_variable_group(_vg(x, t)); target.add_functions([x * x - 1, t * t - 4])
+        start = pb.System(); start.add_variable_group(_vg(x, t)); start.add_functions([x * x - 9, t * t - 9])
+        return na.straight_line_homotopy(target, start, gamma='none', projectivize=False, **kwargs)
+
+    chosen = build()
+    assert chosen.path_variable == 't_1'
+    assert str(chosen.homotopy.path_variable()) == 't_1'
+
+    assert build(path_variable='s').path_variable == 's'
+    with pytest.raises(pb.InvalidArgument, match='empty'):
+        build(path_variable='')
+    with pytest.raises(pb.InvalidArgument, match='collides'):
+        build(path_variable='t')

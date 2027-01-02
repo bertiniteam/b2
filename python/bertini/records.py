@@ -828,6 +828,15 @@ class ZeroDimResult:
         return self._result.target_system()
 
     @property
+    def corresponding_system(self):
+        """The system every endpoint is in the coordinates of: the target, for a result whose paths
+        had one, and otherwise the family with no values.  It takes a point between your coordinates
+        and the internal ones, and its ``user_variable_ordering()`` names the coordinates of every point
+        this result hands out in your coordinates.  Unlike :attr:`target_system`, it is there for
+        every result."""
+        return self._result._corresponding_system()
+
+    @property
     def default_point_match_tolerance(self):
         """The tolerance :meth:`solution_at_point` uses when it is given none: the solve's final tolerance."""
         return self._result.default_point_match_tolerance()

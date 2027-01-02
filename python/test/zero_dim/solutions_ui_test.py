@@ -33,6 +33,20 @@ def four_simple_roots():
     return sys, result
 
 
+def test_the_corresponding_systems_user_variables_name_each_coordinate_of_an_endpoint():
+    """Two affine groups of different sizes, homogenized by the solve: the target system's
+    ordering has the two homogenizing variables, and the user ordering is the variables given."""
+    x, y, mu = pb.variables(['x', 'y', 'mu'])
+    sys, result = _solve([x * x - 1, y * y - 4, mu * x - 3], [[x, y], [mu]])
+    names = [str(v) for v in result.corresponding_system.user_variable_ordering()]
+    assert names == ['x', 'y', 'mu']
+    assert len(result.corresponding_system.variable_ordering()) == 5
+    for path in result.paths:
+        if path.endpoint is not None:
+            assert len(path.endpoint) == len(names)
+    assert [str(v) for v in sys.user_variable_ordering()] == names
+
+
 # --- #299: dedup multiplicities by default ---------------------------------------------------
 
 def test_solutions_dedup_multiplicities_by_default(double_root):

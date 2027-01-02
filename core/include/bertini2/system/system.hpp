@@ -1703,6 +1703,18 @@ namespace bertini {
         */
         VariableGroup VariableOrdering() const;
 
+        /**
+        \brief The variables of the user's coordinates, in the order the coordinates of a point in the
+        user's coordinates come in: VariableOrdering without the homogenizing variables.
+
+        A point DehomogenizePoint gives back, and every point a result hands out in the user's
+        coordinates, has one coordinate for each of these, in this order.  It is the same whether or
+        not the system has been homogenized.
+
+        \return The variables, the groups in the order they were added.
+        */
+        VariableGroup UserVariableOrdering() const;
+
 
         /**
          Get the variables in the problem.
@@ -2733,6 +2745,7 @@ namespace bertini {
                         {
                             for (unsigned ii = 0; ii < variable_groups_[affine_group_counter].size(); ++ii)
                                 x_dehomogenized(dehom_index++) = x(hom_index++);
+                            affine_group_counter++;
                         }
                         break;
                     }
@@ -3373,8 +3386,7 @@ namespace bertini {
     /**
     \brief Form the straight-line homotopy H = (1-t)*target + gamma*t*start, in which every row deforms.
 
-    The path variable `t` (named `path_variable_name`) is added to the returned homotopy, tracked
-    from t=1 (where H is gamma*start, so its roots are start's solutions) down to t=0 (where H is
+    The path variable `t` is added to the returned homotopy, tracked from t=1 (where H is gamma*start, so its roots are start's solutions) down to t=0 (where H is
     target).  When either system carries a structured evaluation block (e.g. a products-of-linears
     start system) it cannot be fused by node arithmetic, so the two systems are combined with a
     BlendBlock that evaluates whole Systems; otherwise the node-arithmetic combination is used.
@@ -3384,17 +3396,30 @@ namespace bertini {
     the other overload.  To move between two members of one family, where only parameter values
     change, see MakeParameterHomotopyProjectivized and MakeParameterHomotopyAsGiven.
 
+    The path variable is named `t`, or `t_1`, `t_2`, ... when a variable of the target or the start
+    has that name (UniquePathVariableName).  To name it, see the overload that takes a name.
+
     \param target The target system (H at t=0).
     \param start The start system whose solutions seed the homotopy (H at t=1).
     \param gamma Which gamma: `Gamma::None()`, `Gamma::Random()` or `Gamma::Value(g)`.  There is
            no default.  A random one is drawn here, of modulus one, at the maximum precision.
-    \param path_variable_name The name to give the homotopy's path variable.  Defaults to empty,
-           meaning "choose a safe name": a collision-free name based on `t` is generated via
-           UniquePathVariableName(target).  Pass a non-empty name to force it (it must not collide
-           with a variable in `target`, or AddPathVariable throws).
+    */
+    System MakeStraightLineHomotopy(System const& target, System const& start, Gamma const& gamma);
+
+    /**
+    \brief Form the straight-line homotopy H = (1-t)*target + gamma*t*start, with a path variable of
+    the name given.
+
+    As the overload that chooses the name, in every other way.
+
+    \param target The target system (H at t=0).
+    \param start The start system whose solutions seed the homotopy (H at t=1).
+    \param gamma Which gamma: `Gamma::None()`, `Gamma::Random()` or `Gamma::Value(g)`.
+    \param path_variable_name The name of the homotopy's path variable, used as it is.
+    \throws InvalidArgument if the name is empty, or a variable of the systems has it.
     */
     System MakeStraightLineHomotopy(System const& target, System const& start, Gamma const& gamma,
-                                    std::string const& path_variable_name = "");
+                                    std::string const& path_variable_name);
 
     /**
     \brief Throw unless two systems describe points the same way, so that combining them is meaningful.
@@ -3460,20 +3485,36 @@ namespace bertini {
     This is the regeneration step, a product of linears deformed into a polynomial while a slice
     is held.  To move a slice, or any parameter, between two values, use a parameter homotopy.
 
+    The path variable is named `t`, or `t_1`, `t_2`, ... when a variable of the three systems has
+    that name (UniquePathVariableName).  To name it, see the overload that takes a name.
+
     \param target The deforming rows at t=0.
     \param start The deforming rows at t=1 (their roots, with `fixed`, are the start points).
     \param fixed The equations that do not change.
     \param gamma Which gamma: `Gamma::None()`, `Gamma::Random()` or `Gamma::Value(g)`.  There is
            no default.  A random one is drawn here, of modulus one, at the maximum precision.
-    \param path_variable_name The name to give the homotopy's path variable.  Defaults to empty,
-           meaning "choose a safe name": a collision-free name based on `t` is generated via
-           UniquePathVariableName(fixed).  Pass a non-empty name to force it (it must not collide
-           with a variable in `fixed`, or AddPathVariable throws).
     \throws InvalidArgument if a function of `fixed` is also among the deforming rows, or a
             deforming row is the same at both ends.
     */
     System MakeStraightLineHomotopy(System const& target, System const& start, System const& fixed,
-                                    Gamma const& gamma, std::string const& path_variable_name = "");
+                                    Gamma const& gamma);
+
+    /**
+    \brief Form the straight-line homotopy that holds the rows of `fixed` and deforms only the
+    others, with a path variable of the name given.
+
+    As the overload that chooses the name, in every other way.
+
+    \param target The deforming rows at t=0.
+    \param start The deforming rows at t=1.
+    \param fixed The equations that do not change.
+    \param gamma Which gamma: `Gamma::None()`, `Gamma::Random()` or `Gamma::Value(g)`.
+    \param path_variable_name The name of the homotopy's path variable, used as it is.
+    \throws InvalidArgument if the name is empty or a variable of the systems has it, if a function
+            of `fixed` is also among the deforming rows, or if a deforming row is the same at both ends.
+    */
+    System MakeStraightLineHomotopy(System const& target, System const& start, System const& fixed,
+                                    Gamma const& gamma, std::string const& path_variable_name);
 
     /**
     \brief Do a deep clone of the system.  This includes the entire structure, variables, etc.  everything.

@@ -110,6 +110,38 @@ def test_the_cycle_number_can_be_set_and_cleared():
     assert m.cycle_number is None
 
 
+@pytest.mark.parametrize('mptype', ['double', 'adaptive'])
+def test_a_stages_dict_holds_its_vectors_and_gives_the_stage_back(mptype):
+    """to_dict carries every stored field of a stage, the vectors among them, and from_dict
+    gives back an equal stage.  A path's totals are functions of its stages and stay out."""
+    pb.random.seed(7)
+    x, y = pb.variables(['x', 'y'])
+    system = pb.System()
+    system.add_variable_group([x, y])
+    system.add_functions([(x - 1) ** 2 * (x + 2), x * y - 1])
+    result = ZeroDimSolver(system, mptype=mptype).solve(show_progress=False)
+
+    vectors = {'pre_endgame': ['latest_path_point'],
+               'endgame': ['latest_path_point', 'singular_values_internal_coords',
+                           'singular_values_user_coords']}
+    nonempty = set()
+    for m in result.paths.metadata:
+        for stage_name, names in vectors.items():
+            stage = getattr(m, stage_name)
+            as_dict = stage.to_dict()
+            for name in names:
+                assert name in as_dict, (stage_name, name)
+                assert len(as_dict[name]) == len(getattr(stage, name))
+                if len(as_dict[name]):
+                    nonempty.add((stage_name, name))
+            assert type(stage).from_dict(as_dict) == stage, (m.path_index, stage_name)
+    assert ('endgame', 'latest_path_point') in nonempty
+    assert ('endgame', 'singular_values_internal_coords') in nonempty
+
+    whole = result.paths.metadata[0].to_dict()
+    assert 'max_precision_used' not in whole and 'latest_path_point' not in whole
+
+
 def test_the_metadata_is_named_for_paths():
     """b2#540: it describes every path, the ones that reached no solution among them."""
     result = _solve_with_paths_to_infinity('cauchy')

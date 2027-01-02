@@ -292,6 +292,8 @@ namespace bertini{
                 "a horizontal one and a logarithmic spiral a slanted one.  Raises for a system with no path variable, a randomized "
                 "homotopy, or an expression using any variable but w.")
             .def("have_path_variable", &SystemBaseT::HavePathVariable, (arg("self")), "Asks whether the System has a path variable defined")
+            .def("path_variable", +[](SystemBaseT const& self) { return self.GetPathVariable(); }, (arg("self")),
+                "The system's path variable, the variable a homotopy is tracked in.  Raises when the system has none; ask have_path_variable first.")
 
             .def("function", &SystemBaseT::Function, (arg("self"), arg("index")),
                 "The row at this index, as a function-tree node: the functions as you wrote them, "
@@ -476,6 +478,8 @@ namespace bertini{
             .def("homogenize_point",&SystemBaseT::template HomogenizePoint<mpfr>,(arg("self"), arg("point")), "Take a point in user (dehomogenized) coordinates to this system's internal coordinates: inserts the homogenizing coordinate for each affine variable group, then rescales onto the system's patch if patched.  Inverse of dehomogenize_point.")
 
             .def("variable_ordering",&SystemBaseT::VariableOrdering,(arg("self")), "The ordering of variables saying what each coordinate of a point in THIS system's coordinates means.  On your original system these are your variables; on a solver's target_system() the homogenizing variables appear too.")
+
+            .def("user_variable_ordering",&SystemBaseT::UserVariableOrdering,(arg("self")), "The variables of your coordinates, in the order the coordinates of a point in your coordinates come in: variable_ordering() without the homogenizing variables.  Every point a result hands out in your coordinates (path.endpoint, a solution's point, dehomogenize_point's answer) has one coordinate for each, in this order.  For a result, ask result.corresponding_system.")
 
             .def("describe",
                 +[](SystemBaseT const& self, bool verbose) { std::ostringstream ss; self.Describe(ss, verbose); return ss.str(); },
@@ -805,18 +809,30 @@ namespace bertini{
             def("make_parameter_homotopy_as_given", &MakeParameterHomotopyAsGiven, (arg("family"), arg("gamma")),
                 "The parameter homotopy of a family, over the coordinates the family is given in.  gamma is a Gamma.  Use bertini.parameter_homotopy(family, gamma=..., projectivize=False).");
 
+            // each builder twice: without a name, it names the path variable t (or t_1, t_2, ... when a
+            // variable has that name); with one, it uses that name, and refuses an empty one
+            def("make_straight_line_homotopy",
+                +[](System const& target, System const& start, Gamma const& gamma) {
+                    return MakeStraightLineHomotopy(target, start, gamma);
+                },
+                (arg("target"), arg("start"), arg("gamma")),
+                "Form the straight-line homotopy H = (1-t)*target + gamma*t*start, in which every row deforms, with the path variable added: named t, or t_1, t_2, ... when a variable of the systems has that name, unless path_variable names it.  At t=1 the homotopy is gamma*start (so start's solutions are its roots) and at t=0 it is target.  When either system carries a structured block (e.g. a products-of-linears start system) the two are combined with a blend block; otherwise node arithmetic is used.  gamma is a Gamma and has no default.  Use nag_algorithm.straight_line_homotopy.");
             def("make_straight_line_homotopy",
                 +[](System const& target, System const& start, Gamma const& gamma, std::string const& path_variable) {
                     return MakeStraightLineHomotopy(target, start, gamma, path_variable);
                 },
-                (arg("target"), arg("start"), arg("gamma"), arg("path_variable")="t"),
-                "Form the straight-line homotopy H = (1-t)*target + gamma*t*start, in which every row deforms, with the path variable added.  At t=1 the homotopy is gamma*start (so start's solutions are its roots) and at t=0 it is target.  When either system carries a structured block (e.g. a products-of-linears start system) the two are combined with a blend block; otherwise node arithmetic is used.  gamma is a Gamma and has no default.  Use nag_algorithm.straight_line_homotopy.");
+                (arg("target"), arg("start"), arg("gamma"), arg("path_variable")));
+            def("make_straight_line_homotopy_with_fixed_rows",
+                +[](System const& target, System const& start, System const& fixed, Gamma const& gamma) {
+                    return MakeStraightLineHomotopy(target, start, fixed, gamma);
+                },
+                (arg("target"), arg("start"), arg("fixed"), arg("gamma")),
+                "Form the straight-line homotopy that holds the rows of fixed and deforms only the others: H = [ fixed's blocks ; (1-t)*target + gamma*t*start ].  The path variable is named t, or t_1, t_2, ... when a variable of the systems has that name, unless path_variable names it.  The fixed rows stay as their own blocks (evaluated once, with no gamma, contributing zero to dH/dt).  target and start hold just the rows that deform and share fixed's variable structure.  The fixed rows come first; the system the endpoints solve is fixed concatenated with target.  gamma is a Gamma and has no default.  Use nag_algorithm.straight_line_homotopy.");
             def("make_straight_line_homotopy_with_fixed_rows",
                 +[](System const& target, System const& start, System const& fixed, Gamma const& gamma, std::string const& path_variable) {
                     return MakeStraightLineHomotopy(target, start, fixed, gamma, path_variable);
                 },
-                (arg("target"), arg("start"), arg("fixed"), arg("gamma"), arg("path_variable")="t"),
-                "Form the straight-line homotopy that holds the rows of fixed and deforms only the others: H = [ fixed's blocks ; (1-t)*target + gamma*t*start ].  The fixed rows stay as their own blocks (evaluated once, with no gamma, contributing zero to dH/dt).  target and start hold just the rows that deform and share fixed's variable structure.  The fixed rows come first; the system the endpoints solve is fixed concatenated with target.  gamma is a Gamma and has no default.  Use nag_algorithm.straight_line_homotopy.");
+                (arg("target"), arg("start"), arg("fixed"), arg("gamma"), arg("path_variable")));
 
 
 

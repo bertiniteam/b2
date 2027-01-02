@@ -121,6 +121,7 @@ void ExposeTrackMetaData(std::string const& class_name){
     // converts through eigenpy to a numpy array
     .add_property("latest_path_point",
         +[](MDT const& m){ return bertini::Vec<NumT>(m.latest_path_point); },
+        +[](MDT& m, bertini::Vec<NumT> const& point){ m.latest_path_point = point; },
         "Where the tracker was when the run gave up, in the solver's internal coordinates, for a run "
         "that did not succeed -- whether it failed, was stopped, or ran out of budget.  Read with "
         "latest_time_used.  Empty for a run that succeeded and for one never started.")
@@ -204,6 +205,7 @@ void ExposeEndgameMetaData(std::string const& class_name){
         "not exist, and for a path whose endgame did not succeed.")
     .add_property("singular_values_user_coords",
         +[](MDT const& m){ return bertini::Vec<double>(m.singular_values_user_coords); },
+        +[](MDT& m, bertini::Vec<double> const& values){ m.singular_values_user_coords = values; },
         "The singular values of your functions' Jacobian with respect to your own variables, at the "
         "solution as you receive it, largest first (a projective variable group is taken at unit "
         "length, with one more row fixing its scale).  The raw material for any measure you choose: "
@@ -213,6 +215,7 @@ void ExposeEndgameMetaData(std::string const& class_name){
     // by value, as latest_path_point
     .add_property("singular_values_internal_coords",
         +[](MDT const& m){ return bertini::Vec<double>(m.singular_values_internal_coords); },
+        +[](MDT& m, bertini::Vec<double> const& values){ m.singular_values_internal_coords = values; },
         "The singular values of the target system's functions' Jacobian (homogenized, without the "
         "patch's rows) at the endpoint scaled to unit length in each variable group, largest first, "
         "at the endpoint's own precision: one per function, and independent of the patch.  For an "
@@ -265,6 +268,7 @@ void ExposeEndgameMetaData(std::string const& class_name){
         "the tracker's time when it stopped otherwise -- read with latest_path_point.")
     .add_property("latest_path_point",
         +[](MDT const& m){ return bertini::Vec<NumT>(m.latest_path_point); },
+        +[](MDT& m, bertini::Vec<NumT> const& point){ m.latest_path_point = point; },
         "Where the tracker was when the endgame gave up, in the solver's internal coordinates.  Empty "
         "for an endgame that succeeded and for one never begun.  On a Cauchy endgame the point may lie "
         "on a sample circle rather than on the real segment to the target.")
@@ -854,7 +858,7 @@ void ExposeZeroDimResult(std::string const& class_name)
         return_internal_reference<>(),
         "The system that corresponds to the endpoints: they are in its coordinates, and it takes a point between "
         "the user's coordinates and the internal ones.  The target, for a result with one; otherwise the family "
-        "with no values.")
+        "with no values.  Use corresponding_system.")
     .def("_has_one_target", &ResultT::HasOneTarget, (boost::python::arg("self")),
         "Whether every path had the same target values.  Use has_one_target.")
     .def("_has_one_start", &ResultT::HasOneStart, (boost::python::arg("self")),

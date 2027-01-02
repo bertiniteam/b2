@@ -1505,6 +1505,41 @@ namespace bertini
     }
 
 
+    VariableGroup System::UserVariableOrdering() const
+    {
+        // the walk of DehomogenizePointFIFO: each group in the order it was added, an affine group
+        // without its homogenizing variable
+        VariableGroup ordering;
+        unsigned affine_group_counter = 0, ungrouped_variable_counter = 0, hom_group_counter = 0;
+        for (auto group_type : time_order_of_variable_groups_)
+        {
+            switch (group_type){
+                case VariableGroupType::Affine:
+                {
+                    ordering.insert(ordering.end(), variable_groups_[affine_group_counter].begin(),
+                                                    variable_groups_[affine_group_counter].end());
+                    affine_group_counter++;
+                    break;
+                }
+                case VariableGroupType::Homogeneous:
+                {
+                    ordering.insert(ordering.end(), hom_variable_groups_[hom_group_counter].begin(),
+                                                    hom_variable_groups_[hom_group_counter].end());
+                    hom_group_counter++;
+                    break;
+                }
+                case VariableGroupType::Ungrouped:
+                {
+                    ordering.push_back(ungrouped_variables_[ungrouped_variable_counter]);
+                    ungrouped_variable_counter++;
+                    break;
+                }
+                default:
+                    throw InternalError("unacceptable VariableGroupType in UserVariableOrdering");
+            }
+        }
+        return ordering;
+    }
 
 
     //private
@@ -2773,17 +2808,56 @@ namespace bertini
     }
 
 
+    namespace {
+        /// `base` if no variable of the systems has it, else the first of `base_1`, `base_2`, ...
+        /// that none has.
+        std::string NameNoVariableOfTheseHas(std::initializer_list<System const*> systems, std::string const& base)
+        {
+            std::set<std::string> names;
+            for (System const* s : systems)
+            {
+                auto const these = s->VariableNameSet();
+                names.insert(these.begin(), these.end());
+            }
+            if (!names.count(base))
+                return base;
+            for (unsigned long k = 1; ; ++k)
+            {
+                std::string candidate = base + "_" + std::to_string(k);
+                if (!names.count(candidate))
+                    return candidate;
+            }
+        }
+
+        /// A path variable is named by the caller or by the builder, and never with an empty name.
+        void RefuseAnEmptyPathVariableName(std::string const& path_variable_name)
+        {
+            if (path_variable_name.empty())
+                throw InvalidArgument("MakeStraightLineHomotopy: the path variable's name is empty.  "
+                                      "Give it a name, or build the homotopy without one to have it named "
+                                      "t, or t_1, t_2, ... when a variable has that name.");
+        }
+    }
+
+
     std::string UniquePathVariableName(System const& target, std::string base)
     {
-        auto const names = target.VariableNameSet();
-        if (!names.count(base))
-            return base;
-        for (unsigned long k = 1; ; ++k)
-        {
-            std::string candidate = base + "_" + std::to_string(k);
-            if (!names.count(candidate))
-                return candidate;
-        }
+        return NameNoVariableOfTheseHas({&target}, base);
+    }
+
+
+    System MakeStraightLineHomotopy(System const& target, System const& start, Gamma const& gamma)
+    {
+        return MakeStraightLineHomotopy(target, start, gamma,
+                                        NameNoVariableOfTheseHas({&target, &start}, "t"));
+    }
+
+
+    System MakeStraightLineHomotopy(System const& target, System const& start, System const& fixed,
+                                    Gamma const& gamma)
+    {
+        return MakeStraightLineHomotopy(target, start, fixed, gamma,
+                                        NameNoVariableOfTheseHas({&target, &start, &fixed}, "t"));
     }
 
 
@@ -2808,6 +2882,8 @@ namespace bertini
     System MakeStraightLineHomotopy(System const& target, System const& start, Gamma const& gamma,
                                     std::string const& path_variable_name)
     {
+        RefuseAnEmptyPathVariableName(path_variable_name);
+
         // an end that declares no variables is over the other end's
         if (DeclaresNoVariables(target) != DeclaresNoVariables(start))
             return DeclaresNoVariables(target)
@@ -2820,12 +2896,7 @@ namespace bertini
         CheckVariableStructuresMatch(target, start, "MakeStraightLineHomotopy",
                                      "the target system", "the start system");
 
-        // Empty name means "choose a safe one": never inject a bare `t` that could
-        // collide with a user variable of the same name.
-        std::string const effective_name = path_variable_name.empty()
-            ? UniquePathVariableName(target, "t")
-            : path_variable_name;
-        auto t = node::Variable::Make(effective_name);
+        auto t = node::Variable::Make(path_variable_name);
         auto const g = GammaAsANode(gamma);   // null: no gamma anywhere in the arithmetic
         std::shared_ptr<node::Node> const start_coefficient = g ? g * t : std::static_pointer_cast<node::Node>(t);
 
@@ -2868,6 +2939,8 @@ namespace bertini
     System MakeStraightLineHomotopy(System const& target, System const& start, System const& fixed,
                                     Gamma const& gamma, std::string const& path_variable_name)
     {
+        RefuseAnEmptyPathVariableName(path_variable_name);
+
         // the rows that deform, by what they are at each end of the path
         System const& start_moving = start;
         System const& end_moving = target;
@@ -2956,11 +3029,7 @@ namespace bertini
                     + "`) is identical in the start and the target, so it does not deform; put "
                     "equations that stay in `fixed` instead.");
 
-        // Empty name means "choose a safe one" relative to the fixed system's variables.
-        std::string const effective_name = path_variable_name.empty()
-            ? UniquePathVariableName(fixed, "t")
-            : path_variable_name;
-        auto t = node::Variable::Make(effective_name);
+        auto t = node::Variable::Make(path_variable_name);
         auto const g = GammaAsANode(gamma);   // null: no gamma anywhere in the arithmetic
         std::shared_ptr<node::Node> const start_coefficient = g ? g * t : std::static_pointer_cast<node::Node>(t);
 

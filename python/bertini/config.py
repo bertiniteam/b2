@@ -258,9 +258,9 @@ def _reconstruct_from_json(cls, text):
 
 def _writes_itself_exactly(cls):
     """Whether the class has its own exact text form (``to_json`` / ``from_json``), as a
-    path's metadata does (#521).  Such a class pickles and copies through it: the
-    writable-field dict misses its read-only fields (a metadata's singular values and the
-    point a failed path stopped at), so a pickle through the dict silently dropped them."""
+    path's metadata does (#521).  Such a class pickles and copies through it, so a copy
+    holds every field its text holds, exactly as it was (#521: a pickle through the field
+    dict once dropped a metadata's singular values)."""
     return callable(getattr(cls, 'to_json', None)) and callable(getattr(cls, 'from_json', None))
 
 
@@ -559,7 +559,7 @@ def update(self, **fields):
 
     You never name the config struct::
 
-        solver.update(final_tolerance="1e-11",          # -> TolerancesConfig
+        solver.update(final_tolerance="1e-11",          # -> EndgameConfig
                       max_num_crossed_path_resolve_attempts=3)   # -> ZeroDimConfig
 
     Strings work for every numeric field (converted exactly).  A field that none of this owner's
